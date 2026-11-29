@@ -241,4 +241,8 @@ impl std::fmt::Display for WorthQueryWorkflowRunCleanupFailure {
     }
 }
 
-impl std::error::Error for WorthQueryWorkflowRunCleanupFailure {}
+impl std::error::Error for WorthQueryWorkflowRunCleanupFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

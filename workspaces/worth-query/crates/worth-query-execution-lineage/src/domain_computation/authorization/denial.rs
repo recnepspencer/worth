@@ -3,6 +3,8 @@
 use crate::domain_computation::application_outcome_identity::WorthQueryApplicationOutcomeIdentity;
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 pub mod capacity;
+mod native_cause;
+use native_cause::NativeAuthorizationCause;
 pub mod workflow_actor;
 use workflow_actor::WorkflowActorNativeDenial;
 pub mod relational_read;
@@ -48,6 +50,7 @@ pub struct WorthQueryOperationAuthorizationDenial {
     explanation_cause: Option<WorthQueryApplicationAuthorizationExplanationCause>,
     subject: String,
     workflow_actor_cause: Option<WorkflowActorNativeDenial>,
+    native_cause: Option<std::sync::Arc<NativeAuthorizationCause>>,
 }
 
 impl WorthQueryOperationAuthorizationDenial {
@@ -64,6 +67,7 @@ impl WorthQueryOperationAuthorizationDenial {
             ),
             subject: subject.into(),
             workflow_actor_cause: None,
+            native_cause: None,
         }
     }
 
@@ -87,6 +91,7 @@ impl WorthQueryOperationAuthorizationDenial {
             ),
             subject: subject.into(),
             workflow_actor_cause: None,
+            native_cause: None,
         }
     }
 
@@ -131,6 +136,11 @@ impl std::error::Error for WorthQueryOperationAuthorizationDenial {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         self.workflow_actor_source_denial()
             .map(|cause| cause as &(dyn std::error::Error + 'static))
+            .or_else(|| {
+                self.native_cause
+                    .as_deref()
+                    .map(NativeAuthorizationCause::error)
+            })
             .or(Some(self.kind.as_ref()))
     }
 }

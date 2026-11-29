@@ -47,7 +47,7 @@ use worth_query_host::facade::{
 };
 ```
 
-Certification code may separately import `worth_query_replay::facade` for
+Certification code may separately import `worth_query_cert_replay::facade` for
 certification-cost evidence. It is not an application or host entry point.
 
 Most applications should expose domain-native methods over these facades. A

@@ -12,6 +12,23 @@ pub enum RelationalBranchIdentityDenial {
     IdentityMismatch,
 }
 
+impl std::fmt::Display for RelationalBranchIdentityDenial {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let summary = match self {
+            Self::ForeignRuntime { .. } => "branch belongs to another Relational runtime",
+            Self::UnknownBranch(_) => "branch is unknown to the Relational runtime",
+            Self::IdentityMismatch => "Relational branch identity does not match",
+        };
+        output.write_str(summary)
+    }
+}
+
+impl std::error::Error for RelationalBranchIdentityDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
+
 /// Runtime-affine owner identity for a relational branch.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RelationalBranchIdentity {

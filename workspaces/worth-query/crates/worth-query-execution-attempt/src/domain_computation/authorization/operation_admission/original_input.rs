@@ -4,7 +4,7 @@ use crate::domain_computation::authorization::{
     WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
 };
 
-pub fn retain_original_scope<Schema, Scope>(
+pub(super) fn retain_original_scope<Schema, Scope>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     scope: &crate::domain_computation::primary_graph::WorthQueryApplicationEntityIdentity<
         Schema,
@@ -110,15 +110,12 @@ impl WorthQueryAdmittedOperation {
             .map(|input| &input.retained)
     }
 
-    pub fn retain_original_program(
+    pub(crate) fn retain_original_program(
         &mut self,
         program: std::sync::Arc<crate::domain_computation::primary_graph::OriginalProgramMeaning>,
-    ) {
-        self.data
-            .original_input
-            .as_mut()
-            .expect("program retention follows original input capture")
-            .program = Some(program);
+    ) -> Option<()> {
+        self.data.original_input.as_mut()?.program = Some(program);
+        Some(())
     }
 
     pub fn original_program(

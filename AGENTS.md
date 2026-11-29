@@ -94,7 +94,7 @@ them. A new caller requires an explicit boundary ruling.
 - Pure meaning stays Query-agnostic: `worth-schema-*` crates must never import
   a Query crate. Query is consumed only through audience facades
   (`worth-query-decl`, `worth-query-host`) from `entry`-band crates, and
-  `worth-query-replay` only from `cert`-band crates.
+  `worth-query-cert-replay` only from `cert`-band crates.
 - Replay and reconstruction are cert-only. Ordinary lanes must not import
   replay surfaces.
 - Tier direction is one-way: `worth-*` must never depend on `worthy-*`.

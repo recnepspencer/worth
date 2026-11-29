@@ -13,10 +13,11 @@ type Scope<Schema, Binding> =
     <<Binding as ApplicationQueryBinding<Schema>>::ScopeBinding as ApplicationQueryScopeBinding<
         Schema,
     >>::Scope;
-pub struct WorthQueryMaterializedInspectionRequest<'a, 'p, 'r, 'o, Schema, Binding> {
-    request: WorthQueryApplicationInspectionRequest<'a, 'p, 'r, 'o, Schema, Binding>,
-    detail: WorthQueryApplicationMaterializationRequest,
-}
+pub type WorthQueryMaterializedInspectionRequest<'a, 'p, 'r, 'o, Schema, Binding> =
+    InspectionSelection<
+        WorthQueryApplicationInspectionRequest<'a, 'p, 'r, 'o, Schema, Binding>,
+        WorthQueryApplicationMaterializationRequest,
+    >;
 impl<'a, 'p, 'r, 'o, Schema, Binding>
     WorthQueryObservedInspectionRequest<'a, 'p, 'r, 'o, Schema, Binding>
 {
@@ -24,10 +25,7 @@ impl<'a, 'p, 'r, 'o, Schema, Binding>
         self,
         detail: WorthQueryApplicationMaterializationRequest,
     ) -> WorthQueryMaterializedInspectionRequest<'a, 'p, 'r, 'o, Schema, Binding> {
-        WorthQueryMaterializedInspectionRequest {
-            request: self.0,
-            detail,
-        }
+        InspectionSelection(self.0, detail)
     }
 }
 impl<'a, 'p, 'r, 'o, Schema, Binding>
@@ -40,10 +38,10 @@ impl<'a, 'p, 'r, 'o, Schema, Binding>
     where
         'a: 'funding,
     {
-        WorthQueryMaterializedInspectionRequest {
-            request: self.request.with_allocation_policy_core(allocation_policy),
-            detail: self.detail,
-        }
+        InspectionSelection(
+            self.0.with_allocation_policy_core(allocation_policy),
+            self.1,
+        )
     }
 }
 impl<'o, Schema: ApplicationSchema, Binding: ApplicationQueryBinding<Schema>>
@@ -59,13 +57,12 @@ impl<'o, Schema: ApplicationSchema, Binding: ApplicationQueryBinding<Schema>>
     where
         DI: ApplicationCapabilityRequest<Schema, DC, Scope = Scope<Schema, Binding>>,
     {
-        let runtime = self.request.runtime;
-        let request = self.request.request;
-        self.request
-            .execute_rich_with(self.detail, |e, q, p, s, m| {
-                governed::prepare_capability(runtime, request, e, q, p, s, diagnostic, m)
-                    .map(|diagnostic| (None, diagnostic))
-            })
+        let runtime = self.0.runtime;
+        let request = self.0.request;
+        self.0.execute_rich_with(self.1, |e, q, p, s, m| {
+            prepare_capability(runtime, request, e, q, p, s, diagnostic, m)
+                .map(|diagnostic| (None, diagnostic))
+        })
     }
     pub fn execute_governed<MC, MO, MI, DC, DO, DI>(
         self,
@@ -79,15 +76,13 @@ impl<'o, Schema: ApplicationSchema, Binding: ApplicationQueryBinding<Schema>>
         MI: ApplicationCapabilityRequest<Schema, MC, Scope = Scope<Schema, Binding>>,
         DI: ApplicationCapabilityRequest<Schema, DC, Scope = Scope<Schema, Binding>>,
     {
-        let runtime = self.request.runtime;
-        let request = self.request.request;
-        self.request
-            .execute_rich_with(self.detail, |e, q, p, s, m| {
-                let metadata =
-                    governed::prepare_capability(runtime, request, e, q, p, s, metadata, m)?;
-                let diagnostic =
-                    governed::prepare_capability(runtime, request, e, q, p, s, diagnostic, m)?;
-                Ok((Some(metadata), diagnostic))
-            })
+        let runtime = self.0.runtime;
+        let request = self.0.request;
+        self.0.execute_rich_with(self.1, |e, q, p, s, m| {
+            let metadata = prepare_capability(runtime, request, e, q, p, s, metadata, m)?;
+            let diagnostic =
+                prepare_capability(runtime, request, e, q, p, s, diagnostic, m)?;
+            Ok((Some(metadata), diagnostic))
+        })
     }
 }

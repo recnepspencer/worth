@@ -29,7 +29,7 @@ pub struct WorthQueryConnectedInspectionRequest<'a, 'p, 'r, 'o, 's, Schema, Bind
     purpose: SourceInspectionPurpose,
     rich: Option<super::super::rich::WorthQueryApplicationMaterializationRequest>,
 }
-pub struct WorthQueryConnectedReferenceOnlyInspectionRequest<
+pub type WorthQueryConnectedReferenceOnlyInspectionRequest<
     'a,
     'p,
     'r,
@@ -38,7 +38,10 @@ pub struct WorthQueryConnectedReferenceOnlyInspectionRequest<
     Schema,
     Binding,
     Disclosure,
->(WorthQueryConnectedInspectionRequest<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>);
+> = InspectionSelection<
+    WorthQueryConnectedInspectionRequest<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>,
+    ReferenceOnly,
+>;
 impl<'a, 'p, 'r, 'o, Schema, Binding>
     WorthQueryObservedInspectionRequest<'a, 'p, 'r, 'o, Schema, Binding>
 {
@@ -66,7 +69,7 @@ impl<'a, 'p, 'r, 'o, Schema, Binding>
     where
         Schema: ApplicationSchema,
     {
-        WorthQueryEvaluatedInspectionRequest(WorthQueryConnectedInspectionRequest {
+        InspectionSelection::<_, Evaluated>::select(WorthQueryConnectedInspectionRequest {
             request: self.0,
             source,
             disclosure: PhantomData,
@@ -90,7 +93,7 @@ impl<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>
         Binding,
         Disclosure,
     > {
-        WorthQueryConnectedReferenceOnlyInspectionRequest(self)
+        InspectionSelection::<_, ReferenceOnly>::select(self)
     }
 }
 impl<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>
@@ -121,15 +124,11 @@ impl<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>
     where
         'a: 'funding,
     {
-        WorthQueryConnectedReferenceOnlyInspectionRequest(WorthQueryConnectedInspectionRequest {
-            request: WorthQueryApplicationInspectionRequest {
-                runtime: self.0.request.runtime,
-                external: self.0.request.external,
-                request: self.0.request.request,
-                original: self.0.request.original,
-                allocation_policy,
-                binding: PhantomData,
-            },
+        InspectionSelection::<_, ReferenceOnly>::select(WorthQueryConnectedInspectionRequest {
+            request: self
+                .0
+                .request
+                .with_allocation_policy_core(allocation_policy),
             source: self.0.source,
             disclosure: PhantomData,
             purpose: self.0.purpose,
@@ -158,7 +157,7 @@ where
         let request = self.request.request;
         self.execute_with(
             |execution, query, principal, scope, memory| {
-                let diagnostic = governed::prepare_capability(
+                let diagnostic = prepare_capability(
                     runtime, request, execution, query, principal, scope, qd, memory,
                 )?;
                 Ok(action::PendingInspectionPolicies {
@@ -167,7 +166,7 @@ where
                 })
             },
             |execution, source, principal, scope, memory| {
-                let diagnostic = governed::prepare_capability(
+                let diagnostic = prepare_capability(
                     runtime, request, execution, source, principal, scope, sd, memory,
                 )?;
                 Ok(action::PendingInspectionPolicies {
@@ -207,10 +206,10 @@ where
         let request = self.request.request;
         self.execute_with(
             |execution, query, principal, scope, memory| {
-                let metadata = governed::prepare_capability(
+                let metadata = prepare_capability(
                     runtime, request, execution, query, principal, scope, qm, memory,
                 )?;
-                let diagnostic = governed::prepare_capability(
+                let diagnostic = prepare_capability(
                     runtime, request, execution, query, principal, scope, qd, memory,
                 )?;
                 Ok(action::PendingInspectionPolicies {
@@ -219,10 +218,10 @@ where
                 })
             },
             |execution, source, principal, scope, memory| {
-                let metadata = governed::prepare_capability(
+                let metadata = prepare_capability(
                     runtime, request, execution, source, principal, scope, sm, memory,
                 )?;
-                let diagnostic = governed::prepare_capability(
+                let diagnostic = prepare_capability(
                     runtime, request, execution, source, principal, scope, sd, memory,
                 )?;
                 Ok(action::PendingInspectionPolicies {

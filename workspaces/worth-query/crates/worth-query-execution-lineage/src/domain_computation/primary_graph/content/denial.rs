@@ -36,10 +36,29 @@ impl std::fmt::Display for ContentReadDenial {
         write!(f, "content field read refused: {self:?}")
     }
 }
-impl std::error::Error for ContentReadDenial {}
+impl std::error::Error for ContentReadDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InvariantAccess(cause) => Some(cause.as_ref()),
+            Self::InvariantSource(cause) => Some(cause.as_ref()),
+            Self::Field(cause) => Some(cause),
+            Self::Admission(cause) => Some(cause),
+            Self::Content(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}
 impl std::fmt::Display for ContentWriteDenial {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "content field write refused: {self:?}")
     }
 }
-impl std::error::Error for ContentWriteDenial {}
+impl std::error::Error for ContentWriteDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Effect(cause) => Some(cause),
+            Self::Admission(cause) => Some(cause),
+            Self::Content(cause) => Some(cause),
+        }
+    }
+}

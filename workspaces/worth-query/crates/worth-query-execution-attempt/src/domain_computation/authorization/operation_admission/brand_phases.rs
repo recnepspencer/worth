@@ -281,7 +281,7 @@ impl<Schema, Operation, Input, Scope>
     pub(crate) fn retain_original_program(
         &mut self,
         program: std::sync::Arc<crate::domain_computation::primary_graph::OriginalProgramMeaning>,
-    ) {
+    ) -> Option<()> {
         self.core.retain_original_program(program)
     }
 

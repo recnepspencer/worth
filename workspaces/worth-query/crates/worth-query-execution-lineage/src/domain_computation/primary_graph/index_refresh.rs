@@ -67,7 +67,16 @@ impl std::fmt::Display for WorthQueryPrimaryGraphIndexRefreshDenial {
     }
 }
 
-impl std::error::Error for WorthQueryPrimaryGraphIndexRefreshDenial {}
+impl std::error::Error for WorthQueryPrimaryGraphIndexRefreshDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        use WorthQueryPrimaryGraphIndexRefreshDenialKind::Execution;
+        match self.kind.as_ref() {
+            Execution(Ok(cause)) => Some(cause),
+            Execution(Err(cause)) => Some(cause),
+            _ => None,
+        }
+    }
+}
 
 impl WorthQueryPrimaryGraphIntegrationHandle {
     /// Execute a mutation and consume the native pipeline's selections at the

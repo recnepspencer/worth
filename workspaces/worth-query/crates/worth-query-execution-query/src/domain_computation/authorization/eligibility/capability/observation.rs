@@ -9,6 +9,7 @@
 //! question, so a pinned commit's grants would be judged against a clock
 //! that describes neither that commit nor now.
 
+use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
 };
@@ -184,7 +185,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let key = question.capability();
         let execution = phase
             .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|_| authorization(AuthorizationRefusal::ForeignPhase, key.operation()))?;
+            .map_err(|cause| Denial::Authorization(
+                WorthQueryOperationAuthorizationDenial::foreign_phase(key.operation(), cause),
+            ))?;
         admit_request(request, key.operation()).map_err(Denial::Authorization)?;
         let (capability_ref, operation_ref) = question.references();
         let capability = self

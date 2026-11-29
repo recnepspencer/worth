@@ -4,7 +4,7 @@ This index lists every page under `docs/`, grouped by audience.
 
 - **Application API.** Application code uses `worth-query-decl` to declare
   meaning and `worth-query-host` to install and run it. Certification code
-  also uses `worth-query-replay` and `worth-query-certification`. Start with
+  also uses `worth-query-cert-replay` and `worth-query-certification`. Start with
   [Build an Application](../../../docs/build-an-application.md): the
   real calls for features, programs, installation, workflows, and adoption.
   Use the [API Map](../../../docs/api.md) to choose imports and the
@@ -16,7 +16,7 @@ This index lists every page under `docs/`, grouped by audience.
 
 Crate guides: [`worth-query-decl`](../crates/worth-query-decl/README.md),
 [`worth-query-host`](../crates/worth-query-host/README.md), and
-[`worth-query-replay`](../crates/worth-query-replay/README.md).
+[`worth-query-cert-replay`](../crates/worth-query-cert-replay/README.md).
 Executable journeys:
 [ordinary product workflow](../crates/worth-query-certification/examples/ordinary_product_workflow.rs),
 [advanced product branching](../crates/worth-query-certification/examples/advanced_product_branching.rs), and

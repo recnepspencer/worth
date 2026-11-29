@@ -34,7 +34,19 @@ impl std::fmt::Display for WorthQuerySignedCreationPreparationDenial {
         write!(f, "signed creation preparation denied: {self:?}")
     }
 }
-impl std::error::Error for WorthQuerySignedCreationPreparationDenial {}
+impl std::error::Error for WorthQuerySignedCreationPreparationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Execution(cause) => Some(cause),
+            Self::Commit(cause) => Some(cause),
+            Self::Attempt(cause) => Some(cause),
+            Self::Authentication(cause) => Some(cause),
+            Self::CanonicalBasis(cause) => Some(cause),
+            Self::CanonicalDigest(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}
 pub type Denial = WorthQuerySignedCreationPreparationDenial;
 
 pub fn intent<Schema, Operation, Input, Scope>(

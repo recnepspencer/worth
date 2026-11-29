@@ -139,7 +139,10 @@ fn admission(cause: &InspectionAdmissionDenial) -> Option<Refusal<'_>> {
         Cause::Connection(stop) => capture(Stage::Connection, stop, |cause| match cause {
             ConnectionRefusal::Capture(cause) => Some(Refusal::ProducerCapture(cause)),
             // These retain exact dedicated producer_connection/output readers.
-            ConnectionRefusal::General(_) | ConnectionRefusal::Output(_) => None,
+            ConnectionRefusal::General(_)
+            | ConnectionRefusal::Output(_)
+            | ConnectionRefusal::StorageAllocation(_)
+            | ConnectionRefusal::StorageReservation(_) => None,
         }),
         Cause::Target(cause) => match cause {
             super::super::target::InspectionTargetDenial::ForeignBinding => {

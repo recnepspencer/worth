@@ -9,7 +9,7 @@ use worth_query_host::facade::{
     application_entry::WorthQueryApplicationRequestExt,
     primary_graph::WorthQueryApplicationCommitReceipt,
 };
-use worth_query_replay::facade::{
+use worth_query_cert_replay::facade::{
     WorthQueryCertificationCostObservation, WorthQueryCertificationCostRuntimeExt,
     WorthQueryCertificationCostScope,
 };

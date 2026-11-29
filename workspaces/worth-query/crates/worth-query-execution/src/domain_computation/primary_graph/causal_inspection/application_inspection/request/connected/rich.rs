@@ -4,7 +4,7 @@ use super::super::super::{
     rich::WorthQueryApplicationMaterializationRequest,
 };
 use super::*;
-pub struct WorthQueryMaterializedConnectedInspectionRequest<
+pub type WorthQueryMaterializedConnectedInspectionRequest<
     'a,
     'p,
     'r,
@@ -13,7 +13,10 @@ pub struct WorthQueryMaterializedConnectedInspectionRequest<
     Schema,
     Binding,
     Disclosure,
->(WorthQueryConnectedInspectionRequest<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>);
+> = InspectionSelection<
+    WorthQueryConnectedInspectionRequest<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>,
+    MaterializedConnection,
+>;
 impl<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>
     WorthQueryConnectedInspectionRequest<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>
 {
@@ -31,7 +34,7 @@ impl<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>
         Disclosure,
     > {
         self.rich = Some(detail);
-        WorthQueryMaterializedConnectedInspectionRequest(self)
+        InspectionSelection::<_, MaterializedConnection>::select(self)
     }
 }
 impl<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>
@@ -81,8 +84,8 @@ impl<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>
     where
         'a: 'funding,
     {
-        WorthQueryMaterializedConnectedInspectionRequest(
-            WorthQueryConnectedReferenceOnlyInspectionRequest(self.0)
+        InspectionSelection::<_, MaterializedConnection>::select(
+            InspectionSelection::<_, ReferenceOnly>::select(self.0)
                 .with_allocation_policy(policy)
                 .0,
         )

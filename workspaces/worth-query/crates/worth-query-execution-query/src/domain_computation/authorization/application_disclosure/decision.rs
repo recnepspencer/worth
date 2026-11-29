@@ -47,7 +47,7 @@ pub struct WorthQueryPendingApplicationQueryGovernance {
 }
 
 impl WorthQueryPendingApplicationQueryGovernance {
-    pub fn new(
+    pub(super) fn new(
         capability_name: impl Into<String>,
         capability_type: impl Into<String>,
         disclosure_value: AspectValue,

@@ -98,7 +98,11 @@ worth_query_admission::query_denial_report!(
     Conflict,
     "The inspection basis differs from the observation basis."
 );
-impl std::error::Error for CausalInspectionBasisMismatch {}
+impl std::error::Error for CausalInspectionBasisMismatch {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
 
 worth_query_admission::query_denial_report!(CausalInspectionPlanError, denial => {
     use worth_query_admission::query_denial_description as describe;

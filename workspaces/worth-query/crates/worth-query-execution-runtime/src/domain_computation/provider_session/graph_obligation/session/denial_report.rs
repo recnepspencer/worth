@@ -26,7 +26,11 @@ worth_query_admission::query_denial_report!(WorthQueryManagedGraphWorkSessionSta
     }
 });
 
-impl std::error::Error for WorthQueryManagedGraphWorkSessionStartDenial {}
+impl std::error::Error for WorthQueryManagedGraphWorkSessionStartDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
 
 worth_query_admission::query_denial_report!(WorthQueryManagedGraphReadDenial, denial => {
     use worth_query_admission::query_denial_description as description;

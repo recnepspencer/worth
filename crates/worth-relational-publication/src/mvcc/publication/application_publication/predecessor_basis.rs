@@ -59,6 +59,29 @@ pub enum RelationalPredecessorBasisDenial {
     Execution(contracts::execution::denial_cause::RelationalExecutionDenialCause),
 }
 
+impl std::fmt::Display for RelationalPredecessorBasisDenial {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        output.write_str(match self {
+            Self::PredecessorBasisUnavailable | Self::PredecessorBasisUnavailableForOrigin(_) => "predecessor basis unavailable",
+            Self::PredecessorMismatch => "predecessor basis mismatch",
+            Self::BasisAdmission(_) => "predecessor basis admission refused",
+            Self::Selection(_) => "predecessor selection refused",
+            Self::Execution(_) => "predecessor basis execution stopped",
+        })
+    }
+}
+
+impl std::error::Error for RelationalPredecessorBasisDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::BasisAdmission(cause) => Some(cause),
+            Self::Selection(cause) => Some(cause),
+            Self::Execution(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}
+
 /// Requires genuine publication custody and the exact predecessor commit
 /// selected by the candidate's succession fence. This performs no current
 /// observation and adds no dependency or publication authority.

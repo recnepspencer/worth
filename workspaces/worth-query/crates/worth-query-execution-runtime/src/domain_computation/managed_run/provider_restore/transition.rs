@@ -243,4 +243,8 @@ impl std::fmt::Debug for WorthQueryManagedGraphRestoreDenied {
     }
 }
 
-impl std::error::Error for WorthQueryManagedGraphRestoreDenied {}
+impl std::error::Error for WorthQueryManagedGraphRestoreDenied {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

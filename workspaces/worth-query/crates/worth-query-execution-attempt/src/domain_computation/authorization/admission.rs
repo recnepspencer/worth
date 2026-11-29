@@ -7,14 +7,6 @@ use crate::domain_computation::primary_graph::WorthQueryAuthenticatedPrincipal;
 use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
 use worth_query_installation::facade::WorthQueryInstalledAbilityRequirement;
 
-pub struct WorthQueryConventionalAuthorizationDecisionPermit(());
-
-impl WorthQueryConventionalAuthorizationDecisionPermit {
-    pub fn new() -> Self {
-        Self(())
-    }
-}
-
 pub struct WorthQueryConventionalAuthorizationObservation<
     'a,
     Schema,

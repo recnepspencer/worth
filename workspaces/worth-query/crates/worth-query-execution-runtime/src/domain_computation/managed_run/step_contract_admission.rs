@@ -321,4 +321,8 @@ impl WorthQueryManagedStepContractDenialKind {
     }
 }
 
-impl std::error::Error for WorthQueryManagedStepContractDenial {}
+impl std::error::Error for WorthQueryManagedStepContractDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

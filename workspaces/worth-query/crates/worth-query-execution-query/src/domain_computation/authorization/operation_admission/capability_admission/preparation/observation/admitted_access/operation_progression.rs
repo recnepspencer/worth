@@ -2,8 +2,7 @@
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
-use worth_query_execution_lineage::facade::ports::OperationScopeBindingInternalPort as _;
-use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
+use worth_query_execution_attempt::facade::ports::{AdmittedOperationExecutionPort as _, OperationAdmission};
 use crate::domain_computation::authorization::operation_admission::capability_admission::preparation::observation::admitted_access::AdmittedCapabilityAccessRuntimeExt as _;
 use crate::domain_computation::authorization::graph_work_session::start_capability_operation_graph_work;
 use crate::domain_computation::authorization::operation_progression::WorthQueryCapabilityOperationProgression;
@@ -11,8 +10,7 @@ use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRe
 use crate::domain_computation::authorization::{
     WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryAdmittedApplicationOperation,
     WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-    WorthQueryOperationScopeBinding,
-};
+    };
 use crate::domain_computation::primary_graph::{
     WorthQueryBoundMutationPreconditions, WorthQueryPrimaryGraphApplicationRuntime,
 };
@@ -21,8 +19,7 @@ use worth_query_declaration::facade::{
     application_schema::{ApplicationOperationMarkerIdentity, TypedMutationPreconditions},
 };
 use worth_query_installation::facade::{
-    ApplicationSchema, WorthQueryCanonicalWorkEvidence, WorthQueryCanonicalWorkPhases,
-    WorthQueryInstalledApplicationOperation,
+    ApplicationSchema, WorthQueryInstalledApplicationOperation,
 };
 
 mod authority_validation;
@@ -30,11 +27,7 @@ mod borrowed_capability;
 mod precondition_binding;
 mod projection_equivalence;
 
-use super::super::super::super::super::{
-    brand_tag::BrandTag, original_input::retain_original_scope, ErasedAuthorizationBasis,
-    WorthQueryAdmittedApplicationOperation as OwnerAdmittedOperation, WorthQueryAdmittedOperation,
-    WorthQueryAdmittedOperationData,
-};
+use super::super::super::super::super::WorthQueryAdmittedApplicationOperation as OwnerAdmittedOperation;
 use authority_validation::{
     validate_operation_graph_work_authority, validate_progression_authority,
 };
@@ -45,8 +38,6 @@ struct RevalidatedOperationAuthority {
     authorization:
         crate::domain_computation::authorization::WorthQueryRetainedAuthorizationDecisionFacts,
     graph_work: crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
-    /// The one reading validity was judged at, recorded as `admitted_at`.
-    admitted_at: worth_foundational::facade::CanonicalTimestamp,
 }
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
@@ -181,20 +172,7 @@ where
         .operation_admission_identity
         .resource_binding_identity();
     let resource_entity_id = access.resource_entity_id();
-    let operation_scope_binding = WorthQueryOperationScopeBinding::mint(
-        runtime.runtime.authority_identity(),
-        operation.binding_identity(),
-        operation.authority_identity(),
-        access.principal_entity_id,
-        resource_entity_id,
-    );
-    let scope_entity_kind = access.resource_entity_kind();
-    let scope_entity_name = access.resource_entity_name().to_string();
     let authentication = access.authentication.clone();
-    let authentication_valid_until = access.authentication_valid_until;
-    let request_scope = access.request_scope.clone();
-    let original_scope =
-        retain_original_scope(execution, access.resolved.resource(), operation.contracts())?;
     let product = access.read_product(runtime).ok_or_else(|| {
         denial(
             WorthQueryOperationAuthorizationDenialKind::Refused(
@@ -205,20 +183,16 @@ where
     })?;
     // Re-admission names the current occurrence; its program source must be
     // bound by the selected-product owner before the mutation lease retains it.
-    let selected = runtime.on_product(execution, product).map_err(|_| {
-        denial(
-            WorthQueryOperationAuthorizationDenialKind::Refused(
-                AuthorizationRefusal::GraphWorkAdmissionUnavailable,
-            ),
-            operation.operation(),
-        )
+    let selected = runtime.on_product(execution, product).map_err(|cause| {
+        WorthQueryOperationAuthorizationDenial::product_selection_rejected(operation.operation(), cause)
     })?;
     let product = selected.product().retained_clone();
     let principal = access.principal_entity_id;
     let installed_capability = access.authorization.installed_capability_identity();
     let super::WorthQueryAdmittedApplicationCapabilityAccess {
         input,
-        home_owner,
+        resolved,
+        request_scope,
         governed_input_identity,
         canonical_work,
         authorization,
@@ -243,60 +217,24 @@ where
         graph_work,
         operation.operation(),
     )?;
-    let contracts = operation.retain_compiled_contracts_for_admission();
-    let canonical_work = WorthQueryCanonicalWorkPhases::new(
-        contracts.canonical_work(),
-        preconditions.canonical_work().combine(canonical_work),
-        WorthQueryCanonicalWorkEvidence::zero(),
-        WorthQueryCanonicalWorkEvidence::zero(),
-        WorthQueryCanonicalWorkEvidence::zero(),
-    );
-    let tag = BrandTag::new(
-        runtime.runtime.authority_identity(),
-        operation.authority_identity_bytes(),
-        operation.definition_identity_bytes(),
-        operation.operation_type_id(),
-        operation.input_type_id(),
-    );
-    let core = WorthQueryAdmittedOperation::retain_original(
+    OwnerAdmittedOperation::retain_admission(
         execution,
-        home_owner,
-        WorthQueryAdmittedOperationData {
-            admitted_at: Ok(revalidated.admitted_at),
-            runtime_authority: runtime.runtime.authority_identity(),
-            binding_identity: operation.binding_identity().clone(),
-            operation: operation.operation().to_string(),
-            operation_authority_identity: operation.authority_identity().into(),
-            operation_authority_identity_bytes: operation.authority_identity_bytes(),
-            operation_definition_identity: operation.definition_identity_bytes(),
-            admission_identity: operation_admission_identity,
-            resource_binding_identity,
-            operation_scope_binding,
-            canonical_work,
-            scope_entity_id: resource_entity_id,
-            scope_entity_kind,
-            scope_entity_name,
-            authentication_valid_until,
-            request_scope,
-            contracts,
-            mutation_preconditions: preconditions,
-            authorization: Some(revalidated.authorization),
-            governed_input_identity,
-            original_input: None,
-            original_inspection_disclosure: None,
-            original_scope,
-            authorization_basis: ErasedAuthorizationBasis::Capability,
+        operation,
+        OperationAdmission {
+            scope: resolved.resource(),
             graph_work: revalidated
                 .graph_work
                 .with_actor_authentication(authentication),
-            source_partition_identity: None,
-            source_expectation_kind: None,
-            source_facts: Vec::new(),
-            query_context: None,
-            required_output_demand: None,
+            authorization: revalidated.authorization,
+            registry: &runtime.runtime.authorization,
+            preconditions,
+            request: &request_scope,
+            clock: &runtime.runtime.authorization_clock,
+            identity: operation_admission_identity,
+            resource_label: resource_binding_identity,
+            capability_input: Some((input, governed_input_identity, canonical_work)),
         },
-    )?;
-    OwnerAdmittedOperation::mint(core, tag, Some(input))
+    )
 }
 
 fn revalidate_operation_authorization<Schema>(
@@ -315,7 +253,6 @@ where
         &graph_work,
     )?;
     graph_work.set_retained_decision_facts(authorization.exact_fact_count());
-    let admitted_at = authorization.sampled_at();
     let session = graph_work.identity();
     let authorization =
         crate::domain_computation::authorization::WorthQueryRetainedAuthorizationDecisionFacts::capability(
@@ -332,7 +269,6 @@ where
     Ok(RevalidatedOperationAuthority {
         authorization,
         graph_work,
-        admitted_at,
     })
 }
 

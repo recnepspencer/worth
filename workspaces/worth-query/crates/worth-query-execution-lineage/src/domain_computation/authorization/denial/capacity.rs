@@ -11,6 +11,7 @@ impl ChargedBytes for WorthQueryOperationAuthorizationDenial {
             explanation_cause: _explanation_cause,
             subject,
             workflow_actor_cause,
+            native_cause,
         } = self;
         (std::mem::size_of_val(kind.as_ref()) as u64)
             .saturating_add(
@@ -21,6 +22,11 @@ impl ChargedBytes for WorthQueryOperationAuthorizationDenial {
             .saturating_add(subject.capacity() as u64)
             .saturating_add(
                 workflow_actor_cause
+                    .as_ref()
+                    .map_or(0, |cause| cause.additional_charged_bytes()),
+            )
+            .saturating_add(
+                native_cause
                     .as_ref()
                     .map_or(0, |cause| cause.additional_charged_bytes()),
             )

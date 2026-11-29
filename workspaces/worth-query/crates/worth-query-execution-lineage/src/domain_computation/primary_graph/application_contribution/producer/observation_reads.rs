@@ -103,7 +103,18 @@ impl std::fmt::Display for WorthQueryProducerObservationReadDenial {
         write!(f, "{self:?}")
     }
 }
-impl std::error::Error for WorthQueryProducerObservationReadDenial {}
+impl std::error::Error for WorthQueryProducerObservationReadDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Authorization(cause) => Some(cause),
+            Self::Control(cause) => Some(cause.as_ref()),
+            Self::Installation(cause) => Some(cause),
+            Self::Projection(cause) => Some(cause),
+            Self::Native(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}
 
 pub struct WorthQueryProducerObservationReadOperation<S> {
     name: &'static str,

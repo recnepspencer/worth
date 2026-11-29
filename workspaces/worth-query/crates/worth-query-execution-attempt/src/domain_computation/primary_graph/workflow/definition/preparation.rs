@@ -52,6 +52,22 @@ pub enum WorkflowDefinitionBindingDenial {
     ProgramRevisionChanged,
 }
 
+impl std::fmt::Display for WorkflowDefinitionBindingDenial {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::ForeignSchema => "workflow definition belongs to another schema",
+            Self::SelectedProgramUnavailable => "selected workflow program unavailable",
+            Self::ProgramRevisionChanged => "workflow program revision changed",
+        })
+    }
+}
+
+impl std::error::Error for WorkflowDefinitionBindingDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
+
 /// Why a workflow definition publication or retirement did not prepare.
 #[derive(Debug)]
 pub enum WorkflowDefinitionPreparationDenial {
@@ -76,4 +92,15 @@ impl std::fmt::Display for WorkflowDefinitionPreparationDenial {
     }
 }
 
-impl std::error::Error for WorkflowDefinitionPreparationDenial {}
+impl std::error::Error for WorkflowDefinitionPreparationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::DurableStateAdmission(cause) => Some(cause),
+            Self::ProductSelection(cause) => Some(cause),
+            Self::Binding(cause) => Some(cause),
+            Self::Projection(cause) => Some(cause),
+            Self::Attempt(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}

@@ -239,3 +239,17 @@ fn execution_resource_report_metadata_survives_computation_and_session_wrappers(
         );
     }
 }
+
+#[test]
+fn managed_index_material_storage_retains_the_native_execution_cause() {
+    use crate::managed_index_denial::WorthQueryManagedIndexStop;
+    use std::error::Error;
+    use worth_relational::facade::transactions::RelationalExecutionDenialCause;
+
+    let cause = RelationalExecutionDenialCause::AllocationFailed;
+    let denial = WorthQueryManagedIndexStop::MaterialStorage(cause);
+    assert_eq!(
+        denial.source().and_then(|source| source.downcast_ref()),
+        Some(&cause)
+    );
+}

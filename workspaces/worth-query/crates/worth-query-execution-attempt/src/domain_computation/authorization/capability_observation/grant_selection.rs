@@ -156,7 +156,12 @@ fn observe_candidate_paths(
         installed.scope_kind(),
         paths,
     )
-    .map_err(|_| invalid_policy(installed.contract().name()))?;
+    .map_err(|cause| {
+        WorthQueryOperationAuthorizationDenial::invalid_authorization_plan(
+            installed.contract().name(),
+            cause,
+        )
+    })?;
     late_cancellation::cancel_at_observation();
     relational
         .observe_authorization(plan, execution)

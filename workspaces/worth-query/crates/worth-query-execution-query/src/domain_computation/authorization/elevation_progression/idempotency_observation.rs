@@ -50,7 +50,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         };
         let execution = phase
             .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|_| authorize(Refusal::ForeignPhase))?;
+            .map_err(|cause| Denial::from_authorization(
+                WorthQueryOperationAuthorizationDenial::foreign_phase(operation.operation(), cause),
+            ))?;
         let (_, _, role) = self
             .runtime
             .authorization

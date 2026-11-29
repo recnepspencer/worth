@@ -23,6 +23,36 @@ pub enum ManagedIndexSourcePreparationDenial {
     PublicCacheIdentityExhausted,
 }
 
+impl std::fmt::Display for ManagedIndexSourcePreparationDenial {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        output.write_str(match self {
+            Self::Content(_) => "managed index source content refused",
+            Self::Source(_) => "managed index source read refused",
+            Self::Provider(_) => "managed index source provider refused",
+            Self::Publication(_) => "managed index source publication refused",
+            Self::Registration(_) => "managed index source registration refused",
+            Self::MissingParticipant => "managed index source participant missing",
+            Self::IncompletePreparation => "managed index source preparation incomplete",
+            Self::ForeignSource => "foreign managed index source",
+            Self::RootUnavailable => "managed index source root unavailable",
+            Self::PredecessorUnavailable { .. } => "managed index source predecessor unavailable",
+            Self::PublicCacheIdentityExhausted => "managed index source cache identity exhausted",
+        })
+    }
+}
+
+impl std::error::Error for ManagedIndexSourcePreparationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Content(cause) => Some(cause),
+            Self::Provider(cause) => Some(cause),
+            Self::Publication(cause) => Some(cause),
+            Self::Registration(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}
+
 impl From<DerivedRelationReadDenial> for ManagedIndexSourcePreparationDenial {
     fn from(cause: DerivedRelationReadDenial) -> Self {
         Self::Source(cause)

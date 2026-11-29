@@ -1,7 +1,7 @@
 //! Semantic denial causes reconstructed from installed rule bindings.
 
 use super::super::capability_registry::{
-    WorthQueryCapabilityDecisionRuleBindings, WorthQueryInstalledCapabilityPlan,
+    RuleId, WorthQueryCapabilityDecisionRuleBindings, WorthQueryInstalledCapabilityPlan,
 };
 use super::super::{
     WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
@@ -16,10 +16,10 @@ pub(super) fn decision_denial_causes(
     recorded: Option<&crate::domain_computation::primary_graph::application_attempt::workflow_transition_program::WorkflowRecordedActorObservation>,
 ) -> Result<Vec<WorthQueryOperationAuthorizationDenialKind>, WorthQueryOperationAuthorizationDenial>
 {
-    let matched = |index: usize| {
+    let matched = |rule: RuleId| {
         evidence
             .rule_decisions()
-            .get(index)
+            .get(rule.ordinal())
             .map(|decision| decision.matched())
             .ok_or_else(|| invalid_policy("capability decision rule evidence"))
     };
@@ -61,7 +61,7 @@ pub(super) fn decision_denial_causes(
 
 fn append_prohibition_causes(
     bindings: &WorthQueryCapabilityDecisionRuleBindings,
-    matched: &impl Fn(usize) -> Result<bool, WorthQueryOperationAuthorizationDenial>,
+    matched: &impl Fn(RuleId) -> Result<bool, WorthQueryOperationAuthorizationDenial>,
     causes: &mut Vec<WorthQueryOperationAuthorizationDenialKind>,
 ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
     for (index, kind) in [

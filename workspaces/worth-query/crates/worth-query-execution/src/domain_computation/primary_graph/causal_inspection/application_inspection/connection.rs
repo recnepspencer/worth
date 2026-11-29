@@ -59,6 +59,8 @@ pub enum WorthQueryProducerConnectionDenial {
 pub enum ConnectionRefusal {
     General(WorthQueryProducerConnectionDenial),
     Output(WorthQueryProducerOutputConnectionDenial),
+    StorageReservation(worth_execution::WorkCeilingDenial),
+    StorageAllocation(std::collections::TryReserveError),
     Capture(
         crate::domain_computation::primary_graph::application_attempt::OutputFieldCaptureFailure,
     ),
@@ -69,13 +71,14 @@ impl From<WorthQueryProducerConnectionDenial> for ConnectionRefusal {
     }
 }
 impl ConnectionRefusal {
-    pub(super) fn kind(&self) -> WorthQueryProducerConnectionDenial {
+    pub(super) fn producer_denial(&self) -> Option<WorthQueryProducerConnectionDenial> {
         match self {
-            Self::General(cause) => *cause,
-            Self::Output(_) => WorthQueryProducerConnectionDenial::OutputUnconnected,
-            Self::Capture(_) => WorthQueryProducerConnectionDenial::Evaluation(
+            Self::General(cause) => Some(*cause),
+            Self::Output(_) => Some(WorthQueryProducerConnectionDenial::OutputUnconnected),
+            Self::StorageReservation(_) | Self::StorageAllocation(_) => None,
+            Self::Capture(_) => Some(WorthQueryProducerConnectionDenial::Evaluation(
                 WorthQueryProducerEvaluationDenial::OriginalCaptureUnavailable,
-            ),
+            )),
         }
     }
 }
@@ -86,12 +89,12 @@ pub struct WorthQueryApplicationProducerConnection {
     source: WorthQueryApplicationCommittedChanges,
     producer: WorthQueryApplicationCommittedChanges,
     output_publication: WorthQueryApplicationCommittedChanges,
-    correspondence: Arc<WorthQueryApplicationOutputCorrespondence>,
-    role: usize,
+    role: String,
     _inputs: FactPayload,
     _disclosure: Arc<OriginalSourceInspectionDisclosure>,
     native: worth_runtime_bridge::facade::BridgeConditionalCausalObservation,
     output_native: worth_runtime_bridge::facade::BridgeConditionalCausalObservation,
+    _role_funding: Option<ExecutionMemoryReservation>,
 }
 
 impl WorthQueryApplicationProducerConnection {
@@ -119,13 +122,9 @@ impl WorthQueryApplicationProducerConnection {
     pub fn output_publication_commit(&self) -> &RelationalCommitReceipt {
         self.output_publication.commit_reference()
     }
-    /// Visits the original declared role roster up to the connected role.
+    /// The original declared role name, retained at connection admission.
     pub fn output_role(&self) -> &str {
-        self.correspondence
-            .native_witness_roles()
-            .nth(self.role)
-            .expect("connected original role")
-            .0
+        &self.role
     }
     /// Current settlement's actual readiness, distinct from execution or suppression.
     pub fn readiness_decision(
@@ -138,20 +137,36 @@ impl WorthQueryApplicationProducerConnection {
     }
 }
 
+pub(super) enum OriginalSourceCandidate<'a> {
+    Comparison(super::request::ComparisonSource<'a>),
+    IndependentlyAdmitted(&'a WorthQueryApplicationCommitReceipt),
+}
+
 pub(super) fn connect<Schema: worth_query_installation::facade::ApplicationSchema>(
     runtime: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<
         Schema,
     >,
     execution: &ExecutionRequest<'_, '_>,
     target: &WorthQueryApplicationInspectionTarget,
-    source: &WorthQueryApplicationCommitReceipt,
+    candidate: OriginalSourceCandidate<'_>,
     diagnostic: &DiagnosticComparisonAdmission<'_>,
     source_diagnostic: Option<&DiagnosticComparisonAdmission<'_>>,
     memory: &mut Option<ExecutionMemoryReservation>,
 ) -> Result<WorthQueryApplicationProducerConnection, CaptureStop<ConnectionRefusal>> {
     use WorthQueryProducerConnectionDenial as Denial;
     run_retained_stage(execution, memory, |context, _| {
+        let source = match &candidate {
+            OriginalSourceCandidate::Comparison(source) => source.receipt(),
+            OriginalSourceCandidate::IndependentlyAdmitted(source) => *source,
+        };
         let disclosure = source::validate(context, target, source)?;
+        if let OriginalSourceCandidate::Comparison(candidate) = &candidate
+            && !candidate.matches(&disclosure)
+        {
+            return Err(MapKernelFailure::Domain(
+                Denial::SourceDisclosureMismatch.into(),
+            ));
+        }
         let original = target
             .original()
             .ok_or(MapKernelFailure::Domain(Denial::ForeignSource.into()))?;
@@ -177,6 +192,7 @@ pub(super) fn connect<Schema: worth_query_installation::facade::ApplicationSchem
             Denial::PerformedInputsUnavailable.into(),
         ))?;
         let observed = overlap::ObservationConnection {
+            execution: *execution,
             original,
             diagnostic,
             layout: &runtime
@@ -203,16 +219,34 @@ pub(super) fn connect<Schema: worth_query_installation::facade::ApplicationSchem
             supplier,
             source_diagnostic,
         )?;
+        let role = supplier
+            .correspondence()
+            .native_witness_role_at(output.role)
+            .ok_or(MapKernelFailure::Domain(Denial::OutputUnconnected.into()))?;
+        let role_name = role.0;
+        let bytes = u64::try_from(role_name.len()).map_err(|_| {
+            MapKernelFailure::Stop(worth_execution::MapKernelStop::WorkCounterOverflow)
+        })?;
+        crate::domain_computation::primary_graph::admitted_capture::checkpoint(context, bytes)
+            .map_err(MapKernelFailure::Stop)?;
+        let role_funding = execution
+            .reserve_retained_memory_in_stage(context, bytes)
+            .map_err(|cause| MapKernelFailure::Domain(ConnectionRefusal::StorageReservation(cause)))?;
+        let mut role = String::new();
+        role.try_reserve_exact(role_name.len()).map_err(|cause| {
+            MapKernelFailure::Domain(ConnectionRefusal::StorageAllocation(cause))
+        })?;
+        role.push_str(role_name);
         Ok(WorthQueryApplicationProducerConnection {
             source: source.committed_changes().clone(),
             producer: changes.clone(),
             output_publication: output.changes,
-            correspondence: supplier.retain_correspondence(),
-            role: output.role,
+            role,
             _inputs: output.inputs,
             _disclosure: disclosure,
             native: native.clone(),
             output_native: output.native,
+            _role_funding: role_funding,
         })
     })
 }
@@ -234,7 +268,7 @@ pub(super) fn explain<Schema: worth_query_installation::facade::ApplicationSchem
             runtime,
             execution,
             target,
-            source,
+            OriginalSourceCandidate::IndependentlyAdmitted(source),
             diagnostic,
             source_diagnostic,
             memory,

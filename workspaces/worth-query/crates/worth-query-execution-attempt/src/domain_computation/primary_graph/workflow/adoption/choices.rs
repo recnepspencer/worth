@@ -44,7 +44,11 @@ impl std::fmt::Display for WorthQueryWorkflowDispositionDenial {
     }
 }
 
-impl std::error::Error for WorthQueryWorkflowDispositionDenial {}
+impl std::error::Error for WorthQueryWorkflowDispositionDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
 
 /// One disposition per inventoried definition and instance.
 ///

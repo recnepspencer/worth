@@ -91,9 +91,9 @@ PHASES = [
     {
         "key": "query-audience-facade-topology",
         "title": "Query Audience Facade Topology",
-        "scope": ["crates/worth-query/", "crates/worth-query-decl/", "crates/worth-query-host/", "crates/worth-query-replay/", "cad/docs/worthy-foundations/NAMING.md"],
+        "scope": ["crates/worth-query/", "crates/worth-query-decl/", "crates/worth-query-host/", "crates/worth-query-cert-replay/", "cad/docs/worthy-foundations/NAMING.md"],
         "acceptance": [
-            "worth-query-decl, worth-query-host, worth-query-replay exist as re-export-only facades over worth-query with doctest-bearing surfaces",
+            "worth-query-decl, worth-query-host, worth-query-cert-replay exist as re-export-only facades over worth-query with doctest-bearing surfaces",
             "an entry-band consumer sees types identical to the engine facade through decl/host (no wrapper drift)",
             "a governed crate taking a direct worth-query dependency is denied with the audience facade named",
             "the audience matrix is recorded in NAMING.md as a framework-family amendment in this change",

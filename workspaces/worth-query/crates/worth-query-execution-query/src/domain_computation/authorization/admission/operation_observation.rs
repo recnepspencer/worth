@@ -77,9 +77,10 @@ where
         scope: OperationScopeObservation<'_>,
     ) -> Result<WorthQueryRetainedAuthorizationDecisionFacts, WorthQueryOperationAuthorizationDenial>
     {
+        let inconsistent = || WorthQueryOperationAuthorizationDenial::inconsistent(operation.operation());
         let snapshot = graph_work
             .mutation_snapshot()
-            .expect("a mutation session owns its admitted snapshot")
+            .ok_or_else(inconsistent)?
             .clone();
         let handle = graph_work
             .mutation_lease()
@@ -88,7 +89,7 @@ where
                     .as_any()
                     .downcast_ref::<crate::domain_computation::primary_graph::WorthQueryApplicationSnapshotLease>()
             })
-            .expect("a mutation session owns its graph handle")
+            .ok_or_else(inconsistent)?
             .handle()
             .clone();
         handle.with_runtime(execution, |relational| {

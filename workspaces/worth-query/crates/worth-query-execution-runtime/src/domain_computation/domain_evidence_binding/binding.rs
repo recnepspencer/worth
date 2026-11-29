@@ -100,4 +100,8 @@ worth_query_admission::query_denial_report!(WorthQueryConvergenceDomainEvidenceB
     }
 });
 
-impl std::error::Error for WorthQueryConvergenceDomainEvidenceBindingDenial {}
+impl std::error::Error for WorthQueryConvergenceDomainEvidenceBindingDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

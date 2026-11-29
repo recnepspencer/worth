@@ -6,6 +6,7 @@
 //! the pinned scope resolves. A refused asker therefore gets the same answer
 //! whether or not a scope exists, at the head or at a pin.
 
+use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
 use super::prepared::{authorization, requirement_for, PreparedEligibility};
 use super::{
     WorthQueryAbilityEligibility as Verdict, WorthQueryAbilityEligibilityDenial as Denial,
@@ -151,7 +152,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let ability = question.ability();
         let execution = phase
             .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|_| authorization(AuthorizationRefusal::ForeignPhase, ability.ability()))?;
+            .map_err(|cause| Denial::Authorization(
+                WorthQueryOperationAuthorizationDenial::foreign_phase(ability.ability(), cause),
+            ))?;
         admit_request(request, ability.ability()).map_err(Denial::Authorization)?;
         let (head, pinned) = self.select_eligibility_bases(&execution, basis)?;
         let binding = self

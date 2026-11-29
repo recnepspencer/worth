@@ -163,4 +163,8 @@ mod court_doors_for_test;
 
 worth_query_admission::query_denial_report!(WorthQueryForeignAdvancementPhase, _denial => worth_query_admission::query_denial_description!("query.runtime.foreign_advancement_phase", Conflict, "Foreign advancement phase denied."));
 
-impl std::error::Error for WorthQueryForeignAdvancementPhase {}
+impl std::error::Error for WorthQueryForeignAdvancementPhase {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

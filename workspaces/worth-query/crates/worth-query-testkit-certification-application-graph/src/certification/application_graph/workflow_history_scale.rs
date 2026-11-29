@@ -15,7 +15,7 @@ pub use worth_query_host::facade::{
 pub use worth_query_installation::facade::{
     WorthQueryApplicationWorkflowResourceCeiling, WorthQueryWorkflowHistoryReconstructionBudget,
 };
-pub use worth_query_replay::facade::WorthQueryCertificationCostRuntimeExt;
+pub use worth_query_cert_replay::facade::WorthQueryCertificationCostRuntimeExt;
 
 pub use super::document_retention_model::{
     host::{publish_on_first_program, DocumentWorkflowRuntime},

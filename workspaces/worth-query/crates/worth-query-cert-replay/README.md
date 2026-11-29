@@ -1,6 +1,6 @@
-# worth-query-replay
+# worth-query-cert-replay
 
-`worth-query-replay` is the cert-band audience facade for Query certification
+`worth-query-cert-replay` is the cert-band audience facade for Query certification
 authority. It re-exports owner types from the Query authority crates without
 wrapping them or creating a second executor, comparator or certification
 model.
@@ -14,7 +14,7 @@ execution lanes while preserving exact type identity with its owner,
 Use the blessed surface:
 
 ```rust
-use worth_query_replay::facade::{
+use worth_query_cert_replay::facade::{
     WorthQueryCertificationCostObservation,
     WorthQueryCertificationCostRuntimeExt,
     WorthQueryCertificationCostScope,

@@ -1,4 +1,13 @@
 //! A fresh ordinary request retains the original funding through every outcome.
+use crate::domain_computation::authorization::{
+    application_disclosure::prepare_funded_pending_disclosure,
+    WorthQueryAdmittedApplicationCapabilityAccess,
+};
+use worth_query_declaration::facade::{
+    application_capability::ApplicationCapabilityRequest,
+    application_query::ApplicationQueryScopeBinding,
+};
+
 mod action;
 mod funding;
 mod source;
@@ -13,11 +22,12 @@ pub use connected::{
     WorthQueryMaterializedConnectedInspectionRequest,
 };
 mod changed;
+pub(in crate::domain_computation::primary_graph::causal_inspection::application_inspection)
+use changed::ComparisonSource;
 pub use changed::{
     WorthQueryChangedInspectionRequest, WorthQueryChangedReferenceOnlyInspectionRequest,
 };
 pub(crate) mod binding;
-mod governed;
 mod rich;
 use super::super::WorthQueryApplicationQueryObservation;
 use super::{
@@ -49,24 +59,51 @@ type PendingInspectionPolicy<'a, Schema, Binding> = dyn FnMut(
     > + 'a;
 
 /// Borrowed original observation and fresh request; construction reads no graph.
-pub struct WorthQueryApplicationInspectionRequest<'a, 'p, 'r, 'o, Schema, Binding> {
+pub struct InspectionOrigin<'a, 'p, 'r, Schema, Original, Binding> {
     runtime: &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     external: &'p WorthQueryAuthenticatedExternalPrincipal<Schema>,
     request: &'r WorthQueryRequestScope,
-    original: &'o WorthQueryApplicationQueryObservation,
+    original: Original,
     allocation_policy: ExecutionAllocationPolicy<'a, 'a>,
     binding: PhantomData<fn() -> Binding>,
 }
 
+pub type WorthQueryApplicationInspectionRequest<'a, 'p, 'r, 'o, Schema, Binding> =
+    InspectionOrigin<'a, 'p, 'r, Schema, &'o WorthQueryApplicationQueryObservation, Binding>;
+
+/// Carries the original request and its selected disclosure posture. Only this
+/// module's transitions can advance the posture, and rich selection owns its policy.
+pub struct InspectionSelection<Request, Posture>(Request, Posture);
+
+impl<Request, Posture: Default> InspectionSelection<Request, Posture> {
+    fn select(request: Request) -> Self {
+        Self(request, Posture::default())
+    }
+}
+
+#[derive(Default)]
+pub struct Explanation;
+#[derive(Default)]
+pub struct ReferenceOnly;
+#[derive(Default)]
+pub struct Evaluated;
+#[derive(Default)]
+pub struct EvaluatedReferenceOnly;
+#[derive(Default)]
+pub struct MaterializedConnection;
+
 /// Selects the meaning established by one genuine completed original query.
-pub struct WorthQueryObservedInspectionRequest<'a, 'p, 'r, 'o, Schema, Binding>(
+pub type WorthQueryObservedInspectionRequest<'a, 'p, 'r, 'o, Schema, Binding> = InspectionSelection<
     WorthQueryApplicationInspectionRequest<'a, 'p, 'r, 'o, Schema, Binding>,
-);
+    Explanation,
+>;
 
 /// Admits the Query reference and fixed metadata without lower-family claims.
-pub struct WorthQueryReferenceOnlyInspectionRequest<'a, 'p, 'r, 'o, Schema, Binding>(
-    WorthQueryApplicationInspectionRequest<'a, 'p, 'r, 'o, Schema, Binding>,
-);
+pub type WorthQueryReferenceOnlyInspectionRequest<'a, 'p, 'r, 'o, Schema, Binding> =
+    InspectionSelection<
+        WorthQueryApplicationInspectionRequest<'a, 'p, 'r, 'o, Schema, Binding>,
+        ReferenceOnly,
+    >;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// Inspects the current occurrence of the original branch, with fresh access.
@@ -79,7 +116,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     where
         Binding: ApplicationQueryBinding<Schema>,
     {
-        WorthQueryApplicationInspectionRequest {
+        InspectionOrigin {
             runtime: self,
             external,
             request,
@@ -96,7 +133,7 @@ impl<'a, 'p, 'r, 'o, Schema, Binding>
     pub fn why_observed(
         self,
     ) -> WorthQueryObservedInspectionRequest<'a, 'p, 'r, 'o, Schema, Binding> {
-        WorthQueryObservedInspectionRequest(self)
+        InspectionSelection::<_, Explanation>::select(self)
     }
 }
 
@@ -106,7 +143,7 @@ impl<'a, 'p, 'r, 'o, Schema, Binding>
     pub fn reference_only(
         self,
     ) -> WorthQueryReferenceOnlyInspectionRequest<'a, 'p, 'r, 'o, Schema, Binding> {
-        WorthQueryReferenceOnlyInspectionRequest(self.0)
+        InspectionSelection::<_, ReferenceOnly>::select(self.0)
     }
 }
 
@@ -125,7 +162,7 @@ where
     where
         'a: 'funding,
     {
-        WorthQueryReferenceOnlyInspectionRequest(
+        InspectionSelection::<_, ReferenceOnly>::select(
             self.0.with_allocation_policy_core(allocation_policy),
         )
     }
@@ -138,17 +175,17 @@ where
     }
 }
 
-impl<'a, 'p, 'r, 'o, Schema, Binding>
-    WorthQueryApplicationInspectionRequest<'a, 'p, 'r, 'o, Schema, Binding>
+impl<'a, 'p, 'r, Schema, Original, Binding>
+    InspectionOrigin<'a, 'p, 'r, Schema, Original, Binding>
 {
     fn with_allocation_policy_core<'funding>(
         self,
         allocation_policy: ExecutionAllocationPolicy<'funding, 'funding>,
-    ) -> WorthQueryApplicationInspectionRequest<'funding, 'p, 'r, 'o, Schema, Binding>
+    ) -> InspectionOrigin<'funding, 'p, 'r, Schema, Original, Binding>
     where
         'a: 'funding,
     {
-        WorthQueryApplicationInspectionRequest {
+        InspectionOrigin {
             runtime: self.runtime,
             external: self.external,
             request: self.request,
@@ -168,4 +205,98 @@ impl<'o, Schema: ApplicationSchema, Binding: ApplicationQueryBinding<Schema>>
     ) -> Result<T, InspectionCause> {
         funding::open(self.runtime, self.request, self.allocation_policy, body)
     }
+}
+
+impl<'o, Schema, Binding> WorthQueryReferenceOnlyInspectionRequest<'_, '_, '_, 'o, Schema, Binding>
+where
+    Schema: ApplicationSchema,
+    Binding: ApplicationQueryBinding<Schema>,
+{
+    pub fn execute_governed<Capability, Operation, Input>(
+        self,
+        capability: WorthQueryAdmittedApplicationCapabilityAccess<
+            Schema,
+            Capability,
+            Operation,
+            Input,
+        >,
+    ) -> Result<WorthQueryObservedApplicationInspection<'o>, WorthQueryApplicationInspectionDenial>
+    where
+        Input: ApplicationCapabilityRequest<
+            Schema,
+            Capability,
+            Scope = <Binding::ScopeBinding as ApplicationQueryScopeBinding<Schema>>::Scope,
+        >,
+    {
+        let runtime = self.0.runtime;
+        let request = self.0.request;
+        self.0
+            .execute_with(|execution, installed, principal, scope, memory| {
+                prepare_capability(
+                    runtime, request, execution, installed, principal, scope, capability, memory,
+                )
+                .map(Some)
+            })
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn prepare_capability<Schema, Binding, Capability, Operation, Input>(
+    runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    request: &WorthQueryRequestScope,
+    execution: &ExecutionRequest<'_, '_>,
+    installed: &worth_query_installation::facade::WorthQueryInstalledApplicationQueryBinding<Schema, Binding>,
+    principal: worth_relational::facade::identity::EntityId,
+    scope: worth_relational::facade::identity::EntityId,
+    capability: WorthQueryAdmittedApplicationCapabilityAccess<Schema, Capability, Operation, Input>,
+    memory: &mut Option<ExecutionMemoryReservation>,
+) -> Result<crate::domain_computation::authorization::application_disclosure::WorthQueryPendingApplicationQueryGovernance, InspectionCause>
+where
+    Schema: ApplicationSchema,
+    Binding: ApplicationQueryBinding<Schema>,
+    Input: ApplicationCapabilityRequest<Schema, Capability,
+        Scope = <Binding::ScopeBinding as ApplicationQueryScopeBinding<Schema>>::Scope>,
+{
+    prepare_funded_pending_disclosure(
+        runtime.inner(),
+        installed.query().binding_identity(),
+        principal,
+        scope,
+        capability,
+        |original| {
+            original.interruption().map_or(Ok(()), |cause| {
+                Err(InspectionCause::Admission(
+                    super::admission::InspectionAdmissionDenial::RequestControl(cause),
+                ))
+            })
+        },
+        || {
+            super::admission::require_request(execution, request)
+                .map_err(InspectionCause::Admission)
+        },
+        || {
+            InspectionCause::Admission(
+                super::admission::InspectionAdmissionDenial::ForeignIssuedAccess,
+            )
+        },
+        |denial| {
+            InspectionCause::Admission(
+                super::admission::InspectionAdmissionDenial::Capability(denial),
+            )
+        },
+        || {
+            InspectionCause::Admission(
+                super::admission::InspectionAdmissionDenial::Governance(
+                    crate::domain_computation::authorization::application_disclosure::WorthQueryApplicationQueryGovernanceDenialKind::CapabilityMismatch,
+                ),
+            )
+        },
+        execution,
+        memory,
+        |cause| {
+            InspectionCause::Admission(super::admission::InspectionAdmissionDenial::Storage(
+                cause,
+            ))
+        },
+    )
 }

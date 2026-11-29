@@ -49,7 +49,6 @@ pub enum WorthQueryProducerEvaluationDecision {
 pub struct WorthQueryApplicationProducerEvaluation {
     source: WorthQueryApplicationCommittedChanges,
     producer: WorthQueryApplicationCommittedChanges,
-    correspondence: Arc<WorthQueryApplicationOutputCorrespondence>,
     evaluation: Arc<ProducerOutputEvaluation>,
     _inputs: FactPayload,
     _disclosure: Arc<OriginalSourceInspectionDisclosure>,
@@ -71,11 +70,7 @@ impl WorthQueryApplicationProducerEvaluation {
         self.producer.commit_reference()
     }
     pub fn output_role(&self) -> &str {
-        self.correspondence
-            .native_witness_roles()
-            .nth(self.compared().role)
-            .expect("admitted output role")
-            .0
+        self.evaluation.role()
     }
     pub fn output_field(
         &self,
@@ -199,6 +194,7 @@ fn evaluate_installed(
             Denial::PerformedInputsUnavailable.into(),
         ))?;
         let observed = overlap::ObservationConnection {
+            execution: *execution,
             original,
             diagnostic,
             layout: fields.layout,
@@ -247,7 +243,14 @@ fn evaluate_installed(
         crate::domain_computation::primary_graph::admitted_capture::checkpoint(context, 1)
             .map_err(MapKernelFailure::Stop)?;
         let compared = require_compared(&evaluation.state).map_err(MapKernelFailure::Domain)?;
-        if !observed_field(&observed, context, compared)? {
+        if !supplier
+            .correspondence()
+            .native_witness_role_at(compared.role)
+            .is_some_and(|(role, _, _, entity)| {
+                role == evaluation.role() && entity == compared.entity
+            })
+            || !observed_field(&observed, context, compared)?
+        {
             return Err(refuse(
                 WorthQueryProducerEvaluationDenial::ObservedFieldUnconnected,
             ));
@@ -255,7 +258,6 @@ fn evaluate_installed(
         Ok(WorthQueryApplicationProducerEvaluation {
             source: source.committed_changes().clone(),
             producer: changes.clone(),
-            correspondence: supplier.retain_correspondence(),
             evaluation: Arc::clone(evaluation),
             _inputs: inputs.clone(),
             _disclosure: disclosure,
@@ -266,7 +268,7 @@ fn refuse(cause: WorthQueryProducerEvaluationDenial) -> MapKernelFailure<Connect
     MapKernelFailure::Domain(WorthQueryProducerConnectionDenial::Evaluation(cause).into())
 }
 fn observed_field(
-    observed: &overlap::ObservationConnection<'_, '_>,
+    observed: &overlap::ObservationConnection<'_, '_, '_, '_>,
     context: &mut MapKernelContext<'_, '_>,
     compared: &crate::domain_computation::primary_graph::application_contribution::ComparedProducerOutput,
 ) -> Result<bool, MapKernelFailure<ConnectionRefusal>> {

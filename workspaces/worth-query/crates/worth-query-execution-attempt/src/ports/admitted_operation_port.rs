@@ -4,6 +4,8 @@
 
 use std::sync::Arc;
 
+pub use crate::domain_computation::authorization::operation_admission::OperationAdmission;
+
 type AdmittedAt = Result<
     worth_foundational::facade::CanonicalTimestamp,
     crate::domain_computation::runtime_time::WorthQueryRuntimeTimeDenial,
@@ -17,6 +19,7 @@ use worth_query_declaration::facade::application_operation::{
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity;
 use worth_query_installation::facade::{
     ApplicationSchemaBindingIdentity, InstalledOperationCatalog, WorthQueryCanonicalWorkEvidence,
+    WorthQueryInstalledApplicationOperation,
 };
 use worth_relational::facade::identity::EntityId;
 use worth_runtime_bridge::facade::BridgeAuthorizationRuntime;
@@ -51,11 +54,13 @@ use crate::domain_computation::provider_session::{
 mod impls;
 
 pub trait AdmittedOperationExecutionPort<Schema, Operation, Input, Scope>: Sized {
-    fn mint(
-        core: WorthQueryAdmittedOperation,
-        tag: BrandTag,
-        capability_input: Option<ApplicationSharedInput<Input>>,
-    ) -> Result<Self, WorthQueryOperationAuthorizationDenial>;
+    fn retain_admission(
+        execution: &ExecutionRequest<'_, '_>,
+        installed: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
+        admission: OperationAdmission<'_, Schema, Scope, Input>,
+    ) -> Result<Self, WorthQueryOperationAuthorizationDenial>
+    where
+        Schema: 'static;
     fn into_read_authorization(self) -> Option<WorthQueryRetainedAuthorizationDecisionFacts>;
     fn reentry_parts(&self) -> (&WorthQueryAdmittedOperation, &BrandTag);
     fn belongs_to(
@@ -124,7 +129,7 @@ pub trait AdmittedOperationExecutionPort<Schema, Operation, Input, Scope>: Sized
     fn scope_entity_kind(&self) -> worth_relational::facade::identity::KindId;
     fn has_elevation_lifecycle_binding(&self) -> bool;
     fn installed_capability_identity(&self) -> Option<[u8; 32]>;
-    fn authorization_mut(&mut self) -> Option<&mut WorthQueryRetainedAuthorizationDecisionFacts>;
+    fn capability_authorization_refresh(&mut self) -> Option<crate::domain_computation::authorization::capability_decision_fact::CapabilityAuthorizationRefresh<'_>>;
     fn authorization(&self) -> Option<&WorthQueryRetainedAuthorizationDecisionFacts>;
     fn take_authorization_dependencies(
         &mut self,
@@ -181,7 +186,6 @@ pub trait AdmittedOperationExecutionPort<Schema, Operation, Input, Scope>: Sized
         &mut self,
         disclosure: Option<Arc<OriginalSourceInspectionDisclosure>>,
     );
-    fn retain_original_program(&mut self, program: Arc<OriginalProgramMeaning>);
     fn original_program(&self) -> Option<&Arc<OriginalProgramMeaning>>;
     fn record_request_identity_work_inner(&mut self, work: ApplicationCanonicalWork);
     fn retain_execution_canonical_work(&mut self, work: WorthQueryCanonicalWorkEvidence);

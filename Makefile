@@ -53,7 +53,7 @@ query-fast: query-test
 .PHONY: query-cold-certification
 query-cold-certification:
 	cargo test --manifest-path $(QUERY_MANIFEST) -p worth-query-execution --lib $(ARGS) -- --test-threads=4
-	cargo test --manifest-path $(QUERY_MANIFEST) -p worth-query-certification -p worth-query-replay $(ARGS)
+	cargo test --manifest-path $(QUERY_MANIFEST) -p worth-query-certification -p worth-query-cert-replay $(ARGS)
 
 # Every suite, or SUITES=relational,bank for a rerun. See the script's header.
 .PHONY: query-gate
@@ -70,7 +70,7 @@ query-workflow-history-scale:
 
 .PHONY: query-closeout
 query-closeout: query-cold-certification
-	cargo test --manifest-path $(QUERY_MANIFEST) --workspace --exclude worth-query-certification --exclude worth-query-replay -- --format terse
+	cargo test --manifest-path $(QUERY_MANIFEST) --workspace --exclude worth-query-certification --exclude worth-query-cert-replay -- --format terse
 
 .PHONY: platform-check
 platform-check:

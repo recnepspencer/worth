@@ -62,4 +62,8 @@ fn validate_entity_key(value: String) -> Result<String, WorthQueryApplicationEnt
 
 worth_query_admission::query_denial_report!(WorthQueryApplicationEntityKeyDenial, _denial => worth_query_admission::query_denial_description!("query.contracts.application_entity_key", InvalidInput, "The application entity key is not a bounded canonical identifier."));
 
-impl std::error::Error for WorthQueryApplicationEntityKeyDenial {}
+impl std::error::Error for WorthQueryApplicationEntityKeyDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

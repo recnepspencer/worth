@@ -159,7 +159,7 @@ headers, diagnostics, inspector backing, unpublished candidate roots and
 transaction working sets are excluded. Concurrent reader release and lazy
 residency remain observations made during the owner walk, not an atomic heap
 snapshot. For application certification, import
-`WorthQueryCertificationCostRuntimeExt` from `worth-query-replay::facade` and call
+`WorthQueryCertificationCostRuntimeExt` from `worth-query-cert-replay::facade` and call
 `runtime.observe_certification_retained_storage(&phase)` in a fresh advancement.
 
 ### Publish semantic aspect changes

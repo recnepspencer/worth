@@ -32,7 +32,11 @@ fn test_root() -> PathBuf {
     );
     // Framework Query packages are configured in road1.toml and live in their
     // dedicated workspace for orientation generation.
-    for package in ["worth-query-decl", "worth-query-host", "worth-query-replay"] {
+    for package in [
+        "worth-query-decl",
+        "worth-query-host",
+        "worth-query-cert-replay",
+    ] {
         copy_dir(
             &workspace_root()
                 .join("workspaces/worth-query/crates")

@@ -1,5 +1,5 @@
 [package]
-name = "worth-query-replay"
+name = "worth-query-cert-replay"
 edition.workspace = true
 rust-version.workspace = true
 version.workspace = true

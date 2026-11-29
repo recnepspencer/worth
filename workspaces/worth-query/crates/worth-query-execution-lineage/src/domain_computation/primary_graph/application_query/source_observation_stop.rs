@@ -98,6 +98,37 @@ impl SourceQueryObservationStop {
     }
 }
 
+impl std::fmt::Display for SourceQueryObservationStop {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let message = match self {
+            Self::CurrentControl(_) => "source query control refused",
+            Self::ManagedIndex(_) => "source query managed index refused",
+            Self::Installation(_) => "source query installation refused",
+            Self::Principal(_) => "source query principal refused",
+            Self::Scope(_) => "source query scope refused",
+            Self::Admission(_) => "source query admission refused",
+            Self::Preparation { .. } => "source query preparation refused",
+            Self::Read(_) => "source query read refused",
+            Self::Basis(_) => "source query basis refused",
+            Self::Missing => "source query output missing",
+            Self::Ambiguous => "source query output ambiguous",
+            Self::ForeignClosure => "source query belongs to another closure",
+            Self::SourceFacts(_) => "source query facts refused",
+        };
+        output.write_str(message)
+    }
+}
+
+impl std::error::Error for SourceQueryObservationStop {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Installation(cause) => Some(cause),
+            Self::Scope(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SourceQueryPreparationPhase {
     Parameters,

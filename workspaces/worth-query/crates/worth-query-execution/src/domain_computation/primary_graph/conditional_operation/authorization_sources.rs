@@ -37,7 +37,14 @@ impl std::fmt::Display for WorthQueryTemporalQueryAuthorizationDenial {
         }
     }
 }
-impl std::error::Error for WorthQueryTemporalQueryAuthorizationDenial {}
+impl std::error::Error for WorthQueryTemporalQueryAuthorizationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Query(cause) => Some(cause),
+            Self::Authorization(cause) => Some(cause),
+        }
+    }
+}
 /// How a conditional operation admits the query that reconstructs its pending
 /// temporal intents.
 ///

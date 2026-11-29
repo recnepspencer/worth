@@ -46,7 +46,19 @@ impl std::fmt::Display for FragmentDenial {
         write!(f, "fragment access refused: {self:?}")
     }
 }
-impl std::error::Error for FragmentDenial {}
+impl std::error::Error for FragmentDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Record(cause) => Some(cause),
+            Self::Encode { cause, .. } => Some(cause),
+            Self::Resolution(cause) => Some(cause),
+            Self::Read(cause) => Some(cause),
+            Self::Write(cause) => Some(cause),
+            Self::DecodeControl { cause, .. } => Some(cause),
+            _ => None,
+        }
+    }
+}
 impl From<RecordRefusal> for FragmentDenial {
     fn from(value: RecordRefusal) -> Self {
         Self::Record(value)

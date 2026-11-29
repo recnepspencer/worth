@@ -53,12 +53,42 @@ impl WorthQueryAuthorizationDecisionFact {
     }
 
     pub fn from_conventional_observation(
-        _permit: crate::domain_computation::authorization::admission::WorthQueryConventionalAuthorizationDecisionPermit,
         session_identity: crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity,
+        requirement: &worth_query_installation::facade::WorthQueryInstalledAbilityRequirement,
         relational: RelationalAuthorizationObservationEvidence,
         bridge: BridgeAuthorizationDecisionEvidence,
-    ) -> Self {
-        Self::mint(session_identity, relational, bridge)
+    ) -> Result<Self, super::super::WorthQueryOperationAuthorizationDenial> {
+        use super::super::{
+            WorthQueryOperationAuthorizationDenial as Denial,
+            WorthQueryOperationAuthorizationDenialKind as Kind,
+            WorthQueryOperationAuthorizationRefusalKind as Refusal,
+        };
+        if !bridge.is_allowed() {
+            return Err(Denial::new(Kind::Refused(Refusal::PermissionDenied), requirement.policy()));
+        }
+        if !bridge_matches(&relational, &bridge) {
+            return Err(Denial::new(Kind::Refused(Refusal::InconsistentDecision), requirement.policy()));
+        }
+        Ok(Self::mint(session_identity, relational, bridge))
+    }
+
+    pub(in crate::domain_computation::authorization) fn admits_conventional_operation(
+        &self,
+        registry: &super::super::installed_policy::WorthQueryInstalledAuthorizationRegistry,
+        requirement: &worth_query_installation::facade::WorthQueryInstalledAbilityRequirement,
+        principal: worth_relational::facade::identity::EntityId,
+        scope: worth_relational::facade::identity::EntityId,
+        snapshot: Option<&worth_relational::facade::snapshots::SnapshotHandle>,
+    ) -> bool {
+        let Ok(policy) = registry.policy(requirement) else {
+            return false;
+        };
+        self.bridge.correspondence() == policy.correspondence()
+            && registry.bridge().retains(&self.bridge)
+            && bridge_matches(&self.relational, &self.bridge)
+            && self.relational.principal() == principal
+            && self.relational.scope() == scope
+            && Some(self.relational.snapshot()) == snapshot
     }
 
     fn mint(

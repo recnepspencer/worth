@@ -102,4 +102,8 @@ pub(super) fn observe_managed_run_safe_point(
 
 worth_query_admission::query_denial_report!(WorthQueryManagedSafePointFailure, _denial => worth_query_admission::query_denial_description!("query.runtime.managed_safe_point", InvalidInput, "Managed safe point failed."));
 
-impl std::error::Error for WorthQueryManagedSafePointFailure {}
+impl std::error::Error for WorthQueryManagedSafePointFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

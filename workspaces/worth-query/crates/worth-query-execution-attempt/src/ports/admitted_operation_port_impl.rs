@@ -5,12 +5,15 @@ impl<Schema, Operation, Input, Scope>
     AdmittedOperationExecutionPort<Schema, Operation, Input, Scope>
     for WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>
 {
-    fn mint(
-        core: WorthQueryAdmittedOperation,
-        tag: BrandTag,
-        capability_input: Option<ApplicationSharedInput<Input>>,
-    ) -> Result<Self, WorthQueryOperationAuthorizationDenial> {
-        Self::mint(core, tag, capability_input)
+    fn retain_admission(
+        execution: &ExecutionRequest<'_, '_>,
+        installed: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
+        admission: OperationAdmission<'_, Schema, Scope, Input>,
+    ) -> Result<Self, WorthQueryOperationAuthorizationDenial>
+    where
+        Schema: 'static,
+    {
+        Self::retain_admission(execution, installed, admission)
     }
     fn into_read_authorization(self) -> Option<WorthQueryRetainedAuthorizationDecisionFacts> {
         Self::into_read_authorization(self)
@@ -112,8 +115,8 @@ impl<Schema, Operation, Input, Scope>
     fn installed_capability_identity(&self) -> Option<[u8; 32]> {
         Self::installed_capability_identity(self)
     }
-    fn authorization_mut(&mut self) -> Option<&mut WorthQueryRetainedAuthorizationDecisionFacts> {
-        Self::authorization_mut(self)
+    fn capability_authorization_refresh(&mut self) -> Option<crate::domain_computation::authorization::capability_decision_fact::CapabilityAuthorizationRefresh<'_>>{
+        Self::capability_authorization_refresh(self)
     }
     fn authorization(&self) -> Option<&WorthQueryRetainedAuthorizationDecisionFacts> {
         Self::authorization(self)
@@ -273,9 +276,6 @@ impl<Schema, Operation, Input, Scope>
         disclosure: Option<Arc<OriginalSourceInspectionDisclosure>>,
     ) {
         Self::retain_original_inspection_disclosure(self, disclosure)
-    }
-    fn retain_original_program(&mut self, program: Arc<OriginalProgramMeaning>) {
-        Self::retain_original_program(self, program)
     }
     fn original_program(&self) -> Option<&Arc<OriginalProgramMeaning>> {
         Self::original_program(self)

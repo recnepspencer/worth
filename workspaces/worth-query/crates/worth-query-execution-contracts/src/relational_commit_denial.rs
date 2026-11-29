@@ -304,4 +304,8 @@ worth_query_admission::query_denial_report!(RelationalPreEffectDenial, denial =>
     }
 });
 
-impl std::error::Error for RelationalPreEffectDenial {}
+impl std::error::Error for RelationalPreEffectDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

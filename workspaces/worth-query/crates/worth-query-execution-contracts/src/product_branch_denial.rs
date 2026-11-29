@@ -328,4 +328,8 @@ worth_query_admission::query_denial_report!(
         .report_description()
 );
 
-impl std::error::Error for WorthQueryBridgeBasisRefusal {}
+impl std::error::Error for WorthQueryBridgeBasisRefusal {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.0)
+    }
+}

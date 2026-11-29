@@ -250,4 +250,8 @@ pub struct WorthQueryEvidenceIdentityDerivationDenial {
 
 worth_query_admission::query_denial_report!(WorthQueryEvidenceIdentityDerivationDenial, _denial => worth_query_admission::query_denial_description!("query.diagnostics.evidence_identity_derivation", InvalidInput, "Evidence identity derivation denied."));
 
-impl std::error::Error for WorthQueryEvidenceIdentityDerivationDenial {}
+impl std::error::Error for WorthQueryEvidenceIdentityDerivationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.cause)
+    }
+}

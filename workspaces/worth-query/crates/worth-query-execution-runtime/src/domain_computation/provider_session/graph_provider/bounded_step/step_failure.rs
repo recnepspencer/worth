@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use super::{WorthQueryGraphProviderStepDenial, WorthQueryGraphProviderStepDenialKind};
 use crate::domain_computation::WorthQueryGraphProviderFailure;
 
@@ -12,10 +10,16 @@ pub enum WorthQueryGraphProviderStepInvocationDisposition {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryGraphProviderStepFailureEvidence {
-    invocation: WorthQueryGraphProviderStepInvocationDisposition,
-    invocation_failure_detail: Option<Arc<str>>,
-    latched_provider_failure_detail: Option<Arc<str>>,
+    invocation: StepInvocation,
+    latched_provider_failure: Option<WorthQueryGraphProviderFailure>,
     governed_denial: Option<WorthQueryGraphProviderStepDenial>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum StepInvocation {
+    Returned,
+    Rejected(WorthQueryGraphProviderFailure),
+    Panicked,
 }
 
 impl WorthQueryGraphProviderStepFailureEvidence {
@@ -24,10 +28,8 @@ impl WorthQueryGraphProviderStepFailureEvidence {
         provider_failure: Option<WorthQueryGraphProviderFailure>,
     ) -> Self {
         Self {
-            invocation: WorthQueryGraphProviderStepInvocationDisposition::Returned,
-            invocation_failure_detail: None,
-            latched_provider_failure_detail: provider_failure
-                .map(|failure| Arc::from(failure.detail())),
+            invocation: StepInvocation::Returned,
+            latched_provider_failure: provider_failure,
             governed_denial,
         }
     }
@@ -38,10 +40,8 @@ impl WorthQueryGraphProviderStepFailureEvidence {
         latched_provider_failure: Option<WorthQueryGraphProviderFailure>,
     ) -> Self {
         Self {
-            invocation: WorthQueryGraphProviderStepInvocationDisposition::Rejected,
-            invocation_failure_detail: Some(Arc::from(failure.detail())),
-            latched_provider_failure_detail: latched_provider_failure
-                .map(|failure| Arc::from(failure.detail())),
+            invocation: StepInvocation::Rejected(failure),
+            latched_provider_failure,
             governed_denial,
         }
     }
@@ -51,30 +51,38 @@ impl WorthQueryGraphProviderStepFailureEvidence {
         provider_failure: Option<WorthQueryGraphProviderFailure>,
     ) -> Self {
         Self {
-            invocation: WorthQueryGraphProviderStepInvocationDisposition::Panicked,
-            invocation_failure_detail: None,
-            latched_provider_failure_detail: provider_failure
-                .map(|failure| Arc::from(failure.detail())),
+            invocation: StepInvocation::Panicked,
+            latched_provider_failure: provider_failure,
             governed_denial,
         }
     }
 
     pub const fn invocation(&self) -> WorthQueryGraphProviderStepInvocationDisposition {
-        self.invocation
+        match self.invocation {
+            StepInvocation::Returned => WorthQueryGraphProviderStepInvocationDisposition::Returned,
+            StepInvocation::Rejected(_) => {
+                WorthQueryGraphProviderStepInvocationDisposition::Rejected
+            }
+            StepInvocation::Panicked => WorthQueryGraphProviderStepInvocationDisposition::Panicked,
+        }
     }
 
     pub fn provider_failure_detail(&self) -> Option<&str> {
-        self.invocation_failure_detail
-            .as_deref()
-            .or(self.latched_provider_failure_detail.as_deref())
+        self.invocation_failure_detail()
+            .or_else(|| self.latched_provider_failure_detail())
     }
 
     pub fn invocation_failure_detail(&self) -> Option<&str> {
-        self.invocation_failure_detail.as_deref()
+        match &self.invocation {
+            StepInvocation::Rejected(cause) => Some(cause.detail()),
+            StepInvocation::Returned | StepInvocation::Panicked => None,
+        }
     }
 
     pub fn latched_provider_failure_detail(&self) -> Option<&str> {
-        self.latched_provider_failure_detail.as_deref()
+        self.latched_provider_failure
+            .as_ref()
+            .map(WorthQueryGraphProviderFailure::detail)
     }
 
     pub const fn governed_denial_kind(&self) -> Option<WorthQueryGraphProviderStepDenialKind> {

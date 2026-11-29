@@ -13,7 +13,7 @@
 |---|---|
 | Writing application code: a schema, operations, handlers, queries, or a host that installs and runs them | The [API Map](../../../docs/api.md), then the [`worth-query-decl` README](../crates/worth-query-decl/README.md) and the [`worth-query-host` README](../crates/worth-query-host/README.md) |
 | Learning what happens to a request and what each outcome means | [How WORTH Works §9 to §14](../../../docs/how-it-works.md#9-query-the-life-of-one-request) |
-| Writing certification cost evidence | [API Map §4](../../../docs/api.md#4-certification-api) and the [`worth-query-replay` README](../crates/worth-query-replay/README.md) |
+| Writing certification cost evidence | [API Map §4](../../../docs/api.md#4-certification-api) and the [`worth-query-cert-replay` README](../crates/worth-query-cert-replay/README.md) |
 | Looking up a term such as *basis*, *performed*, or *settled* | The [Glossary](../../../docs/glossary.md) |
 
 This page covers the remaining case: you are **changing the Query engine
@@ -67,12 +67,12 @@ behavior.
 |---|---|---|
 | `worth-query-decl` | Application declarations, from `entry`-band and `cert`-band crates | Declaration modules and macros from `worth-query-declaration`, its only dependency |
 | `worth-query-host` | Application hosts, from `entry`-band and `cert`-band crates | Namespaces from `worth-query-admission`, `worth-query-declaration`, `worth-query-execution`, `worth-query-installation`, and `worth-query-publication` |
-| `worth-query-replay` | Certification only, from `cert`-band crates | Certification-cost types from `worth-query-execution`, its only dependency |
+| `worth-query-cert-replay` | Certification only, from `cert`-band crates | Certification-cost types from `worth-query-execution`, its only dependency |
 | `worth-query-certification` | Certification only | Provider comparison and hostile scenarios, with no construction authority |
 
 `tools/boundary-check/snapshots/facades.toml` snapshots the exports of
 `worth-query-decl`, `worth-query-host`, `worth-query-host::primary_graph`,
-`worth-query-replay`, and
+`worth-query-cert-replay`, and
 `worth-query-certification`. Adding, removing, or renaming one of those exports
 is a deliberate snapshot update, not a side effect.
 
@@ -226,7 +226,7 @@ a maintainer keeps when changing the facades.
   not preserve an obsolete path by re-exporting the same types from a second
   authority lane.
 - **Certification evidence stays in certification.** Engine workflow replay
-  was retired with the `worth-query` engine. `worth-query-replay` is the
+  was retired with the `worth-query` engine. `worth-query-cert-replay` is the
   cost-evidence facade:
   `WorthQueryCertificationCostRuntimeExt` and a bounded
   `WorthQueryCertificationCostScope`. Neither may enter application or host

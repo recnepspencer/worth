@@ -10,6 +10,7 @@ use worth_query_execution_attempt::facade::domain_computation::authorization::ca
 mod installed_basis;
 mod prepared_read;
 
+use super::capability_decision_fact::CapabilityAuthorizationRefresh;
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::delegation_admission::WorthQueryCapabilityObservationSource;
@@ -48,7 +49,7 @@ where
         })?;
         self.refresh_capability_authorization(
             execution,
-            authorization,
+            &mut authorization.refresh(),
             graph_work.identity(),
             product,
         )
@@ -93,35 +94,30 @@ where
                     &operation,
                 )
             })?;
-        let authorization = admission.authorization_mut().ok_or_else(|| {
-            denial(
-                WorthQueryOperationAuthorizationDenialKind::Refused(
-                    AuthorizationRefusal::InconsistentDecision,
-                ),
-                &operation,
-            )
-        })?;
-        if !authorization.belongs_to_session(session_identity) {
-            return Err(denial(
-                WorthQueryOperationAuthorizationDenialKind::Refused(
-                    AuthorizationRefusal::InconsistentDecision,
-                ),
-                "retained capability authorization",
-            ));
-        }
-        let capability = authorization
-            .capability_authorization_mut()
+        let mut capability = admission
+            .capability_authorization_refresh()
             .ok_or_else(|| {
                 denial(
                     WorthQueryOperationAuthorizationDenialKind::Refused(
                         AuthorizationRefusal::InconsistentDecision,
                     ),
-                    "retained capability authorization",
+                    &operation,
                 )
             })?;
+        if !capability
+            .authorization()
+            .belongs_to_session(session_identity)
+        {
+            return Err(denial(
+                WorthQueryOperationAuthorizationDenialKind::Refused(
+                    AuthorizationRefusal::InconsistentDecision,
+                ),
+                &operation,
+            ));
+        }
         self.refresh_capability_authorization(
             execution,
-            capability,
+            &mut capability,
             session_identity,
             product.read_lease_ref(),
         )?;
@@ -131,19 +127,24 @@ where
     fn refresh_capability_authorization(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        authorization: &mut WorthQueryRetainedCapabilityAuthorization,
+        authorization: &mut CapabilityAuthorizationRefresh<'_>,
         session_identity: crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity,
         product: &crate::basis::WorthQueryProductObservationLease,
     ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
         let refresh = self.prepare_capability_refresh(
-            authorization.request(),
-            authorization.capability_authority_identity(),
+            authorization.authorization().request(),
+            authorization
+                .authorization()
+                .capability_authority_identity(),
             session_identity,
             product,
             WorthQueryCapabilityRefreshTime::Fresh,
         )?;
-        let observed =
-            self.observe_active_capability_refresh(execution, authorization, &refresh)?;
+        let observed = self.observe_active_capability_refresh(
+            execution,
+            authorization.authorization(),
+            &refresh,
+        )?;
         self.replace_active_capability_decision(authorization, &refresh, observed)?;
         self.refresh_supporting_authorization(execution, authorization, &refresh)
     }
@@ -244,11 +245,11 @@ where
 
     fn replace_active_capability_decision(
         &self,
-        authorization: &mut WorthQueryRetainedCapabilityAuthorization,
+        authorization: &mut CapabilityAuthorizationRefresh<'_>,
         refresh: &WorthQueryCapabilityRefresh<'_>,
         observed: super::capability_observation::WorthQueryObservedCapabilityDecision,
     ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
-        let grant = authorization.grant();
+        let grant = authorization.authorization().grant();
         let (fact, expiry) = observed.into_refresh_for_grant(grant).map_err(|()| {
             denial(
                 WorthQueryOperationAuthorizationDenialKind::Refused(
@@ -279,10 +280,10 @@ where
     fn refresh_supporting_authorization(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        authorization: &mut WorthQueryRetainedCapabilityAuthorization,
+        authorization: &mut CapabilityAuthorizationRefresh<'_>,
         primary: &WorthQueryCapabilityRefresh<'_>,
     ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
-        let Some(supporting) = authorization.supporting_mut() else {
+        let Some(supporting) = authorization.supporting() else {
             return Ok(());
         };
         let refresh = self.prepare_capability_refresh(
@@ -298,8 +299,8 @@ where
             .into_decision_for_grant(supporting.grant())
             .map_err(|()| inconsistent_refresh(&refresh))?;
         let replacement_denial = inconsistent_refresh(&refresh);
-        supporting
-            .replace_current_session(refresh.session, refresh.sample, decision)
+        authorization
+            .replace_supporting_decision(refresh.session, refresh.sample, decision)
             .map_err(|()| replacement_denial)
     }
 

@@ -61,7 +61,7 @@ fn bank_schema_source_has_no_raw_query_descriptor_or_dynamic_key_lane() {
         "worth-query-declaration",
         "worth-query-installation",
         "worth-query-execution",
-        "worth-query-replay",
+        "worth-query-cert-replay",
         "worth-runtime-bridge",
         "worth-relational",
     ] {

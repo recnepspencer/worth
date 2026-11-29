@@ -299,4 +299,11 @@ worth_query_admission::query_denial_report!(WorthQueryApplicationBasisRegistrati
     }
 });
 
-impl std::error::Error for WorthQueryApplicationBasisRegistrationDenial {}
+impl std::error::Error for WorthQueryApplicationBasisRegistrationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Basis(cause) => Some(cause),
+            Self::Snapshot(cause) => Some(cause),
+        }
+    }
+}

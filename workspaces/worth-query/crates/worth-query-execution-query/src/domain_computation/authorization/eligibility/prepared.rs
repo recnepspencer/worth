@@ -251,6 +251,49 @@ pub(super) fn observe_ability_on<Schema: ApplicationSchema, Scope>(
         .map_err(Denial::Authorization)
 }
 
+/// Retain only the inventory's projected verdicts; raw decisions stay inside
+/// the one access to this selected Native basis.
+pub(super) fn scan_abilities_on<'r, Schema: ApplicationSchema, Scope, T>(
+    site: PolicyDecisionSite<'_, '_, Schema>,
+    native: &mut ApplicationQueryNativeAccess<'_>,
+    scope: &WorthQueryApplicationEntityIdentity<Schema, Scope>,
+    principal_entity_id: EntityId,
+    requirements: impl IntoIterator<Item = &'r WorthQueryInstalledAbilityRequirement>,
+    mut project: impl FnMut(&WorthQueryInstalledAbilityRequirement, WorthQueryInstalledPolicyDecision) -> T,
+) -> Result<Vec<T>, Denial> {
+    use crate::domain_computation::authorization::admission::requirement_observation::{
+        scan_installed_abilities, AuthorizationMode,
+    };
+    let mut requirements = requirements.into_iter().peekable();
+    let Some(&first) = requirements.peek() else { return Ok(Vec::new()) };
+    let subject_name = first.policy();
+    let graph = site.runtime.runtime.primary_graph().ok_or_else(|| {
+        authorization(AuthorizationRefusal::ForeignRuntime, subject_name)
+    })?;
+    native.with_runtime(
+        graph,
+        site.execution,
+        || foreign_runtime(subject_name),
+        |relational| {
+            let subject = WorthQueryInstalledPolicySubject {
+                relational,
+                snapshot: site.selected.application_basis().snapshot_handle().clone(),
+                principal_entity_id,
+                scope_identity: scope,
+                binding_identity: site.binding_identity,
+            };
+            scan_installed_abilities(
+                site.execution,
+                site.runtime,
+                &subject,
+                requirements,
+                AuthorizationMode::exact_scope(),
+                |requirement, decision| Ok(project(requirement, decision)),
+            )
+        }
+    ).map_err(Denial::Authorization)
+}
+
 /// The installed requirement for `ability`, whose policy paths must all start
 /// at the binding's principal entity.
 pub(super) fn requirement_for<'a, Schema, Context>(
