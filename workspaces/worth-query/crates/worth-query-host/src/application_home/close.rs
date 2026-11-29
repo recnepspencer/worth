@@ -157,7 +157,7 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Sche
             None => self
                 .query
                 .preflight_memory_world_close(request)
-                .map_err(|cause| ApplicationHomeCloseDenial::World(cause.into())),
+                .map_err(ApplicationHomeCloseDenial::World),
         };
         if let Err(cause) = world_admission {
             return Err(WorthQueryApplicationHomeCloseRefused::from_custody(

@@ -123,7 +123,13 @@ pub(in crate::harness::tests::pricing_shock) fn read_cost(
         .observation()
         .read_planned_packet(execution)
         .unwrap();
-    let value = result.records()[0].validated_value_posture().unwrap();
+    recorded_cost(&result.records()[0])
+}
+
+pub(in crate::harness::tests::pricing_shock) fn recorded_cost(
+    record: &crate::facade::ValidatedSnapshotReadRecord,
+) -> String {
+    let value = record.validated_value_posture().unwrap();
     let worth_foundational::facade::ContractValidatedAspectValueView::Struct(cost) =
         value.payload().view()
     else {

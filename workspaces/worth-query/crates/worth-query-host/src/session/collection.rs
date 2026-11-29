@@ -12,6 +12,9 @@ use worth_query_publication::facade::application_entry::WorthQueryCollectionShap
 
 use super::{QueryBinding, QueryMarker, QueryRow, WorthQueryHostSession};
 
+type QueryPrincipalIdentity<S, I> =
+    <QueryBinding<S, I> as ApplicationQueryBinding<S>>::PrincipalIdentity;
+
 type Denial = WorthQueryCollectionShapingDenial;
 
 impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Program> {
@@ -25,15 +28,14 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
     where
         Intent: ApplicationQueryIntent<Schema>,
         <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::ScopeBinding:
-            ApplicationQueryScopeResolution<
-                Schema,
-                <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
-            >,
-        QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
+            ApplicationQueryScopeResolution<Schema, QueryPrincipalIdentity<Schema, Intent>>,
+        QueryRow<Schema, Intent>:
+            WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
     {
         self.with_query(intent, |query, phase| {
             query.query_summary_in_advancement(phase, identity, accumulate)
-        }).map_err(Denial::Query)?
+        })
+        .map_err(Denial::from)?
     }
 
     /// Calculate one derived value per disclosed row.
@@ -45,14 +47,14 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
     where
         Intent: ApplicationQueryIntent<Schema>,
         <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::ScopeBinding:
-            ApplicationQueryScopeResolution<
-                Schema,
-                <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
-            >,
-        QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
+            ApplicationQueryScopeResolution<Schema, QueryPrincipalIdentity<Schema, Intent>>,
+        QueryRow<Schema, Intent>:
+            WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
     {
-        self.with_query(intent, |query, phase| query.query_derived_in_advancement(phase, project))
-            .map_err(Denial::Query)?
+        self.with_query(intent, |query, phase| {
+            query.query_derived_in_advancement(phase, project)
+        })
+        .map_err(Denial::from)?
     }
 
     /// Fold disclosed rows into groups and return groups in ascending key order.
@@ -66,14 +68,13 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
     where
         Intent: ApplicationQueryIntent<Schema>,
         <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::ScopeBinding:
-            ApplicationQueryScopeResolution<
-                Schema,
-                <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
-            >,
-        QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
+            ApplicationQueryScopeResolution<Schema, QueryPrincipalIdentity<Schema, Intent>>,
+        QueryRow<Schema, Intent>:
+            WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
     {
         self.with_query(intent, |query, phase| {
             query.query_rollup_in_advancement(phase, identity, key, accumulate)
-        }).map_err(Denial::Query)?
+        })
+        .map_err(Denial::from)?
     }
 }

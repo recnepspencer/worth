@@ -46,7 +46,9 @@ impl TzifRules {
         let indices = cursor.take(Some(header.timecnt))?;
         let types = cursor.take(header.typecnt.checked_mul(TTINFO_BYTES))?;
         let offsets = types
-            .chunks_exact(TTINFO_BYTES)
+            .as_chunks::<TTINFO_BYTES>()
+            .0
+            .iter()
             .map(|ttinfo| {
                 let seconds = i32::from_be_bytes([ttinfo[0], ttinfo[1], ttinfo[2], ttinfo[3]]);
                 WorthQueryUtcOffset::from_seconds_east(seconds).map_err(|_| Denial::MalformedZone)

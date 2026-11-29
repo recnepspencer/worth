@@ -59,15 +59,16 @@ through `HomeOpenPhase` and keeps its retry or close custody with the owner.
 |---|---|
 | Inspect and maintain physical storage | `home.storage()` for blobs, scrub, reclaim, frontier retention, residency and Native MVCC counters |
 | Inspect installed branches and fork retained history | `home.branches()` for exact ancestry, retained forks, previews and program adoption |
-| Receive or maintain signed callbacks | `home.inbound()` for installed completion, receive, bounded maintenance and the next cleanup wake |
+| Receive or maintain signed callbacks | `home.inbound()` for installed completion, receive, bounded maintenance and the next cleanup wake. Use `.authenticate(..)?.correlate()?.accept()?.execute(..)` for staged receipt and `.cleanup_completed(..)` for bounded expiry of settled message custody. |
 | Read the canonical publication journal | `home.streams().performed_publication_page(..)` |
 | Compose mutations sharing an advancement | `session.batch().edit_envelope(..)` or `session.batch().runtime_stages(..)` |
 | Group edits on an isolated preview | `session.workspace().begin_gesture(..)` lends a Session on the gesture branch. Cancel it or hand the exact preview to the Home operator for adoption. |
 | Traverse a disclosed self-relation | `session.graph().walk(..)`, `.closure(..)` and `.reaches(..)` |
 | Open or poll live reads | `session.live()` for effect deltas, whole-result subscriptions and managed-index watches |
 | Run an installed workflow or resource request | `session.workflows().with_request(..)` or `session.resources().with_request(..)` |
-| Inspect a clock or execute computation | `session.schedule().next_wake(..)`, `session.compute().dry_run(..)` or `.demand(..)` |
+| Inspect a clock or execute computation | `session.schedule().next_wake(..)`, `session.compute().dry_run(..)` or `.demand(..)`. Turn an admitted demand into an owned continuation with `.into_continuation()` and advance it through `session.compute().advance_demand(..)` under a fresh request after cancellation. |
 | Inspect governing facts or progress retained recovery | `session.authority()`, `session.audit()` and `session.recovery()` |
+| Fund a command with the Session's installed program and principal binding | `session.authority().with_command::<Model, _>(..)` lends a request and its live advancement to the command. |
 | Open portable program archives | `worth_query_host::packages` |
 
 ### Unified Application DX Quick Reference (Target DX #1–#8)

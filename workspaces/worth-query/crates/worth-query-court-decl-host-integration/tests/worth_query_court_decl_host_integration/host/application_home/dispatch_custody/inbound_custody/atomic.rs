@@ -2,6 +2,10 @@
 use super::*;
 use dispatch::{
     inbound_action::AtomicNoticeIntent, inbound_source::AtomicNotice, notify::NotifyAccountBalance,
+    schema::{DispatchIdentityBinding, ExternalMapping, Principal},
+};
+use worth_query_decl::facade::application_schema::{
+    ApplicationBindingContext, ApplicationPrincipalBindingRef, U64ApplicationValueBinding,
 };
 use worth_query_host::facade::runtime::time::TimeSampler;
 use worth_query_host::facade::{
@@ -9,8 +13,37 @@ use worth_query_host::facade::{
         WorthQueryAdmissionClock, WorthQueryAuthenticatedExternalPrincipal,
     },
     application_entry::WorthQueryApplicationInboundOccurrencesExt,
-    primary_graph::WorthQueryInboundVerifierInstallationDenial, runtime::ExecutionAllocationPolicy,
+    primary_graph::WorthQueryInboundVerifierInstallationDenial,
+    PrincipalModel,
 };
+
+struct DispatchPrincipalModel;
+
+impl PrincipalModel<DispatchHomeSchema> for DispatchPrincipalModel {
+    type Context = Self;
+}
+
+impl ApplicationBindingContext<DispatchHomeSchema> for DispatchPrincipalModel {
+    type PrincipalBinding = DispatchIdentityBinding;
+    type Mapping = ExternalMapping;
+    type Principal = Principal;
+    type PrincipalIdentity = u64;
+    type PrincipalIdentityBinding = U64ApplicationValueBinding;
+    type IdempotencyKey = u64;
+    type DenialBinding = dispatch::notify::BalanceDenialBinding;
+    const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.host.dispatch-home.court.v1";
+
+    fn principal_binding() -> ApplicationPrincipalBindingRef<
+        DispatchHomeSchema,
+        DispatchIdentityBinding,
+        ExternalMapping,
+        Principal,
+        u64,
+        U64ApplicationValueBinding,
+    > {
+        DispatchIdentityBinding::reference()
+    }
+}
 
 #[test]
 fn atomic_inbound_domain_edit_and_marker_land_together_before_duplicates_are_completed() {
@@ -102,17 +135,27 @@ fn atomic_inbound_domain_edit_and_marker_land_together_before_duplicates_are_com
     // Independently read the original mutation receipt with the same message
     // key. A separate marker commit would have a different World attempt.
     let replay = home
-        .runtime()
-        .request(&principal, &scope)
-        .advanced()
-        .mutate(NotifyAccountBalance { balance })
-        .without_source()
-        .idempotency(&key)
-        .with_transport_idempotency(
-            [81; 32],
-            super::super::source_controls::signed_meaning(std::str::from_utf8(&body).unwrap()),
-        )
-        .execute_in_program(home.runtime(), ExecutionAllocationPolicy::SystemAllocation)
+        .session(&principal)
+        .authority()
+        .with_command::<DispatchPrincipalModel, _>(|request, phase, program, binding| {
+            program
+                .installed_schema()
+                .principal_binding(binding)
+                .unwrap();
+            request
+                .advanced()
+                .mutate(NotifyAccountBalance { balance })
+                .without_source()
+                .idempotency(&key)
+                .with_transport_idempotency(
+                    [81; 32],
+                    super::super::source_controls::signed_meaning(
+                        std::str::from_utf8(&body).unwrap(),
+                    ),
+                )
+                .execute_in_program_in_advancement(phase, program)
+        })
+        .unwrap()
         .unwrap();
     let WorthQueryApplicationMutationOutcome::RecoveredCommitted(domain) = replay else {
         panic!("expected the original domain receipt: {replay:?}");
