@@ -36,9 +36,11 @@ impl ApplicationWorkflowSpec for MixedWorkflow {
         )
     }
 }
+pub const DEADLINE: std::time::Duration = std::time::Duration::from_secs(300);
+
 pub fn definition() -> ValidatedWorkflowDefinition<MixedWorkflow> {
     let limits = workflow::definition_limits()
-        .with_total_deadline(std::time::Duration::from_secs(300))
+        .with_total_deadline(DEADLINE)
         .unwrap();
     let mut graph = ApplicationWorkflowDefinitionBuilder::<MixedWorkflow>::new(
         "observable-document-archive",
@@ -89,6 +91,7 @@ pub fn definition() -> ValidatedWorkflowDefinition<MixedWorkflow> {
         .unwrap();
     let completed = graph.terminal("archived").unwrap();
     let rejected = graph.terminal("rejected").unwrap();
+    let expired = graph.terminal("expired").unwrap();
     graph
         .start(&proposal)
         .control(
@@ -151,6 +154,7 @@ pub fn definition() -> ValidatedWorkflowDefinition<MixedWorkflow> {
             ApplicationWorkflowControlOutcome::Completed,
             &completed,
         )
+        .on_timeout(&inbound, &expired)
         .condition_subject(&proposal, &condition)
         .proposal_for_assessment(&proposal, &first_check)
         .proposal_for_assessment(&proposal, &confirmation)

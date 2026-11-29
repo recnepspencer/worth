@@ -25,7 +25,7 @@ effects when an instance is canceled, migrated, or continued on a fork.
 2. [Where the names live](#where-the-names-live)
 3. [Lifecycle at a glance](#lifecycle-at-a-glance)
 4. [Declare a workflow vocabulary](#declare-a-workflow-vocabulary)
-5. [Control steps and `WORKFLOW_CONTROL`](#control-steps-and-workflow_control)
+5. [Control steps and `WORKFLOW_POSTURE`](#control-steps-and-workflow_posture)
 6. [Install the vocabulary](#install-the-vocabulary)
 7. [Give the runtime its vocabulary per program](#give-the-runtime-its-vocabulary-per-program)
 8. [Node kinds](#node-kinds)
@@ -112,7 +112,7 @@ crash oracle and Tier-3 certification.
 | Node | One step in a definition. Each node has a kind (see [Node kinds](#node-kinds)). |
 | Node path | The string that names a node inside a definition, for example `approval` or `checks/budget`. Nodes inside an expanded component are prefixed with the component occurrence. |
 | Transition | One recorded step of an instance: the node it settled and the control outcome it took. `PerformedWorkflowTransition` is its public receipt. |
-| Control step | A workflow action that the kernel authorizes and records itself, with no application handler: publishing or retiring a definition, starting, canceling, migrating, or continuing an instance, proposing, advancing, and approving. Its binding sets `WORKFLOW_CONTROL` (both shipped examples also propose through a `WORKFLOW_CONTROL` binding). See [Control steps](#control-steps-and-workflow_control). |
+| Control step | A workflow action that the kernel authorizes and records itself, with no application handler: publishing or retiring a definition, starting, canceling, migrating, or continuing an instance, proposing, advancing, and approving. Its binding uses `WorkflowPosture::Control` (both shipped examples also propose through a control binding). See [Control steps](#control-steps-and-workflow_posture). |
 | Proposal | What `prepare_workflow_proposal` records when it settles a proposal slot: the operation, input type, an input-identity digest, the node path, and the assessment subjects. It does not keep the input value. See [Propose, authorize, execute and settle](#propose-authorize-execute-and-settle). |
 | Pump | One caller request that asks the kernel to take the next step. |
 | Workflow kernel | The part of Query that authorizes, adjudicates, and records workflow steps. Application code reaches it only through the workflow runtime. |
@@ -169,16 +169,17 @@ impl ApplicationWorkflowSpec for PurchaseWorkflowSpec {
 - The marker grants nothing. Only installation (next sections) makes members usable.
 - Operations, queries, and capabilities that the vocabulary will use are ordinary application declarations of the same schema.
 
-## Control steps and `WORKFLOW_CONTROL`
+## Control steps and `WORKFLOW_POSTURE`
 
-Every workflow action is a declared application mutation intent. Its binding
-(`ApplicationMutationBinding`) has three boolean constants that matter here:
+Every workflow action is a declared application mutation intent. Its
+`ApplicationMutationBinding::WORKFLOW_POSTURE` selects one of four postures.
 
-| Constant | Default | Meaning when `true` |
-|---|---|---|
-| `REQUIRES_APPLICATION_PROGRAM` | `false` | The mutation must commit under the program the branch runs. |
-| `REQUIRES_WORKFLOW_AUTHORITY` | `false` | The mutation is a guarded effect. It runs only with workflow authority that an advance issues when it reaches the effect's Operation node. Ordinary operation permission is still checked; see [Three independent checks](#three-independent-checks). |
-| `WORKFLOW_CONTROL` | `false` | The mutation is a workflow control step (see the table below). |
+| Posture | Meaning |
+|---|---|
+| `WorkflowPosture::Direct` | Default. The mutation uses ordinary operation admission. |
+| `WorkflowPosture::Program` | The mutation must commit under the program the branch runs. |
+| `WorkflowPosture::Control` | The mutation is a kernel-recorded workflow control step. |
+| `WorkflowPosture::Guarded` | The mutation requires both ordinary operation permission and workflow authority issued for the current Operation node. See [Three independent checks](#three-independent-checks). |
 
 Each control step is authorized by one installed control capability:
 
@@ -193,10 +194,10 @@ Each control step is authorized by one installed control capability:
 Why no handler serves a control step:
 
 - The kernel authorizes and records a control step itself. The step's meaning is the kernel's transition, not application code.
-- Installing a mutation handler for a `WORKFLOW_CONTROL` binding is refused.
-- The ordinary mutation lane refuses a `WORKFLOW_CONTROL` binding with `WorthQueryApplicationRequestMutationDenial::Handler(MutationHandlerExecutionDenial::WorkflowControl)`. Control intents reach the kernel only through the workflow request methods (`prepare_workflow_publication`, `prepare_workflow_instance_start`, `prepare_workflow_advance`, `prepare_workflow_approval`, and the rest).
+- Installing a mutation handler for a control binding is refused.
+- The ordinary mutation lane refuses a control binding with `WorthQueryApplicationRequestMutationDenial::Handler(MutationHandlerExecutionDenial::WorkflowControl)`. Control intents reach the kernel only through the workflow request methods (`prepare_workflow_publication`, `prepare_workflow_instance_start`, `prepare_workflow_advance`, `prepare_workflow_approval`, and the rest).
 
-A guarded effect (`REQUIRES_WORKFLOW_AUTHORITY = true`) is different. It has an
+A guarded effect (`WorkflowPosture::Guarded`) is different. It has an
 ordinary handler and passes ordinary operation admission, and it commits only
 when the request also carries the workflow authority issued for its Operation
 node. Workflow authority does not replace operation permission. See
@@ -306,7 +307,7 @@ explains their authored use:
 
 | Kind | Builder method | What it does | Outgoing control outcomes |
 |---|---|---|---|
-| `Operation { operation, requires_workflow_authority }` | `operation::<Operation>(id, requires_workflow_authority)` or `operation_binding::<Binding>(id)` | One of two things, decided by its binding. A **proposal slot** (unguarded): the caller settles it with `prepare_workflow_proposal`, which runs no handler and writes no business state. A **guarded effect** (`requires_workflow_authority`): an advance issues authority for the occurrence, and the caller then executes the business operation through `for_workflow_operation`, which still passes ordinary operation admission ([Three independent checks](#three-independent-checks)). `operation_binding` takes the flag from `Binding::REQUIRES_WORKFLOW_AUTHORITY`. See [Propose, authorize, execute and settle](#propose-authorize-execute-and-settle). | `Completed` |
+| `Operation { operation, requires_workflow_authority }` | `operation::<Operation>(id, requires_workflow_authority)` or `operation_binding::<Binding>(id)` | One of two things, decided by its binding. A **proposal slot** (unguarded): the caller settles it with `prepare_workflow_proposal`, which runs no handler and writes no business state. A **guarded effect** (`requires_workflow_authority`): an advance issues authority for the occurrence, and the caller then executes the business operation through `for_workflow_operation`, which still passes ordinary operation admission ([Three independent checks](#three-independent-checks)). `operation_binding` derives the flag from `Binding::WORKFLOW_POSTURE`. See [Propose, authorize, execute and settle](#propose-authorize-execute-and-settle). | `Completed` |
 | `Assessment(..)` | `assessment::<Query>(id)`, `assessment_for::<Query>(id, selector)`, `assessment_when_related_relation_present::<..>(..)` | Evaluates one installed query and records its result as evidence. | `Completed` |
 | `AwaitInbound(..)` | `await_inbound::<Effect>(id, &origin, inbound, wait)` | Waits for the installed inbound completion of a preceding operation's external effect. A fresh advance observes the owner's settled result. See [Waiting for an inbound completion](#waiting-for-an-inbound-completion). | `Completed` |
 | `Condition(..)` | `condition(id, source, operands)` | Evaluates a pure Bool expression over named query results. It is not an effect. | `ConditionSatisfied`, `ConditionUnsatisfied` |
@@ -913,10 +914,10 @@ workflow_requirements ApplicationWorkflowExecutionRequirements::requiring_approv
 
 `ApplicationWorkflowExecutionRequirements` is exported through
 `worth_query_decl::facade::application_operation` and the host's declaration
-facade. Manual `ApplicationMutationBinding` implementations return the direct
-requirement from `workflow_execution_requirements()`. Guarded bindings explicitly
-choose `occurrence_only()` or `requiring_approval::<Cap>()`. Non-workflow bindings
-explicitly return `not_applicable()`. Omission has no current interpretation.
+facade. Manual `ApplicationMutationBinding` implementations use
+`WorkflowPosture::guarded` with a function that returns `occurrence_only()` or
+`requiring_approval::<Cap>()`. Direct, program, and control postures carry
+`not_applicable()` automatically.
 
 | Declared | Meaning |
 |---|---|
@@ -1985,8 +1986,8 @@ approval ──RetryExhausted──> declined
 | `BudgetAvailable` | Assessment query | `.assessment::<BudgetAvailableBinding>()` |
 | `VendorApproved` | Assessment query | `.assessment::<VendorApprovedBinding>()` |
 | `ManagerApproval` | Approval capability | `.approval::<ManagerApprovalCapability, AdvanceOperation, AdvanceInput>()` |
-| `PlaceOrder` | Guarded effect (`REQUIRES_WORKFLOW_AUTHORITY = true`) | `.operation::<PlaceOrderBinding>()` |
-| Authoring, start, advance | Control capabilities (`WORKFLOW_CONTROL = true`) | `.authoring_capability`, `.instance_start_capability`, `.advance_capability` |
+| `PlaceOrder` | Guarded effect (`WorkflowPosture::Guarded`) | `.operation::<PlaceOrderBinding>()` |
+| Authoring, start, advance | Control capabilities (`WorkflowPosture::Control`) | `.authoring_capability`, `.instance_start_capability`, `.advance_capability` |
 
 ### Reusable checks component
 
@@ -2116,7 +2117,7 @@ through the retained `for_workflow_operation(..)` owner, and advances to
 (see [Propose and advance](#propose-and-advance)).
 
 The Bank reference world (`workspaces/worth-query-bank-world`) runs business
-payment approval as a workflow. Its control bindings declare `WORKFLOW_CONTROL`.
+payment approval as a workflow. Its control bindings use `WorkflowPosture::Control`.
 
 ## Related documents
 

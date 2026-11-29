@@ -7153,7 +7153,7 @@ signing owner and Bank companions. A repeated refusal returns the complete
 stage again; keeping only its denial would discard retry custody.
 
 **Control bindings.** Each control step (authoring, instance start, advance,
-approval) is a mutation intent whose binding sets `WORKFLOW_CONTROL = true`.
+approval) is a mutation intent whose binding uses `WorkflowPosture::Control`.
 The workflow kernel authorizes and records these steps itself. No handler may
 serve one, and installing one is refused. Declare all of a workflow's controls
 with `worth_query_workflow_controls!`, which writes each capability marker,
@@ -7960,6 +7960,7 @@ admission and independently closing cleanup:
 
 <!-- compiled: observable_operation.rs -->
 ```rust
+    let [entries_before, effects_before] = crate::effect::handler_invocations();
     let mut operation = request
         .mutate(crate::effect::ArchiveIntent {
             input: crate::journey::input(),
@@ -8035,7 +8036,7 @@ admission and independently closing cleanup:
     assert_eq!(archive.dispatch_calls(), 1, "one original child dispatch");
     assert_eq!(
         crate::effect::handler_invocations(),
-        [1, 1],
+        [entries_before + 1, effects_before + 1],
         "one original handler execution"
     );
     let accepted = request

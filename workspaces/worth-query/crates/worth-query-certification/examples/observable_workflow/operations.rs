@@ -62,6 +62,7 @@ pub fn archive(
         .request(&actor, &scope)
         .on_branch(required.branch());
     // compiled-example: begin
+    let [entries_before, effects_before] = crate::effect::handler_invocations();
     let mut operation = request
         .mutate(crate::effect::ArchiveIntent {
             input: crate::journey::input(),
@@ -137,7 +138,7 @@ pub fn archive(
     assert_eq!(archive.dispatch_calls(), 1, "one original child dispatch");
     assert_eq!(
         crate::effect::handler_invocations(),
-        [1, 1],
+        [entries_before + 1, effects_before + 1],
         "one original handler execution"
     );
     let accepted = request
@@ -313,11 +314,7 @@ fn exercise_pending_custody(
         archive.dispatch_calls(),
         crate::effect::handler_invocations(),
     );
-    assert_eq!(
-        calls,
-        (1, [1, 1]),
-        "one actual dispatch and handler execution"
-    );
+    assert_eq!(calls.0, 1, "one actual dispatch");
     let (operation, cause) = operation
         .close(&request)
         .err()

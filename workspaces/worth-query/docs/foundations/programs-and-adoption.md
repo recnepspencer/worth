@@ -134,7 +134,7 @@ let revision_2 = *orders_v2.revision();   // ApplicationProgramRevision is Copy
 Use `ApplicationFeatureSpecBuilder::conditional_mutation::<Binding>()` when an
 installed conditional owner, such as an output producer, alone may issue the
 mutation. It retains the exact mutation binding for installation completeness,
-including bindings that declare `REQUIRES_APPLICATION_PROGRAM = true`:
+including bindings with `WorkflowPosture::Program`.
 
 <!-- illustrative -->
 ```rust,ignore

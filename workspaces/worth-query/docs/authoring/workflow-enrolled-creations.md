@@ -40,7 +40,7 @@ Execute through `worth_query_host::facade::application_entry`:
 - `required.instance_in(&receipt)` projects the actual `PublishedWorkflowInstanceRef`.
 
 The creator must be a program-required, non-control mutation with its own
-capability. It does not set `REQUIRES_WORKFLOW_AUTHORITY`: no current occurrence
+capability. It uses an ordinary binding posture because no current occurrence
 of the unborn subject exists to authorize creation.
 
 Owning birth supports `ApplicationSourceCompletion` and `ApplicationRetainedCommit`.

@@ -1,6 +1,44 @@
 pub(crate) use worth_query_testkit_certification_application_graph::facade::certification::application_graph::workflow_approval::instance_deadline::*;
 
 #[test]
+fn adoption_inventory_carries_a_latched_deadline_instance() {
+    use super::program_adoption::{
+        prepare_second_program_adoption, publish_adoption, support_workflow_program,
+        RetentionProgramP1, WorthQueryWorkflowDefinitionDisposition,
+        WorthQueryWorkflowInstanceDisposition,
+    };
+    use worth_query_host::facade::primary_graph::WorthQueryWorkflowDispositions;
+
+    let (time, mut application, definition, instance) = deadline_instance(93_700);
+    {
+        let runtime = application.runtime();
+        let scope = request_scope();
+        let principal = authenticate_operator(runtime.installed_schema(), &scope);
+        let request = runtime.request(&principal, &scope).on_branch(instance.branch());
+        let before = request.retain_current_read().unwrap();
+        time.advance(DEADLINE);
+        assert_eq!(
+            advance_denial(advance_instance(&application, instance.clone(), 93_702)),
+            ELAPSED,
+        );
+        let latched = request.retain_current_read().unwrap();
+        assert_ne!(latched.selected_commit(), before.selected_commit());
+    }
+
+    support_workflow_program::<RetentionProgramP1>(&mut application);
+    let choices = WorthQueryWorkflowDispositions::new()
+        .definition(&definition, WorthQueryWorkflowDefinitionDisposition::Carry)
+        .instance(&instance, WorthQueryWorkflowInstanceDisposition::Carry);
+    let prepared = prepare_second_program_adoption(&application, instance.branch(), Some(choices));
+    publish_adoption(&application, prepared);
+
+    assert_eq!(
+        advance_denial(advance_instance(&application, instance, 93_703)),
+        ELAPSED,
+    );
+}
+
+#[test]
 fn a_step_is_refused_once_the_deadline_is_reached_but_its_replay_answers() {
     let (time, application, _, instance) = deadline_instance(93_000);
     time.advance(DEADLINE - Duration::from_millis(1));

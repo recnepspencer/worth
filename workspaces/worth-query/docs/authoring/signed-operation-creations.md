@@ -325,7 +325,7 @@ the number of affected subjects; no candidate-cardinality forecast supplies a fa
 
 An approval frontier can require a fresh signature and publish an immutable
 business attestation through one action. Declare the attestation on that
-approval capability's `WORKFLOW_CONTROL` operation, install its compiled body
+approval capability's workflow control operation, install its compiled body
 with `operation_body::<Binding>()`, and register the capability through
 the workflow vocabulary's `.approval::<Capability, Operation, Input>()`.
 The binding uses the usual native body decision and denial types, unit result,

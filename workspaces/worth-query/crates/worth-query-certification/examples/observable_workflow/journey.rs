@@ -1,15 +1,25 @@
 //! Real requests advance one installed workflow; waits retain native custody.
 use crate::document_retention_model::{
-    operator_identity::*, retention_entry::DOCUMENT_IDENTITY, schema::*, workflow::*,
+    host::CertificationTrustedTime, operator_identity::*, retention_entry::DOCUMENT_IDENTITY,
+    schema::*, workflow::*,
     MixedApplication,
 };
 use std::{
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
-use worth_query_host::facade::application_entry::*;
+use worth_query_host::facade::{
+    application_discovery::WorthQueryWorkflowObservedState,
+    application_entry::*,
+    primary_graph::WorthQueryRuntimeClock,
+};
 
 pub fn run() {
+    run_archive(false);
+    run_archive(true);
+}
+
+fn run_archive(expire: bool) {
     let home_directory = std::env::temp_dir().join(format!(
         "worth-observable-home-{}-{}",
         std::process::id(),
@@ -29,9 +39,51 @@ pub fn run() {
         &home_directory,
         crate::resource_monitor::Configuration::default(),
     );
-    let captured = execute(&application, original_start, expected_start, home_directory);
+    let (instance, captured) =
+        reach_inbound(&application, original_start, expected_start, home_directory);
+    crate::restoration::assert_archive(&captured.directory);
+    if expire {
+        crate::document_retention_model::installation::close(application);
+        on_timeout_publishes_an_expiry_terminal(captured);
+        return;
+    }
+    let finished = advance(&application, &instance, &[100, 101, 102, 103]);
+    assert!(
+        matches!(finished.stop(), WorthQueryOrdinaryWorkflowRunStop::Terminal),
+        "the native inbound successor and terminal must finish: {finished:?}"
+    );
+    assert!(finished
+        .transitions()
+        .iter()
+        .any(|transition| transition.node_path() == "archive-completion"));
+    drop(finished);
     crate::document_retention_model::installation::close(application);
-    crate::restoration::inspect(captured);
+    crate::restoration::inspect(captured, WorthQueryWorkflowObservedState::Completed);
+}
+
+fn on_timeout_publishes_an_expiry_terminal(captured: crate::restoration::CapturedJourney) {
+    let time = CertificationTrustedTime::default();
+    time.advance(crate::definition::DEADLINE + Duration::from_millis(1));
+    let clock = WorthQueryRuntimeClock::from(time);
+    let application = crate::document_retention_model::installation::open_with_clock(
+        &captured.home_directory,
+        crate::resource_monitor::Configuration::default(),
+        clock,
+    );
+    let (_, instance) = crate::discovery::reacquire(&application, &captured.original_start);
+    let timed_out = advance(&application, &instance, &[100]);
+    assert!(
+        matches!(
+            timed_out.stop(),
+            WorthQueryOrdinaryWorkflowRunStop::Outcome(
+                WorkflowProgressOutcome::TimedOut { target, .. }
+            ) if target == "expired"
+        ),
+        "the inbound deadline must publish the authored expiry route: {timed_out:?}"
+    );
+    drop(timed_out);
+    crate::document_retention_model::installation::close(application);
+    crate::restoration::inspect(captured, WorthQueryWorkflowObservedState::DeadlineElapsed);
 }
 
 #[inline(never)]
@@ -113,12 +165,12 @@ fn start_and_wait(
 }
 
 #[inline(never)]
-fn execute(
+fn reach_inbound(
     application: &MixedApplication,
     original_start: WorthQueryWorkflowInstanceDiscoveryIntent<DocumentRetentionSchema>,
     expected_start: [u64; 3],
     home_directory: std::path::PathBuf,
-) -> crate::restoration::CapturedJourney {
+) -> (PublishedWorkflowInstanceRef, crate::restoration::CapturedJourney) {
     let (definition, instance) = crate::discovery::reacquire(application, &original_start);
     let runtime = application.runtime();
     let scope = request_scope();
@@ -217,17 +269,7 @@ fn execute(
     crate::discovery::inspect(application, &definition, &instance, &original_start);
     let required = operation_need(advance(application, &instance, &[70, 71, 72]), "archive");
     crate::operations::archive(application, &instance, required, &archive, &verifier);
-    let finished = advance(application, &instance, &[100, 101, 102, 103]);
-    assert!(
-        matches!(finished.stop(), WorthQueryOrdinaryWorkflowRunStop::Terminal),
-        "the native inbound successor and terminal must finish: {finished:?}"
-    );
-    assert!(finished
-        .transitions()
-        .iter()
-        .any(|transition| transition.node_path() == "archive-completion"));
-    crate::restoration::assert_archive(&directory);
-    crate::restoration::CapturedJourney {
+    let captured = crate::restoration::CapturedJourney {
         home_directory,
         original_start,
         expected_start,
@@ -235,7 +277,8 @@ fn execute(
         expected_approver,
         proposal_identity: proposal.identity().to_owned(),
         directory,
-    }
+    };
+    (instance, captured)
 }
 
 pub fn input() -> SetRetentionInput {

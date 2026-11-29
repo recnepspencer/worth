@@ -114,6 +114,7 @@ impl WorkflowConnectionTag {
             (0, 8) => Some(Self::Control(
                 ApplicationWorkflowControlOutcome::NavigatedBack,
             )),
+            (0, 11) => Some(Self::Control(ApplicationWorkflowControlOutcome::TimedOut)),
             (1, 0) => Some(Self::Data(ApplicationWorkflowDataFlow::ProposalSubject)),
             (1, 1) => Some(Self::Data(ApplicationWorkflowDataFlow::AssessmentSubject)),
             (1, 2) => Some(Self::Data(ApplicationWorkflowDataFlow::AssessmentEvidence)),

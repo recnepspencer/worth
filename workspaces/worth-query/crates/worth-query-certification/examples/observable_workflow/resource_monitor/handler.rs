@@ -1,4 +1,4 @@
-//! The operation really writes the field whose original preimage it retains.
+//! Commits retention and emits the external effect whose recovery the monitor observes.
 use super::declaration::{MonitorBinding, MonitorInput};
 use crate::document_retention_model::{
     retention_entry::{DocumentRetentionWritten, SetRetentionDenial},
@@ -15,7 +15,6 @@ impl OperationHandler<DocumentRetentionSchema, MonitorBinding> for Handler {
             ExternalEmission,
             ExternalDispatch,
             RecoveryCustody,
-            RetainedCorrectionMaterial,
         ])
     }
 

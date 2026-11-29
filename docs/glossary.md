@@ -337,7 +337,7 @@ explained). Rust names are given where a type embodies the term.
 
 **Guarded operation**
 : An installed mutation whose binding declares `workflow_authority required`
-  (`REQUIRES_WORKFLOW_AUTHORITY`). It commits only inside the workflow
+  (`WorkflowPosture::Guarded`). It commits only inside the workflow
   occurrence that awaits it: bind the request with `for_workflow_operation`
   after an advance returns `AwaitingOperation`. Without that binding the
   request is refused before any effect (`RequiresWorkflowTransition`);
@@ -784,7 +784,7 @@ explained). Rust names are given where a type embodies the term.
   *instance* is one run of a pinned definition revision. *Control steps*
   (publish or retire a definition; start, cancel, migrate, or continue an
   instance on a fork; advance or navigate back; approve) are governed
-  mutations whose bindings set `WORKFLOW_CONTROL`. Query's workflow kernel
+  mutations whose bindings use `WorkflowPosture::Control`. Query's workflow kernel
   authorizes and records them, never a handler. Applications reach the kernel
   through the workflow runtime (`WorthQueryWorkflowApplicationRuntime`).
   Progress is caller-pumped.
