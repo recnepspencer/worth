@@ -83,6 +83,9 @@ pub(crate) fn checkpoint(
     };
     let result = finish_handoff(owner, retained, scope, returned);
     drop(caller_driver);
+    if result.is_ok() {
+        super::reclaim::after_checkpoint(serving, execution);
+    }
     result
 }
 
@@ -118,6 +121,9 @@ pub(super) fn recover(
         .map(|_| ());
     let result = finish_handoff(owner, Some(attempt), scope, returned);
     drop(driver);
+    if result.is_ok() {
+        super::reclaim::after_checkpoint(serving, execution);
+    }
     result
 }
 
@@ -206,10 +212,10 @@ pub(super) fn drive_selection(
                 ),
             )),
             PublicationProgress::Stopped(prefix) => {
-                return Err(Denial::StoppedBeforeSelection { prefix })
+                return Err(Denial::StoppedBeforeSelection { prefix });
             }
             PublicationProgress::InspectionRequired => {
-                return Err(Denial::RecoveryRequired(attempt.observation()))
+                return Err(Denial::RecoveryRequired(attempt.observation()));
             }
         }
     }

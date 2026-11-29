@@ -33,7 +33,9 @@ impl PhysicalPublicationAdmission {
             return true;
         }
         if displaced.bytes > state.remaining_bytes()
-            || state.garbage.len().saturating_add(state.pending.len())
+            || state
+                .outstanding_garbage_len()
+                .saturating_add(state.pending.len())
                 >= state.profile.growth_entries() as usize
         {
             return false;
@@ -159,6 +161,14 @@ impl PhysicalPublicationAdmission {
 
     pub(in crate::physical_runtime) fn complete_displaced(&self, artifact: RetiredArtifact) {
         let mut state = self.lock();
+        if matches!(artifact, RetiredArtifact::Segment { .. }) {
+            if let Some(garbage) = state.garbage.remove(&artifact)
+                && !garbage.completed
+            {
+                state.charged_bytes = state.charged_bytes.saturating_sub(garbage.bytes);
+            }
+            return;
+        }
         let Some(garbage) = state.garbage.get_mut(&artifact) else {
             return;
         };

@@ -151,3 +151,52 @@ fn reclaim_displacement_roster_is_admitted_all_or_none_before_effect() {
     let retry = admission.reserve_displaced_entries(2, 41).unwrap();
     drop(retry);
 }
+
+#[test]
+fn completed_segment_and_extent_garbage_do_not_exhaust_growth_entries() {
+    let profile = PhysicalRetentionProfile::new(4096, 4, 1024, 1).unwrap();
+    let admission = std::sync::Arc::new(PhysicalPublicationAdmission::new(profile));
+    for generation in 1..=8u64 {
+        let segment = RetiredArtifact::Segment {
+            segment: 1,
+            generation,
+        };
+        admission.retain_displaced(DisplacedArtifact {
+            source_root: generation,
+            artifact: segment,
+            bytes: 256,
+        });
+        admission.complete_displaced(segment);
+    }
+    assert!(admission.lock().garbage.is_empty());
+
+    for generation in 1..=6u64 {
+        let extent = RetiredArtifact::Extent {
+            extent: generation,
+            generation,
+            range: worth_store_physical_format::ExtentArenaRange::new(
+                worth_store_physical_format::ExtentArenaId::new(1).unwrap(),
+                generation * 4096,
+                4096,
+            )
+            .unwrap(),
+        };
+        admission.retain_displaced(DisplacedArtifact {
+            source_root: generation,
+            artifact: extent,
+            bytes: 256,
+        });
+        admission.complete_displaced(extent);
+    }
+    // Completed extent tombstones stay queryable by exact identity without
+    // consuming entry capacity for new arena retirements or reclaim rosters.
+    assert!(admission.reserve_displaced_entries(2, 256).is_ok());
+    assert!(admission.admit_displaced_arena(DisplacedArtifact {
+        source_root: 10,
+        artifact: RetiredArtifact::Arena {
+            arena: 3,
+            generation: 10,
+        },
+        bytes: 256,
+    }));
+}

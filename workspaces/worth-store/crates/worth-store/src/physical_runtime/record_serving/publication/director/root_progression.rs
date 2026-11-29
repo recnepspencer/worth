@@ -44,6 +44,10 @@ impl RecordPublicationDirector {
             // manually driven group may still hold candidate growth leases.
             self.root_owner
                 .settle_completed_candidate_growth(completed.settled_members());
+            self.note_superseded_inline_generation(
+                completed.retained_root().manifest(),
+                completed.current_root(),
+            );
             for member in completed.settled_members() {
                 if let Some(copy) = member.source_copy_evidence()
                     && self

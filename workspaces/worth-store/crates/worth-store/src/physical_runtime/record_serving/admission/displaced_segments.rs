@@ -5,26 +5,25 @@ use super::super::access::manifest_routing::{
 };
 use super::super::access::segment_membership::SegmentMembershipReader;
 use super::super::residency::serving_artifacts::ServingRecordArtifacts;
-use super::bootstrap::{backend_before_effect, BootstrapTransitionFailure, RecordBootstrapDenial};
+use super::bootstrap::{BootstrapTransitionFailure, RecordBootstrapDenial, backend_before_effect};
 use crate::physical_runtime::durability::{DisplacedArtifact, RetiredArtifact};
 
-/// A same-count rewrite step that advanced the tail segment generation.
-struct SegmentDisplacement {
-    source_root: u64,
-    segment_id: u64,
-    generation: u64,
+/// A root step that advanced the tail segment to its next generation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::physical_runtime::record_serving) struct SegmentDisplacement {
+    pub(in crate::physical_runtime::record_serving) source_root: u64,
+    pub(in crate::physical_runtime::record_serving) segment_id: u64,
+    pub(in crate::physical_runtime::record_serving) generation: u64,
 }
 
-/// Rewrite steps in the publication chain whose source segment file remains
-/// although the current root reads no frame from it.
+/// Steps in the publication chain whose superseded tail segment generation
+/// remains on disk although the current root reads no frame from it.
 ///
-/// An append names a new last inline record, so its predecessor stays out of
-/// this charge even when the same batch drops as many records as it inserts.
-/// A rewrite keeps the count and the tail record and advances the same segment
-/// generation.
-/// A span rewrite can leave live frames before the span in its source file,
-/// so only the current membership decides whether the source is displaced.
-/// Retirement removes the source file; the charge ends with the file.
+/// Both an append to the tail page and a rewrite copy the tail page into the
+/// segment's next generation. The predecessor generation is garbage exactly
+/// when no membership entry of the current root names it: a sealed page or a
+/// span rewrite's untouched prefix keeps it, so only the current membership
+/// decides. Retirement removes the file; the charge ends with the file.
 pub(super) fn retained_displaced_segments(
     prior: &[DurablePhysicalRootManifest],
     current: &DurablePhysicalRootManifest,
@@ -36,7 +35,7 @@ pub(super) fn retained_displaced_segments(
     let mut before = prior.first();
     for root in prior.iter().skip(1).chain(std::iter::once(current)) {
         if let Some(older) = before
-            && let Some(charge) = rewrite_displacement(older, root)
+            && let Some(charge) = tail_generation_supersession(older, root)
         {
             let artifact = RetiredArtifact::Segment {
                 segment: charge.segment_id,
@@ -60,16 +59,13 @@ pub(super) fn retained_displaced_segments(
     Ok(displaced)
 }
 
-fn rewrite_displacement(
+/// The tail generation `before` read and `after` superseded, if any. A step
+/// that opens a new segment supersedes nothing: the old segment's last
+/// generation still holds its sealed pages.
+pub(in crate::physical_runtime::record_serving) fn tail_generation_supersession(
     before: &DurablePhysicalRootManifest,
     after: &DurablePhysicalRootManifest,
 ) -> Option<SegmentDisplacement> {
-    if !after.requires_maintenance_protocol()
-        || before.record_count() != after.record_count()
-        || before.last_inline_record() != after.last_inline_record()
-    {
-        return None;
-    }
     let before_segment = before.last_inline_segment()?;
     let after_segment = after.last_inline_segment()?;
     if before_segment.segment_id() != after_segment.segment_id()
@@ -85,7 +81,7 @@ fn rewrite_displacement(
 }
 
 /// Reads only the membership blocks holding the charged segment.
-fn unread_by_current_root(
+pub(in crate::physical_runtime::record_serving) fn unread_by_current_root(
     membership: &SegmentMembershipReader<'_>,
     allocation: &worth_store_buffer_pool::OperationAllocationGrant,
     charge: &SegmentDisplacement,
