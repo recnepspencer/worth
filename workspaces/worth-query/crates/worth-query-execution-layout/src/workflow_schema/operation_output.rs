@@ -1,4 +1,5 @@
 //! Immutable operation correspondence uses real references, including same-candidate creations.
+use crate::denial::WorthQuerySchemaLayoutCause as LayoutCause;
 use super::{
     relations::{owned_fact_integrity, register_platform_entity},
     WorkflowOperationOutputLayout,
@@ -44,7 +45,7 @@ pub(super) fn lower(
         .required("entity", ScalarAspectType::String)
         .required("posture", ScalarAspectType::UInt64)
         .finish()
-        .map_err(|_| invalid_member(aspect))?;
+        .map_err(|cause| invalid_member(aspect).with_cause(LayoutCause::Aspect(cause)))?;
     let registry = register_platform_entity(
         registry,
         schema,

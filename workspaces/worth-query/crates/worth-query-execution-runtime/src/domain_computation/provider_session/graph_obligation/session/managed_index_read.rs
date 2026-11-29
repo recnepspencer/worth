@@ -258,3 +258,57 @@ impl<'request, 'authority> WorthQueryManagedIndexSelectionProof<'_, 'request, 'a
             && self.source.matches_positioned(source)
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryManagedIndexSessionDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::Request(cause) => description!(
+            "query.runtime.managed_index_session.request",
+            from cause,
+            "Managed index session: request.",
+        ),
+        Self::Interrupted(cause) => description!(
+            "query.runtime.managed_index_session.interrupted",
+            from cause,
+            "Managed index session: interrupted.",
+        ),
+        Self::Execution(cause) => worth_query_execution_contracts::facade::relational_execution_report(
+            *cause,
+            description!(@code "query.runtime.managed_index_session.execution"),
+            "Managed index session execution stopped.",
+        ),
+        Self::Parent(cause) => description!(
+            "query.runtime.managed_index_session.parent",
+            from cause,
+            "Managed index session: parent.",
+        ),
+        Self::AuthorityMismatch => description!(
+            "query.runtime.managed_index_session.authority_mismatch",
+            Conflict,
+            "Managed index session: authority mismatch.",
+        ),
+        Self::Product(cause) => description!(
+            "query.runtime.managed_index_session.product",
+            from cause,
+            "Managed index session: product.",
+        ),
+        Self::ForeignReadIntent => description!(
+            "query.runtime.managed_index_session.foreign_read_intent",
+            Conflict,
+            "Managed index session: foreign read intent.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryManagedIndexSessionDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Request(cause) => Some(cause),
+            Self::Interrupted(cause) => Some(cause),
+            Self::Parent(cause) => Some(cause),
+            Self::Execution(cause) => Some(cause),
+            Self::Product(cause) => Some(cause),
+            Self::AuthorityMismatch | Self::ForeignReadIntent => None,
+        }
+    }
+}

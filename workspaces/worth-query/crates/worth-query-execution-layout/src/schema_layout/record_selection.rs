@@ -5,11 +5,16 @@ use worth_query_declaration::facade::application_schema::fragment::{
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct WorthQueryUndeclaredRecordSelection(String);
+pub struct WorthQueryUndeclaredRecordSelection {
+    subject: String,
+    cause: Option<
+        worth_query_declaration::facade::application_schema::ApplicationSchemaDeclarationDenial,
+    >,
+}
 
 impl WorthQueryUndeclaredRecordSelection {
     pub fn into_subject(self) -> String {
-        self.0
+        self.subject
     }
 }
 
@@ -26,8 +31,10 @@ impl WorthQueryPrimaryGraphLayout {
         &worth_query_declaration::facade::application_schema::fragment::AspectDefinition,
         WorthQueryUndeclaredRecordSelection,
     > {
-        select(self.value_bindings.fragments())
-            .ok_or_else(|| WorthQueryUndeclaredRecordSelection(name.to_owned()))
+        select(self.value_bindings.fragments()).ok_or_else(|| WorthQueryUndeclaredRecordSelection {
+            subject: name.to_owned(),
+            cause: None,
+        })
     }
 
     pub fn record_selection<Field: RecordSelection>(
@@ -42,7 +49,10 @@ impl WorthQueryPrimaryGraphLayout {
     ) -> Result<&RecordFieldDefinition, WorthQueryUndeclaredRecordSelection> {
         field
             .installed(self.value_bindings.fragments())
-            .map_err(|_| WorthQueryUndeclaredRecordSelection(field.field().to_owned()))
+            .map_err(|cause| WorthQueryUndeclaredRecordSelection {
+                subject: field.field().to_owned(),
+                cause: Some(cause),
+            })
     }
 }
 
@@ -70,5 +80,40 @@ impl WorthQueryPrimaryGraphLayout {
         self.field(field.entity(), field.aspect(), field.field())?
             .record_presence
             .as_ref()
+    }
+}
+
+impl std::fmt::Display for WorthQueryUndeclaredRecordSelection {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(worth_execution::report::Reportable::diagnostic_summary(
+            self,
+        ))
+    }
+}
+
+impl std::error::Error for WorthQueryUndeclaredRecordSelection {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.cause
+            .as_ref()
+            .map(|cause| cause as &dyn std::error::Error)
+    }
+}
+
+impl worth_execution::report::Reportable for WorthQueryUndeclaredRecordSelection {
+    fn denial_class(&self) -> worth_execution::report::DenialClass {
+        worth_execution::report::DenialClass::NotFound
+    }
+
+    fn disposition(&self) -> worth_execution::report::Disposition {
+        worth_execution::report::Disposition::CorrectInput
+    }
+
+    fn report_code(&self) -> worth_execution::report::ReportCode {
+        worth_execution::report::ReportCode::new("query.layout.undeclared_record_selection")
+            .expect("valid record selection report code")
+    }
+
+    fn diagnostic_summary(&self) -> &'static str {
+        "The record selection is absent from the installed schema."
     }
 }

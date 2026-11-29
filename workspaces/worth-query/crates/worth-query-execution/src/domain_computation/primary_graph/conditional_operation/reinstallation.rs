@@ -128,7 +128,7 @@ where
                 crate::basis::WorthQueryProductBranchAdmissionDenial::Stopped(stop) => {
                     super::temporal_reconstruction::denial::read_stopped(stop)
                 }
-                refused @ crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) => {
+                refused @ (crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_)) => {
                     bridge_denial(format!("product selection failed: {refused:?}"))
                 }
             })?;

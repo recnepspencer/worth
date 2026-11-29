@@ -247,3 +247,7 @@ pub struct WorthQueryEvidenceIdentityDerivationDenial {
     pub scope: WorthQueryEvidenceScope,
     pub cause: worth_foundational::facade::CanonicalDigestDerivationDenial,
 }
+
+worth_query_admission::query_denial_report!(WorthQueryEvidenceIdentityDerivationDenial, _denial => worth_query_admission::query_denial_description!("query.diagnostics.evidence_identity_derivation", InvalidInput, "Evidence identity derivation denied."));
+
+impl std::error::Error for WorthQueryEvidenceIdentityDerivationDenial {}

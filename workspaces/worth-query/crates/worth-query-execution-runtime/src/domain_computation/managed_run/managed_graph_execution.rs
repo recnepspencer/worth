@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use super::step_contract_admission::WorthQueryAdmittedManagedStepContract;
+use super::WorthQueryGraphCompletionDenial as CompletionDenial;
 use crate::domain_computation::provider_session::graph_provider::bounded_step::{
     provider_anchor::WorthQueryGraphProviderAnchor, WorthQueryGraphProviderMemoryArena,
     WorthQueryGraphProviderStepArtifactContext, WorthQueryGraphProviderStepCompletion,
@@ -325,7 +326,7 @@ impl WorthQueryManagedGraphExecution {
     pub(super) fn seal_completion(
         &mut self,
         report: &WorthQueryGraphProviderStepReport,
-    ) -> Result<(WorthQueryBoundGraphExecutionReceipt, usize, usize), ()> {
+    ) -> Result<(WorthQueryBoundGraphExecutionReceipt, usize, usize), CompletionDenial> {
         let stream_allocation_bytes =
             if self.call.kind() == WorthQueryGraphProviderCallKind::Project {
                 WorthQueryGraphReadStreamAccumulator::stream_allocation_bytes()
@@ -339,7 +340,7 @@ impl WorthQueryManagedGraphExecution {
             .saturating_add(stream_allocation_bytes_u64)
             > self.contract.installed().retained_bytes_ceiling()
         {
-            return Err(());
+            return Err(CompletionDenial::RetainedCapacityExceeded);
         }
         self.retained_bytes = self
             .retained_bytes
@@ -347,7 +348,11 @@ impl WorthQueryManagedGraphExecution {
         self.output_retained_bytes = self
             .output_retained_bytes
             .saturating_add(stream_allocation_bytes_u64);
-        let provider_receipt = Arc::<str>::from(report.provider_receipt().ok_or(())?);
+        let provider_receipt = Arc::<str>::from(
+            report
+                .provider_receipt()
+                .ok_or(CompletionDenial::MissingProviderReceipt)?,
+        );
         let work = WorthQueryProviderWorkReport::new(
             self.completed_work_units,
             self.applied_effect_count,
@@ -360,16 +365,23 @@ impl WorthQueryManagedGraphExecution {
             self.retained_artifact_count,
             self.disposed_artifact_count,
         )
-        .ok_or(())?;
+        .ok_or(CompletionDenial::InvalidArtifactDisposition)?;
         let receipt = if self.call.kind() == WorthQueryGraphProviderCallKind::Project {
-            let stream = self.projection.take().ok_or(())?.finish(&self.call);
+            let stream = self
+                .projection
+                .take()
+                .ok_or(CompletionDenial::MissingProjection)?
+                .finish(&self.call);
             self.call
                 .streamed(provider_receipt, stream, work)
-                .map_err(|_| ())?
+                .map_err(CompletionDenial::Stream)?
         } else {
             self.call.completed(provider_receipt, work)
         };
-        let receipt = self.call.admit_receipt(receipt).map_err(|_| ())?;
+        let receipt = self
+            .call
+            .admit_receipt(receipt)
+            .map_err(CompletionDenial::Receipt)?;
         Ok((
             receipt,
             usize::try_from(self.output_retained_bytes).unwrap_or(usize::MAX),

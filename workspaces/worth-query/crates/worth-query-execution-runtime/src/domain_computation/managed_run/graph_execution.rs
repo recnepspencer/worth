@@ -212,13 +212,16 @@ impl<Lane: GraphExecutionLane> ActiveGraphExecution<Lane> {
         mut self,
         report: &WorthQueryGraphProviderStepReport,
     ) -> GraphStep<Lane> {
-        let (receipt, output_retained_bytes, envelope_bytes) = match self
-            .execution
-            .seal_completion(report)
-        {
-            Ok(completion) => completion,
-            Err(()) => return self.abandoned_terminal(WorthQueryManagedRunTerminalKind::Failed),
-        };
+        let (receipt, output_retained_bytes, envelope_bytes) =
+            match self.execution.seal_completion(report) {
+                Ok(completion) => completion,
+                Err(denial) => {
+                    self.running
+                        .provider_work_mut()
+                        .record_completion_denial(denial);
+                    return self.abandoned_terminal(WorthQueryManagedRunTerminalKind::Failed);
+                }
+            };
         if !self
             .running
             .provider_work_mut()

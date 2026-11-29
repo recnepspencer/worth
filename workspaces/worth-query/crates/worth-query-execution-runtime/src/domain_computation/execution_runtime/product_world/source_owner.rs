@@ -85,9 +85,10 @@ impl WorthQueryRelationalSourceOwner {
         crate::domain_computation::primary_graph::output_lineage::HeadCellRegistrationStop,
     > {
         self.with_runtime(execution, |runtime| {
-            let identity = runtime.branch_identity(branch).map_err(|_|
-                crate::domain_computation::primary_graph::output_lineage::HeadCellRegistrationStop::Native(
-                    worth_relational::facade::mvcc::PublicationCompanionRegistrationStop::HeadUnavailable))?;
+            use crate::domain_computation::primary_graph::output_lineage::HeadCellRegistrationStop;
+            let identity = runtime
+                .branch_identity(branch)
+                .map_err(HeadCellRegistrationStop::branch_identity_refused)?;
             self.invalidation_owner.mint_cell_at_head(&self.canonical_subscription, runtime, &identity)
         })
     }
@@ -265,3 +266,21 @@ pub(super) fn branch_read_stop(
         _ => Denial::OwnerUnavailable,
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryRelationalSourceInstallationDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::BridgeConfiguration(..) => description!(
+            "query.runtime.relational_source_installation.bridge_configuration",
+            InvalidInput,
+            "Relational source installation: bridge configuration.",
+        ),
+        Self::CompanionRegistration(..) => description!(
+            "query.runtime.relational_source_installation.companion_registration",
+            InvalidInput,
+            "Relational source installation: companion registration.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryRelationalSourceInstallationDenial {}

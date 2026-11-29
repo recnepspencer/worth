@@ -1,5 +1,10 @@
 use super::*;
 
+pub(in crate::domain_computation::managed_run) enum StageGraphCallDenial {
+    ResourcesUnavailable,
+    Binding(crate::domain_computation::WorthQueryGraphCallBindingDenial),
+}
+
 impl WorthQueryRunningWorkflowRun {
     pub fn resources(
         &self,
@@ -126,32 +131,30 @@ impl WorthQueryRunningWorkflowRun {
         )
     }
 
-    pub(crate) fn mint_stage_graph_provider_call(
+    pub(in crate::domain_computation::managed_run) fn mint_stage_graph_provider_call(
         &self,
         stage_identity: &str,
         graph_authority: &worth_query_installation::facade::WorthQueryInstalledGraphParticipationAuthority,
         request: WorthQueryManagedGraphCallRequest,
-    ) -> Result<crate::domain_computation::WorthQueryGraphProviderCall, &'static str> {
+    ) -> Result<crate::domain_computation::WorthQueryGraphProviderCall, StageGraphCallDenial> {
         let (resources, evidence) = self
             .affinity
             .managed_stage_resources_and_evidence(stage_identity)
-            .ok_or("workflow-stage-resources-unavailable")?;
+            .ok_or(StageGraphCallDenial::ResourcesUnavailable)?;
         let request = WorthQueryGraphProviderCallRequest::workflow_stage(
             request.kind(),
             request.scope_identity(),
             stage_identity,
         )
         .with_managed_execution_snapshot(self.execution_snapshot_reference());
-        let call = self
-            .affinity
+        self.affinity
             .bind_graph_provider_call(
                 graph_authority,
                 request,
                 &evidence,
                 resources.shared_envelope(),
             )
-            .map_err(|_| "workflow-provider-call-binding-denied")?;
-        Ok(call)
+            .map_err(StageGraphCallDenial::Binding)
     }
 
     pub(crate) fn completed_evidence_authority(

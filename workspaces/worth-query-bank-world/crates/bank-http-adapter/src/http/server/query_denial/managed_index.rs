@@ -23,7 +23,7 @@ pub(super) fn managed_index(
         Cause::Installation(cause) => query_denial(BankApplicationQueryDenial::from_request_query(
             worth_query_host::facade::application_entry::WorthQueryApplicationRequestQueryDenial::BindingInstallation(cause.clone()))),
         Cause::Product(cause) => query_denial(BankApplicationQueryDenial::from_request_query(
-            worth_query_host::facade::application_entry::WorthQueryApplicationRequestQueryDenial::ProductSelection(*cause))),
+            worth_query_host::facade::application_entry::WorthQueryApplicationRequestQueryDenial::ProductSelection(cause.clone()))),
         Cause::Principal(cause) => query_denial(BankApplicationQueryDenial::from_request_query(
             worth_query_host::facade::application_entry::WorthQueryApplicationRequestQueryDenial::PrincipalResolution(cause.clone()))),
         Cause::Scope(cause) => query_denial(BankApplicationQueryDenial::from_request_query(

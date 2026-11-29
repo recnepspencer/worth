@@ -291,7 +291,7 @@ fn pending_publication_denial(
         | Kind::IndexGenerationIdentityExhausted
         | Kind::ProviderIdentityMismatch
         | Kind::SessionProtocolUnsupported
-        | Kind::ProviderRejected
+        | Kind::ProviderRejected | Kind::RelationalPreEffect(_)
         | Kind::ProviderPanicked
         | Kind::TokenNotMintedForPlan
         | Kind::EmptyPhysicalSessionIdentity

@@ -58,6 +58,7 @@ pub enum WorthQueryManagedLowerAdmissionFailureKind {
     BridgeExecutionBasis,
 }
 
+#[derive(Debug)]
 pub struct WorthQueryManagedLowerAdmissionFailure {
     pub kind: WorthQueryManagedLowerAdmissionFailureKind,
     pub detail: Arc<str>,
@@ -294,3 +295,7 @@ fn lower_installed_step_contract(
 
 #[cfg(test)]
 mod atomic_tests;
+
+worth_query_admission::query_denial_report!(WorthQueryManagedLowerAdmissionFailure, _denial => worth_query_admission::query_denial_description!("query.runtime.managed_lower_admission", InvalidInput, "Managed lower admission failed."));
+
+impl std::error::Error for WorthQueryManagedLowerAdmissionFailure {}

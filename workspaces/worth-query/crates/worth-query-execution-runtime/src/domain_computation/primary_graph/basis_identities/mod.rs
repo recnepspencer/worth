@@ -215,6 +215,7 @@ pub struct WorthQueryApplicationBasisObservation {
     acquisitions: usize,
 }
 
+#[derive(Debug)]
 pub enum WorthQueryApplicationBasisRegistrationDenial {
     Basis(worth_relational::facade::branch::RelationalBranchBasisDenial),
     Snapshot(worth_relational::facade::snapshots::RelationalSnapshotAdmissionDenial),
@@ -281,3 +282,21 @@ impl WorthQueryApplicationSnapshotRelease {
         }
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryApplicationBasisRegistrationDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::Basis(..) => description!(
+            "query.runtime.application_basis_registration.basis",
+            InvalidInput,
+            "Application basis registration: basis.",
+        ),
+        Self::Snapshot(..) => description!(
+            "query.runtime.application_basis_registration.snapshot",
+            InvalidInput,
+            "Application basis registration: snapshot.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryApplicationBasisRegistrationDenial {}

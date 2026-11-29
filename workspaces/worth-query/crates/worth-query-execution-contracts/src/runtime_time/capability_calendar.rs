@@ -38,3 +38,31 @@ where
         self(instant)
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryCapabilityCalendarDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::OffsetOutOfRange => description!(
+            "query.contracts.capability_calendar.offset_out_of_range",
+            Exhausted,
+            "Capability calendar: offset out of range.",
+        ),
+        Self::InstantOutOfRange => description!(
+            "query.contracts.capability_calendar.instant_out_of_range",
+            Exhausted,
+            "Capability calendar: instant out of range.",
+        ),
+        Self::MalformedZone => description!(
+            "query.contracts.capability_calendar.malformed_zone",
+            InvalidInput,
+            "Capability calendar: malformed zone.",
+        ),
+        Self::SystemZoneUnreadable(..) => description!(
+            "query.contracts.capability_calendar.system_zone_unreadable",
+            Unavailable,
+            "Capability calendar: system zone unreadable.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryCapabilityCalendarDenial {}

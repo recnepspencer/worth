@@ -140,6 +140,15 @@ impl WorthQueryInvariantExecutionFailure {
             "Native source mark-cell registration refused",
         )
     }
+    pub fn head_cell_branch_identity(
+        cause: worth_query_execution_contracts::facade::WorthQueryHeadCellBranchIdentityRefusal,
+    ) -> Self {
+        Self::native_denied(
+            NativeDenial::HeadCellBranchIdentity(cause),
+            "Native source mark-cell branch identity lookup refused",
+        )
+    }
+
     pub fn publication_cell_registration_stop(
         &self,
     ) -> Option<&worth_relational::facade::mvcc::PublicationCompanionRegistrationStop> {
@@ -346,3 +355,5 @@ impl WorthQueryInvariantExecutionFailure {
         })
     }
 }
+
+mod denial_report;

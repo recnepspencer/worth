@@ -17,7 +17,7 @@ impl QueryBranchCreationCompletion {
     ) -> Result<Self, WorthQueryProductBranchCreationDenial> {
         let funding = request
             .reserve_retained_memory(std::mem::size_of::<Self>() as u64)
-            .map_err(|_| WorthQueryProductBranchCreationDenial::CoordinationCapacityExhausted)?;
+            .map_err(WorthQueryProductBranchCreationDenial::CoordinationFunding)?;
         Ok(Self {
             reservation,
             lineage_completed: false,

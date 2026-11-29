@@ -37,3 +37,11 @@ impl std::fmt::Debug for WorthQueryConvergenceAdmissionRejection {
             .finish()
     }
 }
+
+crate::query_denial_report!(WorthQueryConvergenceAdmissionRejection, denial => crate::query_denial_description!("query.admission.convergence_admission", from &denial.denial, "Convergence admission denied."));
+
+impl std::error::Error for WorthQueryConvergenceAdmissionRejection {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.denial)
+    }
+}

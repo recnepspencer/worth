@@ -7,6 +7,6 @@ pub fn outcome<Query, QueryResult>(cause: Basis) -> Option<Outcome<Query, QueryR
         Basis::Stopped(Ok(kind)) => Some(Outcome::ExecutionRequest(kind)),
         Basis::Stopped(Err(Control::Cancelled)) => Some(Outcome::Cancelled),
         Basis::Stopped(Err(Control::TimedOut)) => Some(Outcome::DeadlineExceeded),
-        Basis::Refused(_) => None,
+        Basis::Refused(_) | Basis::BridgeBasis(_) | Basis::Activation(_) => None,
     }
 }

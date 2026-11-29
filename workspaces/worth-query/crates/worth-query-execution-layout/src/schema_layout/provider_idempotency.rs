@@ -1,3 +1,4 @@
+use crate::denial::WorthQuerySchemaLayoutCause as LayoutCause;
 use worth_foundational::facade::{aspects, AspectFieldLocator, AspectIdentity, ScalarAspectType};
 use worth_relational::facade::identity::KindId;
 use worth_relational::facade::indexes::DerivedIndexId;
@@ -61,7 +62,7 @@ pub(super) fn lower_provider_idempotency(
         .required("attempt-association-source", ScalarAspectType::UInt64)
         .required("output-settlement", ScalarAspectType::UInt64)
         .finish()
-        .map_err(|_| super::invalid_member(ASPECT))?;
+        .map_err(|cause| super::invalid_member(ASPECT).with_cause(LayoutCause::Aspect(cause)))?;
     let contract = aspects()
         .contract()
         .for_key(valid_aspect_key(ASPECT)?)

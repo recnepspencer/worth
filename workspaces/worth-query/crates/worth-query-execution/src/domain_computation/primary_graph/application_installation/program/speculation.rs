@@ -36,7 +36,7 @@ impl WorthQueryApplicationPreviewRequest {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryApplicationPreviewReadmissionDenial {
     StaleSource,
     ForeignObservation,
@@ -200,7 +200,7 @@ where
                 crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(
                     AdmissionRefusal::ForeignOwner,
                 ) => WorthQueryApplicationPreviewReadmissionDenial::ForeignObservation,
-                crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) => {
+                crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_) => {
                     WorthQueryApplicationPreviewReadmissionDenial::SourceUnavailable
                 }
             })?;

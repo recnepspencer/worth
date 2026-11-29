@@ -52,7 +52,7 @@ pub enum WorthQueryProductBranchOwnerCleanupWork {
     SignalBranch { name: String },
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryProductBranchOwnerCleanupDenial {
     Execution(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial),
     CleanupUnavailable,
@@ -66,6 +66,7 @@ pub enum WorthQueryProductBranchOwnerCleanupDenial {
     /// branch transition until reopening it decides the fate.
     RelationalDurabilityUnresolved,
     SignalOwnerDenied,
+    SignalObservation(worth_signal::facade::branch::SignalBranchBasisObservationDenial),
     DurableSignalRetirementRequired,
 }
 
@@ -185,8 +186,8 @@ pub struct WorthQueryProductBranchOwnerCleanupFailure {
 }
 
 impl WorthQueryProductBranchOwnerCleanupFailure {
-    pub const fn denial(&self) -> WorthQueryProductBranchOwnerCleanupDenial {
-        self.denial
+    pub fn denial(&self) -> WorthQueryProductBranchOwnerCleanupDenial {
+        self.denial.clone()
     }
 
     pub fn into_cleanup(self) -> WorthQueryProductBranchOwnerCleanup {
@@ -360,3 +361,5 @@ fn describe_work(work: &OwnerRetirementWork) -> WorthQueryProductBranchOwnerClea
 }
 
 mod court_doors_for_test;
+
+mod denial_report;

@@ -1,5 +1,6 @@
 //! Compile the actual installed Source into Native's existing path owner.
 use super::{required_kind, WorthQueryPrimaryFieldLayout, WorthQuerySchemaLayoutDenial as Denial};
+use crate::denial::WorthQuerySchemaLayoutCause as LayoutCause;
 use std::collections::BTreeMap;
 
 mod membership;
@@ -101,7 +102,9 @@ pub(super) fn lower(
                     laws: None,
                 }],
             )
-            .map_err(|_| unsupported(source_name))?;
+            .map_err(|cause| {
+                unsupported(source_name).with_cause(LayoutCause::DerivedRelation(cause))
+            })?;
         let handle = registry
             .derived_relation(&identity)
             .ok_or_else(|| unsupported(source_name))?;

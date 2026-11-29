@@ -24,21 +24,6 @@ impl worth_execution::ChargedBytes for WorthQueryManagedIndexWorkDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryManagedIndexWorkDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{self:?}")
-    }
-}
-
-impl std::error::Error for WorthQueryManagedIndexWorkDenial {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Provider(cause) => Some(cause),
-            Self::Controlled(_) => None,
-        }
-    }
-}
-
 impl From<WorthQueryManagedIndexStop> for WorthQueryManagedIndexWorkDenial {
     fn from(cause: WorthQueryManagedIndexStop) -> Self {
         Self::Controlled(cause)
@@ -59,5 +44,30 @@ impl From<InversePredicateTreeDenial> for WorthQueryManagedIndexWorkDenial {
             }
         }
         .into()
+    }
+}
+
+worth_query_admission::query_denial_report!(WorthQueryManagedIndexWorkDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::Controlled(cause) => description!(
+            "query.contracts.managed_index_work.controlled",
+            from cause,
+            "Managed index work: controlled.",
+        ),
+        Self::Provider(cause) => description!(
+            "query.contracts.managed_index_work.provider",
+            from cause,
+            "Managed index work: provider.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryManagedIndexWorkDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Controlled(cause) => Some(cause),
+            Self::Provider(cause) => Some(cause),
+        }
     }
 }

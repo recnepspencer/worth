@@ -7,6 +7,29 @@ pub(super) enum NativePreparationFailure {
     Execution(CommitExecutionDenial),
 }
 
+impl std::fmt::Display for NativePreparationFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Commit(_) => "Relational rejected the candidate commit.",
+            Self::Execution(_) => "Relational candidate execution stopped.",
+        })
+    }
+}
+
+impl std::error::Error for NativePreparationFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        use worth_relational::facade::transactions::CommitExecutionDenialKind;
+        match self {
+            Self::Execution(denial)
+            | Self::Commit(TransactionCommitError::Execution { denial, .. }) => {
+                let CommitExecutionDenialKind::Cause(cause) = &denial.kind;
+                Some(cause)
+            }
+            Self::Commit(_) => None,
+        }
+    }
+}
+
 impl std::fmt::Debug for NativePreparationFailure {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let error = match self {

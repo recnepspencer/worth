@@ -223,7 +223,7 @@ const fn provider_failure_kind(
         Query::ProviderIdentityMismatch => BankProviderFailureKind::ProviderIdentityMismatch,
         Query::SessionProtocolUnsupported => BankProviderFailureKind::SessionProtocolUnsupported,
         Query::AllocationDenied => BankProviderFailureKind::AllocationDenied,
-        Query::ProviderRejected => BankProviderFailureKind::ProviderRejected,
+        Query::ProviderRejected | Query::RelationalPreEffect(_) => BankProviderFailureKind::ProviderRejected,
         Query::ProviderPanicked => BankProviderFailureKind::ProviderPanicked,
         Query::TokenNotMintedForPlan => BankProviderFailureKind::TokenNotMintedForPlan,
         Query::EmptyPhysicalSessionIdentity => {

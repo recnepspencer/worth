@@ -34,7 +34,7 @@ where
             stopped @ crate::basis::WorthQueryProductBranchAdmissionDenial::Stopped(_) => {
                 WorthQueryOutputDemandDenial::product_selection(stopped, Binding::IDENTITY)
             }
-            refused @ crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) => {
+            refused @ (crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_)) => {
                 failed(Binding::IDENTITY, refused)
             }
         })?;

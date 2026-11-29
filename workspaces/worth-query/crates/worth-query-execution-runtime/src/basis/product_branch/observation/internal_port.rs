@@ -13,7 +13,7 @@ use crate::domain_computation::execution_runtime::product_world::{
     WorthQueryProductPublicationBinding, WorthQuerySelectedProgramInspection,
 };
 
-use super::super::WorthQueryProductBranchAdmissionDenial;
+use super::SelectedProgramSourceRetentionDenial;
 use super::{WorthQueryProductBranchLease, WorthQueryProductObservationLease};
 
 pub trait ProductObservationLeaseInternalPort: Sized {
@@ -61,11 +61,11 @@ pub trait ProductBranchLeaseInternalPort: Sized {
     fn retain_selected_program_source(
         &mut self,
         selected: &WorthQuerySelectedProgramInspection,
-    ) -> Result<(), WorthQueryProductBranchAdmissionDenial>;
+    ) -> Result<(), SelectedProgramSourceRetentionDenial>;
     fn carry_selected_program_source_from(
         &mut self,
         prior: &Self,
-    ) -> Result<(), WorthQueryProductBranchAdmissionDenial>;
+    ) -> Result<(), SelectedProgramSourceRetentionDenial>;
     fn read_lease(&self) -> WorthQueryProductObservationLease;
     fn into_read_lease(self) -> WorthQueryProductObservationLease;
     fn read_lease_ref(&self) -> &WorthQueryProductObservationLease;
@@ -83,14 +83,14 @@ impl ProductBranchLeaseInternalPort for WorthQueryProductBranchLease {
     fn retain_selected_program_source(
         &mut self,
         selected: &WorthQuerySelectedProgramInspection,
-    ) -> Result<(), WorthQueryProductBranchAdmissionDenial> {
+    ) -> Result<(), SelectedProgramSourceRetentionDenial> {
         Self::retain_selected_program_source(self, selected)
     }
 
     fn carry_selected_program_source_from(
         &mut self,
         prior: &Self,
-    ) -> Result<(), WorthQueryProductBranchAdmissionDenial> {
+    ) -> Result<(), SelectedProgramSourceRetentionDenial> {
         Self::carry_selected_program_source_from(self, prior)
     }
 

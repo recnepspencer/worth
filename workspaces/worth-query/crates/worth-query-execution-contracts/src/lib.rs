@@ -42,3 +42,6 @@ mod structural_walk_memory;
 mod verification_capacity_stop;
 
 pub mod facade;
+
+#[cfg(test)]
+mod denial_report_tests;

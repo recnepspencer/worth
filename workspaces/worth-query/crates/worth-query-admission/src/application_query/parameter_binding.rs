@@ -255,3 +255,20 @@ fn canonical_work_denial(
     };
     WorthQueryApplicationQueryParameterDenial::new(kind, parameter)
 }
+
+crate::query_denial_report!(WorthQueryApplicationQueryParameterDenial, denial => {
+    use crate::query_denial_description as describe;
+    use WorthQueryApplicationQueryParameterDenialKind as Kind;
+    match denial.kind {
+        Kind::CanonicalEntryBudgetExceeded | Kind::CanonicalEncodedByteBudgetExceeded =>
+            describe!("query.admission.application_query_parameter", Exhausted, "Query parameters exceeded the canonical encoding budget."),
+        Kind::UnsupportedSortImplementation(_) =>
+            describe!("query.admission.application_query_parameter", Unavailable, "Canonical parameter sorting is unavailable."),
+        Kind::CanonicalDigestSlotRejected =>
+            describe!("query.admission.application_query_parameter", Defect, "Canonical parameter digest construction failed."),
+        Kind::ParameterSetMismatch | Kind::ParameterTypeMismatch =>
+            describe!("query.admission.application_query_parameter", InvalidInput, "Query parameters did not match their declaration."),
+    }
+});
+
+impl std::error::Error for WorthQueryApplicationQueryParameterDenial {}

@@ -66,3 +66,63 @@ impl WorthQueryGraphProviderFailure {
         &self.detail
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryGraphCallBindingDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::BoundOperationAuthorityMismatch => description!(
+            "query.runtime.graph_call_binding.bound_operation_authority_mismatch",
+            Conflict,
+            "Graph call binding: bound operation authority mismatch.",
+        ),
+        Self::CommitKindRequiresCommitCall => description!(
+            "query.runtime.graph_call_binding.commit_kind_requires_commit_call",
+            InvalidInput,
+            "Graph call binding: commit kind requires commit call.",
+        ),
+        Self::ExecutionBasisMismatch => description!(
+            "query.runtime.graph_call_binding.execution_basis_mismatch",
+            Conflict,
+            "Graph call binding: execution basis mismatch.",
+        ),
+        Self::ForeignResourceAttempt => description!(
+            "query.runtime.graph_call_binding.foreign_resource_attempt",
+            Conflict,
+            "Graph call binding: foreign resource attempt.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryGraphCallBindingDenial {}
+
+worth_query_admission::query_denial_report!(WorthQueryGraphReceiptAdmissionDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::ForeignCall => description!(
+            "query.runtime.graph_receipt_admission.foreign_call",
+            Conflict,
+            "Graph receipt admission: foreign call.",
+        ),
+        Self::MissingProjection => description!(
+            "query.runtime.graph_receipt_admission.missing_projection",
+            NotFound,
+            "Graph receipt admission: missing projection.",
+        ),
+        Self::ProjectionAuthorityMismatch => description!(
+            "query.runtime.graph_receipt_admission.projection_authority_mismatch",
+            Conflict,
+            "Graph receipt admission: projection authority mismatch.",
+        ),
+        Self::UnexpectedProjection => description!(
+            "query.runtime.graph_receipt_admission.unexpected_projection",
+            InvalidInput,
+            "Graph receipt admission: unexpected projection.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryGraphReceiptAdmissionDenial {}
+
+worth_query_admission::query_denial_report!(WorthQueryGraphProviderFailure, _denial => worth_query_admission::query_denial_description!("query.runtime.graph_provider", InvalidInput, "The graph provider rejected the requested work."));
+
+impl std::error::Error for WorthQueryGraphProviderFailure {}

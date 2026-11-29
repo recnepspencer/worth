@@ -71,7 +71,7 @@ where
                         "retained output basis",
                     )
                 }
-                error @ crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) => denial(
+                error @ (crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_)) => denial(
                     WorthQueryOutputDemandDenialKind::RetainedBasisUnavailable,
                     format!("retained output basis unavailable: {error:?}"),
                 ),

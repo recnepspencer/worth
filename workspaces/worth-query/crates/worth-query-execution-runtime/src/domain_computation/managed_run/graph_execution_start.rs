@@ -23,7 +23,8 @@ use crate::domain_computation::provider_session::graph_provider::bounded_step::{
     provider_anchor::WorthQueryGraphProviderAnchor, WorthQueryGraphProviderStepArtifactContext,
 };
 use crate::domain_computation::{
-    WorthQueryGraphProviderCall, WorthQueryProviderExecutionReleaseEvidence,
+    WorthQueryArtifactDenial, WorthQueryGraphCallBindingDenial, WorthQueryGraphProviderCall,
+    WorthQueryProviderExecutionReleaseEvidence,
 };
 
 pub enum StartFailureKind {
@@ -35,9 +36,39 @@ pub enum StartFailureKind {
     ProviderStart(WorthQueryManagedProviderStartFailureKind),
 }
 
+#[derive(Debug)]
+pub enum GraphStartCause {
+    Binding(WorthQueryGraphCallBindingDenial),
+    Artifact(WorthQueryArtifactDenial),
+    StepContract(super::step_contract_admission::WorthQueryManagedStepContractDenial),
+}
+
+/// Diagnostic evidence from graph start, independent of the retained running lane.
+#[derive(Debug)]
+pub struct GraphStartDenial<K> {
+    kind: K,
+    detail: Arc<str>,
+    cause: Option<GraphStartCause>,
+}
+
+impl<K> GraphStartDenial<K> {
+    pub(super) fn new(kind: K, detail: impl Into<Arc<str>>) -> Self {
+        Self {
+            kind,
+            detail: detail.into(),
+            cause: None,
+        }
+    }
+
+    pub(super) fn caused_by(mut self, cause: GraphStartCause) -> Self {
+        self.cause = Some(cause);
+        self
+    }
+}
+
 pub trait StartLane: GraphExecutionLane {
     type Stage: ?Sized;
-    type FailureKind: Copy + std::fmt::Debug;
+    type FailureKind: Copy + Send + Sync + std::fmt::Debug + 'static;
 
     const FAILURE_NAME: &'static str;
     const SUPPORT_MISMATCH: &'static str;
@@ -54,16 +85,18 @@ pub trait StartLane: GraphExecutionLane {
         stage: &Self::Stage,
         graph: &WorthQueryInstalledGraphParticipationAuthority,
         request: WorthQueryManagedGraphCallRequest,
-    ) -> Result<WorthQueryGraphProviderCall, (Self::FailureKind, Arc<str>)>;
+    ) -> Result<WorthQueryGraphProviderCall, GraphStartDenial<Self::FailureKind>>;
     fn bind_artifacts(
         running: &RunningRun<Self>,
         stage: &Self::Stage,
-    ) -> Result<Option<WorthQueryGraphProviderStepArtifactContext>, (Self::FailureKind, Arc<str>)>;
+    ) -> Result<
+        Option<WorthQueryGraphProviderStepArtifactContext>,
+        GraphStartDenial<Self::FailureKind>,
+    >;
 }
 
 pub struct GraphStartFailure<Lane: StartLane> {
-    kind: Lane::FailureKind,
-    detail: Arc<str>,
+    denial: GraphStartDenial<Lane::FailureKind>,
     running: RunningRun<Lane>,
     provider_retained_bytes: u64,
     provider_retained_allocation_count: u64,
@@ -73,12 +106,10 @@ pub struct GraphStartFailure<Lane: StartLane> {
 impl<Lane: StartLane> GraphStartFailure<Lane> {
     fn before_provider(
         running: RunningRun<Lane>,
-        kind: Lane::FailureKind,
-        detail: impl Into<Arc<str>>,
+        admission: GraphStartDenial<Lane::FailureKind>,
     ) -> Self {
         Self {
-            kind,
-            detail: detail.into(),
+            denial: admission,
             running,
             provider_retained_bytes: 0,
             provider_retained_allocation_count: 0,
@@ -87,11 +118,15 @@ impl<Lane: StartLane> GraphStartFailure<Lane> {
     }
 
     pub const fn kind(&self) -> Lane::FailureKind {
-        self.kind
+        self.denial.kind
     }
 
     pub fn detail(&self) -> &str {
-        &self.detail
+        &self.denial.detail
+    }
+
+    pub const fn denial(&self) -> &GraphStartDenial<Lane::FailureKind> {
+        &self.denial
     }
 
     pub fn into_running(self) -> RunningRun<Lane> {
@@ -117,8 +152,8 @@ impl<Lane: StartLane> std::fmt::Debug for GraphStartFailure<Lane> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct(Lane::FAILURE_NAME)
-            .field("kind", &self.kind)
-            .field("detail", &self.detail)
+            .field("kind", &self.denial.kind)
+            .field("detail", &self.denial.detail)
             .field("run_identity", &self.running.identity())
             .finish()
     }
@@ -134,15 +169,15 @@ pub(in crate::domain_computation) fn begin<Lane: StartLane>(
     if running.request_in_advancement(phase).is_err() {
         return Err(GraphStartFailure::before_provider(
             running,
-            Lane::failure_kind(StartFailureKind::ForeignAdvancementPhase),
-            "phase belongs to another advancement runtime",
+            GraphStartDenial::new(
+                Lane::failure_kind(StartFailureKind::ForeignAdvancementPhase),
+                "phase belongs to another advancement runtime",
+            ),
         ));
     }
     let inputs = match bind_graph::<Lane>(&running, stage, graph, request) {
         Ok(inputs) => inputs,
-        Err((kind, detail)) => {
-            return Err(GraphStartFailure::before_provider(running, kind, detail))
-        }
+        Err(admission) => return Err(GraphStartFailure::before_provider(running, admission)),
     };
     start::<Lane>(phase, running, inputs)
 }
@@ -159,13 +194,13 @@ fn bind_graph<Lane: StartLane>(
     stage: &Lane::Stage,
     graph: &WorthQueryInstalledGraphParticipationAuthority,
     request: WorthQueryManagedGraphCallRequest,
-) -> Result<BoundGraphStart, (Lane::FailureKind, Arc<str>)> {
-    let anchor = graph.retain_provider_anchor::<WorthQueryGraphProviderAnchor>().ok_or_else(|| (
+) -> Result<BoundGraphStart, GraphStartDenial<Lane::FailureKind>> {
+    let anchor = graph.retain_provider_anchor::<WorthQueryGraphProviderAnchor>().ok_or_else(|| GraphStartDenial::new(
         Lane::failure_kind(StartFailureKind::MissingInstalledProvider),
         Arc::from("installed graph authority does not retain the exact execution-owned provider anchor"),
     ))?;
     if !Lane::support_matches(running, stage, graph.role(), anchor.resource_support()) {
-        return Err((
+        return Err(GraphStartDenial::new(
             Lane::failure_kind(StartFailureKind::ProviderSupportMismatch),
             Arc::from(Lane::SUPPORT_MISMATCH),
         ));
@@ -175,17 +210,18 @@ fn bind_graph<Lane: StartLane>(
         .resource_envelope()
         .bounded_step_contract()
         .map_err(|detail| {
-            (
+            GraphStartDenial::new(
                 Lane::failure_kind(StartFailureKind::InvalidStepContract),
                 Arc::from(detail),
             )
         })?;
     let contract = admit_managed_step_contract(contract, running.bridge_basis().step_contract())
         .map_err(|denial| {
-            (
+            GraphStartDenial::new(
                 Lane::failure_kind(StartFailureKind::StepContract(denial.kind())),
-                Arc::from(denial.detail()),
+                denial.detail(),
             )
+            .caused_by(GraphStartCause::StepContract(denial))
         })?;
     let artifact_context = Lane::bind_artifacts(running, stage)?;
     Ok(BoundGraphStart {
@@ -247,8 +283,10 @@ fn close_failed_start<Lane: StartLane>(
     ledger.retain_provider_memory(memory);
     ledger.abandon();
     GraphStartFailure {
-        kind: Lane::failure_kind(StartFailureKind::ProviderStart(kind)),
-        detail,
+        denial: GraphStartDenial::new(
+            Lane::failure_kind(StartFailureKind::ProviderStart(kind)),
+            detail,
+        ),
         running,
         provider_retained_bytes: snapshot.retained_bytes(),
         provider_retained_allocation_count: snapshot.retained_allocation_count(),
@@ -283,3 +321,5 @@ macro_rules! start_failure_kind {
 }
 
 pub(super) use start_failure_kind;
+
+mod denial_report;

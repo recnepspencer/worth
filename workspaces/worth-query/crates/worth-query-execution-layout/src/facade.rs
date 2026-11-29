@@ -1,6 +1,8 @@
 //! Explicit internal contract for Query execution schema layout lowering.
 
-pub use crate::denial::{WorthQuerySchemaLayoutDenial, WorthQuerySchemaLayoutDenialKind};
+pub use crate::denial::{
+    WorthQuerySchemaLayoutCause, WorthQuerySchemaLayoutDenial, WorthQuerySchemaLayoutDenialKind,
+};
 pub use crate::outbox_layout::WorthQueryDispatchOutboxLayout;
 pub use crate::workflow_actor_fields::{WorkflowActorFields, WorkflowEndingActorFields};
 pub use crate::workflow_read_indexes::WorkflowReadIndexes;

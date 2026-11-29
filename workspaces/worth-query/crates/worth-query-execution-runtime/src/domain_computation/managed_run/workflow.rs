@@ -21,6 +21,7 @@ use crate::domain_computation::{
 mod provider_plan_admission;
 mod run_affinity;
 mod running_observations;
+pub(super) use running_observations::StageGraphCallDenial;
 mod running_operations;
 mod terminal;
 #[path = "workflow_yield_freeze.rs"]
@@ -207,5 +208,17 @@ impl ManagedRunLane for Workflow {
         kind: WorthQueryManagedRunTerminalKind,
     ) -> Self::Terminal {
         WorthQueryWorkflowRunTerminal::from_running(running, kind)
+    }
+}
+
+impl std::fmt::Display for WorthQueryWorkflowRunStartRejection {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Workflow run start denied.")
+    }
+}
+
+impl std::error::Error for WorthQueryWorkflowRunStartRejection {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.denial)
     }
 }

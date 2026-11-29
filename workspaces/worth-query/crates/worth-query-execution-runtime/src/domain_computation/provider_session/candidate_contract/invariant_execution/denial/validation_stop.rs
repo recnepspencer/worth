@@ -91,7 +91,8 @@ fn validation_classification(error: &TransactionCommitError) -> (Kind, Posture) 
         Stop::PreEffect(Session::SnapshotIdentityExhausted) => Kind::SnapshotIdentityExhausted,
         Stop::PreEffect(Session::CandidateIdentityExhausted) => Kind::CandidateIdentityExhausted,
         Stop::PreEffect(Session::RetentionIdentityExhausted) => Kind::RetentionIdentityExhausted,
-        Stop::PreEffect(_) | Stop::RecoveryRequired => return classify_preparation(error),
+        Stop::PreEffect(cause) => return classify_preparation(error, Kind::ExecutionDenied(cause)),
+        Stop::RecoveryRequired => return classify_preparation(error, Kind::ProviderRejected),
     };
     (exhausted, Posture::Exhausted)
 }
@@ -103,7 +104,7 @@ fn execution_kind(denial: CommitExecutionDenial) -> Kind {
     }
 }
 
-fn classify_preparation(error: &TransactionCommitError) -> (Kind, Posture) {
+fn classify_preparation(error: &TransactionCommitError, cause: Kind) -> (Kind, Posture) {
     if matches!(error, TransactionCommitError::Preparation { error, .. }
         if error.reason() == CommitPreparationReason::ProposalIdentityOrdinalExhausted)
     {
@@ -114,7 +115,7 @@ fn classify_preparation(error: &TransactionCommitError) -> (Kind, Posture) {
             InvariantViolationFields::CustomInvariantViolation { .. }
             | InvariantViolationFields::CustomInvariantFailure { .. },
         ) => Kind::CustomInvariantDenied,
-        _ => Kind::ProviderRejected,
+        _ => cause,
     };
     (kind, Posture::Denied)
 }

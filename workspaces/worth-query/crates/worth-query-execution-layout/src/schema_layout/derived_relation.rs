@@ -1,5 +1,6 @@
 //! One installed recipe joins descriptive schema meaning to a Native handle.
 use super::{invalid_member, required_kind, WorthQuerySchemaLayoutDenial as Denial};
+use crate::denial::WorthQuerySchemaLayoutCause as LayoutCause;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use worth_query_declaration::facade::application_schema::{
@@ -75,7 +76,9 @@ pub(super) fn lower(
         let parts = definition.parts();
         let closure =
             application_derived_relation_source_closure(schema.members(), &parts.relation)
-                .map_err(|_| invalid_member(&parts.relation))?;
+                .map_err(|cause| {
+                    invalid_member(&parts.relation).with_cause(LayoutCause::Declaration(cause))
+                })?;
         let carriers = closure
             .projected_domains
             .iter()

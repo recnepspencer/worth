@@ -124,3 +124,11 @@ impl<L: BasisOperationLane> DeferredBasisEligibility<L> {
         ])
     }
 }
+
+crate::query_denial_report!(BasisIntentDenial, _denial => crate::query_denial_description!("query.admission.basis_intent", InvalidInput, "Basis intent denied."));
+
+impl std::error::Error for BasisIntentDenial {}
+
+crate::query_denial_report!(DeniedBasisCapability, _denial => crate::query_denial_description!("query.admission.denied_basis_capability", Authorization, "The requested basis capability was denied."));
+
+impl std::error::Error for DeniedBasisCapability {}

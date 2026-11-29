@@ -69,3 +69,7 @@ impl WorthQueryProviderCheckpointRetentionFailure {
         self.release_disposition
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryProviderCheckpointRetentionFailure, _denial => worth_query_admission::query_denial_description!("query.runtime.provider_checkpoint_retention", InvalidInput, "Provider checkpoint retention failed."));
+
+impl std::error::Error for WorthQueryProviderCheckpointRetentionFailure {}

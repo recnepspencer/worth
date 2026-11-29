@@ -164,7 +164,7 @@ fn execution_request_denial(
         | Session::RetentionCapacityExhausted
         | Session::IndexMaintenanceBudgetExceeded
         | Session::AllocationDenied
-        | Session::ProviderRejected) => super::mutation_application::pending_execution_denial(kind),
+        | Session::ProviderRejected | Session::RelationalPreEffect(_)) => super::mutation_application::pending_execution_denial(kind),
     }
 }
 

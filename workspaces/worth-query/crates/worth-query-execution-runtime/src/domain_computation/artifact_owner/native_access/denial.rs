@@ -36,6 +36,7 @@ pub struct WorthQueryArtifactNativeAccessDenial {
     artifact_family: Option<String>,
     detail: &'static str,
     counters: WorthQueryArtifactNativeAccessCounters,
+    provider_cause: Option<super::WorthQueryArtifactProviderAccessDenial>,
 }
 
 impl WorthQueryArtifactNativeAccessDenial {
@@ -50,6 +51,7 @@ impl WorthQueryArtifactNativeAccessDenial {
             artifact_family: artifact_family.map(str::to_owned),
             detail,
             counters,
+            provider_cause: None,
         }
     }
 
@@ -63,6 +65,14 @@ impl WorthQueryArtifactNativeAccessDenial {
 
     pub const fn detail(&self) -> &'static str {
         self.detail
+    }
+
+    pub(super) fn with_provider_cause(
+        mut self,
+        cause: super::WorthQueryArtifactProviderAccessDenial,
+    ) -> Self {
+        self.provider_cause = Some(cause);
+        self
     }
 
     pub const fn counters(&self) -> WorthQueryArtifactNativeAccessCounters {
@@ -101,5 +111,21 @@ pub(super) const fn denial_detail(kind: WorthQueryArtifactNativeAccessDenialKind
         Kind::AlreadyDisposed => "artifact owner is disposed or closed",
         Kind::ProviderDenied => "artifact provider denied native access",
         Kind::ProviderShapeMismatch => "provider native result violates the installed shape",
+    }
+}
+
+worth_query_admission::query_denial_report!(WorthQueryArtifactNativeAccessDenial, denial => {
+    use worth_query_admission::query_denial_description as describe;
+    match &denial.provider_cause {
+        Some(cause) => describe!("query.runtime.artifact_native_access", from cause, "The provider refused artifact access."),
+        None => describe!("query.runtime.artifact_native_access", InvalidInput, "Artifact native access was refused."),
+    }
+});
+
+impl std::error::Error for WorthQueryArtifactNativeAccessDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.provider_cause
+            .as_ref()
+            .map(|cause| cause as &dyn std::error::Error)
     }
 }

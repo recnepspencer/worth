@@ -108,3 +108,16 @@ fn retained_arc_str_bytes(value: &Arc<str>) -> usize {
         .saturating_add(2_usize.saturating_mul(std::mem::size_of::<usize>()))
         .saturating_add(std::mem::align_of::<usize>().saturating_sub(1))
 }
+
+worth_query_admission::query_denial_report!(WorthQueryGraphReadRowConstructionDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::EmptyEntityIdentity => description!(
+            "query.runtime.graph_read_row_construction.empty_entity_identity",
+            InvalidInput,
+            "Graph read row construction: empty entity identity.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryGraphReadRowConstructionDenial {}

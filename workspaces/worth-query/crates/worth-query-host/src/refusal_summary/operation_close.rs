@@ -151,7 +151,7 @@ fn owner(cause: &Owner) -> Summary {
         Owner::CleanupUnavailable
         | Owner::WorldHistoryUnavailable
         | Owner::RelationalOwnerDenied
-        | Owner::SignalOwnerDenied
+        | Owner::SignalOwnerDenied | Owner::SignalObservation(_)
         | Owner::DurableSignalRetirementRequired => INTERNAL,
     }
 }

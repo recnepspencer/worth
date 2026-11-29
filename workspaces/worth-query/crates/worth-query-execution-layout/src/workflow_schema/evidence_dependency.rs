@@ -1,3 +1,4 @@
+use crate::denial::WorthQuerySchemaLayoutCause as LayoutCause;
 use worth_foundational::facade::{aspects, AspectIdentity, ScalarAspectType};
 use worth_relational::facade::identity::KindId;
 use worth_relational::facade::schema::{RelationalSchemaRegistry, SchemaId, SchemaVersionId};
@@ -50,7 +51,9 @@ pub(super) fn lower_evidence_dependency(
         .optional("native-revision", ScalarAspectType::UInt64)
         .optional("comparison-work-limit", ScalarAspectType::UInt64)
         .finish()
-        .map_err(|_| invalid_member(DEPENDENCY_ASPECT))?;
+        .map_err(|cause| {
+            invalid_member(DEPENDENCY_ASPECT).with_cause(LayoutCause::Aspect(cause))
+        })?;
     let registry = register_platform_entity(
         registry,
         schema_id,

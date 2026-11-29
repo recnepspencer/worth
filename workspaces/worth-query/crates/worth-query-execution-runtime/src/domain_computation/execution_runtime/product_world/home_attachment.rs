@@ -42,7 +42,7 @@ impl WorthQueryProductRuntime {
             inspection,
             recovery,
         )
-        .map_err(|_| home_denial("Home World owner is unavailable"))?;
+        .map_err(|cause| home_denial("Home World owner is unavailable").with_world(cause))?;
         let (budgets, clock, _, _) = resources.into_parts();
         let cleanup_capacity = match (
             budgets.live_product_branches().get(),
@@ -60,7 +60,7 @@ impl WorthQueryProductRuntime {
         let activations = activation::WorthQueryProductActivationRegistry::new(
             budgets.live_product_branches(),
         )
-        .map_err(|cause| home_denial(format!("Home activation capacity denied: {cause:?}")))?;
+        .map_err(|cause| home_denial("Home activation registry initialization refused").with_activation(cause))?;
         if !branches.branches().iter().any(|branch| branch == &root) {
             return Err(home_denial(
                 "selected Home root is absent from its actual World inventory",
@@ -69,7 +69,7 @@ impl WorthQueryProductRuntime {
         for branch in branches.branches() {
             activations
                 .reserve()
-                .map_err(|cause| home_denial(format!("Home branch activation denied: {cause:?}")))?
+                .map_err(|cause| home_denial("Home branch activation admission refused").with_activation(cause))?
                 .commit(branch);
         }
         let signal = bridge.signal_owner();

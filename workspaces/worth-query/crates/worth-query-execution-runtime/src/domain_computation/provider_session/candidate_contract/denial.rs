@@ -57,3 +57,7 @@ impl WorthQueryProvisionalFailure {
         self
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryProvisionalFailure, _denial => worth_query_admission::query_denial_description!("query.runtime.provisional", InvalidInput, "Provisional failed."));
+
+impl std::error::Error for WorthQueryProvisionalFailure {}

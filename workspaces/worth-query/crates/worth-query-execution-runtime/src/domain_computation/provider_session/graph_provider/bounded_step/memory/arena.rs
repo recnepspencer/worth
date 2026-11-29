@@ -134,10 +134,10 @@ impl WorthQueryGraphProviderMemoryState {
 
 fn allocate_bytes(byte_count: usize) -> Result<Vec<u8>, WorthQueryGraphProviderStepDenial> {
     let mut bytes = Vec::new();
-    bytes.try_reserve_exact(byte_count).map_err(|_| {
-        WorthQueryGraphProviderStepDenial::new(
-            WorthQueryGraphProviderStepDenialKind::MemoryAllocationFailed,
+    bytes.try_reserve_exact(byte_count).map_err(|cause| {
+        WorthQueryGraphProviderStepDenial::allocation_failed(
             "provider retained-memory allocation failed",
+            cause,
         )
     })?;
     bytes.resize(byte_count, 0);

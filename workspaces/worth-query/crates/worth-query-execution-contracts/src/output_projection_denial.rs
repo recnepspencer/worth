@@ -55,3 +55,46 @@ pub enum WorthQueryApplicationOutputProjectionDenial {
     /// The role was committed for a different entity type than the one requested.
     EntityMismatch,
 }
+
+worth_query_admission::query_denial_report!(WorthQueryApplicationOutputProjectionDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::MissingRole => description!(
+            "query.contracts.application_output_projection.missing_role",
+            NotFound,
+            "Application output projection: missing role.",
+        ),
+        Self::CardinalityMismatch => description!(
+            "query.contracts.application_output_projection.cardinality_mismatch",
+            Conflict,
+            "Application output projection: cardinality mismatch.",
+        ),
+        Self::ForeignBinding => description!(
+            "query.contracts.application_output_projection.foreign_binding",
+            Conflict,
+            "Application output projection: foreign binding.",
+        ),
+        Self::ForeignContract => description!(
+            "query.contracts.application_output_projection.foreign_contract",
+            Conflict,
+            "Application output projection: foreign contract.",
+        ),
+        Self::InvalidMemberSuffix(..) => description!(
+            "query.contracts.application_output_projection.invalid_member_suffix",
+            InvalidInput,
+            "Application output projection: invalid member suffix.",
+        ),
+        Self::ActionMismatch => description!(
+            "query.contracts.application_output_projection.action_mismatch",
+            Conflict,
+            "Application output projection: action mismatch.",
+        ),
+        Self::EntityMismatch => description!(
+            "query.contracts.application_output_projection.entity_mismatch",
+            Conflict,
+            "Application output projection: entity mismatch.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryApplicationOutputProjectionDenial {}

@@ -131,3 +131,16 @@ impl WorthQueryEvidenceIdentity {
         CanonicalDigestId::new(*self.canonical_digest.value().bytes())
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryEvidenceIdentityComparisonError, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::SchemeMismatch { .. } => description!(
+            "query.diagnostics.evidence_identity_comparison.scheme_mismatch",
+            Conflict,
+            "Evidence identity comparison: scheme mismatch.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryEvidenceIdentityComparisonError {}

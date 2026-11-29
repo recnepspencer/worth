@@ -64,3 +64,11 @@ impl WorthQueryProviderSessionCommitControlStopped {
 }
 
 mod court_doors_for_test;
+
+worth_query_admission::query_denial_report!(WorthQueryProviderSessionCommitControlStopped, denial => worth_query_admission::query_denial_description!("query.runtime.provider_session_commit_control_stopped", from &denial.kind, "Provider session commit was stopped."));
+
+impl std::error::Error for WorthQueryProviderSessionCommitControlStopped {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.kind)
+    }
+}

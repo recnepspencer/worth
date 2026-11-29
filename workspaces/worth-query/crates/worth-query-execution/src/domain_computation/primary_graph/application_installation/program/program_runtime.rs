@@ -277,7 +277,7 @@ impl<Schema, Program> WorthQueryProgramApplicationRuntime<Schema, Program> {
                         | AdmissionRefusal::RetentionIdentityExhausted
                         | AdmissionRefusal::SnapshotIdentityExhausted
                         | AdmissionRefusal::BridgeSourceUnavailable,
-                    )) => {
+                    ) | BranchDenial::BridgeBasis(_) | BranchDenial::Activation(_)) => {
                         return Err(retirement
                             .inventory_unavailable(retained_program_bytes)
                             .into())

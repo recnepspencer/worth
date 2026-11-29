@@ -29,3 +29,28 @@ pub enum HomeSourceAttachmentDenial {
     )]
     Installation(WorthQueryRelationalSourceInstallationDenial),
 }
+
+worth_query_admission::query_denial_report!(HomeSourceAttachmentDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::ForeignInstalledNative => description!(
+            "query.runtime.home_source_attachment.foreign_installed_native",
+            Conflict,
+            "Home source attachment: foreign installed native.",
+        ),
+        Self::Installation(cause) => description!(
+            "query.runtime.home_source_attachment.installation",
+            from cause,
+            "Home source attachment: installation.",
+        ),
+    }
+});
+
+impl std::error::Error for HomeSourceAttachmentDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Installation(cause) => Some(cause),
+            Self::ForeignInstalledNative => None,
+        }
+    }
+}

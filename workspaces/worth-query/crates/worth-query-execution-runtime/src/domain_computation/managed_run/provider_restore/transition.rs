@@ -228,3 +228,19 @@ impl WorthQueryManagedGraphRestoreDenied {
         self.retained
     }
 }
+
+impl std::fmt::Display for WorthQueryManagedGraphRestoreDenied {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Managed graph restore denied.")
+    }
+}
+
+impl std::fmt::Debug for WorthQueryManagedGraphRestoreDenied {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WorthQueryManagedGraphRestoreDenied")
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::error::Error for WorthQueryManagedGraphRestoreDenied {}

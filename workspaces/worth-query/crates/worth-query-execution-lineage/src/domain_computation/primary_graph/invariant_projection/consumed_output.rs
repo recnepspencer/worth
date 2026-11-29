@@ -272,7 +272,7 @@ impl ConsumedOutputEvidence {
                     | PublicationCompanionRegistrationStop::HeadUnavailable => Ok(()),
                 };
             }
-            Err(HeadCellRegistrationStop::LookupChanged) => return Ok(()),
+            Err(HeadCellRegistrationStop::LookupChanged | HeadCellRegistrationStop::BranchIdentity(_)) => return Ok(()),
         }
         let invalidation_owner = source_owner
             .invalidation_owner_ref()

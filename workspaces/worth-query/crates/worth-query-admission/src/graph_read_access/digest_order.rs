@@ -23,12 +23,12 @@ pub(crate) fn sort_digest_keys_admitted<T, Stop>(
     let mut order = Vec::new();
     order
         .try_reserve_exact(count)
-        .map_err(|_| WorthQueryCanonicalIdentityStop::AllocationUnavailable)?;
+        .map_err(WorthQueryCanonicalIdentityStop::AllocationFailed)?;
     order.extend(0..count);
     let mut scratch = Vec::new();
     scratch
         .try_reserve_exact(count)
-        .map_err(|_| WorthQueryCanonicalIdentityStop::AllocationUnavailable)?;
+        .map_err(WorthQueryCanonicalIdentityStop::AllocationFailed)?;
     scratch.resize(count, 0);
 
     let mut width = 1_usize;

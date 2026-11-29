@@ -1,3 +1,4 @@
+use crate::denial::WorthQuerySchemaLayoutCause as LayoutCause;
 use worth_foundational::facade::{aspects, AspectFieldLocator, AspectIdentity, ScalarAspectType};
 use worth_relational::facade::identity::KindId;
 use worth_relational::facade::indexes::DerivedIndexId;
@@ -76,7 +77,9 @@ pub fn lower_provider_aftermath_causality(
         .optional(SOURCE_COMMIT_FIELD, ScalarAspectType::UInt64)
         .optional(SOURCE_MEMBER_FIELD, ScalarAspectType::String);
     let (shape, lineage) = lineage::lower(shape)?;
-    let shape = shape.finish().map_err(|_| super::invalid_member(ASPECT))?;
+    let shape = shape
+        .finish()
+        .map_err(|cause| super::invalid_member(ASPECT).with_cause(LayoutCause::Aspect(cause)))?;
     let contract = aspects()
         .contract()
         .for_key(valid_aspect_key(ASPECT)?)

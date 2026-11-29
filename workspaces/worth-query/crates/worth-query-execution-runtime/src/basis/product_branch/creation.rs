@@ -260,3 +260,52 @@ fn component_plan(
 ) -> Result<WorthQueryProductBranchComponentPosture, WorthQueryProductBranchCreateError> {
     posture.ok_or(WorthQueryProductBranchCreateError::ComponentsIncomplete)
 }
+
+worth_query_admission::query_denial_report!(WorthQueryProductBranchCreateError, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::ComponentsIncomplete => description!(
+            "query.runtime.product_branch_create.components_incomplete",
+            InvalidInput,
+            "Product branch create: components incomplete.",
+        ),
+        Self::NoEffect(..) => description!(
+            "query.runtime.product_branch_create.no_effect",
+            InvalidInput,
+            "Product branch create: no effect.",
+        ),
+        Self::ReleasedOriginal(..) => description!(
+            "query.runtime.product_branch_create.released_original",
+            InvalidInput,
+            "Product branch create: released original.",
+        ),
+        Self::SourceAdmission(cause) => description!(
+            "query.runtime.product_branch_create.source_admission",
+            from cause,
+            "Product branch create: source admission.",
+        ),
+        Self::Creation(cause) => description!(
+            "query.runtime.product_branch_create.creation",
+            from cause,
+            "Product branch create: creation.",
+        ),
+        Self::ProductUnpublished(..) => description!(
+            "query.runtime.product_branch_create.product_unpublished",
+            Indeterminate,
+            "Product branch create: product unpublished.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryProductBranchCreateError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::SourceAdmission(cause) => Some(cause),
+            Self::Creation(cause) => Some(cause),
+            Self::ComponentsIncomplete
+            | Self::NoEffect(..)
+            | Self::ReleasedOriginal(..)
+            | Self::ProductUnpublished(..) => None,
+        }
+    }
+}

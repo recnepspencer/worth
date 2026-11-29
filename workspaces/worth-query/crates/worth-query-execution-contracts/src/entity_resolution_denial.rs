@@ -108,23 +108,56 @@ impl WorthQueryEntityResolutionDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryEntityResolutionDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "application entity resolution denied: {:?} ({})",
-            self.kind, self.subject
-        )
-    }
-}
-
-impl std::error::Error for WorthQueryEntityResolutionDenial {}
-
 impl worth_execution::ChargedBytes for WorthQueryEntityResolutionDenial {
     fn additional_charged_bytes(&self) -> u64 {
         let keyed = self.keyed.as_deref().map_or(0, |keyed| {
             std::mem::size_of_val(keyed) + keyed.entity().len() + keyed.field().len()
         });
         self.subject.capacity() as u64 + keyed as u64
+    }
+}
+
+worth_query_admission::query_denial_report!(WorthQueryEntityResolutionDenial, denial => {
+    use WorthQueryEntityResolutionDenialKind::{Refused, Stopped};
+    use WorthQueryEntityResolutionRefusalKind as Refusal;
+    use worth_query_admission::query_denial_description as describe;
+    match &denial.kind {
+        Stopped(cause) => crate::relational_execution_denial::relational_execution_report(
+            *cause,
+            describe!(@code "query.contracts.entity_resolution"),
+            "Entity resolution stopped during execution.",
+        ),
+        Refused(kind) => match kind {
+            Refusal::UnknownEntity =>
+                describe!("query.contracts.entity_resolution", NotFound, "No entity has this identity."),
+            Refusal::PrimaryGraphNotInstalled | Refusal::FieldNotInstalled =>
+                describe!("query.contracts.entity_resolution", NotFound, "The graph or identity field is not installed."),
+            Refusal::CorruptIdentityIndex =>
+                describe!("query.contracts.entity_resolution", Defect, "The entity identity index is inconsistent."),
+            Refusal::EqualityIndexUnavailable =>
+                describe!("query.contracts.entity_resolution", Unavailable, "The entity identity index is unavailable."),
+            Refusal::CandidateLimitExceeded { .. }
+            | Refusal::ActiveSnapshotCapacityExhausted { .. }
+            | Refusal::SnapshotIdentityExhausted
+            | Refusal::RetentionCapacityExhausted
+            | Refusal::RetentionIdentityExhausted =>
+                describe!("query.contracts.entity_resolution", Exhausted, "Entity resolution exceeded an execution limit."),
+            Refusal::ForeignPhase | Refusal::ForeignResolutionTruth | Refusal::AmbiguousEntity =>
+                describe!("query.contracts.entity_resolution", Conflict, "Entity resolution has conflicting identity or authority."),
+            Refusal::InvalidCandidateLimit | Refusal::ValueEncodingRejected =>
+                describe!("query.contracts.entity_resolution", InvalidInput, "Entity resolution received invalid input."),
+        },
+    }
+});
+
+impl std::error::Error for WorthQueryEntityResolutionDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match &self.kind {
+            WorthQueryEntityResolutionDenialKind::Stopped(cause) => Some(cause),
+            WorthQueryEntityResolutionDenialKind::Refused(_) => self
+                .keyed
+                .as_deref()
+                .map(|cause| cause as &dyn std::error::Error),
+        }
     }
 }

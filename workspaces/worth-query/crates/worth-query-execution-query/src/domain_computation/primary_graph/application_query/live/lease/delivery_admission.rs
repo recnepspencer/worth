@@ -67,7 +67,7 @@ where
                 crate::basis::WorthQueryProductBranchAdmissionDenial::Stopped(Err(
                     crate::domain_computation::WorthQueryProviderSessionControlStopKind::TimedOut,
                 )) => self.deadline_exceeded_outcome(),
-                crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) => {
+                crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_) => {
                     super::super::outcome::WorthQueryApplicationLiveOutcome::Unavailable
                 }
             })?;

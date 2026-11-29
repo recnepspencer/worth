@@ -239,3 +239,7 @@ impl WorthQueryGraphReadOperationUnsupportedDenial {
 }
 use std::fmt::{self, Write};
 use worth_foundational::facade::CanonicalDigestId;
+
+crate::query_denial_report!(WorthQueryGraphReadOperationUnsupportedDenial, _denial => crate::query_denial_description!("query.admission.graph_read_operation_unsupported", InvalidInput, "Graph read operation unsupported denied."));
+
+impl std::error::Error for WorthQueryGraphReadOperationUnsupportedDenial {}

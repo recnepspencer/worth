@@ -1,3 +1,5 @@
+use crate::domain_computation::execution_runtime::product_world::publication_binding::selected_program::SelectedProgramSourceRetentionDenial;
+
 /// Query's private admission of one exact product branch occurrence.
 ///
 /// The retained World observation owns the component and history obligations;
@@ -79,27 +81,17 @@ impl WorthQueryProductBranchLease {
     pub(crate) fn retain_selected_program_source(
         &mut self,
         selected: &crate::domain_computation::execution_runtime::product_world::WorthQuerySelectedProgramInspection,
-    ) -> Result<(), super::WorthQueryProductBranchAdmissionDenial> {
+    ) -> Result<(), SelectedProgramSourceRetentionDenial> {
         self.publication
             .retain_selected_program_source(selected)
-            .map_err(|_| {
-                super::WorthQueryProductBranchAdmissionDenial::Refused(
-                    super::WorthQueryProductBranchAdmissionRefusalKind::ObservationRejected,
-                )
-            })
     }
 
     pub(crate) fn carry_selected_program_source_from(
         &mut self,
         prior: &Self,
-    ) -> Result<(), super::WorthQueryProductBranchAdmissionDenial> {
+    ) -> Result<(), SelectedProgramSourceRetentionDenial> {
         self.publication
             .carry_selected_program_source_from(&prior.publication)
-            .map_err(|_| {
-                super::WorthQueryProductBranchAdmissionDenial::Refused(
-                    super::WorthQueryProductBranchAdmissionRefusalKind::ObservationRejected,
-                )
-            })
     }
 
     pub(crate) fn read_lease(&self) -> WorthQueryProductObservationLease {

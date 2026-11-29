@@ -99,3 +99,7 @@ pub(super) fn observe_managed_run_safe_point(
         bridge_evidence,
     })
 }
+
+worth_query_admission::query_denial_report!(WorthQueryManagedSafePointFailure, _denial => worth_query_admission::query_denial_description!("query.runtime.managed_safe_point", InvalidInput, "Managed safe point failed."));
+
+impl std::error::Error for WorthQueryManagedSafePointFailure {}

@@ -17,14 +17,6 @@ pub enum WorthQueryAdvancementDenial {
     Panicked,
 }
 
-impl std::fmt::Display for WorthQueryAdvancementDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "advancement request refused: {self:?}")
-    }
-}
-
-impl std::error::Error for WorthQueryAdvancementDenial {}
-
 impl WorthQueryAdvancementDenial {
     pub const fn is_transient(self) -> bool {
         match self {
@@ -264,3 +256,42 @@ pub mod test_host_policy;
 pub use test_host_policy::TestHostRequest;
 
 mod court_doors_for_test;
+
+worth_query_admission::query_denial_report!(WorthQueryAdvancementDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::Resource(cause) => {
+            use worth_execution::report::Reportable;
+            worth_query_admission::integration::denial_report::DenialDescription::from_cause(
+                cause.report_code(), cause.diagnostic_summary(), cause,
+            )
+        },
+        Self::Interrupted(cause) => {
+            use worth_execution::report::Reportable;
+            worth_query_admission::integration::denial_report::DenialDescription::from_cause(
+                cause.report_code(), cause.diagnostic_summary(), cause,
+            )
+        },
+        Self::NestedOpening => description!(
+            "query.runtime.advancement.nested_opening",
+            InvalidInput,
+            "Advancement: nested opening.",
+        ),
+        Self::NestedStopped => description!(
+            "query.runtime.advancement.nested_stopped",
+            InvalidInput,
+            "Advancement: nested stopped.",
+        ),
+        Self::Panicked => description!("query.runtime.advancement.panicked", Defect, "Advancement: panicked."),
+    }
+});
+
+impl std::error::Error for WorthQueryAdvancementDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Interrupted(cause) => Some(cause),
+            Self::Resource(cause) => Some(cause),
+            Self::NestedOpening | Self::NestedStopped | Self::Panicked => None,
+        }
+    }
+}

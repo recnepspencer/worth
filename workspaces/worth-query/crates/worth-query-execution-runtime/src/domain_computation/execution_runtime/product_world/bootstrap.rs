@@ -58,10 +58,10 @@ impl WorthQueryProductRuntime {
         let owner_cleanup = WorthQueryProductBranchOwnerCleanupRegistry::new(cleanup_capacity);
         let activations = WorthQueryProductActivationRegistry::new(budgets.live_product_branches())
             .map_err(|denial| {
-                installation_denial(format!("Product activation capacity: {denial:?}"))
+                installation_denial("Product activation registry initialization refused".into()).with_activation(denial)
             })?;
         let activation = activations.reserve().map_err(|denial| {
-            installation_denial(format!("Root activation admission: {denial:?}"))
+            installation_denial("Root activation admission refused".into()).with_activation(denial)
         })?;
         let mut builder = RuntimeWorldOwner::builder()
             .with_bridge_correspondence(bridge.runtime_world_correspondence_port())

@@ -46,3 +46,7 @@ impl WorthQueryManagedRunDenial {
         &self.counters
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryManagedRunDenial, _denial => worth_query_admission::query_denial_description!("query.runtime.managed_run", InvalidInput, "Managed run denied."));
+
+impl std::error::Error for WorthQueryManagedRunDenial {}

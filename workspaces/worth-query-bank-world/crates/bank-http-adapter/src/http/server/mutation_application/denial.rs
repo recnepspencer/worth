@@ -143,7 +143,7 @@ pub(in crate::http::server) fn pending_execution_denial(
         | Kind::RetentionCapacityExhausted
         | Kind::IndexMaintenanceBudgetExceeded
         | Kind::AllocationDenied
-        | Kind::ProviderRejected => {
+        | Kind::ProviderRejected | Kind::RelationalPreEffect(_) => {
             BankHttpDenial::new(BankHttpDenialKind::Unavailable, BankHttpNextAction::Retry)
         }
     }

@@ -329,3 +329,5 @@ pub enum WorthQueryManagedGraphReadDenial {
     ForeignReadProof,
     ForeignReadIntent,
 }
+
+mod denial_report;

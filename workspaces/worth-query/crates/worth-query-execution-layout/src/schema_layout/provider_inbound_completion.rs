@@ -1,4 +1,5 @@
 //! Query-owned Relational record co-committing occurrence consumption and terminal effect posture.
+use crate::denial::WorthQuerySchemaLayoutCause as LayoutCause;
 
 use worth_foundational::facade::{aspects, AspectFieldLocator, AspectIdentity, ScalarAspectType};
 use worth_relational::facade::identity::KindId;
@@ -77,7 +78,11 @@ pub(super) fn lower_provider_inbound_completion(
         .for_key(valid_aspect_key(ASPECT)?)
         .identified_by(identity)
         .at_revision(aspects().vocabulary().revision(3))
-        .struct_aspect(shape.finish().map_err(|_| invalid_member(ASPECT))?);
+        .struct_aspect(
+            shape
+                .finish()
+                .map_err(|cause| invalid_member(ASPECT).with_cause(LayoutCause::Aspect(cause)))?,
+        );
     let registry = register_entity(
         registry,
         schema_id,

@@ -26,3 +26,41 @@ pub enum WorthQueryGeneratedOutputInvariantAdmissionDenial {
         non_applicability: Option<CustomInvariantNonApplicability>,
     },
 }
+
+worth_query_admission::query_denial_report!(WorthQueryGeneratedOutputInvariantAdmissionDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::ForeignBranchEvidence => description!(
+            "query.contracts.generated_output_invariant_admission.foreign_branch_evidence",
+            Conflict,
+            "Generated output invariant admission: foreign branch evidence.",
+        ),
+        Self::IncompleteOwnerEvidence => description!(
+            "query.contracts.generated_output_invariant_admission.incomplete_owner_evidence",
+            InvalidInput,
+            "Generated output invariant admission: incomplete owner evidence.",
+        ),
+        Self::MissingRequiredInvariant => description!(
+            "query.contracts.generated_output_invariant_admission.missing_required_invariant",
+            NotFound,
+            "Generated output invariant admission: missing required invariant.",
+        ),
+        Self::RequiredInvariantVersionMismatch => description!(
+            "query.contracts.generated_output_invariant_admission.required_invariant_version_mismatch",
+            Conflict,
+            "Generated output invariant admission: required invariant version mismatch.",
+        ),
+        Self::DuplicateRequiredInvariant => description!(
+            "query.contracts.generated_output_invariant_admission.duplicate_required_invariant",
+            Defect,
+            "Generated output invariant admission: duplicate required invariant.",
+        ),
+        Self::RequiredInvariantDidNotPass { .. } => description!(
+            "query.contracts.generated_output_invariant_admission.required_invariant_did_not_pass",
+            Invariant,
+            "Generated output invariant admission: required invariant did not pass.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryGeneratedOutputInvariantAdmissionDenial {}

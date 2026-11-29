@@ -222,7 +222,7 @@ fn collect_rows<Stop>(
     admit(bytes, bytes).map_err(WorthQueryCanonicalIdentityStop::Admission)?;
     let mut rows = Vec::new();
     rows.try_reserve_exact(count)
-        .map_err(|_| WorthQueryCanonicalIdentityStop::AllocationUnavailable)?;
+        .map_err(WorthQueryCanonicalIdentityStop::AllocationFailed)?;
     let mut build = BuildRows { input, rows, admit };
     visit_specs(input, &mut build)?;
     Ok(build.rows)

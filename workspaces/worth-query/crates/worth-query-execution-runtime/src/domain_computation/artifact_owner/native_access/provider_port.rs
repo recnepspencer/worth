@@ -114,3 +114,41 @@ pub fn value_matches_contract(
             if value.value_family() == *family
     )
 }
+
+worth_query_admission::query_denial_report!(WorthQueryArtifactProviderAccessDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::Unsupported => description!(
+            "query.runtime.artifact_provider_access.unsupported",
+            InvalidInput,
+            "Artifact provider access: unsupported.",
+        ),
+        Self::LayoutMismatch => description!(
+            "query.runtime.artifact_provider_access.layout_mismatch",
+            Conflict,
+            "Artifact provider access: layout mismatch.",
+        ),
+        Self::AlignmentMismatch => description!(
+            "query.runtime.artifact_provider_access.alignment_mismatch",
+            Conflict,
+            "Artifact provider access: alignment mismatch.",
+        ),
+        Self::BoundsExceeded => description!(
+            "query.runtime.artifact_provider_access.bounds_exceeded",
+            InvalidInput,
+            "Artifact provider access: bounds exceeded.",
+        ),
+        Self::ShapeMismatch => description!(
+            "query.runtime.artifact_provider_access.shape_mismatch",
+            Conflict,
+            "Artifact provider access: shape mismatch.",
+        ),
+        Self::NoProgress => description!(
+            "query.runtime.artifact_provider_access.no_progress",
+            InvalidInput,
+            "Artifact provider access: no progress.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryArtifactProviderAccessDenial {}

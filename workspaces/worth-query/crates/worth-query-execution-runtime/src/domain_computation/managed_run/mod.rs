@@ -15,6 +15,7 @@ mod direct_yield_transition;
 pub mod durable_custody;
 pub(super) mod execution_lane;
 pub(super) mod graph_chunk;
+mod graph_completion_denial;
 pub(super) mod graph_execution;
 pub(super) mod graph_execution_lane;
 pub(super) mod graph_execution_start;
@@ -99,6 +100,8 @@ pub use direct_yield_cleanup::{
     WorthQueryDirectYieldCleanupReceipt,
 };
 pub use direct_yield_recovery::WorthQueryDirectYieldRecoveryRequired;
+pub use graph_completion_denial::WorthQueryGraphCompletionDenial;
+pub use graph_execution_start::{GraphStartCause, GraphStartDenial};
 pub use lower_admission::{admit_live_lower_execution_basis, WorthQueryManagedLowerExecutionBasis};
 pub use managed_graph_suspension::{
     WorthQueryProviderCheckpointSuspensionFailureEvidence,
@@ -144,7 +147,7 @@ pub use safe_point_observation::{
     WorthQueryManagedSafePointFailure, WorthQueryManagedSafePointFailureKind,
     WorthQueryManagedSafePointObservation,
 };
-pub use step_contract_admission::WorthQueryManagedStepContractDenialKind;
+pub use step_contract_admission::{WorthQueryManagedStepContractDenial, WorthQueryManagedStepContractDenialKind};
 pub use terminal::bridge_terminal_disposition;
 pub use terminal::{
     WorthQueryManagedRunCleanupDisposition, WorthQueryManagedRunCleanupFailureKind,

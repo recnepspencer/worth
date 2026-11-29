@@ -116,7 +116,7 @@ impl Denial {
                     | Session::ProviderIdentityMismatch
                     | Session::SessionProtocolUnsupported
                     | Session::AllocationDenied
-                    | Session::ProviderRejected
+                    | Session::ProviderRejected | Session::RelationalPreEffect(_)
                     | Session::ProviderPanicked
                     | Session::TokenNotMintedForPlan
                     | Session::EmptyPhysicalSessionIdentity
@@ -235,7 +235,7 @@ pub fn execution_kind(
         | Ok(Session::ProviderIdentityMismatch)
         | Ok(Session::SessionProtocolUnsupported)
         | Ok(Session::AllocationDenied)
-        | Ok(Session::ProviderRejected)
+        | Ok(Session::ProviderRejected | Session::RelationalPreEffect(_))
         | Ok(Session::ProviderPanicked)
         | Ok(Session::TokenNotMintedForPlan)
         | Ok(Session::EmptyPhysicalSessionIdentity)

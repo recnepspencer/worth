@@ -77,7 +77,7 @@ pub(in super::super) fn classify_branch_stop(
             | WorthQueryProductBranchAdmissionRefusalKind::ActiveSnapshotCapacityExhausted { .. }
             | WorthQueryProductBranchAdmissionRefusalKind::RetentionCapacityExhausted,
         ) => Some(WorthQueryTemporalCatchUpStatus::Backpressured),
-        WorthQueryProductBranchAdmissionDenial::Refused(_) => None,
+        WorthQueryProductBranchAdmissionDenial::Refused(_) | WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | WorthQueryProductBranchAdmissionDenial::Activation(_) => None,
     }
 }
 

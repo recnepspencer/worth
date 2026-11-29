@@ -127,7 +127,7 @@ fn distinct_values<T: Eq, Admission>(
     let mut values = Vec::new();
     values
         .try_reserve_exact(keyed.len())
-        .map_err(|_| Stop::AllocationUnavailable)?;
+        .map_err(Stop::AllocationFailed)?;
     for (_, value) in keyed {
         values.push(value);
     }
@@ -145,7 +145,7 @@ fn predicate_authorities<Admission>(
     let mut keyed = Vec::new();
     keyed
         .try_reserve_exact(fields.len())
-        .map_err(|_| Stop::AllocationUnavailable)?;
+        .map_err(Stop::AllocationFailed)?;
     for field in fields {
         // Aspect, field, family and schema authority metadata.
         admit(4, 0).map_err(Stop::Admission)?;
@@ -188,7 +188,7 @@ fn ordering_authorities<Admission>(
     let mut keyed = Vec::new();
     keyed
         .try_reserve_exact(fields.len())
-        .map_err(|_| Stop::AllocationUnavailable)?;
+        .map_err(Stop::AllocationFailed)?;
     for field in fields {
         // Path, aspect, field, direction, family and schema metadata.
         admit(6, 0).map_err(Stop::Admission)?;

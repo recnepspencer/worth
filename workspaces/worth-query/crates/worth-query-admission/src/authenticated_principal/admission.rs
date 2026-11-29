@@ -43,17 +43,6 @@ pub enum WorthQueryAuthenticationAdapterAdmissionDenial {
     CanonicalDigestSlotRejected,
 }
 
-impl std::fmt::Display for WorthQueryAuthenticationAdapterAdmissionDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "authentication adapter admission denied: {self:?}"
-        )
-    }
-}
-
-impl std::error::Error for WorthQueryAuthenticationAdapterAdmissionDenial {}
-
 pub fn admit_authentication_adapter<Schema, Adapter>(
     schema: &WorthQueryInstalledApplicationSchema<Schema>,
     admission: WorthQueryAuthenticationAdapterAdmission,
@@ -285,3 +274,31 @@ impl<Schema, Adapter> std::fmt::Debug for WorthQueryAdmittedAuthenticationAdapte
             .finish_non_exhaustive()
     }
 }
+
+crate::query_denial_report!(WorthQueryAuthenticationAdapterAdmissionDenial, denial => {
+    use crate::query_denial_description as description;
+    match denial {
+        Self::InvalidConfigurationIdentity => description!(
+            "query.admission.authentication_adapter_admission.invalid_configuration_identity",
+            InvalidInput,
+            "Authentication adapter admission: invalid configuration identity.",
+        ),
+        Self::CanonicalEntryBudgetExceeded => description!(
+            "query.admission.authentication_adapter_admission.canonical_entry_budget_exceeded",
+            Exhausted,
+            "Authentication adapter admission: canonical entry budget exceeded.",
+        ),
+        Self::CanonicalEncodedByteBudgetExceeded => description!(
+            "query.admission.authentication_adapter_admission.canonical_encoded_byte_budget_exceeded",
+            Exhausted,
+            "Authentication adapter admission: canonical encoded byte budget exceeded.",
+        ),
+        Self::CanonicalDigestSlotRejected => description!(
+            "query.admission.authentication_adapter_admission.canonical_digest_slot_rejected",
+            Authorization,
+            "Authentication adapter admission: canonical digest slot rejected.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryAuthenticationAdapterAdmissionDenial {}

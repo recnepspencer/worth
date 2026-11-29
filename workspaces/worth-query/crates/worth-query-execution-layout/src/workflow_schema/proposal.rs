@@ -1,3 +1,4 @@
+use crate::denial::WorthQuerySchemaLayoutCause as LayoutCause;
 use worth_foundational::facade::{aspects, AspectIdentity, ScalarAspectType};
 use worth_relational::facade::identity::KindId;
 use worth_relational::facade::indexes::DerivedIndexId;
@@ -44,7 +45,7 @@ pub(super) fn lower_proposal(
         .required("proposer-slot", ScalarAspectType::UInt64)
         .required("proposer-generation", ScalarAspectType::UInt64)
         .finish()
-        .map_err(|_| invalid_member(PROPOSAL_ASPECT))?;
+        .map_err(|cause| invalid_member(PROPOSAL_ASPECT).with_cause(LayoutCause::Aspect(cause)))?;
     let registry = register_platform_entity(
         registry,
         schema_id,

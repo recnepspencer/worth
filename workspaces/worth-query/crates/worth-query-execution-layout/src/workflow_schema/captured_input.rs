@@ -1,4 +1,5 @@
 //! Appended native proposal target-input vocabulary; existing kind identities stay fixed.
+use crate::denial::WorthQuerySchemaLayoutCause as LayoutCause;
 use super::{
     relations::{owned_fact_integrity, register_platform_entity},
     WorkflowCapturedInputLayout,
@@ -52,7 +53,7 @@ pub(super) fn lower(
         .optional("source-partition", ScalarAspectType::String)
         .optional("preconditions", ScalarAspectType::String)
         .finish()
-        .map_err(|_| invalid_member(aspect))?;
+        .map_err(|cause| invalid_member(aspect).with_cause(LayoutCause::Aspect(cause)))?;
     let registry = register_platform_entity(
         registry,
         schema,

@@ -51,7 +51,7 @@ pub(super) fn map_open_branch_admission_denial(
         crate::basis::WorthQueryProductBranchAdmissionDenial::Stopped(Err(
             ControlStop::TimedOut,
         )) => WorthQueryApplicationLiveOpenDenialKind::Admission(AdmissionKind::DeadlineExceeded),
-        crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) => {
+        crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_) => {
             WorthQueryApplicationLiveOpenDenialKind::ProviderVersionUnavailable
         }
     };
@@ -144,7 +144,7 @@ impl<Schema, Query, Parameters, QueryResult, Principal, PrincipalIdentity, Scope
             crate::basis::WorthQueryProductBranchAdmissionDenial::Stopped(Err(
                 ControlStop::TimedOut,
             )) => self.deadline_exceeded_outcome(),
-            crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) => {
+            crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_) => {
                 self.terminate_outcome(WorthQueryApplicationWholeResultLiveOutcome::Unavailable)
             }
         }

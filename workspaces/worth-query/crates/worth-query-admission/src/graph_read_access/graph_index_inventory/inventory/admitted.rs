@@ -24,7 +24,7 @@ impl WorthQueryGraphIndexInventory {
         let mut keyed = Vec::new();
         keyed
             .try_reserve_exact(count)
-            .map_err(|_| Refusal::AllocationUnavailable)?;
+            .map_err(Refusal::AllocationFailed)?;
         for row in rows {
             admit(2, 0).map_err(Refusal::Admission)?;
             let kind = row.requirement_kind().as_str();
@@ -79,7 +79,7 @@ impl WorthQueryGraphIndexInventory {
         admit(row_bytes, row_bytes).map_err(Refusal::Admission)?;
         let mut rows = Vec::new();
         rows.try_reserve_exact(keyed.len())
-            .map_err(|_| Refusal::AllocationUnavailable)?;
+            .map_err(Refusal::AllocationFailed)?;
         for (_, row) in keyed {
             rows.push(row);
         }
@@ -96,7 +96,7 @@ impl WorthQueryGraphIndexInventory {
         let mut parts = Vec::new();
         parts
             .try_reserve_exact(part_count)
-            .map_err(|_| Refusal::AllocationUnavailable)?;
+            .map_err(Refusal::AllocationFailed)?;
         parts.push(admitted_digest_text(
             "worth_query_graph_index_inventory_v1".len() as u64,
             |output| output.write_str("worth_query_graph_index_inventory_v1"),

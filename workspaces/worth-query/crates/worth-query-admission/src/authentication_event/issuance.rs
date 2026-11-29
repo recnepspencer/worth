@@ -95,7 +95,7 @@ where
     let verification_configuration = verification_configuration.to_owned();
     let mut identity = [0_u8; 16];
     getrandom::fill(&mut identity)
-        .map_err(|_| WorthQueryAuthenticationEventDenial::EntropyUnavailable)?;
+        .map_err(WorthQueryAuthenticationEventDenial::EntropyUnavailable)?;
     let timeline_identity = WorthQueryClockTimelineIdentity::declare(format!(
         "authentication-event-{:032x}",
         u128::from_be_bytes(identity),
@@ -158,7 +158,7 @@ where
         let event_id = reservation.identity;
         let mut nonce = [0_u8; 32];
         getrandom::fill(&mut nonce)
-            .map_err(|_| WorthQueryAuthenticationEventDenial::EntropyUnavailable)?;
+            .map_err(WorthQueryAuthenticationEventDenial::EntropyUnavailable)?;
         let challenge = WorthQueryAuthenticationEventChallenge::issued(
             nonce,
             principal.identity().clone(),

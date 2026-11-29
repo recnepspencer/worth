@@ -1,5 +1,6 @@
 //! Bootstrap completion is ordinary Query-owned Native data at every location.
 use super::*;
+use crate::denial::WorthQuerySchemaLayoutCause as LayoutCause;
 use worth_foundational::facade::{aspects, AspectIdentity, ScalarAspectType};
 use worth_relational::facade::schema::{AspectBinding, SchemaId, SchemaVersionId};
 
@@ -66,11 +67,9 @@ pub(super) fn lower(
         .for_key(valid_aspect_key("bootstrap-publication")?)
         .identified_by(identity)
         .at_revision(aspects().vocabulary().revision(2))
-        .struct_aspect(
-            shape
-                .finish()
-                .map_err(|_| invalid_member("bootstrap-publication"))?,
-        );
+        .struct_aspect(shape.finish().map_err(|cause| {
+            invalid_member("bootstrap-publication").with_cause(LayoutCause::Aspect(cause))
+        })?);
     let registry = register_entity(
         registry,
         schema,

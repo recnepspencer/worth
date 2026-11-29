@@ -120,5 +120,5 @@ pub(in crate::causal_inspection) fn bridge_admission_summary(
             BridgeCausalInspectionAdmissionSummary::advisory(identity, anchor)
         }
     }
-    .map_err(CausalInspectionConstructionStop::Bridge)
+    .map_err(CausalInspectionConstructionStop::from)
 }

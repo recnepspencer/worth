@@ -110,6 +110,14 @@ pub(super) enum WorthQueryGraphReadOwnerPortDenial {
     ForeignGraph,
 }
 
+impl From<WorthQueryGraphReadOwnerPortDenial> for super::session::WorthQueryManagedGraphReadDenial {
+    fn from(denial: WorthQueryGraphReadOwnerPortDenial) -> Self {
+        match denial {
+            WorthQueryGraphReadOwnerPortDenial::ForeignGraph => Self::ForeignGraph,
+        }
+    }
+}
+
 /// Move-only proof that this exact session performed a read at its retained basis.
 pub struct WorthQuerySessionGraphReadProof {
     pub(super) session: WorthQueryGraphWorkSessionIdentity,

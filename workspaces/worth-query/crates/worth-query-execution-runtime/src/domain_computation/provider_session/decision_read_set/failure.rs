@@ -125,3 +125,53 @@ impl ChargedBytes for WorthQueryDecisionReadSetFailure {
 }
 
 mod court_doors_for_test;
+
+worth_query_admission::query_denial_report!(WorthQueryDecisionReadSetFailure, denial => {
+    use WorthQueryDecisionReadSetDenialKind as Kind;
+    use worth_query_admission::query_denial_description as describe;
+
+    if let Some(cause) = &denial.managed_index {
+        return describe!("query.runtime.decision_read_set", from cause, "The managed index refused a decision read.");
+    }
+    if let Some(cause) = &denial.allocation
+        && let worth_execution::ExecutionAllocationDenialClass::Request(request) = cause.classify()
+    {
+        return describe!("query.runtime.decision_read_set", from &request, "The execution request refused decision read allocation.");
+    }
+    match &denial.kind {
+        Kind::RequestInterrupted(cause) =>
+            describe!("query.runtime.decision_read_set", from cause, "The decision read was interrupted."),
+        Kind::ExecutionRequest(cause) =>
+            describe!("query.runtime.decision_read_set", from cause, "The execution request refused the decision read."),
+        Kind::DecisionFactBudgetExceeded | Kind::FactCountOverflow | Kind::AllocationDenied
+        | Kind::ActiveSnapshotCapacityExhausted { .. } | Kind::RetentionCapacityExhausted
+        | Kind::RetentionIdentityExhausted | Kind::SnapshotIdentityExhausted =>
+            describe!("query.runtime.decision_read_set", Exhausted, "The decision read exceeded an execution limit."),
+        Kind::ProviderPanicked | Kind::InvalidProviderEvidence | Kind::EvidenceSubstitution =>
+            describe!("query.runtime.decision_read_set", Defect, "Decision read provider execution failed."),
+        Kind::InvalidRequest | Kind::UndeclaredFamily | Kind::FamilyKindMismatch =>
+            describe!("query.runtime.decision_read_set", InvalidInput, "The decision read request was invalid."),
+        Kind::DecisionFactsUnsupported | Kind::IncompleteRequiredFamilies
+        | Kind::IncompleteRequiredFacts | Kind::ProviderRejected =>
+            describe!("query.runtime.decision_read_set", Unavailable, "Required decision facts were unavailable."),
+    }
+});
+
+impl std::error::Error for WorthQueryDecisionReadSetFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        use WorthQueryDecisionReadSetDenialKind as Kind;
+        self.allocation
+            .as_ref()
+            .map(|cause| cause as &(dyn std::error::Error + 'static))
+            .or_else(|| {
+                self.managed_index
+                    .as_ref()
+                    .map(|cause| cause as &(dyn std::error::Error + 'static))
+            })
+            .or(match &self.kind {
+                Kind::RequestInterrupted(cause) => Some(cause as &dyn std::error::Error),
+                Kind::ExecutionRequest(cause) => Some(cause as &dyn std::error::Error),
+                _ => None,
+            })
+    }
+}

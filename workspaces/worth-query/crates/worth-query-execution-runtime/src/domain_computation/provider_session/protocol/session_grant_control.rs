@@ -110,3 +110,16 @@ impl Drop for WorthQueryProviderSessionGrantControlForTest {
         }
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryProviderSessionGrantControlDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::AlreadyRegistered => description!(
+            "query.runtime.provider_session_grant_control.already_registered",
+            Conflict,
+            "Provider session grant control: already registered.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryProviderSessionGrantControlDenial {}

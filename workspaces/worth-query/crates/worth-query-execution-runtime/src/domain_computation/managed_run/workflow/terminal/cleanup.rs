@@ -234,3 +234,11 @@ fn recovery_required(
         terminal,
     })
 }
+
+impl std::fmt::Display for WorthQueryWorkflowRunCleanupFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Workflow run cleanup failed.")
+    }
+}
+
+impl std::error::Error for WorthQueryWorkflowRunCleanupFailure {}

@@ -211,3 +211,21 @@ mod tests {
         }
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryManagedSemanticBasisDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::Mismatch => description!(
+            "query.runtime.managed_semantic_basis.mismatch",
+            Conflict,
+            "Managed semantic basis: mismatch.",
+        ),
+        Self::Unsupported => description!(
+            "query.runtime.managed_semantic_basis.unsupported",
+            InvalidInput,
+            "Managed semantic basis: unsupported.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryManagedSemanticBasisDenial {}

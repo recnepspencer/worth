@@ -354,3 +354,5 @@ fn inspection_reason_matches_observation_outcome(
         )
     )
 }
+
+mod denial_report;

@@ -118,7 +118,7 @@ where
                 cause @ crate::basis::WorthQueryProductBranchAdmissionDenial::Stopped(_) => {
                     WorthQueryOutputDemandDenial::product_selection(cause, "")
                 }
-                crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) => {
+                crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_) => {
                     denial(WorthQueryOutputDemandDenialKind::Superseded, "")
                 }
             })?;
@@ -291,7 +291,7 @@ use crate::domain_computation::primary_graph::output_lineage::HeadCellRegistrati
 use worth_relational::facade::mvcc::PublicationCompanionRegistrationStop as NativeStop;
                 match source_owner.mint_mark_cell_at_head(execution, head.branch_id()) {
                     Ok(()) => true,
-                    Err(HeadCellRegistrationStop::Admission(_) | HeadCellRegistrationStop::LookupChanged) => false,
+                    Err(HeadCellRegistrationStop::Admission(_) | HeadCellRegistrationStop::LookupChanged | HeadCellRegistrationStop::BranchIdentity(_)) => false,
                     Err(HeadCellRegistrationStop::Native(NativeStop::HeadCellPublicationContended)) => false,
                     Err(HeadCellRegistrationStop::Native(
                         NativeStop::OwnerUnavailable | NativeStop::PublicationPending

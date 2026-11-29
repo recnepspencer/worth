@@ -304,3 +304,5 @@ mod managed_index;
 mod managed_source;
 
 mod court_doors_for_test;
+
+mod denial_report;

@@ -120,7 +120,7 @@ fn execution_stop(cause: Result<Execution, Control>) -> Option<Denial> {
         | Ok(Execution::SessionProtocolUnsupported)
         | Ok(Execution::AllocationDenied)
         | Ok(Execution::OutputCorrespondenceMismatch { .. })
-        | Ok(Execution::ProviderRejected)
+        | Ok(Execution::ProviderRejected | Execution::RelationalPreEffect(_))
         | Ok(Execution::ProviderPanicked)
         | Ok(Execution::TokenNotMintedForPlan)
         | Ok(Execution::EmptyPhysicalSessionIdentity)

@@ -384,3 +384,5 @@ fn request_digest(
         inspection_basis_digest,
     )
 }
+
+mod denial_report;

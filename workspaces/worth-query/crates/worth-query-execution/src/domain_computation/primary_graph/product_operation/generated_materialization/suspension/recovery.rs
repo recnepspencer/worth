@@ -167,8 +167,8 @@ pub struct WorthQueryGeneratedOutputSuspensionRecoveryFailure {
 }
 
 impl WorthQueryGeneratedOutputSuspensionRecoveryFailure {
-    pub const fn stage(&self) -> WorthQueryGeneratedOutputSuspensionRecoveryStage {
-        self.stage
+    pub fn stage(&self) -> WorthQueryGeneratedOutputSuspensionRecoveryStage {
+        self.stage.clone()
     }
 
     pub fn into_recovery(self) -> WorthQueryGeneratedOutputSuspensionRecovery {
@@ -226,7 +226,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         cause @ Admission::Stopped(_) => {
                             WorthQueryGeneratedOutputSuspensionRecoveryStage::SourceSelection(cause)
                         }
-                        Admission::Refused(_) => {
+                        Admission::Refused(_) | Admission::BridgeBasis(_) | Admission::Activation(_) => {
                             WorthQueryGeneratedOutputSuspensionRecoveryStage::StaleOccurrence
                         }
                     },

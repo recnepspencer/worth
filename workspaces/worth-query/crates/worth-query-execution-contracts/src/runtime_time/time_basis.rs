@@ -23,22 +23,6 @@ pub enum WorthQueryRuntimeTimeDenial {
     LocalDateUnavailable(WorthQueryCapabilityCalendarDenial),
 }
 
-impl std::fmt::Display for WorthQueryRuntimeTimeDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Self::SourceUnavailable | Self::ClockUnavailable(_) => {
-                "the trusted runtime time source is unavailable"
-            }
-            Self::TimelineValueOverflow => "the trusted time is not representable",
-            Self::DurationNotRepresentable => "the duration is not representable on the timeline",
-            Self::CalendarUnavailable => "the Home has no capability calendar",
-            Self::LocalDateUnavailable(_) => "the capability calendar cannot date the instant",
-        })
-    }
-}
-
-impl std::error::Error for WorthQueryRuntimeTimeDenial {}
-
 /// One trusted-time reading taken from the host-published source: the
 /// admission instant and its value on one validity timeline. An admission
 /// judges validity and records `admitted_at` from this one reading.
@@ -282,3 +266,52 @@ fn timestamp_of(now: AttestedTime) -> Result<CanonicalTimestamp, WorthQueryRunti
 #[cfg(test)]
 #[path = "time_basis_timeline_tests.rs"]
 mod timeline_tests;
+
+worth_query_admission::query_denial_report!(WorthQueryRuntimeTimeDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::SourceUnavailable => description!(
+            "query.contracts.runtime_time.source_unavailable",
+            Unavailable,
+            "Runtime time: source unavailable.",
+        ),
+        Self::ClockUnavailable(..) => description!(
+            "query.contracts.runtime_time.clock_unavailable",
+            Unavailable,
+            "Runtime time: clock unavailable.",
+        ),
+        Self::TimelineValueOverflow => description!(
+            "query.contracts.runtime_time.timeline_value_overflow",
+            Exhausted,
+            "Runtime time: timeline value overflow.",
+        ),
+        Self::DurationNotRepresentable => description!(
+            "query.contracts.runtime_time.duration_not_representable",
+            InvalidInput,
+            "Runtime time: duration not representable.",
+        ),
+        Self::CalendarUnavailable => description!(
+            "query.contracts.runtime_time.calendar_unavailable",
+            Unavailable,
+            "Runtime time: calendar unavailable.",
+        ),
+        Self::LocalDateUnavailable(..) => description!(
+            "query.contracts.runtime_time.local_date_unavailable",
+            Unavailable,
+            "Runtime time: local date unavailable.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryRuntimeTimeDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::LocalDateUnavailable(cause) => Some(cause),
+            Self::SourceUnavailable
+            | Self::ClockUnavailable(..)
+            | Self::TimelineValueOverflow
+            | Self::DurationNotRepresentable
+            | Self::CalendarUnavailable => None,
+        }
+    }
+}

@@ -1,3 +1,4 @@
+use crate::denial::WorthQuerySchemaLayoutCause as LayoutCause;
 use worth_foundational::facade::{aspects, AspectIdentity, ScalarAspectType};
 use worth_relational::facade::identity::KindId;
 use worth_relational::facade::schema::{
@@ -56,7 +57,7 @@ pub(super) fn lower_provider_dispatch_outbox(
         .required(OUTCOME_IDENTITY_FIELD, ScalarAspectType::UInt64)
         .required(OPERATION_SLOT_FIELD, ScalarAspectType::String)
         .finish()
-        .map_err(|_| super::invalid_member(ASPECT))?;
+        .map_err(|cause| super::invalid_member(ASPECT).with_cause(LayoutCause::Aspect(cause)))?;
     let contract = aspects()
         .contract()
         .for_key(valid_aspect_key(ASPECT)?)

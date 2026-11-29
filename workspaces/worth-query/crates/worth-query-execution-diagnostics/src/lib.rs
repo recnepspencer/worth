@@ -12,3 +12,6 @@ mod causal_inspection;
 mod evidence_identity;
 
 pub mod facade;
+
+#[cfg(test)]
+mod denial_report_tests;

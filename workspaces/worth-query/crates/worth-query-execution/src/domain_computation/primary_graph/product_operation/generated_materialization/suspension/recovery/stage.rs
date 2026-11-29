@@ -2,7 +2,7 @@ use crate::basis::WorthQueryProductBranchAdmissionDenial as Admission;
 
 /// The step at which continuing a suspension recovery stopped. The recovery is
 /// handed back to continue again.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryGeneratedOutputSuspensionRecoveryStage {
     SourceSelection(Admission),
     /// The request stopped while continuing retained recovery.

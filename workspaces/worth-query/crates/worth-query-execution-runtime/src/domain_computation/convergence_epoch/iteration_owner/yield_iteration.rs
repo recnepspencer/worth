@@ -66,3 +66,19 @@ impl<Lane: YieldLane> ConvergenceYieldDenied<Lane> {
 pub struct YieldedLifecycleEvent {
     _permit: (),
 }
+
+impl<Lane: YieldLane + 'static> std::fmt::Display for ConvergenceYieldDenied<Lane> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Convergence yield denied.")
+    }
+}
+
+impl<Lane: YieldLane + 'static> std::fmt::Debug for ConvergenceYieldDenied<Lane> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ConvergenceYieldDenied")
+            .finish_non_exhaustive()
+    }
+}
+
+impl<Lane: YieldLane + 'static> std::error::Error for ConvergenceYieldDenied<Lane> {}

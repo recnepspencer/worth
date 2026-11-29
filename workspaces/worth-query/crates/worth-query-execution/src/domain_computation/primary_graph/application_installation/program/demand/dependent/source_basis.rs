@@ -36,7 +36,7 @@ impl<S: ApplicationSchema + 'static, P: ApplicationProgramDefinition<S>>
         });
         if let Some(Err(cause @ Branch::Stopped(_))) = &minimum_retained {
             return Err(WorthQueryOutputDemandDenial::product_selection(
-                *cause,
+                cause.clone(),
                 "dependent minimum observation",
             ));
         }

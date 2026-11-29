@@ -116,3 +116,43 @@ pub(super) fn workflow_rejection(
         graph,
     }
 }
+
+impl std::fmt::Display for WorthQueryDirectConvergenceAdmissionRejection {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Direct convergence admission denied.")
+    }
+}
+
+impl std::fmt::Debug for WorthQueryDirectConvergenceAdmissionRejection {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WorthQueryDirectConvergenceAdmissionRejection")
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::error::Error for WorthQueryDirectConvergenceAdmissionRejection {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.denial)
+    }
+}
+
+impl std::fmt::Display for WorthQueryWorkflowConvergenceAdmissionRejection {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Workflow convergence admission denied.")
+    }
+}
+
+impl std::fmt::Debug for WorthQueryWorkflowConvergenceAdmissionRejection {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WorthQueryWorkflowConvergenceAdmissionRejection")
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::error::Error for WorthQueryWorkflowConvergenceAdmissionRejection {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.denial)
+    }
+}

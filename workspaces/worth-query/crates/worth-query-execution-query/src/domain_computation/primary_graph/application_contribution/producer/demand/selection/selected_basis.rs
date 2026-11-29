@@ -197,7 +197,7 @@ pub fn require_retained_source<Schema: ApplicationSchema + 'static>(
                     cause @ crate::basis::WorthQueryProductBranchAdmissionDenial::Stopped(_) => {
                         WorthQueryOutputDemandDenial::product_selection(cause, family)
                     }
-                    crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) => {
+                    crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_) => {
                         WorthQueryOutputDemandDenial::new(
                             WorthQueryOutputDemandDenialKind::RetainedBasisUnavailable,
                             family,

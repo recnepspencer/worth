@@ -39,3 +39,35 @@ impl WorthQueryProductPublicationDenial<RuntimeWorldSettledRelationalAdoptionDen
         }
     }
 }
+
+worth_query_admission::query_denial_report!(impl [Refusal: std::fmt::Debug + Send + Sync + 'static] WorthQueryProductPublicationDenial<Refusal>, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::ClockMismatch => description!(
+            "query.runtime.product_publication.clock_mismatch",
+            Conflict,
+            "Product publication: clock mismatch.",
+        ),
+        Self::Stopped(cause) => description!(
+            "query.runtime.product_publication.stopped",
+            from cause,
+            "Product publication: stopped.",
+        ),
+        Self::Refused(..) => description!(
+            "query.runtime.product_publication.refused",
+            InvalidInput,
+            "Product publication: refused.",
+        ),
+    }
+});
+
+impl<Refusal: std::fmt::Debug + Send + Sync + 'static> std::error::Error
+    for WorthQueryProductPublicationDenial<Refusal>
+{
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Stopped(cause) => Some(cause),
+            Self::ClockMismatch | Self::Refused(_) => None,
+        }
+    }
+}

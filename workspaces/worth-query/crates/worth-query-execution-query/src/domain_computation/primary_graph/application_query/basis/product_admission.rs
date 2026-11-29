@@ -151,7 +151,7 @@ fn map_product_admission_denial(
                 WorthQueryApplicationQueryAdmissionDenialKind::DeadlineExceeded
             }
         },
-        Product::Refused(_) => WorthQueryApplicationQueryAdmissionDenialKind::BasisUnavailable,
+        Product::Refused(_) | Product::BridgeBasis(_) | Product::Activation(_) => WorthQueryApplicationQueryAdmissionDenialKind::BasisUnavailable,
     };
     admission_denial(
         kind,

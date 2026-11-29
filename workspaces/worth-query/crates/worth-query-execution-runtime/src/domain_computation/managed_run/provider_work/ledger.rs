@@ -1,3 +1,4 @@
+use super::super::WorthQueryGraphCompletionDenial;
 use crate::domain_computation::artifact_owner::WorthQueryArtifactOccurrenceSnapshot;
 use crate::domain_computation::provider_session::graph_provider::bounded_step::WorthQueryGraphProviderMemorySnapshot;
 use crate::domain_computation::{
@@ -35,6 +36,7 @@ pub struct WorthQueryManagedProviderWorkLedger {
     queue_request_lookup_count: usize,
     queue_state_mutation_count: usize,
     last_safe_point: Option<super::super::WorthQueryManagedSafePointObservation>,
+    completion_denial: Option<WorthQueryGraphCompletionDenial>,
     last_step_failure:
         Option<crate::domain_computation::WorthQueryGraphProviderStepFailureEvidence>,
     provider_execution_release: WorthQueryManagedProviderExecutionReleaseSummary,
@@ -68,6 +70,7 @@ impl WorthQueryManagedProviderWorkLedger {
             queue_request_lookup_count: 0,
             queue_state_mutation_count: 0,
             last_safe_point: None,
+            completion_denial: None,
             last_step_failure: None,
             provider_execution_release: WorthQueryManagedProviderExecutionReleaseSummary::default(),
             cleanup: WorthQueryManagedProviderCleanupAuthority::default(),
@@ -110,6 +113,13 @@ impl WorthQueryManagedProviderWorkLedger {
                 .saturating_add(1);
         }
         self.last_step_failure = report.failure().cloned();
+    }
+
+    pub(in crate::domain_computation::managed_run) fn record_completion_denial(
+        &mut self,
+        denial: WorthQueryGraphCompletionDenial,
+    ) {
+        self.completion_denial = Some(denial);
     }
 
     pub fn complete_step_call(&mut self) {
@@ -292,6 +302,7 @@ impl WorthQueryManagedProviderWorkLedger {
                 queue_request_lookup_count: self.queue_request_lookup_count,
                 queue_state_mutation_count: self.queue_state_mutation_count,
                 last_safe_point: self.last_safe_point.clone(),
+                completion_denial: self.completion_denial.clone(),
                 last_step_failure: self.last_step_failure.clone(),
                 provider_execution_release: self.provider_execution_release.clone(),
             },
