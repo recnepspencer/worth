@@ -62,7 +62,6 @@ impl ApplicationFeatureDefinition<RebacSchema> for RebacDefinition {
                 AnnotateCaseOp::reference(),
                 case_ability::Annotate::reference(),
             )
-            .operation_requires_ability(CloseCaseOp::reference(), case_ability::Close::reference())
     }
     fn feature_specs() -> Vec<ApplicationFeatureSpec> {
         <Actions as ApplicationFeatureDefinition<RebacSchema>>::feature_specs()

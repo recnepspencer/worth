@@ -15,6 +15,30 @@ where
     I: Copy + Ord + Send + Sync + 'static,
     T: Copy + Ord + Send + Sync + 'static,
 {
+    pub(super) fn observe_archived_branch(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        occurrence: ProductBranchIncarnation,
+    ) -> Result<ProductBranchObservation, Denial> {
+        if occurrence.owner_identity() != self.owner_identity() {
+            return Err(Denial::BranchUnavailable);
+        }
+        if !self.branch_service_is_available() {
+            return Err(Denial::OwnerUnavailable);
+        }
+        let _operation = self
+            .reserve_creation_operation()
+            .map_err(|()| Denial::OwnerUnavailable)?;
+        super::port::admit_branch_gesture(request).map_err(Denial::Request)?;
+        let cell = self
+            .state
+            .branches
+            .branch_cell_by_lifecycle(occurrence)
+            .ok_or(Denial::BranchUnavailable)?;
+        cell.observe_archived(&self.state.history, &self.state.retention)
+            .map_err(|cause| Denial::Observation(super::map_observation_denial(cause)))
+    }
+
     pub(super) fn archive_branch(
         &self,
         execution: &ExecutionRequest<'_, '_>,

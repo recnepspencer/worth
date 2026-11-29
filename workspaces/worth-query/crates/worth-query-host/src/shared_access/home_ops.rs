@@ -306,7 +306,7 @@ fn require_committed_changes<Denial, ResultVal>(
 // a credential or a source of authorization.
 fn memory_namespace() -> [u8; 16] {
     let mut namespace = [0; 16];
-    for (index, chunk) in namespace.chunks_exact_mut(8).enumerate() {
+    for (index, chunk) in namespace.as_chunks_mut::<8>().0.iter_mut().enumerate() {
         let seed = RandomState::new().hash_one(("worth.shared-access.memory", index));
         chunk.copy_from_slice(&seed.to_be_bytes());
     }

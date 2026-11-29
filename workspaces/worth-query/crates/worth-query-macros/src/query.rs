@@ -39,6 +39,7 @@ use proc_macro2::TokenStream;
 use syn::DeriveInput;
 
 mod audit_history;
+mod collection;
 mod defaults;
 mod emit;
 mod emit_binding;

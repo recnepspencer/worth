@@ -33,7 +33,9 @@ fn session_resource_result_can_be_retained_and_written_back() {
         let phase = refused.phase();
         panic!(
             "fixture opening refused: {}; preparation: {:?}; Native schema: {:?}",
-            phase.detail(), phase.preparation_denial(), phase.native_preparation_denial()
+            phase.detail(),
+            phase.preparation_denial(),
+            phase.native_preparation_denial()
         );
     });
     let scope = request_scope();
@@ -48,7 +50,9 @@ fn session_resource_result_can_be_retained_and_written_back() {
                 Some(0),
             ));
     assert!(!matches!(
-        exhausted.resources().with_request(|resources| resources.start::<Resource>(99)),
+        exhausted
+            .resources()
+            .with_request(|resources| resources.start::<Resource>(99)),
         Ok(Ok(_))
     ));
     assert_eq!(contacts.resource.counts(), (0, 0, 0));
@@ -65,7 +69,8 @@ fn session_resource_result_can_be_retained_and_written_back() {
             .unwrap()
     };
     let (staged, mut handle) = session
-        .resources().with_request(|resources| {
+        .resources()
+        .with_request(|resources| {
             // This installed definition specifies all twelve policy families.
             let mut handle = resources.start::<Resource>(41).unwrap_or_else(|stop| {
                 panic!("resource start refused: {:?}", stop.into_parts().1.kind())
@@ -110,17 +115,85 @@ fn session_resource_result_can_be_retained_and_written_back() {
     );
     let selected = session.snapshot().unwrap().selected_commit().clone();
     let publications = home
-        .streams().performed_publication_page(&execution, None, std::num::NonZeroUsize::new(16).unwrap())
+        .streams()
+        .performed_publication_page(&execution, None, std::num::NonZeroUsize::new(16).unwrap())
         .unwrap();
     assert!(publications
         .rows()
         .iter()
         .any(|row| row.commit().identity() == &selected));
     drop(publications);
-    session
-        .resources().with_request(|resources| resources.close(&mut handle))
-        .unwrap()
+    session.resources().close_occurrence(&mut handle).unwrap();
+
+    let (mut pending, mut sibling) = session
+        .resources()
+        .with_request(|resources| {
+            let pending = resources.start::<Resource>(42).unwrap_or_else(|stop| {
+                panic!(
+                    "first pending occurrence refused: {:?}",
+                    stop.into_parts().1.kind()
+                )
+            });
+            let sibling = resources.start::<Resource>(43).unwrap_or_else(|stop| {
+                panic!(
+                    "second pending occurrence refused: {:?}",
+                    stop.into_parts().1.kind()
+                )
+            });
+            (pending, sibling)
+        })
         .unwrap();
+    assert_eq!(contacts.resource.input(1), 42);
+    assert_eq!(contacts.resource.input(2), 43);
+    session.resources().close_occurrence(&mut pending).unwrap();
+    assert!(
+        contacts.resource.send(1, 99).is_err(),
+        "the closed occurrence fences its sender"
+    );
+    contacts
+        .resource
+        .send(2, 24)
+        .expect("the sibling still accepts its own completion");
+    session
+        .resources()
+        .with_request(|resources| {
+            resources.advance(&mut sibling).unwrap();
+            let value = resources
+                .with_result_governed(&sibling.receipt(), metadata(), |value| *value)
+                .unwrap();
+            assert_eq!(value, Some(24));
+        })
+        .unwrap();
+    session.resources().close_occurrence(&mut sibling).unwrap();
     home.close(&execution).unwrap().reclaim();
     std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn resource_close_denial_preserves_its_funding_cause() {
+    use std::error::Error;
+    use worth_query_host::facade::{
+        application_contribution::{
+            WorthQueryAdvancementDenial, WorthQueryManagedComputationInterruption,
+        },
+        DenialClass, DiagnosticDetail, ReportProjection, SessionResourceCloseDenial,
+    };
+
+    let cause = WorthQueryAdvancementDenial::Interrupted(
+        WorthQueryManagedComputationInterruption::Cancelled,
+    );
+    let denial = SessionResourceCloseDenial::Funding(cause);
+    assert_eq!(
+        denial.to_string(),
+        "The resource occurrence could not close."
+    );
+    assert_eq!(
+        denial
+            .source()
+            .unwrap()
+            .downcast_ref::<WorthQueryAdvancementDenial>(),
+        Some(&cause)
+    );
+    let report = denial.to_operator_report(DiagnosticDetail::Standard);
+    assert_eq!(report.denial_class(), DenialClass::Cancelled);
 }

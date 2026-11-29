@@ -14,19 +14,69 @@ use crate::physical_runtime::{
 pub(in crate::physical_runtime) enum BoundedRetirementStep {
     Retired(DisplacedArtifact),
     SkippedCompleted,
+    /// The extent stays charged: releasing it now would consume the arena
+    /// range budget the allocator keeps for in-flight batch reservations.
+    Deferred(RetiredArtifact),
     Drained,
     BudgetExhausted,
     Denied(PhysicalRetirementDenial),
 }
 
+/// What one bounded pass carries between its steps: artifacts deferred for
+/// arena index headroom, and the latest covering checkpoint, reused while it
+/// still covers the next claim so a pass pays one checkpoint, not one per
+/// artifact.
+#[derive(Default)]
+pub(in crate::physical_runtime) struct RetirementPassState {
+    deferred: Vec<RetiredArtifact>,
+    covering: Option<CompletedPhysicalCheckpoint>,
+}
+
 impl RecordPublicationDirector {
+    /// One bounded reclamation pass: steps until the budget, an execution
+    /// interruption, a denial or nothing unprotected remains; deferred extents
+    /// stay charged.
+    pub(in crate::physical_runtime) fn reclaim_pass_checked<Stop>(
+        &self,
+        checkpoints: &PhysicalCheckpointSubmission,
+        budget: crate::physical_runtime::PhysicalReclaimBudget,
+        pass: &mut crate::physical_runtime::PhysicalReclaimPass,
+        mut admit: impl FnMut() -> Result<(), Stop>,
+    ) -> Result<(), Stop> {
+        use crate::physical_runtime::PhysicalReclaimPassEnd as End;
+        let mut state = RetirementPassState::default();
+        loop {
+            admit()?;
+            let admits = |next| budget.admits(pass, next);
+            match self.retire_displaced_artifact_step(checkpoints, admits, &mut state) {
+                BoundedRetirementStep::Retired(displaced) => {
+                    pass.retired_artifacts += 1;
+                    pass.retired_bytes = pass.retired_bytes.saturating_add(displaced.bytes);
+                }
+                BoundedRetirementStep::SkippedCompleted => {}
+                BoundedRetirementStep::Deferred(artifact) => state.deferred.push(artifact),
+                BoundedRetirementStep::Drained => return Ok(()),
+                BoundedRetirementStep::BudgetExhausted => {
+                    pass.end = End::BudgetExhausted;
+                    return Ok(());
+                }
+                BoundedRetirementStep::Denied(denial) => {
+                    pass.end = End::Denied(denial);
+                    return Ok(());
+                }
+            }
+        }
+    }
+
     pub(in crate::physical_runtime) fn retire_displaced_artifact(
         &self,
         checkpoints: &PhysicalCheckpointSubmission,
     ) -> Result<Option<DisplacedArtifact>, PhysicalRetirementDenial> {
-        match self.retire_displaced_artifact_step(checkpoints, |_| true) {
+        let mut pass = RetirementPassState::default();
+        match self.retire_displaced_artifact_step(checkpoints, |_| true, &mut pass) {
             BoundedRetirementStep::Retired(displaced) => Ok(Some(displaced)),
             BoundedRetirementStep::SkippedCompleted => Ok(None),
+            BoundedRetirementStep::Deferred(_) => Err(PhysicalRetirementDenial::ArenaIndexCapacity),
             BoundedRetirementStep::Drained => Err(PhysicalRetirementDenial::Absent),
             BoundedRetirementStep::Denied(denial) => Err(denial),
             BoundedRetirementStep::BudgetExhausted => {
@@ -46,6 +96,7 @@ impl RecordPublicationDirector {
         &self,
         checkpoints: &PhysicalCheckpointSubmission,
         admits: impl Fn(u64) -> bool,
+        pass: &mut RetirementPassState,
     ) -> BoundedRetirementStep {
         let Some(_owner) = self.try_begin_retirement() else {
             return BoundedRetirementStep::Denied(PhysicalRetirementDenial::Waiting);
@@ -76,18 +127,33 @@ impl RecordPublicationDirector {
                 Err(denial) => BoundedRetirementStep::Denied(denial),
             };
         }
-        let displaced = match self.root_owner.claim_retirement_within_budget(admits) {
+        let displaced = match self
+            .root_owner
+            .claim_retirement_within_budget(admits, &pass.deferred)
+        {
             RetirementClaim::Claimed(displaced) => displaced,
             RetirementClaim::SkippedCompleted => return BoundedRetirementStep::SkippedCompleted,
             RetirementClaim::BudgetExhausted => return BoundedRetirementStep::BudgetExhausted,
             RetirementClaim::Absent => return BoundedRetirementStep::Drained,
             RetirementClaim::Denied(denial) => return BoundedRetirementStep::Denied(denial),
         };
+        if !self.extent_release_keeps_allocation_headroom(displaced.artifact) {
+            self.revert_retirement_claim(displaced.artifact);
+            return BoundedRetirementStep::Deferred(displaced.artifact);
+        }
         #[cfg(any(test, feature = "certification-test-authority"))]
         let skip_coverage = crate::physical_runtime::barrier_trace::m8_skip_checkpoint_coverage();
         #[cfg(not(any(test, feature = "certification-test-authority")))]
         let skip_coverage = false;
-        let checkpoint = match covering_checkpoint(checkpoints, displaced.artifact) {
+        let reusable = pass.covering.take().filter(|completed| {
+            crate::physical_runtime::durability::checkpoint_covers(
+                &displaced,
+                completed.basis().source().root().generation(),
+            )
+        });
+        let checkpoint = match reusable
+            .map_or_else(|| covering_checkpoint(checkpoints, displaced.artifact), Ok)
+        {
             Ok(completed) => Some(completed),
             Err(_) if skip_coverage => None,
             Err(denial) => {
@@ -109,10 +175,28 @@ impl RecordPublicationDirector {
         }
         #[cfg(feature = "certification-test-authority")]
         self.pause_retirement_kill(1);
-        match self.finish_retirement(displaced, checkpoint.as_ref()) {
+        let outcome = match self.finish_retirement(displaced, checkpoint.as_ref()) {
             Ok(()) => BoundedRetirementStep::Retired(displaced),
             Err(denial) => BoundedRetirementStep::Denied(denial),
-        }
+        };
+        pass.covering = checkpoint;
+        outcome
+    }
+
+    /// Whether retiring `artifact` leaves the arena allocator half its range
+    /// budget for batch reservations, the headroom anchored member batches
+    /// plan with. Segment and arena retirements free no arena range.
+    fn extent_release_keeps_allocation_headroom(&self, artifact: RetiredArtifact) -> bool {
+        let RetiredArtifact::Extent { range, .. } = artifact else {
+            return true;
+        };
+        let preparation = self.preparation.lock().unwrap_or_else(|e| e.into_inner());
+        preparation.arenas.as_ref().is_none_or(|owner| {
+            owner
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .release_keeps_allocation_headroom(range)
+        })
     }
 }
 

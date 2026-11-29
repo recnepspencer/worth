@@ -2,6 +2,10 @@
 use super::*;
 use dispatch::{
     inbound_action::AtomicNoticeIntent, inbound_source::AtomicNotice, notify::NotifyAccountBalance,
+    schema::{DispatchIdentityBinding, ExternalMapping, Principal},
+};
+use worth_query_decl::facade::application_schema::{
+    ApplicationBindingContext, ApplicationPrincipalBindingRef, U64ApplicationValueBinding,
 };
 use worth_query_host::facade::runtime::time::TimeSampler;
 use worth_query_host::facade::{
@@ -9,8 +13,37 @@ use worth_query_host::facade::{
         WorthQueryAdmissionClock, WorthQueryAuthenticatedExternalPrincipal,
     },
     application_entry::WorthQueryApplicationInboundOccurrencesExt,
-    primary_graph::WorthQueryInboundVerifierInstallationDenial, runtime::ExecutionAllocationPolicy,
+    primary_graph::WorthQueryInboundVerifierInstallationDenial,
+    PrincipalModel,
 };
+
+struct DispatchPrincipalModel;
+
+impl PrincipalModel<DispatchHomeSchema> for DispatchPrincipalModel {
+    type Context = Self;
+}
+
+impl ApplicationBindingContext<DispatchHomeSchema> for DispatchPrincipalModel {
+    type PrincipalBinding = DispatchIdentityBinding;
+    type Mapping = ExternalMapping;
+    type Principal = Principal;
+    type PrincipalIdentity = u64;
+    type PrincipalIdentityBinding = U64ApplicationValueBinding;
+    type IdempotencyKey = u64;
+    type DenialBinding = dispatch::notify::BalanceDenialBinding;
+    const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.host.dispatch-home.court.v1";
+
+    fn principal_binding() -> ApplicationPrincipalBindingRef<
+        DispatchHomeSchema,
+        DispatchIdentityBinding,
+        ExternalMapping,
+        Principal,
+        u64,
+        U64ApplicationValueBinding,
+    > {
+        DispatchIdentityBinding::reference()
+    }
+}
 
 #[test]
 fn atomic_inbound_domain_edit_and_marker_land_together_before_duplicates_are_completed() {
@@ -102,17 +135,27 @@ fn atomic_inbound_domain_edit_and_marker_land_together_before_duplicates_are_com
     // Independently read the original mutation receipt with the same message
     // key. A separate marker commit would have a different World attempt.
     let replay = home
-        .runtime()
-        .request(&principal, &scope)
-        .advanced()
-        .mutate(NotifyAccountBalance { balance })
-        .without_source()
-        .idempotency(&key)
-        .with_transport_idempotency(
-            [81; 32],
-            super::super::source_controls::signed_meaning(std::str::from_utf8(&body).unwrap()),
-        )
-        .execute_in_program(home.runtime(), ExecutionAllocationPolicy::SystemAllocation)
+        .session(&principal)
+        .authority()
+        .with_command::<DispatchPrincipalModel, _>(|request, phase, program, binding| {
+            program
+                .installed_schema()
+                .principal_binding(binding)
+                .unwrap();
+            request
+                .advanced()
+                .mutate(NotifyAccountBalance { balance })
+                .without_source()
+                .idempotency(&key)
+                .with_transport_idempotency(
+                    [81; 32],
+                    super::super::source_controls::signed_meaning(
+                        std::str::from_utf8(&body).unwrap(),
+                    ),
+                )
+                .execute_in_program_in_advancement(phase, program)
+        })
+        .unwrap()
         .unwrap();
     let WorthQueryApplicationMutationOutcome::RecoveredCommitted(domain) = replay else {
         panic!("expected the original domain receipt: {replay:?}");
@@ -177,7 +220,7 @@ fn expired_atomic_callback_principal_can_retry_after_renewal() {
         43,
         {
             let service = service.clone();
-            move |claims| Some((service.lock().unwrap().clone(), signed_balance(claims)?))
+            move |_, claims, _| Some((service.lock().unwrap().clone(), signed_balance(claims)?))
         },
     );
     let effect = emit_notice(&home, AtomicNoticeIntent(1234), 1234, &scope);
@@ -206,60 +249,7 @@ fn expired_atomic_callback_principal_can_retry_after_renewal() {
     close(home, &execution);
 }
 
-#[test]
-fn denied_atomic_callback_replays_its_rejection_after_reopen_without_running_the_handler() {
-    assert_atomic_callback_rejection(|_| Some(u64::MAX), 2);
-}
-
-#[test]
-fn unmapped_atomic_callback_replays_its_rejection_after_reopen() {
-    assert_atomic_callback_rejection(|_| None, 1);
-}
-
-fn assert_atomic_callback_rejection(balance: fn(&Claims) -> Option<u64>, handler_calls: usize) {
-    let owners = Owners::new();
-    let lease = checkpoint_capture::lease(128 << 20);
-    let execution = worth_execution::ExecutionRequest::leased(&lease);
-    let (home, rail) = owners.open(execution, true, &[Outcome::Acknowledged]);
-    let (_, scope) = pending_support::scope();
-    let verifier = Arc::new(PinnedVerifier::new("atomic-callback-audience"));
-    let route = install_atomic_route(&home, verifier.clone(), 43, balance);
-    let effect = emit_notice(&home, AtomicNoticeIntent(1234), 1234, &scope);
-    let body = route.message(&owners, &effect, 83);
-    let original_head = home.committed_basis_version();
-
-    for _ in 0..2 {
-        let receipt = home
-            .inbound()
-            .receive(&route.handle, &body, &scope)
-            .execute()
-            .unwrap();
-        assert_eq!(receipt.posture(), Posture::Rejected);
-        let refusal = receipt.rejection().expect("rejected signed occurrence");
-        assert_eq!(
-            refusal.kind(),
-            worth_query_host::facade::primary_graph::WorthQueryInboundPermanentDenialKind::CallbackRejected
-        );
-        assert_eq!(refusal.message_identity(), &[83; 32]);
-        assert!(home
-            .primary_graph()
-            .observe_inbound_terminal(&route.handle, effect.token)
-            .is_none());
-        assert!(!home.committed_basis_version().changed_since(original_head));
-        assert_eq!(owners.handlers.load(Ordering::SeqCst), handler_calls);
-    }
-    assert_eq!(rail.contacts().len(), 1);
-    close(home, &execution);
-
-    let (reopened, rail) = owners.open(execution, false, &[]);
-    let route = install_atomic_route(&reopened, verifier, 43, |_| {
-        panic!("the durable rejection must bypass the callback");
-    });
-    assert_eq!(receive(&reopened, &route, &body), Ok(Posture::Rejected));
-    assert_eq!(owners.handlers.load(Ordering::SeqCst), handler_calls);
-    assert!(rail.contacts().is_empty());
-    close(reopened, &execution);
-}
+mod rejection;
 
 type Claims = worth_query_host::facade::primary_graph::WorthQueryInboundOccurrenceClaims;
 type ServicePrincipal = WorthQueryAuthenticatedExternalPrincipal<DispatchHomeSchema>;
@@ -276,11 +266,10 @@ fn install_atomic_route(
     key: u64,
     balance: fn(&Claims) -> Option<u64>,
 ) -> Route {
-    let (_, scope) = pending_support::scope();
-    let schema = home.runtime().installed_schema();
-    let service = identity::inspection_authentication::authenticate(schema, &scope);
-    install_mapped_atomic_route(home, verifier, key, move |claims| {
-        Some((service.clone(), balance(claims)?))
+    install_mapped_atomic_route(home, verifier, key, move |schema, claims, scope| {
+        let balance = balance(claims)?;
+        let service = identity::inspection_authentication::authenticate(schema, scope);
+        Some((service, balance))
     })
 }
 
@@ -288,7 +277,16 @@ fn install_mapped_atomic_route(
     home: &Home,
     verifier: Arc<PinnedVerifier>,
     key: u64,
-    map: impl Fn(&Claims) -> Option<(ServicePrincipal, u64)> + Send + Sync + 'static,
+    map: impl Fn(
+            &worth_query_host::facade::domain::WorthQueryInstalledApplicationSchema<
+                DispatchHomeSchema,
+            >,
+            &Claims,
+            &WorthQueryRequestScope,
+        ) -> Option<(ServicePrincipal, u64)>
+        + Send
+        + Sync
+        + 'static,
 ) -> Route {
     let outbox = home
         .runtime()
@@ -297,8 +295,8 @@ fn install_mapped_atomic_route(
         .unwrap();
     let handle = home
         .inbound()
-        .install_with_completion(&outbox, verifier.clone(), move |claims| {
-            let (principal, balance) = map(claims)?;
+        .install_with_completion(&outbox, verifier.clone(), move |schema, claims, scope| {
+            let (principal, balance) = map(schema, claims, scope)?;
             Some((principal, NotifyAccountBalance { balance }, key))
         })
         .unwrap();

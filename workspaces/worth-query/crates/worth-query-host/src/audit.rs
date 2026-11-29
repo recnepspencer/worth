@@ -24,7 +24,7 @@ pub use impact::{
     WorthQueryIncomingRelation, WorthQueryRelationEdge,
 };
 pub use record_history::{
-    WorthQueryRecordChange, WorthQueryRecordHistory, WorthQueryRecordHistoryRequest,
+    WorthQueryHistoryContinuationRegistry, WorthQueryHistoryPaginationDenial, WorthQueryRecordChange, WorthQueryRecordHistory, WorthQueryRecordHistoryRequest,
     WorthQueryRecordHistorySource, WorthQueryRecordHistoryStep,
 };
 pub use referenced_by::{WorthQueryReferencedBy, WorthQueryReferencedByDenial};

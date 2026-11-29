@@ -277,7 +277,7 @@ impl<S: ApplicationSchema + 'static, I: ApplicationMutationIntent<S>>
                     )
                 })
                 .map_err(WorthQueryOperationCloseDenial::Execution)?
-                .map_err(WorthQueryOperationCloseDenial::Original)?;
+                .map_err(|cause| WorthQueryOperationCloseDenial::Original(Box::new(cause)))?;
             self.original = None;
         }
         Ok(())

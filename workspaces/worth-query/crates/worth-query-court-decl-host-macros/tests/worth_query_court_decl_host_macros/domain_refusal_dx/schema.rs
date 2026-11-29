@@ -83,6 +83,8 @@ pub struct LotRow {
     pub lot_id: u64,
     pub state: String,
     pub quantity: u64,
+    #[worth_query(optional_record)]
+    pub schedule: Option<super::optional_record::Schedule>,
 }
 
 worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBodyDenial {
@@ -105,18 +107,22 @@ worth_query_principal_binding! {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = StockSchema, root = Lot, namespace = STOCK, member)]
 pub struct LotView {
-    #[worth_query(field = LotId)]
+    #[worth_query(field = LotRow::COL.lot_id)]
     pub id: u64,
     #[worth_query(field = State)]
     pub state: String,
     #[worth_query(field = Quantity)]
     pub quantity: u64,
+    #[worth_query(field = FieldSelection<Records, Lot, LotFacts, u64>, column = "Schedule.Day")]
+    pub schedule_day: Option<u64>,
+    #[worth_query(field = FieldSelection<Records, Lot, LotFacts, u64>, column = "Schedule.Hour")]
+    pub schedule_hour: Option<u64>,
 }
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = StockSchema, context = Desktop, namespace = STOCK, member,
-    result = LotView, root = Lot, scope = LotId, cardinality = ExactlyOne, limits = 1,
+    result = LotView, root = Lot, scope = LotRow::COL.lot_id, cardinality = ExactlyOne, limits = 1,
 )]
 pub struct ReadLot {
     #[worth_query(scope)]

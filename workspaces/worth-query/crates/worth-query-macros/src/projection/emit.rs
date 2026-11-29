@@ -115,7 +115,7 @@ fn field_selector(
     quote_spanned! {selection.span()=>
         #[doc = #doc]
         #vis fn #selector<#q_ty>() -> #reference<#q_ty, #module::#marker, #schema_alias, #selection> {
-            #reference::new(#output, <#selection>::at(#column))
+            #reference::new(#output, #column)
         }
     }
 }

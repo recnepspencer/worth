@@ -66,13 +66,62 @@ fn pricing_shock_standard_path_routes_and_evaluates_main() {
 }
 
 #[test]
+fn exact_main_comparison_refuses_wrong_branch_and_foreign_lease() {
+    use crate::facade::{BridgeSourceBindingDenial, RelationalBridgeSourceErrorTag};
+
+    let request = crate::policy::BridgeExecutionPolicyBaseline::operational()
+        .serial_request(worth_execution::CancellationToken::new(), None);
+    let execution = worth_execution::ExecutionRequest::serial(&request);
+    let truth = RelationalPricing::new(execution, 100, 40, 56);
+    let runtime = truth.runtime(RecordingSignalBridgeSink::default());
+    let preview = truth.begin_preview(
+        &runtime,
+        BridgePreviewSessionIdentity::from_stable_name("pricing:compare-main-refusal"),
+    );
+    let main = truth.retain_main_observation();
+    let denied = runtime
+        .compare_to_main_snapshot(
+            &preview,
+            preview.branches().relational().clone(),
+            &main,
+            truth.rubber_read_packet(),
+            execution,
+        )
+        .err()
+        .expect("a main lease cannot stand in for the preview branch");
+    assert_eq!(
+        denied.kind(),
+        BridgeDeliveryErrorKind::HistoricalBranchMismatch
+    );
+
+    let foreign = RelationalPricing::new(execution, 100, 40, 56);
+    let denied = runtime
+        .compare_to_main_snapshot(
+            &preview,
+            TruthBranchIdentity::from_relational_branch_id("main"),
+            &foreign.retain_main_observation(),
+            truth.rubber_read_packet(),
+            execution,
+        )
+        .err()
+        .expect("the main lease must come from this Bridge source");
+    assert!(matches!(
+        denied.kind(),
+        BridgeDeliveryErrorKind::SnapshotAcquisitionFailure(cause)
+            if cause.kind() == RelationalBridgeSourceErrorTag::Binding(
+                BridgeSourceBindingDenial::ForeignRegistrationOwner
+            )
+    ));
+}
+
+#[test]
 fn pricing_shock_split_screen_keeps_main_and_speculative_truth_isolated() {
     let serial_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
         .serial_request(worth_execution::CancellationToken::new(), None);
     let execution = worth_execution::ExecutionRequest::serial(&serial_request);
 
     let scenario = generated_pricing_scenario();
-    let truth = RelationalPricing::new(
+    let mut truth = RelationalPricing::new(
         execution,
         scenario.main_steel_cost,
         scenario.main_rubber_cost,
@@ -84,10 +133,19 @@ fn pricing_shock_split_screen_keeps_main_and_speculative_truth_isolated() {
         &runtime,
         BridgePreviewSessionIdentity::from_stable_name("pricing:preview-compare"),
     );
-    let (main_eval, speculative_eval) = runtime
-        .compare_to_main(
+    let selected_main = truth.retain_main_observation();
+    let earlier_head = *truth.main_snapshot();
+    truth.publish_main_cost(
+        execution,
+        PricingMaterial::Rubber,
+        scenario.interleaved_main_rubber_cost,
+    );
+    assert_ne!(truth.main_snapshot(), &earlier_head);
+    let report = runtime
+        .compare_to_main_snapshot(
             &session,
             TruthBranchIdentity::from_relational_branch_id("main"),
+            &selected_main,
             truth.rubber_read_packet(),
             execution,
         )
@@ -96,8 +154,25 @@ fn pricing_shock_split_screen_keeps_main_and_speculative_truth_isolated() {
         .route(truth.steel_commit.clone(), execution)
         .expect("main branch routing should remain live while speculation is open");
 
-    let main_rubber_cost = read_cost(&main_eval, execution);
-    let speculative_rubber_cost = read_cost(&speculative_eval, execution);
+    let mut differences = report.differences();
+    let (main, preview) = differences.next().expect("the changed rubber cost");
+    assert_eq!(main.correlation_id(), preview.correlation_id());
+    assert_eq!(recorded_cost(main), scenario.main_rubber_cost.to_string());
+    assert_eq!(
+        recorded_cost(preview),
+        scenario.speculative_rubber_cost.to_string()
+    );
+    assert!(differences.next().is_none());
+    let unchanged = runtime
+        .compare_to_main_snapshot(
+            &session,
+            TruthBranchIdentity::from_relational_branch_id("main"),
+            &selected_main,
+            truth.cost_packet(PricingMaterial::Steel),
+            execution,
+        )
+        .expect("both snapshots retain the same steel cost");
+    assert!(unchanged.differences().next().is_none());
 
     assert_eq!(
         session.branches().relational().relational_branch_id(),
@@ -105,11 +180,11 @@ fn pricing_shock_split_screen_keeps_main_and_speculative_truth_isolated() {
     );
     assert_eq!(session.branches().signal().as_str(), "signal:pricing-shock");
     assert_eq!(
-        main_eval.snapshot_identity().canonical_label(),
-        truth.main_snapshot().canonical_label()
+        report.main().snapshot_identity().canonical_label(),
+        selected_main.snapshot_identity().canonical_label()
     );
     assert_eq!(
-        speculative_eval.snapshot_identity().canonical_label(),
+        report.preview().snapshot_identity().canonical_label(),
         truth.shock_snapshot().canonical_label()
     );
     let mismatched = runtime.begin_preview(
@@ -129,11 +204,6 @@ fn pricing_shock_split_screen_keeps_main_and_speculative_truth_isolated() {
     assert_eq!(
         denial.kind(),
         BridgeDeliveryErrorKind::HistoricalBranchMismatch
-    );
-    assert_eq!(main_rubber_cost, scenario.main_rubber_cost.to_string());
-    assert_eq!(
-        speculative_rubber_cost,
-        scenario.speculative_rubber_cost.to_string()
     );
     assert_eq!(
         live_main_route

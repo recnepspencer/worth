@@ -2,6 +2,9 @@
 use std::time::Duration;
 
 use worth_foundational::facade::CanonicalDate;
+use worth_query_decl::facade::application_query::{
+    ApplicationQueryDisclosureContract, ApplicationQueryInspectionDefinition,
+};
 use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::admission::authenticated_principal::*;
 use worth_query_host::facade::application_contribution::{
@@ -45,7 +48,11 @@ worth_query_application_program! {
         feature: DaymarkFeature => DaymarkDefinition / DaymarkRuntime {
             identity: "daymark.unified.feature.v1",
             schema: |schema| {
-                schema
+                schema.application_query_inspection(
+                    ApplicationQueryInspectionDefinition::<DaymarkSchema, ReadTaskDetailsBinding>::new(
+                        ApplicationQueryDisclosureContract::public(),
+                    ).unwrap(),
+                )
             };
             query(ReadyTasksBinding) { definition: ReadyTasksQuery::definition(); };
             query(LiveReadyTasksBinding) { definition: LiveReadyTasksQuery::definition(); };

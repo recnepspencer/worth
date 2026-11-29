@@ -29,6 +29,7 @@ impl TerminalState for CreationCellTerminal {
 #[derive(Debug)]
 pub(super) struct WorldCreationCellCustody {
     subject: WorldDurableArtifact,
+    pub(super) from_archive: bool,
     intent_acknowledgement: Option<WorldCommittedPublication>,
     disposition: Option<WorldCommittedPublication>,
     spent_disposition: Option<WorldDurableArtifact>,
@@ -86,6 +87,7 @@ impl ProductBranchReferenceCell {
             })?;
         let mut prepared = Box::new(WorldCreationCellCustody {
             subject: subject.clone(),
+            from_archive: false,
             intent_acknowledgement: None,
             disposition: None,
             spent_disposition: None,
@@ -93,6 +95,9 @@ impl ProductBranchReferenceCell {
             _funding: funding,
         });
         let mut current = self.state.write();
+        let from_archive = matches!(current.movement, ProductMovementPhase::Archived)
+            && source_kind == crate::branch::BranchCreationSourceKind::Retained
+            && current.snapshot.matches_observation(expected);
         let denial = if !matches_original_source(&subject, expected) {
             Some(ProductBranchReferenceCellDenial::DurableSubjectMismatch)
         } else if current.protection.is_none()
@@ -105,6 +110,8 @@ impl ProductBranchReferenceCell {
             Some(ProductBranchReferenceCellDenial::ExpectedHeadMismatch(
                 mismatch,
             ))
+        } else if from_archive {
+            None
         } else {
             current.movement.denial()
         };
@@ -126,6 +133,7 @@ impl ProductBranchReferenceCell {
             intent.association.attempt(),
             &authority,
         ));
+        prepared.from_archive = from_archive;
         current.movement = ProductMovementPhase::CreationInFlight(prepared);
         Ok(WorldProductCreationPermit {
             cell: self.clone(),
@@ -271,6 +279,9 @@ fn take_original(phase: &mut ProductMovementPhase) -> Box<WorldCreationCellCusto
     let ProductMovementPhase::CreationInFlight(original) = std::mem::take(phase) else {
         unreachable!("same admitted creation")
     };
+    if original.from_archive {
+        *phase = ProductMovementPhase::Archived;
+    }
     original
 }
 fn retire(

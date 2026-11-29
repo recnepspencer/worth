@@ -31,6 +31,12 @@ pub use erasure::{
     WorthQueryAnyTerminalSourceEvidence,
 };
 
+type SourceCustodyAdvance<S, I, P, A> = WorthQuerySourceOnlyAdvance<
+    WorthQuerySourceOnlyOperation<S, I, P, A, ApplicationSourceCompletion>,
+    WorthQueryCompletedSourceOperation<S, I, P, A, ApplicationSourceCompletion>,
+    WorthQueryTerminalSourceOperation<S, I, P, A, ApplicationSourceCompletion>,
+>;
+
 /// The native owner of one source-completion command, in its current phase.
 /// Every variant holds a genuine Publication owner; matching on it lends that
 /// owner, and moving it out hands its exact custody back to direct Host calls.
@@ -203,11 +209,7 @@ where
     /// Transfers one native source-only advance into Host custody, closing completed or terminal
     /// owners immediately under `request` and retaining pending custody otherwise.
     pub fn accept_advance(
-        advance: WorthQuerySourceOnlyAdvance<
-            WorthQuerySourceOnlyOperation<S, I, P, A, ApplicationSourceCompletion>,
-            WorthQueryCompletedSourceOperation<S, I, P, A, ApplicationSourceCompletion>,
-            WorthQueryTerminalSourceOperation<S, I, P, A, ApplicationSourceCompletion>,
-        >,
+        advance: SourceCustodyAdvance<S, I, P, A>,
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
     ) -> WorthQuerySourceCustodyStep<S, I, P, A> {
         match advance {

@@ -1,10 +1,11 @@
 //! Projection keys, slots and the uniqueness their generated names require.
 use super::DERIVE;
+use crate::grammar::field_selector::FieldSelector;
 use crate::grammar::{
-    flag, member_name, option_inner, peeled, selection_column, unknown_key, value, vec_inner,
-    visit_keys, Once,
+    flag, member_name, option_inner, peeled, unknown_key, value, vec_inner, visit_keys, Once,
 };
 use crate::identity_member::{parse_member, DeclaredNamespace, RawMember};
+use proc_macro2::TokenStream;
 use syn::{DeriveInput, Field, FieldsNamed, Ident, LitStr, Path, Type};
 
 mod slot_identity;
@@ -70,7 +71,7 @@ pub(super) enum SlotKind {
     /// A root-entity field read through its record field selection.
     Field {
         selection: Type,
-        column: LitStr,
+        column: TokenStream,
         optional: bool,
         optional_aspect: bool,
         relation_payload: bool,
@@ -119,7 +120,8 @@ impl ProjectionDeclaration {
         member_key.refuse_unless(namespace.is_set(), "a row without `namespace = NAMESPACE`")?;
         let namespace = namespace
             .optional()
-            .map(|path| DeclaredNamespace::new(path, member_key.optional(), &input.ident));
+            .map(|path| DeclaredNamespace::new(path, member_key.optional(), &input.ident))
+            .transpose()?;
         if fields.named.is_empty() {
             return Err(syn::Error::new(
                 input.ident.span(),
@@ -152,8 +154,8 @@ impl ProjectionDeclaration {
 
 /// The keys that choose what a slot reads: a field or a traversed relation.
 struct KindKeys {
-    selection: Once<Type>,
-    relation_payload: Once<Type>,
+    selection: Once<FieldSelector>,
+    relation_payload: Once<FieldSelector>,
     column: Once<LitStr>,
     relation: Once<Type>,
     reverse_from: Once<Type>,
@@ -295,7 +297,7 @@ fn slot_kind(keys: KindKeys, member: &Ident, ty: &Type) -> syn::Result<SlotKind>
              this slot projects, or `relation = Relation` for a traversed relation",
             )
         })?;
-    let column = selection_column(&selection, column.optional(), member.span())?;
+    let (selection, column) = selection.resolve(column.optional(), member.span())?;
     optional_aspect.refuse_unless(option_inner(ty).is_some(), "a field without an Option type")?;
     Ok(SlotKind::Field {
         relation_payload: is_payload,

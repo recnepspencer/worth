@@ -44,8 +44,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     ),
                 }
             }
-            State::AtomicUnresolved(outcome) =>
-                RecoveryStep::Retain(State::AtomicUnresolved(outcome), Ok(Posture::AcceptedPending)),
+            State::AtomicUnresolved(outcome) => {
+                self.observe_atomic_inbound_recovery(execution, accepted, outcome)
+            }
             State::Active(recovery) => self.continue_active_inbound_recovery(
                 execution,
                 accepted,

@@ -318,6 +318,22 @@ impl ProductBranchObservation {
         self.snapshot.commit().identity()
     }
 
+    /// Describe the exact retained product head in the durable World namespace.
+    /// Memory owners have no durable namespace.
+    pub fn durable_product_reference(
+        &self,
+    ) -> Result<
+        Option<worth_foundational::facade::DurableProductBranchReference>,
+        crate::durability::WorldDurableMediumDenial,
+    > {
+        if self.owner_identity().durable().is_none() {
+            return Ok(None);
+        }
+        crate::durability::WorldHeadInput::from_observation(self)?
+            .product_reference()
+            .map(Some)
+    }
+
     /// Original publication provenance of this retained product occurrence.
     /// This observation cannot issue or restart the recorded attempt.
     pub fn publication_attempt(

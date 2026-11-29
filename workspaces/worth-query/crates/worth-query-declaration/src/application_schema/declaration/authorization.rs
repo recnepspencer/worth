@@ -26,6 +26,25 @@ impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
         self
     }
 
+    #[doc(hidden)]
+    pub fn operation_requires_principal<Operation, Input>(
+        mut self,
+        operation: ApplicationOperationRef<Schema, Operation, Input>,
+    ) -> Self
+    where
+        Schema: super::super::ApplicationSchema,
+        Operation: super::super::ApplicationOperationAuthorization<
+            Schema,
+            Mode = super::super::PrincipalOnly,
+        >,
+    {
+        self.members
+            .push(ApplicationSchemaMember::OperationPrincipalOnly {
+                operation: operation.name().to_owned(),
+            });
+        self
+    }
+
     pub fn operation_requires_ability<Operation, Input, Ability, Scope>(
         mut self,
         operation: ApplicationOperationRef<Schema, Operation, Input>,

@@ -233,6 +233,11 @@ pub(crate) trait RuntimeWorldBranchService:
         crate::branch::ProductBranchReferenceSnapshot,
         crate::branch::RuntimeWorldBranchArchiveDenial,
     >;
+    fn observe_archived_branch(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        occurrence: crate::identity::ProductBranchIncarnation,
+    ) -> Result<ProductBranchObservation, crate::branch::RuntimeWorldBranchArchiveDenial>;
     fn adopt_product_root(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,

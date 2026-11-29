@@ -10,7 +10,7 @@ use worth_query_declaration::facade::{
 use worth_query_execution::facade::application_inspection::{
     WorthQueryApplicationInspectionDenial, WorthQueryApplicationQueryObservation,
     WorthQueryComparedApplicationInspection, WorthQueryEvaluatedApplicationInspection,
-    WorthQueryObservedApplicationInspection,
+    WorthQueryInspectionSupplierEvidence, WorthQueryObservedApplicationInspection,
 };
 use worth_query_execution::facade::primary_graph::{
     WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryApplicationCommitReceipt,
@@ -25,14 +25,14 @@ use super::WorthQueryHostSession;
 #[derive(Debug)]
 pub enum SessionAuditDenial {
     Execution(super::WorthQueryAdvancementDenial),
-    Inspection(WorthQueryApplicationInspectionDenial),
+    Inspection(Box<WorthQueryApplicationInspectionDenial>),
 }
 
 worth_query_admission::query_denial_report!(
     SessionAuditDenial, "query.host.audit", "The audit request could not be completed.",
     match {
         Self::Execution(cause) => (from cause),
-        Self::Inspection(cause) => (from cause),
+        Self::Inspection(cause) => (from cause.as_ref()),
     }
 );
 
@@ -47,6 +47,16 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
 }
 
 impl<Schema: ApplicationSchema, Program> SessionAudit<'_, '_, Schema, Program> {
+    /// Explain the supplier evidence retained by this query's original
+    /// observation. Fresh disclosure is required for every inspection.
+    pub fn explain_reuse<Binding: ApplicationQueryBinding<Schema>>(
+        &self,
+        original: &WorthQueryApplicationQueryObservation,
+    ) -> Result<WorthQueryInspectionSupplierEvidence, SessionAuditDenial> {
+        self.why_observed::<Binding>(original)
+            .map(|report| report.evidence_availability().supplier())
+    }
+
     /// Read the reference-only explanation for one original. The original
     /// observation carries data identity, and current access is admitted again.
     pub fn why_observed<'original, Binding: ApplicationQueryBinding<Schema>>(
@@ -66,7 +76,7 @@ impl<Schema: ApplicationSchema, Program> SessionAudit<'_, '_, Schema, Program> {
             .reference_only()
             .with_allocation_policy(ExecutionAllocationPolicy::Execution(&lease))
             .execute()
-            .map_err(SessionAuditDenial::Inspection)
+            .map_err(|cause| SessionAuditDenial::Inspection(Box::new(cause)))
     }
 
     /// Compare retained observations with the installed query's diagnostic disclosure.
@@ -94,7 +104,7 @@ impl<Schema: ApplicationSchema, Program> SessionAudit<'_, '_, Schema, Program> {
             .reference_only()
             .with_allocation_policy(ExecutionAllocationPolicy::Execution(&lease))
             .execute_with_diagnostic(diagnostic)
-            .map_err(SessionAuditDenial::Inspection)
+            .map_err(|cause| SessionAuditDenial::Inspection(Box::new(cause)))
     }
 
     /// Inspect the declared source evaluation with both diagnostic capabilities.
@@ -129,6 +139,6 @@ impl<Schema: ApplicationSchema, Program> SessionAudit<'_, '_, Schema, Program> {
             .reference_only()
             .with_allocation_policy(ExecutionAllocationPolicy::Execution(&lease))
             .execute_with_diagnostics(query_diagnostic, source_diagnostic)
-            .map_err(SessionAuditDenial::Inspection)
+            .map_err(|cause| SessionAuditDenial::Inspection(Box::new(cause)))
     }
 }

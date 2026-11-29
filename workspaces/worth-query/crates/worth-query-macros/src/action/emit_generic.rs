@@ -86,8 +86,7 @@ pub(super) fn mutation_binding(header: &Header<'_>, spec: &ActionDeclaration) ->
         || quote!(#mutation::NoApplicationMutationOutputs),
         |outputs| quote!(#outputs),
     );
-    let (selection, column) = spec.scope.selected_column();
-    let field = quote!(<#selection>::at(#column));
+    let (selection, field) = spec.scope.selected_column();
     let (scope, scope_value) = match &spec.scope {
         Scope::Principal { .. } => (
             quote!(#mutation::ApplicationMutationPrincipalScope<#selection>),

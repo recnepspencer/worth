@@ -1,6 +1,14 @@
 //! One metered preparation loop for automatic-key publication and dry-run.
 use super::*;
 
+type AutoMutationResult<S, B> = Result<
+    WorthQueryApplicationMutationOutcome<
+        <B as ApplicationMutationBinding<S>>::Denial,
+        <B as ApplicationMutationBinding<S>>::Result,
+    >,
+    WorthQuerySessionRunDenial<<B as ApplicationMutationBinding<S>>::Denial>,
+>;
+
 pub(in crate::session) enum AutoMutationMode {
     Publish,
     DryRun,
@@ -66,13 +74,7 @@ where
         &self,
         intent: Intent,
         mode: AutoMutationMode,
-    ) -> Result<
-        WorthQueryApplicationMutationOutcome<
-            <Intent::Binding as ApplicationMutationBinding<Schema>>::Denial,
-            <Intent::Binding as ApplicationMutationBinding<Schema>>::Result,
-        >,
-        WorthQuerySessionRunDenial<<Intent::Binding as ApplicationMutationBinding<Schema>>::Denial>,
-    >
+    ) -> AutoMutationResult<Schema, Intent::Binding>
     where
         Intent: ApplicationMutationIntent<Schema> + Clone + Send + Sync,
         Intent::Binding:

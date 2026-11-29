@@ -2092,9 +2092,16 @@ many crashes intervene. A reclamation pass
 (`ServingPhysicalRuntime::reclaim_within_budget` with a `PhysicalReclaimBudget`)
 runs off the commit path and retires at most its budget slice; an artifact that
 is still protected ends the pass with `PhysicalReclaimPassEnd::Denied` and stays
-charged for a later pass. A pass retires displaced artifacts only; Store has no
-inline record drop yet, so a retired branch's records stay in the selected
-record manifest and its bytes stay on disk
+charged for a later pass. Every completed Home checkpoint runs bounded passes,
+and one covering Store checkpoint serves a whole pass.
+
+**Superseded generations.** Each inline append copies the tail page into the
+segment's next generation. Each root advance notes the step in O(1), and the
+bounded pass displaces the previous generation once the current root's
+membership no longer names it; older readers are protected by the same reach
+windows as rewrite sources, and reopen rediscovers the steps from the root
+chain. Records only a retired branch or pruned basis reached are not released
+yet: they stay routed, and their bytes stay on disk
 ([Release history and reclaim space](application-home.md#release-history-and-reclaim-space)).
 
 The pure transition kernels behind pins (`PinTableKernel`), the reclaim planner

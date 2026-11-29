@@ -12,12 +12,11 @@ use worth_query_execution::facade::product::WorthQueryProductBranch;
 pub use worth_relational::facade::inspection::{
     RelationalMvccCostScope, RelationalMvccCounterObservation, ResidencyPressureSnapshot,
 };
-use worth_runtime_world::facade::RuntimeWorldFrontierRetention;
 
 mod frontier_pins;
 pub use frontier_pins::{
-    HomeFrontierPins, HomeRootManifest, LeaseState, LeaseTransition, NestedDropPolicy, PinId,
-    PinScope, PinSpec,
+    FrontierPinPage, HomeFrontierPins, HomeRootManifest, LeaseState, LeaseTransition,
+    NestedDropPolicy, PinId, PinScope, PinSpec,
 };
 
 pub use worth_store_application::facade::{
@@ -70,18 +69,18 @@ impl<'home, Schema, Program> HomeStorage<'home, Schema, Program> {
             .map(|storage| storage.scrub(execution, request))
             .transpose()
     }
-
-    /// Borrow the Directory Store's request-funded durable frontier pin owner.
-    pub fn durable_frontier_retention(&self) -> Option<HomeFrontierPins> {
-        self.directory()
-            .map(|storage| HomeFrontierPins::new(storage.frontier_retention()))
-    }
 }
 
 impl<'home, Schema: ApplicationSchema, Program> HomeStorage<'home, Schema, Program> {
-    /// Borrow the World-installed frontier retention owner for a memory Home.
-    pub fn memory_frontier_retention(&self) -> Option<RuntimeWorldFrontierRetention<'home>> {
-        home_world_ports(self.home.graph_runtime()).memory_frontier_retention()
+    /// Borrow the selected Home's frontier pin owner. Directory pins survive
+    /// reopen, while Memory pins belong to the currently serving Home.
+    pub fn frontier_pins(&self) -> Option<HomeFrontierPins<'home>> {
+        if let Some(storage) = self.directory() {
+            return Some(HomeFrontierPins::directory(storage.frontier_retention()));
+        }
+        home_world_ports(self.home.graph_runtime())
+            .memory_frontier_retention()
+            .map(HomeFrontierPins::memory)
     }
 
     /// Capture the Native counters of this Home's selected product branch.

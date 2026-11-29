@@ -50,6 +50,7 @@ fn record_history(cause: &History) -> Summary {
         History::Scope(cause) => cause.user_summary(),
         History::MetadataDisclosureRefused => PERMISSION,
         History::World(cause) => audit_history(cause),
+        History::OccurrenceReference(_) => HISTORY_UNAVAILABLE,
         History::Native(cause) => native_history(cause),
         History::CaptureLimitExceeded | History::StorageLimitExceeded | History::SizeOverflow => {
             HISTORY_TOO_LARGE

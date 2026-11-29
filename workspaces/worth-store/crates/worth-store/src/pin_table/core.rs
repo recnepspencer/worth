@@ -205,14 +205,19 @@ impl<T> RootPinCore<T> {
     /// Pin identities that currently protect a root (`Active` or `Expiring`),
     /// in ascending order.
     pub(crate) fn live_pin_ids(&self) -> Vec<RootPinId> {
+        self.live_pin_ids_after(None, usize::MAX)
+    }
+
+    pub(crate) fn live_pin_ids_after(
+        &self,
+        after: Option<RootPinId>,
+        maximum: usize,
+    ) -> Vec<RootPinId> {
+        use std::ops::Bound::{Excluded, Unbounded};
         self.attachments
-            .keys()
-            .filter(|pin| {
-                self.kernel
-                    .record(**pin)
-                    .is_some_and(|record| record.state != PinLifecycleState::Expired)
-            })
-            .map(|pin| RootPinId(*pin))
+            .range((after.map_or(Unbounded, |pin| Excluded(pin.0)), Unbounded))
+            .take(maximum)
+            .map(|(&pin, _)| RootPinId(pin))
             .collect()
     }
 }

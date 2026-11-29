@@ -1,6 +1,9 @@
 //! Whole-record authority derives its columns and case transitions from membership.
-use super::{AspectDefinition, FragmentCatalog};
-use crate::application_schema::fragment::{Aspect, Entity, Fragment, In, Record};
+use super::FragmentCatalog;
+use crate::application_schema::fragment::{
+    optional_record_edit::optional_record_fields, Aspect, ColumnKey, Entity, Fragment, In,
+    OptionalRecordColumn, Record, RecordFieldDefinition,
+};
 use crate::application_schema::{
     ApplicationOperationDecisionReadTarget as ReadTarget,
     ApplicationOperationProgramTarget as WriteTarget, ApplicationOperationRef,
@@ -24,9 +27,28 @@ pub(crate) struct RecordAccess {
     marker: TypeId,
     write: bool,
     path: String,
+    optional_record: Option<(&'static str, TypeId)>,
 }
 
 impl<S> Builder<S> {
+    /// Grants the columns of one optional record occurrence for atomic replacement.
+    pub fn operation_write_optional_record<O, I, K>(
+        mut self,
+        operation: ApplicationOperationRef<S, O, I>,
+        _: OptionalRecordColumn<K>,
+    ) -> Self
+    where
+        K: ColumnKey,
+    {
+        let mut access =
+            RecordAccess::of::<K::Fragment, K::Entity, K::Aspect>(operation.name(), true);
+        access.path.push('.');
+        access.path.push_str(K::PATH);
+        access.optional_record = Some((K::PATH, TypeId::of::<K::Value>()));
+        self.member_provenance.fragments.access.push(access);
+        self
+    }
+
     /// Reads a row or one-of, including the complete case-presence guard.
     pub fn operation_read_record<O, I, F, E, A, EP, AP>(
         mut self,
@@ -78,6 +100,7 @@ impl RecordAccess {
             marker: TypeId::of::<A>(),
             write,
             path: format!("{}.{}.{}", F::NAME, E::NAME, std::any::type_name::<A>()),
+            optional_record: None,
         }
     }
     fn refusal(&self) -> Denial {
@@ -130,9 +153,14 @@ pub(in crate::application_schema) fn expand_record_access(
                     })
             });
         let mut expansion = BTreeMap::new();
-        if request.write {
+        if let Some((path, record_type)) = request.optional_record {
             let aspect = selected.ok_or_else(|| request.refusal())?;
-            columns(&mut expansion, request, aspect);
+            let fields = optional_record_fields(aspect, path, record_type)
+                .map_err(|_| request.refusal())?;
+            columns(&mut expansion, request, fields);
+        } else if request.write {
+            let aspect = selected.ok_or_else(|| request.refusal())?;
+            columns(&mut expansion, request, &aspect.fields);
             if let Some(group) = group {
                 for case in group
                     .cases()
@@ -160,17 +188,18 @@ pub(in crate::application_schema) fn expand_record_access(
                 columns(
                     &mut expansion,
                     request,
-                    fragment
+                    &fragment
                         .aspects
                         .get(&(request.entity, case.marker()))
-                        .ok_or_else(|| request.refusal())?,
+                        .ok_or_else(|| request.refusal())?
+                        .fields,
                 );
             }
         } else {
             columns(
                 &mut expansion,
                 request,
-                selected.ok_or_else(|| request.refusal())?,
+                &selected.ok_or_else(|| request.refusal())?.fields,
             );
         }
         let expansion = expansion.into_values().collect::<Vec<_>>();
@@ -252,12 +281,12 @@ pub(in crate::application_schema) fn expand_record_access(
     Ok(())
 }
 
-fn columns(
+fn columns<'a>(
     members: &mut BTreeMap<membership::MemberKey, Member>,
     request: &RecordAccess,
-    aspect: &AspectDefinition,
+    fields: impl IntoIterator<Item = &'a RecordFieldDefinition>,
 ) {
-    for field in &aspect.fields {
+    for field in fields {
         let locus = field.recipe.locus();
         let member = if request.write {
             Member::OperationProgram {

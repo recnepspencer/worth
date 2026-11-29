@@ -553,19 +553,53 @@ saturation). Directory-Home `frontier_retention()` and the bounded
 builds, and the release-graph fences cover both. The Daymark court runs under a
 96 KiB head budget.
 
-Two gaps keep parts of the completion requirements below open:
+M4.8a narrowed Gap 1 (branch retirement and history pruning return disk
+space). It is not closed:
 
-- Retiring a branch or pruning history does not return disk space. Store's
-  record family has no inline record drop (record drop exists only for blob
-  payload reclaim), so the physical records that held retired Relational
-  members stay in the selected record manifest. A segment rewrite copies them
-  forward and retires only its own predecessor generation; measured across a
-  full rewrite-checkpoint-reclaim cycle, the Home directory never shrinks. The
-  M4.7 courts measured after the rewrites, so they show displaced generations
-  retiring under live pins, not retired data leaving the Home. Closing it needs
-  a Relational/Home projection of members no retained root, pin or branch
-  reaches; a durable Store inline-record drop (WAL redo and recovery); and
-  fragmented-segment compaction, scheduled by the Home.
+- Every tail-page copy (an ordinary inline append, like a rewrite) supersedes
+  its predecessor segment generation. Before M4.8a nothing charged it, so
+  every inline append left a 16 KiB generation file behind for the life of the
+  Home. Each root advance now notes the step in O(1); the bounded reclaim pass
+  charges the generation once the current root's membership no longer names
+  it, under the same reach windows as rewrite sources, and reopen rediscovers
+  the same steps from the root chain.
+- Every completed Home checkpoint runs bounded reclaim passes (cancellation
+  and deadline respected, protected artifacts stay charged), so neither courts
+  nor applications reach into Store to compact or reclaim. One covering Store
+  checkpoint serves a whole pass, and an extent whose release would consume the
+  arena allocator's batch headroom is deferred instead of blocking the pass.
+- The §10 courts measure segment bytes before retirement and after one
+  ordinary Home checkpoint with no Store reach-in. Daymark (about 96 KiB
+  returned), Bank World and `consumer_acceptance::space_return` (16 KiB each;
+  the latter under an `Expiring` pin with a nested grandchild lease, a live
+  sibling and a retained audit basis, then a crash and reopen) shrink strictly.
+  The Semantic Git draft retirements do not (no change to one page of growth).
+
+Residual work that keeps Gap 1 open:
+
+- No record a retired branch or pruned basis alone reached leaves the Home
+  yet. Relational's checkpoint already lists every member a live branch, pin,
+  lease or retained basis reaches, so an anchored value's replacement knows
+  exactly which records it released (the old value's record and its dropped
+  members). M4.8a built that release (the door computed the set, the anchor
+  advance dropped the routes, the WAL carried them and recovery replayed them)
+  and reverted it: recovery refuses a Home whose WAL still holds redo targets
+  for records the selected root no longer routes (`InvalidTarget` for inline
+  pages, `AbsentExtentBelowFrontier` for extents, reproduced by the
+  `historical_cursors` and `store_m4_dst` reopen courts). Dropping routes needs
+  recovery to treat those targets as historical drops, as blob reclaim and
+  derived-directory retirement already do.
+- Even with releases, inline bytes leave only with their page: a sealed page
+  stays until a rewrite supersedes it, so sparse sealed pages need repacking
+  (relocating live records and a durable segment-membership removal).
+  Measured in `space_return`, segments grow about 32 to 48 KiB per checkpoint.
+- An extent's reach window is every root at or below its source root, so any
+  pin older than a release protects it; the arena file never shrinks until
+  arena evacuation runs, which nothing schedules. Measured in `space_return`
+  under a long-lived pin, the arena grows about 200 KiB per checkpoint.
+
+One more gap keeps part of the completion requirements below open (M4.8b):
+
 - Cold reads stay O(touched), but editing one record makes its whole region
   resident, so a large placement group is warmed whole (768 faces: about 6.4 MB,
   refused with `MemoryExhausted` under a 128 KiB head budget). A REG8 chunk

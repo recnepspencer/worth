@@ -10,6 +10,7 @@ autotests = false
 
 [dependencies]
 getrandom = "0.4"
+hmac = "0.12"
 sha2 = "0.10"
 worth-runtime-world = { path = "../../../../crates/worth-runtime-world" }
 worth-runtime-bridge = { path = "../../../../crates/worth-runtime-bridge" }

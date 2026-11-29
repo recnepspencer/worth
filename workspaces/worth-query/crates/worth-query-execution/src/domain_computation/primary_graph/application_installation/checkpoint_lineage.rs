@@ -10,6 +10,7 @@ use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleI
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
+use worth_runtime_world::facade::WorldCheckpointBranchStatus;
 
 pub(super) fn restore<Schema: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
@@ -133,11 +134,11 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
         Ok(observation)
     };
     for (acquire_position, basis, branch) in support.obligation_history().active_output_demands() {
-        let (incarnation, retired) = originals
+        let (incarnation, status) = originals
             .branch_status_for_commit(basis, &branch, execution)
             .map_err(Denial::Execution)?
             .ok_or(Denial::ObligationSubjectMismatch)?;
-        if retired {
+        if status != WorldCheckpointBranchStatus::Live {
             support
                 .lifecycle()
                 .discharge_output_demand(execution, acquire_position)?;
@@ -148,11 +149,11 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
         }
     }
     for row in support.obligation_history().output_sources() {
-        let retired = originals
+        let status = originals
             .branch_status_for_commit_incarnation(row.commit, &row.branch, row.lifecycle, execution)
             .map_err(Denial::Execution)?
             .ok_or(Denial::ObligationSubjectMismatch)?;
-        if retired {
+        if status != WorldCheckpointBranchStatus::Live {
             support
                 .lifecycle()
                 .discharge_output_source(execution, row.commit)?;
@@ -179,11 +180,11 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
     }
     let mut decoded = Vec::new();
     for row in records {
-        let (incarnation, retired) = originals
+        let (incarnation, status) = originals
             .branch_status_for_commit(row.commit, &row.branch, execution)
             .map_err(Denial::Execution)?
             .ok_or(Denial::ObligationSubjectMismatch)?;
-        if retired {
+        if status != WorldCheckpointBranchStatus::Live {
             continue;
         }
         let checkpoint =
@@ -329,8 +330,15 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
                 .branch_status_for_commit(commit, &branch, execution)
                 .map_err(Denial::Execution)?
             {
-                Some((_, true)) => return Err(Denial::ObligationSubjectMismatch),
-                Some((incarnation, false)) => Some(incarnation.ordinal()),
+                Some((incarnation, WorldCheckpointBranchStatus::Live)) => {
+                    Some(incarnation.ordinal())
+                }
+                Some((
+                    _,
+                    WorldCheckpointBranchStatus::Archived | WorldCheckpointBranchStatus::Retired,
+                )) => {
+                    return Err(Denial::ObligationSubjectMismatch);
+                }
                 None => None,
             };
             let current = branches

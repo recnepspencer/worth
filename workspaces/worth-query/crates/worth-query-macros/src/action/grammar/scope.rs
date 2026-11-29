@@ -1,7 +1,9 @@
 //! The one scope every action declares: a marked input field, the principal's
 //! field, a scope value function, or a constant scope value.
 use super::super::DERIVE;
-use crate::grammar::{selection_column, unknown_key, value, visit_keys, Once};
+use crate::grammar::field_selector::FieldSelector;
+use crate::grammar::{unknown_key, value, visit_keys, Once};
+use proc_macro2::TokenStream;
 use syn::{DeriveInput, Expr, FieldsNamed, Ident, LitStr, Path, Type};
 
 const FIELD_KEYS: &[&str] = &["scope", "column"];
@@ -12,26 +14,29 @@ pub(in crate::action) enum Scope {
         member: Ident,
         value: Type,
         selection: Type,
-        column: LitStr,
+        column: TokenStream,
     },
     /// The authenticated principal's own field.
-    Principal { selection: Type, column: LitStr },
+    Principal {
+        selection: Type,
+        column: TokenStream,
+    },
     /// Scope selected by the supplied typed value function.
     Value {
         selection: Type,
-        column: LitStr,
+        column: TokenStream,
         function: Path,
     },
     /// One fixed scope value for every input, from `scope_const = expr`.
     Const {
         selection: Type,
-        column: LitStr,
+        column: TokenStream,
         value: Expr,
     },
 }
 
 impl Scope {
-    pub(in crate::action) fn selected_column(&self) -> (&Type, &LitStr) {
+    pub(in crate::action) fn selected_column(&self) -> (&Type, &TokenStream) {
         match self {
             Self::Field {
                 selection, column, ..
@@ -49,8 +54,8 @@ impl Scope {
 
 /// Struct-level scope keys, each written at most once.
 pub(super) struct StructScopeKeys {
-    pub(super) principal: Once<Type>,
-    pub(super) selection: Once<Type>,
+    pub(super) principal: Once<FieldSelector>,
+    pub(super) selection: Once<FieldSelector>,
     pub(super) function: Once<Path>,
     pub(super) constant: Once<Expr>,
     pub(super) column: Once<LitStr>,
@@ -81,7 +86,7 @@ impl StructScopeKeys {
                 return Err(syn::Error::new(conflict, "an action has exactly one scope"));
             }
             let selection = principal.required(span, DERIVE)?;
-            let column = selection_column(&selection, column.optional(), span)?;
+            let (selection, column) = selection.resolve(column.optional(), span)?;
             return Ok(Some(Scope::Principal { selection, column }));
         }
         let Some(span) = value_span else {
@@ -100,7 +105,7 @@ impl StructScopeKeys {
             ));
         }
         let selection = selection.required(span, DERIVE)?;
-        let column = selection_column(&selection, column.optional(), span)?;
+        let (selection, column) = selection.resolve(column.optional(), span)?;
         if let Some(value) = constant.optional() {
             return Ok(Some(Scope::Const {
                 selection,
@@ -127,7 +132,7 @@ pub(super) fn scope(
         let Some(member) = field.ident.clone() else {
             continue;
         };
-        let mut selection = Once::<Type>::new("scope");
+        let mut selection = Once::<FieldSelector>::new("scope");
         let mut column = Once::<LitStr>::new("column");
         visit_keys(&field.attrs, |key, meta| match key {
             "scope" => selection.set(meta, value(meta)?),
@@ -147,7 +152,7 @@ pub(super) fn scope(
         if scope.is_some() {
             return Err(syn::Error::new(span, "an action has exactly one scope"));
         }
-        let column = selection_column(&selection, column.optional(), member.span())?;
+        let (selection, column) = selection.resolve(column.optional(), member.span())?;
         scope = Some(Scope::Field {
             member,
             value: field.ty.clone(),

@@ -16,7 +16,7 @@ pub enum WorthQueryOutputCurrentnessDenial {
     ),
     ForeignBranch,
     /// Original discovery validation, materialization or storage refused.
-    Source(worth_query_execution::facade::primary_graph::WorthQuerySourceExpectationDenial),
+    Source(Box<worth_query_execution::facade::primary_graph::WorthQuerySourceExpectationDenial>),
     Output(worth_query_execution::facade::primary_graph::WorthQueryOutputDemandDenial),
 }
 
@@ -88,7 +88,7 @@ worth_query_admission::query_denial_report!(
     match {
         Self::ExecutionRequest(cause) => (from cause),
         Self::Observation(cause) => (from cause),
-        Self::Source(cause) => (from cause),
+        Self::Source(cause) => (from cause.as_ref()),
         Self::Output(cause) => (from cause),
         Self::ForeignBranch => (Authorization),
     }

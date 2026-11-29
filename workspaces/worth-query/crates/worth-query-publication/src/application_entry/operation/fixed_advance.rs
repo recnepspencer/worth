@@ -54,15 +54,13 @@ where
         if !matches!(
             &*self.state,
             FixedState::Initial | FixedState::Blocked(_) | FixedState::NotPerformed(_)
+        ) && let Err(denial) = super::advance_replay::admit_advance_action::<Schema, Intent, Program>(
+            phase, request, &self.runtime, &self.installed_action,
         ) {
-            if let Err(denial) = super::advance_replay::admit_advance_action::<Schema, Intent, Program>(
-                phase, request, &self.runtime, &self.installed_action,
-            ) {
-                return Advance::Refused {
-                    operation: self,
-                    denial,
-                };
-            }
+            return Advance::Refused {
+                operation: self,
+                denial,
+            };
         }
         match &*self.state {
             FixedState::Initial => self.advance_initial_in_phase(phase, request),

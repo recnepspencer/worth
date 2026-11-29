@@ -36,6 +36,14 @@ where
         RuntimeWorldOwnerRoot::archive_branch(self, request, occurrence)
     }
 
+    fn observe_archived_branch(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        occurrence: ProductBranchIncarnation,
+    ) -> Result<ProductBranchObservation, crate::branch::RuntimeWorldBranchArchiveDenial> {
+        RuntimeWorldOwnerRoot::observe_archived_branch(self, request, occurrence)
+    }
+
     fn adopt_product_root(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,

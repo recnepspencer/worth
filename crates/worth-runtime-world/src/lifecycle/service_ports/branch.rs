@@ -33,6 +33,20 @@ impl RuntimeWorldBranchPort {
             .archive_branch(request, occurrence)
     }
 
+    /// Acquire exact retained read/fork custody without activating an archive.
+    pub fn observe_archived_branch(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        occurrence: crate::identity::ProductBranchIncarnation,
+    ) -> Result<
+        crate::branch::ProductBranchObservation,
+        crate::branch::RuntimeWorldBranchArchiveDenial,
+    > {
+        self.service()
+            .map_err(|_| crate::branch::RuntimeWorldBranchArchiveDenial::OwnerUnavailable)?
+            .observe_archived_branch(request, occurrence)
+    }
+
     /// The installed root selector. This observation retains no history or lease.
     pub fn root_product_occurrence(&self) -> Option<crate::identity::ProductBranchIncarnation> {
         self.owner.upgrade()?.root_product_occurrence()

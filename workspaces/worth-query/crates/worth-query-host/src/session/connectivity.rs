@@ -162,7 +162,8 @@ impl<Schema: ApplicationSchema, Program> SessionGraph<'_, '_, Schema, Program> {
         }
         .inspect(self.session)
     }
-    /// Returns the complete directed closure within the supplied bounds.
+    /// Returns the complete reflexive transitive closure as a set, or
+    /// refuses if either walk bound prevents a complete result.
     pub fn closure<Intent, Capability, Operation, Input>(
         &self,
         request: WorthQueryRelationWalkRequest<Schema, Intent, Capability, Operation, Input>,
@@ -183,7 +184,17 @@ impl<Schema: ApplicationSchema, Program> SessionGraph<'_, '_, Schema, Program> {
             > + Clone
             + 'static,
     {
-        self.walk(request)
+        WorthQueryConnectivityRequest {
+            subject: request.subject,
+            read: request.read,
+            relation_slot: request.relation_slot,
+            selection: SelectedConnectivityRequest::DirectedClosure {
+                root: request.root,
+                limits: request.limits,
+            },
+            budget: request.budget,
+        }
+        .inspect(self.session)
     }
 
     /// Checks a target against a complete closure at the same disclosed commit.
@@ -208,9 +219,9 @@ impl<Schema: ApplicationSchema, Program> SessionGraph<'_, '_, Schema, Program> {
             > + Clone
             + 'static,
     {
-        let read = self.walk(request)?;
-        let SelectedConnectivity::BreadthFirst(vertices) = &read.connectivity else {
-            unreachable!("a directed walk only produces breadth-first connectivity");
+        let read = self.closure(request)?;
+        let SelectedConnectivity::DirectedClosure(vertices) = &read.connectivity else {
+            unreachable!("directed closure only produces set-valued connectivity");
         };
         Ok(Reachability {
             reached: vertices.contains(&target),

@@ -18,6 +18,7 @@ mod program;
 mod query;
 mod realization_read;
 mod retained_lifecycle;
+mod session_demand;
 mod schema;
 mod source_control;
 mod split_courts;

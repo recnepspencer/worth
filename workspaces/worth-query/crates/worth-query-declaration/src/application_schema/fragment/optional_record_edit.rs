@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 #[doc(hidden)]
 pub struct OptionalRecordEdit {
     path: &'static str,
+    record_type: std::any::TypeId,
     columns: Vec<Column>,
     values: BTreeMap<String, ApplicationValue>,
 }
@@ -55,6 +56,7 @@ impl<F: Fragment, E, A> EntityEdit<F, E, A> {
             path,
             OptionalRecordEdit {
                 path,
+                record_type: std::any::TypeId::of::<K::Value>(),
                 columns,
                 values,
             },
@@ -69,19 +71,8 @@ impl OptionalRecordEdit {
         mut self,
         aspect: &AspectDefinition,
     ) -> Result<Vec<(&RecordFieldDefinition, Option<ApplicationValue>)>, RecordRefusal> {
-        let prefix = format!("{}.", self.path);
-        let marker = super::record_optional::marker(self.path);
-        let fields = aspect
-            .fields()
-            .iter()
-            .filter(|field| field.recipe().locus().field().starts_with(&prefix))
-            .collect::<Vec<_>>();
-        if fields.len() != self.columns.len()
-            || !fields.iter().any(|field| {
-                field.optional_record_type.is_some() && field.recipe().locus().field() == marker
-            })
-            || has_optional_ancestor(aspect, self.path)
-        {
+        let fields = optional_record_fields(aspect, self.path, self.record_type)?;
+        if fields.len() != self.columns.len() {
             return Err(RecordRefusal::new(
                 self.path,
                 RecordRefusalKind::InvalidRecordPresence,
@@ -104,6 +95,30 @@ impl OptionalRecordEdit {
             })
             .collect()
     }
+}
+
+pub(super) fn optional_record_fields<'a>(
+    aspect: &'a AspectDefinition,
+    path: &str,
+    record_type: std::any::TypeId,
+) -> Result<Vec<&'a RecordFieldDefinition>, RecordRefusal> {
+    let prefix = format!("{path}.");
+    let marker = super::record_optional::marker(path);
+    let fields: Vec<_> = aspect
+        .fields()
+        .iter()
+        .filter(|field| field.recipe().locus().field().starts_with(&prefix))
+        .collect();
+    if !fields.iter().any(|field| {
+        field.optional_record_type == Some(record_type) && field.recipe().locus().field() == marker
+    }) || has_optional_ancestor(aspect, path)
+    {
+        return Err(RecordRefusal::new(
+            path,
+            RecordRefusalKind::InvalidRecordPresence,
+        ));
+    }
+    Ok(fields)
 }
 
 fn compatible(field: &RecordFieldDefinition, column: &record::Column) -> bool {

@@ -5,7 +5,9 @@
 //! garbage still reclaims. Large datasets, proofs and attachments stream through
 //! the same bounded `ValueReader` contract certified in
 //! `docs/dx-reference/store_m4_spike/tests/large_value_streaming_heap_bound.rs`.
-use super::{commit, compact_and_reclaim, create_record, member_reads, open_budgeted};
+use super::{
+    SpaceReturn, commit, create_record, fork, member_reads, open_budgeted, retire_and_checkpoint,
+};
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::config::ResidencyBudget;
 use worth_relational::facade::history::BranchId;
@@ -48,6 +50,26 @@ fn author_documents(home: &super::WorldHome, first_step: usize, records: usize) 
             home.home.checkpoint(&execution).unwrap();
         }
     }
+}
+
+/// Fork a draft from `main`, author on it, then retire it through ordinary
+/// Home checkpoints; returns segment bytes before retirement and after.
+fn retire_draft(
+    home: &super::WorldHome,
+    location: &std::path::Path,
+    name: &str,
+    first_step: usize,
+) -> SpaceReturn {
+    let request = crate::workload::serial_request();
+    let execution = ExecutionRequest::serial(&request);
+    let runtime = home.home.relational().runtime();
+    let draft = BranchId(name.into());
+    fork(runtime, &execution, &BranchId("main".into()), &draft);
+    // Small proof steps: each is an inline record on the draft.
+    for step in first_step..first_step + 4 {
+        commit(runtime, &execution, &draft, create_record(step, 1, 64));
+    }
+    retire_and_checkpoint(home, location, &[draft], &execution)
 }
 
 /// Cold member reads and the manifest of one whole-Home frontier pin.
@@ -132,11 +154,13 @@ fn semantic_git_grandchild_lease_survives_parent_expiry_segment_retirement_and_c
 
         // Unrelated garbage keeps reclaiming while the whole overlay chain is live.
         author_documents(&home, 200, 8);
-        let (retired, before, after) = compact_and_reclaim(&home, &location, &execution);
-        assert!(
-            retired > 0 && after < before,
-            "displaced segments retire while frontier pins live"
-        );
+        // Retirement and its maintenance under the live overlay chain. The
+        // draft's superseded generations leave, but the checkpoint's new sealed
+        // page can outweigh them: sparse sealed pages are not repacked (the
+        // roadmap's residual), while Daymark, Bank World and `space_return`
+        // assert strict shrink.
+        let space = retire_draft(&home, &location, "forge-draft", 250);
+        eprintln!("Semantic Git segment bytes across draft retirement under pins: {space:?}");
         assert!(
             grandchild.read_pinned_manifest().is_ok(),
             "grandchild reads stay exact"
@@ -163,11 +187,8 @@ fn semantic_git_grandchild_lease_survives_parent_expiry_segment_retirement_and_c
         "crash keeps the pin"
     );
     author_documents(&home, 300, 8);
-    let (retired, before, after) = compact_and_reclaim(&home, &location, &execution);
-    assert!(
-        retired > 0 && after < before,
-        "unrelated garbage reclaims after reopen while pins survive"
-    );
+    let space = retire_draft(&home, &location, "forge-draft-reopened", 350);
+    eprintln!("Semantic Git segment bytes across draft retirement after crash: {space:?}");
     assert_eq!(retention.pinned_manifest(parent_id).unwrap(), pinned);
 
     // Draining the chain bottom-up completes the parent's expiry.
@@ -190,4 +211,46 @@ fn semantic_git_grandchild_lease_survives_parent_expiry_segment_retirement_and_c
     );
     drop(retention);
     crate::durable_run::world::close(home, &execution);
+}
+
+#[test]
+fn durable_history_reference_uses_the_same_home_key_after_reopening() {
+    let directory = tempfile::tempdir().unwrap();
+    let location = directory.path().join("home");
+    let request = crate::workload::serial_request();
+    let execution = ExecutionRequest::serial(&request);
+    let observe_reference = |home: &super::WorldHome| {
+        let world = home.home.world();
+        let branch = world
+            .observation_port()
+            .observe_root_product_branch()
+            .unwrap();
+        let reference = world
+            .publication_port()
+            .history_custody_port()
+            .unwrap()
+            .blind_history_occurrence(&execution, branch.selected_commit())
+            .unwrap()
+            .expect("the Directory key is available");
+        (branch.selected_commit().ordinal(), reference)
+    };
+
+    let home = open_budgeted(&location, consumer_budget(), true, &execution);
+    let original = observe_reference(&home);
+    crate::durable_run::world::close(home, &execution);
+
+    let reopened = open_budgeted(&location, consumer_budget(), false, &execution);
+    assert_eq!(observe_reference(&reopened), original);
+    crate::durable_run::world::close(reopened, &execution);
+
+    let other = open_budgeted(
+        &directory.path().join("other"),
+        consumer_budget(),
+        true,
+        &execution,
+    );
+    let other_reference = observe_reference(&other);
+    assert_eq!(other_reference.0, original.0);
+    assert_ne!(other_reference.1, original.1);
+    crate::durable_run::world::close(other, &execution);
 }

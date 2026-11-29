@@ -182,6 +182,7 @@ pub(super) fn write(
         | ApplicationSchemaMember::OperationAftermath { .. } => operation::write(output, member),
         ApplicationSchemaMember::Policy { .. }
         | ApplicationSchemaMember::Ability { .. }
+        | ApplicationSchemaMember::OperationPrincipalOnly { .. }
         | ApplicationSchemaMember::OperationAbility { .. }
         | ApplicationSchemaMember::AbilityPolicy { .. } => authorization::write(output, member),
         ApplicationSchemaMember::Unit { .. } | ApplicationSchemaMember::Effect { .. } => {
@@ -238,7 +239,9 @@ pub(super) fn decode(
         tag @ 11..=14 | tag @ 16..=18 | tag @ (29 | 30 | 35 | operation::INBOUND_WITH_COMPLETION_TAG) => {
             operation::decode(tag, input, budget)
         }
-        tag @ 19..=22 => authorization::decode(tag, input, budget),
+        tag @ (19..=22 | authorization::PRINCIPAL_ONLY_TAG) => {
+            authorization::decode(tag, input, budget)
+        }
         tag @ 23..=24 => vocabulary::decode(tag, input),
         tag @ (27 | 34) => invariant::decode(tag, input, budget),
         31 => mutation_description::decode(input, budget),
@@ -305,6 +308,7 @@ pub(super) fn member_tag(member: &ApplicationSchemaMember) -> u16 {
         ApplicationSchemaMember::OperationBody { .. } => 32,
         ApplicationSchemaMember::Policy { .. } => 19,
         ApplicationSchemaMember::Ability { .. } => 20,
+        ApplicationSchemaMember::OperationPrincipalOnly { .. } => authorization::PRINCIPAL_ONLY_TAG,
         ApplicationSchemaMember::OperationAbility { .. } => 21,
         ApplicationSchemaMember::AbilityPolicy { .. } => 22,
         ApplicationSchemaMember::Unit { .. } => 23,

@@ -220,6 +220,25 @@ impl ExtentArenaAllocationOwner {
         self.require_range_capacity(required)
     }
 
+    /// Whether publishing `range` free still leaves half the range budget for
+    /// in-flight reservations, the share a batch of extents plans with.
+    pub(in crate::physical_runtime::record_serving) fn release_keeps_allocation_headroom(
+        &self,
+        range: ExtentArenaRange,
+    ) -> bool {
+        let Ok(entries) = self.free.entries_after_insert(range) else {
+            // Overlap or invalid ranges must reach preflight_release so they
+            // report ArenaReleaseInvalid instead of being deferred as capacity.
+            return true;
+        };
+        if entries <= self.free.len() {
+            // Coalescing preserves or reduces the free-range index.
+            return true;
+        }
+        self.required_ranges(entries, self.maximum_ranges / 2)
+            .is_ok_and(|required| required <= self.maximum_ranges)
+    }
+
     pub(in crate::physical_runtime::record_serving) fn release_touches_free(
         &self,
         range: ExtentArenaRange,

@@ -291,9 +291,8 @@ pub(super) fn close(home: Arc<Home>, execution: &worth_execution::ExecutionReque
 }
 pub(super) fn terminal(home: &Home, route: &Route, effect: &Effect) -> (u64, u64, u64) {
     let terminal = home
-        .runtime()
-        .runtime()
-        .observe_inbound_terminal(&route.handle, effect.token)
+        .inbound()
+        .observe_terminal(&route.handle, effect.token)
         .expect("canonical original completion");
     (
         terminal.original_world_commit().ordinal(),

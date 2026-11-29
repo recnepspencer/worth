@@ -391,5 +391,8 @@ pub use application_home::{HomeOpenPhase, WorthQueryHomeConfig as HomeConfig};
 /// assert!(decode_package_archive(&[], WorthQueryPackageArchiveLimits::DEFAULT).is_err());
 /// ```
 pub use facade::packages;
-pub use program::{Home, HomeRetirementRefused, InstallableProgram, Session};
+pub use program::{
+    Home, HomeRetirementRefused, HomeWorkflowBindingRefused, InstallableProgram, Session,
+};
 pub use session::PrincipalModel;
+pub use worth_execution::MonotonicDeadline;

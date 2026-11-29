@@ -1,6 +1,5 @@
 //! Audit reads through a workflow Home's sessions: as-of snapshots, the
 //! governed record change log, and its refusal without metadata authority.
-use worth_query_host::facade::PreviewMode;
 use super::*;
 use document::record_history::{
     capability::{
@@ -12,6 +11,7 @@ use document::record_history::{
 use document::retention_entry::SetRetentionIntent;
 use document::schema::SetRetentionInput;
 use std::num::NonZeroUsize;
+use worth_query_host::facade::PreviewMode;
 use worth_query_host::facade::{
     audit::{
         WorthQueryGovernedHistoryCompleteness, WorthQueryGovernedHistoryDenial,
@@ -159,6 +159,77 @@ fn record_history_fails_closed_without_each_disclosure_authority() {
         matches!(refused, Err(WorthQueryGovernedHistoryDenial::History(_))),
         "{refused:?}"
     );
+}
+
+#[test]
+fn record_history_continuations_keep_the_original_basis_and_readmit_each_request() {
+    use worth_query_host::facade::audit::WorthQueryHistoryPaginationDenial as Denial;
+
+    let trusted = trusted_now();
+    let (home, _authentication) = open(&Location::MemoryOnly, &trusted);
+    let (operator, reviewer) = principals(&home);
+    let session = home.session(&operator);
+    let _root = session.snapshot().unwrap();
+    let first = set_retention(&home, &session, 4, 4401);
+    let retained_commit = commit_of(&first);
+    let mut registry = session
+        .audit()
+        .history_continuations::<GovernedChanges>(NonZeroUsize::MIN)
+        .unwrap();
+    let page = session
+        .audit()
+        .start_record_history(&mut registry, change_log())
+        .unwrap();
+    assert_eq!(page.product_commit(), Some(retained_commit));
+    let continuation = page.continuation().unwrap();
+    let ChangeLog {
+        read,
+        metadata,
+        limits,
+        ..
+    } = change_log();
+    assert!(matches!(
+        home.session(&reviewer).audit().continue_record_history(
+            &mut registry,
+            continuation,
+            &read,
+            &metadata,
+            limits.page,
+        ),
+        Err(Denial::History(_))
+    ));
+    assert!(matches!(
+        session
+            .audit()
+            .start_record_history(&mut registry, change_log()),
+        Err(Denial::RegistryFull)
+    ));
+
+    let second = set_retention(&home, &session, 7, 4402);
+    assert_ne!(commit_of(&second), retained_commit);
+    let resumed = home
+        .session(&operator)
+        .audit()
+        .continue_record_history(&mut registry, continuation, &read, &metadata, limits.page)
+        .unwrap();
+    assert_eq!(resumed.product_commit(), Some(retained_commit));
+    assert_eq!(resumed.entries().count(), 1);
+    assert!(matches!(
+        session.audit().continue_record_history(
+            &mut registry,
+            continuation,
+            &read,
+            &metadata,
+            limits.page,
+        ),
+        Err(Denial::UnknownContinuation)
+    ));
+    registry.discard(resumed.continuation().unwrap());
+    let new_page = session
+        .audit()
+        .start_record_history(&mut registry, change_log())
+        .unwrap();
+    assert_eq!(new_page.product_commit(), Some(commit_of(&second)));
 }
 
 type ChangeLog = WorthQueryRecordHistoryRequest<

@@ -20,7 +20,13 @@ impl<Schema: ApplicationSchema, Abilities> AuthorizationMode<Schema>
 {
 }
 
+/// The operation requires a valid authenticated principal in its declared scope.
+pub struct PrincipalOnly;
+
+impl<Schema: ApplicationSchema> AuthorizationMode<Schema> for PrincipalOnly {}
+
 mod sealed {
     pub trait Sealed {}
+    impl Sealed for super::PrincipalOnly {}
     impl<Abilities> Sealed for super::RequiresAbilities<Abilities> {}
 }

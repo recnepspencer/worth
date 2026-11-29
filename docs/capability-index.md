@@ -58,16 +58,21 @@ through `HomeOpenPhase` and keeps its retry or close custody with the owner.
 | Task | Entry point |
 |---|---|
 | Inspect and maintain physical storage | `home.storage()` for blobs, scrub, reclaim, frontier retention, residency and Native MVCC counters |
-| Inspect installed branches and fork retained history | `home.branches()` for exact ancestry, retained forks, previews and program adoption |
-| Receive or maintain signed callbacks | `home.inbound()` for installed completion, receive, bounded maintenance and the next cleanup wake |
+| Inspect installed branches and fork retained history | `home.branches()` for branch inventory, retained forks, previews and program adoption. Start from an observed basis with `.open_exact_history(execution, &basis)`. Use `.prepare_exact_history_page(execution, &cursor)` and accept it on that cursor to advance one parent. |
+| Receive or maintain signed callbacks | `home.inbound()` for installed completion, receive, bounded maintenance and the next cleanup wake (the deadline type is `worth_query_host::MonotonicDeadline`). Use `.authenticate(..)?.correlate()?.accept()?.execute(..)` for staged receipt and `.cleanup_completed(..)` for bounded expiry of settled message custody. |
 | Read the canonical publication journal | `home.streams().performed_publication_page(..)` |
 | Compose mutations sharing an advancement | `session.batch().edit_envelope(..)` or `session.batch().runtime_stages(..)` |
 | Group edits on an isolated preview | `session.workspace().begin_gesture(..)` lends a Session on the gesture branch. Cancel it or hand the exact preview to the Home operator for adoption. |
 | Traverse a disclosed self-relation | `session.graph().walk(..)`, `.closure(..)` and `.reaches(..)` |
-| Open or poll live reads | `session.live()` for effect deltas, whole-result subscriptions and managed-index watches |
-| Run an installed workflow or resource request | `session.workflows().with_request(..)` or `session.resources().with_request(..)` |
-| Inspect a clock or execute computation | `session.schedule().next_wake(..)`, `session.compute().dry_run(..)` or `.demand(..)` |
+| Open or poll live reads | `session.live()` for effect deltas, whole-result subscriptions and managed-index watches. `.watch_governed(..)` re-admits its grant on refresh and withholds cached rows after revocation. |
+| Attach an installed workflow | `home.workflow_installation::<Spec>(..)` verifies the spec against the installed program. Bind the signing owner to `home.installed_schema()`, attach it with the checked spec using `home.retain_workflow_spec(..)` and look it up with `home.workflow_vocabulary::<Spec>()`. |
+| Close under the caller's stop controls | `home.close_with_policy_in_scope(policy, &scope)` or `home.close_with(options)`. Admission or interruption returns the program-typed Home. A later close refusal retains the original close custody. |
+| Read persistent names | `session.naming().read(intent)` runs the installed query with its authored name projection and the Session's normal read disclosure. |
+| Shape disclosed rows | `session.collection().summary(..)`, `.rollup(..)` or `.derived(..)` shapes one admitted query under the same execution budget. |
+| Run an installed workflow or resource request | `session.workflows().with_request(..)` or `session.resources().with_request(..)`. Close a single resource occurrence with `session.resources().close_occurrence(&mut handle)`; a pending occurrence follows its installed cancellation policy. |
+| Inspect a clock or execute computation | `session.schedule().next_wake(..)`, `session.compute().dry_run(..)` or `.demand(..)`. Turn an admitted demand into an owned continuation with `.into_continuation()` and advance it through `session.compute().advance_demand(..)` under a fresh request after cancellation. |
 | Inspect governing facts or progress retained recovery | `session.authority()`, `session.audit()` and `session.recovery()` |
+| Fund a command with the Session's installed program and principal binding | `session.authority().with_command::<Model, _>(..)` lends a request and its live advancement to the command. |
 | Open portable program archives | `worth_query_host::packages` |
 
 ### Unified Application DX Quick Reference (Target DX #1–#8)
@@ -83,7 +88,7 @@ through `HomeOpenPhase` and keeps its retry or close custody with the owner.
 | Fork, compare, observe and settle a preview | `home.fork_preview(label, PreviewMode::RelationalOnly)`, `lineage.compare_preview_to_main::<History, _>(&session, &preview)`, `session.subscribe_preview(&preview, intent)` | `host::` | Memory Homes support `RelationalOnly`, `SignalOnly`, `Both` and `ReadOverlay`. Directory Homes support `RelationalOnly` and `ReadOverlay`. `preview.branch()` supplies an editable branch when Relational is forked. Close live observation before `preview.discard(&home)` or `home.adopt_preview(preview)`. Adoption requires the exact expected source, refuses read overlays, and moves the World root. Directory Homes reopen on the adopted branch. |
 | Close a Home with the caller's stop controls | `home.close_with_policy_in_scope(policy, &scope)` | `host::` | Validates work, memory, workers and determinism against installed policy. Memory and Directory Homes close through their original World. Resume after admission refusal preserves owned sessions, subscriptions, commit watches and retained bases. A sealed close retains its continuation, and retirement reports the exact phase and typed cause. |
 | Inspect or manage the Home's installed World | `home.installed_product_branches(&request)`, `home.trace_product_branch_ancestry(&request, occurrence, limit)`, `home.inspect_world_retention(&request, &key)`, `home.performed_publication_page(&request, after, limit)`, `home.close_blockers(&request)` | `host::world_management` | Inventory is descriptive. `observe_installed_product_branches` retains exact bases for `fork_retained_branch`. Retained forks admit the exact retained Relational source and the original exact Signal source. Directory creation also admits the program of the selected source. |
-| Inspect or settle World and Store custody | `home.inspect_world_effects`, `home.continue_world_effects`, `home.checkpoint_port()`, `home.historical_basis_store`, `home.recover_persisted_historical_basis_catalog` | `host::world_management` | Supply the caller's execution request for inspection or settlement. The checkpoint port borrows Store's selected checkpoint owner. Directory close settles result-snapshot cleanup through Store. Whole-frontier pins require a World-installed retention owner. The current Home compositions do not attach one. |
+| Inspect or settle World and Store custody | `home.inspect_world_effects`, `home.continue_world_effects`, `home.checkpoint_port()`, `home.historical_basis_store`, `home.recover_persisted_historical_basis_catalog` | `host::world_management` | Supply the caller's execution request for inspection or settlement. The checkpoint port borrows Store's selected checkpoint owner. Directory close settles result-snapshot cleanup through Store. Directory Homes expose Store-backed whole-frontier pins through `home.storage().frontier_pins()`. Memory Homes require a World-installed retention owner. |
 | Walk a disclosed relation with depth and node bounds | `session.bounded_relation_walk(WorthQueryRelationWalkRequest { ... })` | `host::connectivity` | Walk follows the declared direction of a complete self-relation over the governed query's selected roots. The result carries original Query observations. Exceeding either limit returns a read refusal. |
 | Inspect checked ordered-index summaries | `node.summary()`, `host::ordered_index::root_summary(&nodes, &control)` | `host::ordered_index` | Read the stored pruning summary through metered access to the tree's checked root. An empty tree returns `None`. |
 | Manage an installed async resource under a session | `session.with_resources(\|resources\| ...)`, `session.admit_read_access::<Binding, _, _, _>(&access)` | `host::primary_graph` | The resource callback uses the session's principal, branch, cancellation, deadline and execution budget for start, advance, revalidation, retained results and discharge. Return a prepared writeback from the callback and commit it through the Session writeback authority. |
@@ -1440,6 +1445,43 @@ summaries and branch-scoped MVCC counter observations.
 
 ## Known gaps
 
+- **Durable change-stream resume.** `home.streams().performed_publication_page`
+  carries a live World catalog cursor with owner, allocation and revision
+  affinity. Effect query cursors acknowledge positions in a live Bridge
+  window. Host has no installed Query owner port that persists and readmits a
+  checkpoint against the selected stream on reopen. The M15 Bridge protocol
+  history does not supply that Query composition at this revision.
+- **Workspace and preview diagnostics.** Exact product ancestry follows the
+  retained World parent links. Personal workspace DAG inventory and history
+  operations need the branch-native workspace owner. Bridge's last action,
+  route and evaluation reports are operator Home observations. A Session
+  diagnostic would need branch-scoped disclosure and an installed exact
+  preview comparison port for the retained snapshots. Use the governed
+  `compare_preview_to_main` lineage read for application-visible comparisons.
+- **Correction history references.** Decl owns `HistoryRefValue` and the
+  execution history owner generates its opaque references using World
+  occurrence blinding. A correction receipt needs a conversion at that
+  disclosure boundary. Copying a receipt coordinate into the opaque value
+  would produce a different reference.
+- **Managed watches and authority commands.** The `session.live()` governed
+  and approved watch doors exist. The concrete approved-elevation and
+  mixed-cause/exact-parent watch courts remain open. Delegation and elevation
+  definitions currently enter through the Publication command APIs.
+  `session.authority().with_command` supplies one funded request for
+  phase-aware work. Dedicated Session command progression needs to carry the
+  Session's policy through the command owner, including fresh admission.
+- **Derived relations and resource hierarchies.** Authored query projections
+  can read relations. Collection shaping consumes those disclosed rows.
+  A separate derived-relation resolver needs an execution read contract.
+  Resource close targets one retained occurrence. The installed Query
+  Resource request exposes no parent/child selection or hierarchy
+  cancellation port, though Bridge's resource owner supports hierarchy.
+- **Memory frontier pins.** `home.storage().frontier_pins()` already delegates
+  Directory pins to Store. Its Memory path needs the retention port installed
+  when Query Execution constructs its owned World. Host borrows operational
+  ports after installation. The owning Memory composition must install
+  retention before consumers can switch from legacy physical-root pins.
+
 Personal tree undo, redo, checkout and grouped gestures are held for branch-native
 workspace history. The in-place [owned model](history-owned-models.md) and
 [gesture](history-gesture-groups.md) work has stopped.
@@ -1998,6 +2040,17 @@ Divergent branches over shared chunks keep distinct identities, ancestry and
 selected roots across restart. Store certifies these paths in the `store_m4_dst`
 scenarios S4 (lifecycle with crash cuts and reopen) and S9 (concurrent
 preparation and the archive race) in `worth-store-court-application`.
+
+### Reclaim space through ordinary Home checkpoints
+
+There is no reclaim call to make: every completed Home checkpoint runs bounded
+reclaim passes that retire superseded segment generations (each inline append
+leaves one) and rewrite-displaced artifacts no live reader, pin or lease still
+reaches. Certified by `consumer_acceptance` (Daymark, Bank World, Semantic Git,
+`space_return`) in `worth-store-court-application`, including a crash and
+reopen. Known gap: records only a retired branch or pruned basis reached are
+not released yet, so their bytes stay on disk
+([Release history and reclaim space](application-home.md#release-history-and-reclaim-space)).
 
 ### Resume a retained-basis historical cursor
 
@@ -2657,6 +2710,27 @@ package surface, separate from the native query facades indexed above.
   pins from the same physical Store. `capture_and_pin_frontier_in` and
   `expire_lease_in` use the caller's request for each durable pin transition.
 
+- Query Host exposes the installed owner through `home.storage().frontier_pins()`.
+  Use `pin` and `expire` for request-funded transitions, `read` for a
+  fresh reader loan, and `list` for a bounded examination of the current
+  pin table. Pass the page's `next_after()` to continue, including on a
+  page with zero frontier pins. Directory pins survive reopen.
+- Close a replaced branch with `home.branches().close_branch(branch)`.
+  `archive` keeps the exact World head of an inactive branch, and
+  `observe_archived` retains that head for inspection or an independent
+  `fork_retained_branch`. A workspace gesture's `product_ref()` is
+  issued by World from its original retained source.
+- Use `home.inbound().observe_terminal(source, correlation)` to inspect
+  a performed inbound completion under its installed verifier. Use
+  `session.audit().explain_reuse::<Binding>(original)` for the supplier
+  evidence on a freshly disclosed query observation. Directory history
+  occurrence references use the same persisted Home key after reopen.
+  An audit reader can retain bounded, live history positions in a
+  `session.audit().history_continuations::<History>(capacity)` registry.
+  `start_record_history` opens an exact basis. `continue_record_history`
+  consumes the page's continuation after freshly admitting both grants.
+  Drop the registry or discard a continuation to release its pinned basis.
+
 - Call `home.inspect_retained_storage()` or `home.inspect_retained_storage_with_scope(scope)` to census resident authoritative
   storage. It reports current, held, reclaimable and catalog bytes. The same
   settled publication snapshot reports logical bytes summed per live branch
@@ -2671,6 +2745,9 @@ package surface, separate from the native query facades indexed above.
   and components describe the undirected graph induced by the query's
   disclosed roots. Keep the result-set observation for vertex membership and
   the vertex observations for adjacency revisions, including empty lists.
+  `session.graph().closure(..)` returns the reflexive transitive set of
+  the disclosed directed relation and refuses when the walk bounds prevent
+  a complete result.
   [Host connectivity](../workspaces/worth-query/crates/worth-query-host/src/session/connectivity.rs)
 - Use `audit::WorthQueryEntityLineageRequest` with a typed entity history
   declaration and the subject and metadata grants. `resolve_at` selects
@@ -2830,11 +2907,17 @@ A retry disposition carries its `RetryHint`. See
 
 - Declare nominal record columns with `Row::COL.field`. Use `columns_only` on
   legacy-shaped record declarations that would otherwise emit top-level
-  field aliases. `WorthQueryOneOf` lowers unit or named-field cases to an
-  exclusive fragment group. `WorthQueryEdit` validates typed field patches
+  field aliases. The same selector works in `field = Row::COL.field` on a
+  projection and in query and action scope attributes. `WorthQueryOneOf`
+  lowers unit or named-field cases to an exclusive fragment group.
+  `WorthQueryEdit` validates typed field patches
   before returning an `EntityEdit`. Mark a nested `Option<Record>` as
   `optional_record` so a patch can replace or clear that occurrence together.
+  Declare `access(writes_optional_records: [Row::COL.field];)` on the action to
+  grant just that occurrence's columns and presence marker. Observe the
+  record through the decision reader before applying the patch.
   [Task board reference](../workspaces/worth-query/crates/worth-query-decl/src/gate_zero/todo_app.rs)
+  [Installed optional record court](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/domain_refusal_dx/optional_record.rs)
 - Declare finite case names, projected domains, derived relations and component
   sets using the corresponding derives. `WorthQueryInvariant` requires
   `groups(...)`, a nonempty `reads(...)` closure, and explicit applicability. `WorthQueryFeature`, `WorthQueryProgram`
@@ -2847,16 +2930,23 @@ A retry disposition carries its `RetryHint`. See
 
 - Project a required field of the incoming edge with a row's
   `#[worth_query(relation_field = EdgeColumn)]`. The Gate 0 court builds the
-  query, its managed index, and the invariant together and checks the typed
-  `observed_rows(index = Index, entity = Entity)` method signature. Runtime
-  coverage of edge payload projection and admitted source deltas is deferred
-  to P2-2B-2.
+  query, its managed index and the invariant together. The
+  `observed_rows(index = Index, entity = Entity)` clause registers the
+  source association and exposes the typed delta method. The source audience
+  must be covered by both the read closure and applicability. Use
+  `reads_typed(entity(Entity), relation(Relation), column(Row::COL.field))`
+  to derive the closure from typed selectors. The court checks declaration
+  acceptance and refusal for the missing edge audience.
   [Edge and observed rows reference](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/gate_zero_edge_payload.rs)
 - Add `audit_history` to derive a history binding for the query's exact subject
   read, with its own `history` identity in the query namespace. Supply the
   history target, aspects and metadata disclosure when
   defining the audit query. Use `authorize(Ability)` on an action to declare
-  and register the same ability requirements from that derive.
+  and register the same ability requirements from that derive. The installed
+  ability's rule controls admission. Use `principal_only` for an ordinary
+  `Home<P>` action that needs a current authenticated principal and the
+  action's declared scope.
+  Installation refuses combinations with ability or capability requirements.
   [Query derive examples](../workspaces/worth-query/crates/worth-query-decl/src/unified_query_derive_contract.rs)
 
 - Use `source_scope = ordered_predecessor(Relation)` to require that exact
@@ -2869,3 +2959,18 @@ A retry disposition carries its `RetryHint`. See
   contract. `composition(Instance, Feature)` generates the typed action
   selector for that occurrence.
   [Action derive example](../workspaces/worth-query/crates/worth-query-decl/src/derive_contract.rs)
+
+- Declare a `summary(summary = Type, identity = Value, fold = Fn)` or
+  `rollup(summary = Type, identity = Value, fold = Fn, key = Key, group_by = Fn)`
+  on `WorthQuery`. The derived `summarize` and `rollup` methods run the
+  installed query and shape its disclosed rows under the same request.
+  [Board collection court](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/macros/journey.rs)
+
+### Pending derive clauses
+
+- `owned(key = ...)` needs Native enforcement of child-key uniqueness within
+  each owner.
+- `produced_by = Op` needs an operation-specific `HistoryRefValue` result slot
+  governed by the row's disclosure contract.
+- Writeback family and explicit no-op clauses need the Host adapter to enforce
+  the declared family and no-op policy on the Bridge request.

@@ -12,9 +12,12 @@ macro_rules! split_phase {
             worth_query_operation!(pub $operation for Schema, input InputBinding; access {
                 read_entities: [Node, Realization, ProducerCell]; read_fields: [Key::at("Key"), ParentName::at("ParentName"), Value::at("Value"), Width::at("Width"), RealizationKey::at("RealizationKey"), RealizedValue::at("RealizedValue"), CellKey::at("CellKey"), CellValue::at("CellValue")];
                 read_relations: [GeneratedBy, Realizes]; writes: [Key::at("Key"), ParentName::at("ParentName"), Value::at("Value"), Width::at("Width"), RealizationKey::at("RealizationKey"), RealizedValue::at("RealizedValue"), CellValue::at("CellValue")];
-                creates: [Node, Realization]; links: [GeneratedBy, Realizes];
+                creates: [Node, Realization]; links: [GeneratedBy, Realizes]; principal_only: [];
             });
             pub type Operation = $operation;
+            impl ApplicationOperationAuthorization<Schema> for Operation {
+                type Mode = PrincipalOnly;
+            }
             impl OperationWrites<Operation> for RealizedValue {}
             impl OperationWrites<Operation> for CellValue {}
             impl OperationWrites<Operation> for Value {}

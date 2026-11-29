@@ -16,17 +16,12 @@ use worth_runtime_world::facade::{
     ProductBranchInventoryDenial, ProductBranchObservation, ProductUnpublishedOwnerEffects,
     ProductUnpublishedRecoveryHandle, RecoveryContinuationContract,
     RuntimeWorldBranchAdmissionDenial, RuntimeWorldCancellationToken,
-    RuntimeWorldFrontierRetention, RuntimeWorldFundedPublicationPage,
-    RuntimeWorldPublicationCursor, RuntimeWorldRecoveryRequestDenial, RuntimeWorldRetentionEntry,
+    RuntimeWorldFundedPublicationPage, RuntimeWorldPublicationCursor,
+    RuntimeWorldRecoveryRequestDenial, RuntimeWorldRetentionEntry,
     RuntimeWorldRetentionInspectionDenial, RuntimeWorldRetentionKey, RuntimeWorldServiceDenial,
 };
 
 impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Program> {
-    /// Borrow a World-installed physical frontier retention owner, if available.
-    pub fn frontier_retention(&self) -> Option<RuntimeWorldFrontierRetention<'_>> {
-        self.storage().memory_frontier_retention()
-    }
-
     pub fn installed_product_branches(
         &self,
         request: &ExecutionRequest<'_, '_>,

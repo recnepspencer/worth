@@ -159,9 +159,9 @@ pub use crate::policy::{
     BridgeRuntimePolicy, BridgeRuntimePosture,
 };
 pub use crate::preview::{
-    BridgePreviewBranchBinding, BridgePreviewSessionHandle, BridgePreviewSessionIdentity,
-    BridgePreviewSessionLivenessGuard, BridgePreviewSessionLivenessObserver,
-    BridgeSignalBranchIdentity, FinishedBridgePreviewSession,
+    BridgePreviewBranchBinding, BridgePreviewResidueReport, BridgePreviewSessionHandle,
+    BridgePreviewSessionIdentity, BridgePreviewSessionLivenessGuard,
+    BridgePreviewSessionLivenessObserver, BridgeSignalBranchIdentity, FinishedBridgePreviewSession,
 };
 pub use crate::routing::{
     BridgeExecutionCounts, BridgeInvalidationArtifact, BridgeInvalidationIdentity,

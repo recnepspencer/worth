@@ -46,7 +46,7 @@ fn automatic_checkpoint_exhaustion_keeps_business_results_and_explicit_capture_u
     let refused_directory = match &refused {
         Err(worth_query_host::facade::WorthQueryApplicationHomeCheckpointDenial::Directory(
             denial,
-        )) => Some(denial),
+        )) => Some(denial.as_ref()),
         _ => None,
     };
     assert!(

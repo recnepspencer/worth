@@ -17,6 +17,7 @@ use worth_query_execution::publication_boundary::inbound_completion::{
     self, InboundCompletionRequest, InboundDomainPublication, InstalledInboundCompletion,
 };
 use worth_query_installation::facade::WorthQueryInstalledApplicationOperation;
+use worth_query_installation::facade::WorthQueryInstalledApplicationSchema;
 
 use super::*;
 use crate::application_entry::mutation::{
@@ -31,14 +32,18 @@ type Key<Schema, Intent> =
 impl<Schema: ApplicationSchema> WorthQueryApplicationInboundOccurrences<'_, Schema> {
     /// Installs the verifier and the request mapping for the operation named by
     /// the outbox declaration's `on_complete_operation`. The mapping receives
-    /// authenticated claims and supplies a normal authenticated application
-    /// principal and typed intent. Its key is scoped to the accepted message.
+    /// verified claims, the installed schema and current request scope. Resolve
+    /// a service principal for this occurrence using those inputs. Returning
+    /// `None` permanently rejects the verified message. Its key is scoped to
+    /// the accepted message.
     pub fn install_with_completion<Operation, Input, Intent>(
         &self,
         outbox: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
         verifier: Arc<dyn WorthQueryInboundOccurrenceVerifier>,
         map: impl Fn(
+                &WorthQueryInstalledApplicationSchema<Schema>,
                 &WorthQueryInboundOccurrenceClaims,
+                &WorthQueryRequestScope,
             ) -> Option<(
                 WorthQueryAuthenticatedExternalPrincipal<Schema>,
                 Intent,
@@ -72,10 +77,20 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInboundOccurrences<'_, Sche
         let completion = InstalledInboundCompletion::new(
             <Intent::Binding as ApplicationMutationBinding<Schema>>::Operation::IDENTIFIER,
             move |accepted| {
-                let Some((principal, intent, key)) = map(accepted.claims()) else {
+                let Some(application) = accepted
+                    .application
+                    .downcast_ref::<WorthQueryPrimaryGraphApplicationRuntime<Schema>>(
+                ) else {
+                    return InboundDomainPublication::Refused;
+                };
+                let Some((principal, intent, key)) = map(
+                    application.installed_schema(),
+                    accepted.claims(),
+                    accepted.scope,
+                ) else {
                     return InboundDomainPublication::Rejected;
                 };
-                publish_atomic(accepted, &principal, intent, &key)
+                publish_atomic(application, accepted, &principal, intent, &key)
             },
         );
         inbound_completion::install(self.application, outbox, verifier, completion)
@@ -83,6 +98,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInboundOccurrences<'_, Sche
 }
 
 fn publish_atomic<Schema, Intent>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     accepted: InboundCompletionRequest<'_, '_>,
     principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
     intent: Intent,
@@ -100,12 +116,6 @@ where
             <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
         >,
 {
-    let Some(application) = accepted
-        .application
-        .downcast_ref::<WorthQueryPrimaryGraphApplicationRuntime<Schema>>()
-    else {
-        return InboundDomainPublication::Refused;
-    };
     let phase = accepted.phase;
     let Ok(execution) = phase.checked_execution_request_for(application.product_runtime()) else {
         return InboundDomainPublication::Refused;

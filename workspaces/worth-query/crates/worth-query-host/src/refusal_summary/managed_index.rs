@@ -56,7 +56,7 @@ fn refused(refusal: Refusal) -> Summary {
         _ if worth_execution::report::Reportable::denial_class(&refusal)
             == worth_execution::report::DenialClass::Exhausted =>
         {
-            return Summary::from_denial(&refusal)
+            Summary::from_denial(&refusal)
         }
         _ => INTERNAL,
     }

@@ -230,6 +230,17 @@ impl<'runtime> PhysicalRootPins<'runtime> {
         self.serving.root_protection().pins().live_pin_ids()
     }
 
+    pub fn live_pin_ids_after(
+        &self,
+        after: Option<RootPinId>,
+        maximum: usize,
+    ) -> Result<Vec<RootPinId>, RootPinDenial> {
+        self.serving
+            .root_protection()
+            .pins()
+            .live_pin_ids_after(after, maximum)
+    }
+
     /// Whether open replayed the pin journal. An unrestored table protects
     /// every root and admits no pin operation.
     pub fn restored(&self) -> bool {

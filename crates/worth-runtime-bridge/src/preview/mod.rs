@@ -1,15 +1,17 @@
 use crate::facade::{
     BridgeDeliveryError, BridgeDeliveryErrorKind, BridgeTruthViewEvaluation,
-    BridgeTruthViewEvaluationRequest, RuntimeBridge, SnapshotReadPacket, TruthBranchIdentity,
-    TruthSnapshotIdentity,
+    BridgeTruthViewEvaluationRequest, RelationalBridgeObservationLease, RuntimeBridge,
+    SnapshotReadPacket, TruthBranchIdentity, TruthSnapshotIdentity,
 };
 use crate::identity::{BridgeIdentity, PreviewSessionIdentityTag};
 use worth_execution::ExecutionRequest;
 
 mod liveness;
+mod residue;
 mod signal_branch;
 use liveness::BridgePreviewSessionLivenessOwner;
 pub use liveness::{BridgePreviewSessionLivenessGuard, BridgePreviewSessionLivenessObserver};
+pub use residue::BridgePreviewResidueReport;
 
 pub type BridgePreviewSessionIdentity = BridgeIdentity<PreviewSessionIdentityTag>;
 pub use signal_branch::BridgeSignalBranchIdentity;
@@ -49,7 +51,7 @@ pub struct BridgePreviewSessionHandle {
     pub(crate) runtime_key: u64,
     branches: BridgePreviewBranchBinding,
     snapshot: TruthSnapshotIdentity,
-    retained_source: Option<std::sync::Arc<crate::facade::RelationalBridgeObservationLease>>,
+    retained_source: Option<std::sync::Arc<RelationalBridgeObservationLease>>,
 }
 
 /// Evidence that the exact preview session was finished for readmission.
@@ -84,7 +86,7 @@ impl RuntimeBridge {
         &self,
         identity: BridgePreviewSessionIdentity,
         branches: BridgePreviewBranchBinding,
-        source: std::sync::Arc<crate::facade::RelationalBridgeObservationLease>,
+        source: std::sync::Arc<RelationalBridgeObservationLease>,
     ) -> BridgePreviewSessionHandle {
         let mut session = self.begin_preview(identity, branches, *source.snapshot_identity());
         session.retained_source = Some(source);
@@ -99,35 +101,90 @@ impl RuntimeBridge {
         packet: SnapshotReadPacket,
         execution: ExecutionRequest<'_, '_>,
     ) -> Result<(BridgeTruthViewEvaluation, BridgeTruthViewEvaluation), BridgeDeliveryError> {
+        self.select_preview_comparison(
+            preview,
+            BridgeTruthViewEvaluationRequest::for_branch_head(main),
+            None,
+            packet,
+            execution,
+        )
+    }
+
+    /// Compare against the exact main snapshot already selected by World.
+    pub fn compare_to_main_snapshot(
+        &self,
+        preview: &BridgePreviewSessionHandle,
+        main: TruthBranchIdentity,
+        snapshot: &RelationalBridgeObservationLease,
+        packet: SnapshotReadPacket,
+        execution: ExecutionRequest<'_, '_>,
+    ) -> Result<BridgePreviewResidueReport, BridgeDeliveryError> {
+        let (main, preview) = self.select_preview_comparison(
+            preview,
+            BridgeTruthViewEvaluationRequest::for_branch_snapshot(
+                main,
+                *snapshot.snapshot_identity(),
+            ),
+            Some(snapshot),
+            packet,
+            execution,
+        )?;
+        BridgePreviewResidueReport::compare(main, preview, execution)
+    }
+
+    fn select_preview_comparison(
+        &self,
+        preview: &BridgePreviewSessionHandle,
+        main: BridgeTruthViewEvaluationRequest,
+        main_snapshot: Option<&RelationalBridgeObservationLease>,
+        packet: SnapshotReadPacket,
+        execution: ExecutionRequest<'_, '_>,
+    ) -> Result<(BridgeTruthViewEvaluation, BridgeTruthViewEvaluation), BridgeDeliveryError> {
         if preview.runtime_key != self.signal_runtime_key {
             return Err(BridgeDeliveryError::new(
                 BridgeDeliveryErrorKind::HistoricalBranchMismatch,
                 "preview belongs to a different Bridge runtime",
             ));
         }
+        let liveness = preview.liveness_observer();
+        let _active = liveness.admit_active_session().ok_or_else(|| {
+            BridgeDeliveryError::new(
+                BridgeDeliveryErrorKind::HistoricalPolicyRejected,
+                "the preview session no longer owns its pinned snapshot",
+            )
+        })?;
         crate::execution_contact::admit(execution).map_err(|cause| {
             BridgeDeliveryError::new(
                 BridgeDeliveryErrorKind::ExecutionDenied(cause),
                 cause.label(),
             )
         })?;
-        if let Some(source) = self.relational_source()
-            && !source
+        if let Some(source) = self.relational_source() {
+            if let Some(snapshot) = main_snapshot
+                && !source
+                    .retained_snapshot_matches_branch(snapshot, main.selector().branch_identity())
+                    .map_err(|error| {
+                        BridgeDeliveryError::new(error.delivery_kind(), error.to_string())
+                    })?
+            {
+                return Err(BridgeDeliveryError::new(
+                    BridgeDeliveryErrorKind::HistoricalBranchMismatch,
+                    "main snapshot belongs to a different Relational branch",
+                ));
+            }
+            if !source
                 .snapshot_matches_branch(&preview.snapshot, preview.branches.relational())
                 .map_err(|error| {
                     BridgeDeliveryError::new(error.delivery_kind(), error.to_string())
                 })?
-        {
-            return Err(BridgeDeliveryError::new(
-                BridgeDeliveryErrorKind::HistoricalBranchMismatch,
-                "preview snapshot belongs to a different Relational branch",
-            ));
+            {
+                return Err(BridgeDeliveryError::new(
+                    BridgeDeliveryErrorKind::HistoricalBranchMismatch,
+                    "preview snapshot belongs to a different Relational branch",
+                ));
+            }
         }
-        let main = self.evaluate(
-            BridgeTruthViewEvaluationRequest::for_branch_head(main)
-                .with_read_packet(packet.clone()),
-            execution,
-        )?;
+        let main = self.evaluate(main.with_read_packet(packet.clone()), execution)?;
         let preview = self.evaluate(
             BridgeTruthViewEvaluationRequest::for_branch_snapshot(
                 preview.branches.relational().clone(),

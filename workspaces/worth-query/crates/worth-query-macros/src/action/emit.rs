@@ -104,13 +104,16 @@ fn operation(input: &DeriveInput, action: &ActionDeclaration) -> TokenStream {
         .map(|name| quote!(, name #name));
     let access = action.access.clone().or_else(|| {
         action.body.then(|| {
-            let (selection, column) = action.scope.selected_column();
-            quote!(read_fields: [<#selection>::at(#column)];)
+            let (_, column) = action.scope.selected_column();
+            quote!(read_fields: [#column];)
         })
     });
     let abilities = &action.abilities;
-    let authorization =
-        (!abilities.is_empty()).then(|| quote!(requires_abilities: [#(#abilities),*];));
+    let authorization = if action.principal_only {
+        Some(quote!(principal_only: [];))
+    } else {
+        (!abilities.is_empty()).then(|| quote!(requires_abilities: [#(#abilities),*];))
+    };
     let access = (access.is_some() || authorization.is_some())
         .then(|| quote!(; access { #access #authorization }));
     let authorization = authorization_mode(&header, action);
@@ -140,14 +143,18 @@ fn authorization_mode(header: &Header<'_>, action: &ActionDeclaration) -> TokenS
     } = action;
     let decl = declaration();
     let model = quote!(#decl::application_schema);
-    if abilities.is_empty() {
+    let mode = if action.principal_only {
+        quote!(#model::PrincipalOnly)
+    } else if abilities.is_empty() {
         return TokenStream::new();
-    }
+    } else {
+        quote!(#model::RequiresAbilities<(#(#abilities,)*)>)
+    };
     quote! {
         impl #parameters #model::ApplicationOperationAuthorization<#schema>
             for #operation #arguments #constraints
         {
-            type Mode = #model::RequiresAbilities<(#(#abilities,)*)>;
+            type Mode = #mode;
         }
     }
 }
@@ -192,22 +199,22 @@ fn mutation_binding(input: &DeriveInput, action: &ActionDeclaration) -> TokenStr
         Scope::Field {
             selection, column, ..
         } => quote! {
-            scope #selection, field <#selection>::at(#column), value #intent::worth_query_scope,
+            scope #selection, field #column, value #intent::worth_query_scope,
         },
         Scope::Principal { selection, column } => quote! {
-            scope #selection, principal_field <#selection>::at(#column),
+            scope #selection, principal_field #column,
         },
         Scope::Value {
             selection,
             column,
             function,
         } => quote! {
-            scope #selection, field <#selection>::at(#column), value #function,
+            scope #selection, field #column, value #function,
         },
         Scope::Const {
             selection, column, ..
         } => quote! {
-            scope #selection, field <#selection>::at(#column), value #intent::worth_query_scope,
+            scope #selection, field #column, value #intent::worth_query_scope,
         },
     };
     quote! {
