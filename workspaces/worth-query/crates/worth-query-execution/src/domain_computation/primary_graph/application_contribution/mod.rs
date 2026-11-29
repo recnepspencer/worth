@@ -70,7 +70,7 @@ pub(crate) mod conditional;
 mod contracts;
 mod feature;
 mod setup;
-pub(crate) mod synchronous_outputs;
+pub(crate) use worth_query_execution_query::facade::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs;
 
 pub use super::invariant_projection::{
     WorthQueryComputationManagedIndexDenial, WorthQueryComputationManagedIndexDenialKind,

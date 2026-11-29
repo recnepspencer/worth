@@ -208,19 +208,10 @@ pub(super) fn map_world_denial(
                 AdmissionRefusal::ObservationStaleSourceHead,
             )
         }
-        RuntimeWorldServiceDenial::Denied(
-            RuntimeWorldBranchAdmissionDenial::DuplicateName
-            | RuntimeWorldBranchAdmissionDenial::HomeCreationRequestRequired
-            | RuntimeWorldBranchAdmissionDenial::MemoryCreationRequestRequired
-            | RuntimeWorldBranchAdmissionDenial::ProgramSourceRequired
-            | RuntimeWorldBranchAdmissionDenial::ForeignProgramSource
-            | RuntimeWorldBranchAdmissionDenial::ProgramSourceMismatch
-            | RuntimeWorldBranchAdmissionDenial::PlansOmitted
-            | RuntimeWorldBranchAdmissionDenial::UnsupportedRetainedSourcePlan
-            | RuntimeWorldBranchAdmissionDenial::EmptyNativeForkSource
-            | RuntimeWorldBranchAdmissionDenial::ForkSourceChanged
-            | RuntimeWorldBranchAdmissionDenial::HistoryEntryUnavailable,
-        ) => WorthQueryProductBranchAdmissionDenial::Refused(AdmissionRefusal::ObservationRejected),
+        // Other World stops belong to creation, publication, or history.
+        RuntimeWorldServiceDenial::Denied(_) => {
+            WorthQueryProductBranchAdmissionDenial::Refused(AdmissionRefusal::ObservationRejected)
+        }
     }
 }
 

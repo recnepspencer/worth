@@ -94,6 +94,7 @@ where
         }
         self.backing
             .runtime()
+            .inner
             .complete_prepared_output_source(&receipt);
         Ok(())
     }
@@ -129,10 +130,10 @@ where
                 "discovered output root is not installed for this program",
             ));
         }
-        let receipt = self.backing.runtime().resolve_output_source_replay(phase, selector,
+        let receipt = self.backing.runtime().inner.resolve_output_source_replay(phase, selector,
             crate::domain_computation::primary_graph::application_output_demand::PreparedOutputRootKind::Discovered(TypeId::of::<Root>()),
             RootConnectionRef::<Schema, Root>::declaration().identity())?;
-        let (discovery, observation, prepared) = self.backing.runtime().recover_discovered_output_source::<
+        let (discovery, observation, prepared) = self.backing.runtime().inner.recover_discovered_output_source::<
             <RootConnection<Schema, Root> as WorthQueryApplicationDiscoveredOutputConnection<Schema>>::Discovery,
         >(&receipt, TypeId::of::<Root>())?;
         Ok((receipt, discovery, observation, prepared))

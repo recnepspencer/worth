@@ -1,6 +1,6 @@
+use worth_query_execution_attempt::facade::ports::workflow_read_set;
 use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
-use worth_query_execution_attempt::facade::ports::CompleteReadSetWorkflowInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 pub struct WorthQueryWorkflowBirthAdapter;
 
@@ -75,7 +75,8 @@ impl WorthQueryWorkflowBirthAdapter {
             .map_err(|_| denied("foreign birth phase"))?;
         let admitted_time = WorkflowPreparationTime::from_admitted_at(admission.admitted_at());
         let read = selected.begin_instance_read_set(&execution, installed, admission)?;
-        read.into_required_workflow_birth::<Binding, Role, Spec>(
+        workflow_read_set::into_required_workflow_birth::<Binding, Role, Spec, _, _, _, _>(
+            read,
             &execution,
             installed,
             &published,

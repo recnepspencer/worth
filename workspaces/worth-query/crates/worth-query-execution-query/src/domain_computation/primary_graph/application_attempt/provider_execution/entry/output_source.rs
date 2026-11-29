@@ -29,6 +29,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             None,
         )
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn compare_and_commit_application_in_edit_envelope<Operation, Input, Scope>(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -40,35 +41,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         unseen: &crate::domain_computation::primary_graph::application_contribution::authored_edit::UnseenAuthoredEnvelope<'_>,
         causality: ApplicationCommitCausality,
         allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-    ) -> WorthQueryApplicationCommitOutcome
-    where
-        Input: Clone + Send + Sync + 'static,
-    {
-        self.compare_and_commit_application_in_edit_envelope_with_outer(
-            execution,
-            phase,
-            presented,
-            program,
-            idempotency,
-            unseen,
-            causality,
-            allocation_policy,
-            None,
-        )
-    }
-    #[allow(clippy::too_many_arguments)]
-    pub fn compare_and_commit_application_in_edit_envelope_with_outer<Operation, Input, Scope>(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        phase: &WorthQueryAdvancementPhase<'_>,
-
-        presented: &WorthQueryPresentedProgram<'_>,
-        program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
-        idempotency: WorthQueryApplicationIdempotencyBinding,
-        unseen: &crate::domain_computation::primary_graph::application_contribution::authored_edit::UnseenAuthoredEnvelope<'_>,
-        causality: ApplicationCommitCausality,
-        allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-        outer_application: Option<&(dyn std::any::Any + Send + Sync)>,
+        outer_application: &(dyn std::any::Any + Send + Sync),
     ) -> WorthQueryApplicationCommitOutcome
     where
         Input: Clone + Send + Sync + 'static,
@@ -88,7 +61,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             causality,
             allocation_policy,
             Some(unseen.coordination),
-            outer_application,
+            Some(outer_application),
         )
     }
     #[allow(clippy::too_many_arguments)]

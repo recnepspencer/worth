@@ -614,6 +614,8 @@
     "facade::indexes::prefix_bounds_may_match_metered",
     "facade::indexes::prefix_order_metered",
     "facade::indexes::prefix_watch_bounds_may_match_metered",
+    "facade::indexes::standard_tree_point_lookup_work",
+    "facade::indexes::standard_tree_retained_entry_bytes",
     "facade::indexes::verify_checked_summaries",
     "facade::inspection",
     "facade::inspection::CommitInspection",

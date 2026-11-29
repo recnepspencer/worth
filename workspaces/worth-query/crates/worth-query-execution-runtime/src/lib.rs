@@ -13,7 +13,6 @@
 mod advancement_phase_internal_port;
 mod basis;
 mod domain_computation;
-mod execution_runtime_internal_port;
 mod managed_run_custody_port;
 mod ports;
 mod product_world_internal_port;

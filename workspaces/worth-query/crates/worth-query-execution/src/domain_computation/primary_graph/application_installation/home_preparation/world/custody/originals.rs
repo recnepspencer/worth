@@ -105,6 +105,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
                     .map_err(|_| Denial::OriginalBindingUnavailable)?
                 {
                     application
+                        .inner
                         .admit_recovered_inbound_completion(execution, &effects, entity, completion)
                         .map_err(Denial::InboundCustody)?;
                     continue;

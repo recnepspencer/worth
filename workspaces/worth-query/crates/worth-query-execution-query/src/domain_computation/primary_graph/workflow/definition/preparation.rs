@@ -1,10 +1,10 @@
+use worth_query_execution_attempt::facade::ports::workflow_read_set;
 use worth_query_declaration::facade::application_program::ApplicationWorkflowSpec;
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityMarkerIdentity,
     application_schema::ApplicationOperationMarkerIdentity,
 };
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
-use worth_query_execution_attempt::facade::ports::CompleteReadSetWorkflowInternalPort as _;
 use worth_query_execution_attempt::facade::ports::ProjectedReadSetInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::{
@@ -109,8 +109,8 @@ where
                 crate::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
             )
             .map_err(WorkflowDefinitionPreparationDenial::Attempt)?;
-        read_set
-            .materialize_workflow_definition_publication::<Capability, Spec>(
+        workflow_read_set::materialize_workflow_definition_publication::<Capability, Spec, _, _, _, _>(
+            read_set,
                 execution,
                 bound,
                 expected_predecessor,
@@ -119,4 +119,36 @@ where
     }
 }
 
-mod court_doors_for_test;
+mod court_doors_for_test {
+    use super::*;
+
+    impl<Schema> WorthQuerySelectedProductOperation<'_, Schema>
+    where
+        Schema: ApplicationSchema,
+    {
+        #[doc(hidden)]
+        pub fn prepare_workflow_publication_for_test<Capability, Operation, Input, Scope, Spec>(
+            &self,
+            execution: &worth_execution::ExecutionRequest<'_, '_>,
+            contract: WorthQueryInstalledWorkflowDefinitionContract<Schema, Spec>,
+            expected_predecessor: crate::domain_computation::primary_graph::WorkflowDefinitionExpectedPredecessor,
+            admission: WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
+        ) -> Result<
+            PreparedWorkflowDefinitionPublication<Schema, Operation, Input, Scope>,
+            WorkflowDefinitionPreparationDenial,
+        >
+        where
+            Capability: ApplicationCapabilityMarkerIdentity<Schema = Schema> + 'static,
+            Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
+            Spec: ApplicationWorkflowSpec<Schema = Schema>,
+        {
+            Self::prepare_workflow_publication::<Capability, Operation, Input, Scope, Spec>(
+                self,
+                execution,
+                contract,
+                expected_predecessor,
+                admission,
+            )
+        }
+    }
+}

@@ -61,4 +61,13 @@ impl StopRecording {
     }
 }
 
-mod court_doors_for_test;
+mod court_doors_for_test {
+    use super::*;
+
+    impl StopRecording {
+        #[doc(hidden)]
+        pub fn member_for_test() -> Self {
+            Self::member()
+        }
+    }
+}

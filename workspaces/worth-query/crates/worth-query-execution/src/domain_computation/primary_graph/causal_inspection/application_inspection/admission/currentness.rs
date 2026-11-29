@@ -40,6 +40,7 @@ impl<Schema: ApplicationSchema, Scope> InspectionRead<'_, '_, Schema, Scope> {
         {
             if let Some(authorization) = governance.authorization_mut() {
                 self.runtime
+                    .inner
                     .refresh_capability_authorization_for_graph_work(
                         execution,
                         authorization,
@@ -79,6 +80,7 @@ impl<Schema: ApplicationSchema, Scope> InspectionRead<'_, '_, Schema, Scope> {
             .ok_or(InspectionAdmissionDenial::ForeignIssuedAccess)?;
         let security = self
             .runtime
+            .inner
             .admit_product_security_basis(execution, product)
             .map_err(InspectionAdmissionDenial::Security)?;
         let graph = self

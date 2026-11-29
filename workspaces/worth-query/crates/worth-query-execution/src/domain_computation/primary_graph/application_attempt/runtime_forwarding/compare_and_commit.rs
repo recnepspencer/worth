@@ -80,22 +80,6 @@ mod domain_computation_primary_graph_application_attempt_provider_execution_entr
             self.inner.compare_and_commit_application_for_required_output_source::<Operation, Input, Scope>(execution, phase, presented, program, idempotency, causality, allocation_policy)
         }
         #[allow(clippy::too_many_arguments)]
-        pub(crate) fn compare_and_commit_application_in_edit_envelope<Operation, Input, Scope>(
-            &self,
-            execution: &worth_execution::ExecutionRequest<'_, '_>,
-            phase: &WorthQueryAdvancementPhase<'_>,
-            presented: &WorthQueryPresentedProgram<'_>,
-            program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
-            idempotency: WorthQueryApplicationIdempotencyBinding,
-            unseen: &crate::domain_computation::primary_graph::application_contribution::authored_edit::UnseenAuthoredEnvelope<'_>,
-            causality: ApplicationCommitCausality,
-            allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-        ) -> WorthQueryApplicationCommitOutcome
-        where
-            Input: Clone + Send + Sync + 'static,
-        {
-            self.inner.compare_and_commit_application_in_edit_envelope_with_outer::<Operation, Input, Scope>(execution, phase, presented, program, idempotency, unseen, causality, allocation_policy, Some(self))
-        }
         pub fn compare_and_commit_application_for_program_output_producer<Operation, Input, Scope>(
             &self,
             execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -194,26 +178,6 @@ mod domain_computation_primary_graph_application_attempt_provider_execution_elev
                     idempotency,
                 )
         }
-        pub(crate) fn compare_and_commit_elevation_approval_for_program<Operation, Input, Scope>(
-            &self,
-            execution: &worth_execution::ExecutionRequest<'_, '_>,
-            phase: &WorthQueryAdvancementPhase<'_>,
-            program: WorthQueryElevationApprovalProgram<Schema, Operation, Input, Scope>,
-            idempotency: WorthQueryApplicationIdempotencyBinding,
-            direct_denial: Option<WorthQueryApplicationCommitDenial>,
-        ) -> WorthQueryElevationApprovalOutcome
-        where
-            Input: Clone + Send + Sync + 'static,
-        {
-            self.inner
-                .compare_and_commit_elevation_approval_for_program::<Operation, Input, Scope>(
-                    execution,
-                    phase,
-                    program,
-                    idempotency,
-                    direct_denial,
-                )
-        }
     }
 }
 
@@ -242,26 +206,6 @@ mod domain_computation_primary_graph_application_attempt_provider_execution_elev
         {
             self.inner
                 .compare_and_commit_elevation_close::<Operation, Input, Scope>(program, idempotency)
-        }
-        pub(crate) fn compare_and_commit_elevation_close_for_program<Operation, Input, Scope>(
-            &self,
-            execution: &worth_execution::ExecutionRequest<'_, '_>,
-            phase: &WorthQueryAdvancementPhase<'_>,
-            program: WorthQueryElevationCloseProgram<Schema, Operation, Input, Scope>,
-            idempotency: WorthQueryApplicationIdempotencyBinding,
-            direct_denial: Option<WorthQueryApplicationCommitDenial>,
-        ) -> WorthQueryElevationCloseOutcome
-        where
-            Input: Clone + Send + Sync + 'static,
-        {
-            self.inner
-                .compare_and_commit_elevation_close_for_program::<Operation, Input, Scope>(
-                    execution,
-                    phase,
-                    program,
-                    idempotency,
-                    direct_denial,
-                )
         }
     }
 }

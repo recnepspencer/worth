@@ -5,10 +5,9 @@ use worth_query_declaration::facade::{
     application_program::ApplicationWorkflowSpec,
     application_schema::ApplicationOperationMarkerIdentity,
 };
-use worth_query_execution_attempt::facade::ports::CompleteReadSetWorkflowInternalPort as _;
-use worth_query_installation::facade::{
-    ApplicationSchema, WorthQueryInstalledApplicationWorkflowSpec,
-};
+use worth_query_execution_attempt::facade::ports::workflow_read_set;
+use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
+use worth_query_installation::facade::{ApplicationSchema, WorthQueryInstalledApplicationWorkflowSpec};
 
 use super::{
     PreparedWorkflowAdvance, RequiredWorkflowOperation, WorkflowProgressOutcome,
@@ -169,18 +168,17 @@ where
     {
         let admitted_time = WorkflowPreparationTime::from_admitted_at(admission.admitted_at());
         let read_set = self.prepare_transition_observation(execution, installed, admission)?;
-        read_set
-            .authorize_advance::<Capability, Spec>(installed)
+        workflow_read_set::authorize_advance::<Capability, Spec, _, _, _, _>(&read_set, installed)
             .map_err(WorkflowTransitionPreparationDenial::Attempt)?;
-        read_set
-            .materialize_admitted_workflow_transition::<Spec>(
-                execution,
-                installed,
-                instance,
-                request_kind,
-                &admitted_time,
-            )
-            .map_err(WorkflowTransitionPreparationDenial::Attempt)
+        workflow_read_set::materialize_admitted_workflow_transition::<Spec, _, _, _, _>(
+            read_set,
+            execution,
+            installed,
+            instance,
+            request_kind,
+            &admitted_time,
+        )
+        .map_err(WorkflowTransitionPreparationDenial::Attempt)
     }
 }
 

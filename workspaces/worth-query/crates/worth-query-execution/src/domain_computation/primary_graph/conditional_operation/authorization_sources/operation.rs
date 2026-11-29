@@ -89,7 +89,7 @@ where
         super::super::input_validation::validate_operation_input::<Schema, Operation, Input>(
             input, operation,
         )?;
-        product.authorize_operation_with_request(
+        product.inner.authorize_operation_with_request(
             execution,
             principal,
             scope,
@@ -159,9 +159,9 @@ where
         WorthQueryOperationAuthorizationDenial,
     > {
         let capability =
-            product.admit_capability_access_with_request(execution, principal, &self.capability, input.clone(), request)?;
+            product.inner.admit_capability_access_with_request(execution, principal, &self.capability, input.clone(), request)?;
         product
             .application()
-            .authorize_capability_operation_with_request(execution, capability, operation, preconditions)
+            .inner.authorize_capability_operation_with_request(execution, capability, operation, preconditions)
     }
 }

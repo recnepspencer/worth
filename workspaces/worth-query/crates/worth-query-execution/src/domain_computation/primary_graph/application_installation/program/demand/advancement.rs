@@ -36,6 +36,7 @@ where
         let progress = self
             .backing
             .runtime()
+            .inner
             .advance_program_output_demand(
                 execution,
                 phase,

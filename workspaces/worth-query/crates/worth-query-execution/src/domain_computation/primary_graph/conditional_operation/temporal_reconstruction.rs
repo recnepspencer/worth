@@ -159,6 +159,7 @@ where
         .on_product(execution, product.retained_clone())
         .map_err(product_denial)?;
     let principal = selected
+        .inner
         .resolve_authenticated_principal_with_request(
             execution,
             &access.principal_binding,
@@ -168,6 +169,7 @@ where
         )
         .map_err(denial::principal)?;
     let scope = selected
+        .inner
         .resolve_entity_with_request(
             execution,
             access.scope_field,
@@ -201,6 +203,7 @@ where
         )
         .map_err(denial::query_authorization)?;
     let result = runtime
+        .inner
         .execute_application_query_one_shot_with_request(execution, plan)
         .map_err(denial::one_shot)?;
     let receipt = result.receipt();

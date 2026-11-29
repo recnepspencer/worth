@@ -36,6 +36,86 @@ use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkfl
 
 const LINEAGE_WORK_LIMIT: usize = 2;
 
+pub fn materialize_workflow_definition_retirement<
+    Capability,
+    Spec,
+    Schema,
+    Operation,
+    Input,
+    Scope,
+>(
+    mut reads: WorthQueryCompleteApplicationReadSet<
+        Schema,
+        Operation,
+        Input,
+        Scope,
+        WorthQueryProjectedApplicationMutation,
+    >,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
+    published: PublishedWorkflowDefinitionRef,
+    selected_occurrence: &WorthQueryProductBranchReadIdentity,
+) -> Result<
+    PreparedWorkflowDefinitionRetirement<Schema, Operation, Input, Scope>,
+    WorthQueryApplicationAttemptDenial,
+>
+where
+    Schema: ApplicationSchema,
+    Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
+    Capability: ApplicationCapabilityMarkerIdentity<Schema = Schema> + 'static,
+    Spec: ApplicationWorkflowSpec<Schema = Schema>,
+{
+    reads.deny_foreign_retirement::<Capability, Spec>(
+        installed,
+        &published,
+        selected_occurrence,
+    )?;
+    let layout = reads.lease.layout.workflow().clone();
+    let observed = reads.lease.handle().with_runtime(execution, |runtime| {
+        observe_retirement::<Spec>(
+            execution,
+            runtime,
+            reads.lease.snapshot(),
+            &layout,
+            &published,
+        )
+    })?;
+    check_request_live(
+        reads.admission.publication_request(),
+        reads.admission.operation(),
+    )?;
+    reads.append_completed_facts(
+        observed.facts,
+        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    )?;
+    let program_revision = *installed.program_revision();
+    let workflow_intent_identity =
+        intent_identity::workflow_definition_retirement_identity::<Spec>(
+            &published,
+            &program_revision,
+        )
+        .map_err(|()| {
+            denial(
+                WorthQueryApplicationAttemptDenialKind::WorkflowDefinitionIntentIdentityUnavailable,
+                reads.admission.operation(),
+            )
+        })?;
+    // A definition that is no longer current emits nothing. Its false
+    // currentness fact can never become true again, so the program either
+    // resolves an exact replay or is stale; it never commits empty.
+    let effects: Vec<_> = observed
+        .current_relation
+        .map(|relation_id| WorthQueryApplicationRealizedEffect::DeleteRelation { relation_id })
+        .into_iter()
+        .collect();
+    Ok(PreparedWorkflowDefinitionRetirement {
+        program: reads.into_platform_program(effects)?,
+        program_revision,
+        definition: published,
+        workflow_intent_identity,
+    })
+}
+
 impl<Schema, Operation, Input, Scope>
     WorthQueryCompleteApplicationReadSet<
         Schema,
@@ -48,69 +128,6 @@ where
     Schema: ApplicationSchema,
     Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
 {
-    pub(crate) fn materialize_workflow_definition_retirement<Capability, Spec>(
-        mut self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
-        published: PublishedWorkflowDefinitionRef,
-        selected_occurrence: &WorthQueryProductBranchReadIdentity,
-    ) -> Result<
-        PreparedWorkflowDefinitionRetirement<Schema, Operation, Input, Scope>,
-        WorthQueryApplicationAttemptDenial,
-    >
-    where
-        Capability: ApplicationCapabilityMarkerIdentity<Schema = Schema> + 'static,
-        Spec: ApplicationWorkflowSpec<Schema = Schema>,
-    {
-        self.deny_foreign_retirement::<Capability, Spec>(
-            installed,
-            &published,
-            selected_occurrence,
-        )?;
-        let layout = self.lease.layout.workflow().clone();
-        let observed = self.lease.handle().with_runtime(execution, |runtime| {
-            observe_retirement::<Spec>(
-                execution,
-                runtime,
-                self.lease.snapshot(),
-                &layout,
-                &published,
-            )
-        })?;
-        check_request_live(
-            self.admission.publication_request(),
-            self.admission.operation(),
-        )?;
-        self.append_completed_facts(
-            observed.facts,
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )?;
-        let program_revision = *installed.program_revision();
-        let workflow_intent_identity = intent_identity::workflow_definition_retirement_identity::<
-            Spec,
-        >(&published, &program_revision)
-        .map_err(|()| {
-            denial(
-                WorthQueryApplicationAttemptDenialKind::WorkflowDefinitionIntentIdentityUnavailable,
-                self.admission.operation(),
-            )
-        })?;
-        // A definition that is no longer current emits nothing. Its false
-        // currentness fact can never become true again, so the program either
-        // resolves an exact replay or is stale; it never commits empty.
-        let effects: Vec<_> = observed
-            .current_relation
-            .map(|relation_id| WorthQueryApplicationRealizedEffect::DeleteRelation { relation_id })
-            .into_iter()
-            .collect();
-        Ok(PreparedWorkflowDefinitionRetirement {
-            program: self.into_platform_program(effects)?,
-            program_revision,
-            definition: published,
-            workflow_intent_identity,
-        })
-    }
-
     /// The installed revision was checked against the selected occurrence;
     /// the leased read must observe that same occurrence, and the admitted
     /// operation must be the spec's authoring binding.

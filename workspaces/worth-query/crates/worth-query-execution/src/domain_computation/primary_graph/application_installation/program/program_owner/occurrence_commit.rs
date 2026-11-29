@@ -116,5 +116,5 @@ where
         idempotency,
         allocation_policy,
     );
-    owner.owned_runtime().retained_commit_outcome(outcome)
+    owner.owned_runtime().inner.retained_commit_outcome(outcome)
 }

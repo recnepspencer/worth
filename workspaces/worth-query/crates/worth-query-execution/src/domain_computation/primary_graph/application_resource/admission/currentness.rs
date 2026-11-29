@@ -15,6 +15,7 @@ impl<Schema: ApplicationSchema, Scope> ResourceActionRead<'_, Schema, Scope> {
         require_request(execution, self.request)?;
         if let Some(authorization) = self.governance.authorization_mut() {
             self.runtime
+                .inner
                 .refresh_capability_authorization_for_graph_work(
                     execution,
                     authorization,
@@ -45,6 +46,7 @@ impl<Schema: ApplicationSchema, Scope> ResourceActionRead<'_, Schema, Scope> {
             .ok_or(ResourceAdmissionDenial::ForeignIssuedAccess)?;
         let security = self
             .runtime
+            .inner
             .admit_product_security_basis(execution, product)
             .map_err(ResourceAdmissionDenial::Security)?;
         let graph = self

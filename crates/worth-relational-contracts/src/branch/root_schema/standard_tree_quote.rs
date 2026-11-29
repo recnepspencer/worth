@@ -11,6 +11,37 @@ use std::alloc::Layout;
 
 use super::quote_denial::SchemaCompilationQuoteDenial as Denial;
 
+const KEYS_PER_NODE: usize = 11;
+const EDGES_PER_NODE: usize = 12;
+
+/// Quote one point lookup with a binary-height bound and the maximum
+/// comparisons per standard-tree node. The caller supplies key comparison width.
+pub fn point_lookup_work(entries: usize, width: usize) -> Result<u64, Denial> {
+    let addressable = entries
+        .checked_add(1)
+        .ok_or(Denial::AllocationLayoutOverflow)?;
+    let levels = u64::from(usize::BITS - addressable.leading_zeros());
+    let width = u64::try_from(width).map_err(|_| Denial::AllocationLayoutOverflow)?;
+    levels
+        .checked_mul(KEYS_PER_NODE as u64)
+        .and_then(|n| n.checked_mul(width))
+        .ok_or(Denial::AllocationLayoutOverflow)
+}
+
+/// Two standard-tree node payloads for a retained point registration. This
+/// per-entry quote amortizes the shared tree and includes its owned key storage.
+pub fn retained_tree_entry_bytes<K, V>(owned_key_bytes: usize) -> Result<u64, Denial> {
+    let word = size_of::<usize>();
+    size_of::<(K, V)>()
+        .checked_mul(KEYS_PER_NODE)
+        .and_then(|n| n.checked_add((EDGES_PER_NODE + 2) * word))
+        .and_then(|n| n.checked_mul(2))
+        .and_then(|n| n.checked_add(2 * word))
+        .and_then(|n| n.checked_add(owned_key_bytes))
+        .and_then(|n| u64::try_from(n).ok())
+        .ok_or(Denial::AllocationLayoutOverflow)
+}
+
 pub fn retained_tree_bytes<K, V>(entries: usize) -> Result<u64, Denial> {
     retained_tree_layout_bytes(entries, Layout::new::<K>(), Layout::new::<V>())
 }
@@ -30,15 +61,15 @@ fn retained_tree_layout_bytes(entries: usize, key: Layout, value: Layout) -> Res
         short.size(),
         short.size(),
         key.size()
-            .checked_mul(11)
+            .checked_mul(KEYS_PER_NODE)
             .ok_or(Denial::AllocationLayoutOverflow)?,
         value
             .size()
-            .checked_mul(11)
+            .checked_mul(KEYS_PER_NODE)
             .ok_or(Denial::AllocationLayoutOverflow)?,
         pointer
             .size()
-            .checked_mul(12)
+            .checked_mul(EDGES_PER_NODE)
             .ok_or(Denial::AllocationLayoutOverflow)?,
     ];
     let mut node = 0usize;

@@ -52,6 +52,7 @@ where
         .select_with_request(execution)
         .map_err(ResourceCause::Selection)?;
     let principal = selected
+        .inner
         .resolve_authenticated_principal_issued(
             execution,
             installed.installed.access_binding().principal_binding(),
@@ -62,6 +63,7 @@ where
         )
         .map_err(ResourceCause::Principal)?;
     let scope = selected
+        .inner
         .resolve_retained_query_scope_issued(
             execution,
             Binding::Access::scope_field(),

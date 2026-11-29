@@ -41,6 +41,26 @@ pub struct WorthQueryExecutionRuntimeInstaller {
     branch_coordination_resources: WorthQueryBranchCoordinationResourceProfile,
 }
 
+/// Borrow the graph installed at this execution root for typed Query downcast.
+pub fn primary_graph_any(
+    runtime: &WorthQueryExecutionRuntime,
+) -> Option<&(dyn std::any::Any + Send + Sync)> {
+    runtime.primary_graph.as_deref()
+}
+
+pub fn primary_graph_any_mut(
+    runtime: &mut WorthQueryExecutionRuntime,
+) -> Option<&mut (dyn std::any::Any + Send + Sync)> {
+    runtime.primary_graph.as_deref_mut()
+}
+
+pub fn install_primary_graph_any(
+    runtime: &mut WorthQueryExecutionRuntime,
+    graph: Box<dyn std::any::Any + Send + Sync>,
+) {
+    runtime.primary_graph = Some(graph);
+}
+
 impl WorthQueryExecutionRuntimeInstaller {
     pub fn new() -> Self {
         Self {
@@ -146,23 +166,6 @@ impl WorthQueryExecutionRuntime {
 
     pub fn retain_installed_packages(&self) -> Arc<WorthQueryInstalledPackageIndex> {
         Arc::clone(&self.installed_packages)
-    }
-
-    pub(crate) fn primary_graph_any(&self) -> Option<&(dyn std::any::Any + Send + Sync)> {
-        self.primary_graph.as_deref()
-    }
-
-    pub(crate) fn primary_graph_any_mut(
-        &mut self,
-    ) -> Option<&mut (dyn std::any::Any + Send + Sync)> {
-        self.primary_graph.as_deref_mut()
-    }
-
-    pub(crate) fn install_primary_graph_any(
-        &mut self,
-        graph: Box<dyn std::any::Any + Send + Sync>,
-    ) {
-        self.primary_graph = Some(graph);
     }
 
     pub(crate) fn retain_current_generation(&self) -> Arc<AtomicU64> {

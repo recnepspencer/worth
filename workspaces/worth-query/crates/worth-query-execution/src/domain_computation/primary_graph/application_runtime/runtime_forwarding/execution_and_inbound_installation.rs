@@ -52,24 +52,6 @@ mod domain_computation_primary_graph_application_runtime_execution_memory {
 }
 
 #[allow(unused_imports, dead_code)]
-mod domain_computation_primary_graph_application_runtime_external_dispatch_attempt {
-    use crate::domain_computation::application_aftermath::WorthQueryDispatchOutboxRecord;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::external_dispatch_attempt::WorthQueryTerminalEffectRefusal;
-    use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-    use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    impl<Schema: worth_query_installation::facade::ApplicationSchema>
-        WorthQueryPrimaryGraphApplicationRuntime<Schema>
-    {
-        pub(crate) fn refuse_completed_external_effect(
-            &self,
-            record: &WorthQueryDispatchOutboxRecord,
-        ) -> Result<(), WorthQueryTerminalEffectRefusal> {
-            self.inner.refuse_completed_external_effect(record)
-        }
-    }
-}
-
-#[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_runtime_inbound_occurrence {
     use std::sync::Arc;
     use worth_query_installation::facade::ApplicationSchema;
@@ -152,19 +134,6 @@ mod domain_computation_primary_graph_application_runtime_managed_cleanup {
             identity: ManagedCleanupObligationIdentity,
         ) -> Result<(), QueryObligationDenial> {
             self.inner.discharge_managed_cleanup(phase, identity)
-        }
-    }
-}
-
-#[allow(unused_imports, dead_code)]
-mod domain_computation_primary_graph_application_runtime_mutation_partition {
-    use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-    use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-        pub(crate) fn issue_application_mutation_partition(
-            &self,
-        ) -> Option<worth_relational::facade::identity::PartitionId> {
-            self.inner.issue_application_mutation_partition()
         }
     }
 }

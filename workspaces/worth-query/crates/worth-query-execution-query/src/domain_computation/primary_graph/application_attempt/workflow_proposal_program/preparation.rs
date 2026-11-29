@@ -7,16 +7,15 @@ use worth_query_declaration::facade::{
     application_program::ApplicationWorkflowSpec,
     application_schema::ApplicationOperationMarkerIdentity,
 };
-use worth_query_execution_attempt::facade::ports::CompleteReadSetWorkflowInternalPort as _;
+use worth_query_execution_attempt::facade::ports::workflow_read_set;
+use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_attempt::facade::ports::ProjectedReadSetInternalPort as _;
 use worth_query_execution_attempt::facade::ports::{
     CompleteReadSetInternalPort as _, EffectProgramInternalPort as _,
 };
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
-use worth_query_installation::facade::{
-    ApplicationSchema, WorthQueryInstalledApplicationWorkflowSpec,
-};
+use worth_query_installation::facade::{ApplicationSchema, WorthQueryInstalledApplicationWorkflowSpec};
 
 use super::{PreparedWorkflowProposal, WorkflowProposalOutcome};
 use crate::domain_computation::primary_graph::{
@@ -130,17 +129,17 @@ where
                 WorkflowProposalBindingDenial::SelectedOccurrenceChanged,
             ));
         }
-        read_set
-            .materialize_workflow_proposal(
-                execution,
-                installed,
-                instance,
-                input_identity,
-                source_identity,
-                captured,
-                &admitted_time,
-            )
-            .map_err(WorkflowProposalPreparationDenial::Attempt)
+        workflow_read_set::materialize_workflow_proposal(
+            read_set,
+            execution,
+            installed,
+            instance,
+            input_identity,
+            source_identity,
+            captured,
+            &admitted_time,
+        )
+        .map_err(WorkflowProposalPreparationDenial::Attempt)
     }
 }
 

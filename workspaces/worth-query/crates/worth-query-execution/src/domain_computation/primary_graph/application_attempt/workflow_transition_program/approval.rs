@@ -1,8 +1,9 @@
 //! Selected-product workflow approval preparation using L6 workflow vocabulary.
-use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
-use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use super::*;
-use worth_query_execution_attempt::facade::ports::CompleteReadSetWorkflowInternalPort as _;
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
+use worth_query_execution_attempt::facade::ports::{
+    workflow_read_set, AdmittedOperationExecutionPort as _,
+};
 use worth_query_execution_attempt::facade::ports::ProjectedReadSetInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -68,6 +69,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         let admitted_time = WorkflowPreparationTime::from_admitted_at(admission.admitted_at());
         let read_set = self
             .application()
+            .inner
             .begin_projected_application_read_attempt_with_request(
                 execution,
                 admission,
@@ -90,17 +92,17 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
                 WorkflowTransitionBindingDenial::SelectedOccurrenceChanged,
             ));
         }
-        read_set
-            .materialize_workflow_approval::<Capability, Spec>(
-                execution,
-                &workflow,
-                installed,
-                instance,
-                required,
-                proposal,
-                decision,
-                &admitted_time,
-            )
-            .map_err(WorkflowTransitionPreparationDenial::Attempt)
+        workflow_read_set::materialize_workflow_approval::<Capability, Spec, _, _, _, _>(
+            read_set,
+            execution,
+            &workflow,
+            installed,
+            instance,
+            required,
+            proposal,
+            decision,
+            &admitted_time,
+        )
+        .map_err(WorkflowTransitionPreparationDenial::Attempt)
     }
 }

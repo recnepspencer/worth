@@ -92,6 +92,7 @@ where
             .runtime
             .backing
             .runtime()
+            .inner
             .readmit_elevation_request_installation(program)
         {
             Ok(program) => program,
@@ -114,10 +115,11 @@ where
                         .expect("candidate admitted once")
                         .in_advancement(&active_phase)
                     {
-                        Ok(entry) => entry.compare_and_commit_elevation_request_for_program(
-                            &execution,
-                            idempotency,
-                        ),
+                        Ok(entry) => entry
+                            .compare_and_commit_elevation_request_for_program(
+                                &execution,
+                                idempotency,
+                            ),
                         Err(outcome) => outcome,
                     },
                 )
@@ -141,6 +143,7 @@ where
             .runtime
             .backing
             .runtime()
+            .inner
             .readmit_elevation_approval_installation(program)
         {
             Ok(program) => program,
@@ -163,11 +166,12 @@ where
                         .expect("candidate admitted once")
                         .in_advancement(&active_phase)
                     {
-                        Ok(entry) => entry.compare_and_commit_elevation_approval_for_program(
-                            &execution,
-                            idempotency,
-                            None,
-                        ),
+                        Ok(entry) => entry
+                            .compare_and_commit_elevation_approval_for_program(
+                                &execution,
+                                idempotency,
+                                None,
+                            ),
                         Err(outcome) => outcome,
                     },
                 )
@@ -191,6 +195,7 @@ where
             .runtime
             .backing
             .runtime()
+            .inner
             .readmit_elevation_close_installation(program)
         {
             Ok(program) => program,
@@ -241,6 +246,7 @@ where
             .runtime
             .backing
             .runtime()
+            .inner
             .readmit_mandatory_review_installation(program)
         {
             Ok(program) => program,
@@ -303,6 +309,7 @@ where
             .runtime
             .backing
             .runtime()
+            .inner
             .validate_commit_program(program)
         {
             Ok(program) => program,
@@ -325,10 +332,11 @@ where
                         .expect("candidate admitted once")
                         .in_advancement(&active_phase)
                     {
-                        Ok(entry) => entry.compare_and_commit_capability_delegation_for_program(
-                            &execution,
-                            idempotency,
-                        ),
+                        Ok(entry) => entry
+                            .compare_and_commit_capability_delegation_for_program(
+                                &execution,
+                                idempotency,
+                            ),
                         Err(outcome) => outcome,
                     },
                 )
@@ -349,6 +357,7 @@ where
             .runtime
             .backing
             .runtime()
+            .inner
             .validate_commit_program(program)
         {
             Ok(program) => program,
@@ -371,10 +380,11 @@ where
                         .expect("candidate admitted once")
                         .in_advancement(&active_phase)
                     {
-                        Ok(entry) => entry.compare_and_commit_capability_revocation_for_program(
-                            &execution,
-                            idempotency,
-                        ),
+                        Ok(entry) => entry
+                            .compare_and_commit_capability_revocation_for_program(
+                                &execution,
+                                idempotency,
+                            ),
                         Err(outcome) => outcome,
                     },
                 )

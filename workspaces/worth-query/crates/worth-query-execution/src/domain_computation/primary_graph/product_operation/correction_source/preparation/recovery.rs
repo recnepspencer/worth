@@ -81,6 +81,7 @@ impl WorthQueryPreparedCorrectionSource {
             }
         }
         let scope = target
+            .inner
             .resolve_retained_query_scope(&execution, B::scope_field(), &selector, request)
             .map_err(D::Scope)?;
         if actor.principal_entity_id() != snapshot.actor

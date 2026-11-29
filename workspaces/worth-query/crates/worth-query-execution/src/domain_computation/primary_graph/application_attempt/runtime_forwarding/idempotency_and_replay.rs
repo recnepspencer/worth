@@ -127,23 +127,6 @@ mod domain_computation_primary_graph_application_attempt_idempotency_resolution 
                     phase, admission, binding,
                 )
         }
-        pub(crate) fn resolve_admitted_application_idempotencies<Operation, Input, Scope>(
-            &self,
-            execution: &worth_execution::ExecutionRequest<'_, '_>,
-            admission: &WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
-            bindings: impl IntoIterator<Item = WorthQueryApplicationIdempotencyBinding>,
-        ) -> Result<
-            Vec<WorthQueryAdmittedIdempotencyRead>,
-            WorthQueryApplicationIdempotencyResolutionDenial,
-        >
-        where
-            Input: Clone + Send + Sync + 'static,
-        {
-            self.inner
-                .resolve_admitted_application_idempotencies::<Operation, Input, Scope>(
-                    execution, admission, bindings,
-                )
-        }
     }
 }
 
@@ -215,12 +198,6 @@ mod domain_computation_primary_graph_application_attempt_retained_commit {
                     idempotency,
                     allocation_policy,
                 )
-        }
-        pub(crate) fn retained_commit_outcome(
-            &self,
-            outcome: WorthQueryApplicationCommitOutcome,
-        ) -> WorthQueryApplicationRetainedCommitOutcome {
-            self.inner.retained_commit_outcome(outcome)
         }
     }
 }

@@ -1,6 +1,8 @@
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::execution_runtime as rt;
-use worth_query_execution_runtime::facade::ports::ExecutionRuntimeInternalPort as _;
+use worth_query_execution_runtime::facade::ports::{
+    install_primary_graph_any, primary_graph_any, primary_graph_any_mut,
+};
 
 pub mod product_world;
 pub use rt::source_invalidation;
@@ -45,14 +47,13 @@ impl QueryExecutionRuntimeInternalPort for WorthQueryExecutionRuntime {
     fn primary_graph(
         &self,
     ) -> Option<&crate::domain_computation::primary_graph::WorthQueryPrimaryGraph> {
-        self.primary_graph_any().and_then(|any| any.downcast_ref())
+        primary_graph_any(self).and_then(|any| any.downcast_ref())
     }
 
     fn primary_graph_mut(
         &mut self,
     ) -> Option<&mut crate::domain_computation::primary_graph::WorthQueryPrimaryGraph> {
-        self.primary_graph_any_mut()
-            .and_then(|any| any.downcast_mut())
+        primary_graph_any_mut(self).and_then(|any| any.downcast_mut())
     }
 
     fn retain_primary_graph_integration_handle(
@@ -68,7 +69,7 @@ impl QueryExecutionRuntimeInternalPort for WorthQueryExecutionRuntime {
         &mut self,
         graph: crate::domain_computation::primary_graph::WorthQueryPrimaryGraph,
     ) {
-        self.install_primary_graph_any(Box::new(graph));
+        install_primary_graph_any(self, Box::new(graph));
     }
 }
 

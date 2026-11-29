@@ -263,7 +263,7 @@ where
             .map_err(super::WorthQueryConditionalReentryFailure::Principal)?
             .into_parts();
         let principal = product
-            .resolve_authenticated_principal_with_request(execution,
+            .inner.resolve_authenticated_principal_with_request(execution,
                 &self.principal_binding,
                 &external,
                 &request,
@@ -271,6 +271,7 @@ where
             )
             .map_err(super::application_operation_reentry::WorthQueryTemporalReentryDenial::from_principal)?;
         let scope = product
+            .inner
             .resolve_entity_with_request(
                 execution,
                 self.scope_field,

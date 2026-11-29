@@ -107,6 +107,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
                 .select_with_request(execution)
                 .map_err(ResourceCause::Selection)?;
             let principal = selected
+                .inner
                 .resolve_authenticated_principal_issued(
                     execution,
                     installed.installed.access_binding().principal_binding(),
@@ -120,6 +121,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
             let (field, value) =
                 Binding::scope(input).into_field_parts(principal.principal().principal_identity());
             let scope = selected
+                .inner
                 .resolve_query_scope_issued_with_native_access(
                     execution,
                     field,

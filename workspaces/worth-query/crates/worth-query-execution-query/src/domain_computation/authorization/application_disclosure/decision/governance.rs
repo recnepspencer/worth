@@ -273,4 +273,37 @@ fn field_tuple(field: &(String, String, String)) -> (&str, &str, &str) {
     (&field.0, &field.1, &field.2)
 }
 
-mod court_doors_for_test;
+mod court_doors_for_test {
+    use super::*;
+
+    impl WorthQueryApplicationQueryGovernance {
+        #[doc(hidden)]
+        pub fn computation_matches_for_test(
+            &self,
+            graph_work: &WorthQueryManagedGraphWorkSession,
+            runtime: WorthQueryRuntimeAuthorityIdentity,
+            query: &WorthQueryInstalledApplicationQueryIdentity,
+            parameters: &CanonicalDigestId,
+            principal: EntityId,
+            scope: EntityId,
+        ) -> bool {
+            Self::computation_matches(
+                self, graph_work, runtime, query, parameters, principal, scope,
+            )
+        }
+    }
+
+    impl WorthQueryApplicationQueryGovernance {
+        #[doc(hidden)]
+        pub fn readmission_matches_for_test(
+            &self,
+            runtime: WorthQueryRuntimeAuthorityIdentity,
+            query: &WorthQueryInstalledApplicationQueryIdentity,
+            parameters: &CanonicalDigestId,
+            principal: EntityId,
+            scope: EntityId,
+        ) -> bool {
+            Self::readmission_matches(self, runtime, query, parameters, principal, scope)
+        }
+    }
+}

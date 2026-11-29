@@ -1,3 +1,4 @@
+use worth_query_execution_attempt::facade::ports::workflow_read_set;
 use crate::domain_computation::primary_graph::application_attempt::check_request_live;
 use worth_query_declaration::facade::{
     application_operation::ApplicationMutationBinding,
@@ -5,7 +6,6 @@ use worth_query_declaration::facade::{
 };
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_attempt::facade::ports::CompleteReadSetFactAppendInternalPort as _;
-use worth_query_execution_attempt::facade::ports::CompleteReadSetWorkflowInternalPort as _;
 use worth_query_execution_attempt::facade::ports::WorkflowOperationAuthorityInternalPort as _;
 use worth_query_execution_attempt::facade::ports::WorkflowOperationInternalPort as _;
 use worth_query_execution_attempt::facade::ports::{
@@ -236,8 +236,9 @@ where
             self.admission().publication_request(),
             self.admission().operation(),
         )?;
-        let evidence = self.resolve_operation_evidence(
-            execution, compiled, layout, &instance, &selected, progress, &operation, &mut facts,
+        let evidence = workflow_read_set::resolve_operation_evidence(
+            &self, execution, compiled, layout, &instance, &selected, progress, &operation,
+            &mut facts,
         )?;
         check_request_live(
             self.admission().publication_request(),

@@ -1,7 +1,7 @@
 //! Issue a succession slot only from exact fresh capability and native completed-chain facts.
+use worth_query_execution_attempt::facade::ports::workflow_read_set;
 use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
-use worth_query_execution_attempt::facade::ports::CompleteReadSetWorkflowInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 pub struct WorthQueryWorkflowSuccessionAdapter;
 
@@ -79,7 +79,8 @@ impl WorthQueryWorkflowSuccessionAdapter {
             .application()
             .installed_program_support()
             .ok_or_else(|| denied("installed program support unavailable"))?;
-        read.into_required_workflow_succession::<Binding, Role, Spec>(
+        workflow_read_set::into_required_workflow_succession::<Binding, Role, Spec, _, _, _, _>(
+            read,
             &execution,
             installed,
             predecessor,

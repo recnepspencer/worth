@@ -245,10 +245,14 @@ where
                         )
                     })?;
             }
-            self.runtime()
-                .retain_coupled_output_records(&execution, &receipt, observation)?;
+            self.runtime().inner.retain_coupled_output_records(
+                &execution,
+                &receipt,
+                observation,
+            )?;
             self.backing
                 .runtime()
+                .inner
                 .retain_required_output_source_carrier(
                     &execution,
                     receipt,

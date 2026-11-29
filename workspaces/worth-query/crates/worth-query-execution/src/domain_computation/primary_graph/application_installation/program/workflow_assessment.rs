@@ -72,7 +72,7 @@ where
         };
         let execution = &phase_request;
 
-        self.advance_program_output_demand(
+        self.inner.advance_program_output_demand(
             execution,
             phase,
             demand,

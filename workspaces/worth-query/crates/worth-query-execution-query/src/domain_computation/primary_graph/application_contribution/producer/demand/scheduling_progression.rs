@@ -279,4 +279,34 @@ pub fn scheduling_refusal(
     Err(bridge_denial(producer_identity, error))
 }
 
-mod court_doors_for_test;
+mod court_doors_for_test {
+    use super::*;
+
+    impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
+    where
+        Schema: worth_query_installation::facade::ApplicationSchema + 'static,
+    {
+        #[doc(hidden)]
+        pub fn schedule_selected_output_producer_for_test<Query>(
+            &self,
+            execution: &worth_execution::ExecutionRequest<'_, '_>,
+            phase: &WorthQueryAdvancementPhase<'_>,
+            selected: &WorthQuerySelectedApplicationProducer,
+            branch: crate::basis::WorthQueryProductBranch,
+            observed_source: &WorthQueryObservedSource<Query>,
+            performed_source: Option<
+                &crate::domain_computation::primary_graph::application_output_demand::WorthQueryRetainedOutputDemandSource,
+            >,
+        ) -> Result<WorthQueryOutputSchedulingResult, WorthQueryOutputDemandDenial> {
+            Self::schedule_selected_output_producer::<Query>(
+                self,
+                execution,
+                phase,
+                selected,
+                branch,
+                observed_source,
+                performed_source,
+            )
+        }
+    }
+}

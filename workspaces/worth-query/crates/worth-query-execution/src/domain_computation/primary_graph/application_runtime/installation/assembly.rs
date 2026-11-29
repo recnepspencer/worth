@@ -7,7 +7,6 @@ use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphInstallation
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphInstallationDenialKind;
 use crate::equality_type_id::EqualityTypeId as TypeId;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_runtime::facade::ports::ProductWorldResourcesInternalPort as _;
 use worth_query_installation::facade::WorthQueryInstalledApplicationSchema;
 pub(super) fn assemble_application_runtime<Schema>(
     phase: &crate::domain_computation::primary_graph::WorthQueryBootstrapAdvancementPhase<'_>,
@@ -42,7 +41,8 @@ where
         .map_err(super::super::super::bootstrap::request_read_denial::read)?;
     if !graph
         .product_world_resources
-        .admits_clock(authorization_clock.admission_clock())
+        .admission_clock()
+        .same_clock(authorization_clock.admission_clock())
     {
         return Err(WorthQueryPrimaryGraphInstallationDenial::new(
             WorthQueryPrimaryGraphInstallationDenialKind::AdmissionClockMismatch,
