@@ -171,6 +171,7 @@ pub use crate::domain_computation::primary_graph::{
     WorthQueryConditionalAuthoritativeDeliveryFailure, WorthQueryConditionalClockHandle,
     WorthQueryConditionalClockObservationDenial, WorthQueryConditionalClockObservationDenialKind,
     WorthQueryConditionalClockObservationFailure, WorthQueryConditionalClockObservationFailureKind,
+    WorthQueryConditionalSignalSubscriptionDenial,
     WorthQueryConditionalClockObservationOutcome, WorthQueryConditionalClockObservationPort,
     WorthQueryConditionalClockObservationReceipt, WorthQueryConditionalDefinitionPublicationDenial,
     WorthQueryConditionalDefinitionPublicationOutcome, WorthQueryConditionalExecutionCause,
@@ -388,6 +389,9 @@ pub use crate::domain_computation::primary_graph::{
     WorthQueryRuntimeTimeDenial,
 };
 pub use worth_runtime_bridge::facade::{
+    BridgeManagedSignalSubscription, BridgeManagedSignalSubscriptionDenial, BridgeManagedSignalSubscriptionOptions,
     BackpressurePosture, BridgeLiveResumeBasis, BridgeLiveSubscriptionOptions,
     BridgeLiveSubscriptionWake, DeliveryCoalescing,
 };
+
+pub use worth_signal::facade::ObservationPolicy;

@@ -52,6 +52,7 @@ where
             cell,
             id,
             basis: self.basis.clone(),
+            temporal_lineage: std::sync::Arc::clone(&self.temporal_lineage),
             owner_runtime_instance_id: owner.runtime_instance_id(),
             _custody: custody,
         })

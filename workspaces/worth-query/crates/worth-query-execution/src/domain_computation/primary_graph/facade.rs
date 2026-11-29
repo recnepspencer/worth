@@ -240,6 +240,7 @@ pub use super::conditional_operation::{
     WorthQueryConditionalAuthoritativeDeliveryFailure, WorthQueryConditionalClockHandle,
     WorthQueryConditionalClockObservationDenial, WorthQueryConditionalClockObservationDenialKind,
     WorthQueryConditionalClockObservationFailure, WorthQueryConditionalClockObservationFailureKind,
+    WorthQueryConditionalSignalSubscriptionDenial,
     WorthQueryConditionalClockObservationOutcome, WorthQueryConditionalClockObservationPort,
     WorthQueryConditionalClockObservationReceipt, WorthQueryConditionalExecutionCause,
     WorthQueryConditionalWritebackSource,

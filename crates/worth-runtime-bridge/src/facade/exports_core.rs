@@ -51,6 +51,7 @@ pub use crate::conditional_execution::{
     BridgeManagedClockObservationOutcome, BridgeManagedClockObservationParts,
     BridgeManagedConditionalComputeInput, BridgeManagedConditionalExecutionRequest,
     BridgeManagedDueWake, BridgeManagedDueWakeBatch, BridgeManagedDueWakeBuffer,
+    BridgeManagedSignalSubscription, BridgeManagedSignalSubscriptionDenial, BridgeManagedSignalSubscriptionOptions,
     BridgeManagedDueWakeIntoIter, BridgeManagedTemporalDenial, BridgeManagedTemporalDenialKind,
     BridgeManagedTemporalIntentIdentity, BridgeManagedTemporalIntentLifecycle,
     BridgeManagedTemporalIntentReconciliation, BridgeManagedTemporalIntentReconciliationParts,

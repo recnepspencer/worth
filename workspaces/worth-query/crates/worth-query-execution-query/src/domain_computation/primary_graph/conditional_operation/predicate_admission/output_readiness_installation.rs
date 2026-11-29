@@ -32,6 +32,7 @@ pub fn prepare_dependency_conditional_installation<
         Node,
     >,
     graph: &WorthQueryInstalledGraphParticipationAuthority,
+    definition_providers: Option<BridgeConditionalProviderSet>,
 ) -> Result<BridgeOwnedConditionalInstallationRequest, WorthQueryConditionalRuntimeInstallationDenial>
 where
     Node: 'static,
@@ -40,7 +41,7 @@ where
     let contract = super::lower_dependency_contract(node.declaration())?;
     let dependencies = super::dependency_candidates(node, graph)?;
     let portable_node: Arc<str> = Arc::from(node.declaration().identity());
-    let providers =
+    let default_providers =
         match condition.class() {
             WorthQueryConditionalConditionClass::AspectFiltered => {
                 output_readiness_providers::<Node, _>(
@@ -62,6 +63,11 @@ where
                 "output readiness requires an always, aspect-filtered or delta-threshold condition",
             )),
         };
+    let providers = super::bind_output_comparator(
+        node.declaration(),
+        definition_providers.unwrap_or(default_providers),
+        node.retain_output_comparator_for_runtime(),
+    )?;
     Ok(BridgeOwnedConditionalInstallationRequest {
         contract,
         location: super::lower_location(node.location()),

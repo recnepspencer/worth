@@ -8,6 +8,19 @@ use crate::domain_operation::{
 impl<Schema, ApplicationOperation, Input, D, O, F, N>
     WorthQueryInstalledApplicationConditionalNode<Schema, ApplicationOperation, Input, D, O, F, N>
 {
+    pub fn bind_authored_host_output_comparator_provider<P>(
+        mut self,
+        provider: P,
+    ) -> Result<Self, WorthQueryConditionalApplicationOperationDenial>
+    where
+        P: WorthQueryAuthoredHostConditionalOutputComparatorProvider<N>,
+    {
+        validate_semantic_identity(provider.semantic_identity())?;
+        self.output_comparator = Some(WorthQueryBoundHostOutputComparator::Authored(
+            std::sync::Arc::new(provider),
+        ));
+        Ok(self)
+    }
     pub fn bind_authored_host_predicate_provider<Provider>(
         self,
         provider: Provider,
@@ -55,10 +68,9 @@ where
     where
         P: WorthQueryAuthoredHostConditionalOutputComparatorProvider<N>,
     {
-        validate_semantic_identity(provider.semantic_identity())?;
-        self.output_comparator = Some(WorthQueryBoundHostOutputComparator::Authored(
-            std::sync::Arc::new(provider),
-        ));
+        self.node = self
+            .node
+            .bind_authored_host_output_comparator_provider(provider)?;
         Ok(self)
     }
     pub fn bind_authored_host_output_version_provider<P>(

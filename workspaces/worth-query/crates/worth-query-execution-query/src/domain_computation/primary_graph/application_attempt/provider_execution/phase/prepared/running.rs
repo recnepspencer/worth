@@ -46,6 +46,7 @@ pub struct WorthQueryRunningApplicationCommit<
     Scope,
 > {
     completion_storage: completion_storage::ApplicationCommitCompletionStorage,
+    dry_run: bool,
     coupled_outputs: crate::domain_computation::primary_graph::application_attempt::coupled_outputs::DeclaredCoupledOutputDemands,
     admission: crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation<
         Schema,
@@ -79,6 +80,21 @@ pub fn start_managed_application_commit<Schema, Operation, Input, Scope>(
 where
     Schema: ApplicationSchema,
 {
+    start_application_commit(phase, application, prepared, false)
+}
+
+pub(super) fn start_application_commit<Schema, Operation, Input, Scope>(
+    phase: &WorthQueryAdvancementPhase<'_>,
+    application: &dyn crate::ports::ApplicationRuntimeRef<Schema>,
+    prepared: WorthQueryPreparedApplicationCommit<Schema, Operation, Input, Scope>,
+    dry_run: bool,
+) -> Result<
+    WorthQueryRunningApplicationCommit<Schema, Operation, Input, Scope>,
+    WorthQueryApplicationCommitOutcome,
+>
+where
+    Schema: ApplicationSchema,
+{
     let application = application.runtime_inner();
     let WorthQueryPreparedApplicationCommit {
         coupled_outputs,
@@ -93,6 +109,12 @@ where
         idempotency,
         aftermath_causality,
     } = prepared;
+    if dry_run && coupled_outputs.is_declared() {
+        return Err(denied_with_detail(
+            DenialStage::ProposalBinding,
+            "dry-run requires an intent without coupled or authored publication stages",
+        ));
+    }
     let idempotency = *idempotency;
     let snapshot = lease.snapshot();
     let execution = phase
@@ -141,8 +163,11 @@ where
         &request_bridge,
         application.runtime.product_runtime.source(),
     );
-    let running = run_admission
-        .admit_direct(&operation, attempt, read_request, execution)
+    let running = if dry_run {
+        run_admission.admit_application_dry_run(&operation, attempt, read_request, execution)
+    } else {
+        run_admission.admit_direct(&operation, attempt, read_request, execution)
+    }
         .map_err(|failure| {
             let kind = failure.kind();
             let detail = format!("{:?}: {}", kind, failure.detail());
@@ -161,6 +186,7 @@ where
     };
     Ok(WorthQueryRunningApplicationCommit {
         completion_storage,
+        dry_run,
         coupled_outputs,
         admission,
         lease,

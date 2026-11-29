@@ -46,12 +46,18 @@ where
         &self,
         basis: &AdmittedSignalBranchBasis,
     ) -> Result<Self, SignalConditionalServiceIssuanceDenial> {
-        Self::issue(
+        let mut successor = Self::issue(
             self.owner.clone(),
             basis,
             &self.claimant,
             &self.source_authority,
-        )
+        )?;
+        if successor.incarnation == self.incarnation
+            && successor.basis.owner_branch_id() == self.basis.owner_branch_id()
+        {
+            successor.temporal_lineage = Arc::clone(&self.temporal_lineage);
+        }
+        Ok(successor)
     }
 
     pub(crate) fn issue(
@@ -83,12 +89,14 @@ where
         {
             return Err(Denial::StaleBasisAdmission);
         }
+        let authority = Arc::new(SignalConditionalServiceAuthorityMarker::witness());
         Ok(Self {
             owner: weak,
             basis: basis.clone(),
             definition,
             incarnation: cell.incarnation(),
-            authority: Arc::new(SignalConditionalServiceAuthorityMarker::witness()),
+            temporal_lineage: Arc::clone(&authority),
+            authority,
             source_authority: source_authority.clone(),
             claimant: claimant.clone(),
             _issuance_basis_custody: issuance_basis_custody,

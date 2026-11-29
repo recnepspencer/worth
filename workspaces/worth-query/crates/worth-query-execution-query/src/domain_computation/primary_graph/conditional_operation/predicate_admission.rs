@@ -121,7 +121,6 @@ where
     let portable_node: Arc<str> = Arc::from(node.declaration().identity());
     let output_version = installed_provider.retain_output_version_for_runtime();
     let output_comparator = installed_provider.retain_output_comparator_for_runtime();
-    validate_output_comparator_identity(node.declaration(), output_comparator.as_ref())?;
     let authored_predicate = installed_provider.retain_authored_predicate_for_runtime();
     let authored = authored_predicate.is_some();
     let providers = match authored_predicate {
@@ -169,10 +168,25 @@ where
             })
         }
     };
-    let providers = match output_comparator {
+    let providers = bind_output_comparator(node.declaration(), providers, output_comparator)?;
+    Ok(BridgeOwnedConditionalInstallationRequest {
+        contract,
+        location,
+        dependencies,
+        providers,
+    })
+}
+
+fn bind_output_comparator<Node: 'static>(
+    declaration: &WorthQueryPortableConditionalNodeDeclaration,
+    providers: BridgeConditionalProviderSet,
+    comparator: Option<WorthQueryBoundHostOutputComparator<Node>>,
+) -> Result<BridgeConditionalProviderSet, WorthQueryConditionalRuntimeInstallationDenial> {
+    validate_output_comparator_identity(declaration, comparator.as_ref())?;
+    Ok(match comparator {
         Some(WorthQueryBoundHostOutputComparator::Authored(provider)) => providers
             .authored_output_comparator(QueryAuthoredOutputComparator::<Node>::new(
-                portable_node,
+                Arc::from(declaration.identity()),
                 provider,
             )),
         Some(WorthQueryBoundHostOutputComparator::Memory(provider)) => {
@@ -182,12 +196,6 @@ where
             })
         }
         None => providers,
-    };
-    Ok(BridgeOwnedConditionalInstallationRequest {
-        contract,
-        location,
-        dependencies,
-        providers,
     })
 }
 

@@ -157,15 +157,21 @@ fn seed(
     Ok(())
 }
 
-pub fn open(path: &std::path::Path, clock: &WorthQueryAdmissionClock) -> StockHome {
+fn config(clock: &WorthQueryAdmissionClock) -> WorthQueryHomeConfig<'static, StockSchema, StockProgram> {
     let build = ApplicationBuildIdentity::parse("5d0c5d0c-5d0c-4d0c-8d0c-5d0c5d0c5d0c").unwrap();
-    WorthQueryApplicationHome::open_directory(
-        path,
-        WorthQueryHomeConfig::new(build, (StockRuntime::new(ShipLotHandler),))
-            .with_clock(clock.clone())
-            .with_initial_state(|_, graph, installed| seed(graph, installed)),
-    )
-    .unwrap_or_else(|denial| panic!("stock Home opens: {denial}"))
+    WorthQueryHomeConfig::new(build, (StockRuntime::new(ShipLotHandler),))
+        .with_clock(clock.clone())
+        .with_initial_state(|_, graph, installed| seed(graph, installed))
+}
+
+pub fn open(path: &std::path::Path, clock: &WorthQueryAdmissionClock) -> StockHome {
+    WorthQueryApplicationHome::open_directory(path, config(clock))
+        .unwrap_or_else(|denial| panic!("stock Home opens: {denial}"))
+}
+
+pub fn open_memory(clock: &WorthQueryAdmissionClock) -> StockHome {
+    WorthQueryApplicationHome::open_memory(config(clock))
+        .unwrap_or_else(|denial| panic!("stock Memory Home opens: {denial}"))
 }
 
 /// Authenticates `name` ("owner" or the disabled "revoked") as a local process.

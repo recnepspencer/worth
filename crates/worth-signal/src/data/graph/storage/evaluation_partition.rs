@@ -38,6 +38,17 @@ pub(crate) struct SignalEvaluationPartition {
 }
 
 impl SignalEvaluationPartition {
+    pub(crate) fn settled_value_components(
+        &self,
+        node: crate::data::handle::NodeId,
+    ) -> Option<(crate::data::aspect::AspectVersion, Option<crate::data::output::OutputIdentity>)> {
+        if self.definitions.contains_node(node) {
+            self.evaluation.settled_value_components(node)
+        } else {
+            None
+        }
+    }
+
     /// Storage-kernel convenience; owner admission retains a basis once and
     /// subsequently creates slots from that immutable captured backing.
     #[cfg(test)]

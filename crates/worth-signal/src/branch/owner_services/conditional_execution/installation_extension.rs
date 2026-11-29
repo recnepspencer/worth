@@ -274,6 +274,7 @@ where
             basis,
             definition: self.definition,
             incarnation: self.incarnation,
+            temporal_lineage: Arc::clone(&self.authority),
             authority: self.authority,
             source_authority: self.source_authority,
             claimant: self.claimant,

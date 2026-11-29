@@ -32,6 +32,7 @@ pub struct WorthQueryConditionalExecutionProvenance {
     signal_scheduled_ordinal: u64,
     signal_ready_ordinal: u64,
     signal_decision: Option<WorthQueryConditionalSignalDecision>,
+    previous_temporal_value: Option<worth_signal::facade::TemporalPreviousValueReference>,
     application_attempt_ordinal: Option<u64>,
     terminal: WorthQueryConditionalExecutionTerminal,
     cause: Option<WorthQueryConditionalExecutionCause>,
@@ -59,6 +60,11 @@ impl WorthQueryConditionalExecutionProvenance {
     pub fn signal_decision(&self) -> Option<WorthQueryConditionalSignalDecision> {
         self.signal_decision
     }
+    /// Signal's settled value before this wake evaluated.
+    pub fn previous_temporal_value(&self) -> Option<&worth_signal::facade::TemporalPreviousValueReference> {
+        self.previous_temporal_value.as_ref()
+    }
+
     pub fn application_attempt_ordinal(&self) -> Option<u64> {
         self.application_attempt_ordinal
     }
@@ -102,6 +108,11 @@ pub(super) fn execution_provenance(
             signal_scheduled_ordinal: wake.due.signal_scheduled_ordinal(),
             signal_ready_ordinal: wake.due.signal_ready_ordinal(),
             signal_decision: wake.last_signal_decision,
+            previous_temporal_value: match &wake.decision {
+                WorthQueryRetainedConditionalDecision::Evaluated(evidence, _) => evidence
+                    .retain_causal_observation().previous_temporal_value().cloned(),
+                _ => None,
+            },
             application_attempt_ordinal: wake.application_attempted.then_some(wake.attempt),
             terminal: terminal(&wake.decision),
             cause: cause(&wake.decision),

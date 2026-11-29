@@ -15,4 +15,10 @@ pub mod application_aftermath {
 /// `worth_query_host::facade::application_entry`.
 pub mod application_entry {
     pub use crate::application_entry::*;
+
+    pub use worth_query_execution::facade::primary_graph::{
+        BridgeManagedSignalSubscription, BridgeManagedSignalSubscriptionDenial,
+        BridgeManagedSignalSubscriptionOptions, ObservationPolicy,
+        WorthQueryConditionalSignalSubscriptionDenial,
+    };
 }

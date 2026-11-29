@@ -43,6 +43,7 @@ mod change_stream;
 pub(crate) mod connectivity;
 mod domain_refusal;
 mod eligibility;
+pub use worth_relational::facade::mvcc::DiscardedRelationalCommitCandidate as WorthQueryDryRunReceipt;
 mod execution;
 mod historical_snapshot;
 mod home_access;

@@ -39,6 +39,20 @@ pub(super) fn commit_prepared_session(
     )
 }
 
+impl WorthQueryPrimaryGraphProvider {
+    /// Ends the exact prepared provider session after preparation and discard.
+    pub fn dry_run_prepared_session(
+        &self,
+        session: crate::domain_computation::WorthQueryProviderSessionView<'_>,
+        allocation: worth_execution::ExecutionAllocationPolicy<'_, '_>,
+    ) -> Result<
+        crate::domain_computation::WorthQueryProviderCommitCompletion,
+        crate::domain_computation::WorthQueryProviderSessionCommitStop,
+    > {
+        super::application_attempt_state::dry_run_prepared_application(self, session, allocation)
+    }
+}
+
 pub(super) fn provider_failure(
     stage: WorthQueryProviderSessionProtocolStage,
     detail: impl Into<String>,

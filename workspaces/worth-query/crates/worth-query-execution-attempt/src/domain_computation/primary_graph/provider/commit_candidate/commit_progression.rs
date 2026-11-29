@@ -36,6 +36,7 @@ pub enum WorthQueryProviderCompareAndCommitOutcome {
         worth_query_execution_runtime::facade::ports::PreparedOutputAdoptionPayload,
     ),
     Committed(WorthQueryCommittedProviderSession),
+    DryRun(worth_relational::facade::mvcc::DiscardedRelationalCommitCandidate),
     Stale(WorthQueryStaleDecisionReadSet),
     Denied(WorthQueryProviderCompareAndCommitDenial),
     Deferred(crate::domain_computation::WorthQueryProviderSessionCommitDeferred),
@@ -221,6 +222,10 @@ impl<'run> WorthQueryPreparedProposedCommit<'run> {
             WorthQuerySessionCommitOutcome::OutputAdoptionPrepared(adoption) => {
                 lease.release_to_provider_resolution();
                 WorthQueryProviderCompareAndCommitOutcome::OutputAdoptionPrepared(adoption)
+            }
+            WorthQuerySessionCommitOutcome::DryRun(discarded) => {
+                lease.release_to_provider_resolution();
+                WorthQueryProviderCompareAndCommitOutcome::DryRun(discarded)
             }
             WorthQuerySessionCommitOutcome::Committed(disposition) => {
                 lease.release_to_provider_resolution();

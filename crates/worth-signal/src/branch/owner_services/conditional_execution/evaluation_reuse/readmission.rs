@@ -192,6 +192,7 @@ where
         Ok(SignalConditionalEvaluationReadmission {
             admission: SignalConditionalEvaluationAdmission {
                 service_authority: Arc::clone(&self.authority),
+                temporal_lineage: Arc::clone(&self.temporal_lineage),
                 contract_binding,
                 contract: request.predecessor.contract.clone(),
                 source: Arc::clone(&request.predecessor.source),

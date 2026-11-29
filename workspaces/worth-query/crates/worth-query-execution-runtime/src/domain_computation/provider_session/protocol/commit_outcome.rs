@@ -14,6 +14,7 @@ pub enum WorthQuerySessionCommitOutcome {
     NoEffect(worth_runtime_world::facade::NoEffectCompositePublication),
     OutputAdoptionPrepared(crate::ports::PreparedOutputAdoptionPayload),
     Committed(WorthQueryClosedProviderSessionDisposition),
+    DryRun(worth_relational::facade::mvcc::DiscardedRelationalCommitCandidate),
     CommitDenied(WorthQueryProviderSessionFailure),
     CommitDeferred(super::WorthQueryProviderSessionCommitDeferred),
     CommitControlStopped(super::WorthQueryProviderSessionCommitControlStopped),
@@ -25,6 +26,7 @@ impl WorthQuerySessionCommitOutcome {
         match self {
             Self::OutputAdoptionPrepared(_)
             | Self::Committed(_)
+            | Self::DryRun(_)
             | Self::ProductStale(_)
             | Self::NoEffect(_)
             | Self::CommitDenied(_)
@@ -44,6 +46,7 @@ impl WorthQuerySessionCommitOutcome {
             Self::CommitDenied(failure) | Self::CommitRecoveryRequired(failure) => Some(failure),
             Self::OutputAdoptionPrepared(_)
             | Self::Committed(_)
+            | Self::DryRun(_)
             | Self::ProductStale(_)
             | Self::NoEffect(_)
             | Self::ProductUnpublished(_)

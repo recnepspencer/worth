@@ -102,6 +102,7 @@ pub use port::SignalConditionalExecutionPort;
 pub(in crate::branch::owner_services) use temporal::SignalConditionalTemporalRegistry;
 pub use temporal::{
     SignalConditionalTemporalPartition, SignalConditionalTemporalPartitionDenial,
+    SignalConditionalTemporalPreviousValueDenial,
     SignalConditionalTemporalPromotion, SignalConditionalTemporalPromotionView,
 };
 

@@ -2,6 +2,8 @@
 use super::super::retained_decision::BridgeRetainedConditionalDecisionCore;
 use super::*;
 pub(super) struct RetainedBridgeDecisionOutcome {
+    pub(super) managed_causality:
+        Option<super::super::managed_wake_execution::ManagedWakeCausalInput>,
     pub(super) history: crate::diagnostics::conditional_history::ConditionalHistoryReference,
     pub(super) reservation: super::super::retention::DecisionReservations,
     pub(super) source_snapshot: Option<
@@ -22,6 +24,7 @@ pub(super) fn retain_bridge_decision(
 ) -> BridgeConditionalDecisionEvidence {
     let RetainedBridgeDecisionOutcome {
         history,
+        managed_causality,
         reservation,
         source_snapshot,
         signal,
@@ -29,6 +32,10 @@ pub(super) fn retain_bridge_decision(
         counters,
         performed_signal_invalidation,
     } = outcome;
+    let (previous_temporal_value, triggering_change_set) = match managed_causality {
+        Some(input) => (input.previous_temporal_value, input.triggering_change_set),
+        None => (None, None),
+    };
     let bridge_snapshot_identity = source_snapshot
         .as_ref()
         .map(|source| source.snapshot_identity().clone());
@@ -49,13 +56,14 @@ pub(super) fn retain_bridge_decision(
             query_binding_identity: query_binding_identity.clone(),
             signal_execution_projection: request.execution_identity.into(),
             attempt: request.attempt,
+            previous_temporal_value,
             signal,
             performed_signal_invalidation: performed_signal_invalidation
                 .as_ref()
                 .map(SignalInvalidationExecutionReceipt::retain_causal_observation),
             semantic_observations: observations,
             bridge_execution_counters: counters,
-            triggering_change_set: None,
+            triggering_change_set,
         },
     );
     BridgeConditionalDecisionEvidence {

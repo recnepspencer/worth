@@ -28,6 +28,17 @@ pub(crate) struct SignalExecutionBasis {
 }
 
 impl SignalExecutionBasis {
+    pub(crate) fn settled_value_components(
+        &self,
+        node: crate::data::handle::NodeId,
+    ) -> Option<(crate::data::aspect::AspectVersion, Option<crate::data::output::OutputIdentity>)> {
+        if self.definitions.contains_node(node) {
+            self.evaluation.settled_value_components(node)
+        } else {
+            None
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn retained_node_observation(
         &self,

@@ -149,6 +149,7 @@ impl<Schema, ApplicationOperation, Input, D, O, F>
             location: reference.location().clone(),
             declaration,
             authority_identity,
+            output_comparator: None,
             marker: PhantomData,
         })
     }
@@ -177,6 +178,7 @@ pub struct WorthQueryInstalledApplicationConditionalNode<
     location: crate::domain_operation::WorthQueryConditionalNodeLocation,
     declaration: crate::domain_operation::WorthQueryPortableConditionalNodeDeclaration,
     authority_identity: AuthoritySeal,
+    pub(super) output_comparator: Option<super::WorthQueryBoundHostOutputComparator<N>>,
     marker: PhantomData<ConditionalNodeMarker<Schema, ApplicationOperation, Input, D, O, F, N>>,
 }
 

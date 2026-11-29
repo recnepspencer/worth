@@ -124,6 +124,7 @@ pub use managed_time::{
     BridgeManagedClockAcceptedObservation, BridgeManagedClockBinding, BridgeManagedClockClosure,
     BridgeManagedClockInstallationParts, BridgeManagedClockObservationOutcome,
     BridgeManagedClockObservationParts, BridgeManagedDueWake, BridgeManagedDueWakeBatch,
+    BridgeManagedSignalSubscription, BridgeManagedSignalSubscriptionDenial, BridgeManagedSignalSubscriptionOptions,
     BridgeManagedDueWakeBuffer, BridgeManagedDueWakeIntoIter, BridgeManagedTemporalDenial,
     BridgeManagedTemporalDenialKind, BridgeManagedTemporalIntentIdentity,
     BridgeManagedTemporalIntentLifecycle, BridgeManagedTemporalIntentReconciliation,

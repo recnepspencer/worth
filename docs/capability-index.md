@@ -1662,7 +1662,27 @@ For a rejected async commit report, obtain the Bridge error from
 Call `BranchBoundRelationalTransaction::dry_run(&lease, &runtime)` to run
 the Native validation and preparation pipeline, including commit-boundary
 invariants. The successful receipt describes a discarded candidate. This
-primitive is available through the Relational facade.
+primitive is available through the Relational facade. Use
+`session.dry_run(intent)` for a sourceless application action. It runs the
+same governed decision and Native candidate preparation and returns the
+discard receipt. The process-local attempt ends before World opens a
+publication. Intents with coupled or authored publication stages currently
+return a proposal-binding denial.
+
+### Managed Signal observations
+
+Use the selected product's `conditional_clock(execution, handle)` and
+`port.subscribe_signal(execution, options)` to read settled Signal transactions
+from its installed clock. `BridgeManagedSignalSubscriptionOptions` carries
+the Signal `ObservationPolicy` and Bridge delivery options. Fund each
+`read_one` and `acknowledge` with a caller request. A delivered decision and
+the clock's execution provenance expose `previous_temporal_value()` for the
+exact retained value before the wake's evaluation.
+
+For derived output readiness, select `with_output_equivalence` on the
+contract builder. Bind a registered family to the matching installed node
+with `bind_host_output_comparator_provider` or its authored counterpart.
+Signal uses that provider to decide whether to invalidate downstream work.
 
 ### Managed asynchronous resources
 
@@ -1679,6 +1699,9 @@ completion authority. For Host entry, provider progression and cleanup, see
 changes to retry, cancellation, revalidation, or other policies.
 `ResourceLifecyclePolicy::Unrequested` is the initial state admitted by Signal.
 Signal issues subsequent lifecycle states as requests progress.
+Query's managed pools install independent keyed Signal nodes. This resource
+path has no declaration for parent and child occurrences or for cascading
+provider cleanup across them.
 `WorthQueryClosedResource::cancellation` exposes the Signal cancellation grace
 period with admitted CleanupDetail.
 With stale-after revalidation enabled, call `resources.advance(&mut handle)`

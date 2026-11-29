@@ -313,6 +313,7 @@ pub use worth_runtime_bridge::facade::{
     BridgePreviewActiveSubscription, BridgePreviewSessionHandle, BridgePreviewSubscriptionDenial,
 };
 pub mod writeback;
+pub use crate::session::WorthQueryDryRunReceipt;
 pub use crate::session::{
     WorthQueryAutoIdempotencyKey, WorthQueryHostSession, WorthQueryLocalSessionDenial,
     WorthQueryOwnedLiveSubscription, WorthQueryOwnedSession, WorthQueryOwnedSessionDenial,

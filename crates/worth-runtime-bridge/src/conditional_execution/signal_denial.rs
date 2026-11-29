@@ -36,6 +36,7 @@ pub enum BridgeSignalDenial {
     ConditionalExecution(SignalConditionalServiceExecutionDenial),
     /// The retained conditional evaluation could not enter its successor basis.
     EvaluationReadmission(SignalConditionalEvaluationReadmissionDenial),
+
 }
 #[cfg(test)]
 #[path = "signal_denial_inline_type_budget.rs"]

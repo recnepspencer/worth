@@ -1,4 +1,6 @@
 mod observe;
+mod subscriptions;
+pub use subscriptions::WorthQueryConditionalSignalSubscriptionDenial;
 mod writeback;
 use std::marker::PhantomData;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
