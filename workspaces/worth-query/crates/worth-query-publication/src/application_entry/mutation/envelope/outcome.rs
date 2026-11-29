@@ -17,7 +17,7 @@ pub enum WorthQueryEditStageResultDenial {
 }
 pub struct WorthQueryEditEnvelopeReceipt {
     pub(super) receipt: WorthQueryApplicationCommitReceipt,
-    pub(super) stages: Vec<super::stage_values::StageCustody>,
+    pub(super) stage_count: usize,
     pub(super) brand: Arc<()>,
 }
 impl WorthQueryEditEnvelopeReceipt {
@@ -59,7 +59,7 @@ impl WorthQueryEditEnvelopeReceipt {
             .ok_or(WorthQueryEditStageResultDenial::StageValueUnavailable)
     }
     pub fn stage_count(&self) -> usize {
-        self.stages.len()
+        self.stage_count
     }
 }
 /// Committed carries live stage results. Canonically readmitted replay carries
@@ -75,7 +75,6 @@ pub enum WorthQueryEditEnvelopeOutcome {
     Uncommitted(WorthQueryApplicationUncommitted),
     DomainDenied(WorthQueryEditStageDomainDenial),
     StageExecutionDenied(WorthQueryEditStageExecutionDenial),
-    StageAdmissionDenied(WorthQueryEditStageAdmissionDenial),
     Cancelled {
         stage: usize,
     },
@@ -93,7 +92,6 @@ pub enum WorthQueryEditEnvelopeOutcome {
 pub struct WorthQueryEditStageDomainDenial {
     pub(super) identity: ApplicationEditStageIdentity,
     pub(super) binding: &'static str,
-    pub(super) _custody: super::stage_values::StageCustody,
     pub(super) brand: Arc<()>,
     pub(super) outcome: Option<WorthQueryApplicationUncommitted>,
 }
@@ -133,25 +131,6 @@ impl WorthQueryEditStageDomainDenial {
             .ok_or(WorthQueryEditStageResultDenial::StageValueUnavailable)
     }
 }
-
-/// A stage readmission refused after the envelope began assembling its candidate.
-#[derive(Debug)]
-pub struct WorthQueryEditStageAdmissionDenial {
-    pub(super) cause: WorthQueryEditEnvelopeExecutionDenial,
-    pub(super) outcome: WorthQueryApplicationUncommitted,
-}
-impl WorthQueryEditStageAdmissionDenial {
-    pub fn cause(&self) -> &WorthQueryEditEnvelopeExecutionDenial {
-        &self.cause
-    }
-    pub fn commit_outcome(&self) -> &WorthQueryApplicationUncommitted {
-        &self.outcome
-    }
-    pub fn into_commit_outcome(self) -> WorthQueryApplicationUncommitted {
-        self.outcome
-    }
-}
-worth_query_admission::query_denial_report!(WorthQueryEditStageAdmissionDenial, forwarding cause);
 
 /// The exact execution or interruption cause, beside its original abort outcome.
 #[derive(Debug)]
@@ -206,9 +185,6 @@ impl std::fmt::Debug for WorthQueryEditEnvelopeOutcome {
                 .field("failure", &value.failure)
                 .field("abort", &value.outcome)
                 .finish(),
-            Self::StageAdmissionDenied(value) => {
-                f.debug_tuple("StageAdmissionDenied").field(value).finish()
-            }
             Self::Cancelled { stage } => f.debug_struct("Cancelled").field("stage", stage).finish(),
             Self::DeadlineExceeded { stage } => f
                 .debug_struct("DeadlineExceeded")
@@ -226,7 +202,7 @@ impl std::fmt::Debug for WorthQueryEditEnvelopeOutcome {
     }
 }
 
-pub(super) fn settled<D: Send + Sync + 'static, R: Send + Sync + 'static>(
+pub(super) fn settled<D, R>(
     stage: usize,
     identity: ApplicationEditStageIdentity,
     binding: &'static str,
@@ -247,10 +223,10 @@ pub(super) fn settled<D: Send + Sync + 'static, R: Send + Sync + 'static>(
         Outcome::Cancelled => WorthQueryEditEnvelopeOutcome::Cancelled { stage },
         Outcome::DeadlineExceeded => WorthQueryEditEnvelopeOutcome::DeadlineExceeded { stage },
         Outcome::DomainDenied(denial) => {
+            values.retain_denial(denial);
             WorthQueryEditEnvelopeOutcome::DomainDenied(WorthQueryEditStageDomainDenial {
                 identity,
                 binding,
-                _custody: values.retain_denial(denial),
                 brand,
                 outcome: None,
             })

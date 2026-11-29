@@ -43,6 +43,18 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .primary_provider
             .lookup_completed_inbound(owner.record().correlation())
             .map_err(|_| Denial::TerminalCleanupUnavailable)?;
+        if recorded.rejected {
+            let accepted = &recorded.accepted;
+            let contract = owner
+                .record()
+                .inbound()
+                .ok_or(Denial::OriginalDispatchHasNoInboundSupport)?;
+            return self.runtime.inbound_custody.lock().unwrap_or_else(|p| p.into_inner())
+                .retain_recorded_rejection(
+                    &accepted.operation, contract, &accepted.claims, accepted.envelope_bytes, &owner,
+                )
+                .map_err(recorded_admission_denial);
+        }
         match terminal {
             Some(terminal) => {
                 self.restore_recorded_terminal(driver, execution, recorded, &owner, &terminal)
@@ -136,7 +148,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             }
             Admission::New(_, false)
             | Admission::Duplicate(_)
-            | Admission::CompactTerminalReplay(_) => Ok(()),
+            | Admission::CompactTerminalReplay(..) => Ok(()),
             denied => Err(recorded_admission_denial(denied)),
         }
     }

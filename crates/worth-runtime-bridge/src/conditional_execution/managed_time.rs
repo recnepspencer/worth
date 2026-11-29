@@ -2,6 +2,7 @@
 pub(super) mod budget_tests;
 mod clock_lane;
 mod clock_observation;
+pub use clock_observation::BridgeManagedClockWake;
 mod contract;
 mod declaration;
 mod due_buffer;

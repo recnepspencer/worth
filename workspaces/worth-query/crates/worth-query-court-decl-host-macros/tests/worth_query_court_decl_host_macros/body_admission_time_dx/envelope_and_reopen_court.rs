@@ -38,34 +38,31 @@ fn a_body_birth_a_handler_and_the_commit_invariant_observe_one_ticking_instant()
         WorthQueryAdmissionClock::system(),
     );
     let request = session.request(&scope);
-    let first = |ticket_key| {
-        request
-            .edit_envelope()
-            .ordered()
-            .stage_with_key::<ApplicationNoOutputGraph, _, _, _>(
+    macro_rules! first {
+        ($draft:expr, $ticket_key:expr) => {
+            $draft.ordered().stage_with_key::<ApplicationNoOutputGraph, _, _, _>(
                 OpenTicket { desk: 1, ticket: 5 },
                 (),
                 WorthQueryEditStageControls::default(),
-                WorthQueryExplicitEditStageKey::new(TicketKey(ticket_key)),
+                WorthQueryExplicitEditStageKey::new(TicketKey($ticket_key)),
             )
-    };
-    let opening = first(91);
-    let opened = opening.last_stage_token();
-    let noting = opening.stage_with_key::<ApplicationNoOutputGraph, _, _, _>(
-        NoteDesk { desk: 1 },
-        (),
-        WorthQueryEditStageControls::default(),
-        WorthQueryDerivedEditStageKey,
-    );
-    let noted = noting.last_stage_token();
-    // The invariant requires the body, the handler and the commit to share one instant.
-    let outcome = noting
-        .idempotency("body-and-handler")
-        .execute_performed(
-            home.runtime(),
-            worth_query_host::facade::historical_cursor::ExecutionRequest::serial(&funding),
-        )
-        .unwrap();
+        };
+    }
+    let (mut opened, mut noted) = (None, None);
+    let outcome = session.batch().edit_envelope(|draft| {
+        let opening = first!(draft, 91);
+        opened = Some(opening.last_stage_token());
+        let noting = opening.stage_with_key::<ApplicationNoOutputGraph, _, _, _>(
+            NoteDesk { desk: 1 },
+            (),
+            WorthQueryEditStageControls::default(),
+            WorthQueryDerivedEditStageKey,
+        );
+        noted = Some(noting.last_stage_token());
+        noting.idempotency("body-and-handler")
+    }).unwrap();
+    let opened = opened.unwrap();
+    let noted = noted.unwrap();
     let WorthQueryEditEnvelopeOutcome::Committed(receipt) = outcome else {
         panic!("both typed stages must commit: {outcome:?}");
     };
@@ -78,7 +75,7 @@ fn a_body_birth_a_handler_and_the_commit_invariant_observe_one_ticking_instant()
         receipt.stage_identity(&noted).unwrap()
     );
     let retry = |ticket_key| {
-        first(ticket_key)
+        first!(request.edit_envelope(), ticket_key)
             .stage_with_key::<ApplicationNoOutputGraph, _, _, _>(
                 NoteDesk { desk: 1 },
                 (),

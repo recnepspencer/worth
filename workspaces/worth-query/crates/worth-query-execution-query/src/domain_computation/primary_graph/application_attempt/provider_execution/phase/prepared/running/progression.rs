@@ -1,3 +1,4 @@
+use super::ApplicationCommitMode;
 use self::session_admission::admit_provider_session;
 use super::WorthQueryRunningApplicationCommit;
 use crate::domain_computation::primary_graph::application_attempt::provider_execution::outcome::WorthQueryProviderProgressionOutcome;
@@ -30,7 +31,7 @@ pub use registered::{
 };
 
 pub struct WorthQueryProgressedApplicationCommit {
-    dry_run: bool,
+    mode: ApplicationCommitMode,
     original_completion:
         crate::domain_computation::primary_graph::provider::OriginalCompletionReceiver,
     outcome: WorthQueryProviderProgressionOutcome,
@@ -79,10 +80,10 @@ impl WorthQueryProviderProgressionCompletion {
         workflow_settlement_publication: Option<super::LocalWorkflowSettlementPublication>,
         request: worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
         original_completion: crate::domain_computation::primary_graph::provider::OriginalCompletionReceiver,
-        dry_run: bool,
+        mode: ApplicationCommitMode,
     ) -> WorthQueryProgressedApplicationCommit {
         WorthQueryProgressedApplicationCommit {
-            dry_run,
+            mode,
             original_completion,
             outcome: self.outcome,
             workflow_settlement_publication,
@@ -108,7 +109,7 @@ pub struct WorthQueryApplicationCommitProgressionAuthority<
             Schema,
         >,
     outer_application: Option<&'a (dyn std::any::Any + Send + Sync)>,
-    dry_run: bool,
+    mode: ApplicationCommitMode,
     provider: &'a std::sync::Arc<WorthQueryPrimaryGraphProvider>,
     admission: &'a crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation<
         Schema,
@@ -218,7 +219,7 @@ where
 {
     let WorthQueryRunningApplicationCommit {
         completion_storage,
-        dry_run,
+        mode,
         coupled_outputs,
         admission,
         lease,
@@ -255,7 +256,7 @@ where
         allocation_policy,
         held,
         outer_application,
-        dry_run,
+        mode,
     )
     .finish(
         lease,
@@ -263,7 +264,7 @@ where
         workflow_settlement_publication,
         admission.publication_request().clone(),
         original_completion,
-        dry_run,
+        mode,
     );
     completion_storage.complete(actual)
 }
@@ -278,7 +279,7 @@ fn progress_provider_application<Schema, Operation, Input, Scope>(
     allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
     held: Option<&crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>>,
     outer_application: Option<&(dyn std::any::Any + Send + Sync)>,
-    dry_run: bool,
+    mode: ApplicationCommitMode,
 ) -> WorthQueryProviderProgressionCompletion
 where
     Schema: worth_query_installation::facade::ApplicationSchema,
@@ -355,7 +356,7 @@ where
         coupled_outputs: &coupled_outputs,
         application,
         outer_application,
-        dry_run,
+        mode,
         provider,
         admission,
         authorization,

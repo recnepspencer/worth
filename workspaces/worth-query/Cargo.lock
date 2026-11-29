@@ -1551,6 +1551,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "worth-query-court-decl-host-application-graph"
+version = "0.1.0"
+dependencies = [
+ "sha2",
+ "tracking-allocator",
+ "worth-execution",
+ "worth-foundational",
+ "worth-query-cert-replay",
+ "worth-query-declaration",
+ "worth-query-execution",
+ "worth-query-host",
+ "worth-query-installation",
+ "worth-query-package-archive",
+ "worth-query-testkit-certification-application-graph",
+ "worth-query-testkit-certification-canonical",
+ "worth-query-testkit-document-retention",
+ "worth-query-testkit-host",
+ "worth-relational",
+]
+
+[[package]]
 name = "worth-query-court-decl-host-authored-ownership"
 version = "0.1.0"
 dependencies = [
@@ -1615,42 +1636,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-query-court-decl-host-package-archive-replay-application-graph"
-version = "0.1.0"
-dependencies = [
- "sha2",
- "tracking-allocator",
- "worth-execution",
- "worth-foundational",
- "worth-query-cert-replay",
- "worth-query-declaration",
- "worth-query-execution",
- "worth-query-host",
- "worth-query-installation",
- "worth-query-package-archive",
- "worth-query-testkit-certification-application-graph",
- "worth-query-testkit-certification-canonical",
- "worth-query-testkit-document-retention",
- "worth-query-testkit-host",
- "worth-relational",
-]
-
-[[package]]
-name = "worth-query-court-decl-host-package-archive-replay-workflow-approval"
-version = "0.1.0"
-dependencies = [
- "worth-execution",
- "worth-query-admission",
- "worth-query-decl",
- "worth-query-execution",
- "worth-query-host",
- "worth-query-testkit-certification-application-graph",
- "worth-query-testkit-document-retention",
- "worth-query-testkit-host",
- "worth-relational",
-]
-
-[[package]]
 name = "worth-query-court-decl-host-persistent-naming"
 version = "0.1.0"
 dependencies = [
@@ -1687,6 +1672,21 @@ dependencies = [
  "worth-query-execution",
  "worth-query-host",
  "worth-query-testkit-document-retention",
+]
+
+[[package]]
+name = "worth-query-court-decl-host-workflow-approval"
+version = "0.1.0"
+dependencies = [
+ "worth-execution",
+ "worth-query-admission",
+ "worth-query-decl",
+ "worth-query-execution",
+ "worth-query-host",
+ "worth-query-testkit-certification-application-graph",
+ "worth-query-testkit-document-retention",
+ "worth-query-testkit-host",
+ "worth-relational",
 ]
 
 [[package]]
@@ -2214,6 +2214,7 @@ dependencies = [
 name = "worth-query-host"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "sha2",
  "worth-execution",
  "worth-foundational",
@@ -2225,6 +2226,7 @@ dependencies = [
  "worth-query-execution",
  "worth-query-installation",
  "worth-query-macros",
+ "worth-query-package-archive",
  "worth-query-publication",
  "worth-relational",
  "worth-runtime-bridge",

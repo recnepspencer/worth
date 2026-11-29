@@ -1,9 +1,9 @@
 // Ordering refusals retain their installed subjects and scopes through the consumer entry.
 pub use mutation::{
-    AuthoredStageExecutionCause, WorthQueryDerivedEditStageKey, WorthQueryEditEnvelope,
+    AuthoredStageExecutionCause, CaptureEditStages, EditStageList, NoEditStages, WorthQueryDerivedEditStageKey, WorthQueryEditEnvelope,
     WorthQueryEditEnvelopeExecutionDenial, WorthQueryEditEnvelopeOutcome,
     WorthQueryEditEnvelopeReceipt, WorthQueryEditEnvelopeSubject,
-    WorthQueryEditStageAdmissionDenial, WorthQueryEditStageControls,
+    WorthQueryEditStageControls,
     WorthQueryEditStageDomainDenial, WorthQueryEditStageExecutionDenial,
     WorthQueryEditStageResultDenial, WorthQueryEditStageToken, WorthQueryExplicitEditStageKey,
     WorthQueryKeyedEditEnvelope, WorthQueryRuntimeEditEnvelope, WorthQuerySharedEditStageKey,

@@ -32,30 +32,45 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
         Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
         Input: ApplicationCapabilityRequest<Schema, Capability> + Clone + 'static,
     {
-        let scope = self.fresh_scope();
-        let principal = self.call_principal();
-        let request = self.request_as(&principal, &scope);
-        self.with_funded_advancement(&scope, |phase| {
-            request.admit_read_access_in_advancement::<Binding, _, _, _>(&phase, access)
-        })
-        .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest)?
+        self.authority()
+            .admit_read_access::<Binding, _, _, _>(access)
+    }
+}
+
+pub struct SessionResources<'call, 'home, Schema: ApplicationSchema, Program> {
+    session: &'call WorthQueryHostSession<'home, Schema, Program>,
+}
+
+impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Schema, Program> {
+    pub fn resources(&self) -> SessionResources<'_, 'home, Schema, Program> {
+        SessionResources { session: self }
     }
 
-    /// Open the installed resource family with the session's branch, principal,
-    /// cancellation, deadline and lease. Actions in one callback share its budget.
-    /// Return owned custody or a staged writeback from the callback before
-    /// opening another session operation.
     pub fn with_resources<R>(
         &self,
         use_resources: impl FnOnce(WorthQueryApplicationResourcesRequest<'_, '_, '_, Schema>) -> R,
     ) -> Result<R, WorthQueryAdvancementDenial> {
-        let scope = self.fresh_scope();
-        let principal = self.call_principal();
-        let lease = self.open_lease(&scope)?;
+        self.resources().with_request(use_resources)
+    }
+}
+
+impl<Schema: ApplicationSchema, Program> SessionResources<'_, '_, Schema, Program> {
+    /// Open the installed resource family with the session's branch, principal,
+    /// cancellation, deadline and lease. Actions in one callback share its budget.
+    /// Return owned custody or a staged writeback from the callback before
+    /// opening another session operation.
+    pub fn with_request<R>(
+        &self,
+        use_resources: impl FnOnce(WorthQueryApplicationResourcesRequest<'_, '_, '_, Schema>) -> R,
+    ) -> Result<R, WorthQueryAdvancementDenial> {
+        let scope = self.session.fresh_scope();
+        let principal = self.session.call_principal();
+        let lease = self.session.open_lease(&scope)?;
         Ok(use_resources(
-            self.home
-                .primary_graph()
-                .application_resources(&principal, &scope, self.branch())
+            self.session
+                .home
+                .graph_runtime()
+                .application_resources(&principal, &scope, self.session.branch())
                 .with_execution_lease(lease),
         ))
     }

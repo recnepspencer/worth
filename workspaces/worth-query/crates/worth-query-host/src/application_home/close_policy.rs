@@ -77,7 +77,7 @@ impl HomeCloseFunding {
     pub(super) fn from_home<Schema: ApplicationSchema, Program>(
         home: &WorthQueryApplicationHome<Schema, Program>,
     ) -> Option<Self> {
-        let graph = home.primary_graph();
+        let graph = home.graph_runtime();
         Some(Self {
             policy: graph.installed_execution_policy()?,
             authority: graph.execution_authority_handle(),

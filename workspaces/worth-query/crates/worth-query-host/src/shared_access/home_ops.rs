@@ -104,9 +104,9 @@ where
         let (namespace, incarnation, seq) = self.next_scope_access_occurrence()?;
         let grant_id = derive_grant_id(namespace, incarnation, seq, &scope_key, &principal)?;
         let (_cancel, request_scope) =
-            owner_request_scope(self.primary_graph().runtime_clock().admission_clock());
+            owner_request_scope(self.graph_runtime().runtime_clock().admission_clock());
         let owner =
-            Program::authenticate_owner(self.primary_graph().installed_schema(), &request_scope)?;
+            Program::authenticate_owner(self.graph_runtime().installed_schema(), &request_scope)?;
         let watch_ctx = RemoteWatchContext {
             grant_id: &grant_id,
             scope: &scope,
@@ -149,7 +149,7 @@ where
                 SourceExpectation = worth_query_declaration::facade::application_operation::NoApplicationMutationSource,
             >,
 {
-        let graph = self.primary_graph();
+        let graph = self.graph_runtime();
         let policy =
             crate::session::lease::default_session_policy(graph.installed_execution_policy());
         let lease = crate::session::lease::open_policy_lease(graph, policy, request_scope)
@@ -195,12 +195,12 @@ where
         let digest: [u8; 32] = operation.finalize().into();
         let seq = u64::from_be_bytes(std::array::from_fn(|index| digest[index]));
         let (_cancel, request_scope) =
-            owner_request_scope(self.primary_graph().runtime_clock().admission_clock());
+            owner_request_scope(self.graph_runtime().runtime_clock().admission_clock());
         let owner =
-            Program::authenticate_owner(self.primary_graph().installed_schema(), &request_scope)?;
+            Program::authenticate_owner(self.graph_runtime().installed_schema(), &request_scope)?;
         let intent = Program::build_revoke_mutation_intent(grant_id)?;
         let key = Program::revoke_idempotency_key(grant_id, seq);
-        let graph = self.primary_graph();
+        let graph = self.graph_runtime();
         let policy =
             crate::session::lease::default_session_policy(graph.installed_execution_policy());
         let lease = crate::session::lease::open_policy_lease(graph, policy, &request_scope)

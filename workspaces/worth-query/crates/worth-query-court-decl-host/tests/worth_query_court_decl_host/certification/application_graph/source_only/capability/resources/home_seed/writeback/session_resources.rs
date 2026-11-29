@@ -29,7 +29,13 @@ fn session_resource_result_can_be_retained_and_written_back() {
         .open_in_advancement(&phase)
     })
     .unwrap()
-    .unwrap();
+    .unwrap_or_else(|refused| {
+        let phase = refused.phase();
+        panic!(
+            "fixture opening refused: {}; preparation: {:?}; Native schema: {:?}",
+            phase.detail(), phase.preparation_denial(), phase.native_preparation_denial()
+        );
+    });
     let scope = request_scope();
     let actor = authenticate(&home, 1, &scope);
     let session = home.session(&actor);
@@ -42,7 +48,7 @@ fn session_resource_result_can_be_retained_and_written_back() {
                 Some(0),
             ));
     assert!(!matches!(
-        exhausted.with_resources(|resources| resources.start::<Resource>(99)),
+        exhausted.resources().with_request(|resources| resources.start::<Resource>(99)),
         Ok(Ok(_))
     ));
     assert_eq!(contacts.resource.counts(), (0, 0, 0));
@@ -59,7 +65,7 @@ fn session_resource_result_can_be_retained_and_written_back() {
             .unwrap()
     };
     let (staged, mut handle) = session
-        .with_resources(|resources| {
+        .resources().with_request(|resources| {
             // This installed definition specifies all twelve policy families.
             let mut handle = resources.start::<Resource>(41).unwrap_or_else(|stop| {
                 panic!("resource start refused: {:?}", stop.into_parts().1.kind())
@@ -104,7 +110,7 @@ fn session_resource_result_can_be_retained_and_written_back() {
     );
     let selected = session.snapshot().unwrap().selected_commit().clone();
     let publications = home
-        .performed_publication_page(&execution, None, std::num::NonZeroUsize::new(16).unwrap())
+        .streams().performed_publication_page(&execution, None, std::num::NonZeroUsize::new(16).unwrap())
         .unwrap();
     assert!(publications
         .rows()
@@ -112,7 +118,7 @@ fn session_resource_result_can_be_retained_and_written_back() {
         .any(|row| row.commit().identity() == &selected));
     drop(publications);
     session
-        .with_resources(|resources| resources.close(&mut handle))
+        .resources().with_request(|resources| resources.close(&mut handle))
         .unwrap()
         .unwrap();
     home.close(&execution).unwrap().reclaim();

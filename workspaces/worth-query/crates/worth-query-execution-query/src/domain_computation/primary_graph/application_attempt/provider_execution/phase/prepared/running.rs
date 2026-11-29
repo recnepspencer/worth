@@ -1,3 +1,4 @@
+use super::ApplicationCommitMode;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_admission::facade::basis::{
@@ -46,7 +47,7 @@ pub struct WorthQueryRunningApplicationCommit<
     Scope,
 > {
     completion_storage: completion_storage::ApplicationCommitCompletionStorage,
-    dry_run: bool,
+    mode: ApplicationCommitMode,
     coupled_outputs: crate::domain_computation::primary_graph::application_attempt::coupled_outputs::DeclaredCoupledOutputDemands,
     admission: crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation<
         Schema,
@@ -80,14 +81,14 @@ pub fn start_managed_application_commit<Schema, Operation, Input, Scope>(
 where
     Schema: ApplicationSchema,
 {
-    start_application_commit(phase, application, prepared, false)
+    start_application_commit(phase, application, prepared, ApplicationCommitMode::Publish)
 }
 
 pub(super) fn start_application_commit<Schema, Operation, Input, Scope>(
     phase: &WorthQueryAdvancementPhase<'_>,
     application: &dyn crate::ports::ApplicationRuntimeRef<Schema>,
     prepared: WorthQueryPreparedApplicationCommit<Schema, Operation, Input, Scope>,
-    dry_run: bool,
+    mode: ApplicationCommitMode,
 ) -> Result<
     WorthQueryRunningApplicationCommit<Schema, Operation, Input, Scope>,
     WorthQueryApplicationCommitOutcome,
@@ -109,7 +110,7 @@ where
         idempotency,
         aftermath_causality,
     } = prepared;
-    if dry_run && coupled_outputs.is_declared() {
+    if mode.is_dry_run() && coupled_outputs.is_declared() {
         return Err(denied_with_detail(
             DenialStage::ProposalBinding,
             "dry-run requires an intent without coupled or authored publication stages",
@@ -163,7 +164,7 @@ where
         &request_bridge,
         application.runtime.product_runtime.source(),
     );
-    let running = if dry_run {
+    let running = if mode.is_dry_run() {
         run_admission.admit_application_dry_run(&operation, attempt, read_request, execution)
     } else {
         run_admission.admit_direct(&operation, attempt, read_request, execution)
@@ -186,7 +187,7 @@ where
     };
     Ok(WorthQueryRunningApplicationCommit {
         completion_storage,
-        dry_run,
+        mode,
         coupled_outputs,
         admission,
         lease,

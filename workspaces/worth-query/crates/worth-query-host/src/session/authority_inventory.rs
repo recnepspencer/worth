@@ -42,7 +42,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
         Field: RecordSelection,
         Field::Value: Clone,
     {
-        observe_inventory(self, question)
+        self.authority().explain_principal_authority(question)
     }
 }
 
@@ -67,4 +67,23 @@ where
         })
         .map_err(WorthQueryEligibilityDenial::ExecutionRequest)?
         .map_err(WorthQueryEligibilityDenial::Observation)
+}
+
+impl<Schema: ApplicationSchema, Program> super::SessionAuthority<'_, '_, Schema, Program> {
+    /// Every installed ability and capability the question's subject may
+    /// exercise on its scope now, with the allowing paths or the policy
+    /// cause of each refusal. Refuses `RosterNotDisclosed` before reading
+    /// anything about the subject when this session's principal does not
+    /// hold the disclosure ability on the scope.
+    pub fn explain_principal_authority<Context, Field>(
+        &self,
+        question: &WorthQueryAuthorityQuestion<Schema, Context, Field>,
+    ) -> Result<WorthQueryAuthorityInventory, WorthQueryEligibilityDenial>
+    where
+        Context: ApplicationBindingContext<Schema>,
+        Field: RecordSelection,
+        Field::Value: Clone,
+    {
+        observe_inventory(self.session, question)
+    }
 }

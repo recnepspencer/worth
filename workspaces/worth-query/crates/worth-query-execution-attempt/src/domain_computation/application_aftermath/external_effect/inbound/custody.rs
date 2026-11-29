@@ -72,7 +72,7 @@ pub use accepted::WorthQueryAcceptedInboundOccurrence;
 pub enum WorthQueryInboundCustodyAdmission {
     New(Arc<WorthQueryAcceptedInboundOccurrence>, bool),
     Duplicate(Arc<WorthQueryAcceptedInboundOccurrence>),
-    CompactTerminalReplay(WorthQueryInboundOccurrenceClaims),
+    CompactTerminalReplay(WorthQueryInboundOccurrenceClaims, bool),
     MessageIdentityConflict,
     CorrelationAlreadyOwned,
     CapacityExhausted,
@@ -130,7 +130,7 @@ struct CompactTerminalMessage {
     expiry: Option<(Instant, u64)>,
     charged_bytes: u64,
     original_world: CompositeCommitIdentity,
-    completion_world: CompositeCommitIdentity,
+    completion_world: Option<CompositeCommitIdentity>,
 }
 
 pub mod cleanup;
@@ -198,7 +198,7 @@ impl WorthQueryInboundCustody {
                 if compact.operation == operation
                     && compact.signed_meaning_digest == claims.signed_meaning_digest
                 {
-                    WorthQueryInboundCustodyAdmission::CompactTerminalReplay(claims.clone())
+                    WorthQueryInboundCustodyAdmission::CompactTerminalReplay(claims.clone(), compact.completion_world.is_none())
                 } else {
                     WorthQueryInboundCustodyAdmission::MessageIdentityConflict
                 },

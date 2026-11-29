@@ -90,6 +90,10 @@ macro_rules! __worth_query_principal_registry_records {
             }
         }
 
+        impl $crate::PrincipalModel<$Schema> for Registry {
+            type Context = $Context;
+        }
+
         /// Seeds one principal and its account through `bind_principal`, then
         /// enrolls the principal in `directory`: the shape `OnboardPrincipal`
         /// commits at runtime. `principal_key` is the principal's entity key.

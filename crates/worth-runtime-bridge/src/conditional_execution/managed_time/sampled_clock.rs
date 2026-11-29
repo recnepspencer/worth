@@ -33,6 +33,12 @@ impl BridgeSampledClock {
         MonotonicClock::from_sampler(Arc::clone(&self.sampler)).deadline_at_coordinate(at)
     }
 
+    pub(super) fn current_deadline(&self) -> Option<MonotonicDeadline> {
+        let now = self.sampler.monotonic();
+        now.cmp_same_epoch(self.origin).ok()?;
+        MonotonicClock::from_sampler(Arc::clone(&self.sampler)).deadline_at_coordinate(now)
+    }
+
     pub(super) fn coordinate(&self) -> Result<u64, BridgeManagedTemporalDenial> {
         ClockTick::from_monotonic_elapsed(self.origin, self.sampler.monotonic())
             .map(ClockTick::get)

@@ -144,11 +144,10 @@ fn restart(case: Case, test: &str) {
     })
     .unwrap()
     .unwrap_or_else(|refused| {
-        use worth_query_host::facade::WorthQueryApplicationHomeOpenRefusedPhase as Phase;
-        if let Phase::ExistingNativeFinalization { .. } = refused.phase() {
+        if refused.phase().existing_native_finalization_denial().is_some() {
             opening_failed("restart latest-Native family readmission", &refused);
         }
-        if let Phase::ExistingQueryAttachment { .. } = refused.phase() {
+        if refused.phase().existing_query_attachment_detail().is_some() {
             opening_failed("restart selected-World Query attachment", &refused);
         }
         opening_failed("selected Complete restart", &refused)

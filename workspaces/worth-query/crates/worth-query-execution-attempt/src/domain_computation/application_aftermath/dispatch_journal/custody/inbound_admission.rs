@@ -39,6 +39,14 @@ impl QueryInboundJournalAdmission<'_> {
             .get(key)
             .cloned()
     }
+    pub fn is_rejected(&self, key: &QueryInboundMessageKey) -> bool {
+        self.journal
+            .state()
+            .as_ref()
+            .and_then(|state| state.ledger.inbound.messages().get(key))
+            .is_some_and(|message| message.rejected)
+    }
+
     pub fn acknowledge(
         &self,
         key: QueryInboundMessageKey,
@@ -71,6 +79,60 @@ impl QueryInboundJournalAdmission<'_> {
             request,
         )
     }
+    /// Retain a refusal of this exact accepted occurrence without an invented completion.
+    pub fn reject(
+        &self,
+        accepted: &crate::domain_computation::application_aftermath::WorthQueryAcceptedInboundOccurrence,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<(), QueryDispatchJournalDenial> {
+        if !self.journal.is_durable() {
+            return Ok(());
+        }
+        let claims = accepted.claims();
+        let key = QueryInboundMessageKey::from_claims(claims);
+        let source = QueryInboundDispatchSource::from_owner(accepted.owner())?;
+        {
+            let state = self.journal.state();
+            let recorded = state
+                .as_ref()
+                .and_then(|state| state.ledger.inbound.messages().get(&key))
+                .ok_or(QueryDispatchJournalDenial::MalformedFrame)?;
+            if recorded.accepted.claims.signed_meaning_digest != claims.signed_meaning_digest
+                || recorded.accepted.operation != accepted.operation()
+                || recorded.accepted.source != source
+                || recorded.acknowledgement.is_some()
+            {
+                return Err(QueryDispatchJournalDenial::MalformedFrame);
+            }
+            if recorded.rejected {
+                return Ok(());
+            }
+        }
+        self.publish(QueryInboundRecord::Rejected { message: key }, request)
+    }
+
+    pub fn expire_rejected(
+        &self,
+        expiry: crate::domain_computation::application_aftermath::external_effect::inbound::custody::cleanup::ExpiredInboundMessage,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<(), QueryDispatchJournalDenial> {
+        let key = expiry.key();
+        let Some(recorded) = self.message(key) else {
+            return Ok(());
+        };
+        if !recorded.rejected
+            || recorded.accepted.claims.correlation_token != *expiry.correlation().digest().bytes()
+        {
+            return Err(QueryDispatchJournalDenial::MalformedFrame);
+        }
+        self.publish(
+            QueryInboundRecord::Expired {
+                message: key.clone(),
+            },
+            request,
+        )
+    }
+
     pub fn expire(
         &self,
         expiry: crate::domain_computation::application_aftermath::external_effect::inbound::custody::cleanup::ExpiredInboundMessage,
@@ -90,7 +152,12 @@ impl QueryInboundJournalAdmission<'_> {
         {
             return Err(QueryDispatchJournalDenial::MalformedFrame);
         }
-        self.publish(QueryInboundRecord::Expired { message: key.clone() }, request)
+        self.publish(
+            QueryInboundRecord::Expired {
+                message: key.clone(),
+            },
+            request,
+        )
     }
     pub fn publish(
         &self,

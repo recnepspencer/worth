@@ -4,10 +4,12 @@ use crate::domain_computation::primary_graph::application_contribution::{
     WorthQueryAdvancementDenial, WorthQueryAdvancementPhase,
 };
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::inspection::{
-    RelationalBranchSharingInspectionDenial, RelationalRetainedStorageInspectionDenial,
-    RelationalRetainedStorageSharingObservation,
+    RelationalBranchSharingInspectionDenial, RelationalMvccCostScope,
+    RelationalMvccCounterObservation, RelationalRetainedStorageInspectionDenial,
+    RelationalRetainedStorageSharingObservation, ResidencyPressureSnapshot,
 };
 
 /// Resident authoritative owner footprint at a settled publication epoch.
@@ -17,6 +19,7 @@ pub struct WorthQueryRetainedStorageDiagnostics {
     pub held_roots: usize,
     pub reclaimable_roots: usize,
     pub catalog_artifacts: usize,
+    pub residency_pressure: Option<ResidencyPressureSnapshot>,
     /// Unique allocations reachable from live branch heads.
     pub current_root_authoritative_bytes: u64,
     pub held_history_only_authoritative_bytes: u64,
@@ -35,9 +38,52 @@ pub enum WorthQueryRetainedStorageDiagnosticsDenial {
     PublicationBusy,
     InventoryUnavailable,
     ByteBoundOverflow,
+    Branch(crate::basis::WorthQueryProductBranchAdmissionDenial),
+    Counters(RelationalBranchSharingInspectionDenial),
 }
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+    pub fn capture_storage_counter_scope(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        branch: crate::basis::WorthQueryProductBranch,
+    ) -> Result<RelationalMvccCostScope, WorthQueryRetainedStorageDiagnosticsDenial> {
+        use WorthQueryRetainedStorageDiagnosticsDenial as Denial;
+        let execution = phase
+            .checked_execution_request_for(&self.runtime.product_runtime)
+            .map_err(Denial::Advancement)?;
+        let selected = self
+            .on_branch(branch)
+            .select(phase)
+            .map_err(Denial::Branch)?;
+        let identity = selected.product().relational_basis().identity().clone();
+        Ok(self
+            .runtime
+            .primary_provider
+            .graph_ref()
+            .with_runtime(&execution, |runtime| {
+                RelationalMvccCostScope::capture(runtime, vec![identity])
+            }))
+    }
+
+    pub fn observe_storage_counters(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        baseline: &RelationalMvccCostScope,
+    ) -> Result<RelationalMvccCounterObservation, WorthQueryRetainedStorageDiagnosticsDenial> {
+        use WorthQueryRetainedStorageDiagnosticsDenial as Denial;
+        let execution = phase
+            .checked_execution_request_for(&self.runtime.product_runtime)
+            .map_err(Denial::Advancement)?;
+        self.runtime
+            .primary_provider
+            .graph_ref()
+            .with_runtime(&execution, |runtime| {
+                runtime.observe_mvcc_counters(baseline)
+            })
+            .map_err(Denial::Counters)
+    }
+
     pub fn inspect_retained_storage(
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
@@ -51,9 +97,15 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .primary_provider
             .graph_ref()
             .with_runtime(&execution, |runtime| {
-                runtime.observe_retained_storage_with_sharing()
+                runtime
+                    .observe_retained_storage_with_sharing()
+                    .map(|observation| {
+                        WorthQueryRetainedStorageDiagnostics::from_native(
+                            observation,
+                            runtime.residency_pressure(),
+                        )
+                    })
             })
-            .map(WorthQueryRetainedStorageDiagnostics::from_native)
             .map_err(|cause| match cause {
                 RelationalRetainedStorageInspectionDenial::PublicationBusy => {
                     Denial::PublicationBusy
@@ -69,13 +121,17 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 }
 
 impl WorthQueryRetainedStorageDiagnostics {
-    fn from_native(observation: RelationalRetainedStorageSharingObservation) -> Self {
+    fn from_native(
+        observation: RelationalRetainedStorageSharingObservation,
+        residency_pressure: Option<ResidencyPressureSnapshot>,
+    ) -> Self {
         let retained = observation.retained;
         Self {
             current_roots: retained.current_roots,
             held_roots: retained.held_roots,
             reclaimable_roots: retained.reclaimable_roots,
             catalog_artifacts: retained.catalog_artifacts,
+            residency_pressure,
             current_root_authoritative_bytes: retained.current_root_authoritative_bytes,
             held_history_only_authoritative_bytes: retained.held_history_only_authoritative_bytes,
             reclaimable_only_authoritative_bytes: retained.reclaimable_only_authoritative_bytes,

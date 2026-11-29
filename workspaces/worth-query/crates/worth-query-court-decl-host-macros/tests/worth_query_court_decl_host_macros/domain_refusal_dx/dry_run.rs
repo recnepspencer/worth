@@ -40,6 +40,7 @@ fn assert_dry_runs(home: &StockHome, clock: &WorthQueryAdmissionClock, path: Opt
     let before = path.map(persisted_files);
     let quantity = BIN_CAPACITY + 50;
     let denial = session
+        .compute()
         .dry_run(ReceiveLot { lot: 1, quantity })
         .unwrap_err();
     let WorthQuerySessionRunDenial::Uncommitted(WorthQueryApplicationUncommitted::Denied(commit)) =
@@ -59,6 +60,7 @@ fn assert_dry_runs(home: &StockHome, clock: &WorthQueryAdmissionClock, path: Opt
 
     for _ in 0..2 {
         session
+            .compute()
             .dry_run(ReceiveLot {
                 lot: 1,
                 quantity: BIN_CAPACITY,
@@ -109,4 +111,57 @@ fn persisted_files(home: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut files = BTreeMap::new();
     collect(home, &mut files);
     files
+}
+
+#[test]
+fn program_typed_home_refuses_an_unchecked_invariant_under_parallel_placement() {
+    use super::{program, schema::ReadLot};
+    use std::{num::NonZeroUsize, sync::Arc};
+    use worth_query_host::facade::{
+        runtime::{ExecutionAuthority, ExecutionAuthorityConfig},
+        ExecutionPlacement,
+    };
+
+    let clock = WorthQueryAdmissionClock::system();
+    let workers = NonZeroUsize::new(2).unwrap();
+    let placement = ExecutionPlacement::Parallel {
+        max_workers: workers,
+    };
+    let authority = Arc::new(
+        ExecutionAuthority::try_construct(ExecutionAuthorityConfig {
+            max_workers: workers,
+            charged_memory_bytes: None,
+        })
+        .unwrap(),
+    );
+    let home = worth_query_host::Home::<program::StockProgram>::open_memory(
+        program::config(&clock)
+            .with_execution_authority(authority)
+            .with_execution_placement(placement),
+    )
+    .unwrap();
+    let session = home
+        .local_session(program::local_principal("owner"), &clock)
+        .unwrap()
+        .with_placement(placement);
+    let intent = ReceiveLot {
+        lot: 1,
+        quantity: BIN_CAPACITY,
+    };
+    let denied = session.compute().dry_run(intent.clone()).unwrap_err();
+    assert!(matches!(
+        denied,
+        WorthQuerySessionRunDenial::Uncommitted(WorthQueryApplicationUncommitted::Denied(ref cause))
+            if matches!(cause.kind(), WorthQueryApplicationCommitDenialKind::ExecutionUncheckedCustomKernel { .. })
+    ));
+    assert_eq!(session.query(ReadLot { lot: 1 }).unwrap()[0].quantity, 40);
+    let serial = session.with_placement(ExecutionPlacement::Serial);
+    serial.compute().dry_run(intent.clone()).unwrap();
+    serial.run(intent).unwrap();
+    assert_eq!(
+        serial.query(ReadLot { lot: 1 }).unwrap()[0].quantity,
+        BIN_CAPACITY
+    );
+    home.retire(placement.apply_to(worth_query_host::facade::DEFAULT_HOST_EXECUTION_POLICY))
+        .unwrap_or_else(|refused| panic!("retiring the program-typed Home refused: {refused:?}"));
 }

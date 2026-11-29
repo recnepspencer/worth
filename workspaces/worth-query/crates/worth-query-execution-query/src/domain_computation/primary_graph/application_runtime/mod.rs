@@ -97,7 +97,7 @@ pub struct WorthQueryPrimaryGraphApplicationRuntimeFields<Schema> {
     pub post_conditional_teardown: teardown::ApplicationPostConditionalTeardown,
     pub mutation_handlers: super::handler::InstalledMutationHandlerRegistry<Schema>,
     pub mutation_projection:
-        super::WorthQueryApplicationInvariantProjectionAuthority<Schema>,
+        super::WorthQueryApplicationProjectionAuthority<Schema>,
     pub installed_producers:
         super::application_contribution::WorthQueryInstalledApplicationProducerRegistry<Schema>,
     pub output_teardown: teardown::ApplicationOutputTeardown,

@@ -18,7 +18,7 @@ pub fn publish_definition_on_program_lane<Provider>(
         super::super::adapters::CourtroomClock,
     >,
     invariant: &std::sync::Arc<
-        primary_graph::WorthQueryApplicationInvariantProjectionAuthority<TemporalHostSchema>,
+        primary_graph::WorthQueryApplicationProjectionAuthority<TemporalHostSchema>,
     >,
     selected: primary_graph::WorthQuerySelectedProductOperation<'_, TemporalHostSchema>,
     input: &str,
@@ -59,7 +59,7 @@ pub fn commit_definition_on_program_lane<Provider>(
         super::super::adapters::CourtroomClock,
     >,
     invariant: &std::sync::Arc<
-        primary_graph::WorthQueryApplicationInvariantProjectionAuthority<TemporalHostSchema>,
+        primary_graph::WorthQueryApplicationProjectionAuthority<TemporalHostSchema>,
     >,
     selected: primary_graph::WorthQuerySelectedProductOperation<'_, TemporalHostSchema>,
     input: &str,

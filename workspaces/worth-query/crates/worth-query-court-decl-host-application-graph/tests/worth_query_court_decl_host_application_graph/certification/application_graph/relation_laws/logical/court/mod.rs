@@ -52,7 +52,7 @@ fn equal_logical_answer_does_not_lend_a_stale_physical_source_to_a_candidate() {
     let scope = request_scope();
     let principal = authenticate_operator(world.application.installed_schema(), &scope);
     let command = 511_u64;
-    let mut request = world
+    let request = world
         .application
         .runtime()
         .request(&principal, &scope)
@@ -90,9 +90,8 @@ fn equal_logical_answer_does_not_lend_a_stale_physical_source_to_a_candidate() {
         }
     }
     assert_eq!(read::committed(&world).edges, before);
-    drop(request);
     let command = 515_u64;
-    let mut request = world
+    let request = world
         .application
         .runtime()
         .request(&principal, &scope)
@@ -119,7 +118,6 @@ fn equal_logical_answer_does_not_lend_a_stale_physical_source_to_a_candidate() {
         ),
         "an unrelated physical cohort must not stale this source"
     );
-    drop(request);
     drop(principal);
     world.close();
 }

@@ -1,7 +1,7 @@
 //! Typed C admission and D execution use the existing mutation entry owners.
 use super::*;
 use crate::application_entry::mutation::{
-    authorization::WorthQueryBindingAdmission, preparation::CandidatePreparation,
+    preparation::CandidatePreparation,
     WorthQueryApplicationMutationRequest,
 };
 type Failure = crate::application_entry::WorthQueryPerformedMutationExecutionDenial;
@@ -18,8 +18,8 @@ where
             I::Binding,
         >,
     <I::Binding as ApplicationMutationBinding<S>>::Input: Clone + Send + Sync,
-    <I::Binding as ApplicationMutationBinding<S>>::Result: Send + Sync,
-    <I::Binding as ApplicationMutationBinding<S>>::Denial: Send + Sync,
+    <I::Binding as ApplicationMutationBinding<S>>::Result: Send,
+    <I::Binding as ApplicationMutationBinding<S>>::Denial: Send,
     <I::Binding as ApplicationMutationBinding<S>>::ScopeBinding: ApplicationMutationScopeResolution<
         S,
         <I::Binding as ApplicationMutationBinding<S>>::PrincipalIdentity,
@@ -52,38 +52,27 @@ where
         let input = self.input.get_or_init(|| input);
         Ok(ApplicationEditStageIntent::new::<S, I::Binding, R>(input).with_stage_key(key))
     }
-    fn retain_commit(&self) -> stage_values::StageCustody {
-        self.values.retain_commit()
+    fn retain_commit(&self) {
+        self.values.retain_commit();
     }
 
     fn take_failure(
         &self,
         brand: &Arc<()>,
-        ordinal: usize,
         outcome: WorthQueryApplicationUncommitted,
     ) -> Result<WorthQueryEditEnvelopeOutcome, WorthQueryApplicationUncommitted> {
-        if let Some(cause) = self.take_stage_admission_denial() {
-            return Ok(WorthQueryEditEnvelopeOutcome::StageAdmissionDenied(
-                WorthQueryEditStageAdmissionDenial {
-                    cause: WorthQueryEditEnvelopeExecutionDenial::stage(
-                        ordinal,
-                        I::Binding::IDENTITY,
-                        cause,
-                    ),
-                    outcome,
-                },
-            ));
-        }
         match self.values.take_run() {
-            Some(AuthoredStageRun::DomainDenied { identity, denial }) => Ok(
+            Some(AuthoredStageRun::DomainDenied { identity, denial }) => {
+                self.values.retain_denial(denial);
+                Ok(
                 WorthQueryEditEnvelopeOutcome::DomainDenied(WorthQueryEditStageDomainDenial {
                     identity,
                     binding: I::Binding::IDENTITY,
                     brand: brand.clone(),
-                    _custody: self.values.retain_denial(denial),
                     outcome: Some(outcome),
                 }),
-            ),
+                )
+            }
             Some(AuthoredStageRun::ExecutionDenied(failure)) => {
                 Ok(WorthQueryEditEnvelopeOutcome::StageExecutionDenied(
                     WorthQueryEditStageExecutionDenial { failure, outcome },
@@ -248,7 +237,7 @@ where
                         result, identity: stage_identity, receipt: Some(receipt.clone()),
                     }));
                 Ok(WorthQueryEditEnvelopeOutcome::Committed(WorthQueryEditEnvelopeReceipt {
-                    receipt, stages: Vec::new(), brand,
+                    receipt, stage_count: 0, brand,
                 }))
             }
             Err(outcome) => Ok(WorthQueryEditEnvelopeOutcome::Uncommitted(outcome)),

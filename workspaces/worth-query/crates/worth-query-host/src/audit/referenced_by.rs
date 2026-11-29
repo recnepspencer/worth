@@ -88,7 +88,7 @@ where
         intent: Intent,
     ) -> Result<WorthQueryReferencedBy<Intent::Row>, WorthQueryReferencedByDenial> {
         let (referenced_entity, relations) =
-            incoming_relations::<Schema, Intent>(self.home.primary_graph())?;
+            incoming_relations::<Schema, Intent>(self.home.graph_runtime())?;
         let rows = self
             .query(intent)
             .map_err(WorthQueryReferencedByDenial::Query)?;
@@ -116,7 +116,7 @@ where
             + 'static,
     {
         let (referenced_entity, relations) =
-            incoming_relations::<Schema, Intent>(self.home.primary_graph())?;
+            incoming_relations::<Schema, Intent>(self.home.graph_runtime())?;
         let (capability, operation, input) = access.into_parts();
         let rows = self
             .query_governed(intent, capability, operation, input)
@@ -136,7 +136,7 @@ impl<Schema: ApplicationSchema, Program> WorthQuerySessionSnapshot<'_, '_, Schem
         intent: Intent,
     ) -> Result<WorthQueryReferencedBy<Intent::Row>, WorthQueryReferencedByDenial> {
         let (referenced_entity, relations) =
-            incoming_relations::<Schema, Intent>(self.session.home.primary_graph())?;
+            incoming_relations::<Schema, Intent>(self.session.home.graph_runtime())?;
         let rows = self
             .query(intent)
             .map_err(WorthQueryReferencedByDenial::Query)?;

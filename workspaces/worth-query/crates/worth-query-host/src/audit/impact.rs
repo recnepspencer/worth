@@ -315,6 +315,6 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
         &self,
         entity: ApplicationEntityRef<Schema, Entity>,
     ) -> WorthQueryEntityImpact {
-        WorthQueryEntityImpact::of(self.home.primary_graph().installed_schema(), entity)
+        WorthQueryEntityImpact::of(self.home.graph_runtime().installed_schema(), entity)
     }
 }

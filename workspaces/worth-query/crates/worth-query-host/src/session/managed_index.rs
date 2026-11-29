@@ -2,6 +2,9 @@
 //! preserving session execution policies and result ceilings across open and refresh.
 use std::num::NonZeroUsize;
 
+mod governed_watch;
+pub use governed_watch::GovernedManagedWatch;
+
 use worth_query_declaration::facade::{
     application_capability::{ApplicationCapabilityRef, ApplicationCapabilityRequest},
     application_query::{
@@ -22,7 +25,7 @@ use worth_query_publication::facade::application_entry::{
     WorthQueryApplicationRequest, WorthQueryApplicationRequestQueryDenial,
 };
 
-use super::{QueryBinding, QueryMarker, QueryRow, QueryScope, WorthQueryHostSession};
+use super::{QueryBinding, QueryMarker, QueryRow, QueryScope, SessionLive, WorthQueryHostSession};
 
 /// Every non-`Pending`/non-`Delivered` refusal from
 /// [`WorthQueryTypedManagedIndexWatch::refresh`].
@@ -237,27 +240,7 @@ where
             >,
         QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
 {
-        let scope = self.fresh_scope();
-        let principal = self.call_principal();
-        let request = self.request_as(&principal, &scope);
-        let query_req = self.limit_query(request.query(intent.clone()));
-        let (initial, watch) = self
-            .with_funded_advancement(&scope, |phase| {
-                query_req.watch_index_with_delivery_in_advancement::<Intent::Index>(
-                    &phase,
-                    self.settings.live_delivery,
-                    self.settings.live_wake.clone(),
-                )
-            })
-            .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest)??;
-        Ok(WorthQueryTypedManagedIndexWatch {
-            intent,
-            watch,
-            result_limit: self.settings.query_result_limit,
-            current: Some(initial.into_rows()),
-            withheld: None,
-            last_notification: None,
-        })
+        self.live().watch(intent)
     }
 
     /// Ensures the managed index backing `parent_intent` is `Ready`, rebuilding
@@ -372,3 +355,46 @@ worth_query_admission::query_denial_report!(
 );
 
 use worth_execution::report::{Disposition::Retry, RetryHint};
+
+impl<'home, Schema: ApplicationSchema, Program> SessionLive<'_, 'home, Schema, Program> {
+    /// Opens an inverse-routed live watch over a managed-index query declared
+    /// with `#[worth_query(..., managed_index = Idx, lanes = OneShotAndLive)]`.
+    pub fn watch<Intent>(
+        &self,
+        intent: Intent,
+    ) -> Result<
+        WorthQueryTypedManagedIndexWatch<Schema, Intent>,
+        WorthQueryApplicationRequestQueryDenial,
+    >
+    where
+        Intent: ApplicationManagedIndexQueryIntent<Schema> + Clone,
+        <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::ScopeBinding:
+            ApplicationQueryScopeResolution<
+                Schema,
+                <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
+            >,
+        QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
+{
+        let scope = self.session.fresh_scope();
+        let principal = self.session.call_principal();
+        let request = self.session.request_as(&principal, &scope);
+        let query_req = self.session.limit_query(request.query(intent.clone()));
+        let (initial, watch) = self.session
+            .with_funded_advancement(&scope, |phase| {
+                query_req.watch_index_with_delivery_in_advancement::<Intent::Index>(
+                    &phase,
+                    self.session.settings.live_delivery,
+                    self.session.settings.live_wake.clone(),
+                )
+            })
+            .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest)??;
+        Ok(WorthQueryTypedManagedIndexWatch {
+            intent,
+            watch,
+            result_limit: self.session.settings.query_result_limit,
+            current: Some(initial.into_rows()),
+            withheld: None,
+            last_notification: None,
+        })
+    }
+}

@@ -54,7 +54,7 @@ fn finish_application_commit_with_delivery<Schema: ApplicationSchema>(
     delivers_product: bool,
 ) -> WorthQueryApplicationCommitOutcome {
     let WorthQueryProgressedApplicationCommit {
-        dry_run,
+        mode,
         original_completion,
         outcome,
         workflow_settlement_publication,
@@ -89,7 +89,7 @@ fn finish_application_commit_with_delivery<Schema: ApplicationSchema>(
                 original,
                 Box::new(application.runtime.bridge.conditional_operations()),
             );
-            if let Some(support) = application.installed_program_support().filter(|_| !dry_run) {
+            if let Some(support) = application.installed_program_support().filter(|_| !mode.is_dry_run()) {
                 retained.retain_for_home(execution, support.obligation_history());
             }
             return WorthQueryApplicationCommitOutcome::CleanupRequired(retained);
@@ -100,7 +100,7 @@ fn finish_application_commit_with_delivery<Schema: ApplicationSchema>(
             "provider progression outcome could not complete commit receipt",
         ))
     });
-    if dry_run {
+    if mode.is_dry_run() {
         return committed;
     }
     // Park after World's commit resolved and before returning the answer.

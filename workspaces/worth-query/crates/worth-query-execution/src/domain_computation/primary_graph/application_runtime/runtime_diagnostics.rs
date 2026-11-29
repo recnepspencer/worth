@@ -50,3 +50,27 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         self.inner.inspect_retained_storage(phase)
     }
 }
+
+impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+    pub fn capture_storage_counter_scope(
+        &self,
+        phase: &crate::facade::application_contribution::WorthQueryAdvancementPhase<'_>,
+        branch: crate::facade::product::WorthQueryProductBranch,
+    ) -> Result<
+        worth_relational::facade::inspection::RelationalMvccCostScope,
+        WorthQueryRetainedStorageDiagnosticsDenial,
+    > {
+        self.inner.capture_storage_counter_scope(phase, branch)
+    }
+
+    pub fn observe_storage_counters(
+        &self,
+        phase: &crate::facade::application_contribution::WorthQueryAdvancementPhase<'_>,
+        baseline: &worth_relational::facade::inspection::RelationalMvccCostScope,
+    ) -> Result<
+        worth_relational::facade::inspection::RelationalMvccCounterObservation,
+        WorthQueryRetainedStorageDiagnosticsDenial,
+    > {
+        self.inner.observe_storage_counters(phase, baseline)
+    }
+}

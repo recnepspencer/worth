@@ -95,7 +95,7 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         &self,
         preview: &'preview WorthQueryPreviewFork<'home, Schema>,
     ) -> Result<&'preview BridgePreviewSessionHandle, WorthQueryPreviewForkDenial> {
-        preview.bridge_handle_on(self.home.primary_graph())
+        preview.bridge_handle_on(self.home.graph_runtime())
     }
 
     /// Observe a typed preview query through Query's Bridge-backed live lane.

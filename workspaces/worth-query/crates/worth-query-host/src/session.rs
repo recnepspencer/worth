@@ -35,20 +35,31 @@ use worth_query_publication::facade::application_entry::{
 
 use crate::application_home::WorthQueryApplicationHome;
 
+mod action;
+mod audit;
+pub use audit::{SessionAudit, SessionAuditDenial};
+mod authority;
+pub use authority::{PrincipalModel, SessionAuthority};
 mod authority_inventory;
+mod batch;
+pub use batch::SessionBatch;
 pub(crate) mod auto_key;
 pub(crate) mod branch_divergence;
 mod capability_eligibility;
 mod change_stream;
+mod collection;
 pub(crate) mod connectivity;
 mod domain_refusal;
 mod eligibility;
-pub use worth_relational::facade::mvcc::DiscardedRelationalCommitCandidate as WorthQueryDryRunReceipt;
+mod compute;
+pub use compute::{SessionCompute, WorthQueryDryRunReceipt};
 mod execution;
 mod historical_snapshot;
 mod home_access;
 mod keyed_refusal;
 pub(crate) mod lease;
+mod live;
+pub use live::SessionLive;
 mod live_governed;
 mod live_open;
 mod live_slot;
@@ -60,12 +71,22 @@ pub(crate) mod page;
 mod preview;
 mod query_execution;
 mod query_intent;
+mod recovery;
+pub use recovery::{RecoveryProgression, SessionRecovery};
+mod relation_law;
 mod renewal;
 mod resources;
+pub use resources::SessionResources;
+mod schedule;
+pub use schedule::{SessionSchedule, SessionScheduleDenial};
+mod settings;
+use settings::SessionSettings;
 mod snapshot;
 mod truth_writeback;
 pub use truth_writeback::QueryTruthWritebackAuthority;
 mod workflow;
+pub use workflow::SessionWorkflows;
+pub(crate) mod workspace;
 pub use auto_key::WorthQueryAutoIdempotencyKey;
 pub use eligibility::{
     WorthQueryEligibilityDenial, WorthQueryEligibilityRoster, WorthQueryEligibilityVerdict,
@@ -77,7 +98,7 @@ pub use live_subscription::{
     WorthQueryTypedLiveSubscription,
 };
 pub use managed_index::{
-    WorthQueryTypedManagedIndexRefreshDenial, WorthQueryTypedManagedIndexWatch,
+    GovernedManagedWatch, WorthQueryTypedManagedIndexRefreshDenial, WorthQueryTypedManagedIndexWatch,
 };
 pub use owned_live_subscription::WorthQueryOwnedLiveSubscription;
 pub use owned_session::{WorthQueryOwnedSession, WorthQueryOwnedSessionDenial};
@@ -146,46 +167,7 @@ pub enum WorthQuerySessionRunDenial<DomainDenial> {
 /// configured branch with explicit bounded defaults.
 pub struct WorthQueryHostSession<'home, Schema: ApplicationSchema, Program> {
     pub(crate) home: SessionHome<'home, Schema, Program>,
-    pub(super) settings: SessionSettings<Schema>,
-}
-
-/// Everything a session decides besides the Home it reaches: shared verbatim
-/// by a borrowed session and the per-call sessions of an owned one.
-pub(super) struct SessionSettings<Schema> {
-    pub(super) principal: WorthQueryAuthenticatedExternalPrincipal<Schema>,
-    pub(super) renewal: Option<std::sync::Arc<renewal::RenewingPrincipal<Schema>>>,
-    pub(super) branch: WorthQueryProductBranch,
-    pub(super) clock: WorthQueryAdmissionClock,
-    pub(super) policy: ExecutionRequestPolicy,
-    pub(super) deadline: Option<Instant>,
-    pub(super) cancellation: Option<WorthQueryCancellationToken>,
-    pub(super) live_buffer_capacity: usize,
-    pub(super) live_maximum_results: Option<usize>,
-    pub(super) live_delivery:
-        Option<worth_query_execution::facade::primary_graph::BridgeLiveSubscriptionOptions>,
-    pub(super) live_wake: Option<
-        std::sync::Arc<worth_query_execution::facade::primary_graph::BridgeLiveSubscriptionWake>,
-    >,
-    pub(super) query_result_limit: Option<NonZeroUsize>,
-}
-
-impl<Schema> Clone for SessionSettings<Schema> {
-    fn clone(&self) -> Self {
-        Self {
-            principal: self.principal.clone(),
-            renewal: self.renewal.clone(),
-            branch: self.branch,
-            clock: self.clock.clone(),
-            policy: self.policy,
-            deadline: self.deadline,
-            cancellation: self.cancellation.clone(),
-            live_buffer_capacity: self.live_buffer_capacity,
-            live_maximum_results: self.live_maximum_results,
-            live_delivery: self.live_delivery,
-            live_wake: self.live_wake.clone(),
-            query_result_limit: self.query_result_limit,
-        }
-    }
+    settings: SessionSettings<Schema>,
 }
 
 impl<Schema: ApplicationSchema, Program> Clone for WorthQueryHostSession<'_, Schema, Program> {
@@ -207,7 +189,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         let principal = principal.borrow().clone();
         let clock = principal.clock().clone();
         let policy =
-            lease::default_session_policy(self.primary_graph().installed_execution_policy());
+            lease::default_session_policy(self.graph_runtime().installed_execution_policy());
         WorthQueryHostSession {
             home: SessionHome::of_home(self),
             settings: SessionSettings {
@@ -230,7 +212,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
 
 impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Schema, Program> {
     /// The Home this session borrows; `None` inside a call of an owned session.
-    pub const fn home(&self) -> Option<&'home WorthQueryApplicationHome<Schema, Program>> {
+    pub(crate) const fn home(&self) -> Option<&'home WorthQueryApplicationHome<Schema, Program>> {
         self.home.home()
     }
 
@@ -353,7 +335,7 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         scope: &'a WorthQueryRequestScope,
     ) -> WorthQueryApplicationRequest<'home, 'a, 'a, Schema> {
         self.home
-            .primary_graph()
+            .graph_runtime()
             .request(principal, scope)
             .on_branch(self.settings.branch)
     }
@@ -362,7 +344,7 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         &self,
         scope: &WorthQueryRequestScope,
     ) -> Result<ExecutionResourceLease<'home>, WorthQueryAdvancementDenial> {
-        lease::open_policy_lease(self.home.primary_graph(), self.settings.policy, scope)
+        lease::open_policy_lease(self.home.graph_runtime(), self.settings.policy, scope)
     }
 
     pub(crate) fn with_funded_advancement<R>(
@@ -370,7 +352,7 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         scope: &WorthQueryRequestScope,
         body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
     ) -> Result<R, WorthQueryAdvancementDenial> {
-        lease::with_policy_advancement(self.home.primary_graph(), self.settings.policy, scope, body)
+        lease::with_policy_advancement(self.home.graph_runtime(), self.settings.policy, scope, body)
     }
 }
 

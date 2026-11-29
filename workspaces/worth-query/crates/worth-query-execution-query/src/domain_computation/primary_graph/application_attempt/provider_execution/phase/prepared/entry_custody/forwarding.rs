@@ -91,7 +91,12 @@ impl<Schema: ApplicationSchema, Operation, Input, Scope>
         if retain_output_observation {
             entry.program = entry.program.with_output_demand_observation();
         }
-        let dry_run = matches!(causality, ApplicationCommitCausality::DryRun);
+        let mode = match &causality {
+            ApplicationCommitCausality::DryRun => ApplicationCommitMode::DryRun,
+            ApplicationCommitCausality::Ordinary | ApplicationCommitCausality::RecordedCorrection(_) => {
+                ApplicationCommitMode::Publish
+            }
+        };
         let pending = match causality.admit(&entry.program.read_set().admission()) {
             Ok(pending) => pending,
             Err(denial) => return WorthQueryApplicationCommitOutcome::Denied(denial),
@@ -104,7 +109,7 @@ impl<Schema: ApplicationSchema, Operation, Input, Scope>
             allocation_policy,
             coordination,
             outer_application,
-            dry_run,
+            mode,
         )
     }
     pub(crate) fn compare_and_commit_application_inner(

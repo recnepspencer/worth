@@ -69,6 +69,7 @@ pub(super) enum CompletionProgress<'a> {
         PendingCompletion<'a>,
     ),
     NoEffect,
+    Rejected(PendingCompletion<'a>),
     Denied(Denial),
 }
 
@@ -114,6 +115,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 Some(guard),
             ),
             CompletionProgress::NoEffect => (Outcome::NoEffect, None),
+            CompletionProgress::Rejected(guard) => (Outcome::Rejected, Some(guard)),
             CompletionProgress::Denied(denial) => (Outcome::Denied(denial), None),
         }
     }

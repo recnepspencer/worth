@@ -98,24 +98,17 @@ fn retired_bootstrap_completion_format_refuses_existing_home_without_replaying_s
     .unwrap()
     .err()
     .expect("retired development format must refuse");
-    let worth_query_host::facade::WorthQueryApplicationHomeOpenRefusedPhase::ExistingNativeFinalization {
-        query,
-        ..
-    } = refused.phase()
-    else {
-        panic!("actual Native completion admission must refuse: {refused:?}");
-    };
+    let cause = refused.phase().existing_native_finalization_denial()
+        .unwrap_or_else(|| panic!("actual Native completion admission must refuse: {refused:?}"));
     assert_eq!(
-        query.reason().kind(),
+        cause.kind(),
         worth_query_host::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenialKind::CheckpointRecoveryRejected
     );
     assert!(
-        query
-            .reason()
-            .subject()
+        cause.subject()
             .contains("Home bootstrap completion format is unsupported"),
         "typed existing Native refusal: {:?}",
-        query.reason()
+        cause
     );
     assert_eq!(reopened_callbacks.load(Ordering::SeqCst), 0);
     refused

@@ -1,6 +1,5 @@
 use super::*;
-use worth_query_host::facade::WorthQueryApplicationHomeOpenRefusedPhase as RefusedPhase;
-use worth_store_application::{ApplicationHomeOpenRefusal, ApplicationHomePhysicalRefusalKind};
+use worth_store_application::ApplicationHomePhysicalRefusalKind;
 
 #[test]
 fn competing_host_processes_admit_exactly_one_writer_until_process_death() {
@@ -23,18 +22,12 @@ fn competing_host_processes_admit_exactly_one_writer_until_process_death() {
                 &location,
                 build(),
                 initialized.clone(),
-                |opened, _contacts| match opened.as_ref().map_err(|refused| refused.phase()) {
-                    Err(RefusedPhase::Physical {
-                        cause: ApplicationHomeOpenRefusal::Physical(cause),
-                        ..
-                    }) => {
-                        assert_eq!(
-                            cause.kind(),
-                            ApplicationHomePhysicalRefusalKind::MutationOwnerContended
-                        );
-                    }
-                    Err(cause) => panic!("competing Host must report lease contention: {cause:?}"),
-                    Ok(_) => panic!("two processes cannot both serve one Home"),
+                |opened, _contacts| {
+                    let refused = opened.as_ref().err().expect("two processes cannot both serve one Home");
+                    let cause = refused.physical_refusal().unwrap_or_else(|| {
+                        panic!("competing Host must report lease contention: {refused:?}")
+                    });
+                    assert_eq!(cause.kind(), ApplicationHomePhysicalRefusalKind::MutationOwnerContended);
                 },
             );
             assert_eq!(initialized.load(Ordering::SeqCst), 0);

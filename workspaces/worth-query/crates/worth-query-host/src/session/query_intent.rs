@@ -122,7 +122,7 @@ where
         match execution {
             Some(execution) => session
                 .home
-                .primary_graph()
+                .graph_runtime()
                 .with_scoped_execution_request_advancement(
                     execution,
                     session.settings.policy,
@@ -172,7 +172,7 @@ where
     {
         let binding = session
             .home
-            .primary_graph()
+            .graph_runtime()
             .installed_schema()
             .installed_query_binding::<QueryBinding<Schema, Self>>()
             .map_err(WorthQueryApplicationRequestQueryDenial::BindingInstallation)?;
@@ -225,7 +225,7 @@ where
     ) -> Result<[u8; 32], WorthQueryApplicationRequestQueryDenial> {
         let binding = session
             .home
-            .primary_graph()
+            .graph_runtime()
             .installed_schema()
             .installed_query_binding::<QueryBinding<Schema, Self>>()
             .map_err(WorthQueryApplicationRequestQueryDenial::BindingInstallation)?;

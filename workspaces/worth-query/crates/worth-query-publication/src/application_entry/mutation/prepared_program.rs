@@ -131,7 +131,7 @@ where
     ) -> super::WorthQueryApplicationMutationAttemptReport<
         WorthQueryApplicationMutationOutcome<Binding::Denial, Binding::Result>,
     > {
-        self.resolve_in_advancement(phase, allocation_policy, false)
+        self.resolve_in_advancement(phase, allocation_policy, ProgramMutationMode::Publish)
     }
 
     /// Run the installed candidate's commit-boundary checks and discard it.
@@ -141,7 +141,7 @@ where
         phase: &AdvancementPhase<'_>,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
     ) -> WorthQueryApplicationMutationOutcome<Binding::Denial, Binding::Result> {
-        self.resolve_in_advancement(phase, allocation_policy, true)
+        self.resolve_in_advancement(phase, allocation_policy, ProgramMutationMode::DryRun)
             .into_outcome()
     }
 
@@ -149,7 +149,7 @@ where
         self,
         phase: &AdvancementPhase<'_>,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
-        dry_run: bool,
+        mode: ProgramMutationMode,
     ) -> super::WorthQueryApplicationMutationAttemptReport<
         WorthQueryApplicationMutationOutcome<Binding::Denial, Binding::Result>,
     > {
@@ -171,8 +171,8 @@ where
         } = self.candidate;
         let binding = WorthQueryMutationCommitBinding::new(&identities, extension);
         let outcome = match self.selected_owner {
-            Some(owner) => advance_program_action(&owner, phase, program, &binding, allocation_policy, dry_run),
-            None => advance_program_action(self.application, phase, program, &binding, allocation_policy, dry_run),
+            Some(owner) => advance_program_action(&owner, phase, program, &binding, allocation_policy, mode),
+            None => advance_program_action(self.application, phase, program, &binding, allocation_policy, mode),
         };
         let outcome = match outcome.landed() {
             Ok(worth_query_execution::facade::primary_graph::WorthQueryApplicationLandedCommit::Live { receipt }) => {
@@ -185,6 +185,11 @@ where
     }
 }
 
+enum ProgramMutationMode {
+    Publish,
+    DryRun,
+}
+
 fn advance_program_action<Schema, Binding>(
     owner: &impl WorthQueryProgramOwner<Schema>,
     phase: &AdvancementPhase<'_>,
@@ -194,7 +199,7 @@ fn advance_program_action<Schema, Binding>(
     >,
     binding: &WorthQueryMutationCommitBinding<'_, '_, Schema, Binding>,
     allocation: ExecutionAllocationPolicy<'_, '_>,
-    dry_run: bool,
+    mode: ProgramMutationMode,
 ) -> worth_query_execution::facade::primary_graph::WorthQueryApplicationCommitOutcome
 where
     Schema: ApplicationSchema,
@@ -202,10 +207,13 @@ where
     Binding::Input: Clone + Send + Sync,
 {
     let extend = |idempotency| binding.extension().apply(idempotency);
-    if dry_run {
-        owner.dry_run_program_action_in_advancement(phase, program, binding.identities(), extend, allocation)
-    } else {
-        owner.commit_program_action_in_advancement(phase, program, binding.identities(), extend, allocation)
+    match mode {
+        ProgramMutationMode::Publish => owner.commit_program_action_in_advancement(
+            phase, program, binding.identities(), extend, allocation,
+        ),
+        ProgramMutationMode::DryRun => owner.dry_run_program_action_in_advancement(
+            phase, program, binding.identities(), extend, allocation,
+        ),
     }
 }
 

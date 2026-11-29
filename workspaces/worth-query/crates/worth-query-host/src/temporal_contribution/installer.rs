@@ -13,7 +13,7 @@ use worth_query_declaration::facade::{
     },
 };
 use worth_query_execution::facade::primary_graph::{
-    WorthQueryApplicationInvariantProjectionAuthority, WorthQueryApplicationProjection,
+    WorthQueryApplicationProjectionAuthority, WorthQueryApplicationProjection,
     WorthQueryConditionalApplicationRuntimeInstallation, WorthQueryConditionalClockHandle,
     WorthQueryConditionalRuntimeInstallationDenial, WorthQueryNoTemporalDueField,
     WorthQueryPublicTemporalOperationAuthorization, WorthQueryPublicTemporalQueryAuthorization,
@@ -56,10 +56,10 @@ worth_query_admission::query_denial_report!(
 /// Installed desktop temporal handle returned by [`install_desktop_temporal_operation`].
 ///
 /// Retains the exact runtime-issued [`WorthQueryConditionalClockHandle`] and the
-/// installation's [`WorthQueryApplicationInvariantProjectionAuthority`].
+/// installation's [`WorthQueryApplicationProjectionAuthority`].
 pub struct WorthQueryInstalledDesktopTemporal<Schema, Node, Clock> {
     clock: WorthQueryConditionalClockHandle<Schema, Node, Clock>,
-    invariant: Arc<WorthQueryApplicationInvariantProjectionAuthority<Schema>>,
+    invariant: Arc<WorthQueryApplicationProjectionAuthority<Schema>>,
 }
 
 impl<Schema, Node, Clock> WorthQueryInstalledDesktopTemporal<Schema, Node, Clock> {
@@ -69,7 +69,7 @@ impl<Schema, Node, Clock> WorthQueryInstalledDesktopTemporal<Schema, Node, Clock
 
     pub const fn invariant(
         &self,
-    ) -> &Arc<WorthQueryApplicationInvariantProjectionAuthority<Schema>> {
+    ) -> &Arc<WorthQueryApplicationProjectionAuthority<Schema>> {
         &self.invariant
     }
 }

@@ -28,7 +28,7 @@ where
     Program::Contributions: WorthQueryApplicationContributionTuple<Schema>,
 {
     use WorthQueryApplicationHomeOpenRefused as Refused;
-    use WorthQueryApplicationHomeOpenRefusedPhase as Phase;
+    use OpenFailure as Phase;
     let WorthQueryApplicationHomeLocation::Directory(location) = request_inputs.location else {
         unreachable!("directory preparation follows the closed location choice")
     };
@@ -103,7 +103,7 @@ where
     Program::Contributions: WorthQueryApplicationContributionTuple<Schema>,
 {
     use WorthQueryApplicationHomeOpenRefused as Refused;
-    use WorthQueryApplicationHomeOpenRefusedPhase as Phase;
+    use OpenFailure as Phase;
     let request = phase.execution_request();
     let mut home = match attach_relational(home, &request) {
         Ok(home) => home,

@@ -62,7 +62,7 @@ pub(in crate::application_home) fn finish_service<
                 home,
             })),
             Err(home) => Err(WorthQueryApplicationHomeOpenRefused::from_phase(
-                WorthQueryApplicationHomeOpenRefusedPhase::OwnerAdmission {
+                OpenFailure::OwnerAdmission {
                     query: super::super::UnadmittedHomeQueryService::retain(
                         query,
                         obligations,
@@ -88,7 +88,7 @@ pub(in crate::application_home) fn finish_service<
         Ok(custody) => custody,
         Err(cause) => {
             return Err(WorthQueryApplicationHomeOpenRefused::from_phase(
-                WorthQueryApplicationHomeOpenRefusedPhase::HistoricalBranchReconciliation {
+                OpenFailure::HistoricalBranchReconciliation {
                     query,
                     home: dir_home,
                     cause,

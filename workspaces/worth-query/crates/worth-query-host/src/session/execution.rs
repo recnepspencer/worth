@@ -23,7 +23,7 @@ use super::{
     WorthQuerySessionRunDenial,
 };
 
-fn map_mutation_outcome<D, R>(
+pub(super) fn map_mutation_outcome<D, R>(
     outcome: WorthQueryApplicationMutationOutcome<D, R>,
 ) -> Result<WorthQuerySessionCommit<R>, WorthQuerySessionRunDenial<D>> {
     match outcome {
@@ -66,7 +66,7 @@ fn is_pre_submission_occupied<D, R>(outcome: &WorthQueryApplicationMutationOutco
     )
 }
 
-mod automatic;
+pub(super) mod automatic;
 impl<Schema, Program> WorthQueryHostSession<'_, Schema, Program>
 where
     Schema: ApplicationSchema,
@@ -153,7 +153,7 @@ where
             )
         })?;
         let allocation = ExecutionAllocationPolicy::Execution(&lease);
-        let graph = self.home.primary_graph();
+        let graph = self.home.graph_runtime();
         graph
             .with_funded_application_completion(&scope, allocation, |phase| {
                 let seed =

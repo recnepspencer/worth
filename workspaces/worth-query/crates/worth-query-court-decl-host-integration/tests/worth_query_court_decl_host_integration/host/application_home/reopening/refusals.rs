@@ -2,7 +2,7 @@
 use super::*;
 use worth_query_host::facade::{
     runtime::{RuntimeWorldBranchAdmissionDenial, RuntimeWorldServiceDenial},
-    ApplicationHomeQueryRootDenial, WorthQueryApplicationHomeOpenRefusedPhase,
+    ApplicationHomeQueryRootDenial,
 };
 
 #[test]
@@ -44,13 +44,10 @@ fn assert_initializer_panic_refuses_and_closes(
     .err()
     .expect("the actual initializer refuses");
     assert!(matches!(
-        refused.phase(),
-        WorthQueryApplicationHomeOpenRefusedPhase::InitialState {
-            cause: worth_query_execution::facade::application_home_integration::QueryHomeInitialStateDenial::Panicked,
-            ..
-        }
+        refused.phase().initialization_denial(),
+        Some(worth_query_execution::facade::application_home_integration::QueryHomeInitialStateDenial::Panicked)
     ));
-    assert_eq!(refused.to_string(), "The Home initializer panicked.");
+    assert_eq!(refused.phase().detail(), "The Home initializer panicked.");
     refused
         .close(worth_foundational::facade::ExecutionRequestPolicy::new(
             worth_foundational::facade::ExecutionPosture::Serial,
@@ -82,14 +79,10 @@ fn assert_missing_world_origin_holds_lease_against_competing(
     .unwrap()
     .err()
     .expect("the closed partial Home still has no World origin");
-    match refused.phase() {
-        WorthQueryApplicationHomeOpenRefusedPhase::ExistingWorldRoot {
-            cause:
-                ApplicationHomeQueryRootDenial::ExistingRoot(RuntimeWorldServiceDenial::Denied(
-                    RuntimeWorldBranchAdmissionDenial::OwnerUnavailable,
-                )),
-            ..
-        } => {}
+    match refused.phase().existing_root_denial() {
+        Some(ApplicationHomeQueryRootDenial::ExistingRoot(RuntimeWorldServiceDenial::Denied(
+            RuntimeWorldBranchAdmissionDenial::OwnerUnavailable,
+        ))) => {}
         other => {
             panic!("the missing original World root must refuse without initialization: {other:?}")
         }
@@ -118,10 +111,7 @@ fn assert_competing_request_contended_and_close(
     .unwrap()
     .err()
     .expect("the original refusal still holds its mutation lease");
-    assert!(matches!(
-        competing.phase(),
-        WorthQueryApplicationHomeOpenRefusedPhase::Physical { .. }
-    ));
+    assert!(competing.physical_refusal().is_some());
     let report = &competing as &dyn worth_query_host::facade::Reportable;
     assert_eq!(
         report.denial_class(),

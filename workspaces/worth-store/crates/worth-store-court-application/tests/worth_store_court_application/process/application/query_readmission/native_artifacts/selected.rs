@@ -117,30 +117,19 @@ fn selected_completion_and_activation_failures_keep_owned_home_without_initializ
         let refused = reopen_refusal(path.path(), execution);
         match owner {
             RecordAdmissionOwner::NativeFinalization => {
-                let worth_query_host::facade::WorthQueryApplicationHomeOpenRefusedPhase::ExistingNativeFinalization {
-                    query, ..
-                } = refused.phase()
-                else {
-                    panic!("{case} must reach Native completion admission: {refused:?}");
-                };
-                assert_eq!(query.reason().kind(), worth_query_host::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenialKind::CheckpointRecoveryRejected);
+                let cause = refused.phase().existing_native_finalization_denial()
+                    .unwrap_or_else(|| panic!("{case} must reach Native completion admission: {refused:?}"));
+                assert_eq!(cause.kind(), worth_query_host::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenialKind::CheckpointRecoveryRejected);
                 assert!(
-                    query.reason().subject().contains(expected),
+                    cause.subject().contains(expected),
                     "{case}: {:?}",
-                    query.reason()
+                    cause
                 );
             }
             RecordAdmissionOwner::QueryAttachment => {
-                let worth_query_host::facade::WorthQueryApplicationHomeOpenRefusedPhase::ExistingQueryAttachment { query, .. } =
-                    refused.phase()
-                else {
-                    panic!("{case} must reach selected Query record admission: {refused:?}");
-                };
-                assert!(
-                    query.detail().contains(expected),
-                    "{case}: {}",
-                    query.detail()
-                );
+                let detail = refused.phase().existing_query_attachment_detail()
+                    .unwrap_or_else(|| panic!("{case} must reach selected Query record admission: {refused:?}"));
+                assert!(detail.contains(expected), "{case}: {detail}");
             }
         }
         refused

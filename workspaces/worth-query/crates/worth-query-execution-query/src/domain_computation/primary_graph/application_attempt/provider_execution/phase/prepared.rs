@@ -27,6 +27,8 @@ use crate::domain_computation::primary_graph::{
     WorthQueryAdmittedApplicationOperation, WorthQueryPrimaryGraphApplicationRuntime,
 };
 
+mod commit_mode;
+use commit_mode::ApplicationCommitMode;
 pub mod entry_custody;
 pub use entry_custody::{CurrentCommitProgram, ReadmittedCommitProgram};
 pub mod currentness;

@@ -14,13 +14,9 @@ use worth_query_execution::facade::query_obligations::QueryObligationsMedium;
 ///
 /// ```compile_fail,E0599
 /// use worth_query_host::facade::{domain::ApplicationSchemaComposition,
-///     WorthQueryApplicationHomeOpenRefused as Refused,
-///     WorthQueryApplicationHomeOpenRefusedPhase as Phase};
+///     WorthQueryApplicationHomeOpenRefused as Refused};
 /// fn escape<S: ApplicationSchemaComposition, P>(refused: Refused<S, P>) {
-///     if let Phase::CustodyReadmission { query, .. }
-///         | Phase::OwnerAdmission { query, .. } = *refused.into_phase() {
-///         let _runtime = query.into_home_program_runtime();
-///     }
+///     let _runtime = refused.phase().into_home_program_runtime();
 /// }
 /// ```
 ///

@@ -169,17 +169,11 @@ impl Source {
 fn correction_denial(
     refused: &WorthQueryApplicationHomeOpenRefused<HomeIdentitySchema, HomeProgram>,
 ) -> &worth_query_execution::facade::primary_graph::QueryHomeCorrectionLineageDenial {
-    use worth_query_host::facade::{
-        HomeCustodyReadmissionDenial, WorthQueryApplicationHomeOpenRefusedPhase,
-    };
-    match refused.phase() {
-        WorthQueryApplicationHomeOpenRefusedPhase::CustodyReadmission {
-            cause:
-                HomeCustodyReadmissionDenial::Query(QueryHomeCustodyReadmissionDenial::Correction(
-                    cause,
-                )),
-            ..
-        } => cause,
+    use worth_query_host::facade::HomeCustodyReadmissionDenial;
+    match refused.phase().custody_readmission_denial() {
+        Some(HomeCustodyReadmissionDenial::Query(QueryHomeCustodyReadmissionDenial::Correction(
+            cause,
+        ))) => cause,
         other => panic!("joined original gate must retain the actual Home: {other:?}"),
     }
 }

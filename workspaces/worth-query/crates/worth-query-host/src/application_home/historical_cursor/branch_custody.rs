@@ -264,14 +264,14 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         let scope = WorthQueryRequestScope::new(
             None,
             WorthQueryCancellationSource::new().token(),
-            self.primary_graph()
+            self.graph_runtime()
                 .runtime_clock()
                 .admission_clock()
                 .clone(),
         );
-        self.primary_graph()
+        self.graph_runtime()
             .with_application_completion(&scope, |phase| {
-                self.primary_graph()
+                self.graph_runtime()
                     .branches()
                     .inventory(&phase)
                     .map(|inv| inv.find_by_name(target_name))

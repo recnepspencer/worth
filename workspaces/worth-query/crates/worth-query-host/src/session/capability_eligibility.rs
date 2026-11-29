@@ -52,7 +52,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
         Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
         Input: ApplicationCapabilityRequest<Schema, Capability> + 'static,
     {
-        observe_capability_asker(self, question)
+        self.authority().eligible_for_capability(question)
     }
 
     /// Which `candidates` may exercise the question's capability now, behind
@@ -74,8 +74,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
         Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
         Input: ApplicationCapabilityRequest<Schema, Capability> + 'static,
     {
-        let disclosure = WorthQueryAbilityKey::of(disclosure);
-        observe_capability_roster(self, question, disclosure, candidates)
+        self.authority().eligible_among_for_capability(question, disclosure, candidates)
     }
 }
 
@@ -127,4 +126,44 @@ where
         .map_err(WorthQueryEligibilityDenial::ExecutionRequest)?
         .map_err(WorthQueryEligibilityDenial::Observation)?;
     Ok(WorthQueryEligibilityRoster::of(candidates, verdicts))
+}
+
+impl<Schema: ApplicationSchema, Program> super::SessionAuthority<'_, '_, Schema, Program> {
+    /// Whether this session's principal may exercise the question's
+    /// capability now, at the branch head an action admitted now would read.
+    pub fn eligible_for_capability<Context, Capability, Operation, Input>(
+        &self,
+        question: &Question<Schema, Context, Capability, Operation, Input>,
+    ) -> Result<WorthQueryCapabilityEligibility, WorthQueryEligibilityDenial>
+    where
+        Context: ApplicationBindingContext<Schema>,
+        Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
+        Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
+        Input: ApplicationCapabilityRequest<Schema, Capability> + 'static,
+    {
+        observe_capability_asker(self.session, question)
+    }
+
+    /// Which `candidates` may exercise the question's capability now, behind
+    /// the ability roster's disclosure gate: this session's principal must
+    /// hold `disclosure` on the request's scope, or the call refuses
+    /// `RosterNotDisclosed` before evaluating any candidate.
+    pub fn eligible_among_for_capability<Context, Capability, Operation, Input, Disclosure>(
+        &self,
+        question: &Question<Schema, Context, Capability, Operation, Input>,
+        disclosure: ApplicationAbilityRef<Schema, Disclosure, Scope<Schema, Capability, Input>>,
+        candidates: &[WorthQueryExternalPrincipalIdentity],
+    ) -> Result<
+        WorthQueryEligibilityRoster<WorthQueryCapabilityEligibility>,
+        WorthQueryEligibilityDenial,
+    >
+    where
+        Context: ApplicationBindingContext<Schema>,
+        Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
+        Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
+        Input: ApplicationCapabilityRequest<Schema, Capability> + 'static,
+    {
+        let disclosure = WorthQueryAbilityKey::of(disclosure);
+        observe_capability_roster(self.session, question, disclosure, candidates)
+    }
 }

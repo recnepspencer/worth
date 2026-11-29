@@ -39,7 +39,7 @@ pub struct CourtroomWorld {
         CourtroomClock,
     >,
     pub invariant:
-        Arc<primary_graph::WorthQueryApplicationInvariantProjectionAuthority<TemporalHostSchema>>,
+        Arc<primary_graph::WorthQueryApplicationProjectionAuthority<TemporalHostSchema>>,
     pub clock_control: ClockController,
     pub predicate_panic: PanicController,
     pub reconstruction_panic: PanicController,

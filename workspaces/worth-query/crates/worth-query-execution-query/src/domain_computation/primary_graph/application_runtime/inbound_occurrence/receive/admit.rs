@@ -290,9 +290,14 @@ pub fn map_custody(
             let claim = custody.claim_retryable_publication(&value);
             Ok(Admission::Duplicate(value, claim))
         }
-        WorthQueryInboundCustodyAdmission::CompactTerminalReplay(claims) => Ok(
-            Admission::Completed(claims, WorthQueryInboundReceiptPosture::AlreadyCompleted),
-        ),
+        WorthQueryInboundCustodyAdmission::CompactTerminalReplay(claims, rejected) => {
+            let posture = if rejected {
+                WorthQueryInboundReceiptPosture::Rejected
+            } else {
+                WorthQueryInboundReceiptPosture::AlreadyCompleted
+            };
+            Ok(Admission::Completed(claims, posture))
+        }
         WorthQueryInboundCustodyAdmission::MessageIdentityConflict => {
             Err(Denial::MessageIdentityConflict)
         }

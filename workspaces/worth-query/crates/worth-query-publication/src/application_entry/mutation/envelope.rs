@@ -61,13 +61,14 @@ pub use stage_key::{
     WorthQueryDerivedEditStageKey, WorthQueryExplicitEditStageKey, WorthQuerySharedEditStageKey,
 };
 mod replay;
+mod resolution;
 pub use builder::{
     NoEditStages, WithEditStage, WorthQueryEditEnvelope, WorthQueryKeyedEditEnvelope,
 };
-pub use entry::EditStageList;
+pub use entry::{CaptureEditStages, EditStageList};
 pub use outcome::{
     WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeReceipt,
-    WorthQueryEditStageAdmissionDenial, WorthQueryEditStageDomainDenial,
+    WorthQueryEditStageDomainDenial,
     WorthQueryEditStageExecutionDenial, WorthQueryEditStageResultDenial, WorthQueryEditStageToken,
 };
 pub use worth_query_execution::publication_boundary::authored_edit::AuthoredStageExecutionCause;

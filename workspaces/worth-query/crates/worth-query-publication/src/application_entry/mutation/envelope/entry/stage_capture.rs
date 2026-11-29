@@ -15,8 +15,8 @@ where
             I::Binding,
         >,
     <I::Binding as ApplicationMutationBinding<S>>::Input: Clone + Send + Sync,
-    <I::Binding as ApplicationMutationBinding<S>>::Result: Send + Sync,
-    <I::Binding as ApplicationMutationBinding<S>>::Denial: Send + Sync,
+    <I::Binding as ApplicationMutationBinding<S>>::Result: Send,
+    <I::Binding as ApplicationMutationBinding<S>>::Denial: Send,
     <I::Binding as ApplicationMutationBinding<S>>::ScopeBinding: ApplicationMutationScopeResolution<
         S,
         <I::Binding as ApplicationMutationBinding<S>>::PrincipalIdentity,

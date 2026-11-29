@@ -269,7 +269,7 @@ fn finish_coupled_registration_failure<S: ApplicationSchema>(
             workflow_settlement_publication,
             request,
             original_completion,
-            false,
+            ApplicationCommitMode::Publish,
         )),
     )
 }

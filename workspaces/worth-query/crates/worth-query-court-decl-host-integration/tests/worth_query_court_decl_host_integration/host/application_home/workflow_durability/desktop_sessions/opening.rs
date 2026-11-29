@@ -56,9 +56,8 @@ pub(super) fn open(
         Location::Directory(path) => WorthQueryApplicationHome::open_directory(path, config),
     }
     .unwrap_or_else(|denial| {
-        use worth_query_host::facade::WorthQueryApplicationHomeOpenRefusedPhase;
-        if let Some(WorthQueryApplicationHomeOpenRefusedPhase::CustodyReadmission { cause, .. }) =
-            denial.home_refusal().map(|refusal| refusal.phase())
+        if let Some(cause) =
+            denial.home_refusal().and_then(|refusal| refusal.phase().custody_readmission_denial())
         {
             super::super::super::reopening::opening_failed("workflow Home custody", cause);
         }

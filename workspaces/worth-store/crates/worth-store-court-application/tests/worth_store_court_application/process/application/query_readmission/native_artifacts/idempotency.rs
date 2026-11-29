@@ -114,13 +114,10 @@ fn actual_binding_rows_refuse_malformed_keys_intents_duplicate_keys_and_outcomes
         })
         .unwrap();
         let refused = reopen_refusal(path.path(), execution);
-        match refused.phase() {
-            worth_query_host::facade::WorthQueryApplicationHomeOpenRefusedPhase::ExistingNativeFinalization { query, .. } => {
-                assert_eq!(query.reason().kind(), Kind::CheckpointRecoveryRejected);
-                assert_eq!(query.reason().subject(), expected, "{case}");
-            }
-            other => panic!("{case} must refuse the actual binding inventory first: {other:?}"),
-        }
+        let cause = refused.phase().existing_native_finalization_denial()
+            .unwrap_or_else(|| panic!("{case} must refuse the actual binding inventory first: {refused:?}"));
+        assert_eq!(cause.kind(), Kind::CheckpointRecoveryRejected);
+        assert_eq!(cause.subject(), expected, "{case}");
         refused
             .close(&execution)
             .unwrap_or_else(|refused| panic!("owning idempotency refusal close: {refused:?}"));

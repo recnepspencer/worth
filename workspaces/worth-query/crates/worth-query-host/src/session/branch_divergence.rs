@@ -98,7 +98,7 @@ where
         use WorthQueryPreviewBranchDivergenceDenial as Denial;
         let home = session
             .home()
-            .filter(|home| preview.belongs_to(home.primary_graph()))
+            .filter(|home| preview.belongs_to(home.graph_runtime()))
             .ok_or(Denial::ForeignHome)?;
         let scope = session.fresh_scope();
         let principal = session.call_principal();
@@ -134,7 +134,7 @@ where
                     )
                     .map_err(Denial::PreviewRead)?;
                 let execution = phase
-                    .checked_execution_request_for(home.primary_graph().product_runtime())
+                    .checked_execution_request_for(home.graph_runtime().product_runtime())
                     .map_err(Denial::Advancement)?;
                 let (changes, _) = execution
                     .run_native_with_checkpoint(|checkpoint| {

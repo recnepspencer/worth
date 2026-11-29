@@ -55,6 +55,10 @@ pub fn encode(output: &mut Vec<u8>, value: &QueryInboundRecord) {
             key(output, message);
             output.extend_from_slice(&completion_world.to_le_bytes());
         }
+        QueryInboundRecord::Rejected { message } => {
+            output.push(9);
+            key(output, message);
+        }
         QueryInboundRecord::Expired { message } => {
             output.push(5);
             key(output, message);
@@ -146,6 +150,9 @@ pub(super) fn decode(
         4 => QueryInboundRecord::Acknowledged {
             message: reader.message_key()?,
             completion_world: reader.number()?,
+        },
+        9 => QueryInboundRecord::Rejected {
+            message: reader.message_key()?,
         },
         5 => QueryInboundRecord::Expired {
             message: reader.message_key()?,

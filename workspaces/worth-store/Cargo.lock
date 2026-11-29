@@ -1752,6 +1752,7 @@ dependencies = [
 name = "worth-query-host"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "sha2",
  "worth-execution",
  "worth-foundational",
@@ -1761,6 +1762,7 @@ dependencies = [
  "worth-query-execution",
  "worth-query-installation",
  "worth-query-macros",
+ "worth-query-package-archive",
  "worth-query-publication",
  "worth-relational",
  "worth-runtime-bridge",
@@ -1791,6 +1793,17 @@ dependencies = [
  "quote",
  "syn 2.0.119",
  "worth-foundational",
+]
+
+[[package]]
+name = "worth-query-package-archive"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sha2",
+ "worth-foundational",
+ "worth-query-declaration",
+ "worth-query-installation",
 ]
 
 [[package]]

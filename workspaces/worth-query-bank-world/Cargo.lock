@@ -4101,6 +4101,7 @@ dependencies = [
 name = "worth-query-host"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "sha2",
  "worth-execution",
  "worth-foundational",
@@ -4110,6 +4111,7 @@ dependencies = [
  "worth-query-execution",
  "worth-query-installation",
  "worth-query-macros",
+ "worth-query-package-archive",
  "worth-query-publication",
  "worth-relational",
  "worth-runtime-bridge",

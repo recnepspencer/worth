@@ -76,7 +76,7 @@ impl WorthQueryInboundCustody {
         QueryInboundMessageKey,
         ExternalEffectCorrelationIdentity,
         CompositeCommitIdentity,
-        CompositeCommitIdentity,
+        Option<CompositeCommitIdentity>,
     )> {
         let mut selected = Vec::new();
         if maximum_work == 0 {
@@ -107,7 +107,7 @@ impl WorthQueryInboundCustody {
         selected
     }
 
-    /// Reclaim only signed meaning already re-paired to canonical World truth.
+    /// Reclaim only expired meaning matched to its retained terminal disposition.
     pub fn cleanup_compact_exact(
         &mut self,
         operation: &str,
@@ -115,7 +115,7 @@ impl WorthQueryInboundCustody {
             QueryInboundMessageKey,
             ExternalEffectCorrelationIdentity,
             CompositeCommitIdentity,
-            CompositeCommitIdentity,
+            Option<CompositeCommitIdentity>,
         )],
     ) -> WorthQueryInboundCleanupReport {
         let mut report = WorthQueryInboundCleanupReport::default();

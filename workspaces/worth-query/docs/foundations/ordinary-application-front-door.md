@@ -96,7 +96,7 @@ a refused or cancelled page preserves the last accepted position. Drop captured
 subjects, pages and cursors when finished to release their retained Native and
 World pins. The [installed history guide](../capabilities/record-and-aspect-history.md)
 documents limits and typed gaps. Compiled [entity audit journeys](../../crates/worth-query-court-decl-host/tests/worth_query_court_decl_host/certification/application_graph/document_retention_model/record_history/court/mod.rs)
-and the [physical relation journey](../../crates/worth-query-court-decl-host-package-archive-replay-application-graph/tests/worth_query_court_decl_host_package_archive_replay_application_graph/certification/application_graph/relation_laws/history/court/mod.rs)
+and the [physical relation journey](../../crates/worth-query-court-decl-host-application-graph/tests/worth_query_court_decl_host_application_graph/certification/application_graph/relation_laws/history/court/mod.rs)
 show capture, fresh permission, continuation and final release through Decl/Host.
 
 ### Keep the original branch across a host default switch

@@ -2,9 +2,12 @@
 
 mod completion;
 
+use std::num::NonZeroUsize;
+
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution::facade::primary_graph::{
-    WorthQueryInboundAdmissionDenial, WorthQueryInboundReceipt, WorthQueryInboundVerifierHandle,
+    WorthQueryInboundAdmissionDenial, WorthQueryInboundMaintenanceReport, WorthQueryInboundReceipt,
+    WorthQueryInboundVerifierHandle,
     WorthQueryPrimaryGraphApplicationRuntime,
 };
 use worth_query_installation::facade::ApplicationSchema;
@@ -45,6 +48,24 @@ impl<'application, Schema> WorthQueryApplicationInboundOccurrences<'application,
 where
     Schema: ApplicationSchema,
 {
+    /// Progress accepted occurrences and reclaim settled custody under a finite request.
+    pub fn maintain(
+        &self,
+        source: &WorthQueryInboundVerifierHandle,
+        maximum_work: NonZeroUsize,
+        scope: &WorthQueryRequestScope,
+    ) -> Result<WorthQueryInboundMaintenanceReport, WorthQueryInboundAdmissionDenial> {
+        self.application.maintain_inbound_occurrences(source, maximum_work, scope)
+    }
+
+    /// Returns the next settled dedupe expiry for an installed verifier.
+    pub fn next_wake(
+        &self,
+        source: &WorthQueryInboundVerifierHandle,
+    ) -> Option<worth_execution::MonotonicDeadline> {
+        self.application.next_inbound_wake(source)
+    }
+
     pub fn receive<'envelope, 'scope>(
         self,
         source: &'application WorthQueryInboundVerifierHandle,

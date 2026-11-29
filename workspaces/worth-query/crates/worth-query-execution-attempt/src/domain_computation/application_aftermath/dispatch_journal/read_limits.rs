@@ -83,7 +83,7 @@ impl QueryDispatchReadLimits {
                 Ok(())
             }
             QueryDispatchRecord::Inbound(
-                QueryInboundRecord::Acknowledged { .. } | QueryInboundRecord::Expired { .. },
+                QueryInboundRecord::Acknowledged { .. } | QueryInboundRecord::Rejected { .. } | QueryInboundRecord::Expired { .. },
             )
             | QueryDispatchRecord::Recovery(_)
             | QueryDispatchRecord::SourceControl { .. }

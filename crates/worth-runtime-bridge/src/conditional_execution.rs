@@ -122,7 +122,7 @@ pub use lowering_authority::{
 };
 pub use managed_time::{
     BridgeManagedClockAcceptedObservation, BridgeManagedClockBinding, BridgeManagedClockClosure,
-    BridgeManagedClockInstallationParts, BridgeManagedClockObservationOutcome,
+    BridgeManagedClockInstallationParts, BridgeManagedClockObservationOutcome, BridgeManagedClockWake,
     BridgeManagedClockObservationParts, BridgeManagedDueWake, BridgeManagedDueWakeBatch,
     BridgeManagedSignalSubscription, BridgeManagedSignalSubscriptionDenial, BridgeManagedSignalSubscriptionOptions,
     BridgeManagedDueWakeBuffer, BridgeManagedDueWakeIntoIter, BridgeManagedTemporalDenial,

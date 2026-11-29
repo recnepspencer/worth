@@ -16,7 +16,7 @@ where
     Program::Contributions: WorthQueryApplicationContributionTuple<Schema>,
 {
     use WorthQueryApplicationHomeOpenRefused as Refused;
-    use WorthQueryApplicationHomeOpenRefusedPhase as Phase;
+    use OpenFailure as Phase;
     let preparation::DirectoryOpening {
         query,
         home,

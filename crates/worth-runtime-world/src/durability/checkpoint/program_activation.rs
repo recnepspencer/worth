@@ -12,6 +12,14 @@ pub struct WorldProgramActivationHistory {
     _source: Box<dyn WorldCheckpointReadSource>,
     binding: Arc<WorldDurableMediumBinding>,
 }
+/// The lifecycle disposition retained by this checkpoint and its admitted tail.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WorldCheckpointBranchStatus {
+    Live,
+    Archived,
+    Retired,
+}
+
 /// Borrows the original admitted record; it grants neither a writer nor a receipt.
 pub struct WorldProgramActivationHistoryEntry<'a> {
     head: &'a super::image::WorldImageHead,
@@ -41,6 +49,26 @@ impl WorldProgramActivationHistory {
     pub fn is_retired(&self, commit: DurableCompositeCommitIdentity) -> bool {
         commit.owner() == self.binding.binding().owner()
             && self.image.retired_history.contains_key(&commit)
+    }
+    /// An archive retains the original head, while retirement removes its serving reference.
+    pub fn branch_status(
+        &self,
+        incarnation: worth_foundational::facade::DurableProductBranchIncarnation,
+    ) -> Option<WorldCheckpointBranchStatus> {
+        if incarnation.owner() != self.binding.binding().owner() {
+            return None;
+        }
+        if let Some(closed) = self.image.retired_branches.get(&incarnation) {
+            return Some(if closed.is_archived() {
+                WorldCheckpointBranchStatus::Archived
+            } else {
+                WorldCheckpointBranchStatus::Retired
+            });
+        }
+        self.image
+            .branches
+            .contains_key(&incarnation)
+            .then_some(WorldCheckpointBranchStatus::Live)
     }
     /// Whether durable branch retirement removed this exact branch incarnation.
     pub fn is_branch_retired(

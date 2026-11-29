@@ -144,7 +144,7 @@ impl<Schema: ApplicationSchema + 'static, Program> WorthQueryApplicationHome<Sch
         clock: &WorthQueryAdmissionClock,
     ) -> Result<WorthQueryHostSession<'_, Schema, Program>, WorthQueryLocalSessionDenial> {
         let adapter = local
-            .admit(self.primary_graph().installed_schema(), clock.clone())
+            .admit(self.graph_runtime().installed_schema(), clock.clone())
             .map_err(WorthQueryLocalSessionDenial::Admission)?;
         let scope = WorthQueryRequestScope::new(
             None,

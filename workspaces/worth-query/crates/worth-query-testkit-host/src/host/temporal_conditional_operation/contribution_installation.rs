@@ -130,7 +130,7 @@ pub struct InstalledTemporalConditional {
     pub clock_control: ClockController,
     pub contacts: ContactCounters,
     pub invariant:
-        Arc<primary_graph::WorthQueryApplicationInvariantProjectionAuthority<TemporalHostSchema>>,
+        Arc<primary_graph::WorthQueryApplicationProjectionAuthority<TemporalHostSchema>>,
 }
 
 pub struct TemporalConditional;

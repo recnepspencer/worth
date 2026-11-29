@@ -17,7 +17,7 @@ use worth_query_publication::facade::application_entry::{
     WorthQueryApplicationQueryRequest, WorthQueryApplicationWholeResultLiveSubscription,
 };
 
-use super::{QueryBinding, QueryMarker, QueryRow, WorthQueryHostSession};
+use super::{QueryBinding, QueryMarker, QueryRow, SessionLive, WorthQueryHostSession, WorthQueryTypedLiveSubscription};
 
 impl<'home, Schema, Program> WorthQueryHostSession<'home, Schema, Program>
 where
@@ -50,12 +50,12 @@ where
             None => {
                 let installed_max = self
                     .home
-                    .primary_graph()
+                    .graph_runtime()
                     .installed_schema()
                     .installed_query_binding::<QueryBinding<Schema, Intent>>()
                     .map(|binding| {
                         self.home
-                            .primary_graph()
+                            .graph_runtime()
                             .resolve_application_query_limits(binding.limits())
                             .maximum_results()
                             .get()
@@ -121,5 +121,55 @@ where
         let limits = self.resolved_live_limits::<Intent>();
         self.with_funded_advancement(&scope, |phase| open(query_req, &phase, limits))
             .map_err(WorthQueryApplicationLiveOpenRequestDenial::ExecutionRequest)?
+    }
+}
+
+impl<'home, Schema, Program> WorthQueryHostSession<'home, Schema, Program>
+where
+    Schema: ApplicationSchema,
+{
+    /// Opens a typed whole-result live subscription for a query declared with
+    /// `#[worth_query(..., live = whole_result)]`.
+    pub fn subscribe<Intent>(
+        &self,
+        intent: Intent,
+    ) -> Result<
+        WorthQueryTypedLiveSubscription<'home, Schema, Intent>,
+        WorthQueryApplicationLiveOpenRequestDenial,
+    >
+    where
+        Intent: ApplicationQueryIntent<Schema>,
+        <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::ScopeBinding:
+            ApplicationQueryScopeResolution<
+                Schema,
+                <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
+            >,
+        QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
+{
+        self.live().subscribe(intent)
+    }
+}
+
+impl<'home, Schema: ApplicationSchema, Program> SessionLive<'_, 'home, Schema, Program> {
+    /// Opens a typed whole-result live subscription for a query declared with
+    /// `#[worth_query(..., live = whole_result)]`.
+    pub fn subscribe<Intent>(
+        &self,
+        intent: Intent,
+    ) -> Result<
+        WorthQueryTypedLiveSubscription<'home, Schema, Intent>,
+        WorthQueryApplicationLiveOpenRequestDenial,
+    >
+    where
+        Intent: ApplicationQueryIntent<Schema>,
+        <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::ScopeBinding:
+            ApplicationQueryScopeResolution<
+                Schema,
+                <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
+            >,
+        QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
+{
+        self.session.open_whole_result(intent)
+            .map(WorthQueryTypedLiveSubscription::from_opened)
     }
 }

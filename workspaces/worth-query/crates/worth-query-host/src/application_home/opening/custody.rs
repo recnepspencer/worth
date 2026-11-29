@@ -43,7 +43,7 @@ pub(super) fn readmit<Schema: ApplicationSchemaComposition, Program: 'static>(
         Err(refused) => {
             let (query, cause) = refused.into_parts();
             return Err(WorthQueryApplicationHomeOpenRefused::from_phase(
-                WorthQueryApplicationHomeOpenRefusedPhase::CustodyReadmission {
+                OpenFailure::CustodyReadmission {
                     query: super::super::UnadmittedHomeQueryService::retain(
                         query,
                         obligations,
@@ -62,7 +62,7 @@ pub(super) fn readmit<Schema: ApplicationSchemaComposition, Program: 'static>(
             home,
         })),
         Err(cause) => Err(WorthQueryApplicationHomeOpenRefused::from_phase(
-            WorthQueryApplicationHomeOpenRefusedPhase::CustodyReadmission {
+            OpenFailure::CustodyReadmission {
                 query: super::super::UnadmittedHomeQueryService::retain(
                     query,
                     obligations,

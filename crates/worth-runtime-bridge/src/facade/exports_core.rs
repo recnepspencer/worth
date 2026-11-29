@@ -48,7 +48,7 @@ pub use crate::conditional_execution::{
     BridgeInstalledConditionalLowering, BridgeInstalledConditionalLoweringCounters,
     BridgeLiveConditionalLowering, BridgeManagedClockAcceptedObservation,
     BridgeManagedClockBinding, BridgeManagedClockClosure, BridgeManagedClockInstallationParts,
-    BridgeManagedClockObservationOutcome, BridgeManagedClockObservationParts,
+    BridgeManagedClockObservationOutcome, BridgeManagedClockObservationParts, BridgeManagedClockWake,
     BridgeManagedConditionalComputeInput, BridgeManagedConditionalExecutionRequest,
     BridgeManagedDueWake, BridgeManagedDueWakeBatch, BridgeManagedDueWakeBuffer,
     BridgeManagedSignalSubscription, BridgeManagedSignalSubscriptionDenial, BridgeManagedSignalSubscriptionOptions,

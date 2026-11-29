@@ -1,0 +1,138 @@
+//! A program-typed Home and its ordinary entry points.
+
+use std::borrow::Borrow;
+use std::path::PathBuf;
+
+use worth_foundational::facade::ExecutionRequestPolicy;
+use worth_query_admission::facade::authenticated_principal::{
+    WorthQueryAdmissionClock, WorthQueryAuthenticatedExternalPrincipal,
+    WorthQueryLocalProcessPrincipal,
+};
+use worth_query_declaration::facade::{
+    application_program::{ApplicationProgramDefinition, ApplicationProgramOutputsShape},
+    application_schema::ApplicationSchemaComposition,
+};
+use worth_query_execution::facade::{
+    application_contribution::WorthQueryApplicationContributionTuple,
+    application_installation::WorthQueryApplicationProgramRoots,
+};
+use worth_query_publication::facade::application_entry::WorthQueryApplicationInboundOccurrences;
+
+use crate::application_home::{
+    HomeBranches, HomeStreams, WorthQueryApplicationHome, WorthQueryDirectoryOpenDenial,
+    WorthQueryHomeConfig, WorthQueryHomeOpenDisposition, WorthQueryHomeRetirement,
+};
+use crate::facade::storage::HomeStorage;
+
+/// Selects the authored schema for the program's ordinary Host entry.
+pub trait InstallableProgram: ApplicationProgramDefinition<Self::Schema> {
+    type Schema: ApplicationSchemaComposition;
+}
+
+pub struct Home<Program: InstallableProgram> {
+    home: WorthQueryApplicationHome<Program::Schema, Program>,
+}
+
+pub type Session<'home, Program> =
+    crate::session::WorthQueryHostSession<'home, <Program as InstallableProgram>::Schema, Program>;
+
+impl<P> Home<P>
+where
+    P: InstallableProgram + 'static,
+    P::Outputs:
+        ApplicationProgramOutputsShape<P::Schema> + WorthQueryApplicationProgramRoots<P::Schema>,
+    P::Contributions: WorthQueryApplicationContributionTuple<P::Schema>,
+{
+    pub fn open_directory(
+        path: impl Into<PathBuf>,
+        config: WorthQueryHomeConfig<'_, P::Schema, P>,
+    ) -> Result<Self, WorthQueryDirectoryOpenDenial<P::Schema, P>> {
+        WorthQueryApplicationHome::open_directory(path, config).map(|home| Self { home })
+    }
+
+    pub fn open_memory(
+        config: WorthQueryHomeConfig<'_, P::Schema, P>,
+    ) -> Result<Self, WorthQueryDirectoryOpenDenial<P::Schema, P>> {
+        WorthQueryApplicationHome::open_memory(config).map(|home| Self { home })
+    }
+}
+
+impl<P: InstallableProgram> Home<P> {
+    pub fn session(
+        &self,
+        principal: impl Borrow<WorthQueryAuthenticatedExternalPrincipal<P::Schema>>,
+    ) -> Session<'_, P> {
+        self.home.session(principal)
+    }
+
+    /// Authenticate the local process and renew the Session on the installed clock.
+    pub fn local_session(
+        &self,
+        principal: WorthQueryLocalProcessPrincipal,
+        clock: &WorthQueryAdmissionClock,
+    ) -> Result<Session<'_, P>, crate::facade::WorthQueryLocalSessionDenial> {
+        self.home.local_session(principal, clock)
+    }
+
+    pub const fn open_disposition(&self) -> WorthQueryHomeOpenDisposition {
+        self.home.open_disposition()
+    }
+
+    pub fn storage(&self) -> HomeStorage<'_, P::Schema, P> {
+        self.home.storage()
+    }
+
+    pub fn branches(&self) -> HomeBranches<'_, P::Schema, P> {
+        self.home.branches()
+    }
+
+    pub fn inbound(&self) -> WorthQueryApplicationInboundOccurrences<'_, P::Schema> {
+        self.home.inbound()
+    }
+
+    pub fn streams(&self) -> HomeStreams<'_, P::Schema, P> {
+        self.home.streams()
+    }
+}
+
+/// A stopped retirement retains the exact Home or close continuation.
+#[must_use = "retry retirement using this original owner"]
+pub struct HomeRetirementRefused<P: InstallableProgram> {
+    owner: WorthQueryHomeRetirement<P::Schema, P>,
+    cause: crate::facade::WorthQueryHomeRetirementStop,
+}
+
+impl<P: InstallableProgram + 'static> Home<P> {
+    /// Close and reclaim the Home, retaining close custody on refusal.
+    pub fn retire(self, policy: ExecutionRequestPolicy) -> Result<(), HomeRetirementRefused<P>> {
+        WorthQueryHomeRetirement::new(self.home)
+            .try_retire(policy)
+            .map_err(|(owner, cause)| HomeRetirementRefused { owner, cause })
+    }
+}
+
+impl<P: InstallableProgram + 'static> HomeRetirementRefused<P> {
+    pub fn cause(&self) -> &crate::facade::WorthQueryHomeRetirementStop {
+        &self.cause
+    }
+
+    pub fn retry(self, policy: ExecutionRequestPolicy) -> Result<(), Self> {
+        self.owner
+            .try_retire(policy)
+            .map_err(|(owner, cause)| Self { owner, cause })
+    }
+}
+
+impl<P: InstallableProgram> std::fmt::Debug for HomeRetirementRefused<P> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("HomeRetirementRefused")
+            .field(&self.cause)
+            .finish()
+    }
+}
+
+worth_query_admission::query_denial_report!(
+    impl [P: InstallableProgram + 'static] HomeRetirementRefused<P>,
+    "query.host.program-home.retirement", "The Home could not retire.",
+    match { Self { cause, .. } => (from cause) }
+);

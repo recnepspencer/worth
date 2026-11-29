@@ -9,6 +9,7 @@ description = "Query host audience facade over the production authority graph."
 publish = false
 
 [dependencies]
+serde.workspace = true
 sha2.workspace = true
 worth-relational = { path = "../../../../crates/worth-relational" }
 worth-runtime-world = { path = "../../../../crates/worth-runtime-world" }
@@ -22,6 +23,7 @@ worth-query-declaration = { path = "../worth-query-declaration" }
 worth-query-execution = { path = "../worth-query-execution" }
 worth-query-installation = { path = "../worth-query-installation" }
 worth-query-macros = { path = "../worth-query-macros" }
+worth-query-package-archive = { path = "../worth-query-package-archive" }
 worth-query-publication = { path = "../worth-query-publication" }
 
 [dev-dependencies]

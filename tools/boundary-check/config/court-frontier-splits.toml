@@ -2,15 +2,57 @@
 # Owners are exact module areas; delegates belong to another registered area.
 
 [[splits]]
-court = "worth-query-court-decl-host-package-archive-replay-application-graph"
-frontier = ["worth-query-cert-replay", "worth-query-decl", "worth-query-host", "worth-query-package-archive"]
+court = "worth-query-court-decl-host-application-graph"
+frontier = ["worth-query-decl", "worth-query-host"]
 area = "application-graph"
-owners = ["certification/application_graph"]
-delegates = ["workflow_approval"]
+owners = [
+  "certification/application_graph/adoption",
+  "certification/application_graph/allocation_custody",
+  "certification/application_graph/expression_conditions",
+  "certification/application_graph/fork_decision_reads",
+  "certification/application_graph/history_retirement",
+  "certification/application_graph/mutation_binding_guard",
+  "certification/application_graph/producer_predicate_checkpoint",
+  "certification/application_graph/recorded_replay_ordering",
+  "certification/application_graph/recorded_workflow_receipt",
+  "certification/application_graph/relation_laws",
+  "certification/application_graph/restored_primary_backend",
+  "certification/application_graph/restored_replay",
+  "certification/application_graph/unpublished_recovery",
+  "certification/application_graph/workflow",
+  "certification/application_graph/workflow_actor_wait",
+  "certification/application_graph/workflow_assessment",
+  "certification/application_graph/workflow_compilation",
+  "certification/application_graph/workflow_component_scale",
+  "certification/application_graph/workflow_condition",
+  "certification/application_graph/workflow_control_scale",
+  "certification/application_graph/workflow_definition_readmission",
+  "certification/application_graph/workflow_draft_archive",
+  "certification/application_graph/workflow_effect_resources",
+  "certification/application_graph/workflow_execution",
+  "certification/application_graph/workflow_history_scale",
+  "certification/application_graph/workflow_navigation",
+  "certification/application_graph/workflow_operation_input",
+  "certification/application_graph/workflow_ordinary",
+  "certification/application_graph/workflow_ordinary_component",
+  "certification/application_graph/workflow_ordinary_control",
+  "certification/application_graph/workflow_ordinary_currentness",
+  "certification/application_graph/workflow_ordinary_multi_subject",
+  "certification/application_graph/workflow_ordinary_navigation",
+  "certification/application_graph/workflow_owning",
+  "certification/application_graph/workflow_progress_retention",
+  "certification/application_graph/workflow_proposal",
+  "certification/application_graph/workflow_receipt_lifecycle",
+  "certification/application_graph/workflow_retirement",
+  "certification/application_graph/workflow_retry",
+  "certification/application_graph/workflow_start_intent",
+  "certification/application_graph/workflow_vocabulary",
+]
+delegates = []
 
 [[splits]]
-court = "worth-query-court-decl-host-package-archive-replay-workflow-approval"
-frontier = ["worth-query-cert-replay", "worth-query-decl", "worth-query-host", "worth-query-package-archive"]
+court = "worth-query-court-decl-host-workflow-approval"
+frontier = ["worth-query-decl", "worth-query-host"]
 area = "workflow-approval"
 owners = ["certification/application_graph/workflow_approval"]
 delegates = []
@@ -155,7 +197,50 @@ court = "worth-query-court-decl-host"
 frontier = ["worth-query-decl", "worth-query-host"]
 area = "decl-host"
 owners = ["producer_succession", "producer_aggregate_succession", "certification", "aspect_patterns", "aspect_absence", "cost", "determinism", "effect_order", "content_door", "inspection_refusal", "recorded_original_descriptors", "relation_only_inverse", "source_content_identity"]
-delegates = ["application_graph/canonical_transition", "application_graph/correction", "granular_invalidation", "managed_phase_storage", "native_graph_input_guards", "program_example_authority", "runtime_world_branching", "temporal_conditional_oracle_parity"]
+delegates = [
+  "application_graph/adoption",
+  "application_graph/allocation_custody",
+  "application_graph/expression_conditions",
+  "application_graph/fork_decision_reads",
+  "application_graph/history_retirement",
+  "application_graph/mutation_binding_guard",
+  "application_graph/producer_predicate_checkpoint",
+  "application_graph/recorded_replay_ordering",
+  "application_graph/recorded_workflow_receipt",
+  "application_graph/relation_laws",
+  "application_graph/restored_primary_backend",
+  "application_graph/restored_replay",
+  "application_graph/unpublished_recovery",
+  "application_graph/workflow",
+  "application_graph/workflow_actor_wait",
+  "application_graph/workflow_approval",
+  "application_graph/workflow_assessment",
+  "application_graph/workflow_compilation",
+  "application_graph/workflow_component_scale",
+  "application_graph/workflow_condition",
+  "application_graph/workflow_control_scale",
+  "application_graph/workflow_definition_readmission",
+  "application_graph/workflow_draft_archive",
+  "application_graph/workflow_effect_resources",
+  "application_graph/workflow_execution",
+  "application_graph/workflow_history_scale",
+  "application_graph/workflow_navigation",
+  "application_graph/workflow_operation_input",
+  "application_graph/workflow_ordinary",
+  "application_graph/workflow_ordinary_component",
+  "application_graph/workflow_ordinary_control",
+  "application_graph/workflow_ordinary_currentness",
+  "application_graph/workflow_ordinary_multi_subject",
+  "application_graph/workflow_ordinary_navigation",
+  "application_graph/workflow_owning",
+  "application_graph/workflow_progress_retention",
+  "application_graph/workflow_proposal",
+  "application_graph/workflow_receipt_lifecycle",
+  "application_graph/workflow_retirement",
+  "application_graph/workflow_retry",
+  "application_graph/workflow_start_intent",
+  "application_graph/workflow_vocabulary",
+  "application_graph/canonical_transition", "application_graph/correction", "granular_invalidation", "managed_phase_storage", "native_graph_input_guards", "program_example_authority", "runtime_world_branching", "temporal_conditional_oracle_parity"]
 
 # Host integration worlds (certification fixtures, dependent dispatch, Host
 # application surfaces) formerly also reached the retired Query engine.

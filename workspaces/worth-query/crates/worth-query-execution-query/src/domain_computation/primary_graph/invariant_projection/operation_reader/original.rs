@@ -1,7 +1,7 @@
 //! Original admitted C supplies readonly numerical DATA; actual execution stays D.
 use super::predecessor::BeforeDecisionReader;
 use super::*;
-use crate::domain_computation::primary_graph::invariant_projection::WorthQueryApplicationInvariantProjectionAuthority;
+use crate::domain_computation::primary_graph::invariant_projection::WorthQueryApplicationProjectionAuthority;
 use crate::domain_computation::primary_graph::{
     application_attempt::WorthQueryApplicationObservedFact as Fact,
     application_contribution::producer::observation_reads::{
@@ -82,7 +82,7 @@ where
         .downcast_ref::<WorthQueryInstalledApplicationSchema<S>>()
         .expect("source query reader matches schema");
     let authority = authority_any
-        .downcast_ref::<WorthQueryApplicationInvariantProjectionAuthority<S>>()
+        .downcast_ref::<WorthQueryApplicationProjectionAuthority<S>>()
         .expect("source query reader matches authority");
     let installed_packages = packages_any
         .downcast_ref::<WorthQueryInstalledPackageIndex>()

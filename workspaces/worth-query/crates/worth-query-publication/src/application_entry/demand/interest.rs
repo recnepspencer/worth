@@ -71,11 +71,20 @@ where
         let application = self.application;
         let scope = self.scope;
         application
-            .with_application_advancement(scope, |phase| {
-                let source_result = self.query_source(&phase)?;
-                self.start_ordinary(&phase, source_result.into_output_demand_source())
-            })
+            .with_application_advancement(scope, |phase| self.start_in_advancement(&phase))
             .map_err(WorthQueryApplicationOutputDemandDenial::advancement)?
+    }
+
+    /// Start the demand using the caller's checked execution phase.
+    pub fn start_in_advancement(
+        self,
+        phase: &AdvancementPhase<'_>,
+    ) -> Result<
+        WorthQueryApplicationOutputDemandHandle<'application, Schema, Demand>,
+        WorthQueryApplicationOutputDemandDenial,
+    > {
+        let source_result = self.query_source(phase)?;
+        self.start_ordinary(phase, source_result.into_output_demand_source())
     }
 
     pub(in crate::application_entry) fn start_recovery<Program, Root>(

@@ -10,11 +10,10 @@
 //! `reconciliation()`, and `external_effect().correlation_family()`. These accessors inspect
 //! retained meaning; they grant no installation, execution, correction or recovery authority.
 //!
-//! Product-aware hosts enter through
-//! `WorthQueryPrimaryGraphApplicationRuntime::current_world`, `branches`, and
-//! `on_branch`. Selection returns an exact World-owned composite occurrence;
-//! reads, admitted changes, publication, delivery, and inspection carry that
-//! occurrence without reconstructing authority from component identifiers.
+//! Programs that implement [`InstallableProgram`] enter through [`Home`] and
+//! [`Session`]. A Home owns storage, branches, inbound callbacks and streams.
+//! Session operations carry the selected World occurrence and re-admit the
+//! application's principal under the request's execution policy.
 //! Runnable ordinary and advanced journeys live in the
 //! `worth-query-certification` package examples.
 //!
@@ -83,12 +82,7 @@
 //! # fn _open_refused_payloads<S: worth_query_host::facade::declaration::application_schema::ApplicationSchemaComposition, P>(
 //! #     refused: worth_query_host::facade::WorthQueryApplicationHomeOpenRefused<S, P>,
 //! # ) {
-//! #     match *refused.into_phase() {
-//! #         worth_query_host::facade::WorthQueryApplicationHomeOpenRefusedPhase::Binding {
-//! #             cause, ..
-//! #         } => { let _: domain::WorthQueryHomeBindingDenial = cause; }
-//! #         _ => {}
-//! #     }
+//! #     let _: Option<&domain::WorthQueryHomeBindingDenial> = refused.phase().binding_denial();
 //! # }
 //! ```
 //!
@@ -387,3 +381,15 @@ mod source_custody_contract;
 mod temporal_contribution;
 mod workflow_actor_contract;
 mod workflow_owner_contract;
+
+mod program;
+pub use application_home::{HomeOpenPhase, WorthQueryHomeConfig as HomeConfig};
+/// Bounded portable package archive encoding and decoding.
+///
+/// ```
+/// use worth_query_host::packages::{decode_package_archive, WorthQueryPackageArchiveLimits};
+/// assert!(decode_package_archive(&[], WorthQueryPackageArchiveLimits::DEFAULT).is_err());
+/// ```
+pub use facade::packages;
+pub use program::{Home, HomeRetirementRefused, InstallableProgram, Session};
+pub use session::PrincipalModel;

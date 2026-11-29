@@ -1,5 +1,10 @@
 pub use worth_query_execution_lineage::facade::primary_graph::invariant_projection::*;
 
+/// Tier 3 compatibility for Execution integration and downstream consumers.
+#[doc(hidden)]
+#[deprecated(note = "Tier 3 will remove this name. Use WorthQueryApplicationProjectionAuthority.")]
+pub use WorthQueryApplicationProjectionAuthority as WorthQueryApplicationInvariantProjectionAuthority;
+
 pub mod operation_reader {
     use std::marker::PhantomData;
 

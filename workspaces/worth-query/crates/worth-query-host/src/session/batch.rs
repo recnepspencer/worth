@@ -1,0 +1,130 @@
+//! Authoring and resolution of atomic edit envelopes under a Session request.
+
+use worth_execution::ExecutionAllocationPolicy;
+use worth_query_declaration::facade::{
+    application_operation::{
+        ApplicationMutationBinding, ApplicationMutationIntent,
+        ApplicationMutationScopeResolution, NoApplicationMutationSource,
+    },
+    application_program::ApplicationProgramDefinition,
+    application_schema::ApplicationSchema,
+};
+use worth_query_execution::facade::primary_graph::WorthQueryAdmittedIdempotencyRead;
+use worth_query_publication::facade::application_entry::{
+    CaptureEditStages, NoEditStages, WorthQueryApplicationRecoveryRequestDenial,
+    WorthQueryEditEnvelope, WorthQueryEditEnvelopeExecutionDenial, WorthQueryEditEnvelopeOutcome,
+    WorthQueryKeyedEditEnvelope, WorthQueryRuntimeEditEnvelope,
+};
+
+use super::WorthQueryHostSession;
+
+pub struct SessionBatch<'call, 'home, Schema: ApplicationSchema, Program> {
+    session: &'call WorthQueryHostSession<'home, Schema, Program>,
+}
+
+impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Schema, Program> {
+    pub fn batch(&self) -> SessionBatch<'_, 'home, Schema, Program> {
+        SessionBatch { session: self }
+    }
+}
+
+impl<Schema, Program> SessionBatch<'_, '_, Schema, Program>
+where
+    Schema: ApplicationSchema,
+    Program: ApplicationProgramDefinition<Schema>,
+{
+    /// Inspect installed handler support. Actual candidate admission checks the
+    /// selected branch, current principal, and every stage's own preconditions.
+    pub fn supports_candidate_planning<Binding: ApplicationMutationBinding<Schema>>(&self) -> bool {
+        self.session.home.graph_runtime().supports_candidate_planning::<Binding>()
+    }
+
+    /// Author and execute a typed edit envelope on one selected program.
+    pub fn edit_envelope<Stages, Key>(
+        &self,
+        author: impl for<'request> FnOnce(
+            WorthQueryEditEnvelope<'request, Schema, NoEditStages>,
+        ) -> WorthQueryKeyedEditEnvelope<'request, Schema, Stages, Key>,
+    ) -> Result<WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeExecutionDenial>
+    where
+        Stages: CaptureEditStages<Schema, Program, Key>,
+        Key: serde::Serialize + Send + Sync + 'static,
+    {
+        self.execute(|draft, phase| {
+            author(draft).execute_performed_in_advancement(self.session.home.runtime(), phase)
+        })
+    }
+
+    /// Author a runtime-length envelope on the same atomic publication path.
+    pub fn runtime_stages<Key>(
+        &self,
+        key: Key,
+        author: impl FnOnce(&mut WorthQueryRuntimeEditEnvelope<'_, '_, Schema, Program, Key>),
+    ) -> Result<WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeExecutionDenial>
+    where
+        Key: serde::Serialize + Send + Sync + 'static,
+    {
+        self.execute(|draft, phase| {
+            let mut stages = draft.idempotency(key).runtime_stages(self.session.home.runtime());
+            author(&mut stages);
+            stages.execute_performed_in_advancement(phase)
+        })
+    }
+
+    fn execute(
+        &self,
+        execute: impl FnOnce(
+            WorthQueryEditEnvelope<'_, Schema, NoEditStages>,
+            &super::WorthQueryAdvancementPhase<'_>,
+        ) -> Result<WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeExecutionDenial>,
+    ) -> Result<WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeExecutionDenial> {
+        let session = self.session;
+        let scope = session.fresh_scope();
+        let principal = session.call_principal();
+        let request = session.request_as(&principal, &scope);
+        let lease = session.open_lease(&scope).map_err(Self::execution_denial)?;
+        session.home.graph_runtime().with_funded_application_completion(
+            &scope,
+            ExecutionAllocationPolicy::Execution(&lease),
+            |phase| execute(request.edit_envelope(), &phase),
+        ).map_err(Self::execution_denial)?
+    }
+
+    fn execution_denial(
+        cause: super::WorthQueryAdvancementDenial,
+    ) -> WorthQueryEditEnvelopeExecutionDenial {
+        WorthQueryEditEnvelopeExecutionDenial::from_advancement(Program::IDENTITY.as_str(), cause)
+    }
+
+    /// Inspect a sourceless keyed action without running its handler.
+    /// Workflow-owned actions require their original workflow recovery owner.
+    pub fn resolve_idempotency<Intent>(
+        &self,
+        intent: Intent,
+        key: &<Intent::Binding as ApplicationMutationBinding<Schema>>::IdempotencyKey,
+    ) -> Result<WorthQueryAdmittedIdempotencyRead, WorthQueryApplicationRecoveryRequestDenial>
+    where
+        Intent: ApplicationMutationIntent<Schema>,
+        Intent::Binding:
+            ApplicationMutationBinding<Schema, SourceExpectation = NoApplicationMutationSource>,
+        <Intent::Binding as ApplicationMutationBinding<Schema>>::Input: Clone + Send + Sync,
+        <Intent::Binding as ApplicationMutationBinding<Schema>>::ScopeBinding:
+            ApplicationMutationScopeResolution<
+                Schema,
+                <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
+            >,
+    {
+        let session = self.session;
+        let scope = session.fresh_scope();
+        let principal = session.call_principal();
+        let request = session.request_as(&principal, &scope);
+        session.with_funded_advancement(&scope, |phase| {
+            request.advanced().mutate(intent).without_source().idempotency(key)
+                .resolve_idempotency(&phase, session.home.runtime())
+        }).map_err(|cause| {
+            WorthQueryApplicationRecoveryRequestDenial::from(
+                super::WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
+            )
+        })?
+    }
+}

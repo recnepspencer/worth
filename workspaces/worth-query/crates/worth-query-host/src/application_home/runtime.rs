@@ -91,7 +91,7 @@ where
     /// Reopening retains the readmitted installation; no initializer is replayed.
     pub fn retain_invariant_projection_authority(
         &self,
-    ) -> worth_query_execution::facade::primary_graph::WorthQueryApplicationInvariantProjectionAuthority<Schema>{
+    ) -> worth_query_execution::facade::primary_graph::WorthQueryApplicationProjectionAuthority<Schema>{
         worth_query_execution::facade::application_home_integration::retain_home_invariant_projection(
             &self.query,
         )
@@ -101,8 +101,14 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
     pub fn runtime(&self) -> &WorthQueryProgramApplicationRuntime<Schema, Program> {
         &self.query
     }
-    /// The installed primary graph belonging to this Home.
+    /// Transitional access for existing Bank and certification integrations.
+    #[doc(hidden)]
+    #[deprecated(note = "Tier 3 will remove raw graph access. Use Home and Session handles.")]
     pub fn primary_graph(&self) -> &WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+        self.graph_runtime()
+    }
+
+    pub(crate) fn graph_runtime(&self) -> &WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         self.query.runtime()
     }
     pub fn is_directory(&self) -> bool {
@@ -117,7 +123,7 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
     where
         Schema: worth_query_declaration::facade::application_schema::ApplicationSchema,
     {
-        self.primary_graph().current_world()
+        self.graph_runtime().current_world()
     }
 
     pub(crate) fn with_active_branch<R>(

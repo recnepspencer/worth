@@ -1,6 +1,6 @@
 //! Recorded and requested meaning remain distinct on a refused opening.
 use super::super::refusal::{
-    WorthQueryApplicationHomeOpenRefused, WorthQueryApplicationHomeOpenRefusedPhase,
+    WorthQueryApplicationHomeOpenRefused, OpenFailure,
 };
 use super::refusal::{
     WorthQueryHomeProgramTransitionDenial as Denial,
@@ -60,7 +60,7 @@ impl<Schema: ApplicationSchemaComposition, Program>
     /// Inspect a transition requirement without importing the Store composition
     /// facade or interpreting a diagnostic string.
     pub fn transition_required(&self) -> Option<WorthQueryApplicationHomeTransitionRequired<'_>> {
-        let WorthQueryApplicationHomeOpenRefusedPhase::Physical {
+        let OpenFailure::Physical {
             cause:
                 ApplicationHomeOpenRefusal::Descriptor(
                     ApplicationHomeDescriptorDenial::TransitionRequired {
@@ -70,7 +70,7 @@ impl<Schema: ApplicationSchemaComposition, Program>
                     },
                 ),
             ..
-        } = self.phase()
+        } = self.opening_failure()
         else {
             return None;
         };
@@ -82,10 +82,10 @@ impl<Schema: ApplicationSchemaComposition, Program>
 
     /// Inspect a predecessor-mismatch refusal from Store descriptor admission.
     pub fn predecessor_mismatch(&self) -> Option<WorthQueryHomePredecessorRefusal> {
-        let WorthQueryApplicationHomeOpenRefusedPhase::Physical {
+        let OpenFailure::Physical {
             cause: ApplicationHomeOpenRefusal::Descriptor(denial),
             ..
-        } = self.phase()
+        } = self.opening_failure()
         else {
             return None;
         };
@@ -103,8 +103,8 @@ impl<Schema: ApplicationSchemaComposition, Program>
     /// Returns true when the opening was stopped by execution work/memory
     /// ceilings or cancellation before completing.
     pub fn is_budget_or_cancellation_stop(&self) -> bool {
-        use WorthQueryApplicationHomeOpenRefusedPhase as OpenPhase;
-        match self.phase() {
+        use OpenFailure as OpenPhase;
+        match self.opening_failure() {
             OpenPhase::Physical { cause, .. } => open_refusal_is_budget_stop(cause),
             OpenPhase::NativeFinalizationInput { cause, .. } => open_refusal_is_budget_stop(cause),
             OpenPhase::WorldSourcePreparation { home, .. }

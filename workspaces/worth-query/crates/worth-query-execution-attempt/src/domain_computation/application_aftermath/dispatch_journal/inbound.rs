@@ -102,6 +102,7 @@ pub enum QueryInboundRecord {
         message: QueryInboundMessageKey,
         completion_world: u64,
     },
+    Rejected { message: QueryInboundMessageKey },
     Expired {
         message: QueryInboundMessageKey,
     },
@@ -112,6 +113,7 @@ pub struct QueryInboundRecordedMessage {
     pub acceptance_position: u64,
     pub accepted: QueryInboundAcceptedMessage,
     pub acknowledgement: Option<u64>,
+    pub rejected: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -149,7 +151,13 @@ impl QueryInboundMessageLedger {
                 completion_world,
             } => {
                 let entry = self.messages.get(message).ok_or(MalformedFrame)?;
-                if *completion_world == 0 || entry.acknowledgement.is_some() {
+                if *completion_world == 0 || entry.acknowledgement.is_some() || entry.rejected {
+                    return Err(MalformedFrame);
+                }
+            }
+            QueryInboundRecord::Rejected { message } => {
+                let entry = self.messages.get(message).ok_or(MalformedFrame)?;
+                if entry.acknowledgement.is_some() || entry.rejected {
                     return Err(MalformedFrame);
                 }
             }
@@ -157,7 +165,7 @@ impl QueryInboundMessageLedger {
                 if self
                     .messages
                     .get(message)
-                    .is_none_or(|entry| entry.acknowledgement.is_none())
+                    .is_none_or(|entry| entry.acknowledgement.is_none() && !entry.rejected)
                 {
                     return Err(MalformedFrame);
                 }
@@ -179,6 +187,7 @@ impl QueryInboundMessageLedger {
                         acceptance_position: position,
                         accepted,
                         acknowledgement: None,
+                        rejected: false,
                     },
                 );
             }
@@ -190,6 +199,9 @@ impl QueryInboundMessageLedger {
                     .get_mut(&message)
                     .expect("validated acceptance")
                     .acknowledgement = Some(completion_world);
+            }
+            QueryInboundRecord::Rejected { message } => {
+                self.messages.get_mut(&message).expect("validated acceptance").rejected = true;
             }
             QueryInboundRecord::Expired { message } => {
                 let removed = self.messages.remove(&message).expect("validated message");

@@ -111,7 +111,7 @@ where
             custody,
             holds: Arc::clone(self.home.holds()),
             commit_watch: Arc::clone(self.home.commit_watch()),
-            pulse: self.home.primary_graph().commit_pulse(),
+            pulse: self.home.graph_runtime().commit_pulse(),
             settings: self.settings,
         }
     }

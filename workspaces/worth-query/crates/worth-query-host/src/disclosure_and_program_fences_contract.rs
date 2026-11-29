@@ -364,9 +364,9 @@
 //! ```
 //!
 //! ```compile_fail,E0624
-//! use worth_query_host::facade::primary_graph::WorthQueryApplicationInvariantProjectionAuthority;
+//! use worth_query_host::facade::primary_graph::WorthQueryApplicationProjectionAuthority;
 //! fn mint_invariant_authority<S: worth_query_host::facade::domain::ApplicationSchema>() {
-//!     let _ = WorthQueryApplicationInvariantProjectionAuthority::<S>::from_installation_parts;
+//!     let _ = WorthQueryApplicationProjectionAuthority::<S>::from_installation_parts;
 //! }
 //! ```
 //!

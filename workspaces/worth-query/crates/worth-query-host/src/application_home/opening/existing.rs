@@ -53,7 +53,7 @@ where
         ApplicationProgramOutputsShape<Schema> + WorthQueryApplicationProgramRoots<Schema>,
 {
     use WorthQueryApplicationHomeOpenRefused as Refused;
-    use WorthQueryApplicationHomeOpenRefusedPhase as Phase;
+    use OpenFailure as Phase;
     let (native, authority, outcome) = match home.recovered_query_finalization_parts() {
         Ok(parts) => parts,
         Err(cause) => {
@@ -97,7 +97,7 @@ where
         ApplicationProgramOutputsShape<Schema> + WorthQueryApplicationProgramRoots<Schema>,
 {
     use WorthQueryApplicationHomeOpenRefused as Refused;
-    use WorthQueryApplicationHomeOpenRefusedPhase as Phase;
+    use OpenFailure as Phase;
     let request = phase.execution_request();
     let bridge = match query.home_bridge_definition() {
         Ok(bridge) => bridge,
@@ -195,7 +195,7 @@ where
         ApplicationProgramOutputsShape<Schema> + WorthQueryApplicationProgramRoots<Schema>,
 {
     use WorthQueryApplicationHomeOpenRefused as Refused;
-    use WorthQueryApplicationHomeOpenRefusedPhase as Phase;
+    use OpenFailure as Phase;
     let request = phase.execution_request();
     let mut home = home;
     let maintenance = match super::super::maintenance::prepare(&home, checkpoint_limits, &request) {

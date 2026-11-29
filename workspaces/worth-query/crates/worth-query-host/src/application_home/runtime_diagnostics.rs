@@ -12,29 +12,29 @@ use worth_runtime_bridge::facade::{
 impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Program> {
     /// Returns the retained Bridge action explanation, when available.
     pub fn explain_last_bridge_action(&self) -> Option<BridgeStandardDiagnosticsExplanation> {
-        self.primary_graph().explain_last_bridge_action()
+        self.graph_runtime().explain_last_bridge_action()
     }
 
     /// Returns the retained Bridge route explanation, when available.
     pub fn explain_last_bridge_route(&self) -> Option<BridgeRouteExplanation> {
-        self.primary_graph().explain_last_bridge_route()
+        self.graph_runtime().explain_last_bridge_route()
     }
 
     /// Returns the retained Bridge evaluation explanation, when available.
     pub fn explain_last_bridge_evaluation(&self) -> Option<BridgeHistoricalEvaluationExplanation> {
-        self.primary_graph().explain_last_bridge_evaluation()
+        self.graph_runtime().explain_last_bridge_evaluation()
     }
 
     /// Materializes the installed Bridge baseline’s policy provenance.
     pub fn bridge_policy_provenance_report(&self) -> BridgePolicyProvenanceReport {
-        self.primary_graph().bridge_policy_provenance_report()
+        self.graph_runtime().bridge_policy_provenance_report()
     }
 
     /// Materializes diagnostics and metrics from the Home's live root Signal branch.
     pub fn materialize_signal_runtime_diagnostics(
         &self,
     ) -> Result<SignalRuntimeDiagnosticsSummary, WorthQuerySignalRuntimeDiagnosticsDenial> {
-        self.primary_graph()
+        self.graph_runtime()
             .materialize_signal_runtime_diagnostics()
     }
 }
@@ -56,7 +56,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         let scope = WorthQueryRequestScope::new(
             None,
             WorthQueryCancellationSource::new().token(),
-            self.primary_graph()
+            self.graph_runtime()
                 .runtime_clock()
                 .admission_clock()
                 .clone(),
@@ -70,9 +70,6 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         scope: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
     ) -> Result<WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial>
     {
-        let graph = self.primary_graph();
-        graph
-            .with_application_advancement(scope, |phase| graph.inspect_retained_storage(&phase))
-            .map_err(WorthQueryRetainedStorageDiagnosticsDenial::Advancement)?
+        self.storage().inspect_retained_storage(scope)
     }
 }

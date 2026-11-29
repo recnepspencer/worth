@@ -18,7 +18,7 @@ impl WorthQueryProviderProgressionCompletion {
             workflow_settlement_publication,
             request,
             original_completion,
-            false,
+            ApplicationCommitMode::Publish,
         )
     }
 }
@@ -49,7 +49,7 @@ impl<'a, 'provider, Schema, Operation, Input, Scope>
         Self {
             application: application.runtime_inner(),
             outer_application: application.outer_application_any(),
-            dry_run: false,
+            mode: ApplicationCommitMode::Publish,
             provider,
             admission,
             authorization,
@@ -75,7 +75,7 @@ impl WorthQueryProgressedApplicationCommit {
         original_completion: crate::facade::primary_graph::OriginalCompletionReceiver,
     ) -> Self {
         Self {
-            dry_run: false,
+            mode: ApplicationCommitMode::Publish,
             workflow_settlement_publication,
             outcome,
             lease,

@@ -65,11 +65,10 @@ pub trait EditEntry<S: ApplicationSchema, P: ApplicationProgramDefinition<S>, K>
         ApplicationEditStageIntent,
         crate::application_entry::WorthQueryPerformedMutationExecutionDenial,
     >;
-    fn retain_commit(&self) -> stage_values::StageCustody;
+    fn retain_commit(&self);
     fn take_failure(
         &self,
         brand: &Arc<()>,
-        ordinal: usize,
         outcome: WorthQueryApplicationUncommitted,
     ) -> Result<WorthQueryEditEnvelopeOutcome, WorthQueryApplicationUncommitted>;
     fn descriptor(

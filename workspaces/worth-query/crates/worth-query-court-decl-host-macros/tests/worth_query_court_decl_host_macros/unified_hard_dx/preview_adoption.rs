@@ -46,11 +46,11 @@ fn preview_adoption_refuses_a_stale_head_and_persists_an_adopted_edit() {
         drop(stale_preview);
 
         // Fresh preview fork -> edit on preview -> root untouched -> adopt_preview -> active sees it.
-        let preview = home
-            .fork_preview("What-If", PreviewMode::RelationalOnly)
-            .unwrap();
-        assert_eq!(preview.label(), "What-If");
-        let preview_session = home.session(&me).on_branch(preview.branch().unwrap());
+        let session = home.session(&me);
+        let gesture = session.workspace().begin_gesture("What-If").unwrap();
+        let original = gesture.product_ref().expect("a Directory gesture retains a durable source");
+        assert_eq!(original.selected_commit().ordinal(), gesture.source().selected_commit().ordinal());
+        let preview_session = gesture.select_workspace_target();
         let _ = preview_session
             .run(RescheduleTask {
                 task: 3,
@@ -66,7 +66,7 @@ fn preview_adoption_refuses_a_stale_head_and_persists_an_adopted_edit() {
             Some(CanonicalDate::parse_iso("2026-11-29").unwrap())
         );
 
-        let previous = home.adopt_preview(preview).unwrap();
+        let previous = home.branches().adopt_preview(gesture.complete()).unwrap();
         assert_ne!(previous, home.active_branch());
         let main_after = home
             .session(&me)

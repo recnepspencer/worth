@@ -9,7 +9,7 @@ pub use crate::durability::{
     WorldCheckpointReadSource, WorldCheckpointReadView, WorldCheckpointSelection,
     WorldCheckpointSubject, WorldDurableArtifact, WorldDurableFrameDenial, WorldDurableHomeBinding,
     WorldDurableMediumDenial, WorldHomeProgramLineage, WorldOriginalObservation,
-    WorldOriginalObservationDenial, WorldOriginalStateObservation, WorldProgramActivationHistory,
+    WorldCheckpointBranchStatus, WorldOriginalObservationDenial, WorldOriginalStateObservation, WorldProgramActivationHistory,
     WorldPublicationCompletion, WorldPublicationObservation, WorldPublicationTaskPosture,
     WorldReadmissionDenial,
 };

@@ -57,7 +57,7 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
         self.runtime
     }
 
-    pub(crate) fn primary_graph(&self) -> &'home WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+    pub(crate) fn graph_runtime(&self) -> &'home WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         self.runtime.runtime()
     }
 

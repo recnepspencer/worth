@@ -96,7 +96,7 @@ where
         )
         .map_err(|cause| {
             Refused::successor(WorthQueryApplicationHomeOpenRefused::from_phase(
-                WorthQueryApplicationHomeOpenRefusedPhase::Preparation(cause),
+                OpenFailure::Preparation(cause),
             ))
         })?;
         let before = prepare_home_program(
@@ -113,7 +113,7 @@ where
             Err(cause) => {
                 return Err(Refused::predecessor(
                     WorthQueryApplicationHomeOpenRefused::from_phase(
-                        WorthQueryApplicationHomeOpenRefusedPhase::Preparation(cause),
+                        OpenFailure::Preparation(cause),
                     ),
                     after,
                 ))
@@ -124,7 +124,7 @@ where
             Err(cause) => {
                 return Err(Refused::successor(
                     WorthQueryApplicationHomeOpenRefused::from_phase(
-                        WorthQueryApplicationHomeOpenRefusedPhase::Binding {
+                        OpenFailure::Binding {
                             query: after,
                             cause,
                         },
@@ -137,7 +137,7 @@ where
             Err(cause) => {
                 return Err(Refused::predecessor(
                     WorthQueryApplicationHomeOpenRefused::from_phase(
-                        WorthQueryApplicationHomeOpenRefusedPhase::Binding {
+                        OpenFailure::Binding {
                             query: before,
                             cause,
                         },
@@ -168,7 +168,7 @@ where
                 Err(cause) => {
                     return Err(Refused::successor(
                         WorthQueryApplicationHomeOpenRefused::from_phase(
-                            WorthQueryApplicationHomeOpenRefusedPhase::Physical {
+                            OpenFailure::Physical {
                                 query: after,
                                 cause,
                             },

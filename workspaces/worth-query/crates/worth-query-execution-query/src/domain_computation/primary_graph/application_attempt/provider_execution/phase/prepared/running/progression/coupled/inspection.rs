@@ -202,7 +202,7 @@ impl CoupledWriterCustody {
             phase,
             application,
             completion_storage.complete(WorthQueryProgressedApplicationCommit {
-                dry_run: false,
+                mode: ApplicationCommitMode::Publish,
                 original_completion,
                 outcome,
                 workflow_settlement_publication: None,

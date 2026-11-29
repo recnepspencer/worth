@@ -3,7 +3,7 @@ use super::super::{
     opening,
     refusal::{
         WorthQueryApplicationHomeOpenRefused as OldRefused,
-        WorthQueryApplicationHomeOpenRefusedPhase as OldPhase,
+        OpenFailure as OldPhase,
     },
     runtime::*,
 };

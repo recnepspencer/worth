@@ -86,7 +86,7 @@ where
     Clock: worth_query_installation::facade::WorthQueryNamedClock,
 {
     /// Read the scheduled deadline under this port's exact product selection.
-    /// Explicit logical tick sources have no corresponding host timer.
+    /// The deadline is immediate when Signal retains a ready wake.
     pub fn next_wake(&self) -> Option<worth_execution::MonotonicDeadline> {
         use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
         use worth_query_installation::facade::WorthQueryTemporalWake;
@@ -97,14 +97,17 @@ where
         let bridge = root.read().ok()?;
         let operation = self.operation.lock_operation();
         let binding = operation.selected_clock(&basis)?;
-        if Clock::WAKE == WorthQueryTemporalWake::WallClock {
-            let tick = bridge.with_view(self.truth.signal_basis(), |view| view.next_wake_tick(binding)).ok()??;
-            drop(operation);
-            drop(bridge);
-            let clock = worth_execution::MonotonicClock::from_sampler(self.runtime.runtime_clock().sampler().clone());
-            clock.deadline_at_unix_time(std::time::Duration::from_nanos(tick.get()))
-        } else {
-            bridge.with_view(self.truth.signal_basis(), |view| view.next_wake(binding)).ok().flatten()
+        let wake = bridge
+            .with_view(self.truth.signal_basis(), |view| view.inspect_next_wake(binding))
+            .ok()??;
+        drop(operation);
+        drop(bridge);
+        let clock = worth_execution::MonotonicClock::from_sampler(
+            self.runtime.runtime_clock().sampler().clone(),
+        );
+        match Clock::WAKE {
+            WorthQueryTemporalWake::WallClock => wake.on_wall_clock(&clock),
+            _ => wake.on_installed_clock(&clock),
         }
     }
 }

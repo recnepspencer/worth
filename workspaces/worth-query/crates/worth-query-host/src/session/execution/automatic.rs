@@ -1,7 +1,7 @@
 //! One metered preparation loop for automatic-key publication and dry-run.
 use super::*;
 
-enum AutoMutationMode {
+pub(in crate::session) enum AutoMutationMode {
     Publish,
     DryRun,
 }
@@ -59,25 +59,10 @@ where
                 <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
             >,
     {
-        use worth_query_execution::facade::primary_graph::WorthQueryApplicationUncommitted;
-        match self.advance_auto_intent(intent, AutoMutationMode::DryRun)? {
-            WorthQueryApplicationMutationOutcome::Commit(
-                WorthQueryApplicationUncommitted::NoEffect(evidence),
-            ) => evidence.into_dry_run().map_err(|evidence| {
-                WorthQuerySessionRunDenial::Uncommitted(WorthQueryApplicationUncommitted::NoEffect(
-                    evidence,
-                ))
-            }),
-            outcome => match map_mutation_outcome(outcome) {
-                Err(denial) => Err(denial),
-                Ok(committed) => Err(WorthQuerySessionRunDenial::AlreadyCommitted(
-                    committed.receipt,
-                )),
-            },
-        }
+        self.compute().dry_run(intent)
     }
 
-    fn advance_auto_intent<Intent>(
+    pub(in crate::session) fn advance_auto_intent<Intent>(
         &self,
         intent: Intent,
         mode: AutoMutationMode,
@@ -108,7 +93,7 @@ where
             )
         })?;
         let allocation = ExecutionAllocationPolicy::Execution(&lease);
-        let graph = self.home.primary_graph();
+        let graph = self.home.graph_runtime();
         graph
             .with_funded_application_completion(&scope, allocation, |phase| {
                 let seed =

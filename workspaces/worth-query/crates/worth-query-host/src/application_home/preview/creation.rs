@@ -10,6 +10,7 @@ use worth_query_admission::facade::authenticated_principal::WorthQueryRequestTim
 use worth_query_execution::facade::application_contribution::{
     WorthQueryAdvancementDenial, WorthQueryManagedComputationResourceDenial,
 };
+use worth_query_execution::facade::product::WorthQueryProductBranch;
 use worth_query_execution::facade::product::{
     WorthQueryExpectedProductBranchCreationContinuation, WorthQueryProductBranchCreateError,
     WorthQueryProductBranchRecoveryDenial,
@@ -22,7 +23,7 @@ pub(super) fn continue_expected_recovery<'home, Schema: ApplicationSchema, Progr
     recovery: WorthQueryProductBranchCreationRecovery,
     scope: &WorthQueryRequestScope,
 ) -> Result<WorthQueryExpectedProductBranch<'home, Schema>, WorthQueryPreviewForkDenial> {
-    let graph = home.primary_graph();
+    let graph = home.graph_runtime();
     let lease = match preview_lease(graph, scope) {
         Ok(lease) => lease,
         Err(denial) => {
@@ -39,7 +40,7 @@ fn continue_under_lease<'home, Schema: ApplicationSchema, Program>(
     lease: &ExecutionResourceLease<'_>,
 ) -> Result<WorthQueryExpectedProductBranch<'home, Schema>, WorthQueryPreviewForkDenial> {
     use WorthQueryExpectedProductBranchCreationContinuation as Continued;
-    let graph = home.primary_graph();
+    let graph = home.graph_runtime();
     loop {
         let mut slot = Some(recovery);
         let step = match graph.with_funded_application_completion(
@@ -144,16 +145,34 @@ pub(super) fn fork_expected_from_active_with_scope<'home, Schema: ApplicationSch
     reserved_ordinal: Option<u64>,
     mode: PreviewMode,
 ) -> Result<WorthQueryExpectedProductBranch<'home, Schema>, WorthQueryPreviewForkDenial> {
-    let active = home.active_branch();
-    let graph = home.primary_graph();
+    let graph = home.graph_runtime();
     let lease = preview_lease(graph, scope).map_err(WorthQueryPreviewForkDenial::Advancement)?;
+    fork_expected_from_branch(
+        home,
+        home.active_branch(),
+        scope,
+        &lease,
+        reserved_ordinal,
+        mode,
+    )
+}
+
+pub(super) fn fork_expected_from_branch<'home, Schema: ApplicationSchema, Program>(
+    home: &'home WorthQueryApplicationHome<Schema, Program>,
+    source: WorthQueryProductBranch,
+    scope: &WorthQueryRequestScope,
+    lease: &worth_execution::ExecutionResourceLease,
+    reserved_ordinal: Option<u64>,
+    mode: PreviewMode,
+) -> Result<WorthQueryExpectedProductBranch<'home, Schema>, WorthQueryPreviewForkDenial> {
+    let graph = home.graph_runtime();
     let initial = graph
         .with_funded_application_completion(
             scope,
-            ExecutionAllocationPolicy::Execution(&lease),
+            ExecutionAllocationPolicy::Execution(lease),
             |phase| {
                 let selected = graph
-                    .on_branch(active)
+                    .on_branch(source)
                     .select(&phase)
                     .map_err(WorthQueryPreviewForkDenial::Selection)?;
                 let mut fork = graph
@@ -176,5 +195,5 @@ pub(super) fn fork_expected_from_active_with_scope<'home, Schema: ApplicationSch
         )) => original,
         Err(other) => return Err(other),
     };
-    continue_under_lease(home, recovery, scope, &lease)
+    continue_under_lease(home, recovery, scope, lease)
 }
