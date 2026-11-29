@@ -44,15 +44,21 @@ pub(super) fn install_with_limits(
                 WorthQueryPrincipalMappingStatus::Enabled,
             )?;
             for key in world.members.iter().map(|member| member.key).chain([100]) {
+                let key_name = format!("member-{key}");
                 graph.bind_entity(
                     WorthQueryApplicationEntitySeed::new(
                         Node::reference::<Schema>(),
-                        WorthQueryApplicationEntityKey::new(format!("member-{}", key)).unwrap(),
+                        WorthQueryApplicationEntityKey::new(key_name.clone()).unwrap(),
                     )
                     .field(NodeKey::at("NodeKey"), format!("member-{:03}", key))
                     .field(Revision::at("Revision"), 0)
                     .field(Value::at("Value"), 0)
                     .field(Applied::at("Applied"), 0),
+                )?;
+                crate::checkpoint_recovery::support::principal_bootstrap::link_model_owner(
+                    graph,
+                    &key_name,
+                    Node::owner::<Schema>(),
                 )?;
             }
             for (child, parents) in world

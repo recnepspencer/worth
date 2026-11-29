@@ -14,4 +14,6 @@ mod managed_index;
 pub(crate) use proof::run;
 
 #[cfg(test)]
+mod catalog_authorization;
+#[cfg(test)]
 pub(crate) mod membership;

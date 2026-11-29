@@ -1,3 +1,4 @@
+use super::super::workflow::operation_authorization;
 use super::super::{schema::*, workflow::WorkflowDocumentOwner};
 use worth_query_decl::facade::{
     application_operation::*, application_schema::*, worth_query_mutation_binding,
@@ -28,6 +29,10 @@ worth_query_structured_value_binding!(pub ModelLifecycleDenialBinding for ModelL
     identity: "worth.query.certification.model-lifecycle-denial.v1"
 });
 worth_query_operation!(pub ModelLifecycle for DocumentRetentionSchema, input ModelLifecycleInputBinding);
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<ModelLifecycle>
+    for operation_authorization::ManageOwnedDocument
+{
+}
 worth_query_operation_reads!(ModelLifecycle => [Document, Principal, WorkflowDocumentOwner]);
 
 worth_query_operation_creates!(ModelLifecycle => [Document]);
@@ -47,6 +52,7 @@ pub fn declare(
                 .no_aftermath()
                 .finish(),
         )
+        .operation_requires_ability(operation, operation_authorization::owner_ability())
         .operation_projection_work_budget(operation, 64)
         .operation_read_entity(operation, Document::reference())
         .operation_read_entity(operation, Principal::reference())

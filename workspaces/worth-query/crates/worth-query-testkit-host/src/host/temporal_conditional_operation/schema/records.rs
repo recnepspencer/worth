@@ -71,11 +71,22 @@ pub struct TemporalIntent;
 impl Entity for TemporalIntent {
     const NAME: &'static str = "TemporalIntent";
     type Aspects = (IntentFacts,);
-    type Relations = (IntentLiveTarget,);
+    type Relations = (IntentLiveTarget, TemporalIntentEditor);
 }
 impl TemporalIntent {
     pub fn reference() -> ApplicationEntityRef<TemporalHostSchema, Self> {
         entity(TemporalModel, Self)
+    }
+}
+pub struct TemporalIntentEditor;
+impl Relation for TemporalIntentEditor {
+    const NAME: &'static str = "TemporalIntentEditor";
+    type To = Principal;
+}
+impl TemporalIntentEditor {
+    pub fn reference(
+    ) -> ApplicationRelationRef<TemporalHostSchema, Self, TemporalIntent, Principal> {
+        relation(TemporalModel, TemporalIntent, Self)
     }
 }
 pub struct UnrelatedRecord;

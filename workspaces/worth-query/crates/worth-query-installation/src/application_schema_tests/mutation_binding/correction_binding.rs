@@ -1,6 +1,7 @@
 //! Resolve descriptive correction associations against actual native inventory.
 use super::*;
 use crate::application_aftermath::resolve_correction_binding;
+use crate::identity_validation_tests::CONTROL_IDENTIFIERS;
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 mod authored_identity;
 mod disclosure;
@@ -38,9 +39,15 @@ fn correction_binding_resolves_exact_native_members_and_rejects_changed_meaning(
         "inverse-query",
         "inverse-membership",
         "reapplication-source",
-    ] {
+    ]
+    .into_iter()
+    .chain(CONTROL_IDENTIFIERS)
+    {
         let mut altered = parts(&source);
         match axis {
+            invalid if CONTROL_IDENTIFIERS.contains(&invalid) => {
+                altered.identity = identity(invalid)
+            }
             "source-codec" => {
                 let mut description = altered.source.into_parts();
                 description.input_identity = identity("different-source-input");

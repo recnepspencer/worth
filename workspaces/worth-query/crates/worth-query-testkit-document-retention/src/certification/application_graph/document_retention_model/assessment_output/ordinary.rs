@@ -1,7 +1,14 @@
 //! Separate ordinary assessment action; the existing conditional operation stays exclusive.
+use super::super::workflow::operation_authorization;
 pub use super::*;
 
 worth_query_operation!(pub PublishOrdinaryRetentionAssessment for DocumentRetentionSchema, input RetentionAssessmentInputBinding);
+impl
+    worth_query_decl::facade::application_schema::OperationRequiresAbility<
+        PublishOrdinaryRetentionAssessment,
+    > for operation_authorization::ManageOwnedDocument
+{
+}
 worth_query_operation_reads!(PublishOrdinaryRetentionAssessment => [Document]);
 
 pub struct OrdinaryRetentionAssessmentBinding;
@@ -158,6 +165,10 @@ pub fn declare(
         .operation_read_field(
             PublishOrdinaryRetentionAssessment::reference(),
             DocumentRetentionField::at("DocumentRetentionField"),
+        )
+        .operation_requires_ability(
+            PublishOrdinaryRetentionAssessment::reference(),
+            operation_authorization::owner_ability(),
         )
         .application_mutation_binding::<OrdinaryRetentionAssessmentBinding>()
 }

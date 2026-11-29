@@ -362,15 +362,6 @@ impl WorthQueryProductRuntime {
         self.owner_cleanup
             .pending_application_retired_product_occurrences()
     }
-
-    pub(crate) fn replace_owner_cleanup_after_install_hook(&self, hook: Option<Box<dyn Fn()>>) {
-        self.owner_cleanup.replace_after_install_hook(hook);
-    }
-
-    pub fn replace_owner_cleanup_after_component_progress_hook(&self, hook: Option<Box<dyn Fn()>>) {
-        self.owner_cleanup
-            .replace_after_component_progress_hook(hook);
-    }
 }
 
 pub(crate) mod internal_port;

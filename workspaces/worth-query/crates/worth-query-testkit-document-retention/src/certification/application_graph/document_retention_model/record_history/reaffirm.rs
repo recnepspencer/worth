@@ -2,10 +2,15 @@
 pub use super::super::retention_entry::{
     DocumentRetentionWritten, SetRetentionBinding, SetRetentionIntent,
 };
+use super::super::workflow::operation_authorization;
 pub use super::*;
 pub use worth_query_host::facade::{declaration::application_operation::*, primary_graph::*, *};
 
 worth_query_operation!(pub ReaffirmRetention for DocumentRetentionSchema, input SetRetentionInputBinding);
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<ReaffirmRetention>
+    for operation_authorization::ManageOwnedDocument
+{
+}
 pub struct Binding;
 pub type Base = SetRetentionBinding;
 impl ApplicationMutationBinding<DocumentRetentionSchema> for Binding {
@@ -141,6 +146,10 @@ pub fn declare(
         .operation_read_field(
             ReaffirmRetention::reference(),
             DocumentRetentionField::at("DocumentRetentionField"),
+        )
+        .operation_requires_ability(
+            ReaffirmRetention::reference(),
+            operation_authorization::owner_ability(),
         )
         .application_mutation_binding::<Binding>()
 }

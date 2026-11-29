@@ -6,6 +6,7 @@ use super::{
     schema::*,
     source_authorization,
 };
+use crate::application_invariant_acceptance::catalog_authorization;
 use crate::application_invariant_acceptance::managed_index::prefix_observation;
 use std::sync::Arc;
 use worth_query_decl::facade::{application_program::*, application_schema::*};
@@ -193,6 +194,12 @@ fn try_install_root_with_sources(
                 )
                 .field(DirectoryNote::at("DirectoryNote"), String::new()),
             )?;
+            catalog_authorization::seed_editor(
+                graph,
+                Directory::editor(),
+                "catalog",
+                "catalog-reader",
+            )?;
             protected::populate(graph)?;
             super::peer_scope::seed(graph)?;
             Ok(())
@@ -240,6 +247,7 @@ pub(super) fn install_nested(
             graph.bind_principal(&installed.principal_binding(CatalogPrincipal::reference()).unwrap(),WorthQueryApplicationPrincipalKey::new("nested-reader").unwrap(),1u64,
                 super::super::super::authentication::external_identity(),worth_query_host::facade::declaration::authentication::WorthQueryPrincipalMappingStatus::Enabled)?;
             graph.bind_entity(WorthQueryApplicationEntitySeed::new(Directory::reference(),WorthQueryApplicationEntityKey::new("catalog").unwrap()).field(DirectoryIdentity::at("DirectoryIdentity"),"catalog".to_owned()))?;
+            catalog_authorization::seed_editor(graph, Directory::editor(), "catalog", "nested-reader")?;
             Ok(())
         }).expect("the declared nested capability installs through the ordinary host")
 }
@@ -294,6 +302,7 @@ fn install_events_with_policy(
             graph.bind_principal(&installed.principal_binding(CatalogPrincipal::reference()).unwrap(),WorthQueryApplicationPrincipalKey::new("event-reader").unwrap(),1u64,
                 super::super::super::authentication::external_identity(),worth_query_host::facade::declaration::authentication::WorthQueryPrincipalMappingStatus::Enabled)?;
             graph.bind_entity(WorthQueryApplicationEntitySeed::new(Directory::reference(),WorthQueryApplicationEntityKey::new("catalog").unwrap()).field(DirectoryIdentity::at("DirectoryIdentity"),"catalog".to_owned()))?;
+            catalog_authorization::seed_editor(graph, Directory::editor(), "catalog", "event-reader")?;
             Ok(())
         }).expect("the declared event capability installs through the ordinary host")
 }
@@ -316,6 +325,7 @@ pub(super) fn install_ordered_refusing(
             graph.bind_principal(&installed.principal_binding(CatalogPrincipal::reference()).unwrap(),WorthQueryApplicationPrincipalKey::new("refusing-event-reader").unwrap(),1u64,
                 authentication::external_identity(),worth_query_host::facade::declaration::authentication::WorthQueryPrincipalMappingStatus::Enabled)?;
             graph.bind_entity(WorthQueryApplicationEntitySeed::new(Directory::reference(),WorthQueryApplicationEntityKey::new("catalog").unwrap()).field(DirectoryIdentity::at("DirectoryIdentity"),"catalog".to_owned()))?;
+            catalog_authorization::seed_editor(graph, Directory::editor(), "catalog", "refusing-event-reader")?;
             Ok(())
         }).unwrap()
 }
@@ -337,6 +347,7 @@ pub(super) fn install_events_seeded(records: Arc<super::events::rule::Calls>) ->
                 authentication::external_identity(),worth_query_host::facade::declaration::authentication::WorthQueryPrincipalMappingStatus::Enabled)?;
             for name in ["A", "E"] {
                 graph.bind_entity(WorthQueryApplicationEntitySeed::new(Directory::reference(),WorthQueryApplicationEntityKey::new(name).unwrap()).field(DirectoryIdentity::at("DirectoryIdentity"),name.to_owned()))?;
+                catalog_authorization::seed_editor(graph, Directory::editor(), name, "seeded-event-reader")?;
             }
             for item in ["x", "e"] {
                 graph.bind_entity(WorthQueryApplicationEntitySeed::new(Item::reference(),WorthQueryApplicationEntityKey::new(item).unwrap())
@@ -369,6 +380,7 @@ pub(super) fn install_event_variants(
             graph.bind_principal(&installed.principal_binding(CatalogPrincipal::reference()).unwrap(),WorthQueryApplicationPrincipalKey::new("variant-event-reader").unwrap(),1u64,
                 authentication::external_identity(),worth_query_host::facade::declaration::authentication::WorthQueryPrincipalMappingStatus::Enabled)?;
             graph.bind_entity(WorthQueryApplicationEntitySeed::new(Directory::reference(),WorthQueryApplicationEntityKey::new("catalog").unwrap()).field(DirectoryIdentity::at("DirectoryIdentity"),"catalog".to_owned()))?;
+            catalog_authorization::seed_editor(graph, Directory::editor(), "catalog", "variant-event-reader")?;
             Ok(())
         }).unwrap()
 }

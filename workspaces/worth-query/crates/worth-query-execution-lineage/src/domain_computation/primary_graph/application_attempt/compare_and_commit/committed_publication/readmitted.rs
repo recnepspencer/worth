@@ -269,6 +269,10 @@ pub trait CommittedProductPublicationInternalPort: Sized {
     fn retired(&self) -> Self;
     fn descriptive(&self) -> Self;
     fn is_selected_at(&self, observation: &ProductBranchObservation) -> bool;
+    fn corresponds_to_recorded(
+        &self,
+        recorded: &crate::domain_computation::primary_graph::WorthQueryRecoveredApplicationCommitReceipt,
+    ) -> bool;
     fn retained_relational_basis(
         &self,
     ) -> Option<&worth_relational::facade::branch::AdmittedRelationalBranchBasis>;
@@ -366,6 +370,13 @@ impl CommittedProductPublicationInternalPort for WorthQueryCommittedProductPubli
 
     fn is_selected_at(&self, observation: &ProductBranchObservation) -> bool {
         Self::is_selected_at(self, observation)
+    }
+
+    fn corresponds_to_recorded(
+        &self,
+        recorded: &crate::domain_computation::primary_graph::WorthQueryRecoveredApplicationCommitReceipt,
+    ) -> bool {
+        Self::corresponds_to_recorded(self, recorded)
     }
 
     fn retained_relational_basis(

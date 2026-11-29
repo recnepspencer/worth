@@ -1,5 +1,8 @@
 //! One record model owns field lowering and reusable scalar bindings.
 use super::*;
+use crate::application_invariant_acceptance::catalog_authorization::{
+    DirectoryEditor, DirectoryParent,
+};
 use worth_query_decl::facade::application_schema::{
     fragment::{self, *},
     *,
@@ -62,15 +65,32 @@ impl fragment::Entity for Principal {
     type Aspects = (PrincipalFacts,);
     type Relations = ();
 }
+impl Principal {
+    pub fn reference() -> ApplicationEntityRef<Catalog, Self> {
+        entity(CatalogRecords, Self)
+    }
+}
 pub struct Directory;
 impl fragment::Entity for Directory {
     const NAME: &'static str = "Directory";
     type Aspects = (DirectoryFacts,);
-    type Relations = (Contains,);
+    type Relations = (
+        Contains,
+        DirectoryEditor<Principal>,
+        DirectoryParent<Directory>,
+    );
 }
 impl Directory {
     pub fn reference() -> ApplicationEntityRef<Catalog, Self> {
         entity(CatalogRecords, Self)
+    }
+    pub fn editor() -> ApplicationRelationRef<Catalog, DirectoryEditor<Principal>, Self, Principal>
+    {
+        relation(CatalogRecords, Self, DirectoryEditor::marker())
+    }
+
+    pub fn parent() -> ApplicationRelationRef<Catalog, DirectoryParent<Self>, Self, Self> {
+        relation(CatalogRecords, Self, DirectoryParent::marker())
     }
 }
 pub struct Item;

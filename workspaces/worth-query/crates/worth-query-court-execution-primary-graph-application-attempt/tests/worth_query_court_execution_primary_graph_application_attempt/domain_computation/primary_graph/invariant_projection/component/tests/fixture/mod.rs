@@ -7,7 +7,7 @@ pub use worth_query_execution::facade::domain_computation::WorthQueryApplication
 pub use worth_query_execution::facade::domain_computation::WorthQueryApplicationRelationSeed;
 pub use worth_query_execution::facade::domain_computation::WorthQueryPrimaryGraphApplicationRuntime;
 pub use worth_query_execution::facade::domain_computation::WorthQueryPrimaryGraphBootstrap;
-pub use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement;
+pub use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test;
 pub use worth_query_declaration::facade::application_schema::*;
 pub use worth_query_declaration::*;
 pub use worth_query_installation::facade::*;
@@ -88,7 +88,7 @@ pub struct World {
     pub other_authority: WorthQueryApplicationInvariantProjectionAuthority<Schema>,
 }
 pub fn install() -> World {
-    with_test_advancement(|phase| {
+    with_advancement_for_test(|phase| {
         let declaration = Schema::declaration().unwrap();
         let package = WorthQueryPortableDomainPackage::new(WorthQueryPortableDomainIdentity::new(
             Schema::OWNER,
@@ -114,7 +114,7 @@ pub fn install() -> World {
                 &phase.bootstrap_for_test(),
                 &runtime,
                 &schema,
-                worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::test_product_world_resources(worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system()),
+                worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::product_world_resources_for_test(worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system()),
             )
             .unwrap();
         crate::domain_computation::primary_graph::invariant_projection::component::tests::fixture::principal_binding::seed(&mut bootstrap, &schema);

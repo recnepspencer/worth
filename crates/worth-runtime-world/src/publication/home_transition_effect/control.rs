@@ -29,15 +29,15 @@ struct ControlAllocation {
 /// Dropping the guard disarms its original receiver's one-shot interruption.
 /// Retaining it retains only its allocation, never a Home lease or port.
 #[derive(Debug)]
-pub struct WorldHomeTransitionEffectControl {
+pub struct WorldHomeTransitionEffectControlForTest {
     state: Arc<HomeTransitionEffectControlState>,
 }
-impl WorldHomeTransitionEffectControl {
+impl WorldHomeTransitionEffectControlForTest {
     pub fn was_triggered(&self) -> bool {
         self.state.fired.load(Ordering::Acquire)
     }
 }
-impl Drop for WorldHomeTransitionEffectControl {
+impl Drop for WorldHomeTransitionEffectControlForTest {
     fn drop(&mut self) {
         self.state.armed.store(false, Ordering::Release);
     }
@@ -66,8 +66,8 @@ impl HomeTransitionEffectControlState {
             _memory: memory,
         }))
     }
-    pub(crate) fn guard(self: &Arc<Self>) -> WorldHomeTransitionEffectControl {
-        WorldHomeTransitionEffectControl {
+    pub(crate) fn guard(self: &Arc<Self>) -> WorldHomeTransitionEffectControlForTest {
+        WorldHomeTransitionEffectControlForTest {
             state: self.clone(),
         }
     }

@@ -193,14 +193,16 @@ where
     /// does, and records the pre-image of each field of it the operation
     /// declares both writable and readable (see
     /// [`native_decision::NativeDecision::observe_declared_writes`]).
-    pub fn decision_write_target<Entity>(
+    pub(in crate::domain_computation::primary_graph::invariant_projection) fn decision_write_target<
+        Entity,
+    >(
         &mut self,
         identity: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
     ) -> Result<
         crate::domain_computation::primary_graph::WorthQueryInvariantMutationTarget<Schema, Entity>,
         WorthQueryInvariantProjectionTraversalDenial,
     > {
-        let target = self.mutation_target(identity)?;
+        let target = self.admitted_mutation_target(identity)?;
         self.native_decision()
             .observe_declared_writes(identity.native_identity())
             .map_err(|denial| decision_traversal_denial(&denial))?;

@@ -6,7 +6,7 @@ pub(in super::super) fn declare<Schema: TopologySchemaBinding>(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,
 ) -> ApplicationSchemaDeclarationBuilder<Schema> {
     let operation = EditEntry::reference::<Schema>();
-    schema
+    crate::operation_authorization::require_body_editor(schema, operation)
         .operation(
             operation
                 .definition()

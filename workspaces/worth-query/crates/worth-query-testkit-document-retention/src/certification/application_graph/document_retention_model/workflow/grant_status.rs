@@ -1,5 +1,6 @@
 //! An ordinary, owner-published grant change for workflow wait-currentness courts.
 
+use super::operation_authorization;
 pub use worth_query_host::facade::{
     declaration::{
         application_operation::{
@@ -224,6 +225,10 @@ pub fn install_members(
         .operation_write(
             WorkflowGrantStatusOperation::reference(),
             WorkflowGrantStatusField::at("WorkflowGrantStatusField"),
+        )
+        .operation_requires_ability(
+            WorkflowGrantStatusOperation::reference(),
+            operation_authorization::grantor_ability(),
         )
         .application_mutation_binding::<WorkflowGrantStatusBinding>()
 }

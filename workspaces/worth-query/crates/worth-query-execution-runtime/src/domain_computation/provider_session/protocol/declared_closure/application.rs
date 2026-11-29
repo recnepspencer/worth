@@ -127,7 +127,7 @@ mod tests {
         .unwrap();
         let native = WorthQueryInvariantExecutionContract::declared([requirement.clone()]).unwrap();
         let mut declarations =
-            WorthQueryProviderPlanDeclarations::test_direct("primary", None, false);
+            WorthQueryProviderPlanDeclarations::direct_for_test("primary", None, false);
         let closure = declarations.direct.get_mut("primary").unwrap();
         bind_application_candidate_effect_closure(
             closure,

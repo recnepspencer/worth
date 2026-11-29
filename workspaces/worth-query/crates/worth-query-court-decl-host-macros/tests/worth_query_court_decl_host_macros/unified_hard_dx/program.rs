@@ -14,6 +14,7 @@ use worth_query_host::facade::{
 };
 
 use super::actions::*;
+use super::authorization::{DaymarkOwnerAuthorization, OWNER_PRINCIPAL_IDENTITY};
 use super::body_links::*;
 use super::queries::*;
 use super::rename_task::*;
@@ -38,7 +39,7 @@ worth_query_application_program! {
         identity: "daymark.unified.program.v1",
         contribution: DaymarkContribution {
             identity: "daymark.unified.contribution.v1",
-            members: [DaymarkFragment, DaymarkPrincipal],
+            members: [DaymarkFragment, DaymarkPrincipal, DaymarkOwnerAuthorization],
         },
         managed_indexes: [TaskTitleIndex],
         feature: DaymarkFeature => DaymarkDefinition / DaymarkRuntime {
@@ -110,7 +111,7 @@ pub fn seed(
             .principal_binding(DaymarkPrincipal::reference())
             .unwrap(),
         WorthQueryApplicationPrincipalKey::new("daymark-owner").unwrap(),
-        1_u64,
+        OWNER_PRINCIPAL_IDENTITY,
         owner_identity(),
         WorthQueryPrincipalMappingStatus::Enabled,
     )?;

@@ -53,10 +53,6 @@ impl WorthQueryArtifactEvidenceContract {
             &self.equivalence_family,
         ]
         .into_iter()
-        .all(|field| {
-            !field.trim().is_empty()
-                && field.trim() == field
-                && !field.chars().any(char::is_whitespace)
-        })
+        .all(|field| worth_foundational::facade::is_valid_identifier_text(&field))
     }
 }

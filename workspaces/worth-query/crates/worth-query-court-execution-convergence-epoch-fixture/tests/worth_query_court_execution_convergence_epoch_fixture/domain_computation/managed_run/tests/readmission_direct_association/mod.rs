@@ -73,7 +73,7 @@ pub fn shared_yielded_peers_with_provider(
 
 #[test]
 fn cleanup_pending_peers_keep_exact_yielded_association_through_rightful_retry() {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|active_phase| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|active_phase| {
         let bootstrap = active_phase.bootstrap_for_test();
         let resource_request = bootstrap.execution_request();
 
@@ -207,7 +207,7 @@ pub fn assert_direct_cleanup_association(
 
 #[test]
 fn same_scope_peer_inspection_survives_denial_while_the_other_owner_cleans_up() {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|active_phase| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|active_phase| {
         let bootstrap = active_phase.bootstrap_for_test();
         let resource_request = bootstrap.execution_request();
 

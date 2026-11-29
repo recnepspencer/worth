@@ -122,11 +122,17 @@ pub fn seed_graph(
                     Body::reference::<ExampleSchema>(),
                     entity_key(&key),
                 )
-                .field(BodyKey::at("BodyKey"), key)
+                .field(BodyKey::at("BodyKey"), key.clone())
                 .field(Length::at("Length"), length(y + 1))
                 .field(PositionX::at("PositionX"), length(x))
                 .field(PositionY::at("PositionY"), length(y)),
             )?;
+            graph.bind_relation(primary_graph::WorthQueryApplicationRelationSeed::new(
+                BodyEditor::reference::<ExampleSchema>(),
+                format!("{key}-model-owner"),
+                entity_key(&key),
+                primary_graph::WorthQueryApplicationEntityKey::new("model-owner").unwrap(),
+            ))?;
         }
         for (from, to) in [("a", "b"), ("b", "c"), ("c", "a")] {
             graph.bind_relation(primary_graph::WorthQueryApplicationRelationSeed::new(

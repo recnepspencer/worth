@@ -1,3 +1,4 @@
+use worth_foundational::facade::is_valid_identifier_text;
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum WorthQueryDecisionFactKind {
     ObservedValue,
@@ -47,7 +48,7 @@ impl WorthQueryDecisionFactFamily {
         kind: WorthQueryDecisionFactKind,
     ) -> Result<Self, &'static str> {
         let identity = identity.into();
-        if identity.trim().is_empty() || identity.trim() != identity {
+        if !is_valid_identifier_text(&identity) {
             return Err("invalid-decision-fact-family-identity");
         }
         Ok(Self {

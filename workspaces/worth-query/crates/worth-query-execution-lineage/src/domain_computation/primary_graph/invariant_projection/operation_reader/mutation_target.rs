@@ -54,3 +54,53 @@ impl WorthQueryInvariantMutationTarget<(), ()> {
         }
     }
 }
+
+/// Target issuance is available only to the operation body's internal owner.
+pub trait OperationMutationTargetPort<Schema> {
+    fn restrict_opaque_projection_to_reads(&mut self);
+
+    fn operation_mutation_target<Entity>(
+        &self,
+        identity: &super::WorthQueryInvariantEntityIdentity<Schema, Entity>,
+    ) -> Result<
+        super::WorthQueryInvariantMutationTarget<Schema, Entity>,
+        super::WorthQueryInvariantProjectionTraversalDenial,
+    >;
+
+    fn decision_write_target<Entity>(
+        &mut self,
+        identity: &super::WorthQueryInvariantEntityIdentity<Schema, Entity>,
+    ) -> Result<
+        super::WorthQueryInvariantMutationTarget<Schema, Entity>,
+        super::WorthQueryInvariantProjectionTraversalDenial,
+    >;
+}
+
+impl<Schema: worth_query_installation::facade::ApplicationSchema, Operation>
+    OperationMutationTargetPort<Schema>
+    for super::WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+{
+    fn restrict_opaque_projection_to_reads(&mut self) {
+        self.opaque_read_only = true;
+    }
+
+    fn operation_mutation_target<Entity>(
+        &self,
+        identity: &super::WorthQueryInvariantEntityIdentity<Schema, Entity>,
+    ) -> Result<
+        super::WorthQueryInvariantMutationTarget<Schema, Entity>,
+        super::WorthQueryInvariantProjectionTraversalDenial,
+    > {
+        self.admitted_mutation_target(identity)
+    }
+
+    fn decision_write_target<Entity>(
+        &mut self,
+        identity: &super::WorthQueryInvariantEntityIdentity<Schema, Entity>,
+    ) -> Result<
+        super::WorthQueryInvariantMutationTarget<Schema, Entity>,
+        super::WorthQueryInvariantProjectionTraversalDenial,
+    > {
+        Self::decision_write_target(self, identity)
+    }
+}

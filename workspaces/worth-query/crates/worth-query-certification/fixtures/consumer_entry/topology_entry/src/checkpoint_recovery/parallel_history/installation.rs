@@ -39,15 +39,20 @@ pub(super) fn install(world: &World) -> Application {
                 WorthQueryPrincipalMappingStatus::Enabled,
             )?;
             for member in &world.members {
+                let key_name = format!("member-{}", member.key);
                 graph.bind_entity(
                     WorthQueryApplicationEntitySeed::new(
                         Node::reference::<Schema>(),
-                        WorthQueryApplicationEntityKey::new(format!("member-{}", member.key))
-                            .unwrap(),
+                        WorthQueryApplicationEntityKey::new(key_name.clone()).unwrap(),
                     )
                     .field(NodeKey::at("NodeKey"), member.key)
                     .field(Value::at("Value"), 0)
                     .field(Applied::at("Applied"), 0),
+                )?;
+                crate::checkpoint_recovery::support::principal_bootstrap::link_model_owner(
+                    graph,
+                    &key_name,
+                    Node::owner::<Schema>(),
                 )?;
             }
             Ok(())

@@ -159,6 +159,7 @@ fn seed_colliding_intents(
                 ),
             )
             .unwrap();
+        super::super::world::seed::grant_intent_editor(graph, &row);
         // Link the scoped intent ("intent-1") to all three targets so
         // `TemporalIntentTargetsQuery` projects all three distinct intents on
         // the same Memory branch and conditional definition.

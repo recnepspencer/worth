@@ -129,7 +129,23 @@ where
         self.reader.field(identity, field)
     }
 
+    /// Issues an admitted operation target. Opaque decision reads carry no target authority.
     pub fn mutation_target<Entity>(
+        &self,
+        identity: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
+    ) -> Result<
+        WorthQueryInvariantMutationTarget<Schema, Entity>,
+        WorthQueryInvariantProjectionTraversalDenial,
+    > {
+        if self.opaque_read_only {
+            return Err(WorthQueryInvariantProjectionTraversalDenial::mutation_target_unavailable(
+                identity.entity_name(),
+            ));
+        }
+        self.admitted_mutation_target(identity)
+    }
+
+    pub(super) fn admitted_mutation_target<Entity>(
         &self,
         identity: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
     ) -> Result<

@@ -26,7 +26,7 @@ fn dropping_an_original_interruption_guard_disarms_only_its_receiver_control() {
     let mut current = CurrentOriginal::open(directory.path(), &execution);
     let port = current.fixture.home.world().publication_port();
     let control = port
-        .arm_home_transition_effect_control(
+        .arm_home_transition_effect_control_for_test(
             &execution,
             current.claim.as_ref().unwrap(),
             Mode::RefuseHeadMovement,
@@ -34,7 +34,7 @@ fn dropping_an_original_interruption_guard_disarms_only_its_receiver_control() {
         .unwrap();
     assert!(!control.was_triggered());
     assert!(matches!(
-        port.arm_home_transition_effect_control(
+        port.arm_home_transition_effect_control_for_test(
             &execution,
             current.claim.as_ref().unwrap(),
             Mode::UnwindAfterHeadMovement
@@ -47,7 +47,7 @@ fn dropping_an_original_interruption_guard_disarms_only_its_receiver_control() {
     ));
     drop(control);
     let replacement = port
-        .arm_home_transition_effect_control(
+        .arm_home_transition_effect_control_for_test(
             &execution,
             current.claim.as_ref().unwrap(),
             Mode::UnwindAfterHeadMovement,
@@ -81,7 +81,7 @@ fn interrupted(mode: Mode) {
             .home
             .world()
             .publication_port()
-            .arm_home_transition_effect_control(&execution, current.claim.as_ref().unwrap(), mode)
+            .arm_home_transition_effect_control_for_test(&execution, current.claim.as_ref().unwrap(), mode)
             .unwrap();
         current.until_acknowledged(&execution);
         assert!(!control.was_triggered());

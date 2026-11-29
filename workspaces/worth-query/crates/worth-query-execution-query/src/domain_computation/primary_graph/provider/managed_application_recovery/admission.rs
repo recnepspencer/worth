@@ -217,6 +217,7 @@ Err(PublicationDenial::Stopped(stop)) => {
         let session = guard
             .take_attempt()
             .complete(publication, definition_generation);
+        let original_outcome = session.attempt().outcome_identity();
         let mut source = match &mut delivery {
             RecoveredPublicationDelivery::Ordinary
             | RecoveredPublicationDelivery::OwningSource => None,
@@ -287,6 +288,7 @@ Err(PublicationDenial::Stopped(stop)) => {
                         original_native_commit,
                         original_native_version,
                         original_key: *bound.key_identity(),
+                        original_outcome,
                         conditional_definition_identity: definition_identity,
                         read,
                         publication_failure,

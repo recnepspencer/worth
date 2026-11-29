@@ -95,7 +95,7 @@ impl WorthQueryCancellationSafePointFamily {
         if value.trim().is_empty() {
             return Err("empty-cancellation-safe-point-family");
         }
-        if value.trim() != value || value.chars().any(char::is_control) {
+        if value.trim() != value || worth_foundational::facade::has_control_characters(&value) {
             return Err("invalid-cancellation-safe-point-family");
         }
         Ok(Self(value))

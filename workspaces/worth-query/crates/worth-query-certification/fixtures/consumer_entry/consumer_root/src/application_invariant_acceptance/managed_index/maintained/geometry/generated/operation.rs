@@ -2,6 +2,7 @@
 use super::super::super::schema::*;
 use super::super::schema::*;
 use super::source;
+use crate::application_invariant_acceptance::catalog_authorization;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 mod handler;
@@ -122,7 +123,7 @@ pub(super) fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Catalog>,
 ) -> ApplicationSchemaDeclarationBuilder<Catalog> {
     let op = GenerateGeometry::reference();
-    schema
+    catalog_authorization::require_editor(schema, op, Directory::reference())
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 64)
         .operation_read_entity(op, Directory::reference())

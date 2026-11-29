@@ -203,13 +203,7 @@ fn require_exact_query(
 fn validate_binding_identity(
     descriptor: &ApplicationQueryBindingDescriptor,
 ) -> Result<(), WorthQueryApplicationQueryInstallationDenial> {
-    let valid = |identity: &str| {
-        !identity.is_empty()
-            && identity.trim() == identity
-            && !identity
-                .chars()
-                .any(|character| character.is_control() || character.is_whitespace())
-    };
+    let valid = |identity: &str| worth_foundational::facade::is_valid_identifier_text(identity);
     if !valid(descriptor.identity()) || !valid(descriptor.input_identity().as_str()) {
         return Err(denial(
             DenialKind::InvalidBindingIdentity,

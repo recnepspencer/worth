@@ -10,7 +10,7 @@ use worth_query_execution::facade::domain_computation::WorthQueryApplicationPrin
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationRelationSeed;
 use worth_query_execution::facade::domain_computation::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_execution::facade::domain_computation::WorthQueryPrimaryGraphBootstrap;
-use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_bootstrap_advancement;
+use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_bootstrap_advancement_for_test;
 use worth_query_declaration::facade::application_schema::*;
 use worth_query_declaration::facade::authentication::*;
 use worth_query_installation::facade::*;
@@ -77,7 +77,7 @@ pub fn install_world(
         .checked_mul(NATIVE_AUTHORING_ALLOWANCE_PER_ROW)
         .and_then(|work| work.checked_add(8_000_000))
         .expect("authored graph fixture work is finite");
-    with_test_bootstrap_advancement(setup_work, |phase| {
+    with_bootstrap_advancement_for_test(setup_work, |phase| {
         let declaration = WalkSchema::declaration().unwrap();
         let package = WorthQueryPortableDomainPackage::new(WorthQueryPortableDomainIdentity::new(
             "invariant_walk_test",
@@ -128,7 +128,7 @@ pub fn install_world(
         let mut bootstrap = authority.prepare_primary_graph_with_relational_runtime_and_invariants_for_test(
             &phase.bootstrap_for_test(), &runtime, &schema,
             worth_relational::facade::runtime::RelationalRuntimeApi::builder().build().expect("valid native runtime configuration"),
-            worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::test_product_world_resources(worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system()), factories,
+            worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::product_world_resources_for_test(worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system()), factories,
         ).unwrap();
         bootstrap
             .bind_principal(

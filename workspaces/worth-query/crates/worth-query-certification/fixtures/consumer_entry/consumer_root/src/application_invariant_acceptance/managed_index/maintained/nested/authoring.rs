@@ -1,5 +1,6 @@
 //! Ordinary observed targets author the text graph consumed by nested Sources.
 use super::schema::*;
+use crate::application_invariant_acceptance::catalog_authorization;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 #[path = "authoring/handler.rs"]
@@ -23,6 +24,7 @@ worth_query_structured_value_binding!(pub InputBinding for Edit { identity: "nes
 worth_query_structured_value_binding!(pub ResultBinding for Changed { identity: "nested-catalog.edit.result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for Denial { identity: "nested-catalog.edit.denial.v1" });
 worth_query_operation!(pub EditGraph for Catalog, input InputBinding);
+worth_query_decl::facade::worth_query_operation_links!(EditGraph => [catalog_authorization::DirectoryParent<Directory>]);
 worth_query_operation_reads!(EditGraph => [Directory,Item,Children]);
 worth_query_operation_creates!(EditGraph => [Directory,Item]);
 worth_query_operation_links!(EditGraph => [Contains,Children]);
@@ -43,7 +45,7 @@ pub(super) fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Catalog>,
 ) -> ApplicationSchemaDeclarationBuilder<Catalog> {
     let op = EditGraph::reference();
-    schema
+    catalog_authorization::require_editor(schema, op, Directory::reference())
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 128)
         .operation_read_entity(op, Directory::reference())
@@ -56,6 +58,7 @@ pub(super) fn declare(
         .operation_read_field(op, BadgeDetail::at("BadgeDetail"))
         .operation_read_relation(op, Children::reference())
         .operation_create(op, Directory::reference())
+        .operation_link(op, Directory::parent())
         .operation_create(op, Item::reference())
         .operation_link(op, Contains::reference())
         .operation_link(op, Children::reference())

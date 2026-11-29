@@ -109,7 +109,7 @@ pub use request_execution::{
 };
 
 #[cfg(test)]
-pub use request_execution::with_test_advancement;
+pub use request_execution::with_advancement_for_test;
 pub use request_execution::TestHostRequest;
 
 pub use request_execution::{with_bootstrap_advancement, with_bootstrap_advancement_from_request};

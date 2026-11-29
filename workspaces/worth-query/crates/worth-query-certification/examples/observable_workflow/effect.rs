@@ -1,4 +1,5 @@
 //! An approved archival request emits exactly the installed external effect.
+use crate::document_retention_model::workflow::operation_authorization;
 use crate::document_retention_model::{
     retention_entry::{SetRetentionBinding, SetRetentionDenial, SetRetentionDenialBinding},
     schema::*,
@@ -42,6 +43,10 @@ impl ApplicationExternalEffectBinding for ArchivePayload {
 }
 worth_query_effect!(pub ArchiveEffect for DocumentRetentionSchema, payload ArchivePayload);
 worth_query_operation!(pub ArchiveOperation for DocumentRetentionSchema, input SetRetentionInputBinding);
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<ArchiveOperation>
+    for operation_authorization::ManageOwnedDocument
+{
+}
 worth_query_operation_reads!(ArchiveOperation => [DocumentIdentityField, DocumentRetentionField]);
 worth_query_operation_emits!(ArchiveOperation => [ArchiveEffect]);
 
@@ -100,6 +105,10 @@ impl fragment::Registration<DocumentRetentionSchema> for ArchiveContributionCont
                     )
                     .no_aftermath()
                     .finish(),
+            )
+            .operation_requires_ability(
+                ArchiveOperation::reference(),
+                operation_authorization::owner_ability(),
             )
             .operation_projection_work_budget(ArchiveOperation::reference(), 8)
             .operation_read_field(

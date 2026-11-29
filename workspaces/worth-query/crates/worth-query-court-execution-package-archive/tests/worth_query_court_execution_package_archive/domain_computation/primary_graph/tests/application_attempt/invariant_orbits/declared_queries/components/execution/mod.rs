@@ -181,6 +181,6 @@ fn component_queries_refuse_partial_cohorts_and_limits_but_preserve_genuine_empt
         .unwrap()
         .is_empty());
     let body = crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::declared_queries::components::custody::body(&world, empty.result_set_observation().source(), &request);
-    assert!(body.aggregates().is_empty());
+    assert!(body.physical_aggregates().expect("physical fixture").is_empty());
     assert!(body.operation_scope().is_none());
 }

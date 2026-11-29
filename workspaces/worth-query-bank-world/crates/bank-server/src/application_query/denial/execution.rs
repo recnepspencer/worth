@@ -45,6 +45,7 @@ pub enum BankProductSelectionDenialKind {
     CustodyCapacityExhausted,
     ObservationIdentityExhausted,
     ProductActivationUnavailable,
+    ProductActivationRefused,
     RelationalBasisUnavailable,
     RelationalSnapshotUnavailable,
     ActiveSnapshotCapacityExhausted {
@@ -184,6 +185,7 @@ pub(super) const fn product_selection(
             QueryRefusal::CustodyCapacityExhausted => Bank::CustodyCapacityExhausted,
             QueryRefusal::ObservationIdentityExhausted => Bank::ObservationIdentityExhausted,
             QueryRefusal::ProductActivationUnavailable => Bank::ProductActivationUnavailable,
+            QueryRefusal::ProductActivationRefused(_) => Bank::ProductActivationRefused,
             QueryRefusal::RelationalBasisUnavailable => Bank::RelationalBasisUnavailable,
             QueryRefusal::RelationalSnapshotUnavailable => Bank::RelationalSnapshotUnavailable,
             QueryRefusal::ActiveSnapshotCapacityExhausted {

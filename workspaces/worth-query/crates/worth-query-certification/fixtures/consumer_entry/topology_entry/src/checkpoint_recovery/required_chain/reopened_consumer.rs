@@ -4,6 +4,11 @@ use super::*;
 #[cfg(test)]
 mod serial {
     use super::*;
+    use worth_query_host::facade::{
+        application_entry::WorthQueryApplicationOutputDemandDenial,
+        primary_graph::{WorthQueryOutputDemandDenialKind, WorthQueryOutputDemandRecoveryPosture},
+    };
+
     #[test]
     fn reopened_consumer_renews_a_current_checkpoint_root_without_a_separate_root_demand() {
         let _guard = checkpoint_recovery_test_guard();
@@ -157,13 +162,20 @@ mod serial {
             .at(&changed)
             .require_current_output_demand(&renewed)
             .is_err());
-        assert!(
-        matches!(
-            consumer.advance(&request).unwrap(),
-            WorthQueryApplicationOutputDemandProgress::Pending
-        ),
-        "a changed static root waits for genuine source admission instead of certifying the old consumer"
-    );
+        match consumer.advance(&request) {
+            Ok(WorthQueryApplicationOutputDemandProgress::Pending) => {}
+            Err(WorthQueryApplicationOutputDemandDenial::Demand(denial)) => {
+                assert_eq!(
+                    denial.kind(),
+                    WorthQueryOutputDemandDenialKind::SchedulingDeferred
+                );
+                assert_eq!(
+                    denial.recovery_posture(),
+                    WorthQueryOutputDemandRecoveryPosture::Retryable
+                );
+            }
+            _ => panic!("a changed static root must wait for genuine source admission"),
+        }
         let after_denial = request
             .query(PlanarOutputRead {
                 body_key: "anchor-b".into(),

@@ -1,4 +1,5 @@
 //! The source universe and external principal are actual installed graph meaning.
+use crate::application_invariant_acceptance::catalog_authorization;
 use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 mod storage_model {
     include!("schema/records.rs");
@@ -74,6 +75,13 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Catalo
         worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder<Catalog>,
         worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationDenial,
     > {
+        let schema = catalog_authorization::declare_editor(
+            schema,
+            Principal::reference(),
+            Directory::reference(),
+            Directory::editor(),
+            Directory::parent(),
+        );
         Ok(directory::declare(mutation::declare(boxes::declare(
             schema
                 .principal_binding(CatalogPrincipal::reference())

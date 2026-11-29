@@ -41,6 +41,11 @@ impl<Schema: SchemaBinding>
         worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder<Schema>,
         worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationDenial,
     > {
+        let schema = crate::checkpoint_recovery::support::scope_authorization::declare_scope_editor(
+            schema,
+            Node::reference::<Schema>(),
+            Node::owner::<Schema>(),
+        );
         Ok(operation::declare(read::declare(schema))
             .principal_binding(ConsumerPrincipalBinding::reference()))
     }

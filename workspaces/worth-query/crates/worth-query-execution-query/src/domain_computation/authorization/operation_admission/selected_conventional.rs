@@ -27,14 +27,13 @@ use super::identity_admitted::AdmittedOperationIdentityStop;
 use super::ErasedAuthorizationBasis;
 use super::WorthQueryAdmittedApplicationOperation;
 use super::{WorthQueryAdmittedOperation, WorthQueryAdmittedOperationData};
+use crate::domain_computation::authorization::admission::operation_observation::OperationScopeObservation;
 use crate::domain_computation::authorization::admission::validate_static_authority_retained;
 use crate::domain_computation::authorization::admission::WorthQueryRetainedMutationStaticStop;
 use crate::domain_computation::authorization::start_selected_operation_graph_work_admitted;
 use crate::domain_computation::authorization::SelectedOperationGraphWorkStop;
 use crate::domain_computation::authorization::WorthQueryOperationScopeBinding;
-use crate::domain_computation::authorization::WorthQueryRetainedAuthorizationDecisionFacts;
 use crate::domain_computation::primary_graph::bind_empty_mutation_preconditions_admitted;
-use crate::domain_computation::primary_graph::capture_principal_currentness_admitted;
 use crate::domain_computation::primary_graph::EmptyMutationPreconditionAdmissionStop;
 use crate::domain_computation::primary_graph::SharedSelectedProductOperation;
 use crate::domain_computation::primary_graph::WorthQueryIssuedSelectedPrincipal;
@@ -93,10 +92,7 @@ where
     use SelectedConventionalAdmissionStop as Stop;
 
     if !std::ptr::eq(principal.selected(), shared.selected())
-        || !scope.admits_selection(
-            shared.selected(),
-            request,
-        )
+        || !scope.admits_selection(shared.selected(), request)
         || !principal.request().same_request(request)
     {
         return Err(Stop::ForeignIssuedSource);
@@ -121,12 +117,9 @@ where
                 Stop::Authorization(denial)
             }
         })?;
-    // Two contracts() accesses, authorization, requirements and the empty
-    // cardinality check all precede the unsupported-authority refusal.
-
     if operation.contracts().authorization()
-        != WorthQueryInstalledApplicationOperationAuthorization::Principal
-        || !operation.contracts().ability_requirements().is_empty()
+        != WorthQueryInstalledApplicationOperationAuthorization::Abilities
+        || operation.contracts().ability_requirements().is_empty()
     {
         return Err(Stop::UnsupportedAuthorization);
     }
@@ -158,21 +151,22 @@ where
     )
     .map_err(Stop::GraphWork)?;
 
-    let principal_dependency = capture_principal_currentness_admitted(
-        runtime,
-        principal.principal(),
-        graph_work.identity(),
-    )
-    .map_err(|_| Stop::Principal)?;
-
-    let authorization =
-        WorthQueryRetainedAuthorizationDecisionFacts::principal(principal_dependency);
-    // Principal currentness checks the enum, issuing session, decision
-    // iterator, and its empty-case completion before returning a verdict.
-
-    if !authorization.belongs_to_session(graph_work.identity()) {
-        return Err(Stop::ForeignIssuedSource);
-    }
+    let scope_observation = match &scope {
+        SelectedMutationScope::Issued(_) => OperationScopeObservation::Current,
+        SelectedMutationScope::Applied {
+            before, candidate, ..
+        } => OperationScopeObservation::Applied { before, candidate },
+    };
+    let authorization = runtime
+        .observe_operation_authorization_with_scope(
+            execution,
+            principal.principal(),
+            scope.scope(),
+            operation,
+            &graph_work,
+            scope_observation,
+        )
+        .map_err(Stop::Authorization)?;
 
     if let Some(interruption) = request.interruption() {
         return Err(Stop::Interrupted(interruption));
@@ -180,10 +174,6 @@ where
     if principal.principal().is_expired() {
         return Err(Stop::ExpiredAuthentication);
     }
-    // The one principal fact is counted and added to the session's retained
-    // decision-fact count; neither operation is an authorization shortcut.
-
-    scope.require_applied_presence(execution, runtime, operation.operation())?;
     graph_work.record_decision_facts(authorization.exact_fact_count());
 
     // Fund the exact owned subject strings, two authority Arc<str> backings,

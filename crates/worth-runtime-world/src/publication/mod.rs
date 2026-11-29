@@ -9,7 +9,7 @@ pub use home_transition::{
 };
 pub(crate) use home_transition_effect::HomeTransitionEffectControlState;
 pub use home_transition_effect::{
-    WorldHomeTransitionEffectControl, WorldHomeTransitionEffectDenial,
+    WorldHomeTransitionEffectControlForTest, WorldHomeTransitionEffectDenial,
     WorldHomeTransitionEffectInterruption, WorldHomeTransitionEffectOutcome,
     WorldHomeTransitionEffectProgress,
 };

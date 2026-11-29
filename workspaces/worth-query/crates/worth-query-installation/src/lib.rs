@@ -76,6 +76,8 @@ mod domain_computation_workflow_closure_tests;
 #[cfg(test)]
 mod domain_computation_workflow_test_support;
 #[cfg(test)]
+mod identity_validation_tests;
+#[cfg(test)]
 mod package_validation_tests;
 
 /// The installation surface: portable domain packages, installation of

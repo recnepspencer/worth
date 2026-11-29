@@ -1,3 +1,5 @@
+use worth_foundational::facade::has_control_characters;
+
 use super::{
     WorthQueryInstalledGraphObligationInspection, WorthQueryInstalledGraphObligationKind,
     WorthQueryInstalledGraphObligationOwner, WorthQueryInstalledGraphObligationSubjectKind,
@@ -8,7 +10,7 @@ use super::{
 /// evidence. Nothing is registered either way; inspection is read-only.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryGraphObligationAdoptionDenialKind {
-    /// The consumer name was empty or only whitespace.
+    /// The consumer name was blank or contained control characters.
     BlankConsumerName,
     /// The inspected obligation rows no longer match the row count recorded in
     /// the installation evidence.
@@ -117,7 +119,7 @@ impl WorthQueryGraphObligationAdoptionProof {
 /// graph obligations of one operation or query.
 ///
 /// Pass the inspection from the installed contract's `graph_obligations()`.
-/// Refuses a blank consumer name, and refuses when the inspected rows drifted
+/// Refuses blank names, names containing control characters, and inspected rows that drifted
 /// from the installation evidence. The returned proof carries no registration,
 /// planning, or execution authority.
 pub fn inspect_installed_graph_obligations(
@@ -125,11 +127,11 @@ pub fn inspect_installed_graph_obligations(
     inspection: WorthQueryInstalledGraphObligationInspection<'_>,
 ) -> Result<WorthQueryGraphObligationAdoptionProof, WorthQueryGraphObligationAdoptionDenial> {
     let consumer_name = consumer_name.into();
-    let consumer_name = consumer_name.trim();
-    if consumer_name.is_empty() {
+    let trimmed_name = consumer_name.trim();
+    if trimmed_name.is_empty() || has_control_characters(&consumer_name) {
         return Err(denial(
             WorthQueryGraphObligationAdoptionDenialKind::BlankConsumerName,
-            "graph-obligation adoption requires a non-empty consumer name",
+            "graph-obligation adoption requires a non-blank consumer name without control characters",
         ));
     }
 
@@ -152,7 +154,7 @@ pub fn inspect_installed_graph_obligations(
         })
         .collect();
     Ok(WorthQueryGraphObligationAdoptionProof {
-        consumer_name: consumer_name.to_owned(),
+        consumer_name: trimmed_name.to_owned(),
         installed_set_identity: *inspection.identity().bytes(),
         subject_kind: inspection.subject_kind(),
         subject_name: inspection.subject_name().to_owned(),

@@ -192,7 +192,7 @@ impl WorthQueryProviderPlanDeclarations {
         }
     }
 
-    pub fn test_direct(
+    pub fn direct_for_test(
         graph_role: &str,
         read_access: Option<WorthQueryOperationGraphAccess>,
         touched: bool,
@@ -223,26 +223,26 @@ impl WorthQueryProviderPlanDeclarations {
         }
     }
 
-    pub fn test_direct_with_decision_facts(
+    pub fn direct_with_decision_facts_for_test(
         graph_role: &str,
         read_access: WorthQueryOperationGraphAccess,
         decision_fact_families: Vec<worth_query_installation::facade::WorthQueryDecisionFactFamily>,
     ) -> Self {
-        let mut declarations = Self::test_direct(graph_role, Some(read_access), false);
+        let mut declarations = Self::direct_for_test(graph_role, Some(read_access), false);
         declarations.decision_fact_families = decision_fact_families;
         declarations
     }
 
-    pub fn test_effect_with_decision_facts(
+    pub fn effect_with_decision_facts_for_test(
         graph_role: &str,
         decision_fact_families: Vec<worth_query_installation::facade::WorthQueryDecisionFactFamily>,
     ) -> Self {
-        let mut declarations = Self::test_direct(graph_role, None, true);
+        let mut declarations = Self::direct_for_test(graph_role, None, true);
         declarations.decision_fact_families = decision_fact_families;
         declarations
     }
 
-    pub fn test_effect_with_decision_facts_and_invariants(
+    pub fn effect_with_decision_facts_and_invariants_for_test(
         graph_role: &str,
         decision_fact_families: Vec<worth_query_installation::facade::WorthQueryDecisionFactFamily>,
         invariant_requirements: Vec<
@@ -250,7 +250,7 @@ impl WorthQueryProviderPlanDeclarations {
         >,
     ) -> Self {
         let mut declarations =
-            Self::test_effect_with_decision_facts(graph_role, decision_fact_families);
+            Self::effect_with_decision_facts_for_test(graph_role, decision_fact_families);
         if let Some(closure) = declarations.direct.get_mut(graph_role) {
             closure.invariant = invariant_requirements
                 .iter()
@@ -262,7 +262,7 @@ impl WorthQueryProviderPlanDeclarations {
         declarations
     }
 
-    pub fn test_workflow_stage(
+    pub fn workflow_stage_for_test(
         stage_identity: &str,
         graph_role: &str,
         read_access: WorthQueryOperationGraphAccess,

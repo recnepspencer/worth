@@ -240,7 +240,7 @@ fn maintenance_expr(aq: &TokenStream, expr: Option<&Expr>) -> TokenStream {
             }
             Some(ident) if ident == "NativeRefuseCold" => {
                 quote!(#aq::ApplicationManagedIndexMaintenance::Native {
-                    cold: #aq::ApplicationManagedIndexColdSource::RefuseCold,
+                    cold: #aq::ApplicationManagedIndexColdSource::Refuse,
                 })
             }
             _ => quote!(#expr),

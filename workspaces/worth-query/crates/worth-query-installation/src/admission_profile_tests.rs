@@ -83,10 +83,31 @@ fn delimiter_like_profile_text_cannot_alias_admission_identity_fields() {
             .admit(package().validate().unwrap())
             .unwrap()
     };
-    let left = admit("support\u{1f}configuration", "profile");
-    let right = admit("support", "configuration\u{1f}profile");
+    let left = admit("support:configuration", "profile");
+    let right = admit("support", "configuration:profile");
 
     assert_ne!(left.admission_identity(), right.admission_identity());
+}
+
+#[test]
+fn profile_identity_refuses_controls_before_requirement_admission() {
+    for (support, configuration, expected) in [
+        (
+            "support\u{1f}profile",
+            "config-v1",
+            WorthQueryInstallationAdmissionDenialKind::InvalidSupportProfileIdentity,
+        ),
+        (
+            "support-v1",
+            "config\u{1f}profile",
+            WorthQueryInstallationAdmissionDenialKind::InvalidConfigurationProfileIdentity,
+        ),
+    ] {
+        let denial = WorthQueryInstallationAdmissionProfile::new(support, configuration)
+            .admit(package().validate().unwrap())
+            .unwrap_err();
+        assert_eq!(denial.kind(), expected);
+    }
 }
 
 #[test]

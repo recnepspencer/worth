@@ -24,8 +24,6 @@ pub struct RetiringRelationalSource {
 struct SourceOwnerAllocation {
     _runtime_instance_id: u64,
     _invalidation: Arc<dyn crate::ports::RelationalSourceInvalidationPort>,
-    _reads: Arc<std::sync::atomic::AtomicU64>,
-    _observers: Arc<Mutex<Vec<RelationalRuntimeLockObservationForTest>>>,
 }
 
 impl WorthQueryRelationalSourceOwner {
@@ -52,8 +50,6 @@ impl WorthQueryRelationalSourceOwner {
             bridge_head,
             invalidation_owner,
             canonical_subscription,
-            read_acquisitions,
-            _bridge_lock_observations,
         } = self;
         RetiringRelationalSource {
             runtime: Some(runtime),
@@ -69,8 +65,6 @@ impl WorthQueryRelationalSourceOwner {
             _allocation: SourceOwnerAllocation {
                 _runtime_instance_id: runtime_instance_id,
                 _invalidation: invalidation_owner,
-                _reads: read_acquisitions,
-                _observers: _bridge_lock_observations,
             },
         }
     }

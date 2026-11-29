@@ -21,6 +21,8 @@ pub(super) struct ManagedApplicationRecoveryPerformedBody {
     pub(crate) original_native_commit: u64,
     pub(crate) original_native_version: u64,
     pub(crate) original_key: [u8; 32],
+    pub(crate) original_outcome:
+        crate::domain_computation::primary_graph::WorthQueryApplicationCommitOutcomeIdentity,
     pub(crate) conditional_definition_identity: Option<[u8; 32]>,
 }
 
@@ -53,6 +55,7 @@ impl WorthQueryManagedApplicationRecoveryPerformed {
         };
         same_world
             && receipt.idempotency_key_identity() == &self.inner.original_key
+            && receipt.outcome_identity() == self.inner.original_outcome
             && receipt.commit_reference().commit_id.0 == self.inner.original_native_commit
             && receipt.commit_reference().version_id.as_u64() == self.inner.original_native_version
     }

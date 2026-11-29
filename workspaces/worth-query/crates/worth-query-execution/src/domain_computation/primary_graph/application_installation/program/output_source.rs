@@ -241,7 +241,7 @@ where
                 let descriptive = receipt.clone();
                 let carrier = WorthQueryRecoveredProgramOutputSource::from_committed(&mut receipt);
                 let prepared = match self.promote_program_output_source(
-                    phase, access, pending, carrier, receipt,
+                    phase, access, pending, carrier, receipt.into(),
                 ) {
                     Ok(prepared) => prepared,
                     Err((denial, source, carrier)) => {

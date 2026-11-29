@@ -1,4 +1,5 @@
 //! Read the actual earlier Item output before moving a disjoint Source endpoint.
+use crate::application_invariant_acceptance::catalog_authorization;
 use crate::application_invariant_acceptance::managed_index::maintained as catalog;
 use catalog::{bounds::Coordinates, geometry::schema::*, schema::*};
 use worth_query_decl::facade::{
@@ -83,7 +84,7 @@ pub(super) fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Catalog>,
 ) -> ApplicationSchemaDeclarationBuilder<Catalog> {
     let op = MoveAfterOutput::reference();
-    schema
+    catalog_authorization::require_editor(schema, op, Directory::reference())
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 64)
         .operation_read_field(op, DirectoryIdentity::at("DirectoryIdentity"))

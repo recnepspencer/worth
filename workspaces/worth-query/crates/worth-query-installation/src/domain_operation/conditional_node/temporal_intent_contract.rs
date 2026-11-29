@@ -378,11 +378,7 @@ impl WorthQueryTemporalIntentDueValue
 
 fn validated_intent_identity(identity: impl Into<String>) -> Result<String, &'static str> {
     let identity = identity.into();
-    if identity.is_empty()
-        || identity.len() > 256
-        || identity.trim() != identity
-        || identity.chars().any(char::is_whitespace)
-    {
+    if identity.len() > 256 || !worth_foundational::facade::is_valid_identifier_text(&identity) {
         Err("invalid-temporal-intent-identity")
     } else {
         Ok(identity)

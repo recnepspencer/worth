@@ -119,10 +119,6 @@ impl ComponentSelection {
             _ => None,
         }
     }
-    pub fn aggregates(&self) -> &[Arc<AggregateObservation>] {
-        self.physical_aggregates()
-            .expect("physical-only component fixture")
-    }
     pub fn allocation(&self) -> &Arc<super::source_facts::SourceFactsAllocation> {
         &self.allocation
     }

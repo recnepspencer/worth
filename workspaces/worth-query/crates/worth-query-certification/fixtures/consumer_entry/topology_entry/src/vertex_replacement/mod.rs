@@ -35,9 +35,9 @@ worth_query_structured_value_binding!(pub VertexReplacementDenialBinding for Pla
     identity: "worth.query.certification.vertex-replacement-denial.v1"
 });
 worth_query_operation!(pub ReplacePlanarVertex for Schema: TopologySchemaBinding, input VertexReplacementInputBinding);
-worth_query_operation_reads!(ReplacePlanarVertex => [Body, PlanarSuccessor]);
+worth_query_operation_reads!(ReplacePlanarVertex => [Body, PlanarSuccessor, crate::PrincipalIdentity]);
 
 worth_query_operation_creates!(ReplacePlanarVertex => [Body]);
 worth_query_operation_deletes!(ReplacePlanarVertex => [Body]);
-worth_query_operation_links!(ReplacePlanarVertex => [PlanarSuccessor]);
+worth_query_operation_links!(ReplacePlanarVertex => [PlanarSuccessor, crate::BodyEditor]);
 worth_query_operation_unlinks!(ReplacePlanarVertex => [PlanarSuccessor]);

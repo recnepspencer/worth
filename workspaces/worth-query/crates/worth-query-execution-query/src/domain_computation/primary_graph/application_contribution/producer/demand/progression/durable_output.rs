@@ -220,7 +220,7 @@ impl<S> WorthQueryPrimaryGraphApplicationRuntime<S> {
     pub fn retain_coupled_output_records(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        receipt: &crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt,
+        receipt: &crate::domain_computation::primary_graph::WorthQueryOutputSourceEvidence,
         observation: &worth_runtime_world::facade::ProductBranchObservation,
     ) -> Result<(), WorthQueryOutputDemandDenial> {
         let Some(owner) = observation.owner_identity().durable() else {
@@ -232,7 +232,7 @@ impl<S> WorthQueryPrimaryGraphApplicationRuntime<S> {
         );
         self.retain_coupled_output_records_for(
             execution,
-            receipt,
+            receipt.commit_reference(),
             commit,
             observation.branch_identity().name().as_str(),
         )
@@ -253,7 +253,7 @@ impl<S> WorthQueryPrimaryGraphApplicationRuntime<S> {
         );
         self.retain_coupled_output_records_for(
             execution,
-            receipt,
+            receipt.commit_reference(),
             commit,
             publication.product_branch().name().as_str(),
         )
@@ -262,13 +262,13 @@ impl<S> WorthQueryPrimaryGraphApplicationRuntime<S> {
     fn retain_coupled_output_records_for(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        receipt: &crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt,
+        receipt: &worth_relational::facade::history::RelationalCommitReceipt,
         commit: worth_foundational::facade::DurableCompositeCommitIdentity,
         branch: &str,
     ) -> Result<(), WorthQueryOutputDemandDenial> {
         let provider = &self.runtime.primary_provider;
         let committed = provider
-            .observe_completed_application(receipt.commit_reference())
+            .observe_completed_application(receipt)
             .ok_or_else(unavailable)?;
         provider
             .graph_ref()

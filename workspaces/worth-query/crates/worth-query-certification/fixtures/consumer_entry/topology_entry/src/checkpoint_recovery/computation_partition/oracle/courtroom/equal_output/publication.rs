@@ -76,7 +76,11 @@ pub(super) fn take_calls() -> usize {
 }
 pub(super) struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {
-    fn declared_durable_capabilities() -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> { Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation]) }
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
+        Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
+    }
     fn decide(
         &self,
         input: &Input,
@@ -130,7 +134,7 @@ pub(super) fn declare(
     builder: ApplicationSchemaDeclarationBuilder<Schema>,
 ) -> ApplicationSchemaDeclarationBuilder<Schema> {
     let operation = PublishRoot::reference();
-    builder
+    crate::operation_authorization::require_body_editor(builder, operation)
         .operation(
             operation
                 .definition()

@@ -1,5 +1,6 @@
 //! The Candidate fixture's independent root owns its records and contracts.
 use super::{boxes, directory, mutation, prefix, query};
+use crate::application_invariant_acceptance::catalog_authorization;
 use worth_query_decl::facade::application_query::ApplicationManagedIndexDefinition;
 use worth_query_decl::facade::application_schema::fragment::{self, *};
 use worth_query_decl::facade::{application_schema::*, authentication::*};
@@ -49,6 +50,13 @@ impl Registration<Catalog> for ContributionContracts {
         schema: ApplicationSchemaDeclarationBuilder<Catalog>,
     ) -> Result<ApplicationSchemaDeclarationBuilder<Catalog>, ApplicationSchemaDeclarationDenial>
     {
+        let schema = catalog_authorization::declare_editor(
+            schema,
+            Principal::reference(),
+            Directory::reference(),
+            Directory::editor(),
+            Directory::parent(),
+        );
         Ok(directory::declare(mutation::declare(boxes::declare(
             schema
                 .principal_binding(CatalogPrincipal::reference())

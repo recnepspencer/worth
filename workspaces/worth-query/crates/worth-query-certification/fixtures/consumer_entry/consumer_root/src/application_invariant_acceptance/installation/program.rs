@@ -106,10 +106,10 @@ Program::Outputs: installation::WorthQueryApplicationProgramRoots<ConsumerSchema
                 .unwrap(),
                 WorthQueryPrincipalMappingStatus::Enabled,
             )?;
-            seed::seed_cycles(bootstrap_phase, graph);
             if isolated_cycle {
-                seed::seed_isolated_cycle(bootstrap_phase, graph);
+                seed::seed_isolated_cycle(graph);
             }
+            seed::seed_cycles(bootstrap_phase, graph);
             Ok(())
         },
     )?;

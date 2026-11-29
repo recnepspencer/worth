@@ -43,6 +43,7 @@ pub enum WorthQueryProductBranchAdmissionRefusalKind {
     ObservationIdentityExhausted,
     /// The program activation for the branch could not be read.
     ProductActivationUnavailable,
+    ProductActivationRefused(crate::product_activation_denial::WorthQueryProductActivationDenial),
     /// The Relational basis for the branch could not be retained.
     RelationalBasisUnavailable,
     /// A Relational snapshot for the branch could not be admitted.
@@ -95,7 +96,39 @@ impl std::error::Error for WorthQueryProductBranchAdmissionDenial {}
 impl From<crate::product_activation_denial::WorthQueryProductActivationDenial>
     for WorthQueryProductBranchAdmissionDenial
 {
-    fn from(_denial: crate::product_activation_denial::WorthQueryProductActivationDenial) -> Self {
-        Self::Refused(WorthQueryProductBranchAdmissionRefusalKind::ProductActivationUnavailable)
+    fn from(denial: crate::product_activation_denial::WorthQueryProductActivationDenial) -> Self {
+        use crate::product_activation_denial::WorthQueryProductActivationDenial as Activation;
+        use WorthQueryProductBranchAdmissionRefusalKind as Refusal;
+
+        Self::Refused(match denial {
+            Activation::PublicationInProgress => Refusal::ProductActivationUnavailable,
+            Activation::CapacityExhausted
+            | Activation::AllocationRejected
+            | Activation::UnknownProductBranch
+            | Activation::RegistryUnavailable
+            | Activation::GateUnavailable
+            | Activation::ProgramSupportUnavailable => Refusal::ProductActivationRefused(denial),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WorthQueryProductBranchAdmissionDenial as Admission;
+    use crate::product_activation_denial::WorthQueryProductActivationDenial as Activation;
+
+    #[test]
+    fn only_activation_publication_races_are_transient() {
+        assert!(Admission::from(Activation::PublicationInProgress).is_transient());
+        for denial in [
+            Activation::CapacityExhausted,
+            Activation::AllocationRejected,
+            Activation::UnknownProductBranch,
+            Activation::RegistryUnavailable,
+            Activation::GateUnavailable,
+            Activation::ProgramSupportUnavailable,
+        ] {
+            assert!(!Admission::from(denial).is_transient(), "{denial:?}");
+        }
     }
 }

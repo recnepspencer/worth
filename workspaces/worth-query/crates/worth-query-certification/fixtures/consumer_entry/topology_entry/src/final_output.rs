@@ -32,9 +32,10 @@ worth_query_structured_value_binding!(pub FinalPlanarMutationInputBinding for Fi
 });
 worth_query_operation!(pub PublishFinalPlanarOutput for Schema: TopologySchemaBinding, input FinalPlanarMutationInputBinding;
     access {
-        read_entities: [Body]; read_fields: [BodyKey::at("BodyKey"), Length::at("Length")];
+        read_entities: [Body, Principal];
+        read_fields: [BodyKey::at("BodyKey"), Length::at("Length"), crate::PrincipalIdentity::at("PrincipalIdentity")];
         writes: [BodyKey::at("BodyKey"), PositionX::at("PositionX"), PositionY::at("PositionY"), Length::at("Length")];
-        creates: [Body]; links: [PlanarSuccessor];
+        creates: [Body]; links: [PlanarSuccessor, crate::BodyEditor];
     }
 );
 
@@ -58,8 +59,7 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
     type ResultBinding = PlanarMutationResultBinding;
     type IdempotencyKey = u64;
     type Operation = PublishFinalPlanarOutput;
-    type Decision =
-        worth_query_host::facade::primary_graph::WorthQueryInvariantMutationTarget<Schema, Body>;
+    type Decision = FinalPublicationTargets<Schema>;
     type Denial = worth_query_consumer_values::PlanarMutationDenial;
     type DenialBinding = PlanarMutationDenialBinding;
     type Output = FinalPlanarOutputs;
@@ -104,7 +104,7 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationIntent<Schema> for FinalP
 }
 
 mod handler;
-pub use handler::FinalPlanarMutationHandler;
+pub use handler::{FinalPlanarMutationHandler, FinalPublicationTargets};
 
 const INITIAL: WorthQueryProducerApplicability = WorthQueryProducerApplicability::new(
     "planar-final",

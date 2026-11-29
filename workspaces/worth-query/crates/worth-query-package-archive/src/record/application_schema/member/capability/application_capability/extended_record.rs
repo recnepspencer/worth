@@ -4,6 +4,7 @@
 //! A contract tags 7 or 33 can express is always written under them, byte for
 //! byte as before; decoding such a contract from tag 59 is refused, so every
 //! contract has exactly one encoding and older readers refuse tag 59 outright.
+use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 use worth_query_declaration::facade::application_capability::{
     ApplicationCapabilityConstraintDefinition, ApplicationCapabilityCurrentnessDefinition,
     ApplicationCapabilityDelegationDefinition, ApplicationCapabilityDelegationLineage,
@@ -87,7 +88,6 @@ pub(super) fn decode_constraints(
     input: &mut BinaryInput<'_>,
     budget: &mut RecordDecodeAttempt,
 ) -> Result<ApplicationCapabilityConstraintDefinition, Denial> {
-    use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
     use worth_query_declaration::facade::application_capability::WorthQueryPortableApplicationCapabilityConstraintParts as Parts;
     Ok(
         ApplicationCapabilityConstraintDefinition::from_untrusted_parts(
@@ -202,8 +202,13 @@ fn decode_validity(
     let not_before = bound(OPEN_BELOW)?;
     let not_after = bound(OPEN_ABOVE)?;
     // Only the shapes the declaration constructors produce decode.
-    ApplicationCapabilityValidityDefinition::from_portable_parts(timeline, not_before, not_after)
-        .ok_or_else(|| Denial::new(Kind::UnsupportedRecordVariant))
+    ApplicationCapabilityValidityDefinition::from_portable_parts(
+        ARCHIVE_DECODE,
+        timeline,
+        not_before,
+        not_after,
+    )
+    .ok_or_else(|| Denial::new(Kind::UnsupportedRecordVariant))
 }
 
 pub(super) fn write_delegation(

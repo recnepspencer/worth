@@ -1,6 +1,8 @@
 //! The counted application owns its body header and count records.
 use super::*;
+use crate::checkpoint_recovery::support::scope_authorization::FixtureScopeOwner;
 use worth_query_decl::facade::application_schema::fragment::{self, *};
+
 pub struct QuoteRecords;
 impl Fragment for QuoteRecords {
     const NAME: &'static str = "quote_records";
@@ -11,11 +13,15 @@ pub struct Body;
 impl Entity for Body {
     const NAME: &'static str = "Body";
     type Aspects = (PlanarPosition, QuoteSourceFacts, QuoteOutputFacts);
-    type Relations = ();
+    type Relations = (FixtureScopeOwner,);
 }
 impl Body {
     pub fn reference<S: TopologySchemaBinding>() -> ApplicationEntityRef<S, Self> {
         entity(QuoteRecords, Self)
+    }
+    pub fn owner<S: TopologySchemaBinding>(
+    ) -> ApplicationRelationRef<S, FixtureScopeOwner, Self, crate::Principal> {
+        relation(QuoteRecords, Self, FixtureScopeOwner)
     }
 }
 pub struct PlanarPosition;

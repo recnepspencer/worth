@@ -37,7 +37,7 @@ fn admitted_component_of_and_complete_census_seal_original_native_bodies() {
         let facts=sealed.decision_facts();
         let bodies=facts.iter().filter_map(|fact|match fact {WorthQueryApplicationObservedFact::ComponentSelection {observation}=>Some(observation),_=>None}).collect::<Vec<_>>();
         assert_eq!(bodies.len(),3,"Of, complete Census, and genuine empty Census remain distinct; repeated count reuses its exact key");
-        assert!(bodies.iter().any(|body|body.aggregates().is_empty()));
+        assert!(bodies.iter().any(|body|body.physical_aggregates().expect("physical fixture").is_empty()));
         // Exercise the actual ordinary handler entrance as well as the lower
         // admitted projection. Its candidate retains the same complete reads.
         let (admission,_)=worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::program::authorize(&world,&phase,&execution,&request,0,CheckComponents::reference());
@@ -153,8 +153,18 @@ fn coupling_revision_stales_a_selection_when_visibility_membership_and_native_na
         read_selection(&world, 3, Selection::Shells, &request),
     ];
     let winner = usize::from(
-        originals[0].body.aggregates()[0].native().anchor()
-            > originals[1].body.aggregates()[0].native().anchor(),
+        originals[0]
+            .body
+            .physical_aggregates()
+            .expect("physical fixture")[0]
+            .native()
+            .anchor()
+            > originals[1]
+                .body
+                .physical_aggregates()
+                .expect("physical fixture")[0]
+                .native()
+                .anchor(),
     );
     let original = &originals[winner];
     for key in [241, 242] {
@@ -170,8 +180,11 @@ fn coupling_revision_stales_a_selection_when_visibility_membership_and_native_na
         Selection::Shells,
         &request,
     );
-    let before = &original.body.aggregates()[0];
-    let after = &fresh.body.aggregates()[0];
+    let before = &original
+        .body
+        .physical_aggregates()
+        .expect("physical fixture")[0];
+    let after = &fresh.body.physical_aggregates().expect("physical fixture")[0];
     assert_eq!(
         before.native().members().collect::<Vec<_>>(),
         after.native().members().collect::<Vec<_>>()

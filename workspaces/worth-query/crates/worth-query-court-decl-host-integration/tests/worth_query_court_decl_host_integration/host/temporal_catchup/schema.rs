@@ -1,5 +1,6 @@
 //! Authored desktop reminder schema entities, aspects, records, and principal binding.
 
+mod authorization;
 mod operations;
 pub use operations::*;
 
@@ -53,6 +54,7 @@ impl ApplicationSchemaContribution<DesktopReminderSchema> for DesktopReminderCon
             super::adapters::MutateReminderBinding,
         ),
         (ReminderTargetsQuery, ReminderTargetsReadBinding),
+        authorization::ReminderOperationAuthorization,
     );
 }
 
@@ -105,11 +107,23 @@ pub struct ReminderIntent;
 impl Entity for ReminderIntent {
     const NAME: &'static str = "ReminderIntent";
     type Aspects = (ReminderFacts,);
-    type Relations = (ReminderTarget,);
+    type Relations = (ReminderTarget, ReminderEditor);
 }
 impl ReminderIntent {
     pub fn reference() -> ApplicationEntityRef<DesktopReminderSchema, Self> {
         entity(ReminderModel, Self)
+    }
+}
+
+pub struct ReminderEditor;
+impl Relation for ReminderEditor {
+    const NAME: &'static str = "ReminderEditor";
+    type To = Principal;
+}
+impl ReminderEditor {
+    pub fn reference(
+    ) -> ApplicationRelationRef<DesktopReminderSchema, Self, ReminderIntent, Principal> {
+        relation(ReminderModel, ReminderIntent, Self)
     }
 }
 

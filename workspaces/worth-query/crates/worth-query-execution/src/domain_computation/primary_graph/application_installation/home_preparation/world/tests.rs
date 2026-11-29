@@ -22,11 +22,11 @@ impl crate::domain_computation::execution_runtime::product_world::WorthQueryHome
 
 #[test]
 fn refused_home_world_attachment_retains_nonempty_provider_instances() {
-    with_test_advancement(|active| {
+    with_advancement_for_test(|active| {
         let phase = active.bootstrap_for_test();
         let drops = Arc::new(AtomicUsize::new(0));
         let limits = WorthQueryApplicationLimits::new(
-            crate::domain_computation::execution_runtime::product_world::test_product_world_resources(worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system()),
+            crate::domain_computation::execution_runtime::product_world::product_world_resources_for_test(worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system()),
             crate::domain_computation::execution_runtime::WorthQueryApplicationQueryResourceProfile::default(),
             worth_signal::facade::runtime::SignalConditionalEvaluationBudget::development(),
         );

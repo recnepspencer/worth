@@ -4,6 +4,7 @@
 //! The only other fields allowed are those of live-owner member families, which
 //! are captured completely on each member a mutation moves. Their entities never
 //! equal the output's, so the two captures partition the vocabulary exactly.
+use worth_foundational::facade::is_valid_identifier_text;
 use worth_query_declaration::facade::{
     application_aftermath::{
         DeclaredAuthoredCorrection, DeclaredCorrectionBinding, PortableCorrectionMechanism,
@@ -32,8 +33,8 @@ pub(super) fn validate(
     }
     let families = member_family_entities(binding.authored_identity())?;
     if families.contains(&output.entity())
-        || output.role().trim().is_empty()
-        || output.entity().trim().is_empty()
+        || !is_valid_identifier_text(output.role())
+        || !is_valid_identifier_text(output.entity())
         || !demand
             .loci()
             .iter()

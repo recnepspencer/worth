@@ -3,6 +3,7 @@ use super::{
     WorthQueryOperationNativeProjectionContract, WorthQueryOperationTouchContract,
     WorthQueryOperationWorkflowContract,
 };
+use worth_foundational::facade::is_valid_identifier_text;
 use worth_foundational::facade::{AspectIdentity, AspectKey};
 use worth_query_declaration::facade::canonicalization::CanonicalQueryBundle;
 
@@ -75,7 +76,7 @@ pub struct WorthQueryOperationRequiredDomainRole(String);
 impl WorthQueryOperationRequiredDomainRole {
     pub fn new(value: impl Into<String>) -> Result<Self, &'static str> {
         let value = value.into();
-        if value.trim().is_empty() {
+        if !is_valid_identifier_text(&value) {
             return Err("empty-required-domain-role");
         }
         Ok(Self(value))
@@ -252,7 +253,7 @@ pub struct WorthQueryOperationProjectionRole(String);
 impl WorthQueryOperationProjectionRole {
     pub fn new(value: impl Into<String>) -> Result<Self, &'static str> {
         let value = value.into();
-        if value.trim().is_empty() {
+        if !is_valid_identifier_text(&value) {
             return Err("empty-operation-projection-role");
         }
         Ok(Self(value))

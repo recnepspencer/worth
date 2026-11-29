@@ -20,6 +20,17 @@ use worth_query_installation::facade::{
     ApplicationScalarValueBinding, ApplicationSchema, WorthQueryInstalledApplicationOperation,
     WorthQueryInstalledApplicationOperationAuthorization,
 };
+use worth_relational::facade::runtime::{
+    RelationalAppliedCandidateReadIdentity, RelationalPinnedRead,
+};
+
+pub(crate) enum OperationScopeObservation<'a> {
+    Current,
+    Applied {
+        before: &'a RelationalPinnedRead,
+        candidate: &'a RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
+    },
+}
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 where
@@ -40,18 +51,31 @@ where
         graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
     ) -> Result<WorthQueryRetainedAuthorizationDecisionFacts, WorthQueryOperationAuthorizationDenial>
     {
-        self.observe_current_operation(execution, principal, scope_identity, operation, graph_work)?
-            .retain_for(operation.installed_view())
+        self.observe_operation_authorization_with_scope(
+            execution,
+            principal,
+            scope_identity,
+            operation,
+            graph_work,
+            OperationScopeObservation::Current,
+        )
     }
 
-    fn observe_current_operation<Principal, PrincipalIdentity, Operation, Input, Scope>(
+    pub(crate) fn observe_operation_authorization_with_scope<
+        Principal,
+        PrincipalIdentity,
+        Operation,
+        Input,
+        Scope,
+    >(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
         scope_identity: &WorthQueryApplicationEntityIdentity<Schema, Scope>,
         operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
         graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
-    ) -> Result<WorthQueryObservedConventionalOperation, WorthQueryOperationAuthorizationDenial>
+        scope: OperationScopeObservation<'_>,
+    ) -> Result<WorthQueryRetainedAuthorizationDecisionFacts, WorthQueryOperationAuthorizationDenial>
     {
         let snapshot = graph_work
             .mutation_snapshot()
@@ -68,7 +92,7 @@ where
             .handle()
             .clone();
         handle.with_runtime(execution, |relational| {
-            self.observe_current_operation_borrowed(
+            self.observe_operation_borrowed_with_scope(
                 execution,
                 principal,
                 scope_identity,
@@ -76,7 +100,9 @@ where
                 graph_work.identity(),
                 relational,
                 snapshot,
-            )
+                scope,
+            )?
+            .retain_for(operation.installed_view())
         })
     }
 
@@ -89,6 +115,30 @@ where
         session_identity: crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity,
         relational: &worth_relational::facade::runtime::RelationalRuntime,
         snapshot: worth_relational::facade::snapshots::SnapshotHandle,
+    ) -> Result<WorthQueryObservedConventionalOperation, WorthQueryOperationAuthorizationDenial>
+    {
+        self.observe_operation_borrowed_with_scope(
+            execution,
+            principal,
+            scope_identity,
+            operation,
+            session_identity,
+            relational,
+            snapshot,
+            OperationScopeObservation::Current,
+        )
+    }
+
+    fn observe_operation_borrowed_with_scope<Principal, PrincipalIdentity, Scope>(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
+        scope_identity: &WorthQueryApplicationEntityIdentity<Schema, Scope>,
+        operation: worth_query_installation::facade::InstalledOperationView<'_>,
+        session_identity: crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity,
+        relational: &worth_relational::facade::runtime::RelationalRuntime,
+        snapshot: worth_relational::facade::snapshots::SnapshotHandle,
+        scope: OperationScopeObservation<'_>,
     ) -> Result<WorthQueryObservedConventionalOperation, WorthQueryOperationAuthorizationDenial>
     {
         let graph = self.runtime.primary_graph().ok_or_else(|| {
@@ -143,14 +193,18 @@ where
                     principal.binding(),
                 )
             })?;
-            entity_resolution
-                .at_snapshot(
-                    relational,
-                    &snapshot,
-                    WorthQueryPrincipalResolutionMode::Ordinary,
-                )
-                .and_then(|truth| truth.validate_entity_freshness(execution, scope_identity))
-                .map_err(|cause| {
+            let scope_present = match scope {
+                OperationScopeObservation::Current => entity_resolution
+                    .at_snapshot(
+                        relational,
+                        &snapshot,
+                        WorthQueryPrincipalResolutionMode::Ordinary,
+                    )
+                    .and_then(|truth| truth.validate_entity_freshness(execution, scope_identity)),
+                OperationScopeObservation::Applied { before, candidate } => entity_resolution
+                    .validate_applied_identity(execution, before, candidate, scope_identity),
+            };
+            scope_present.map_err(|cause| {
                     match cause.kind() {
                         crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenialKind::Stopped(cause) => {
                             super::super::denial::relational_read_denial(
@@ -166,7 +220,7 @@ where
                         }
                     }
                 })?;
-            self.observe_authorization_requirements(
+            self.observe_operation_authorization_requirements(
                 execution,
                 WorthQueryConventionalAuthorizationObservation {
                     session_identity,
@@ -177,6 +231,7 @@ where
                     binding_identity: operation.binding_identity(),
                     requirements: operation.contracts().ability_requirements(),
                 },
+                principal_layout.principal_kind,
             )
         }?;
         Ok(WorthQueryObservedConventionalOperation {
@@ -200,28 +255,23 @@ impl ObservedConventionalOperationRuntimeExt for WorthQueryObservedConventionalO
         operation: worth_query_installation::facade::InstalledOperationView<'_>,
     ) -> Result<WorthQueryRetainedAuthorizationDecisionFacts, WorthQueryOperationAuthorizationDenial>
     {
-        let authorization = match operation.contracts().authorization() {
-            WorthQueryInstalledApplicationOperationAuthorization::Principal
-                if self.decision_facts.is_empty() =>
-            {
-                WorthQueryRetainedAuthorizationDecisionFacts::principal(self.principal_currentness)
-            }
-            WorthQueryInstalledApplicationOperationAuthorization::Abilities => {
-                WorthQueryRetainedAuthorizationDecisionFacts::abilities(
-                    self.principal_currentness,
-                    self.decision_facts,
-                )
-            }
-            WorthQueryInstalledApplicationOperationAuthorization::Principal
-            | WorthQueryInstalledApplicationOperationAuthorization::Capability => {
-                return Err(denial(
-                    WorthQueryOperationAuthorizationDenialKind::Refused(
-                        AuthorizationRefusal::InconsistentDecision,
-                    ),
-                    operation.operation(),
-                ));
-            }
-        };
+        let requirements = operation.contracts().ability_requirements();
+        if operation.contracts().authorization()
+            != WorthQueryInstalledApplicationOperationAuthorization::Abilities
+            || requirements.is_empty()
+            || self.decision_facts.len() != requirements.len()
+        {
+            return Err(denial(
+                WorthQueryOperationAuthorizationDenialKind::Refused(
+                    AuthorizationRefusal::InconsistentDecision,
+                ),
+                operation.operation(),
+            ));
+        }
+        let authorization = WorthQueryRetainedAuthorizationDecisionFacts::abilities(
+            self.principal_currentness,
+            self.decision_facts,
+        );
         if authorization.belongs_to_session(self.session_identity) {
             Ok(authorization)
         } else {

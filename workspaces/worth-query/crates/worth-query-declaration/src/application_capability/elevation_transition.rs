@@ -128,5 +128,5 @@ fn valid_entity_key(value: &str) -> bool {
     !value.is_empty()
         && value.trim() == value
         && value.len() <= 512
-        && !value.chars().any(char::is_control)
+        && !worth_foundational::facade::has_control_characters(&value)
 }

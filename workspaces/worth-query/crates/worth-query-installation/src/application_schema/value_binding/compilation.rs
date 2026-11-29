@@ -96,6 +96,14 @@ fn collect_declared_fields(
                     &aspect.aspect,
                     &field.field,
                 );
+                if !equality_queryability_is_legal(
+                    field.equality_queryable,
+                    field.scalar_family,
+                    field.canonical.as_ref(),
+                    false,
+                ) {
+                    return Err(denial(DenialKind::ContractMismatch, &locus));
+                }
                 if declared
                     .insert(
                         locus.clone(),
@@ -134,13 +142,12 @@ fn collect_declared_fields(
             continue;
         };
         let locus = ApplicationFieldBindingLocus::new(entity, aspect, field);
-        if *equality_queryable
-            && (content_format.is_some()
-                || *scalar_family == worth_foundational::facade::ScalarAspectType::InlineBytes
-                || canonical
-                    .as_ref()
-                    .is_some_and(|contract| contract.is_domain_value()))
-        {
+        if !equality_queryability_is_legal(
+            *equality_queryable,
+            *scalar_family,
+            canonical.as_ref(),
+            content_format.is_some(),
+        ) {
             return Err(denial(DenialKind::ContractMismatch, &locus));
         }
         let codec = if canonical.is_some() || content_format.is_some() {
@@ -167,6 +174,20 @@ fn collect_declared_fields(
         );
     }
     Ok(declared)
+}
+
+fn equality_queryability_is_legal(
+    equality_queryable: bool,
+    family: worth_foundational::facade::ScalarAspectType,
+    canonical: Option<
+        &worth_query_declaration::facade::application_schema::ApplicationCanonicalValueContract,
+    >,
+    has_content: bool,
+) -> bool {
+    !equality_queryable
+        || (!has_content
+            && family != worth_foundational::facade::ScalarAspectType::InlineBytes
+            && !canonical.is_some_and(|contract| contract.is_domain_value()))
 }
 
 fn validate_contract(

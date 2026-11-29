@@ -45,7 +45,7 @@ pub(crate) fn artifact_workflow(
     .into_portable()
 }
 
-fn semantics(
+pub(crate) fn semantics(
     workflow: WorthQueryOperationWorkflowContract,
 ) -> WorthQueryDomainOperationSemanticClosure {
     WorthQueryDomainOperationSemanticClosure {

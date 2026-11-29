@@ -36,6 +36,7 @@ pub(super) fn decode(input: &mut BinaryInput<'_>) -> Result<Meaning, Denial> {
     };
     let meaning = if semantic_version == 2 {
         Meaning::from_refinement_parts(
+            ARCHIVE_DECODE,
             parts,
             crate::record::managed_index_refinement::decode(input)?,
         )
@@ -70,6 +71,7 @@ mod tests {
             .validate()
             .is_err());
         let refined = Meaning::from_refinement_parts(
+            ARCHIVE_DECODE,
             parts,
             ApplicationManagedIndexRefinement::row_local("domain.exact-name.v1", 7).meaning(),
         );

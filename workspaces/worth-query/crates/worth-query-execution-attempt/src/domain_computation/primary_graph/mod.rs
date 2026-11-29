@@ -38,7 +38,7 @@ pub use worth_query_execution_lineage::facade::primary_graph::{
 pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::compare_and_commit::commit_outcome::denial::advancement::WorthQueryAdvancementDenialCommitExt;
 pub use worth_query_execution_lineage::facade::primary_graph::application_contribution::computation::WorthQueryMemoryLimitLevel;
 #[cfg(test)]
-pub(crate) use worth_query_execution_runtime::facade::request_execution::with_test_advancement;
+pub(crate) use worth_query_execution_runtime::facade::request_execution::with_advancement_for_test;
 
 pub mod application_attempt;
 pub mod application_contribution;

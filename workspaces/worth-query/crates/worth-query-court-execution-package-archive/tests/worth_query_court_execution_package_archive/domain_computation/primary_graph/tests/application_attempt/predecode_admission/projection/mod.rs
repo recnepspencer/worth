@@ -113,3 +113,34 @@ pub fn try_with_reader<Output>(
         .map(|completed| completed.into_parts().0)
     }).expect("the installed projection World remains available")
 }
+
+#[test]
+fn opaque_projection_borrow_records_untracked_context() {
+    use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
+    let clock =
+        worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system();
+    let world = installed_authorization_world(true, clock.clone());
+    let request = WorthQueryRequestScope::new(
+        None,
+        worth_query_admission::facade::authenticated_principal::WorthQueryCancellationSource::new()
+            .token(),
+        clock,
+    );
+    world
+        .application
+        .with_application_advancement(&request, |phase| {
+            with_reader(&phase, &world, &request, |reader| {
+                assert!(!reader.context_use_for_test().has_untracked_context());
+                let scope = reader.scope().clone();
+                assert!(reader.mutation_target(&scope).is_ok());
+                let denied = reader.reader().mutation_target(&scope);
+                assert!(matches!(
+                    denied,
+                    Err(denial) if denial.kind() == worth_query_execution::facade::primary_graph::WorthQueryInvariantProjectionTraversalDenialKind::MutationTargetUnavailable
+                ));
+                assert!(reader.context_use_for_test().has_untracked_context());
+                assert!(reader.mutation_target(&scope).is_ok());
+            });
+        })
+        .unwrap();
+}

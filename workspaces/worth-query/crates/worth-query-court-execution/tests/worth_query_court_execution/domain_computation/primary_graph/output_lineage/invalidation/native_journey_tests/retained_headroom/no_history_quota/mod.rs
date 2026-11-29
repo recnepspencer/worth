@@ -1,14 +1,14 @@
 //! An absent position policy retains real, funded native source history.
 use worth_relational::facade::publication::{CommitTouchEntities, CommitTouchInterest, CommitTouchWindow};
 use crate::domain_computation::primary_graph::output_lineage::invalidation::native_journey_tests::retained_headroom::*;
-use worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::test_product_world_resources;
+use worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::product_world_resources_for_test;
 use worth_query_execution::facade::integration::WorthQueryProductWorldResources;
 use worth_query_execution::facade::domain_computation::WorthQueryInvalidationResources;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::output_binding_identity::OutputBindingIdentity;
 
 #[test]
 fn no_position_policy_preserves_funded_history_and_original_reader_currentness() {
-    let (_, clock, _, execution) = test_product_world_resources(
+    let (_, clock, _, execution) = product_world_resources_for_test(
         worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),
     )
     .into_parts_for_test();

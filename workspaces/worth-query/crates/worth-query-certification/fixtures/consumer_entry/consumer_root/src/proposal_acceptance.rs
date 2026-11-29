@@ -7,6 +7,7 @@ mod failure;
 mod host;
 mod model_query;
 mod mutation_access;
+mod operation_authorization;
 mod recording;
 mod resources;
 mod retention;

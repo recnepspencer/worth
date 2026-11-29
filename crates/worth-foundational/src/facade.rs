@@ -329,7 +329,8 @@ pub use crate::durability::{
 pub use crate::durability::{DurableRecoveryClaimIdentity, RecoveryClaimDisposition};
 
 pub use crate::identifiers::{
-    is_valid_dotted_identifier, is_valid_role_identifier, is_valid_simple_identifier,
+    has_control_characters, is_valid_dotted_identifier, is_valid_identifier_text,
+    is_valid_role_identifier, is_valid_simple_identifier,
 };
 
 pub use crate::discriminator_scan::{

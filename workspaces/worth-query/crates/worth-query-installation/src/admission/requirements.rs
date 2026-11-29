@@ -3,18 +3,19 @@ use super::{
     WorthQueryInstallationAdmissionProfile, WorthQueryInstallationSupportStatus,
 };
 use crate::package::WorthQueryValidatedPortableDomainPackage;
+use worth_foundational::facade::is_valid_identifier_text;
 
 impl WorthQueryInstallationAdmissionProfile {
     pub(super) fn validate_profile_identity_and_conflicts(
         &self,
     ) -> Result<(), WorthQueryInstallationAdmissionDenial> {
-        if self.support_identity.trim().is_empty() {
+        if !is_valid_identifier_text(&self.support_identity) {
             return Err(denial(
                 WorthQueryInstallationAdmissionDenialKind::InvalidSupportProfileIdentity,
                 &self.support_identity,
             ));
         }
-        if self.configuration_identity.trim().is_empty() {
+        if !is_valid_identifier_text(&self.configuration_identity) {
             return Err(denial(
                 WorthQueryInstallationAdmissionDenialKind::InvalidConfigurationProfileIdentity,
                 &self.configuration_identity,

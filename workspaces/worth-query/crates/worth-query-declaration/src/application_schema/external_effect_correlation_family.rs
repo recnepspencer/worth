@@ -7,11 +7,7 @@ pub struct WorthQueryExternalEffectCorrelationFamily(String);
 impl WorthQueryExternalEffectCorrelationFamily {
     pub fn new(value: impl Into<String>) -> Result<Self, &'static str> {
         let value = value.into();
-        if value.is_empty()
-            || value.trim() != value
-            || value.chars().any(char::is_whitespace)
-            || value.contains('.')
-        {
+        if !worth_foundational::facade::is_valid_identifier_text(&value) || value.contains('.') {
             return Err("invalid-external-effect-correlation-family");
         }
         Ok(Self(value))

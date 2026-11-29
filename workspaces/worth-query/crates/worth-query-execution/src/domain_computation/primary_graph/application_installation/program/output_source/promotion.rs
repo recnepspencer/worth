@@ -3,6 +3,7 @@
 use crate::equality_type_id::EqualityTypeId as TypeId;
 use std::sync::Arc;
 use worth_query_execution_attempt::facade::ports::RecoveredProgramOutputSourceInternalPort as _;
+use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 
@@ -19,9 +20,8 @@ use super::{
 };
 use crate::domain_computation::primary_graph::application_output_demand::PreparedOutputRootKind;
 use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationCommitReceipt, WorthQueryApplicationDiscoveredOutputConnection,
-    WorthQueryApplicationIdempotencyBinding, WorthQueryOutputDemandDenial,
-    WorthQueryOutputDemandDenialKind,
+    WorthQueryApplicationDiscoveredOutputConnection, WorthQueryApplicationIdempotencyBinding,
+    WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind, WorthQueryOutputSourceEvidence,
 };
 use crate::publication_boundary::WorthQueryProgramPublicationAccess;
 
@@ -121,6 +121,29 @@ where
         Ok(())
     }
 
+    /// Joins a fresh keyed read to the original recovery's retained delivery.
+    pub fn confirm_performed_program_source(
+        &self,
+        access: &WorthQueryProgramPublicationAccess,
+        carrier: &WorthQueryRecoveredProgramOutputSource,
+        performed: &crate::domain_computation::primary_graph::WorthQueryManagedApplicationRecoveryPerformed,
+        recorded: crate::domain_computation::primary_graph::WorthQueryRecoveredApplicationCommitReceipt,
+        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+    ) -> Option<WorthQueryOutputSourceEvidence> {
+        let observation = carrier.observation_ref()?;
+        if !performed.matches_original_receipt(access, &recorded)
+            || !carrier.publication_ref().corresponds_to_recorded(&recorded)
+            || !carrier.publication_ref().is_selected_at(observation)
+        {
+            return None;
+        }
+        Some(WorthQueryOutputSourceEvidence::readmitted(
+            recorded,
+            observation.clone(),
+            scope,
+        ))
+    }
+
     /// Transfers the original carrier only after a matching published keyed
     /// receipt exists. Every refusal returns both native owners unchanged.
     pub fn promote_program_output_source(
@@ -129,7 +152,7 @@ where
         _: &WorthQueryProgramPublicationAccess,
         source: WorthQueryUnpublishedProgramOutputSource,
         carrier: WorthQueryRecoveredProgramOutputSource,
-        receipt: WorthQueryApplicationCommitReceipt,
+        receipt: WorthQueryOutputSourceEvidence,
     ) -> Result<
         PreparedProgramSource,
         (
@@ -147,6 +170,14 @@ where
                         "source promotion",
                     )
                 })?;
+            execution.check_live().map_err(|stop| {
+                let kind = match stop {
+                    worth_execution::MapKernelStop::Cancelled => WorthQueryOutputDemandDenialKind::Cancelled,
+                    worth_execution::MapKernelStop::DeadlineElapsed => WorthQueryOutputDemandDenialKind::TimedOut,
+                    _ => WorthQueryOutputDemandDenialKind::WorkBudgetExceeded,
+                };
+                denied(kind, "source promotion")
+            })?;
             if source.runtime_authority
                 != self
                     .backing
@@ -156,8 +187,7 @@ where
                     .authority_identity()
                     .as_u64()
                 || source.branch != receipt.product_branch()
-                || carrier.publication_ref().composite_commit()
-                    != receipt.committed_product_publication().composite_commit()
+                || carrier.publication_ref().composite_commit() != receipt.source_commit()
             {
                 return Err(denied(
                     WorthQueryOutputDemandDenialKind::ForeignSource,
@@ -198,15 +228,15 @@ where
                         observation.clone(),
                         support.obligation_history(),
                     );
+                let (key, intent) = receipt.subject();
                 support.lifecycle().retain_output_source(&execution,
                     crate::domain_computation::primary_graph::query_obligations::QueryOutputSourceObligation {
                         commit, revision: source.revision, root: source.root_identity.to_owned(),
                         branch: observation.branch_identity().name().as_str().to_owned(),
                         lifecycle: observation.lifecycle_incarnation().ordinal(),
                         generation: observation.reference_generation().get(),
-                        scope: { let scope = receipt.principal_scope().scope(); (scope.partition_id(), scope.local_slot(), scope.generation()) },
-                        key: *receipt.idempotency_binding().key_identity(),
-                        intent: receipt.idempotency_binding().intent_text(), bindings: None, discovery_recipe: source.discovery_recipe.clone(),
+                        scope: { let scope = receipt.scope(); (scope.partition_id(), scope.local_slot(), scope.generation()) },
+                        key, intent, bindings: None, discovery_recipe: source.discovery_recipe.clone(),
                     })
                     .map_err(|cause| {
                         WorthQueryOutputDemandDenial::new(

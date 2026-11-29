@@ -110,6 +110,14 @@ fn apply(
                 )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
+                .link(
+                    Directory::parent(),
+                    format!("{identity}-catalog-parent"),
+                    &created,
+                    &context,
+                )
+                .map_err(HandlerExecutionDenial::new)?;
+            writer
                 .initialize_field(
                     &created,
                     DirectoryIdentity::at("DirectoryIdentity"),

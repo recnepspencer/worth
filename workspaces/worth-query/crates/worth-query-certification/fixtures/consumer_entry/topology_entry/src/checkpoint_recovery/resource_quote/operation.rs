@@ -61,7 +61,14 @@ pub(super) fn declare<S: TopologySchemaBinding>(
 ) -> ApplicationSchemaDeclarationBuilder<S> {
     let p = Produce::reference::<S>();
     let e = EditCount::reference::<S>();
-    schema
+    use crate::checkpoint_recovery::support::scope_authorization::{
+        declare_scope_editor, scope_editor,
+    };
+    let scope = Body::reference::<S>();
+    let ability = scope_editor(scope);
+    declare_scope_editor(schema, scope, Body::owner::<S>())
+        .operation_requires_ability(p, ability)
+        .operation_requires_ability(e, ability)
         .operation(p.definition().no_external_effect().no_aftermath().finish())
         .operation_read_entity(p, Body::reference())
         .operation_read_field(p, BodyKey::at("BodyKey"))
@@ -78,7 +85,11 @@ pub(super) fn declare<S: TopologySchemaBinding>(
 }
 pub struct Handler;
 impl<S: TopologySchemaBinding> OperationHandler<S, ProduceBinding<S>> for Handler {
-    fn declared_durable_capabilities() -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> { Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation]) }
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
+        Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
+    }
     fn decide(
         &self,
         input: &Input,
@@ -125,7 +136,11 @@ impl<S: TopologySchemaBinding> OperationHandler<S, ProduceBinding<S>> for Handle
     }
 }
 impl<S: TopologySchemaBinding> OperationHandler<S, EditBinding<S>> for Handler {
-    fn declared_durable_capabilities() -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> { Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation]) }
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
+        Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
+    }
     fn decide(
         &self,
         input: &Edit,

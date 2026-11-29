@@ -81,3 +81,6 @@ pub use installed_conditional::{
 };
 pub use precondition_contract::WorthQueryInstalledMutationPrecondition;
 pub use source_disclosure::InstalledSourceDisclosureBinding;
+
+#[cfg(test)]
+pub(crate) mod test_authorization;

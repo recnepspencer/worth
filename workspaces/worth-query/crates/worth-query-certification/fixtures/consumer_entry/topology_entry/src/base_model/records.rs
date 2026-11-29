@@ -128,6 +128,7 @@ pub type PositionY = FieldSelection<TopologyRecords, Body, PlanarPosition, Posit
 pub type Length = FieldSelection<TopologyRecords, Body, Geometry, PositiveLength>;
 
 type BodyRelations = (
+    crate::BodyEditor,
     PlanarSuccessor,
     PlanarDiscoverySource,
     UndeclaredPlanarRelation,

@@ -1,5 +1,6 @@
 //! A real native unlink lets the certification court observe relation ABA.
 
+use super::super::operation_authorization;
 pub use worth_query_decl::facade::{worth_query_operation_reads, worth_query_operation_unlinks};
 pub use worth_query_host::facade::worth_query_operation;
 pub use worth_query_host::facade::worth_query_structured_value_binding;
@@ -7,6 +8,10 @@ pub use worth_query_host::facade::worth_query_structured_value_binding;
 pub use super::*;
 
 worth_query_operation!(pub UnlinkReviewRequirement for DocumentRetentionSchema, input ReviewRequirementInputBinding);
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<UnlinkReviewRequirement>
+    for operation_authorization::ManageOwnedDocument
+{
+}
 worth_query_operation_reads!(UnlinkReviewRequirement => [ReviewRequired]);
 worth_query_operation_unlinks!(UnlinkReviewRequirement => [ReviewRequired]);
 
@@ -171,6 +176,10 @@ pub fn declare(
         )
         .operation_read_relation(operation, ReviewRequired::reference())
         .operation_unlink(operation, ReviewRequired::reference())
+        .operation_requires_ability(
+            UnlinkReviewRequirement::reference(),
+            operation_authorization::owner_ability(),
+        )
         .application_mutation_binding::<UnlinkReviewRequirementBinding>()
 }
 

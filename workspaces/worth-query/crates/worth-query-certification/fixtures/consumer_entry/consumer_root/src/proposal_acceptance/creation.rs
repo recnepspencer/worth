@@ -1,4 +1,5 @@
 //! Ordinary domain creation issues the model and its initial target occurrence.
+use super::operation_authorization::ModelParticipant;
 use super::schema::*;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
@@ -28,7 +29,7 @@ worth_query_structured_value_binding!(pub DenialBinding for Denial { identity:"p
 worth_query_operation!(pub Create for Schema, input InputBinding);
 
 worth_query_operation_creates!(Create => [Model, Target]);
-worth_query_operation_links!(Create => [ModelTarget]);
+worth_query_operation_links!(Create => [ModelTarget, ModelParticipant]);
 fn registry(_: &CreateModel) -> String {
     "models".to_owned()
 }
@@ -117,6 +118,19 @@ impl OperationHandler<Schema, Binding> for Handler {
                     &target,
                 )
                 .map_err(HandlerExecutionDenial::new)?;
+            for (index, target) in decision.principals.iter().enumerate() {
+                let participant = writer
+                    .projected_entity(target)
+                    .map_err(HandlerExecutionDenial::new)?;
+                writer
+                    .link(
+                        ModelParticipant::reference(),
+                        format!("model-{}-participant-{index}", input.key),
+                        &model,
+                        &participant,
+                    )
+                    .map_err(HandlerExecutionDenial::new)?;
+            }
             authorization::issue(input, &registry, &model, &decision.principals, writer)?;
             mutation_authorization::issue(input, &registry, &model, &decision.principals, writer)
         })();
@@ -143,6 +157,7 @@ pub fn declare(
             .operation_write(op, TargetName::at("TargetName"))
             .operation_write(op, Retention::at("Retention"))
             .operation_link(op, ModelTarget::reference())
+            .operation_link(op, ModelParticipant::reference())
             .application_mutation_binding::<Binding>(),
     ))
 }

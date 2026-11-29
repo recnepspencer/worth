@@ -84,6 +84,8 @@ mod length_binding;
 pub use length_binding::TopologyLengthBinding;
 mod schema_binding;
 pub use schema_binding::TopologySchemaBinding;
+mod operation_authorization;
+pub use operation_authorization::BodyEditor;
 
 use worth_query_decl::facade::application_schema::{fragment::*, *};
 pub(crate) type TopologyCoreMembers<S, R = TopologyRecords> = (
@@ -141,7 +143,7 @@ impl<Schema: TopologySchemaBinding> Registration<Schema> for TopologyContracts {
                 }
                 None => schema,
             };
-            let schema = base_model::declare(schema)
+            let schema = operation_authorization::declare(base_model::declare(schema))
                 .operation(
                     MutatePlanar::reference::<Schema>()
                         .definition()

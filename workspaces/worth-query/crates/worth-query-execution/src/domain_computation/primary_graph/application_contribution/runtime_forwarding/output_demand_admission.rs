@@ -114,7 +114,7 @@ mod domain_computation_primary_graph_application_contribution_producer_demand_pr
         pub(crate) fn retain_coupled_output_records(
             &self,
             execution: &worth_execution::ExecutionRequest<'_, '_>,
-            receipt: &crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt,
+            receipt: &crate::domain_computation::primary_graph::WorthQueryOutputSourceEvidence,
             observation: &worth_runtime_world::facade::ProductBranchObservation,
         ) -> Result<(), WorthQueryOutputDemandDenial> {
             self.inner

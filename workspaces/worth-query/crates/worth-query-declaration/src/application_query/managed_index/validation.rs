@@ -41,9 +41,5 @@ pub(super) fn validate_definition(
 }
 
 fn valid_text(value: &str) -> bool {
-    !value.is_empty()
-        && value.trim() == value
-        && !value
-            .chars()
-            .any(|ch| ch.is_whitespace() || ch.is_control())
+    worth_foundational::facade::is_valid_identifier_text(value)
 }

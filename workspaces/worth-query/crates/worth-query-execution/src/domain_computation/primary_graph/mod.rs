@@ -82,7 +82,7 @@ pub(in crate::domain_computation) use application_branch::{
 pub(in crate::domain_computation) use provider::WorthQueryUnpublishedIdempotencyDisposition;
 
 #[cfg(test)]
-pub(crate) use application_contribution::with_test_advancement;
+pub(crate) use application_contribution::with_advancement_for_test;
 pub use application_contribution::{
     with_bootstrap_advancement, with_bootstrap_advancement_from_request,
     WorthQueryBootstrapAdvancementPhase,

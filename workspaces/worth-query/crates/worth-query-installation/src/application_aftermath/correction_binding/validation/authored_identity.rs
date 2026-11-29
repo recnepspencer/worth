@@ -1,4 +1,5 @@
 //! Resolve authored lifecycle correspondence against real operation and field meaning.
+use worth_foundational::facade::is_valid_identifier_text;
 use worth_query_declaration::facade::{
     application_aftermath::{DeclaredCorrectionBinding, PortableCorrectionMechanism},
     application_operation::{
@@ -126,7 +127,7 @@ fn validate_identity(
     else {
         return Err(());
     };
-    if parts.family.as_str().trim().is_empty() || parts.binding_unit != *unit {
+    if !is_valid_identifier_text(parts.family.as_str()) || parts.binding_unit != *unit {
         return Err(());
     }
     let actual = members

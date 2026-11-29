@@ -34,11 +34,15 @@ mod fixed_branch_affinity;
 mod fixed_delivery;
 #[cfg(test)]
 mod fixed_native_postures;
+#[cfg(test)]
+mod fixed_retention_retry;
 pub(super) mod lifecycle;
 mod owner_demand_boundary;
 mod program_contract;
 mod readiness_recovery;
 mod recovery;
+#[cfg(test)]
+mod unpublished_promotion;
 mod required_basis;
 pub(super) mod root_selection;
 pub(super) mod selected_root_selection;

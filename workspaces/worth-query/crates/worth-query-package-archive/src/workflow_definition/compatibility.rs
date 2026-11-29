@@ -2,6 +2,7 @@
 //! workflow spec installed. Every member resolves to the ref a typed author
 //! would have declared, or the draft is refused naming the node.
 
+use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 use worth_query_declaration::facade::application_program::{
     ApplicationWorkflowAuthoringCommand, ApplicationWorkflowAuthoringDenial,
     ApplicationWorkflowAwaitInbound, ApplicationWorkflowCommandAdapter,
@@ -289,6 +290,7 @@ where
     };
     let admitted = match condition {
         DraftCondition::Expression { draft, operands } => ApplicationWorkflowCondition::decode(
+            ARCHIVE_DECODE,
             draft,
             operands.iter().map(resolve).collect::<Result<_, _>>()?,
         ),

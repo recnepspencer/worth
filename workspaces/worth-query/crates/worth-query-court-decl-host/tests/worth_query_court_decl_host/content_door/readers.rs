@@ -227,6 +227,34 @@ fn invariant_content_format_refusal_cannot_be_swallowed_into_a_pass() {
 }
 
 #[test]
+fn scalar_decode_veto_survives_a_pass_from_the_callback() {
+    let calls = Arc::new(source::Calls::default());
+    let host = world::install_with_calls(None, calls.clone());
+    assert!(matches!(
+        world::edit(&host, 0, vec![7], vec![], "scalar-decode-seed"),
+        WorthQueryApplicationMutationOutcome::Committed { .. },
+    ));
+    let selected = world::pin(&host);
+    calls.scalar_decode_refusal.store(1, Ordering::SeqCst);
+    let WorthQueryApplicationMutationOutcome::Commit(WorthQueryApplicationUncommitted::Denied(
+        denial,
+    )) = world::edit(&host, 0, vec![23], vec![], "scalar-decode-refusal")
+    else {
+        panic!("swallowed scalar decode refusal published");
+    };
+    assert!(denial.custom_invariant_denial().is_some());
+    assert_eq!(
+        world::pin(&host).selected_commit(),
+        selected.selected_commit()
+    );
+    calls.scalar_decode_refusal.store(0, Ordering::SeqCst);
+    assert!(matches!(
+        world::edit(&host, 0, vec![23], vec![], "scalar-decode-twin"),
+        WorthQueryApplicationMutationOutcome::Committed { .. },
+    ));
+}
+
+#[test]
 fn computation_content_format_refusal_cannot_be_swallowed_by_gather() {
     let host = world::install();
     world::edit(&host, 0, vec![7], vec![], "computation-seed");

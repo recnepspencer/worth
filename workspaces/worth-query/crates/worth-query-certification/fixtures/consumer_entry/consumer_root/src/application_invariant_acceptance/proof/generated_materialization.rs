@@ -11,8 +11,9 @@ use worth_query_host::facade::{
     },
 };
 use worth_query_topology_entry::{
-    AlternatePlanarOutputProducer, PlanarFinalOutputFamily, PlanarFinalOutputProducer,
+    AlternatePlanarOutputProducer, BodyEditor, PlanarFinalOutputFamily, PlanarFinalOutputProducer,
     PlanarOutputToFinalConnection, PlanarRead, PlanarSourceAdjustment, PlanarSuccessor, PositionY,
+    Principal,
 };
 
 use super::{length, output_correspondence::observed_source, ProgramApplication, Request};
@@ -206,6 +207,16 @@ fn complete(
                 &entities[(index + 1) % entities.len()],
             )
             .expect("the exact typed relation endpoint pair is retained by custody");
+        let editor = reconstruction
+            .retained_relation_target(
+                BodyEditor::reference(),
+                &entities[index],
+                Principal::reference(),
+            )
+            .expect("the generated body retains a committed editor");
+        reconstruction
+            .relation_to_retained(BodyEditor::reference(), &entities[index], &editor)
+            .expect("reconstruction keeps the body's original editor grant");
     }
     reconstruction
         .finish()

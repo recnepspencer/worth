@@ -4,7 +4,7 @@ mod control;
 mod progress;
 mod retention;
 pub(crate) use control::HomeTransitionEffectControlState;
-pub use control::{WorldHomeTransitionEffectControl, WorldHomeTransitionEffectInterruption};
+pub use control::{WorldHomeTransitionEffectControlForTest, WorldHomeTransitionEffectInterruption};
 pub use progress::WorldHomeTransitionEffectProgress;
 
 #[derive(Debug)]

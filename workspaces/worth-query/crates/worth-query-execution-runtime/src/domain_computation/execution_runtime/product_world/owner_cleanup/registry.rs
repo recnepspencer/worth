@@ -33,6 +33,8 @@ pub struct CleanupRegistryState {
 #[derive(Clone)]
 pub struct WorthQueryProductBranchOwnerCleanupRegistry {
     state: Arc<Mutex<CleanupRegistryState>>,
+    install_probe: Arc<testing::CleanupProbe>,
+    component_progress_probe: Arc<testing::CleanupProbe>,
     pub(super) follower: Arc<OnceLock<Weak<dyn WorthQueryProductRetentionFollower>>>,
 }
 
@@ -46,6 +48,8 @@ impl WorthQueryProductBranchOwnerCleanupRegistry {
                 entries: BTreeMap::new(),
             })),
             follower: Arc::new(OnceLock::new()),
+            install_probe: Arc::default(),
+            component_progress_probe: Arc::default(),
         }
     }
 
@@ -285,19 +289,25 @@ impl WorthQueryProductBranchOwnerCleanupRegistry {
     }
 
     fn after_component_progress(&self) {
-        testing::run_after_component_progress();
+        self.component_progress_probe.notify();
     }
 
     fn after_install(&self) {
-        testing::run_after_install();
+        self.install_probe.notify();
     }
 
-    pub fn replace_after_install_hook(&self, hook: Option<Box<dyn Fn()>>) {
-        testing::replace_after_install_hook(hook);
+    pub(super) fn arm_after_install_for_test(
+        &self,
+        hook: impl Fn() + Send + Sync + 'static,
+    ) -> CleanupProbeForTest {
+        self.install_probe.arm(hook)
     }
 
-    pub fn replace_after_component_progress_hook(&self, hook: Option<Box<dyn Fn()>>) {
-        testing::replace_after_component_progress_hook(hook);
+    pub(super) fn arm_after_component_progress_for_test(
+        &self,
+        hook: impl Fn() + Send + Sync + 'static,
+    ) -> CleanupProbeForTest {
+        self.component_progress_probe.arm(hook)
     }
 }
 
@@ -352,6 +362,7 @@ mod retry;
 use retry::RetryRecordGuard;
 #[path = "registry/testing.rs"]
 mod testing;
+pub use testing::CleanupProbeForTest;
 
 impl Drop for WorthQueryProductBranchOwnerCleanupReservation {
     fn drop(&mut self) {

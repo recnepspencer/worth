@@ -124,7 +124,7 @@ where
     {
         let execution = reader.execution();
         let source_query = reader.source_query;
-        self.prepare_through_with_source(reader.operation_reader(), source_query, execution, input)
+        self.prepare_through_with_source(reader.reader, source_query, execution, input)
     }
 
     pub(crate) fn prepare_through(

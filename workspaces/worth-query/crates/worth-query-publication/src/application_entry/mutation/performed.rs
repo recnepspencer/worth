@@ -108,8 +108,10 @@ where
     }
 
     /// Exact committed source evidence required to re-enter owner-held output custody.
-    pub const fn receipt(&self) -> &WorthQueryApplicationCommitReceipt {
-        &self.source.receipt
+    pub fn receipt(&self) -> &WorthQueryApplicationCommitReceipt {
+        self.source
+            .receipt()
+            .expect("a performed mutation owns its live receipt")
     }
 }
 
@@ -202,8 +204,8 @@ where
         &self.denial
     }
 
-    pub const fn receipt(&self) -> &WorthQueryApplicationCommitReceipt {
-        &self.performed.source.receipt
+    pub fn receipt(&self) -> &WorthQueryApplicationCommitReceipt {
+        self.performed.receipt()
     }
 
     pub const fn result(&self) -> &MutationResult<Schema, Binding> {
@@ -290,7 +292,7 @@ where
                 WorthQueryPerformedApplicationMutation {
                     result,
                     source: preparation::WorthQueryRequiredOutputPreparation {
-                        receipt,
+                        receipt: receipt.into(),
                         program: std::marker::PhantomData,
                         demand,
                         prepared,

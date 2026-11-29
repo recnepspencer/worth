@@ -1,3 +1,4 @@
+use worth_query_execution_lineage::facade::ports::OperationMutationTargetPort as _;
 use worth_query_declaration::facade::application_operation::{
     ApplicationMutationBinding, ApplicationMutationIdentities, ApplicationMutationScopeBinding,
 };
@@ -104,6 +105,24 @@ where
         }
     }
 
+    /// Borrows the projection for reads outside the tracked decision methods.
+    /// An opaque borrow makes the decision ineligible for candidate planning.
+    ///
+    /// ```compile_fail
+    /// use worth_query_execution_query::facade::primary_graph::{
+    ///     DecisionReader, WorthQueryInvariantEntityIdentity,
+    /// };
+    /// use worth_query_declaration::facade::{
+    ///     application_operation::ApplicationMutationBinding,
+    ///     application_schema::ApplicationSchema,
+    /// };
+    /// fn cannot_issue_target<S: ApplicationSchema, B: ApplicationMutationBinding<S>, E>(
+    ///     decision: &mut DecisionReader<'_, '_, '_, S, B>,
+    ///     entity: &WorthQueryInvariantEntityIdentity<S, E>,
+    /// ) {
+    ///     let _ = decision.operation_reader().mutation_target(entity);
+    /// }
+    /// ```
     pub fn reader(
         &mut self,
     ) -> &mut WorthQueryApplicationOperationInvariantProjectionReader<
@@ -113,6 +132,7 @@ where
         Binding::Operation,
     > {
         self.context_use.set(self.context_use.get().opaque_reader());
+        self.reader.restrict_opaque_projection_to_reads();
         self.reader
     }
 
@@ -194,28 +214,10 @@ where
         interruption::checkpoint(self.execution, self.interruption)
     }
 
-    /// The operation's reader, for a partitioned computation this handler
-    /// runs to read its input through.
-    pub fn operation_reader(
-        &mut self,
-    ) -> &mut WorthQueryApplicationOperationInvariantProjectionReader<
-        'reader,
-        'runtime,
-        Schema,
-        Binding::Operation,
-    > {
-        self.reader
-    }
-
     /// The request's execution, for a partitioned computation this handler
     /// runs.
     pub const fn execution(&self) -> &'borrow QueryRequestExecution<'borrow> {
         self.execution
-    }
-
-    #[doc(hidden)]
-    pub fn mark_opaque_reader(&self) {
-        self.context_use.set(self.context_use.get().opaque_reader());
     }
 
     #[doc(hidden)]

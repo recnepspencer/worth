@@ -349,3 +349,5 @@ mod cancellation_spelling {
 pub(crate) mod inline_type_budget;
 
 mod claims;
+
+pub(super) mod recorded_publication;

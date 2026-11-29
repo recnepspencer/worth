@@ -74,9 +74,14 @@ fn settle(mut operation: Operation, request: &Request<'_>) -> Settled {
                 operation: next, ..
             } => operation = next,
             WorthQueryOperationAdvance::Settled(settled) => return settled,
-            WorthQueryOperationAdvance::Refused { denial, .. }
-            | WorthQueryOperationAdvance::Terminal { denial, .. } => {
-                panic!("cost journey: {denial:?}")
+            WorthQueryOperationAdvance::Refused { denial, .. } => {
+                panic!("cost journey refused: {denial:?}")
+            }
+            WorthQueryOperationAdvance::Terminal { operation, denial } => {
+                panic!(
+                    "cost journey terminated: {denial:?}; native outcome: {:?}",
+                    operation.native_outcome()
+                )
             }
         }
     }

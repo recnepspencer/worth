@@ -5,7 +5,9 @@ use crate::application_query::{
     ApplicationQueryDisclosureSelector,
 };
 use crate::application_resource::{
-    ApplicationResourceAction, ApplicationResourceDisclosureFacet, ResourceRetryBackoff,
+    ApplicationResourceAction, ApplicationResourceDisclosureFacet, AsyncResourcePolicies,
+    ResourceCancellationDisposition, ResourceRetryBackoff, ResourceRevalidationPolicy,
+    ResourceStaleAfterPolicy,
 };
 
 use super::{
@@ -33,15 +35,7 @@ pub(super) fn validate(parts: &WorthQueryPortableApplicationResourceParts) -> Re
     {
         return Err(Denial::UnsupportedValueProfile);
     }
-    match parts.policies.retry.backoff {
-        ResourceRetryBackoff::ExponentialBackoff { multiplier, .. }
-        | ResourceRetryBackoff::CappedExponentialBackoff { multiplier, .. }
-            if multiplier < 2 =>
-        {
-            return Err(Denial::InvalidTemporalPolicy)
-        }
-        _ => {}
-    }
+    validate_temporal_policies(&parts.policies)?;
     if !parts.limits.is_valid() {
         return Err(Denial::InvalidLimits);
     }
@@ -101,8 +95,65 @@ fn validate_disclosure(parts: &WorthQueryPortableApplicationResourceParts) -> Re
 }
 
 fn name_is_valid(value: &str) -> bool {
-    !value.is_empty()
-        && !value
-            .chars()
-            .any(|ch| ch.is_whitespace() || ch.is_control())
+    worth_foundational::facade::is_valid_identifier_text(value)
+}
+
+fn validate_temporal_policies(policies: &AsyncResourcePolicies) -> Result<(), Denial> {
+    let retry = policies.retry;
+    let cancellation = policies.cancellation;
+    let stale_revalidation = matches!(
+        policies.revalidation,
+        ResourceRevalidationPolicy::ExplicitOrStaleAfterFulfilled
+            | ResourceRevalidationPolicy::ExplicitOrStaleAfterFulfilledOrActiveHandleForced
+    );
+    if (stale_revalidation && policies.stale_after == ResourceStaleAfterPolicy::Disabled)
+        || (retry.backoff == ResourceRetryBackoff::Disabled
+            && (retry.maximum_attempts.get() > 1 || retry.deterministic_jitter.is_some()))
+        || (cancellation.disposition == ResourceCancellationDisposition::RuntimeDenialOnly
+            && cancellation.grace_period.is_some())
+    {
+        return Err(Denial::InvalidTemporalPolicy);
+    }
+    validate_backoff(retry.backoff)
+}
+
+fn validate_backoff(backoff: ResourceRetryBackoff) -> Result<(), Denial> {
+    match backoff {
+        ResourceRetryBackoff::ExponentialBackoff { multiplier, .. } if multiplier < 2 => {
+            Err(Denial::InvalidTemporalPolicy)
+        }
+        ResourceRetryBackoff::CappedExponentialBackoff {
+            initial_delay,
+            multiplier,
+            max_delay,
+        } if multiplier < 2 || max_delay < initial_delay => Err(Denial::InvalidTemporalPolicy),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use worth_foundational::resource_policy::ResourcePolicyDuration;
+
+    #[test]
+    fn capped_backoff_requires_a_cap_at_or_above_its_initial_delay() {
+        let duration =
+            |ns| ResourcePolicyDuration::try_from(core::time::Duration::from_nanos(ns)).unwrap();
+        let backoff = |max_delay, multiplier| ResourceRetryBackoff::CappedExponentialBackoff {
+            initial_delay: duration(2),
+            multiplier,
+            max_delay: duration(max_delay),
+        };
+        assert_eq!(
+            validate_backoff(backoff(1, 2)),
+            Err(Denial::InvalidTemporalPolicy)
+        );
+        assert_eq!(
+            validate_backoff(backoff(2, 1)),
+            Err(Denial::InvalidTemporalPolicy)
+        );
+        assert_eq!(validate_backoff(backoff(2, 2)), Ok(()));
+        assert_eq!(validate_backoff(backoff(3, 2)), Ok(()));
+    }
 }

@@ -22,7 +22,10 @@ pub(super) use installation::{
     install_configured_in_bootstrap, install_on_clock, install_program_in_bootstrap,
 };
 pub(super) mod observed;
-mod principal_bootstrap;
+mod planar_seed;
+pub(super) use planar_seed::seed_cycle;
+pub(super) mod principal_bootstrap;
+pub(super) mod scope_authorization;
 pub(super) use principal_bootstrap::bind_model_owner;
 
 pub(super) type Application = application_installation::WorthQueryProgramApplicationRuntime<
@@ -273,55 +276,6 @@ where
     installation::try_install_in_memory_program_with_limits::<Program>(profile, limits, seed)
 }
 
-pub(super) fn seed_cycle<Schema: TopologySchemaBinding>(
-    graph: &mut WorthQueryPrimaryGraphBootstrap<Schema>,
-) {
-    for (name, x, y) in [
-        ("a", 1, 1),
-        ("b", 10, 1),
-        ("c", 1, 10),
-        ("isolated", 50, 50),
-        ("island", 60, 50),
-        ("atoll", 50, 60),
-    ] {
-        let key = format!("anchor-{name}");
-        graph
-            .bind_entity(
-                WorthQueryApplicationEntitySeed::new(Body::reference::<Schema>(), entity_key(&key))
-                    .field(BodyKey::at("BodyKey"), key)
-                    // The initial performed publication writes an equal derived
-                    // value; native revisions still decide whether it can reuse.
-                    .field(Length::at("Length"), length(y + 1))
-                    .field(PositionX::at("PositionX"), length(x))
-                    .field(PositionY::at("PositionY"), length(y)),
-            )
-            .unwrap();
-    }
-    for (from, to) in [
-        ("a", "b"),
-        ("b", "c"),
-        ("c", "a"),
-        ("isolated", "island"),
-        ("island", "atoll"),
-        ("atoll", "isolated"),
-    ] {
-        graph
-            .bind_relation(WorthQueryApplicationRelationSeed::new(
-                PlanarSuccessor::reference::<Schema>(),
-                format!("anchor-{from}-to-{to}"),
-                entity_key(&format!("anchor-{from}")),
-                entity_key(&format!("anchor-{to}")),
-            ))
-            .unwrap();
-    }
-}
-
-fn entity_key<Schema: TopologySchemaBinding>(
-    key: &str,
-) -> WorthQueryApplicationEntityKey<Schema, Body> {
-    WorthQueryApplicationEntityKey::new(key.to_owned()).unwrap()
-}
-
 pub(super) fn length(value: u64) -> PositiveLength {
     PositiveLength::new(value).unwrap()
 }
@@ -338,7 +292,8 @@ pub(super) use authentication_fixture::external_identity;
 mod observation_policy;
 pub(super) use observation_policy::{host_call, retain_read};
 
-pub(in crate::checkpoint_recovery) struct DirectoryApp<Schema: ApplicationSchema, Program: 'static> {
+pub(in crate::checkpoint_recovery) struct DirectoryApp<Schema: ApplicationSchema, Program: 'static>
+{
     home: Option<worth_query_host::facade::WorthQueryApplicationHome<Schema, Program>>,
     directory: std::path::PathBuf,
     cleanup_dir: bool,
@@ -348,7 +303,11 @@ impl<Schema: ApplicationSchema, Program: 'static> DirectoryApp<Schema, Program> 
         home: worth_query_host::facade::WorthQueryApplicationHome<Schema, Program>,
         directory: std::path::PathBuf,
     ) -> Self {
-        Self { home: Some(home), directory, cleanup_dir: true }
+        Self {
+            home: Some(home),
+            directory,
+            cleanup_dir: true,
+        }
     }
     pub(in crate::checkpoint_recovery) fn without_dir_cleanup(mut self) -> Self {
         self.cleanup_dir = false;
@@ -371,15 +330,22 @@ impl<Schema: ApplicationSchema, Program: 'static> DirectoryApp<Schema, Program> 
         });
         self.directory.clone()
     }
-    pub(in crate::checkpoint_recovery) fn checkpoint_and_close_for_reopen(self) -> std::path::PathBuf {
+    pub(in crate::checkpoint_recovery) fn checkpoint_and_close_for_reopen(
+        self,
+    ) -> std::path::PathBuf {
         self.checkpoint_directory();
         self.close_for_reopen()
     }
 }
-impl<Schema: ApplicationSchema, Program: 'static> std::ops::Deref for DirectoryApp<Schema, Program> {
+impl<Schema: ApplicationSchema, Program: 'static> std::ops::Deref
+    for DirectoryApp<Schema, Program>
+{
     type Target = application_installation::WorthQueryProgramApplicationRuntime<Schema, Program>;
     fn deref(&self) -> &Self::Target {
-        self.home.as_ref().expect("directory Home is open").runtime()
+        self.home
+            .as_ref()
+            .expect("directory Home is open")
+            .runtime()
     }
 }
 impl<Schema: ApplicationSchema, Program: 'static> Drop for DirectoryApp<Schema, Program> {

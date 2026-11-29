@@ -254,11 +254,11 @@ pub use observation::{
     WorthQueryAdvancementIdentityForTest, WorthQueryAdvancementObservationForTest,
 };
 
-pub fn with_test_advancement<R>(
+pub fn with_advancement_for_test<R>(
     body: impl for<'scope> FnOnce(test_host_policy::TestHostRequest<'scope>) -> R,
 ) -> R {
     let policy =
-        crate::domain_computation::execution_runtime::product_world::test_product_world_resources(worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system())
+        crate::domain_computation::execution_runtime::product_world::product_world_resources_for_test(worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system())
             .execution_policy();
     with_owned_bootstrap_advancement(policy, |phase| {
         body(test_host_policy::TestHostRequest::new(phase.active))
@@ -267,7 +267,7 @@ pub fn with_test_advancement<R>(
 }
 
 /// Positive fixture authoring has its own finite allowance, outside measured host calls.
-pub fn with_test_bootstrap_advancement<R>(
+pub fn with_bootstrap_advancement_for_test<R>(
     work: u64,
     body: impl for<'scope> FnOnce(test_host_policy::TestHostRequest<'scope>) -> R,
 ) -> R {

@@ -42,7 +42,6 @@ pub trait ProductRuntimeOwnerCleanupInternalPort {
     fn pending_application_retired_product_occurrences(
         &self,
     ) -> Vec<WorthQueryRetiredProductOccurrence>;
-    fn replace_owner_cleanup_after_install_hook(&self, hook: Option<Box<dyn Fn()>>);
 }
 
 impl ProductRuntimeOwnerCleanupInternalPort for WorthQueryProductRuntime {
@@ -97,7 +96,4 @@ impl ProductRuntimeOwnerCleanupInternalPort for WorthQueryProductRuntime {
         Self::pending_application_retired_product_occurrences(self)
     }
 
-    fn replace_owner_cleanup_after_install_hook(&self, hook: Option<Box<dyn Fn()>>) {
-        Self::replace_owner_cleanup_after_install_hook(self, hook)
-    }
 }

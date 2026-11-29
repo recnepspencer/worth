@@ -8,12 +8,21 @@ pub fn digest_hash_parts(parts: &[String]) -> String {
 pub fn canonical_hash_parts(parts: &[String]) -> CanonicalDigestId {
     let mut hasher = Sha256::new();
     for part in parts {
+        hasher.update((part.len() as u64).to_le_bytes());
         hasher.update(part.as_bytes());
-        hasher.update([0x1f]);
     }
     CanonicalDigestId::new(hasher.finalize().into())
 }
 
-pub fn hash_parts(parts: &[String]) -> String {
-    digest_hash_parts(parts)
+#[cfg(test)]
+mod tests {
+    use super::canonical_hash_parts;
+
+    #[test]
+    fn digest_frames_part_boundaries() {
+        assert_ne!(
+            canonical_hash_parts(&["a\x1fb".to_owned()]),
+            canonical_hash_parts(&["a".to_owned(), "b".to_owned()]),
+        );
+    }
 }

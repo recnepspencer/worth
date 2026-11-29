@@ -31,7 +31,7 @@ pub struct Registry;
 impl fragment::Entity for Registry {
     const NAME: &'static str = "Registry";
     type Aspects = (RegistryFacts,);
-    type Relations = ();
+    type Relations = (super::super::super::operation_authorization::RegistryCreator,);
 }
 impl Registry {
     pub fn reference() -> ApplicationEntityRef<Schema, Self> {
@@ -42,7 +42,13 @@ pub struct Model;
 impl fragment::Entity for Model {
     const NAME: &'static str = "Model";
     type Aspects = (ModelFacts,);
-    type Relations = (ModelTarget, ModelProposal, ModelClaim, ModelResult);
+    type Relations = (
+        ModelTarget,
+        ModelProposal,
+        ModelClaim,
+        ModelResult,
+        super::super::super::operation_authorization::ModelParticipant,
+    );
 }
 impl Model {
     pub fn reference() -> ApplicationEntityRef<Schema, Self> {

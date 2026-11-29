@@ -13,7 +13,24 @@ fn moves(destinations: [u32; 2]) {
     for unrelated in [1, 10, 100] {
         let mut model = Model::live_group_move(unrelated);
         let mut reference = Reference::new(&model);
-        let app = install_with_reuse::<true>(|graph| model.seed(graph));
+        // Authoring the population uses its setup request. The measured moves
+        // and value edits run with the standard checkpoint World limits.
+        let app = worth_query_host::facade::application_contribution::with_bootstrap_advancement(
+            support::observation::POPULATION_BOOTSTRAP_POLICY,
+            |phase| {
+                support::install_program_in_bootstrap::<OracleProgram<true>>(
+                    &phase,
+                    Default::default(),
+                    support::limits(support::DEFAULT_RETAINED_COMMITS, support::invalidation()),
+                    |graph| {
+                        support::seed_cycle(graph);
+                        model.seed(graph);
+                    },
+                )
+            },
+        )
+        .expect("the original population setup request opens")
+        .expect("the authored population installs");
         let (scope, principal) = authenticate(&app);
         let request = app.request(&principal, &scope);
         let (_, initial) = performed(&request, &app);

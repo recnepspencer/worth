@@ -16,7 +16,7 @@ use worth_foundational::facade::AspectIdentity;
 
 #[test]
 fn authenticated_bootstrap_registers_the_exact_installed_native_contract() {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|active_phase| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|active_phase| {
         let phase = &active_phase;
 
         let declaration = IdentityExecutionSchema::declaration().unwrap();
@@ -52,7 +52,7 @@ fn authenticated_bootstrap_registers_the_exact_installed_native_contract() {
             .unwrap()
             .0;
 
-        let bootstrap = authority.prepare_primary_graph(&phase.bootstrap_for_test(), &runtime, &schema, worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::test_product_world_resources(worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system())).unwrap();
+        let bootstrap = authority.prepare_primary_graph(&phase.bootstrap_for_test(), &runtime, &schema, worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::product_world_resources_for_test(worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system())).unwrap();
         let registered = (*bootstrap
             .graph_for_test())
             .registered_entity_aspect_for_test(
@@ -79,9 +79,9 @@ fn authenticated_bootstrap_registers_the_exact_installed_native_contract() {
 
 #[test]
 fn invalidation_keeps_no_window_so_a_finite_world_history_installs() {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|active_phase| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|active_phase| {
         let phase = &active_phase;
-        use worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::test_product_world_resources;
+        use worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::product_world_resources_for_test;
         use worth_query_execution::facade::integration::WorthQueryProductWorldResources;
         use worth_query_execution::facade::domain_computation::WorthQueryInvalidationResources;
         let declaration = IdentityExecutionSchema::declaration().unwrap();
@@ -107,7 +107,7 @@ fn invalidation_keeps_no_window_so_a_finite_world_history_installs() {
         // Invalidation keeps no position the World no longer keeps a commit for.
         // Since ee07da2b0e it keeps no retention window at all, so even the
         // shortest finite World history admits it; nothing is refused.
-        let (budgets, clock, _defaults, execution) = test_product_world_resources(worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system()).into_parts_for_test();
+        let (budgets, clock, _defaults, execution) = product_world_resources_for_test(worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system()).into_parts_for_test();
         assert!(
             budgets.retained_composite_commits().get().is_some(),
             "explicit finite history policy"
@@ -143,7 +143,7 @@ fn typed_policy_facts_publish_atomically_with_principal_identity() {
 
 #[test]
 fn duplicate_typed_principal_identity_denies_without_poisoning_bootstrap() {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|active_phase| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|active_phase| {
         let phase = &active_phase;
 
         let declaration = IdentityExecutionSchema::declaration().unwrap();
@@ -169,7 +169,7 @@ fn duplicate_typed_principal_identity_denies_without_poisoning_bootstrap() {
         let binding = schema
             .principal_binding(IdentityBinding::reference())
             .unwrap();
-        let mut bootstrap = authority.prepare_primary_graph(&phase.bootstrap_for_test(), &runtime, &schema, worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::test_product_world_resources(worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system())).unwrap();
+        let mut bootstrap = authority.prepare_primary_graph(&phase.bootstrap_for_test(), &runtime, &schema, worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::product_world_resources_for_test(worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system())).unwrap();
 
         bootstrap
             .bind_principal(

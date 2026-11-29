@@ -1,4 +1,5 @@
 //! Retry registry retention for an already committed discovered source, never its handler.
+use crate::application_entry::mutation::recovery::recorded_publication;
 use super::super::*;
 use crate::application_entry::mutation::{
     WorthQueryApplicationMutationRequestWithIdempotency, WorthQueryApplicationRecoveryRequestDenial,
@@ -8,9 +9,7 @@ use worth_query_declaration::facade::application_operation::{
 };
 use worth_query_declaration::facade::application_program::ApplicationProgramOutputsShape;
 use worth_query_execution::facade::application_installation::WorthQueryProgramApplicationRuntime;
-use worth_query_execution::facade::primary_graph::{
-    WorthQueryApplicationIdempotencyResolution, WorthQueryManagedApplicationRecoveryDenial,
-};
+use worth_query_execution::facade::primary_graph::WorthQueryManagedApplicationRecoveryDenial;
 impl<'application, Schema, Intent, SourcePreparation>
     WorthQueryApplicationMutationRequestWithIdempotency<
         'application,
@@ -106,22 +105,7 @@ where
             )?;
             let read = self.read_recovery_idempotency(phase, &prepared)?;
             self.check_recovery_liveness()?;
-            match read.into_resolution() {
-                WorthQueryApplicationIdempotencyResolution::ReleasedOriginal(original) => Err(WorthQueryApplicationRecoveryRequestDenial::ReleasedOriginal(original)),
-                WorthQueryApplicationIdempotencyResolution::RecoveredCommitted(recorded) => {
-                    // Fresh owner evidence confirms the retained live publication;
-                    // it never creates a performed receipt or delivery witness.
-                    if failure.receipt.matches_recorded_original(&recorded) {
-                        Ok(failure.receipt.clone())
-                    } else {
-                        Err(mismatch())
-                    }
-                },
-                WorthQueryApplicationIdempotencyResolution::ProductUnpublished(_)
-                | WorthQueryApplicationIdempotencyResolution::ProductPreparationPending(_)
-                | WorthQueryApplicationIdempotencyResolution::IntentDrift
-                | WorthQueryApplicationIdempotencyResolution::Unseen => Err(mismatch()),
-            }
+            recorded_publication::retained(read.into_resolution(), &failure.receipt)
         })();
         let published = match admitted {
             Ok(receipt) => receipt,

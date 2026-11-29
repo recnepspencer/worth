@@ -135,7 +135,10 @@ fn authored_family_rejects_missing_role_or_changed_logical_key_meaning() {
         "wrong-key-presence",
         "missing-create",
         "conflicting-family",
-    ] {
+    ]
+    .into_iter()
+    .chain(CONTROL_IDENTIFIERS)
+    {
         let mut identity_parts = DeclaredAuthoredCorrectionParts {
             family: identity("authored-fixture.v1"),
             logical_key: Box::new(key.clone()),
@@ -145,6 +148,9 @@ fn authored_family_rejects_missing_role_or_changed_logical_key_meaning() {
             source_posture: Posture::Create,
         };
         match axis {
+            invalid if CONTROL_IDENTIFIERS.contains(&invalid) => {
+                identity_parts.family = identity(invalid)
+            }
             "wrong-role" => identity_parts.inverse_role = "foreign".to_owned(),
             "wrong-posture" => identity_parts.source_posture = Posture::Preserve,
             "wrong-binding-unit" => identity_parts.binding_unit = Some("foreign-unit".to_owned()),

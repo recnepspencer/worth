@@ -48,6 +48,7 @@ pub fn project<Schema, Operation, Scope, Output>(
         runtime_authority: authority.runtime_authority,
         binding_identity: &authority.binding_identity,
         admission_identity: Some(admission.admission_identity()),
+        opaque_read_only: false,
         selected_product: Some(product),
         admitted_root: Some(AdmittedReadRoot::from_admission(admission)),
         admitted_principal: Some(admission.principal_entity_id()),

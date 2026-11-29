@@ -241,6 +241,13 @@ where
 pub(in crate::checkpoint_recovery) fn install_on_clock(
     clock: authentication::WorthQueryAdmissionClock,
 ) -> Application {
+    install_on_clock_with_principal(clock, 1)
+}
+
+fn install_on_clock_with_principal(
+    clock: authentication::WorthQueryAdmissionClock,
+    identity: u64,
+) -> Application {
     let limits = limits_with_history_and_policy(
         DEFAULT_RETAINED_COMMITS,
         16,
@@ -262,7 +269,7 @@ pub(in crate::checkpoint_recovery) fn install_on_clock(
         ApplicationBuildIdentity::parse("11111111-1111-1111-1111-111111111111").unwrap(),
         limits,
         |_phase, graph, installed| {
-            bind_model_owner(graph, installed)?;
+            super::principal_bootstrap::bind_model_principal(graph, installed, identity)?;
             seed_cycle(graph);
             Ok(())
         },
@@ -271,6 +278,10 @@ pub(in crate::checkpoint_recovery) fn install_on_clock(
     )
     .expect("the checkpoint source installs on its owned clock")
 }
+
+#[cfg(test)]
+#[path = "publication_authorization.rs"]
+mod serial;
 
 pub(super) fn try_install_in_memory_program_with_limits<Program>(
     profile: worth_query_host::facade::runtime::WorthQueryOutputDemandResourceProfile,

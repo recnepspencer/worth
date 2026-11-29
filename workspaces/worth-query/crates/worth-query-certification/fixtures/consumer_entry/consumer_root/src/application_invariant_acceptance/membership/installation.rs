@@ -79,10 +79,10 @@ fn install_program_seeded<
                 authentication::external_identity(),
                 WorthQueryPrincipalMappingStatus::Enabled,
             )?;
-            seed::seed_cycles(phase, graph);
             if isolated_cycle {
-                seed::seed_isolated_cycle(phase, graph);
+                seed::seed_isolated_cycle(graph);
             }
+            seed::seed_cycles(phase, graph);
             Ok(())
         },
     )

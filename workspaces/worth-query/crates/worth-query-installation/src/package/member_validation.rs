@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use worth_foundational::facade::{has_control_characters, is_valid_identifier_text};
 
 use super::conditional_operation_validation::validate_conditional_application_operations;
 use super::{
@@ -57,23 +58,21 @@ fn validate_artifact_contracts(
 fn validate_required_meaning(
     package: &WorthQueryPortableDomainPackage,
 ) -> Result<(), WorthQueryPortablePackageValidationDenial> {
-    if package.identity.owner().trim().is_empty() {
+    if !is_valid_identifier_text(package.identity.owner()) {
         return Err(WorthQueryPortablePackageValidationDenial::empty_domain_owner());
     }
     if let Some(definition) = package
         .definitions
         .iter()
-        .find(|definition| definition.slot().trim().is_empty())
+        .find(|definition| !is_valid_identifier_text(definition.slot()))
     {
         return Err(
             WorthQueryPortablePackageValidationDenial::empty_definition_slot(definition.kind()),
         );
     }
-    if let Some(definition) = package
-        .definitions
-        .iter()
-        .find(|definition| definition.semantics().trim().is_empty())
-    {
+    if let Some(definition) = package.definitions.iter().find(|definition| {
+        definition.semantics().trim().is_empty() || has_control_characters(definition.semantics())
+    }) {
         return Err(
             WorthQueryPortablePackageValidationDenial::empty_definition_semantics(
                 definition.kind(),
@@ -81,7 +80,7 @@ fn validate_required_meaning(
             ),
         );
     }
-    if let Some(requirement) = empty_requirement(package) {
+    if let Some(requirement) = invalid_requirement(package) {
         return Err(WorthQueryPortablePackageValidationDenial::empty_requirement(requirement));
     }
     Ok(())
@@ -142,32 +141,32 @@ fn reject_domain_operation_conflicts(
     Ok(())
 }
 
-fn empty_requirement(package: &WorthQueryPortableDomainPackage) -> Option<&'static str> {
+fn invalid_requirement(package: &WorthQueryPortableDomainPackage) -> Option<&'static str> {
     if package
         .capabilities
         .iter()
-        .any(|value| value.as_str().trim().is_empty())
+        .any(|value| !is_valid_identifier_text(value.as_str()))
     {
         return Some("capability");
     }
     if package
         .configuration
         .iter()
-        .any(|value| value.as_str().trim().is_empty())
+        .any(|value| !is_valid_identifier_text(value.as_str()))
     {
         return Some("configuration");
     }
     if package
         .operating
         .iter()
-        .any(|value| value.as_str().trim().is_empty())
+        .any(|value| !is_valid_identifier_text(value.as_str()))
     {
         return Some("operating");
     }
     if package
         .contributions
         .iter()
-        .any(|value| value.as_str().trim().is_empty())
+        .any(|value| !is_valid_identifier_text(value.as_str()))
     {
         return Some("contribution");
     }

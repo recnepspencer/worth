@@ -26,10 +26,7 @@ impl WorthQueryArtifactFamilyIdentity {
     }
 
     pub(crate) fn is_portable(&self) -> bool {
-        !self.0.is_empty()
-            && self.0.trim() == self.0
-            && !self.0.chars().any(char::is_whitespace)
-            && self.0.contains('.')
+        worth_foundational::facade::is_valid_identifier_text(&self.0) && self.0.contains('.')
     }
 }
 

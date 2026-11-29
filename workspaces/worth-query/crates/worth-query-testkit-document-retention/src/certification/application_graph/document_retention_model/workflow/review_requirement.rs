@@ -1,5 +1,6 @@
 //! A public fixture mutation inserts the native authored applicability relation.
 
+use super::operation_authorization;
 pub use worth_query_decl::facade::{worth_query_operation_links, worth_query_operation_reads};
 pub use worth_query_host::facade::application_entry::{
     WorthQueryApplicationMutationOutcome, WorthQueryApplicationRequestExt,
@@ -67,6 +68,10 @@ worth_query_structured_value_binding!(pub ReviewRequirementInputBinding for Revi
     identity: "worth.query.certification.review-requirement-input.v1"
 });
 worth_query_operation!(pub LinkReviewRequirement for DocumentRetentionSchema, input ReviewRequirementInputBinding);
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<LinkReviewRequirement>
+    for operation_authorization::ManageOwnedDocument
+{
+}
 
 worth_query_operation_links!(LinkReviewRequirement => [ReviewRequired]);
 
@@ -236,6 +241,10 @@ pub fn declare(
         .operation_link(
             LinkReviewRequirement::reference(),
             ReviewRequired::reference(),
+        )
+        .operation_requires_ability(
+            LinkReviewRequirement::reference(),
+            operation_authorization::owner_ability(),
         )
         .application_mutation_binding::<ReviewRequirementBinding>();
     unlink::declare(schema)

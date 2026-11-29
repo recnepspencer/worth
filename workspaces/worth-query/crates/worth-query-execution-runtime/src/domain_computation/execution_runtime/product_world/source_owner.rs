@@ -29,12 +29,6 @@ pub struct WorthQueryRelationalSourceOwner {
     pub(super) bridge_head: Arc<Mutex<Option<RelationalBridgeBranchHeadLease>>>,
     pub(crate) invalidation_owner: Arc<dyn crate::ports::RelationalSourceInvalidationPort>,
     canonical_subscription: RelationalBridgeCanonicalSubscription,
-    read_acquisitions: Arc<std::sync::atomic::AtomicU64>,
-    _bridge_lock_observations: Arc<
-        Mutex<
-            Vec<worth_relational::facade::change_source::RelationalRuntimeLockObservationForTest>,
-        >,
-    >,
 }
 
 impl WorthQueryRelationalSourceOwner {
@@ -65,18 +59,6 @@ impl WorthQueryRelationalSourceOwner {
         let subscription = pending
             .activate(Arc::clone(&invalidation_owner).as_publication_companion())
             .map_err(WorthQueryRelationalSourceInstallationDenial::CompanionRegistration)?;
-        let read_acquisitions = Arc::new(std::sync::atomic::AtomicU64::new(0));
-        let bridge_lock_observations = {
-            let count = Arc::clone(&read_acquisitions);
-            // Home attachment shares Bridge's handle, so this listener also
-            // observes Query acquisitions. Ordinary handles are immutable and
-            // acquire no runtime mutex. Register once per actual handle slot.
-            Arc::new(Mutex::new(vec![source
-                .observe_runtime_locks_for_test(move || {
-                    count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                })
-                .expect("the new source admits its first passive observer")]))
-        };
         Ok(Self {
             runtime,
             runtime_instance_id,
@@ -84,19 +66,12 @@ impl WorthQueryRelationalSourceOwner {
             bridge_head: Arc::new(Mutex::new(None)),
             invalidation_owner,
             canonical_subscription: subscription,
-            read_acquisitions,
-            _bridge_lock_observations: bridge_lock_observations,
         })
     }
 
     pub(super) fn lock_is_held_for_test(&self) -> bool {
         self.runtime.is_locked_for_test()
     }
-    pub(super) fn lock_acquisitions_for_test(&self) -> u64 {
-        self.read_acquisitions
-            .load(std::sync::atomic::Ordering::SeqCst)
-    }
-
     /// Construction reads only the owner's stable branch identity.
     ///
     /// Resolve only a branch identity here; Native alone selects the current
@@ -151,11 +126,22 @@ impl WorthQueryRelationalSourceOwner {
 
     pub fn with_runtime<T>(
         &self,
-        _execution: &worth_execution::ExecutionRequest<'_, '_>,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
         read: impl FnOnce(&RelationalRuntime) -> T,
     ) -> T {
-        super::read_observation::record_read_for_test();
-        self.runtime.with_runtime(read)
+        self.with_runtime_request(execution, |_, runtime| read(runtime))
+    }
+
+    pub fn with_runtime_request<T>(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        read: impl FnOnce(&worth_execution::ExecutionRequest<'_, '_>, &RelationalRuntime) -> T,
+    ) -> T {
+        if crate::domain_computation::execution_observation::is_installed() {
+            super::read_observation::record_read_for_test();
+        }
+        self.runtime
+            .with_runtime(|runtime| read(execution, runtime))
     }
 
     pub fn bridge_source(&self) -> RuntimeBridgeRelationalSource {
@@ -268,3 +254,14 @@ impl RelationalSourceOwnerInternalPort for WorthQueryRelationalSourceOwner {
 }
 
 mod court_doors_for_test;
+
+pub(super) fn branch_read_stop(
+    stop: worth_execution::MapKernelStop,
+) -> worth_relational::facade::branch::RelationalBranchBasisDenial {
+    use worth_relational::facade::branch::RelationalBranchBasisDenial as Denial;
+    match stop {
+        worth_execution::MapKernelStop::Cancelled => Denial::Cancelled,
+        worth_execution::MapKernelStop::DeadlineElapsed => Denial::TimedOut,
+        _ => Denial::OwnerUnavailable,
+    }
+}

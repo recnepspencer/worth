@@ -1,4 +1,5 @@
 pub use super::super::schema::*;
+use super::super::workflow::operation_authorization;
 pub use super::super::workflow::{
     WorkflowAuthoringGrant, WorkflowDocumentOwner, WorkflowGrantGrantee, WorkflowGrantGrantor,
     WorkflowGrantIdentityField,
@@ -31,6 +32,10 @@ worth_query_structured_value_binding!(pub ActorLifecycleDenialBinding for ActorL
     identity: "worth.query.certification.actor-lifecycle-denial.v1"
 });
 worth_query_operation!(pub ActorLifecycle for DocumentRetentionSchema, input ActorLifecycleInputBinding);
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<ActorLifecycle>
+    for operation_authorization::ManageDocumentActorLifecycle
+{
+}
 worth_query_operation_reads!(ActorLifecycle => [Document, Principal, ExternalMapping, WorkflowAuthoringGrant, MappingTarget, WorkflowDocumentOwner, WorkflowGrantGrantor, WorkflowGrantGrantee]);
 
 worth_query_operation_creates!(ActorLifecycle => [Principal]);
@@ -44,6 +49,7 @@ pub fn declare(
     let op = ActorLifecycle::reference();
     schema
         .operation(op.definition().no_external_effect().no_aftermath().finish())
+        .operation_requires_ability(op, operation_authorization::actor_lifecycle_ability())
         .operation_projection_work_budget(op, 128)
         .operation_read_entity(op, Document::reference())
         .operation_read_entity(op, Principal::reference())

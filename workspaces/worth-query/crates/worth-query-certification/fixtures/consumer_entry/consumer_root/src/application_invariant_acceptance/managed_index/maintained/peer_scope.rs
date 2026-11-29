@@ -2,6 +2,7 @@
 //! its own scope (the applied candidate's aligned basis) and a peer scope that
 //! shares the watch grant with it. A court arms each probe on its thread.
 use super::{protected::access::grants::GrantResource, query, schema::*};
+use crate::application_invariant_acceptance::catalog_authorization;
 use std::cell::{Cell, RefCell};
 use worth_query_host::facade::{
     application_contribution::{
@@ -74,9 +75,13 @@ pub(super) fn seed(
             Directory::reference(),
             WorthQueryApplicationEntityKey::new("peer").unwrap(),
         )
-        .field(DirectoryIdentity::at("DirectoryIdentity"), "peer".to_owned())
+        .field(
+            DirectoryIdentity::at("DirectoryIdentity"),
+            "peer".to_owned(),
+        )
         .field(DirectoryNote::at("DirectoryNote"), String::new()),
     )?;
+    catalog_authorization::seed_editor(graph, Directory::editor(), "peer", "catalog-reader")?;
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(
         GrantResource::reference(),
         "watch-grant-peer",
@@ -90,8 +95,17 @@ pub(super) fn seed(
                 Directory::reference(),
                 WorthQueryApplicationEntityKey::new(directory).unwrap(),
             )
-            .field(DirectoryIdentity::at("DirectoryIdentity"), directory.to_owned())
+            .field(
+                DirectoryIdentity::at("DirectoryIdentity"),
+                directory.to_owned(),
+            )
             .field(DirectoryNote::at("DirectoryNote"), String::new()),
+        )?;
+        catalog_authorization::seed_editor(
+            graph,
+            Directory::editor(),
+            directory,
+            "catalog-reader",
         )?;
     }
     for member in ["catalog", "shelved"] {
@@ -135,8 +149,10 @@ where
     let Some(directory) = PRODUCER_TRIGGER.get() else {
         return Ok(());
     };
-    let directory =
-        reader.resolve_entity(DirectoryIdentity::at("DirectoryIdentity"), directory.to_owned())?;
+    let directory = reader.resolve_entity(
+        DirectoryIdentity::at("DirectoryIdentity"),
+        directory.to_owned(),
+    )?;
     reader.field(&directory, DirectoryNote::at("DirectoryNote"))?;
     Ok(())
 }
@@ -170,7 +186,9 @@ where
 /// The Directory a probe names, from the operation's own.
 pub fn probed(probe: ProducerProbe, own: &str) -> String {
     match probe {
-        ProducerProbe::Own | ProducerProbe::OrderedOwn | ProducerProbe::Undeclared => own.to_owned(),
+        ProducerProbe::Own | ProducerProbe::OrderedOwn | ProducerProbe::Undeclared => {
+            own.to_owned()
+        }
         ProducerProbe::Peer(peer) => peer.to_owned(),
     }
 }

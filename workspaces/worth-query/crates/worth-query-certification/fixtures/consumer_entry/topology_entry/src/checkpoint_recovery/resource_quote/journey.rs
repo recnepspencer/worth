@@ -117,6 +117,7 @@ fn seed(graph: &mut primary_graph::WorthQueryPrimaryGraphBootstrap<QuoteSchema>)
             .field(CountedTotal::at("CountedTotal"), 0.into()),
         )
         .unwrap();
+    support::principal_bootstrap::link_model_owner(graph, "quote-source", Body::owner()).unwrap();
 }
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
 //! The nested text capability has an exact composition and schema identity.
+use crate::application_invariant_acceptance::catalog_authorization;
 use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 #[path = "schema/records.rs"]
 mod storage_model;
@@ -43,6 +44,13 @@ impl worth_query_decl::facade::application_schema::ApplicationSchemaComposition 
 pub(super) fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Catalog>,
 ) -> ApplicationSchemaDeclarationBuilder<Catalog> {
+    let schema = catalog_authorization::declare_editor(
+        schema,
+        Principal::reference(),
+        Directory::reference(),
+        Directory::editor(),
+        Directory::parent(),
+    );
     let schema = schema
         .derived_relation(
             LiveItems::reference(),

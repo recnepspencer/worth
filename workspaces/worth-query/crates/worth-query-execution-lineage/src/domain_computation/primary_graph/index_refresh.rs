@@ -80,7 +80,7 @@ impl WorthQueryPrimaryGraphIntegrationHandle {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         mutate: impl FnOnce(&worth_relational::facade::runtime::RelationalRuntime) -> Result<T, E>,
     ) -> Result<Result<T, E>, WorthQueryPrimaryGraphIndexRefreshDenial> {
-        self.source_owner.with_runtime(execution, |runtime| {
+        self.source_owner.with_runtime_request(execution, |execution, runtime| {
             let position = runtime.history().latest_patch_stream_position();
             let previous = position.and_then(|position| {
                 runtime

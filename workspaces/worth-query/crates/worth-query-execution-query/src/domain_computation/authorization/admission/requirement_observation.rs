@@ -12,6 +12,8 @@ use crate::domain_computation::primary_graph::WorthQueryApplicationQueryAccessCo
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
+use worth_query_installation::facade::WorthQueryInstalledAbilityRequirement;
+use worth_relational::facade::identity::KindId;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 where
@@ -75,6 +77,38 @@ where
     {
         observation.validate_all(execution, self)
     }
+
+    pub(super) fn observe_operation_authorization_requirements<
+        Principal,
+        PrincipalIdentity,
+        Scope,
+    >(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        observation: WorthQueryConventionalAuthorizationObservation<
+            '_,
+            Schema,
+            Principal,
+            PrincipalIdentity,
+            Scope,
+        >,
+        principal_kind: KindId,
+    ) -> Result<Vec<WorthQueryAuthorizationDecisionFact>, WorthQueryOperationAuthorizationDenial>
+    {
+        observation
+            .requirements
+            .iter()
+            .map(|requirement| {
+                observe_requirement(
+                    execution,
+                    self,
+                    &observation,
+                    requirement,
+                    Some(principal_kind),
+                )
+            })
+            .collect()
+    }
 }
 
 pub trait ConventionalAuthorizationObservationRuntimeExt<
@@ -131,30 +165,52 @@ where
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         requirement: &worth_query_installation::facade::WorthQueryInstalledAbilityRequirement,
     ) -> Result<WorthQueryAuthorizationDecisionFact, WorthQueryOperationAuthorizationDenial> {
-        let decision = WorthQueryInstalledPolicySubject {
-            relational: self.relational,
-            snapshot: self.snapshot.clone(),
-            principal_entity_id: self.principal.principal_entity_id(),
-            scope_identity: self.scope_identity,
-            binding_identity: self.binding_identity,
-        }
-        .decide(execution, runtime, requirement)?;
-        if !decision.is_allowed() {
-            return Err(denial(
-                WorthQueryOperationAuthorizationDenialKind::Refused(
-                    AuthorizationRefusal::PermissionDenied,
-                ),
-                requirement.policy(),
-            ));
-        }
-        let (evidence, bridge) = decision.into_evidence();
-        Ok(
-            WorthQueryAuthorizationDecisionFact::from_conventional_observation(
-                WorthQueryConventionalAuthorizationDecisionPermit::new(),
-                self.session_identity,
-                evidence,
-                bridge,
-            ),
-        )
+        observe_requirement(execution, runtime, self, requirement, None)
     }
+}
+
+fn observe_requirement<Schema, Principal, PrincipalIdentity, Scope>(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    observation: &WorthQueryConventionalAuthorizationObservation<
+        '_,
+        Schema,
+        Principal,
+        PrincipalIdentity,
+        Scope,
+    >,
+    requirement: &WorthQueryInstalledAbilityRequirement,
+    operation_principal_kind: Option<KindId>,
+) -> Result<WorthQueryAuthorizationDecisionFact, WorthQueryOperationAuthorizationDenial>
+where
+    Schema: ApplicationSchema,
+{
+    let subject = WorthQueryInstalledPolicySubject {
+        relational: observation.relational,
+        snapshot: observation.snapshot.clone(),
+        principal_entity_id: observation.principal.principal_entity_id(),
+        scope_identity: observation.scope_identity,
+        binding_identity: observation.binding_identity,
+    };
+    let decision = match operation_principal_kind {
+        Some(kind) => subject.decide_for_operation(execution, runtime, requirement, kind)?,
+        None => subject.decide(execution, runtime, requirement)?,
+    };
+    if !decision.is_allowed() {
+        return Err(denial(
+            WorthQueryOperationAuthorizationDenialKind::Refused(
+                AuthorizationRefusal::PermissionDenied,
+            ),
+            requirement.policy(),
+        ));
+    }
+    let (evidence, bridge) = decision.into_evidence();
+    Ok(
+        WorthQueryAuthorizationDecisionFact::from_conventional_observation(
+            WorthQueryConventionalAuthorizationDecisionPermit::new(),
+            observation.session_identity,
+            evidence,
+            bridge,
+        ),
+    )
 }

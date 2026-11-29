@@ -1,4 +1,5 @@
 //! A guarded source operation with a separately admitted ordinary inverse.
+use super::workflow::operation_authorization;
 pub use super::{retention_entry::*, schema::*};
 pub use worth_query_host::facade::{
     declaration::{application_operation::*, application_schema::*},
@@ -13,6 +14,11 @@ worth_query_operation!(pub CorrectableRetention for DocumentRetentionSchema, inp
  read_fields: [DocumentIdentityField::at("DocumentIdentityField"), DocumentRetentionField::at("DocumentRetentionField")];
  writes: [DocumentRetentionField::at("DocumentRetentionField")];
 });
+
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<CorrectableRetention>
+    for operation_authorization::ManageOwnedDocument
+{
+}
 
 pub struct CorrectableRetentionBinding;
 #[derive(Clone)]

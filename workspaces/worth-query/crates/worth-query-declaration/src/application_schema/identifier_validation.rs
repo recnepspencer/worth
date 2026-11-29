@@ -363,12 +363,7 @@ fn validate_portable_type_identity(
 pub(super) fn validate_portable_type_identifier(
     value: &str,
 ) -> Result<(), ApplicationSchemaDeclarationDenial> {
-    if !value.is_empty()
-        && value.trim() == value
-        && !value
-            .chars()
-            .any(|character| character.is_whitespace() || character.is_control())
-    {
+    if worth_foundational::facade::is_valid_identifier_text(value) {
         Ok(())
     } else {
         Err(ApplicationSchemaDeclarationDenial::InvalidIdentifier)

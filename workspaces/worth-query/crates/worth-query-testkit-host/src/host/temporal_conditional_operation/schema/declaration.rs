@@ -4,6 +4,10 @@ use worth_query_decl::facade::application_schema::{
     fragment::{self, *},
     *,
 };
+
+#[path = "authorization.rs"]
+mod authorization;
+
 pub struct TemporalHostSchema;
 impl Fragment for TemporalHostSchema {
     const NAME: &'static str = "TemporalHostSchema";
@@ -58,6 +62,7 @@ impl ApplicationSchemaContribution<TemporalHostSchema> for TemporalHostContribut
             TemporalIntentTargetsReadBinding,
             TemporalIntentLiveQuery,
         ),
+        authorization::TemporalOperationAuthorization,
     );
 }
 impl TemporalHostContribution {

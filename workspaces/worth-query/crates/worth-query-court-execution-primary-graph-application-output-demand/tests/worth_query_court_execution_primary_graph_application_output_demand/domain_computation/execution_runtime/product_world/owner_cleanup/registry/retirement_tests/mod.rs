@@ -46,12 +46,6 @@ impl WorthQueryProductRetentionFollower for Probe {
         self.notifications.fetch_add(1, Ordering::SeqCst);
     }
 }
-pub struct Hook(WorthQueryProductBranchOwnerCleanupRegistry);
-impl Drop for Hook {
-    fn drop(&mut self) {
-        self.0.replace_after_component_progress_hook_for_test(None);
-    }
-}
 pub fn with_cleanup(
     fork_signal: bool,
     body: impl FnOnce(WorthQueryProductRuntime, WorthQueryProductBranchOwnerCleanup, Arc<Probe>),
@@ -111,9 +105,8 @@ fn managed_source_retirement_partial_failure_notifies_only_beyond_outer_and_entr
         let cancel = CancellationSource::new();
         let host = SerialRequest::from_memory(memory.clone(), cancel.token(), None);
         let token = cancel.clone();
-        (*runtime.owner_cleanup_for_test())
-            .replace_after_component_progress_hook_for_test(Some(Box::new(move || token.cancel())));
-        let hook = Hook((*runtime.owner_cleanup_for_test()).clone());
+        let hook = (*runtime.owner_cleanup_for_test())
+            .arm_component_progress_probe_for_test(move || token.cancel());
         let mut retirements = OwnerCleanupRetirements::default();
         let outer = probe.outer.lock().unwrap();
         let failed = cleanup
@@ -157,9 +150,8 @@ fn managed_source_retirement_completed_cleanup_survives_actual_final_poll_stop()
         let cancel = CancellationSource::new();
         let host = SerialRequest::from_memory(memory.clone(), cancel.token(), None);
         let token = cancel.clone();
-        (*runtime.owner_cleanup_for_test())
-            .replace_after_component_progress_hook_for_test(Some(Box::new(move || token.cancel())));
-        let _hook = Hook((*runtime.owner_cleanup_for_test()).clone());
+        let _hook = (*runtime.owner_cleanup_for_test())
+            .arm_component_progress_probe_for_test(move || token.cancel());
         let mut retirements = OwnerCleanupRetirements::default();
         let outer = probe.outer.lock().unwrap();
         let completed = cleanup

@@ -1,6 +1,9 @@
 #[path = "schema/records.rs"]
 mod storage_model;
 use super::*;
+mod decode_probe;
+pub(super) use decode_probe::{refuse_during, DecodeProbeKey};
+mod authorization;
 pub use storage_model::Record;
 pub use storage_model::*;
 use worth_query_decl::facade::application_schema::fragment::{self, *};
@@ -56,9 +59,9 @@ impl Registration<Schema> for Contracts {
         schema: ApplicationSchemaDeclarationBuilder<Schema>,
     ) -> Result<ApplicationSchemaDeclarationBuilder<Schema>, ApplicationSchemaDeclarationDenial>
     {
-        Ok(source::declare(created_content::declare(
-            revision::declare(operation::declare(declare(schema))),
-        )))
+        Ok(source::declare(operation::declare(declare(
+            authorization::declare(schema),
+        ))))
     }
 }
 

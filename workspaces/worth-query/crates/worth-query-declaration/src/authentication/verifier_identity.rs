@@ -15,7 +15,7 @@ impl WorthQueryAuthenticationVerifierIdentity {
         if value.is_empty()
             || value.len() > 512
             || value.trim() != value
-            || value.chars().any(char::is_control)
+            || worth_foundational::facade::has_control_characters(&value)
         {
             return Err(WorthQueryAuthenticationVerifierIdentityDenial);
         }

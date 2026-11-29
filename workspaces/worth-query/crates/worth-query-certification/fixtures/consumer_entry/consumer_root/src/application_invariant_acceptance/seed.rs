@@ -5,8 +5,8 @@ use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationRelationSeed, WorthQueryPrimaryGraphBootstrap,
 };
 use worth_query_topology_entry::{
-    Body, BodyKey, Length, PlanarDiscoverySource, PlanarSuccessor, PositionX, PositionY,
-    TopologySchemaBinding,
+    Body, BodyEditor, BodyKey, Length, PlanarDiscoverySource, PlanarSuccessor, PositionX,
+    PositionY, TopologySchemaBinding,
 };
 
 pub(super) fn seed_cycles<Schema: TopologySchemaBinding>(
@@ -40,13 +40,9 @@ pub(super) fn seed_cycles<Schema: TopologySchemaBinding>(
 }
 
 pub(super) fn seed_isolated_cycle<Schema: TopologySchemaBinding>(
-    phase: &WorthQueryBootstrapAdvancementPhase<'_>,
     graph: &mut WorthQueryPrimaryGraphBootstrap<Schema>,
 ) {
     seed_cycle(graph, "isolated", 60);
-    graph
-        .commit_seed_batch(phase)
-        .expect("the isolated real cycle commits during bootstrap");
 }
 
 fn seed_cycle<Schema: TopologySchemaBinding>(
@@ -59,12 +55,13 @@ fn seed_cycle<Schema: TopologySchemaBinding>(
         graph
             .bind_entity(
                 WorthQueryApplicationEntitySeed::new(Body::reference::<Schema>(), entity_key(&key))
-                    .field(BodyKey::at("BodyKey"), key)
+                    .field(BodyKey::at("BodyKey"), key.clone())
                     .field(Length::at("Length"), length(1))
                     .field(PositionX::at("PositionX"), length(x + offset))
                     .field(PositionY::at("PositionY"), length(y + offset)),
             )
             .expect("the complete source vertex is valid");
+        grant_body_editor(graph, &key);
     }
     for (from, to) in [("a", "b"), ("b", "c"), ("c", "a")] {
         graph
@@ -76,6 +73,20 @@ fn seed_cycle<Schema: TopologySchemaBinding>(
             ))
             .expect("the source ring has one successor per vertex");
     }
+}
+
+pub(super) fn grant_body_editor<Schema: TopologySchemaBinding>(
+    graph: &mut WorthQueryPrimaryGraphBootstrap<Schema>,
+    key: &str,
+) {
+    graph
+        .bind_relation(WorthQueryApplicationRelationSeed::new(
+            BodyEditor::reference::<Schema>(),
+            format!("{key}-editor"),
+            entity_key(key),
+            WorthQueryApplicationEntityKey::new("model-owner").unwrap(),
+        ))
+        .expect("the seeded body grants the model owner editing access");
 }
 
 fn entity_key<Schema: TopologySchemaBinding>(

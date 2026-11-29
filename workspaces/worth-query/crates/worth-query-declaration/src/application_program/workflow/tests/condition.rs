@@ -1,5 +1,6 @@
 use worth_foundational::expression_api::{ExpressionDenialFamily, ExpressionType, IntegerType};
 
+use crate::archive_decode_authority::ARCHIVE_DECODE;
 use super::*;
 
 type Operands = ApplicationWorkflowConditionOperands<ReviewedChange>;
@@ -129,8 +130,11 @@ fn condition_reads_several_typed_operands() -> Result<(), Box<dyn std::error::Er
         &ExpressionType::option(ExpressionType::Integer(IntegerType::Int64))
     );
     assert!(condition.operand("absent").is_none());
-    let decoded =
-        ApplicationWorkflowCondition::decode(condition.draft(), condition.operands().to_vec())?;
+    let decoded = ApplicationWorkflowCondition::decode(
+        ARCHIVE_DECODE,
+        condition.draft(),
+        condition.operands().to_vec(),
+    )?;
     assert_eq!(&decoded, condition);
     Ok(())
 }
@@ -159,6 +163,22 @@ fn condition_admission_denies_before_the_graph_accepts_it() {
             consistent().query::<ComplianceCondition>("consistent")
         )),
         ExpressionDenialFamily::AmbiguousBinding
+    );
+}
+
+#[test]
+fn decoded_condition_rejects_unused_operands() {
+    let condition =
+        ApplicationWorkflowCondition::parse("consistent", consistent().into_operands()).unwrap();
+    let mut operands = condition.operands().to_vec();
+    operands.push(ApplicationWorkflowConditionOperand::new(
+        "unused",
+        condition.operands()[0].query().clone(),
+    ));
+    assert_eq!(
+        ApplicationWorkflowCondition::decode(ARCHIVE_DECODE, condition.draft(), operands)
+            .unwrap_err(),
+        ApplicationWorkflowConditionDenial::UnusedOperand,
     );
 }
 

@@ -1,5 +1,6 @@
 //! This actual source action owns the generated feature's fixed output discharge.
 use super::super::super::schema::*;
+use crate::application_invariant_acceptance::catalog_authorization;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 #[derive(Clone, Debug, serde::Serialize)]
@@ -72,7 +73,7 @@ pub(in super::super) fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Catalog>,
 ) -> ApplicationSchemaDeclarationBuilder<Catalog> {
     let operation = RequestGeneratedEdge::reference();
-    schema
+    catalog_authorization::require_editor(schema, operation, Directory::reference())
         .operation(
             operation
                 .definition()

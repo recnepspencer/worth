@@ -25,6 +25,7 @@ fn v5_round_trips_explicit_modes_optional_refinement_and_exact_legacy_fences() {
     ] {
         for refinement in [None, Some(refinement.clone())] {
             let definition = ErasedApplicationManagedIndexDefinition::from_maintenance_parts(
+                ARCHIVE_DECODE,
                 parts(),
                 maintenance,
                 refinement.clone(),
@@ -49,8 +50,12 @@ fn v5_round_trips_explicit_modes_optional_refinement_and_exact_legacy_fences() {
         Err(ApplicationManagedIndexDefinitionDenial::UnsupportedMaintenance)
     );
     assert_eq!(
-        ErasedApplicationManagedIndexDefinition::from_refinement_parts(parts(), refinement.clone())
-            .validate(),
+        ErasedApplicationManagedIndexDefinition::from_refinement_parts(
+            ARCHIVE_DECODE,
+            parts(),
+            refinement.clone()
+        )
+        .validate(),
         Err(ApplicationManagedIndexDefinitionDenial::UnsupportedMaintenance)
     );
     for version in 1..=4 {
@@ -65,6 +70,7 @@ fn v5_round_trips_explicit_modes_optional_refinement_and_exact_legacy_fences() {
         }
         assert_eq!(
             ErasedApplicationManagedIndexDefinition::from_maintenance_parts(
+                ARCHIVE_DECODE,
                 parts,
                 Maintenance::WhenRequired,
                 (version == 4).then(|| refinement.clone())
@@ -77,6 +83,7 @@ fn v5_round_trips_explicit_modes_optional_refinement_and_exact_legacy_fences() {
     candidate.membership = ApplicationManagedIndexMembership::Candidates;
     assert_eq!(
         ErasedApplicationManagedIndexDefinition::from_maintenance_parts(
+            ARCHIVE_DECODE,
             candidate,
             Maintenance::Native {
                 cold: Cold::AdmitRebuild
@@ -118,6 +125,7 @@ fn v5_unknown_or_absent_mode_cold_and_refinement_tags_refuse_without_payload_inf
     );
     let member = ApplicationSchemaMember::ManagedIndex {
         definition: ErasedApplicationManagedIndexDefinition::from_maintenance_parts(
+            ARCHIVE_DECODE,
             parts(),
             Maintenance::Native { cold: Cold::Refuse },
             None,

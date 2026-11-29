@@ -33,8 +33,11 @@ impl WorthQueryProductBranchOwnerCleanupRegistry {
 
 impl WorthQueryProductBranchOwnerCleanupRegistry {
     #[doc(hidden)]
-    pub fn replace_after_component_progress_hook_for_test(&self, hook: Option<Box<dyn Fn()>>) {
-        Self::replace_after_component_progress_hook(self, hook)
+    pub fn arm_component_progress_probe_for_test(
+        &self,
+        hook: impl Fn() + Send + Sync + 'static,
+    ) -> CleanupProbeForTest {
+        self.arm_after_component_progress_for_test(hook)
     }
 }
 

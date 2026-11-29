@@ -11,7 +11,7 @@ use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_co
 #[test]
 #[expect(clippy::disallowed_methods, reason = "Foreign-thread court")]
 fn bridge_cleanup_failure_returns_exact_owner_retry_authority() {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|active_phase| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|active_phase| {
         let bootstrap = active_phase.bootstrap_for_test();
         let resource_request = bootstrap.execution_request();
 
@@ -32,7 +32,7 @@ fn bridge_cleanup_failure_returns_exact_owner_retry_authority() {
         let recovery = std::thread::scope(|scope| {
             scope
                 .spawn(move || {
-                    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|phase| {
+                    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|phase| {
                         match restore_direct(
                             phase.borrowed_request_for_test(),
                             pending,

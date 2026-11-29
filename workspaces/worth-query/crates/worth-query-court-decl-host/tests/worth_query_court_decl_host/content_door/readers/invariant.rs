@@ -26,6 +26,7 @@ pub fn definition() -> ApplicationInvariantDefinition<Schema, CheckContent> {
 }
 pub struct Rule {
     entity: WorthQueryApplicationInvariantEntityBinding<Schema, Record>,
+    key: WorthQueryApplicationInvariantFieldBinding<Schema, Record, String>,
     calls: Arc<source::Calls>,
 }
 pub fn resolve(
@@ -36,6 +37,7 @@ pub fn resolve(
         entity: resolver
             .typed_entity(Record::reference())
             .ok_or("missing content record")?,
+        key: resolver.typed_field(Key::at("Key")).ok_or("missing key")?,
         calls,
     })
 }
@@ -88,6 +90,19 @@ impl WorthQueryApplicationInvariantRule<Schema> for Rule {
             }
             let view = context.proposed();
             for entity in scope {
+                if self.calls.scalar_decode_refusal.load(Ordering::SeqCst) != 0 {
+                    let swallowed = schema::refuse_during(|| {
+                        let result = view.field(&self.key, entity);
+                        assert!(matches!(
+                            result.as_ref().err().map(|denial| denial.kind()),
+                            Some(WorthQueryInvariantAccessDenialKind::InvalidValue),
+                        ));
+                        result.ok().flatten()
+                    });
+                    assert!(swallowed.is_none());
+                    return Ok(WorthQueryApplicationInvariantVerdict::Pass);
+                }
+
                 if self.calls.reader_impostor.load(Ordering::SeqCst) != 0 {
                     assert!(matches!(
                         view.content(entity, content_field(Values::at("Values"), codec::Impostor)),

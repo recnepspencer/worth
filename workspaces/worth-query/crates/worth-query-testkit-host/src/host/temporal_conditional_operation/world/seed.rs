@@ -59,6 +59,7 @@ pub fn seed_graph(
                 ),
             )
             .unwrap();
+        grant_intent_editor(graph, &row);
         if include_live_relations {
             graph
                 .bind_relation(primary_graph::WorthQueryApplicationRelationSeed::new(
@@ -87,4 +88,18 @@ pub fn seed_graph(
             )
             .unwrap();
     }
+}
+
+pub(in super::super) fn grant_intent_editor(
+    graph: &mut primary_graph::WorthQueryPrimaryGraphBootstrap<TemporalHostSchema>,
+    row: &str,
+) {
+    graph
+        .bind_relation(primary_graph::WorthQueryApplicationRelationSeed::new(
+            TemporalIntentEditor::reference(),
+            format!("{row}-editor"),
+            primary_graph::WorthQueryApplicationEntityKey::new(row).unwrap(),
+            primary_graph::WorthQueryApplicationEntityKey::new("temporal-host").unwrap(),
+        ))
+        .unwrap();
 }

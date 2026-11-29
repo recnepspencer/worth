@@ -126,7 +126,7 @@ pub fn execute_target_with_chunks(
 }
 
 pub fn measured_target(unrelated_width: usize) -> stats_alloc::Stats {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|execution| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|execution| {
         let bootstrap = execution.bootstrap_for_test();
         let resource_request = bootstrap.execution_request();
         let execution = &execution;

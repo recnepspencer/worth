@@ -16,5 +16,5 @@ pub(super) fn contract_is_valid(contract: &WorthQueryDecisionRecordContract) -> 
 }
 
 pub(super) fn portable_identity(value: &str) -> bool {
-    !value.trim().is_empty() && value.trim() == value && !value.chars().any(char::is_whitespace)
+    worth_foundational::facade::is_valid_identifier_text(value)
 }

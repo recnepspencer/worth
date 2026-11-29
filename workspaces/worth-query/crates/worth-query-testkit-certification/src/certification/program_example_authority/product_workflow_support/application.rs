@@ -158,6 +158,14 @@ pub fn seed_graph(
             ),
         )
         .expect("the intent must seed");
+    graph
+        .bind_relation(primary_graph::WorthQueryApplicationRelationSeed::new(
+            TemporalIntentEditor::reference(),
+            "intent-row-1-editor",
+            primary_graph::WorthQueryApplicationEntityKey::new("intent-row-1").unwrap(),
+            primary_graph::WorthQueryApplicationEntityKey::new("product-example").unwrap(),
+        ))
+        .expect("the seeded principal may edit the temporal intent");
 }
 
 pub fn product_world_resources() -> runtime::WorthQueryProductWorldResources {

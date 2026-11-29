@@ -186,10 +186,7 @@ fn validate_temporal_node(
 fn validate_clock_identity<Clock: WorthQueryNamedClock>(
 ) -> Result<(), WorthQueryConditionalApplicationOperationDenial> {
     let identity = Clock::PORTABLE_IDENTITY;
-    if identity.is_empty()
-        || identity.trim() != identity
-        || identity.chars().any(char::is_whitespace)
-    {
+    if !worth_foundational::facade::is_valid_identifier_text(&identity) {
         Err(conditional_denial(
             WorthQueryConditionalApplicationOperationDenialKind::ClockIdentityInvalid,
             identity,

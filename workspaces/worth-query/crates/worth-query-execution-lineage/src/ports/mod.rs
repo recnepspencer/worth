@@ -299,3 +299,5 @@ pub trait ProductUnpublishedRecoveryInternalPort: Sized {
         worth_runtime_world::facade::RuntimeWorldRecoveryDenial,
     >;
 }
+
+pub use crate::domain_computation::primary_graph::invariant_projection::operation_reader::mutation_target::OperationMutationTargetPort;

@@ -59,17 +59,16 @@ impl Registration<Schema> for Contracts {
         schema: ApplicationSchemaDeclarationBuilder<Schema>,
     ) -> Result<ApplicationSchemaDeclarationBuilder<Schema>, ApplicationSchemaDeclarationDenial>
     {
-        Ok(super::target_replacement::declare(
-            super::revision::declare(super::attempts::declare(super::mutation_access::declare(
-                super::retention::declare(super::access::declare(super::storage_query::declare(
-                    super::model_query::declare(super::recording::declare(
-                        super::creation::declare(
-                            schema.principal_binding(PrincipalBinding::reference()),
-                        ),
+        let schema = super::target_replacement::declare(super::revision::declare(
+            super::attempts::declare(super::mutation_access::declare(super::retention::declare(
+                super::access::declare(super::storage_query::declare(super::model_query::declare(
+                    super::recording::declare(super::creation::declare(
+                        schema.principal_binding(PrincipalBinding::reference()),
                     )),
                 ))),
             ))),
-        ))
+        ));
+        Ok(super::operation_authorization::declare(schema))
     }
 }
 

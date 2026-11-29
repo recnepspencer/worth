@@ -1,5 +1,6 @@
 use std::any::Any;
 use std::sync::Arc;
+use worth_foundational::facade::is_valid_identifier_text;
 
 use sha2::{Digest, Sha256};
 use worth_proof::{
@@ -126,13 +127,19 @@ impl WorthQueryInstalledGraphParticipationAuthority {
         let role = role.into();
         let provider_identity = provider_identity.into();
         let commit_group_identity = commit_group_identity.map(Into::into);
-        if role.trim().is_empty() || role.trim() != role {
+        if !is_valid_identifier_text(&role) {
             return Err("invalid-installed-graph-participation-role");
         }
-        if provider_identity.trim().is_empty() || provider_identity.trim() != provider_identity {
+        if !is_valid_identifier_text(&provider_identity) {
             return Err("invalid-installed-graph-provider-identity");
         }
         let pointer = Arc::as_ptr(&provider_anchor) as *const () as usize;
+        if commit_group_identity
+            .as_deref()
+            .is_some_and(|identity| !is_valid_identifier_text(identity))
+        {
+            return Err("invalid-installed-graph-commit-group-identity");
+        }
         let mut hash = Sha256::new();
         hash.update(b"worth-query-installed-graph-participation-v1");
         hash.update(runtime.ordinal().to_le_bytes());

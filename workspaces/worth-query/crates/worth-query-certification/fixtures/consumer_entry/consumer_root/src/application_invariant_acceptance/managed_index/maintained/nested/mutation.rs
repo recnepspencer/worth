@@ -1,6 +1,7 @@
 //! Schema-bound fixture for managed_index::maintained::nested.
 //! A real authored rename consumes the managed Parent's complete observation.
 use super::{query, schema::*};
+use crate::application_invariant_acceptance::catalog_authorization;
 use worth_query_decl::facade::{
     application_operation::*, application_query::*, application_schema::*, *,
 };
@@ -100,7 +101,7 @@ pub fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Catalog>,
 ) -> ApplicationSchemaDeclarationBuilder<Catalog> {
     let op = RenameItem::reference();
-    schema
+    catalog_authorization::require_editor(schema, op, Directory::reference())
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 32)
         .operation_read_field(op, DirectoryIdentity::at("DirectoryIdentity"))

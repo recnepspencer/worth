@@ -1,5 +1,6 @@
 //! The declared timeline and inclusive bounds a grant is valid between.
 use super::super::ApplicationCapabilityFieldBinding;
+use crate::archive_decode_authority::ArchiveDecodeAuthority;
 use crate::application_schema::{fragment::RecordSelection, ApplicationSchemaDeclarationDenial};
 use worth_foundational::facade::{
     AspectValue, CanonicalDate, CanonicalTimestamp, ScalarAspectType,
@@ -223,6 +224,7 @@ impl ApplicationCapabilityValidityDefinition {
     /// a one-sided window on a UTC or local-date timeline, or the unbounded
     /// window on the UTC timeline.
     pub fn from_portable_parts(
+        _: ArchiveDecodeAuthority,
         timeline: ApplicationCapabilityValidityTimeline,
         not_before: Option<ApplicationCapabilityFieldBinding>,
         not_after: Option<ApplicationCapabilityFieldBinding>,

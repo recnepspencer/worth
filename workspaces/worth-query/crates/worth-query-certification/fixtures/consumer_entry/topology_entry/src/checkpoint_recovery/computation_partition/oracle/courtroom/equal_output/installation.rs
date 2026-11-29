@@ -122,7 +122,11 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Schema
     ) -> Result<ApplicationSchemaDeclarationBuilder<Schema>, ApplicationSchemaDeclarationDenial>
     {
         Ok({
-            let builder = indexed_decision::declare_edit(builder);
+            let builder = crate::operation_authorization::declare_body_editor_policy(builder);
+            let builder = crate::operation_authorization::require_body_editor(
+                indexed_decision::declare_edit(builder),
+                crate::AdjustPlanarSource::reference::<Schema>(),
+            );
             let builder = <crate::PlanarSourceFeatureDefinition<Schema> as worth_query_decl::facade::application_program::ApplicationFeatureDefinition<Schema>>::declare_members(builder);
             dependent_publication::declare(publication::declare(builder))
                 .principal_binding(ConsumerPrincipalBinding::reference())

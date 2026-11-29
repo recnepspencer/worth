@@ -4,7 +4,7 @@
 //! against a typed catalog of installed correspondences and stores the resolved
 //! value. The slot alone is never binding identity.
 
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational::facade::{is_valid_identifier_text, CanonicalDigestId};
 
 /// Typed installed Bridge correspondence resolved at aftermath installation.
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
@@ -24,7 +24,7 @@ impl InstalledLoweringCorrespondence {
         graph_participation_identity: CanonicalDigestId,
     ) -> Result<Self, &'static str> {
         let correspondence_slot = correspondence_slot.into();
-        if correspondence_slot.trim().is_empty() {
+        if !is_valid_identifier_text(&correspondence_slot) {
             return Err("empty-lowering-correspondence-slot");
         }
         Ok(Self {

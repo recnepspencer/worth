@@ -67,7 +67,9 @@ fn product_selection(kind: BankProductSelectionDenialKind) -> BankHttpDenial {
         | Selection::StaleIncarnation
         | Selection::ObservationRejected
         | Selection::ObservationStaleSourceHead => stale(),
-        Selection::ObservationStatePoisoned => internal_denied(),
+        Selection::ObservationStatePoisoned | Selection::ProductActivationRefused => {
+            internal_denied()
+        }
         Selection::OwnerUnavailable
         | Selection::ProductActivationUnavailable
         | Selection::RelationalBasisUnavailable

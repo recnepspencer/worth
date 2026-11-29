@@ -82,9 +82,5 @@ pub(crate) fn resolve_query<'a>(
 }
 
 fn valid_identity(identity: &str) -> bool {
-    !identity.is_empty()
-        && identity.trim() == identity
-        && !identity
-            .chars()
-            .any(|value| value.is_control() || value.is_whitespace())
+    worth_foundational::facade::is_valid_identifier_text(identity)
 }

@@ -180,10 +180,7 @@ where
 fn validate_semantic_identity(
     identity: &str,
 ) -> Result<(), WorthQueryConditionalApplicationOperationDenial> {
-    if identity.is_empty()
-        || identity.trim() != identity
-        || identity.chars().any(char::is_whitespace)
-    {
+    if !worth_foundational::facade::is_valid_identifier_text(&identity) {
         Err(WorthQueryConditionalApplicationOperationDenial::new(
             WorthQueryConditionalApplicationOperationDenialKind::ProviderIdentityInvalid,
             identity,

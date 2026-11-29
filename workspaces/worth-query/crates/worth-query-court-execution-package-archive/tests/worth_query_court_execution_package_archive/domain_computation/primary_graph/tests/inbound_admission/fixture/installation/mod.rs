@@ -5,7 +5,7 @@ pub fn installed_world_with_verifier(
         dyn worth_query_execution::facade::domain_computation::WorthQueryInboundOccurrenceVerifier,
     >,
 ) -> InboundWorld {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|active_phase| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|active_phase| {
         let phase = &active_phase;
 
         let declaration = InboundTestSchema::declaration().unwrap();
@@ -36,7 +36,7 @@ pub fn installed_world_with_verifier(
                 &phase.bootstrap_for_test(),
                 &runtime,
                 &schema,
-                test_product_world_resources(worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system()),
+                product_world_resources_for_test(worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system()),
             )
             .unwrap();
         bootstrap

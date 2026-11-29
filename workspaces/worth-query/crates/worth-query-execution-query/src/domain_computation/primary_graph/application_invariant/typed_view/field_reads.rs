@@ -21,19 +21,33 @@ impl<Schema> WorthQueryApplicationInvariantReadView<'_, Schema> {
             .entity_aspect_state(entity.entity_id)
             .map_err(|error| map_structural_error(error, "entity aspect state"))?;
         self.reads.field();
-        field_material(
+        let decoded = field_material(
             state
                 .get(field.locator.aspect().aspect_key())
                 .map(|value| value.view()),
             field.aspect_absence,
             field.presence,
             field.locator.field_path().fields().first(),
-        )?
-        .map(|raw| {
-            (field.decode)(raw)
-                .map_err(|error| denial(WorthQueryInvariantAccessDenialKind::InvalidValue, error))
-        })
-        .transpose()
+        )
+        .and_then(|material| {
+            material
+                .map(|raw| {
+                    (field.decode)(raw).map_err(|error| {
+                        denial(WorthQueryInvariantAccessDenialKind::InvalidValue, error)
+                    })
+                })
+                .transpose()
+        });
+        if let Err(error) = &decoded {
+            use crate::domain_computation::primary_graph::WorthQueryValueDecodeDenial as Stop;
+            self.content_decode.refuse(match error.kind() {
+                WorthQueryInvariantAccessDenialKind::MissingRequiredField => {
+                    Stop::RequiredContentFieldAbsent
+                }
+                _ => Stop::CodecRejected,
+            });
+        }
+        decoded
     }
 }
 

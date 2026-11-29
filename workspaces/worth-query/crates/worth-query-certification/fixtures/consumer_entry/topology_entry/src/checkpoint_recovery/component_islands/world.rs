@@ -13,7 +13,7 @@ pub(super) struct World {
     command: u64,
 }
 impl World {
-    pub fn new(rings: usize, coupling: &[(String, String)]) -> Self {
+    pub fn new(rings: usize, editable_rings: usize, coupling: &[(String, String)]) -> Self {
         let events = Arc::new(Mutex::new(Vec::new()));
         let capture = events.clone();
         let configuration = TopologyConfiguration {
@@ -58,7 +58,7 @@ impl World {
                         limits,
                         |graph| {
                             authority = Some(graph.retain_invariant_projection_authority());
-                            seed::rings(&phase, graph, rings, coupling);
+                            seed::rings(&phase, graph, rings, editable_rings, coupling);
                         },
                         configuration,
                     )

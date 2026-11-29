@@ -98,7 +98,9 @@ impl<S: ApplicationSchema, O> ReadPort for Reader<'_, '_, S, O> {
                 .map(|id| id.qualification()),
             self.runtime_authority,
             self.binding_identity,
-            self.admission_identity,
+            (!self.opaque_read_only)
+                .then_some(self.admission_identity)
+                .flatten(),
         )
         .map_err(|cause| FragmentDenial::Read(HandlerExecutionDenial::new(cause)))
     }

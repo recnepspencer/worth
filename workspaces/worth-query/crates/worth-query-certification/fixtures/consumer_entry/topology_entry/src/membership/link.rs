@@ -100,7 +100,11 @@ pub struct PlanarDiscoveryLinkHandler;
 impl<Schema: MembershipSchemaBinding> OperationHandler<Schema, PlanarDiscoveryLinkBinding<Schema>>
     for PlanarDiscoveryLinkHandler
 {
-    fn declared_durable_capabilities() -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> { Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation]) }
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
+        Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
+    }
     fn decide(
         &self,
         input: &PlanarDiscoveryLink,
@@ -157,7 +161,7 @@ pub(crate) fn declare_planar_discovery_link<Schema: MembershipSchemaBinding>(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,
 ) -> ApplicationSchemaDeclarationBuilder<Schema> {
     let operation = LinkPlanarDiscovery::reference::<Schema>();
-    schema
+    crate::operation_authorization::require_body_editor(schema, operation)
         .operation(
             operation
                 .definition()

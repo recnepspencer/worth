@@ -181,7 +181,7 @@ fn commit_groups(
         .collect()
 }
 
-pub fn test_topology<'a>(
+pub fn topology_for_test<'a>(
     conditional_nodes: impl Iterator<Item = &'a str>,
     graph_providers: impl Iterator<Item = &'a str>,
     commit_groups: impl Iterator<Item = &'a str>,

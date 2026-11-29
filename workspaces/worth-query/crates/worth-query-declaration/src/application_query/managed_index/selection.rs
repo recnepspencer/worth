@@ -29,6 +29,7 @@ impl ApplicationQueryManagedIndexMeaning {
         }
     }
     pub fn from_refinement_parts(
+        _: ArchiveDecodeAuthority,
         parts: WorthQueryPortableQueryManagedIndexParts,
         refinement: super::ApplicationManagedIndexRefinementMeaning,
     ) -> Self {
@@ -62,7 +63,10 @@ impl ApplicationQueryManagedIndexMeaning {
             (2, Some(refinement)) => refinement.validate()?,
             _ => return Err(Denial::UnsupportedRefinement),
         }
-        if self.parts.index.is_empty() || self.parts.probe_parameter.is_empty() {
+        use worth_foundational::facade::is_valid_identifier_text;
+        if !is_valid_identifier_text(&self.parts.index)
+            || !is_valid_identifier_text(&self.parts.probe_parameter)
+        {
             return Err(Denial::InvalidIdentifier);
         }
         Ok(())

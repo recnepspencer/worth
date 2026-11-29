@@ -7,8 +7,9 @@ struct Schema;
 impl records::Fragment for Schema {
     const NAME: &'static str = "Schema";
     type Bindings = Bindings;
-    type Members = (Entity, Remove);
+    type Members = (Entity, FixtureAuthority, Remove);
 }
+use crate::application_operation::test_authorization::{self_scoped_ability, FixtureAuthority};
 struct Bindings;
 impl records::BindingSet for Bindings {
     type Work<'a> = ValueDecodeAdmission<'a>;
@@ -63,6 +64,7 @@ impl records::Registration<Schema> for Remove {
         builder: ApplicationSchemaDeclarationBuilder<Schema>,
     ) -> Result<ApplicationSchemaDeclarationBuilder<Schema>, ApplicationSchemaDeclarationDenial>
     {
+        let builder = self_scoped_ability(builder, Self::reference());
         Ok(builder
             .operation(
                 Self::reference()

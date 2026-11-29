@@ -157,7 +157,7 @@ fn emit<S, Set: Record<A::Row>, R: Relation, A: Aspect>(
         let recipe = field.recipe();
         let locus = recipe.locus();
         state.names.insert(field.path())?;
-        if field.content_format().is_some() {
+        if field.content_format().is_some() || field.unique() {
             return Err(Denial::InvalidRecord {
                 path: field.path().to_owned(),
             });
@@ -196,7 +196,7 @@ fn emit<S, Set: Record<A::Row>, R: Relation, A: Aspect>(
             frame: recipe.frame().map(|f| f.as_str().to_owned()),
             writable: field.writable(),
             equality_queryable: field.equality(),
-            unique: field.unique(),
+            unique: false,
         });
     }
     fields.sort_by(|a, b| a.field.cmp(&b.field));
@@ -236,3 +236,6 @@ tuples!(A WA, B WB, C WC, D WD, E WE);
 tuples!(A WA, B WB, C WC, D WD, E WE, F WF);
 tuples!(A WA, B WB, C WC, D WD, E WE, F WF, G WG);
 tuples!(A WA, B WB, C WC, D WD, E WE, F WF, G WG, H WH);
+
+#[cfg(test)]
+mod tests;
