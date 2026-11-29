@@ -154,24 +154,25 @@ pub(in crate::physical_runtime::record_serving) fn load_current_root(
     let artifacts = ServingRecordArtifacts::new(media, loader);
     let (prior_roots, mut root_lengths) =
         publication_roots(&admission, &current_root, previous.as_ref())?;
-    let displaced_artifacts = if current_root.requires_maintenance_protocol() {
-        let membership =
-            super::super::access::segment_membership::SegmentMembershipReader::with_loader(
-                media,
-                loader,
-                bootstrap.format,
-                bootstrap.access,
-                &current_root,
-                std::sync::Arc::clone(&admission.lifecycle),
-                resident_integrity_counters,
-            );
-        let mut displaced = super::displaced_segments::retained_displaced_segments(
-            &prior_roots,
-            &current_root,
-            &artifacts,
-            &membership,
-            allocation,
-        )?;
+    // Every inline append copies the tail page forward, so superseded tail
+    // generations are rediscovered whether or not a rewrite ever ran.
+    let membership = super::super::access::segment_membership::SegmentMembershipReader::with_loader(
+        media,
+        loader,
+        bootstrap.format,
+        bootstrap.access,
+        &current_root,
+        std::sync::Arc::clone(&admission.lifecycle),
+        resident_integrity_counters,
+    );
+    let mut displaced = super::displaced_segments::retained_displaced_segments(
+        &prior_roots,
+        &current_root,
+        &artifacts,
+        &membership,
+        allocation,
+    )?;
+    if current_root.requires_maintenance_protocol() {
         displaced.extend(super::displaced_extents::retained_displaced_extents(
             &prior_roots,
             &current_root,
@@ -198,10 +199,8 @@ pub(in crate::physical_runtime::record_serving) fn load_current_root(
             },
             allocation,
         )?);
-        displaced
-    } else {
-        Vec::new()
-    };
+    }
+    let displaced_artifacts = displaced;
     root_lengths.push(current_root_bytes);
     let publication_overheads = super::publication_charge::publication_overheads(
         &admission,

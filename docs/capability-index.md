@@ -1999,6 +1999,17 @@ selected roots across restart. Store certifies these paths in the `store_m4_dst`
 scenarios S4 (lifecycle with crash cuts and reopen) and S9 (concurrent
 preparation and the archive race) in `worth-store-court-application`.
 
+### Reclaim space through ordinary Home checkpoints
+
+There is no reclaim call to make: every completed Home checkpoint runs bounded
+reclaim passes that retire superseded segment generations (each inline append
+leaves one) and rewrite-displaced artifacts no live reader, pin or lease still
+reaches. Certified by `consumer_acceptance` (Daymark, Bank World, Semantic Git,
+`space_return`) in `worth-store-court-application`, including a crash and
+reopen. Known gap: records only a retired branch or pruned basis reached are
+not released yet, so their bytes stay on disk
+([Release history and reclaim space](application-home.md#release-history-and-reclaim-space)).
+
 ### Resume a retained-basis historical cursor
 
 Applications use the Host calls in the

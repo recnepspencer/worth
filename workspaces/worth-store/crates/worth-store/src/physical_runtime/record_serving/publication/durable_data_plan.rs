@@ -1,8 +1,8 @@
 use std::{collections::BTreeMap, num::NonZeroU64};
 
 use worth_store_physical_format::{
-    append_inline_records_owned, prepare_extent_chunk, ExtentChunkFrame, InlineRecordAppend,
-    PersistedRecordIdentity,
+    ExtentChunkFrame, InlineRecordAppend, PersistedRecordIdentity, append_inline_records_owned,
+    prepare_extent_chunk,
 };
 
 use super::{
@@ -15,9 +15,9 @@ use crate::physical_runtime::{
         PreparedPhysicalDataPlan,
     },
     record_serving::{
-        planning::{prepared_payload::PreparedRecordPayloadPlan, PreparedPhysicalRootProjection},
         AdmittedPhysicalRecordFormat, RecordAppendDenial, RecordAppendError, RecordStreamFailure,
         RecordStreamFailureKind,
+        planning::{PreparedPhysicalRootProjection, prepared_payload::PreparedRecordPayloadPlan},
     },
 };
 
@@ -57,6 +57,11 @@ pub(in crate::physical_runtime::record_serving) fn materialize_durable_data(
         .map_err(|_| invalid_plan())?;
     let requires_maintenance_protocol = payload.source_root.requires_maintenance_protocol();
     let inserted_records = payload.records.len() as u64;
+    // Reclaimed arena ranges are reused, so record order no longer implies
+    // coordinate order; the WAL projection lists manifests by coordinate.
+    payload
+        .payload_manifests
+        .sort_unstable_by_key(|(coordinate, _)| *coordinate);
     let root = PreparedPhysicalRootProjection {
         derived_updates: payload.derived_updates,
         release_head_effect: payload.release_head_effect,

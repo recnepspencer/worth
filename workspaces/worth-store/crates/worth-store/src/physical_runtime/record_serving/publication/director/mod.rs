@@ -4,14 +4,13 @@ use std::sync::{Arc, Mutex, Weak};
 
 use worth_store_physical_format::{DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest};
 
-use crate::physical_runtime::instance::PhysicalStoreWorkRuntime;
-
 use super::super::{
     AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy, CanonicalRecordMutationPort,
     CanonicalRecordReadPort, RecordAllocationFrontier, RecordFramePorts,
     RecordPublicationResidueObservation,
     residency::{PhysicalResidencyWorkPort, frame_loading::CanonicalFrameReadSource},
 };
+use crate::physical_runtime::instance::PhysicalStoreWorkRuntime;
 
 mod arena_allocation;
 mod arena_evacuation;
@@ -40,7 +39,6 @@ mod record_anchor_planning;
 mod record_append_fingerprint;
 mod retirement;
 mod retirement_progression;
-pub(in crate::physical_runtime) use retirement_progression::BoundedRetirementStep;
 mod retirement_release;
 pub(in crate::physical_runtime::record_serving) use arena_evacuation::ArenaEvacuationSelection;
 pub use arena_evacuation_producer::PhysicalArenaEvacuationPreparationOutcome;
@@ -61,6 +59,7 @@ pub(in crate::physical_runtime) use selected_manifest_pins::{
     SelectedBlobManifestPins, checkpoint_pin_scan_bytes,
 };
 mod submission;
+mod superseded_inline;
 #[cfg(feature = "certification-test-authority")]
 mod tier_epoch;
 mod wal_data_planning;
@@ -96,6 +95,7 @@ pub(in crate::physical_runtime) struct RecordPublicationDirector {
     extent_copy: Mutex<Option<extent_copy::ExtentCopySession>>,
     copy_obligation: Mutex<Option<extent_copy::SharedCopyObligation>>,
     selected_pin_carry: Mutex<Option<selected_manifest_pins::CarriedManifestRoster>>,
+    superseded_inline: superseded_inline::SupersededInlineGenerations,
     mutations: Arc<crate::physical_runtime::PhysicalMutationRuntimeOwner>,
     #[cfg(feature = "certification-test-authority")]
     retirement_intent_gate: retirement::RetirementIntentGate,
@@ -241,6 +241,7 @@ impl RecordPublicationDirector {
             extent_copy: Mutex::new(None),
             copy_obligation: Mutex::new(None),
             selected_pin_carry: Mutex::new(None),
+            superseded_inline: Default::default(),
             mutations: crate::physical_runtime::PhysicalMutationRuntimeOwner::new(director.clone()),
             #[cfg(feature = "certification-test-authority")]
             retirement_intent_gate: retirement::RetirementIntentGate::new(),

@@ -220,6 +220,19 @@ impl ExtentArenaAllocationOwner {
         self.require_range_capacity(required)
     }
 
+    /// Whether publishing `range` free still leaves half the range budget for
+    /// in-flight reservations, the share a batch of extents plans with.
+    pub(in crate::physical_runtime::record_serving) fn release_keeps_allocation_headroom(
+        &self,
+        range: ExtentArenaRange,
+    ) -> bool {
+        self.free
+            .entries_after_insert(range)
+            .ok()
+            .and_then(|entries| self.required_ranges(entries, self.maximum_ranges / 2).ok())
+            .is_some_and(|required| required <= self.maximum_ranges)
+    }
+
     pub(in crate::physical_runtime::record_serving) fn release_touches_free(
         &self,
         range: ExtentArenaRange,
