@@ -11,6 +11,7 @@ pub(crate) use worth_relational_mutation::internal_port::mvcc::transaction::stag
 pub(crate) use worth_relational_mutation::internal_port::mvcc::transaction::staged_plan_normalization;
 pub(crate) use worth_relational_mutation::internal_port::mvcc::transaction::staging_storage;
 mod admission;
+mod authoring_batch;
 mod bound;
 mod commit;
 pub(crate) mod commit_plan;

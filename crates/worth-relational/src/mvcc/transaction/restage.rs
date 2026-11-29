@@ -6,6 +6,14 @@ use worth_relational_mutation::internal_port::mvcc::transaction::footprint::Rela
 use worth_relational_contracts::internal_port::mvcc::transaction::staging::RelationalTransactionStagingDenialOwnerPort as _;
 
 impl BranchBoundRelationalTransaction {
+    /// Recognizes the exact worker body already held by this transaction.
+    /// Used at handoff from scoped authoring to consuming validation.
+    pub fn matches_ordinary_authoring_body(&self, batch: &WorkerIntentBatch) -> bool {
+        self.is_ordinary_authoring_body()
+            && (self.batches() == std::slice::from_ref(batch)
+                || (self.batches().is_empty() && batch.intents.is_empty()))
+    }
+
     /// Replace the ordinary staged authoring body as a unit. Savepoints retain
     /// their actual earlier body, including its indexed footprint.
     pub fn restage_ordinary_body(
@@ -15,13 +23,7 @@ impl BranchBoundRelationalTransaction {
         content: &crate::content::RelationalContentAttachments,
         policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
     ) -> Result<(), TransactionCommitError> {
-        if self.intent != super::RelationalTransactionIntent::ordinary()
-            || self.home_step.is_some()
-            || self.authored_coupling.is_some()
-            || self.recorded_result_schema().is_some()
-            || self.has_direct_reads
-            || self.appendix_adoption.is_some()
-        {
+        if !self.is_ordinary_authoring_body() {
             return Err(origin_denial(
                 "restaging requires an ordinary body without direct transaction reads",
             ));
@@ -38,16 +40,33 @@ impl BranchBoundRelationalTransaction {
             .check_live()
             .map_err(super::RelationalTransactionStagingDenial::from)
             .map_err(staging)?;
-        self.replace_content_for_authoring(execution, content)?;
+        self.replace_ordinary_authoring_content(execution, content)?;
         self.replace_authoring_overlay(overlay, footprint);
         Ok(())
     }
 
-    fn replace_content_for_authoring(
+    pub(super) fn is_ordinary_authoring_body(&self) -> bool {
+        self.intent == super::RelationalTransactionIntent::ordinary()
+            && self.home_step.is_none()
+            && self.authored_coupling.is_none()
+            && self.recorded_result_schema().is_none()
+            && !self.has_direct_reads
+            && self.appendix_adoption.is_none()
+    }
+
+    /// Replace attachments when handing an already-staged ordinary body to validation.
+    /// A refusal preserves the transaction's previously admitted attachments.
+    pub fn replace_ordinary_authoring_content(
         &mut self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         content: &crate::content::RelationalContentAttachments,
     ) -> Result<(), TransactionCommitError> {
+        if !self.is_ordinary_authoring_body() {
+            return Err(origin_denial("replacing content requires an ordinary authoring body"));
+        }
+        if self.content.is_empty() && content.is_empty() {
+            return Ok(());
+        }
         let previous = std::mem::take(&mut self.content);
         if let Err(cause) = self.attach_content(execution, content) {
             self.content = previous;
@@ -57,6 +76,6 @@ impl BranchBoundRelationalTransaction {
     }
 }
 
-fn staging(cause: super::RelationalTransactionStagingDenial) -> TransactionCommitError {
+pub(super) fn staging(cause: super::RelationalTransactionStagingDenial) -> TransactionCommitError {
     cause.into_conflict().into()
 }

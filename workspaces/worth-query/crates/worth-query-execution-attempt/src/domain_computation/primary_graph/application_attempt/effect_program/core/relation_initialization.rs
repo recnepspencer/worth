@@ -123,6 +123,7 @@ impl EffectCore<'_> {
             .relation_field_locator(field.entity(), field.aspect(), field.field())
             .expect("validated installed relation field")
             .clone();
+        self.revise_effect(target.created_effect);
         let Some(WorthQueryApplicationRealizedEffect::CreateRelation { fields, .. }) =
             self.effects.get_mut(target.created_effect)
         else {

@@ -82,7 +82,7 @@ impl WorthQueryLiveDeliverySource {
             .unwrap()
             .partitions
             .values()
-            .map(|partition| partition.windows.len())
+            .map(|partition| partition.windows.window_count())
             .sum()
     }
 }

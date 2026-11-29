@@ -104,6 +104,9 @@ impl<S, O, I, P> WorthQueryApplicationEffectProgramBuilder<S, O, I, P> {
         )?;
         self.initialize_field(target, field, <F::Binding as worth_query_declaration::facade::application_schema::ApplicationContentReferenceBinding>::from_reference(identity))
             .map_err(Denial::Effect)?;
+        if let Some(undo) = self.savepoints.undo.last_mut() {
+            undo.content_changed(&self.content_attachments);
+        }
         self.content_attachments = staged;
         Ok(())
     }
@@ -139,6 +142,9 @@ impl<S, O, I, P> WorthQueryApplicationEffectProgramBuilder<S, O, I, P> {
         )?;
         self.write_field(target, field, <F::Binding as worth_query_declaration::facade::application_schema::ApplicationContentReferenceBinding>::from_reference(identity))
             .map_err(Denial::Effect)?;
+        if let Some(undo) = self.savepoints.undo.last_mut() {
+            undo.content_changed(&self.content_attachments);
+        }
         self.content_attachments = staged;
         Ok(())
     }

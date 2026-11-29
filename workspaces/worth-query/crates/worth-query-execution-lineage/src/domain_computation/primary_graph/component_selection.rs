@@ -164,3 +164,5 @@ impl PartialEq for ComponentSelection {
 impl Eq for ComponentSelection {}
 
 pub use key::ComponentSelectionKey;
+
+mod court_doors_for_test;

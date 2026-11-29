@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use worth_runtime_bridge::facade::BridgeLivePublicationWindow;
+use worth_runtime_bridge::facade::BridgeLivePublicationGroup;
 
 pub mod custody;
 pub mod partition;
@@ -82,8 +82,7 @@ pub struct WorthQueryLiveDeliverySourceState {
 }
 
 pub struct WorthQueryLiveProductPartition {
-    windows:
-        BTreeMap<LiveWindowKey, Arc<BridgeLivePublicationWindow<WorthQueryLiveCommitBatchCell>>>,
+    windows: BridgeLivePublicationGroup<LiveWindowKey, WorthQueryLiveCommitBatchCell>,
     last_product_commit: Option<worth_runtime_world::facade::CompositeCommitIdentity>,
     subscriber_count: usize,
     reservation_live: bool,
@@ -251,6 +250,9 @@ impl WorthQueryLiveDeliverySource {
         subscription: &WorthQueryLiveSubscription,
         authority_watermark: &worth_runtime_world::facade::CompositeCommitIdentity,
     ) -> Result<WorthQueryLiveBoundedPoll, WorthQueryLiveAdmissionDenial> {
+        if !Arc::ptr_eq(&self.state, &subscription.state) {
+            return Ok(WorthQueryLiveBoundedPoll::Closed);
+        }
         let state = self
             .state
             .lock()
@@ -270,13 +272,9 @@ impl WorthQueryLiveDeliverySource {
         {
             return Ok(WorthQueryLiveBoundedPoll::HeadAdvanced);
         }
-        drop(state);
-        Ok(match self.poll(subscription) {
-            WorthQueryLiveSourcePoll::Batch(batch)
-                if batch.batch().publication.composite_commit() > authority_watermark =>
-            {
-                WorthQueryLiveBoundedPoll::HeadAdvanced
-            }
+        // Publication advances the partition watermark under this same gate
+        // before delivering to Bridge. Hold it while selecting the batch.
+        Ok(match subscription.poll() {
             WorthQueryLiveSourcePoll::Batch(batch) => WorthQueryLiveBoundedPoll::Batch(batch),
             WorthQueryLiveSourcePoll::Pending => WorthQueryLiveBoundedPoll::Pending,
             WorthQueryLiveSourcePoll::Overflow { missed } => {
@@ -303,15 +301,11 @@ impl WorthQueryLiveDeliverySource {
             partition.retired = true;
             partition.is_unowned()
         });
-        let windows = state
-            .partitions
-            .get(&key)
-            .map(|partition| partition.windows.values().cloned().collect::<Vec<_>>())
-            .unwrap_or_default();
+        let dispatch = state.partitions.get(&key).map(|partition| partition.windows.dispatch());
         let retired = remove.then(|| state.remove_partition(&key));
         drop(state);
-        for window in windows {
-            window.close();
+        if let Some(dispatch) = dispatch {
+            dispatch.close();
         }
         drop(retired);
     }
@@ -323,14 +317,14 @@ impl WorthQueryLiveDeliverySource {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.closed = true;
         let count = state.subscriber_count;
-        let windows: Vec<_> = state
+        let dispatches: Vec<_> = state
             .partitions
             .values()
-            .flat_map(|partition| partition.windows.values().cloned())
+            .map(|partition| partition.windows.dispatch())
             .collect();
         drop(state);
-        for window in windows {
-            window.close();
+        for dispatch in dispatches {
+            dispatch.close();
         }
         count
     }

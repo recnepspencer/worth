@@ -235,3 +235,6 @@ pub fn commit<const N: usize>(
         .commit(execution, runtime)
         .expect("the fixture commits")
 }
+
+mod staged_images;
+mod staged_index;

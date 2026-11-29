@@ -58,7 +58,7 @@ pub fn admit(
                     Effect::UpdateEntity { entity, fields, .. } => {
                         admission.fields(Owner::Entity, entity, fields)?
                     }
-                    Effect::PatchOptionalEntityFields { entity, fields, .. } => {
+                    Effect::PatchEntityFields { entity, fields, .. } => {
                         for (locator, write) in fields {
                             session
                                 .admit_write_quantities(1, 0)

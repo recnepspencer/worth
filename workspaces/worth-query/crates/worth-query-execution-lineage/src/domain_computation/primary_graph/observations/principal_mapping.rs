@@ -9,16 +9,23 @@ pub fn observe_mapping(
     layout: &WorthQueryPrimaryPrincipalBindingLayout,
     binding: &str,
 ) -> Result<WorthQueryPrincipalMappingObservation, WorthQueryPrincipalResolutionDenial> {
+    let view = principal_view(execution, runtime, snapshot, binding)?;
+    observe_mapping_on_view(execution, &view, mapping_id, layout, binding)
+}
+
+pub(super) fn observe_mapping_on_view(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    view: &VisibilityProjectionView,
+    mapping_id: EntityId,
+    layout: &WorthQueryPrimaryPrincipalBindingLayout,
+    binding: &str,
+) -> Result<WorthQueryPrincipalMappingObservation, WorthQueryPrincipalResolutionDenial> {
     execution.consult().map_err(|stop| {
         super::super::resolution_denial::query_read_resolution_denial(
             worth_relational::facade::runtime::QueryReadExecutionStop::Request(stop),
             binding,
         )
     })?;
-    let view = runtime
-        .read_truth()
-        .project_snapshot(snapshot)
-        .ok_or_else(|| stale_proof_denial(binding))?;
     let scope = mapping_projection_scope(layout);
     let identity_revision = view
         .entity_field_revision(

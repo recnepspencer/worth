@@ -10,6 +10,7 @@ impl SourceReadEquivalence {
         &mut self,
         left: &Arc<ComponentSelection>,
         right: &Arc<ComponentSelection>,
+        execution: &ExecutionRequest<'_ , '_>,
         context: &mut MapKernelContext<'_, '_>,
         control: &dyn Fn() -> Result<(), Cause>,
     ) -> Result<bool, Cause> {
@@ -38,8 +39,10 @@ impl SourceReadEquivalence {
             AggregateObservation::checkpoint(context)?;
             control()
         })?;
-        self.components
-            .insert(key, (Arc::clone(left), Arc::clone(right), equal));
+        self.memo_budget.insert(
+                &mut self.components, key, (Arc::clone(left), Arc::clone(right), equal),
+                execution, context.has_accounting(),
+            )?;
         AggregateObservation::checkpoint(context)?;
         control()?;
         Ok(equal)

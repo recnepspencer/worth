@@ -95,6 +95,9 @@ impl WorthQueryPrimaryGraphProvider {
                     )
                     .map_err(map_transaction_admission_failure)?,
             };
+            let body_current = restaging
+                && appendix.is_none()
+                && transaction.matches_ordinary_authoring_body(&batch);
             if !restaging {
                 transaction.attach_content(execution, content).map_err(|cause| {
                     WorthQueryInvariantExecutionFailure::content(
@@ -121,6 +124,9 @@ impl WorthQueryPrimaryGraphProvider {
                     }
                     .map_err(map_validation_failure)?;
                 }
+                None if body_current => transaction
+                    .replace_ordinary_authoring_content(execution, content)
+                    .map_err(map_validation_failure)?,
                 None if restaging => transaction
                     .restage_ordinary_body(execution, batch, content, allocation_control.policy())
                     .map_err(map_validation_failure)?,

@@ -49,7 +49,10 @@ impl
     >
 {
     pub fn build(self) -> Result<RuntimeBridge, BridgeBuildError> {
-        let mapping_registry = FrozenMappingRegistry::freeze(self.mapping_registrations.0)?;
+        let mapping_registry = FrozenMappingRegistry::freeze_delivery_routing(
+            self.mapping_registrations.0,
+            self.signal_sink.0.is_none(),
+        )?;
         let aspect_registry = FrozenAspectMappingRegistry::freeze(self.aspect_registrations)?;
         let semantic_dependency_registry =
             AdmittedSemanticDependencyRegistry::freeze(self.semantic_dependency_registrations)?;
@@ -99,7 +102,10 @@ impl
     >
 {
     pub fn build(self) -> Result<RuntimeBridge, BridgeBuildError> {
-        let mapping_registry = FrozenMappingRegistry::freeze(self.mapping_registrations.0)?;
+        let mapping_registry = FrozenMappingRegistry::freeze_delivery_routing(
+            self.mapping_registrations.0,
+            self.signal_sink.0.is_none(),
+        )?;
         let aspect_registry = FrozenAspectMappingRegistry::freeze(self.aspect_registrations)?;
         let semantic_dependency_registry =
             AdmittedSemanticDependencyRegistry::freeze(self.semantic_dependency_registrations)?;

@@ -124,13 +124,7 @@ impl Drop for WorthQueryLiveSubscription {
             .get_mut(&self.key)
             .is_some_and(|partition| {
                 released = true;
-                if partition
-                    .windows
-                    .get(&self.window_key)
-                    .is_some_and(|window| !window.has_consumers())
-                {
-                    window = partition.windows.remove(&self.window_key);
-                }
+                window = partition.windows.detach_unowned(&self.window_key);
                 partition.subscriber_count = partition.subscriber_count.saturating_sub(1);
                 partition.is_unowned()
             });

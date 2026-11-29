@@ -1,8 +1,8 @@
 //! Existing-field writes retain exact observation and parent-conflict requirements.
-use super::field_patch::{promote_ordinary_writes, record_write};
 use super::*;
 use std::collections::BTreeMap;
 use worth_foundational::facade::PortableAspectContractBasis;
+use worth_relational::facade::transactions::AspectMutationMode;
 impl EffectCore<'_> {
     pub fn write_field(
         &mut self,
@@ -111,61 +111,16 @@ impl EffectCore<'_> {
         locator: AspectFieldLocator,
         value: std::borrow::Cow<'_, AspectValue>,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
-        self.require_parent_not_removed(field.entity(), entity_id, &locator)?;
-        self.require_field_observation(entity_id, &locator)?;
-        let position = self
-            .field_write_positions
-            .position(field.entity(), entity_id);
-        let matching_effect = position.map(|position| &self.effects[position]);
-        // Required fields stored in an optional patch retain the same contract
-        // as optional entries. Resolve it before retaining the value.
-        let patch_contract = match matching_effect {
-            Some(WorthQueryApplicationRealizedEffect::PatchOptionalEntityFields { .. }) => Some(
-                self.layout
-                    .aspect_contract(field.entity(), locator.aspect().aspect_key())
-                    .map(worth_foundational::facade::PortableAspectContractBasis::from_contract)
-                    .ok_or_else(|| {
-                        denial(
-                            WorthQueryApplicationAttemptDenialKind::UndeclaredEffect,
-                            field.field(),
-                        )
-                    })?,
-            ),
-            _ => None,
-        };
-        self.reserve_effects(usize::from(position.is_none()))?;
-        let value = value.into_owned();
-        match position.map(|position| &mut self.effects[position]) {
-            Some(WorthQueryApplicationRealizedEffect::PatchOptionalEntityFields {
-                fields, ..
-            }) => {
-                let contract = patch_contract.expect("existing patch contract prepared");
-                fields.insert(
-                    locator,
-                    WorthQueryApplicationOptionalFieldWrite {
-                        contract,
-                        value: Some(value),
-                    },
-                );
-            }
-            Some(WorthQueryApplicationRealizedEffect::UpdateEntity { fields, .. }) => {
-                fields.insert(locator, value);
-            }
-            Some(_) => unreachable!("field-write index names only entity-field effects"),
-            None => {
-                let position = self.effects.len();
-                self.effects
-                    .push(WorthQueryApplicationRealizedEffect::UpdateEntity {
-                        entity: field.entity().to_string(),
-                        entity_id,
-                        fields: BTreeMap::from([(locator, value)]),
-                    });
-                self.field_write_positions
-                    .remember(field.entity(), entity_id, position);
-            }
-        }
+        self.record_field_write(
+            field,
+            entity_id,
+            locator,
+            Some(value.into_owned()),
+            AspectMutationMode::RequirePresent,
+        )?;
         Ok(())
     }
+
     pub fn write_optional_value(
         &mut self,
         field: &ApplicationFieldBindingLocus,
@@ -174,6 +129,27 @@ impl EffectCore<'_> {
         value: Option<AspectValue>,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
         let present = value.is_some();
+        let position = self.record_field_write(
+            field,
+            entity_id,
+            locator,
+            value,
+            AspectMutationMode::UpsertOptionalOrNoopClear,
+        )?;
+        if present {
+            self.retain_record_presence(field, position)?;
+        }
+        Ok(())
+    }
+
+    fn record_field_write(
+        &mut self,
+        field: &ApplicationFieldBindingLocus,
+        entity_id: EntityId,
+        locator: AspectFieldLocator,
+        value: Option<AspectValue>,
+        mode: AspectMutationMode,
+    ) -> Result<usize, WorthQueryApplicationAttemptDenial> {
         self.require_parent_not_removed(field.entity(), entity_id, &locator)?;
         self.require_field_observation(entity_id, &locator)?;
         let contract = self
@@ -192,25 +168,32 @@ impl EffectCore<'_> {
         self.reserve_effects(usize::from(position.is_none()))?;
         let write = WorthQueryApplicationOptionalFieldWrite { contract, value };
         if let Some(position) = position {
-            promote_ordinary_writes(self.layout, &mut self.effects[position], field.entity())?;
+            self.revise_effect(position);
+            let WorthQueryApplicationRealizedEffect::PatchEntityFields {
+                fields,
+                mode: posture,
+                ..
+            } = &mut self.effects[position]
+            else {
+                unreachable!("field positions name only authored field patches");
+            };
+            if mode == AspectMutationMode::UpsertOptionalOrNoopClear {
+                *posture = mode;
+            }
+            fields.insert(locator, write);
+            return Ok(position);
         }
-        let first_write = position.is_none();
-        let position = record_write(
-            self.effects,
-            position,
-            field.entity(),
-            entity_id,
-            locator,
-            write,
-        );
-        if first_write {
-            self.field_write_positions
-                .remember(field.entity(), entity_id, position);
-        }
-        if present {
-            self.retain_record_presence(field, position)?;
-        }
-        Ok(())
+        let position = self.effects.len();
+        self.effects
+            .push(WorthQueryApplicationRealizedEffect::PatchEntityFields {
+                entity: field.entity().to_owned(),
+                entity_id,
+                mode,
+                fields: BTreeMap::from([(locator, write)]),
+            });
+        self.field_write_positions
+            .remember(field.entity(), entity_id, position);
+        Ok(position)
     }
 }
 
@@ -233,7 +216,7 @@ impl EffectCore<'_> {
                     field.field(),
                 )
             })?;
-        let Some(WorthQueryApplicationRealizedEffect::PatchOptionalEntityFields { fields, .. }) =
+        let Some(WorthQueryApplicationRealizedEffect::PatchEntityFields { fields, .. }) =
             self.effects.get_mut(position)
         else {
             return Err(WorthQueryApplicationAttemptDenial::new(

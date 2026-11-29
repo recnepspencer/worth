@@ -228,6 +228,16 @@ pub trait SourceReadClosurePort: Any + Send + Sync {
         &self,
     ) -> Option<&worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity>;
 
+    fn applied_current_in(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        runtime: &worth_relational::facade::runtime::RelationalRuntime,
+        before: &worth_relational::facade::snapshots::SnapshotHandle,
+        candidate: &worth_relational::facade::runtime::RelationalPinnedRead<
+            worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+        >,
+    ) -> Result<bool, crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>;
+
     fn applied_support_equal(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

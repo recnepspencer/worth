@@ -132,7 +132,7 @@ fn scalar_write_storage(
     for effect in effects {
         let fields = match effect {
             WorthQueryApplicationRealizedEffect::UpdateEntity { fields, .. } => fields.len(),
-            WorthQueryApplicationRealizedEffect::PatchOptionalEntityFields { fields, .. } => {
+            WorthQueryApplicationRealizedEffect::PatchEntityFields { fields, .. } => {
                 fields.len()
             }
             WorthQueryApplicationRealizedEffect::RemoveAspect { .. } => 1,
@@ -149,7 +149,7 @@ fn scalar_write_storage(
                     bytes.checked_add(field.owned_allocation_capacity_bytes())
                 })
             }
-            WorthQueryApplicationRealizedEffect::PatchOptionalEntityFields { fields, .. } => {
+            WorthQueryApplicationRealizedEffect::PatchEntityFields { fields, .. } => {
                 fields.keys().try_fold(0usize, |bytes, field| {
                     bytes.checked_add(field.owned_allocation_capacity_bytes())
                 })
@@ -183,7 +183,7 @@ fn copy_scalar_writes(
     for effect in effects {
         let entity = match effect {
             WorthQueryApplicationRealizedEffect::UpdateEntity { entity_id, .. }
-            | WorthQueryApplicationRealizedEffect::PatchOptionalEntityFields {
+            | WorthQueryApplicationRealizedEffect::PatchEntityFields {
                 entity_id, ..
             }
             | WorthQueryApplicationRealizedEffect::RemoveAspect { entity_id, .. } => *entity_id,
@@ -202,7 +202,7 @@ fn copy_scalar_writes(
                     });
                 }
             }
-            WorthQueryApplicationRealizedEffect::PatchOptionalEntityFields { fields, .. } => {
+            WorthQueryApplicationRealizedEffect::PatchEntityFields { fields, .. } => {
                 for field in fields.keys() {
                     writes.push(Write {
                         entity,

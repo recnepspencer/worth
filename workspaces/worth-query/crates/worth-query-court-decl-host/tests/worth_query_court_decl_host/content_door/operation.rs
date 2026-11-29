@@ -224,6 +224,9 @@ impl OperationHandler<Schema, Binding> for Handler {
                 },
             };
             match input.mode {
+                savepoint_content::MODE => {
+                    savepoint_content::stage(writer, &target);
+                }
                 0 | 8 | 9 | 14 | 19 | 20 => writer
                     .write_content(&target, samples(), &grid)
                     .map_err(HandlerExecutionDenial::new)?,

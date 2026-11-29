@@ -44,16 +44,38 @@ fn a_transition_does_not_absorb_an_independently_authored_parent_clear() {
         fields: Vec::new(),
     }];
     assert_eq!(
-        check_case_slots(&effects, id, "item", &cases, &[])
-            .unwrap_err()
-            .kind(),
+        check_case_slots(
+            &effects,
+            id,
+            "item",
+            &cases,
+            &[],
+            effects.iter().enumerate()
+        )
+        .unwrap_err()
+        .kind(),
         Kind::ConflictingEffectStep
     );
-    check_case_slots(&effects, id, "item", &cases, &[0]).unwrap();
+    check_case_slots(
+        &effects,
+        id,
+        "item",
+        &cases,
+        &[0],
+        effects.iter().enumerate(),
+    )
+    .unwrap();
     assert_eq!(
-        check_case_slots(&effects, id, "item", &cases, &[1])
-            .unwrap_err()
-            .kind(),
+        check_case_slots(
+            &effects,
+            id,
+            "item",
+            &cases,
+            &[1],
+            effects.iter().enumerate()
+        )
+        .unwrap_err()
+        .kind(),
         Kind::ConflictingEffectStep
     );
 }

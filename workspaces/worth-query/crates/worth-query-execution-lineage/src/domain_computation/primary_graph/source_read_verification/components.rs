@@ -32,18 +32,11 @@ impl SourceReadVerification<'_> {
                 for aggregate in aggregates {if !self.check_aggregate(aggregate,execution,control)? {return Ok(false);}}
             },
             crate::domain_computation::primary_graph::component_selection::ComponentAggregateBodies::Derived(aggregates)=>{
-                let result=execution.run_native_with_checkpoint(|context| {
-                    for aggregate in aggregates {
-                        let equal = match &self.pin {
-                            image::VerificationImage::Committed(pin) => aggregate.remains_equal_at(pin,execution,context,control),
-                            image::VerificationImage::Applied { pin, .. } => aggregate.remains_equal_at(pin,execution,context,control),
-                        }?;
-                        if !equal {return Ok(false);}
+                for aggregate in aggregates {
+                    if !self.check_derived_aggregate(aggregate, execution, control)? {
+                        return Ok(false);
                     }
-                    Ok(true)
-                });
-                let equal=match result {Ok((value,_))=>value?,Err(stop)=>return Err(Failure::Execution(stop.into()))};
-                if !equal {return Ok(false);}
+                }
             }
         }
         for source in body.facts() {
@@ -71,5 +64,59 @@ impl SourceReadVerification<'_> {
         })?;
         poll().map_err(Failure::Execution)?;
         Ok(equal)
+    }
+}
+
+impl SourceReadVerification<'_> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Addresses serve live allocation lookup and custody; canonical order uses declared identity"
+    )]
+    fn check_derived_aggregate(
+        &mut self,
+        body: &Arc<AggregateObservation<worth_relational::facade::schema::NativeMemberKey>>,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        control: Option<&dyn Fn() -> Result<(), Cause>>,
+    ) -> Result<bool, Failure> {
+        execution
+            .run_native_with_checkpoint(|context| {
+                AggregateObservation::checkpoint(context).map_err(Failure::Execution)?;
+                if let Some(control) = control {
+                    control().map_err(Failure::Execution)?;
+                }
+                let address = Arc::as_ptr(body) as usize;
+                let equal = if let Some((original, equal)) = self.derived_aggregates.get(&address) {
+                    if !Arc::ptr_eq(original, body) {
+                        return Err(Failure::Unavailable);
+                    }
+                    *equal
+                } else {
+                    let equal = match &self.pin {
+                        image::VerificationImage::Committed(pin) => {
+                            body.remains_equal_at(pin, execution, context, control)
+                        }
+                        image::VerificationImage::Applied { pin, .. } => {
+                            body.remains_equal_at(pin, execution, context, control)
+                        }
+                    }?;
+                    self.memo_budget
+                        .insert(
+                            &mut self.derived_aggregates,
+                            address,
+                            (Arc::clone(body), equal),
+                            execution,
+                            context.has_accounting(),
+                        )
+                        .map_err(Failure::Execution)?;
+                    equal
+                };
+                AggregateObservation::checkpoint(context).map_err(Failure::Execution)?;
+                if let Some(control) = control {
+                    control().map_err(Failure::Execution)?;
+                }
+                Ok(equal)
+            })
+            .map_err(|stop| Failure::Execution(stop.into()))?
+            .0
     }
 }

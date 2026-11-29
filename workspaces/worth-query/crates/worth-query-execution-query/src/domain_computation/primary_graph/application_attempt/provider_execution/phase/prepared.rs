@@ -224,7 +224,7 @@ where
     }
     .with_workflow_approval_authority(workflow_approval_authority);
     let mutation_partition = match &provider.savepoint_transaction {
-        Some(transaction) => Some(transaction.mutation_partition()),
+        Some(transaction) => Some(transaction.issued_mutation_partition()),
         None => application.issue_application_mutation_partition(),
     };
     let Some(mutation_partition) = mutation_partition else {

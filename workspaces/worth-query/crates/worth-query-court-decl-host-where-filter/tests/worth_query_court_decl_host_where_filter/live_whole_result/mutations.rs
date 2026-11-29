@@ -343,13 +343,15 @@ impl OperationHandler<Schema, MutateBinding> for MutateHandler {
 }
 
 pub struct Registered;
+mod authorization;
+
 impl worth_query_decl::facade::application_schema::fragment::Registration<Schema> for Registered {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<Schema>,
     ) -> Result<ApplicationSchemaDeclarationBuilder<Schema>, ApplicationSchemaDeclarationDenial>
     {
         let op = MutateLiveBoardOp::reference();
-        Ok(builder
+        Ok(authorization::register(builder)
             .operation(op.definition().no_external_effect().no_aftermath().finish())
             .operation_projection_work_budget(op, 64)
             .operation_read_entity(op, Project::reference())

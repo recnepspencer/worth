@@ -15,7 +15,6 @@ pub mod aspect_removal;
 pub mod body_field;
 pub mod entity;
 mod exclusive_aspects;
-pub mod field_patch;
 pub mod field_write;
 pub mod initialization;
 pub mod relation;
@@ -97,7 +96,9 @@ impl EffectCore<'_> {
         target: Target<'_>,
         entity: &str,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
-        let grant = target.created_effect.map_or(self.program, |position| self.savepoints.creation_grant(self.program, position));
+        let grant = target.created_effect.map_or(self.program, |position| {
+            self.savepoints.creation_grant(self.program, position)
+        });
         validate_target(grant, target, entity)
     }
     fn grant_created_target(&mut self, position: usize) -> Arc<()> {
@@ -105,7 +106,9 @@ impl EffectCore<'_> {
             return Arc::clone(self.program);
         }
         let grant = Arc::new(());
-        self.savepoints.creation_grants.insert(position, Arc::clone(&grant));
+        self.savepoints
+            .creation_grants
+            .insert(position, Arc::clone(&grant));
         grant
     }
 
@@ -136,8 +139,19 @@ impl EffectCore<'_> {
         id: EntityId,
         locator: &AspectFieldLocator,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
-        super::aspect_removal::require_parent_not_removed(self.effects, entity, id, locator)
+        super::aspect_removal::require_parent_not_removed(
+            self.field_write_positions,
+            self.effects,
+            entity,
+            id,
+            locator,
+        )
     }
+    fn revise_effect(&mut self, position: usize) {
+        self.savepoints
+            .effect_changed(position, &self.effects[position]);
+    }
+
     pub(super) fn reserve_effects(
         &mut self,
         additional: usize,

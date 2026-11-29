@@ -168,7 +168,7 @@ fn validate_effects(
                 creates += 1
             }
             Effect::UpdateEntity { entity_id, .. }
-            | Effect::PatchOptionalEntityFields { entity_id, .. }
+            | Effect::PatchEntityFields { entity_id, .. }
             | Effect::DeleteEntity { entity_id } => {
                 let kind = lease.handle().with_runtime(execution, |runtime| {
                     let view = runtime

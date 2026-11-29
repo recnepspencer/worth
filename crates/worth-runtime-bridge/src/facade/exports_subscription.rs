@@ -1,7 +1,7 @@
 pub use crate::subscription::live::{
     BackpressurePosture, BridgeLiveAcknowledgementDenial, BridgeLiveDelivery,
     BridgeLiveDeliveryBatch, BridgeLiveDeliveryCause, BridgeLiveMissedDeliveries,
-    BridgeLivePublicationWindow, BridgeLiveResumeBasis, BridgeLiveSignalTarget,
+    BridgeLivePublicationDispatch, BridgeLivePublicationGroup, BridgeLivePublicationWindow, BridgeLiveResumeBasis, BridgeLiveSignalTarget,
     BridgeLiveSubscription, BridgeLiveSubscriptionConsumer, BridgeLiveSubscriptionOptions,
     BridgeLiveSubscriptionRequest, BridgeLiveSubscriptionWake, BridgeLiveTouchDenial,
     BridgeLiveTouchScope, BridgeScopedPublicationRequest, BridgeScopedPublicationSubscription,

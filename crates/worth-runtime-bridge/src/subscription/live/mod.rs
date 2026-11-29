@@ -15,11 +15,14 @@ pub(crate) use engine::BridgeLiveSubscriptionEngine;
 pub use engine::{
     BridgeLiveSubscription, BridgeLiveSubscriptionOptions, BridgeLiveSubscriptionRequest,
 };
-pub use publication::BridgeLivePublicationWindow;
+pub use publication::{
+    BridgeLivePublicationDispatch, BridgeLivePublicationGroup, BridgeLivePublicationWindow,
+};
 pub use signal::BridgeLiveSignalTarget;
 pub use touches::{
     BridgeLiveTouchDenial, BridgeLiveTouchScope, BridgeScopedPublicationRequest,
-    BridgeScopedPublicationSubscription, BridgeScopedTouchObservation, BridgeScopedTouchRequest, BRIDGE_LIVE_TOUCH_WINDOW_CAPACITY,
+    BridgeScopedPublicationSubscription, BridgeScopedTouchObservation, BridgeScopedTouchRequest,
+    BRIDGE_LIVE_TOUCH_WINDOW_CAPACITY,
 };
 pub use wake::BridgeLiveSubscriptionWake;
 pub use window::BridgeLiveSubscriptionConsumer;

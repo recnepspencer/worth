@@ -146,9 +146,10 @@ fn update(slot: u64, value: &str) -> Effect {
 }
 
 fn patch(slot: u64, value: Option<&str>) -> Effect {
-    Effect::PatchOptionalEntityFields {
+    Effect::PatchEntityFields {
         entity: "Unique".to_owned(),
         entity_id: entity(slot),
+        mode: worth_relational::facade::transactions::AspectMutationMode::UpsertOptionalOrNoopClear,
         fields: BTreeMap::from([(
             field("key"),
             WorthQueryApplicationOptionalFieldWrite {
