@@ -1,7 +1,3 @@
-#[path = "comparison_contracts/mod.rs"]
-pub(crate) mod comparison_contracts;
-#[path = "delta_contracts/mod.rs"]
-pub(crate) mod delta_contracts;
 #[path = "invariant_global_uniqueness/mod.rs"]
 pub(crate) mod invariant_global_uniqueness;
 #[path = "invariant_structural_selection/mod.rs"]
@@ -10,18 +6,12 @@ pub(crate) mod invariant_structural_selection;
 pub(crate) mod mvcc_cancellation;
 #[path = "mvcc_model_sequences/mod.rs"]
 pub(crate) mod mvcc_model_sequences;
-#[path = "oracle_ancestry/mod.rs"]
-pub(crate) mod oracle_ancestry;
-#[path = "oracle_application/mod.rs"]
-pub(crate) mod oracle_application;
 #[path = "preservation_recovery/mod.rs"]
 pub(crate) mod preservation_recovery;
 #[path = "production_failures/mod.rs"]
 pub(crate) mod production_failures;
 #[path = "production_world/mod.rs"]
 pub(crate) mod production_world;
-#[path = "read_contracts/mod.rs"]
-pub(crate) mod read_contracts;
 #[path = "reference_fork/mod.rs"]
 pub(crate) mod reference_fork;
 #[path = "reference_owner_binding/mod.rs"]

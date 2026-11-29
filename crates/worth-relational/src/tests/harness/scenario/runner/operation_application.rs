@@ -12,7 +12,7 @@ use crate::tests::support::{
     create_relation_in_partition, release_test_commit_snapshot, try_update_entity_on_branch, KindId,
 };
 
-use super::{scenario_branch_main, ActiveRelation};
+use super::ActiveRelation;
 
 pub(super) fn apply_operation(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

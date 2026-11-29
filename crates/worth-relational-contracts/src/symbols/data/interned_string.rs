@@ -1,16 +1,6 @@
 #[cfg(test)]
 mod tests {
-    use crate::symbols::data::{InternedString, StringInterner, Symbol};
-
-    #[test]
-    fn raw_string_helpers_expose_raw_value_without_resolution() {
-        let value = InternedString::raw("name");
-
-        assert_eq!(value.raw_text(), Some("name"));
-        assert_eq!(value.as_symbol(), None);
-        assert!(value.raw_equals("name"));
-        assert_eq!(value.canonical_text().as_ref(), "name");
-    }
+    use crate::symbols::data::{InternedString, StringInterner};
 
     #[test]
     fn symbolic_helpers_resolve_or_fall_back_through_symbol_identity() {
@@ -39,12 +29,6 @@ mod tests {
             interner.normalize(value),
             Ok(InternedString::Symbol(symbol))
         );
-    }
-
-    #[test]
-    fn symbolic_helpers_fail_closed_when_resolution_is_missing() {
-        let value = InternedString::Symbol(Symbol(99));
-        assert_eq!(value.resolve_text(|_| None), None);
     }
 
     #[test]

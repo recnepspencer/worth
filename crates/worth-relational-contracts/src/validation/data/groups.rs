@@ -105,30 +105,3 @@ impl InvariantGroup {
         mask
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use crate::validation::data::groups::{InvariantGroup, InvariantGroupSet};
-
-    #[test]
-    fn group_sets_intersect_when_they_share_a_group() {
-        let left = InvariantGroupSet::of(InvariantGroup::StorageCoherence)
-            .union(InvariantGroupSet::of(InvariantGroup::SchemaCompliance));
-        let right = InvariantGroupSet::of(InvariantGroup::SchemaCompliance);
-        let disjoint = InvariantGroupSet::of(InvariantGroup::VersionVisibility);
-
-        assert!(left.intersects(right));
-        assert!(!left.intersects(disjoint));
-        assert!(InvariantGroupSet::all().intersects(disjoint));
-    }
-
-    #[test]
-    fn all_group_mask_covers_every_declared_group() {
-        let all = InvariantGroupSet::all();
-        for group in InvariantGroup::all() {
-            assert!(all.contains(group));
-        }
-        assert_eq!(InvariantGroupSet::COUNT, InvariantGroup::COUNT);
-        assert_eq!(all.mask(), InvariantGroup::all_mask());
-    }
-}

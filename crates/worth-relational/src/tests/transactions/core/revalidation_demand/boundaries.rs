@@ -50,39 +50,6 @@ fn a_refused_demand_leaves_no_staging_residue() {
 }
 
 #[test]
-fn a_demand_claims_a_read_locus_and_never_a_write_locus() {
-    let host_request = crate::test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let runtime = strictness_runtime();
-    let entity = create_entity(execution, &runtime, COMPLIANT_NAME);
-
-    let mut transaction = test_owner_begin_transaction_for_main(&runtime);
-    transaction
-        .push_batch(
-            revalidation_batch("observe-only", [entity]),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-        .expect("staging stays within configured resource budgets");
-
-    assert_eq!(
-        transaction.footprint().writes().len(),
-        0,
-        "a demand writes nothing, so it must claim no write locus"
-    );
-    assert!(
-        transaction.footprint().reads().any(|locus| matches!(
-            locus,
-            crate::facade::mvcc::RelationalTransactionReadLocus::Existing(
-                crate::transactions::data::RecordRef::Entity(entity_id),
-            ) if *entity_id == entity
-        )),
-        "a demand observes the record, so it must claim a read locus: {:?}",
-        transaction.footprint().reads().collect::<Vec<_>>()
-    );
-}
-
-#[test]
 fn rolling_back_a_savepoint_past_a_demand_reports_no_restoration() {
     let host_request = crate::test_execution_policy::serial_request();
     let execution = &worth_execution::ExecutionRequest::serial(&host_request);

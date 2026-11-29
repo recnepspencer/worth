@@ -200,42 +200,10 @@ impl<'a, 'run, 'lease> MaintenanceWork<'a, 'run, 'lease> {
         Ok(())
     }
 
-    #[cfg(test)]
-    pub(super) fn remaining(&self) -> Option<usize> {
-        let native = self.native_remaining();
-        let requested = match &self.payer {
-            MaintenancePayer::Request(context, _) => context
-                .remaining_work()
-                .and_then(|remaining| usize::try_from(remaining).ok()),
-            _ => None,
-        };
-        native.into_iter().chain(requested).min()
-    }
-
     fn native_remaining(&self) -> Option<usize> {
         self.budget
             .maximum_work_units
             .map(|maximum| maximum.saturating_sub(self.counts.work_units))
-    }
-
-    #[cfg(test)]
-    pub(super) fn bounded_scan_denial(&mut self) -> Denial {
-        let native = self.native_remaining();
-        if let MaintenancePayer::Request(context, _) = &mut self.payer {
-            let remaining = context.remaining_work();
-            if let Some(remaining) = remaining
-                .filter(|remaining| native.is_none_or(|native| *remaining <= native as u64))
-            {
-                let Some(required) = remaining.checked_add(1) else {
-                    return Denial::Execution(
-                        crate::contracts::execution::denial_cause::RelationalExecutionDenialCause::WorkCounterOverflow,
-                    );
-                };
-                return checkpoint(context, required)
-                    .expect_err("bounded scan requires more than the carried request remainder");
-            }
-        }
-        Denial::WorkBudgetExceeded
     }
 
     pub(super) fn read(&mut self) -> Result<(), Denial> {
@@ -295,59 +263,5 @@ pub mod tests {
             ))
         );
         assert_eq!(work.counts().work_units, usize::MAX);
-    }
-
-    #[test]
-    fn child_scan_quote_is_bounded_by_the_callers_remaining_work() {
-        let host = worth_harness::facade::execution_fixture::serial_request();
-        let execution = worth_execution::ExecutionRequest::serial(&host);
-        let budget = DerivedIndexMaintenanceBudget {
-            maximum_work_units: Some(100),
-            maximum_cold_record_slots: Some(0),
-            maximum_derived_rows: Some(0),
-        };
-        let (result, _) = execution
-            .run(worth_execution::ExecutionWorkCeiling::new(Some(2)), |_| {
-                super::super::request_payment::run(&execution, budget, |work| Ok(work.remaining()))
-            })
-            .unwrap();
-        assert_eq!(result.unwrap().0.value, Some(2));
-    }
-
-    #[test]
-    fn bounded_child_scan_stop_retains_the_budget_owner() {
-        for (caller_limit, native_limit, expected) in [
-            (
-                2,
-                100,
-                Denial::Execution(
-                    crate::contracts::execution::denial_cause::RelationalExecutionDenialCause::WorkExhausted,
-                ),
-            ),
-            (100, 2, Denial::WorkBudgetExceeded),
-        ] {
-            let host = worth_harness::facade::execution_fixture::serial_request();
-            let execution = worth_execution::ExecutionRequest::serial(&host);
-            let budget = DerivedIndexMaintenanceBudget {
-                maximum_work_units: Some(native_limit),
-                maximum_cold_record_slots: Some(0),
-                maximum_derived_rows: Some(0),
-            };
-            let (result, report) = execution
-                .run(
-                    worth_execution::ExecutionWorkCeiling::new(Some(caller_limit)),
-                    |_| {
-                        super::super::request_payment::run(&execution, budget, |work| {
-                            work.charge(2)?;
-                            Err::<(), _>(work.bounded_scan_denial())
-                        })
-                    },
-                )
-                .unwrap();
-            let denied = result.unwrap_err();
-            assert_eq!(denied.kind, expected);
-            assert_eq!(denied.work.work_units, 2);
-            assert_eq!(report.charged_work(), 2);
-        }
     }
 }

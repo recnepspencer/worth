@@ -54,7 +54,3 @@ fn terminal_diagnostic_projection_to_harness_summary(
         }
     }
 }
-
-#[cfg(test)]
-#[path = "diagnostic_fields_summary_projection/tests.rs"]
-mod tests;

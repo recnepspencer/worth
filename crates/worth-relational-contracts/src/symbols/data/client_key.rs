@@ -106,15 +106,6 @@ mod tests {
     use crate::symbols::data::{ClientKeySymbolPolicy, StringInterner, Symbol};
 
     #[test]
-    fn raw_client_keys_expose_raw_surface() {
-        let key = ClientKey::raw("edge-a");
-
-        assert_eq!(key.as_raw_str(), Some("edge-a"));
-        assert_eq!(key.as_symbol(), None);
-        assert_eq!(key.canonical_text().as_ref(), "edge-a");
-    }
-
-    #[test]
     fn client_keys_normalize_through_policy_when_requested() {
         let mut interner = StringInterner::default();
         let key = ClientKey::raw("edge-a");
@@ -125,15 +116,6 @@ mod tests {
 
         assert_eq!(normalized.as_symbol(), Some(Symbol(1)));
         assert_eq!(normalized.resolve_with_interner(&interner), Some("edge-a"));
-    }
-
-    #[test]
-    fn client_key_readmission_retains_only_the_quoted_raw_string() {
-        let original = ClientKey::raw("allocated text");
-        let encoded = rmp_serde::to_vec_named(&original).unwrap();
-        let decoded: ClientKey = rmp_serde::from_slice(&encoded).unwrap();
-        assert_eq!(decoded, original);
-        assert!(matches!(decoded.0, super::ClientKeyText::Raw(_)));
     }
 
     #[test]

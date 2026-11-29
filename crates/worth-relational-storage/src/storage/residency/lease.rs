@@ -210,10 +210,6 @@ impl RelationalResidencyLease<Full> {
         self.into_owned_contents()
     }
 
-    #[cfg(test)]
-    pub(super) fn retained_region(&self) -> Arc<ResidentRegion> {
-        self.retained_region_for_test()
-    }
     #[doc(hidden)]
     pub fn retained_region_for_test(&self) -> Arc<ResidentRegion> {
         self.region.to_arc()

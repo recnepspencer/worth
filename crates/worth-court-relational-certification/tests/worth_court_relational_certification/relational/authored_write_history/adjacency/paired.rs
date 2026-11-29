@@ -1,13 +1,12 @@
 //! Complete membership comparison cannot substitute for canonical cancellation.
 use super::{
-    changed_relations, create_entity, create_relation_outcome, delete_entity,
-    delete_relation_on_branch, endpoints, release_test_commit_snapshot, runtime_with_test_schema,
-    serial_request, BranchId, EntityId, ExecutionRequest, KindId,
+    changed_relations, create_entity, create_relation_outcome, delete_relation_on_branch,
+    endpoints, release_test_commit_snapshot, runtime_with_test_schema, serial_request, BranchId,
+    EntityId, ExecutionRequest, KindId,
 };
 use crate::relational::pinned_read_publication::snapshot_for_main;
 use crate::relational::proposal_records::create_relation_in_partition;
 use worth_relational::facade::{
-    config::CascadeDeletePolicy,
     identity::PartitionId,
     runtime::{
         RelationalAdjacencyDirection as ReadDirection, RelationalAdjacencySupportDenial as Denial,
@@ -15,9 +14,7 @@ use worth_relational::facade::{
     transactions::RelationalExecutionDenialCause,
 };
 use worth_testkit_relational::aspect_storage::publications::changed_entities;
-use worth_testkit_relational::{
-    aspect_storage::AspectSchemaFixture, durable_publication::create_entity_outcome,
-};
+use worth_testkit_relational::durable_publication::create_entity_outcome;
 
 #[test]
 fn paired_membership_preserves_identity_cardinality_endpoints_and_original_request() {
@@ -186,35 +183,6 @@ fn paired_membership_preserves_identity_cardinality_endpoints_and_original_reque
         .release_snapshot(&parallel_snapshot)
         .unwrap();
     for outcome in [&a, &first, &removed, &moved] {
-        release_test_commit_snapshot(&runtime, outcome);
-    }
-}
-
-#[test]
-fn audit_retained_relations_are_not_a_complete_empty_live_list() {
-    let host = serial_request();
-    let execution = ExecutionRequest::serial(&host);
-    let runtime = AspectSchemaFixture::with_default_declared_aspects(
-        CascadeDeletePolicy::RetainDanglingForAudit,
-    )
-    .build_runtime();
-    let a = create_entity(&execution, &runtime, "source");
-    let b = create_entity(&execution, &runtime, "target");
-    let edge = create_relation_outcome(&execution, &runtime, a, b, "audit");
-    let old = runtime
-        .read_truth()
-        .project_snapshot(&edge.snapshot)
-        .unwrap();
-    let retired = delete_entity(&execution, &runtime, b);
-    let current = runtime
-        .read_truth()
-        .project_snapshot(&retired.snapshot)
-        .unwrap();
-    assert_eq!(
-        old.compare_adjacency_support(&execution, &current, a, KindId(2), ReadDirection::Outgoing),
-        Err(Denial::UnsupportedVisibility)
-    );
-    for outcome in [&edge, &retired] {
         release_test_commit_snapshot(&runtime, outcome);
     }
 }

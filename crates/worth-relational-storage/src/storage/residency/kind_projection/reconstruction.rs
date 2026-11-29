@@ -13,25 +13,6 @@ fn ordered_lookup_work(entries: usize) -> Result<u64, Cause> {
     Ok(22 * levels)
 }
 
-/// Owned relations are reconstructed from record metadata. Peer relations use
-/// only the projection authenticated by this region's canonical root leaf.
-#[cfg(test)]
-pub(in crate::internal_port::storage::residency) fn rebuild(
-    lane: &ReconstructionLane<'_>,
-    partition: &mut PartitionState,
-    projection: &[RegionRelationProjection],
-    basis: AdjacencyKindBasis,
-) -> Result<(), Cause> {
-    rebuild_controlled(
-        lane,
-        partition,
-        projection,
-        basis,
-        &mut |_, _| Ok(()),
-        &mut |_, _| Ok(None),
-    )
-}
-
 pub(in crate::internal_port::storage::residency) fn rebuild_controlled(
     lane: &ReconstructionLane<'_>,
     partition: &mut PartitionState,

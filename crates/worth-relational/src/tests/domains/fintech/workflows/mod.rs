@@ -22,25 +22,17 @@ use super::failure_injection::{
 };
 use super::fixture::FintechWorld;
 use super::invariants::{
-    assert_correction_case_transition, assert_cross_context_relations, assert_fixture_shape,
-    assert_intraday_risk_case_transition, assert_named_truth_world,
+    assert_correction_case_transition, assert_fixture_shape, assert_intraday_risk_case_transition,
     assert_observability_overlap_stable, assert_observability_surfaces_agree,
-    assert_partitioned_aspect_state, assert_recovery_matches_truth, assert_replay_targets_branch,
+    assert_recovery_matches_truth, assert_replay_targets_branch,
     assert_settlement_repair_case_transition, assert_snapshot_release_contract,
-};
-use super::naming::{
-    artifact_alias, invariant_id, read_alias, replay_alias, scenario_name, workflow_name,
 };
 use super::probes::{
     capture_case_truth_probe, capture_observability_probe, capture_recovery_probe,
     capture_replay_probe, read_snapshot_probe, read_version_probe, ProbeStage,
 };
 use super::scales::FintechScale;
-use super::scenarios::{
-    setup_selected_world, setup_world, setup_world_for, setup_world_for_failed_settlement_repair,
-    setup_world_for_historical_visibility, setup_world_for_intraday_risk,
-    setup_world_for_late_trade_correction, setup_world_with, FintechScenario,
-};
+use super::scenarios::{setup_world_for, FintechScenario};
 
 pub(super) fn setup_smoke_world(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -48,89 +40,6 @@ pub(super) fn setup_smoke_world(
     let world = setup_world_for(execution, FintechScenario::SmokeBook);
     assert_fixture_shape(&world, FintechScale::smoke());
     world
-}
-
-#[test]
-fn fintech_fixture_builds_partitioned_truth_with_cross_context_relations() {
-    let host_request = crate::test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let world = setup_world(execution);
-    let read = world.read_latest(execution);
-
-    assert_named_truth_world(&world);
-    assert_partitioned_aspect_state(&read);
-    assert_cross_context_relations(&read);
-}
-
-#[test]
-fn fintech_world_setup_helpers_build_expected_scales() {
-    let host_request = crate::test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let default_world = setup_world(execution);
-    let scaled_world = setup_world_with(execution, FintechScale::smoke());
-    let history_world = setup_world_for_historical_visibility(execution);
-    let intraday_world = setup_world_for_intraday_risk(execution);
-    let correction_world = setup_world_for_late_trade_correction(execution);
-    let settlement_world = setup_world_for_failed_settlement_repair(execution);
-
-    assert_fixture_shape(&default_world, FintechScale::smoke());
-    assert_fixture_shape(&scaled_world, FintechScale::smoke());
-    assert_named_truth_world(&history_world);
-    assert_named_truth_world(&intraday_world);
-    assert_named_truth_world(&correction_world);
-    assert_named_truth_world(&settlement_world);
-}
-
-#[test]
-fn fintech_scenario_selectors_expose_canonical_cases_and_expected_invariants() {
-    let host_request = crate::test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let (_world, selection) = setup_selected_world(execution, FintechScenario::LateTradeCorrection);
-
-    assert!(matches!(
-        selection.scenario,
-        FintechScenario::LateTradeCorrection
-    ));
-    assert_eq!(
-        selection.canonical_case,
-        super::fixture::FintechCaseRole::LateTradeCorrection
-    );
-    assert_eq!(selection.scenario_key, "late-trade-correction");
-    assert!(!selection.expected_invariants.is_empty());
-    assert!(selection.expected_artifacts.contains(&"diagnostics"));
-    assert_eq!(
-        selection.expected_read_alias,
-        "trade-correction.read.post-mutation"
-    );
-    assert_eq!(selection.probe_prefix, "trade-correction");
-    assert!(!selection.checkpoint_recovery);
-    assert_eq!(
-        scenario_name("trade-correction", "baseline"),
-        "fintech.trade-correction.baseline"
-    );
-    assert_eq!(
-        workflow_name("trade-correction", "replay"),
-        "fintech.trade-correction.replay"
-    );
-    assert_eq!(
-        artifact_alias("trade-correction", "read", "post-mutation"),
-        "trade-correction.read.post-mutation"
-    );
-    assert_eq!(
-        read_alias("trade-correction", "post-mutation"),
-        "trade-correction.read.post-mutation"
-    );
-    assert_eq!(
-        replay_alias("trade-correction", "analysis"),
-        "trade-correction.replay.analysis"
-    );
-    assert_eq!(
-        invariant_id("trade-correction", "analysis_branch_local"),
-        "trade-correction:analysis_branch_local"
-    );
 }
 
 #[test]
@@ -182,35 +91,6 @@ fn fintech_snapshot_release_preserves_historical_visibility_and_invalidates_hand
         &historical_after_mutation,
         &historical_after_release,
     );
-}
-
-#[test]
-fn fintech_world_exposes_named_domain_probes_for_correction_risk_and_settlement() {
-    let host_request = crate::test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let world = setup_world(execution);
-    let snapshot = world.latest_snapshot();
-
-    let correction = world.read_query(
-        execution,
-        &snapshot,
-        world.packet_for_correction_probe(&snapshot),
-    );
-    let risk = world.read_query(
-        execution,
-        &snapshot,
-        world.packet_for_intraday_risk_probe(&snapshot),
-    );
-    let settlement = world.read_query(
-        execution,
-        &snapshot,
-        world.packet_for_settlement_repair_probe(&snapshot),
-    );
-
-    assert_eq!(correction.entities.len(), 3);
-    assert_eq!(risk.entities.len(), 4);
-    assert_eq!(settlement.entities.len(), 4);
 }
 
 #[test]

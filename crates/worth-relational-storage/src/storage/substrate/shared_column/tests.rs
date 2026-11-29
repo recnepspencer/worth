@@ -161,33 +161,6 @@ fn dense_restore_bootstrap_moves_values_without_cloning_them() {
 }
 
 #[test]
-#[ignore = "run explicitly to measure synthetic dense column restoration"]
-fn synthetic_dense_column_bootstrap_benchmark() {
-    const VALUES: usize = 100_000;
-    const SAMPLES: usize = 5;
-    let values = (0..VALUES).collect::<Vec<_>>();
-    let measure = |bulk: bool| {
-        let inputs = (0..SAMPLES).map(|_| values.clone()).collect::<Vec<_>>();
-        let started = std::time::Instant::now();
-        for input in inputs {
-            let input = std::hint::black_box(input);
-            let column: SharedColumn<usize> = if bulk {
-                input.into()
-            } else {
-                input.into_iter().collect()
-            };
-            std::hint::black_box(column.len());
-        }
-        started.elapsed()
-    };
-    let scalar = measure(false);
-    let bulk = measure(true);
-    eprintln!(
-        "synthetic dense SharedColumn bootstrap: values={VALUES} samples={SAMPLES} scalar={scalar:?} bulk={bulk:?}"
-    );
-}
-
-#[test]
 fn sparse_shapes_allocate_only_selected_pages_and_preserve_sequence_export() {
     for len in [0, 1, 31, 32, 33, 64, 65, 1025, 10_000] {
         let mut column = SharedColumn::<u64>::with_default(len, 0u64);

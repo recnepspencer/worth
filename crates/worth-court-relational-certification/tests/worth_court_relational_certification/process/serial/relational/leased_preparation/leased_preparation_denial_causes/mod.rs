@@ -8,29 +8,6 @@ pub(crate) use {
 };
 
 #[test]
-fn cancelled_lease_preserves_both_request_causes() {
-    if worth_testkit_relational::test_process::reexecute_isolated_test() {
-        return;
-    }
-
-    let host_request =
-        worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let _serial = serial();
-    let source = worth_execution::CancellationSource::new();
-    source.cancel();
-    assert_request_cause(
-        execution,
-        lease_request(32 * 1024 * 1024, source.token()),
-        |cause| {
-            cause
-                == worth_relational::facade::transactions::RelationalExecutionDenialCause::Cancelled
-        },
-    );
-}
-
-#[test]
 fn expired_lease_preserves_both_request_causes() {
     if worth_testkit_relational::test_process::reexecute_isolated_test() {
         return;

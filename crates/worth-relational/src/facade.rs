@@ -195,9 +195,8 @@ pub mod runtime {
 #[cfg(test)]
 pub mod harness {
     pub use crate::presentation::harness::{
-        default_harness_expectations, FixtureEntity, FixtureRelation, RelationalFixture,
-        RelationalHarnessAdapter, RelationalHarnessError, RelationalHarnessExpectations,
-        RelationalHarnessPlan,
+        FixtureEntity, FixtureRelation, RelationalFixture, RelationalHarnessAdapter,
+        RelationalHarnessError, RelationalHarnessExpectations, RelationalHarnessPlan,
     };
 }
 

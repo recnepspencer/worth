@@ -8,5 +8,3 @@ pub(crate) mod root_cost_scopes;
 pub(crate) mod root_fork_sharing;
 #[path = "root_sharing_metric_truth_lanes/mod.rs"]
 pub(crate) mod root_sharing_metric_truth_lanes;
-#[path = "trace_replay/mod.rs"]
-pub(crate) mod trace_replay;

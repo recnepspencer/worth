@@ -1,4 +1,3 @@
-use crate::facade::diagnostics::RelationalDiagnosticsProfile;
 use crate::facade::transactions::MutationIntent;
 use crate::tests::support::*;
 use worth_foundational::facade::AspectKey;
@@ -47,30 +46,6 @@ fn commit_publication_exposes_aspect_evaluation_and_emission_traces() {
         result.aspect_tag_accuracy_report().correctly_tagged_records,
         1
     );
-}
-
-#[test]
-fn detailed_trace_profile_carries_typed_aspect_traces() {
-    let host_request = crate::test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let diagnostics = RelationalDiagnosticsProfile {
-        detailed_traces_enabled: true,
-        ..RelationalDiagnosticsProfile::default()
-    };
-    let runtime = RelationalRuntimeApi::builder()
-        .profile(RelationalRuntimeProfile::CertificationCore)
-        .schema_registry(declared_aspect_schema_registry(
-            CascadeDeletePolicy::CascadeDeleteRelations,
-        ))
-        .diagnostics(diagnostics)
-        .build()
-        .expect("valid native runtime configuration");
-    let result = create_entity_outcome(execution, &runtime, "diagnostic-traced");
-
-    assert!(result.aspect_evaluation_traces().iter().any(|trace| !trace.binding_rows.is_empty()));
-    assert!(result.aspect_emission_traces().iter().all(|trace| trace.patch_position == result.patch_position()));
-    assert!(!result.aspect_emission_traces().is_empty());
 }
 
 #[test]

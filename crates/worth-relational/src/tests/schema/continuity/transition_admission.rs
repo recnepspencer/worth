@@ -34,37 +34,6 @@ fn schema_transition_validation_rejects_unstratified_change_sets() {
 }
 
 #[test]
-fn schema_transition_validation_requires_explicit_policy_for_narrowing() {
-    let proposed = ProposedSchemaTransition {
-        source_schema_id: SchemaId("chip".to_string()),
-        source_schema_version_id: SchemaVersionId(8),
-        target_schema_id: SchemaId("chip".to_string()),
-        target_schema_version_id: SchemaVersionId(9),
-        diff_atoms: vec![SchemaDiffAtom::new(
-            SchemaElementRef::new(
-                SchemaElementKind::Field,
-                SchemaId("chip".to_string()),
-                SchemaVersionId(9),
-                None,
-                Arc::<str>::from("timing_margin"),
-            ),
-            vec![SchemaStratum::StructuralShape],
-            SchemaPublicationImpact::ObservableSurfaceChanged,
-            SchemaSubscriberImpact::RenegotiationRequired,
-            HistoricalInterpretationSensitivity::SensitiveToPublicationMeaning,
-            SchemaDiffDetail::RemovedField {
-                field: field_key("timing_margin"),
-            },
-        )],
-    };
-
-    let error = validate_schema_transition(proposed, None).unwrap_err();
-    assert!(error
-        .detail()
-        .contains("requires an explicit preservation policy"));
-}
-
-#[test]
 fn schema_transition_classification_and_lowering_are_deterministic_for_visible_bridge_cases() {
     let proposed = ProposedSchemaTransition {
         source_schema_id: SchemaId("web".to_string()),

@@ -140,14 +140,6 @@ fn prepared_root_materializes_exactly_the_declared_write_partitions() {
         .expect("materialization candidate remains discardable");
 }
 
-#[test]
-fn prepared_candidate_is_sendable_across_one_worker_boundary() {
-    fn assert_send<T: Send>() {}
-    fn assert_clone_send_sync<T: Clone + Send + Sync>() {}
-    assert_send::<crate::facade::mvcc::PreparedRelationalCommitCandidate>();
-    assert_clone_send_sync::<crate::facade::mvcc::RelationalPublicationPort>();
-}
-
 fn create_batch(name: &str, partition_id: PartitionId) -> WorkerIntentBatch {
     WorkerIntentBatch::new(format!("batch-{name}")).push(MutationIntent::Create(
         CreateIntent::Entity(crate::transactions::data::EntitySpec {

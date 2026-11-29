@@ -367,7 +367,3 @@ impl TransactionCommitErrorOwnerPort for TransactionCommitError {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "transaction_commit_error/violation_fields_tests.rs"]
-mod violation_fields_tests;

@@ -1,4 +1,3 @@
-mod boundary_collection;
 mod boundary_visibility;
 mod checkpoint_windows;
 mod continuity_without_boundaries;

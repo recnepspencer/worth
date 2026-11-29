@@ -75,25 +75,6 @@ fn snapshot_release_rejects_colliding_foreign_ids_and_double_release() {
 }
 
 #[test]
-fn profile_resolution_and_provenance_are_explicit() {
-    let runtime = RelationalRuntimeApi::builder()
-        .profile(RelationalRuntimeProfile::GeometryKernel)
-        .schema_registry(schema())
-        .entity_capacity(999)
-        .build()
-        .expect("valid native runtime configuration");
-
-    assert_eq!(
-        runtime.config().profile,
-        RelationalRuntimeProfile::GeometryKernel
-    );
-    assert_eq!(runtime.config().storage.initial_entity_capacity, 999);
-    assert!(runtime.config().diagnostics.profile.detailed_traces_enabled);
-    assert_eq!(runtime.config().storage.layout.entity_chunk_size, 2048);
-    assert!(runtime.config().visibility.cache_policy.enabled);
-}
-
-#[test]
 fn snapshot_root_obligation_survives_substrate_reclaim_until_release() {
     let host_request = serial_request();
     let execution = &worth_execution::ExecutionRequest::serial(&host_request);

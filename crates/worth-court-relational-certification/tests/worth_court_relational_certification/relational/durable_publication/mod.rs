@@ -90,8 +90,6 @@ mod association_checkpoint_journeys;
 
 mod medium_publication_journeys;
 
-mod medium_member_retention;
-
 mod caller_association_journeys;
 
 mod recorded_original_checkpoint_journeys;
@@ -136,8 +134,6 @@ mod checkpoint_index_generations;
 mod checkpoint_index_lagging;
 mod checkpoint_index_recovery;
 mod checkpoint_lineage_authority;
-mod checkpoint_lineage_issuance;
-mod checkpoint_lineage_publication;
 
 mod checkpoint_catalog_originals;
 

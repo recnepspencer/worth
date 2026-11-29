@@ -42,31 +42,6 @@ impl CanonicalOwnedGraphSelection {
         )
         .ok()
     }
-    #[cfg(test)]
-    pub(crate) fn from_observed(
-        selected_basis: RelationalBranchBasisDescriptor,
-        model: EntityId,
-        current_entities: Vec<EntityId>,
-        transfer_participants: Vec<EntityId>,
-        selected_entities: Vec<SelectedEntity>,
-        current_relations: Vec<StructuralRelationRecord>,
-        selected_relations: Vec<StructuralRelationRecord>,
-        companion_retired: Vec<EntityId>,
-        companion_selected: Vec<SelectedEntity>,
-    ) -> Self {
-        Self {
-            _decoded_memory: None,
-            companion_retired,
-            companion_selected,
-            selected_basis,
-            model,
-            current_entities,
-            transfer_participants,
-            selected_entities,
-            current_relations,
-            selected_relations,
-        }
-    }
     pub(crate) fn transfer_participants(&self) -> impl Iterator<Item = EntityId> + '_ {
         self.transfer_participants.iter().copied()
     }
@@ -264,7 +239,3 @@ impl CanonicalOwnedGraphSelectionOwnerPort for CanonicalOwnedGraphSelection {
         self.targets()
     }
 }
-
-#[cfg(test)]
-#[path = "owned_graph_selection_format_tests.rs"]
-mod format_tests;

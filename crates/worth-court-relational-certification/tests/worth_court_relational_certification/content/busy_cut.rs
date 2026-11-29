@@ -24,7 +24,7 @@ impl RelationalDurableColdSource for ContendedCut {
         self.captures.fetch_add(1, Ordering::SeqCst);
         let contended = self
             .busy
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
                 left.checked_sub(1)
             });
         if contended.is_ok() {

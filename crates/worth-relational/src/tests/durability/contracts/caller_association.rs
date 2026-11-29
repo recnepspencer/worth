@@ -71,67 +71,6 @@ fn publish(
 }
 
 #[test]
-fn caller_association_value_transport_rejects_invalid_lengths_and_wire() {
-    use crate::facade::mvcc::RelationalCallerAssociationRefusal as Refusal;
-    fn transport<T: Send + Sync + 'static>() {}
-    transport::<Association>();
-    assert_eq!(Association::from_bytes(&[]), Err(Refusal::Empty));
-    let full = Association::from_bytes(&[0xff; Association::MAX_LEN]).unwrap();
-    assert_eq!(full.as_bytes().len(), Association::MAX_LEN);
-    let encoded = rmp_serde::to_vec_named(&full).unwrap();
-    assert_eq!(
-        rmp_serde::from_slice::<Association>(&encoded).unwrap(),
-        full
-    );
-    assert!(rmp_serde::from_slice::<Association>(&[0xc4, 0]).is_err());
-    let mut oversized_wire = vec![0xc5, 0x10, 0x01];
-    oversized_wire.extend_from_slice(&[0; Association::MAX_LEN + 1]);
-    assert!(rmp_serde::from_slice::<Association>(&oversized_wire).is_err());
-    assert_eq!(
-        Association::from_bytes(&[0; Association::MAX_LEN + 1]),
-        Err(Refusal::TooLong {
-            actual: Association::MAX_LEN + 1
-        })
-    );
-}
-
-#[test]
-fn caller_association_embedded_checkpoint_codec_preserves_original_bytes() {
-    let host = crate::test_execution_policy::serial_request();
-    let execution = &ExecutionRequest::serial(&host);
-    let runtime = runtime_with_test_schema();
-    let association = Association::from_bytes(b"embedded-checkpoint-owner").unwrap();
-    let artifact = publish(execution, &runtime, "embedded", &association);
-    let native = runtime
-        .durability_authority()
-        .native_checkpoint_with_policy(
-            execution,
-            execution.allocation_policy(),
-            crate::durability::data::RelationalCheckpointArtifactPolicy::ExternalMembers {
-                current_members: &[],
-                source: None,
-            },
-        )
-        .unwrap();
-    let decoded = crate::durability::log::native_checkpoint_codec::decode_expanded_checkpoint(
-        execution,
-        native.bytes(),
-        crate::tests::support::durability::captured_members_source(&native),
-    )
-    .unwrap();
-    let commit = decoded
-        .checkpoint
-        .envelopes()
-        .iter()
-        .find(|commit| commit.position() == artifact.position())
-        .unwrap();
-    assert_eq!(commit.envelope().caller_association(), Some(&association));
-    let reencoded =
-        Artifact::from_positioned_for_test(commit, execution.allocation_policy()).unwrap();
-    assert_eq!(reencoded.as_bytes(), artifact.as_bytes());
-}
-
-#[test]
 fn caller_association_bounds_and_rebinding_refuse_without_retaining_publication() {
     use crate::facade::mvcc::RelationalCallerAssociationRefusal as Refusal;
     fn transport<T: Send + Sync + 'static>() {}

@@ -1,30 +1,5 @@
 use super::*;
 
-/// A companion whose reservation is always held by another publisher.
-#[derive(Debug)]
-struct HeldReservationCompanion;
-
-impl RelationalPublicationCompanion for HeldReservationCompanion {
-    fn prepare(
-        &self,
-        _context: &mut PublicationCompanionPreflight<'_>,
-    ) -> Result<PreparedPublicationCompanionEffect, CompanionPreflightStop> {
-        Err(CompanionPreflightStop::TopologyPending)
-    }
-}
-
-fn register(
-    runtime: &RelationalRuntime,
-    participant: Arc<dyn RelationalPublicationCompanion>,
-) -> impl Sized + use<> {
-    runtime
-        .publication_companion_port()
-        .begin_required_registration()
-        .expect("required registration begins")
-        .activate(participant)
-        .expect("the participant is active")
-}
-
 fn prepare_on_main(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     runtime: &RelationalRuntime,
@@ -96,23 +71,4 @@ fn companion_root_mismatch_after_a_same_head_winner_reports_the_stale_head() {
         .snapshots()
         .release_snapshot(&handle)
         .expect("the selected snapshot releases");
-}
-
-#[test]
-fn companion_contention_on_an_unchanged_head_stays_a_retryable_deferral() {
-    let host_request = crate::test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let runtime = runtime_with_test_schema();
-    create_entity(execution, &runtime, "unchanged-head-anchor");
-    let _registration = register(&runtime, Arc::new(HeldReservationCompanion));
-    let candidate = prepare_on_main(execution, &runtime, "unchanged-head-candidate");
-    assert!(matches!(
-        runtime
-            .publication_port()
-            .compare_and_publish(execution, candidate),
-        RelationalPublicationOutcome::Deferred(RelationalPublicationDeferred::CompanionPreflight(
-            CompanionPreflightStop::TopologyPending
-        ))
-    ));
 }

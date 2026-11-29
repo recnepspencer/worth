@@ -32,14 +32,6 @@ impl<'runtime> StorageAccess<'runtime> {
         self.runtime.acquire_partition_edition()
     }
 
-    #[cfg(test)]
-    pub(crate) fn entity_slot_count(&self) -> usize {
-        self.current_edition()
-            .cells()
-            .map(|(_, region)| region.cell().slot_counts_for_test().0)
-            .sum()
-    }
-
     pub(crate) fn entity_chunk_size(&self) -> usize {
         self.runtime.config.storage.layout.entity_chunk_size.max(1)
     }

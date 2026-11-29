@@ -1,6 +1,5 @@
 //! New authored admission refuses incomplete, foreign, sibling, stale and stopped custody.
 use super::*;
-use crate::relational::durable_publication::branch_history_publications::create_entity_outcome_on_branch;
 use worth_relational::facade::{
     mvcc::RelationalTransactionIntent,
     transactions::{

@@ -80,10 +80,6 @@ pub(crate) fn demo_schema_registry() -> RelationalSchemaRegistry {
         .expect("demo schema registry")
 }
 
-pub(crate) fn main() {
-    // This example is a shared helper module for other examples.
-}
-
 pub(crate) fn create_entity(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     runtime: &worth_relational::facade::runtime::RelationalRuntime,

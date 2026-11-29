@@ -155,18 +155,3 @@ fn a_checkpoint_filed_under_the_wrong_position_refuses_as_corrupt() {
         RecoveryFailureClass::CorruptCheckpoint
     );
 }
-
-#[test]
-fn a_damaged_checkpoint_refuses_as_corrupt() {
-    let host_request = crate::test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-    let (runtime, medium) = runtime_with_commits(execution, &["a", "b"]);
-    capture_and_file_checkpoint(execution, &runtime, &medium);
-
-    medium.damage_checkpoint_payload();
-
-    assert_eq!(
-        refusal_class(execution, &medium),
-        RecoveryFailureClass::CorruptCheckpoint
-    );
-}

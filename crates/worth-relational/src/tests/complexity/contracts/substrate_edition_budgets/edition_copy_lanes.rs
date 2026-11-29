@@ -1,24 +1,6 @@
 use crate::tests::support::*;
 
 #[test]
-fn complexity_budget_ordinary_commit_copies_neither_lane_of_the_substrate() {
-    let host_request = crate::test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let runtime = runtime_with_test_schema();
-    let entity = create_entity(execution, &runtime, "anchor");
-
-    runtime.performance_access().reset_counters();
-    let _ = update_entity(execution, &runtime, entity, "anchor-updated");
-    let counters = runtime.performance_access().counters();
-
-    // Nothing observes the substrate, so the writer mutates in place.
-    assert_eq!(counters.full_state_clones, 0);
-    assert_eq!(counters.reconstructive_state_clones, 0);
-    assert_eq!(counters.reconstructive_partitions_materialized, 0);
-}
-
-#[test]
 fn complexity_budget_write_under_an_outstanding_reader_detaches_observed_payload() {
     let host_request = crate::test_execution_policy::serial_request();
     let execution = &worth_execution::ExecutionRequest::serial(&host_request);

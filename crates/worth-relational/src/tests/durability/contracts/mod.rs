@@ -22,7 +22,6 @@ mod native_checkpoint_restore_benchmark;
 mod record_allocation_recovery;
 mod recorded_component_checkpoint;
 mod rejected_and_parent_closure;
-mod retention_inspection_store;
 mod schema_transition_continuity;
 mod semantic_result;
 mod tail_checkpoint_validation;

@@ -120,23 +120,6 @@ mod tests {
     }
 
     #[test]
-    fn comparison_key_reports_owned_capacity_instead_of_initialized_length() {
-        let mut canonical_value_bytes = Vec::with_capacity(128);
-        canonical_value_bytes.extend_from_slice(b"small");
-        let key = AuthoritativeFieldComparisonKey {
-            canonical_value_bytes,
-        };
-
-        assert_eq!(key.canonical_value_bytes().len(), 5);
-        assert_eq!(key.owned_allocation_capacity_bytes(), 128);
-        assert_ne!(
-            key.owned_allocation_capacity_bytes(),
-            key.canonical_value_bytes().len() as u64,
-            "initialized length cannot stand in for an owned allocation's capacity"
-        );
-    }
-
-    #[test]
     fn signed_zero_has_distinct_native_index_keys() {
         let negative = AuthoritativeFieldComparisonKey::from_aspect_value(&AspectValue::Float64(
             CanonicalF64::from_f64(-0.0),

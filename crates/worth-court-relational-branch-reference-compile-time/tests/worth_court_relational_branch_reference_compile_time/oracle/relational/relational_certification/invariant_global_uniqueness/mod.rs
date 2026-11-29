@@ -86,6 +86,3 @@ fn global_uniqueness_uses_selected_branch_proposal_after_sibling_diverges() {
     assert_eq!(storm_values, oracle_vessel_call_signs(&oracle_storm));
     assert_eq!(main_values, oracle_vessel_call_signs(&oracle_main));
 }
-
-#[path = "semantic_oracle/mod.rs"]
-pub(crate) mod semantic_oracle;

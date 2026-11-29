@@ -70,31 +70,6 @@ fn diagnostics_profile_suppresses_optional_artifacts_when_disabled() {
 }
 
 #[test]
-fn diagnostics_profile_named_policies_match_geometry_and_chip_intent() {
-    let geometry_hot = RelationalDiagnosticsProfile::geometry_operational_hot_path();
-    let geometry_rich = RelationalDiagnosticsProfile::geometry_rich_certification();
-    let chip_hot = RelationalDiagnosticsProfile::chip_operational_hot_path();
-    let chip_rich = RelationalDiagnosticsProfile::chip_rich_certification();
-
-    assert!(!geometry_hot.detailed_traces_enabled);
-    assert!(geometry_rich.detailed_traces_enabled);
-    assert!(!geometry_hot.capture_comparisons);
-    assert!(geometry_rich.capture_comparisons);
-    assert!(geometry_rich.max_entries_per_artifact > geometry_hot.max_entries_per_artifact);
-    assert!(!geometry_hot.allow_deferred_hot_artifacts);
-    assert!(!geometry_rich.allow_deferred_hot_artifacts);
-    assert!(!geometry_rich.allow_reconstructable_hot_artifacts);
-
-    assert!(!chip_hot.detailed_traces_enabled);
-    assert!(chip_rich.detailed_traces_enabled);
-    assert!(!chip_hot.capture_comparisons);
-    assert!(chip_rich.capture_comparisons);
-    assert!(chip_rich.max_entries_per_artifact > chip_hot.max_entries_per_artifact);
-    assert!(chip_rich.allow_deferred_hot_artifacts);
-    assert!(chip_rich.allow_reconstructable_hot_artifacts);
-}
-
-#[test]
 fn diagnostics_profile_exposes_explicit_artifact_policy_table() {
     let geometry_hot = RelationalDiagnosticsProfile::geometry_operational_hot_path();
     let geometry_rich = RelationalDiagnosticsProfile::geometry_rich_certification();

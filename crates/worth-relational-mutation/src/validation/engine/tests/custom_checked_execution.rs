@@ -253,4 +253,3 @@ fn checked_custom_rule_stops_mid_scan_when_work_is_exhausted() {
 pub mod preparation;
 
 pub mod cancellation;
-pub mod memory;

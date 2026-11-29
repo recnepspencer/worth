@@ -21,5 +21,5 @@ use super::support::{
 use crate::facade::history::{BranchId, CommitId};
 use crate::facade::inspection::{
     HistoricalInspectionMode, InspectionAccessPath, InspectionAvailability, InspectionOrigin,
-    InspectionResolutionContext, InspectionScope, KindInspectionRequest, NeighborInspectionResult,
+    InspectionScope, KindInspectionRequest, NeighborInspectionResult,
 };

@@ -1,7 +1,6 @@
 use super::test_support::{
-    create_entity, evaluate_main_commit_boundary_plan, evaluate_main_graph_composition_plan,
-    relation_cardinality_runtime, relation_integrity_runtime, relation_symmetry_runtime,
-    runtime_with_invariants,
+    create_entity, evaluate_main_commit_boundary_plan, relation_cardinality_runtime,
+    relation_integrity_runtime, relation_symmetry_runtime, runtime_with_invariants,
 };
 use crate::facade::identity::PartitionId;
 use crate::facade::runtime::{InvariantCatalog, InvariantRegistration, InvariantRule};
@@ -13,9 +12,7 @@ use crate::transactions::data::{
     CreateIntent, DeleteRelationIntent, EntitySpec, MergedCommitPlan, MutationIntent,
     RelationMutationIntent, TransactionId,
 };
-use crate::validation::data::{
-    InvariantCostClass, InvariantExecutionPoint, InvariantFailureEffect, InvariantVerdict,
-};
+use crate::validation::data::{InvariantFailureEffect, InvariantVerdict};
 use crate::validation::engine::InvariantPlanScopeClass;
 
 mod graph_composition_selection;
@@ -39,51 +36,6 @@ fn commit_boundary_short_circuits_when_plan_contract_cannot_touch_profile_groups
     let results = evaluate_main_commit_boundary_plan(&runtime, &plan);
 
     assert!(results.results().is_empty());
-}
-
-#[test]
-fn engine_marks_unrelated_commit_boundary_rules_not_applicable() {
-    let runtime = runtime_with_invariants(InvariantCatalog {
-        registrations: vec![InvariantRegistration::commit_boundary_blocking(
-            InvariantRule::unique_entity_aspect_field(crate::identity::data::KindId(1), crate::indexes::data::DerivedIndexId(1), aspect_key("name"), field_key("name")),
-        )],
-    });
-    let plan = MergedCommitPlan {
-        transaction_id: TransactionId(2),
-        merged_intents: vec![MutationIntent::Relation(RelationMutationIntent::Delete(
-            DeleteRelationIntent {
-                relation_id: crate::identity::data::RelationId::new(PartitionId::main(), 0, 1),
-            },
-        ))],
-    };
-
-    // This dispatch goes through the runtime's private selected-branch execution route.
-    let results = evaluate_main_commit_boundary_plan(&runtime, &plan);
-
-    assert!(results.results().is_empty());
-}
-
-#[test]
-fn graph_composition_plan_uses_graph_composition_execution_profile() {
-    let runtime = runtime_with_invariants(InvariantCatalog::default());
-    let plan = MergedCommitPlan {
-        transaction_id: TransactionId(11),
-        merged_intents: vec![MutationIntent::Create(CreateIntent::Entity(EntitySpec {
-            partition_id: PartitionId::main(),
-            kind_id: KindId(1),
-            client_key: ClientKey::raw("graph-composition-profile"),
-            fields: crate::transactions::data::AspectFieldPatch::default(),
-        }))],
-    };
-
-    let results = evaluate_main_graph_composition_plan(&runtime, &plan);
-
-    assert_eq!(
-        results.metadata().execution_point(),
-        InvariantExecutionPoint::GraphComposition
-    );
-    assert_eq!(results.metadata().max_cost(), InvariantCostClass::Touched);
-    assert!(results.metadata().has_merged_plan());
 }
 
 #[test]

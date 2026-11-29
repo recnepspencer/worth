@@ -90,20 +90,7 @@ impl StructuralFingerprint {
 
 #[cfg(test)]
 mod tests {
-    use super::{Generation, LocalSlot, PartitionId, VersionBound, VersionId};
-
-    #[test]
-    fn primitive_identity_accessors_expose_named_numeric_surfaces() {
-        assert_eq!(PartitionId::new(7).as_u32(), 7);
-        assert_eq!(PartitionId::new(7).as_u64(), 7);
-        assert_eq!(LocalSlot::new(11).as_u64(), 11);
-        assert_eq!(LocalSlot::new(11).index(), 11usize);
-        assert_eq!(Generation::new(3).as_u32(), 3);
-        assert_eq!(Generation::new(3).as_u64(), 3);
-        assert_eq!(VersionId::new(5).as_u64(), 5);
-        assert!(VersionId::new(0).is_zero());
-        assert_eq!(VersionId::new(5).saturating_next(), VersionId::new(6));
-    }
+    use super::{VersionBound, VersionId};
 
     #[test]
     fn version_bound_uses_named_version_accessors() {

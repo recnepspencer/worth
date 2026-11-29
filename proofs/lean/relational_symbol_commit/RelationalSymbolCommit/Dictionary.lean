@@ -1,8 +1,8 @@
 -- Production Rust this model mirrors (`python3 specs/proof_mirror_check.py`):
 -- proof-mirror: crates/worth-relational-contracts/src/symbols/data/string_interner.rs:14-22 sha256:53e93a175e6efac45e11e93ce7ef1073ac8270f260b9cdd385cd9465ffb1c4b0
--- proof-mirror: crates/worth-relational-contracts/src/symbols/data/string_interner.rs:287-295 sha256:2e148bc0cd416849f3e3941f87e8b4ac57006bb898fa42f3c6f79ba1c51adb0c
--- proof-mirror: crates/worth-relational-contracts/src/symbols/data/string_interner.rs:338-367 sha256:e5aebdbed7d2efa475e7418c7e66a73d0b2269e1cca9560cf415883b73bb1458
--- proof-mirror: crates/worth-relational-contracts/src/symbols/data/string_interner.rs:369-382 sha256:e03100d2f83f8a7d278b1ce486e7e6afb04660a4c070f57e644c96835203e528
+-- proof-mirror: crates/worth-relational-contracts/src/symbols/data/string_interner.rs:270-278 sha256:2e148bc0cd416849f3e3941f87e8b4ac57006bb898fa42f3c6f79ba1c51adb0c
+-- proof-mirror: crates/worth-relational-contracts/src/symbols/data/string_interner.rs:321-350 sha256:e5aebdbed7d2efa475e7418c7e66a73d0b2269e1cca9560cf415883b73bb1458
+-- proof-mirror: crates/worth-relational-contracts/src/symbols/data/string_interner.rs:352-365 sha256:e03100d2f83f8a7d278b1ce486e7e6afb04660a4c070f57e644c96835203e528
 -- proof-mirror: crates/worth-relational-storage/src/runtime/state/subsystems/services/symbol_table/reservations.rs:69-76 sha256:3994c3b5220302f1de717ede0df963cac69cda8879d2dbd37faa32f262b77641
 -- proof-mirror: crates/worth-relational-storage/src/runtime/state/subsystems/services/symbol_table/reservations.rs:246-305 sha256:b194ffce419b924a8b4d9eaf483f8388ea9f42c934a20d1a79758d6477ec0f39
 

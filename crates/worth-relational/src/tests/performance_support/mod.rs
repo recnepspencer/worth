@@ -59,14 +59,6 @@ pub(super) fn assert_budget(
     );
 }
 
-pub(super) fn measurement_from(
-    started_at: Instant,
-    build_metrics: impl FnOnce() -> PerfMetricSet,
-) -> PerfMeasurement {
-    let elapsed_micros = started_at.elapsed().as_micros();
-    measurement_with_elapsed(elapsed_micros, build_metrics)
-}
-
 pub(super) fn measurement_with_elapsed(
     elapsed_micros: u128,
     build_metrics: impl FnOnce() -> PerfMetricSet,

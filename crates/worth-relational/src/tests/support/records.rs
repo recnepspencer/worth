@@ -285,7 +285,6 @@ pub(crate) use relations::{
 /// The fixture releases its initial result snapshot before lending the world.
 pub(crate) struct MemoryRecordPublicationWorld<'host, 'scope> {
     pub(crate) runtime: RelationalRuntime,
-    pub(crate) entity: crate::identity::data::EntityId,
     pub(crate) execution: worth_execution::ExecutionRequest<'host, 'scope>,
 }
 pub(crate) fn with_memory_record_publication<R>(
@@ -300,10 +299,6 @@ pub(crate) fn with_memory_record_publication<R>(
         .schema_registry(registry)
         .build()
         .expect("valid Memory record publication world");
-    let entity = create_entity(&execution, &runtime, name);
-    observe(MemoryRecordPublicationWorld {
-        runtime,
-        entity,
-        execution,
-    })
+    create_entity(&execution, &runtime, name);
+    observe(MemoryRecordPublicationWorld { runtime, execution })
 }

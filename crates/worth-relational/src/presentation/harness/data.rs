@@ -47,10 +47,6 @@ impl RelationalHarnessPlan {
     }
 }
 
-pub fn default_harness_expectations() -> RelationalHarnessExpectations {
-    RelationalHarnessExpectations::default()
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RelationalFixture {
     pub entities: Vec<FixtureEntity>,

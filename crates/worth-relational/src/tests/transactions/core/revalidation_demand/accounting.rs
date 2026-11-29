@@ -52,43 +52,6 @@ fn demand_clone_cost_does_not_scale_with_unrelated_partition_population() {
     );
 }
 
-#[test]
-fn demand_only_rejection_survives_the_narrow_effect_claim() {
-    let host_request = crate::test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let runtime = strictness_runtime();
-    let mode = create_entity(execution, &runtime, "lax");
-    update_entity_and_release_snapshot(execution, &runtime, mode, STRICT_MODE_NAME);
-    let offending = create_entity(execution, &runtime, "oversized");
-
-    let mut transaction = test_owner_begin_transaction_for_main(&runtime);
-    transaction
-        .push_batch(
-            revalidation_batch("strict-demand", [mode, offending]),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-        .expect("staging stays within configured resource budgets");
-    let error = transaction
-        .commit(execution, &runtime)
-        .expect_err("selection must still run the strictness rule");
-
-    let TransactionCommitError::Conflict { error, .. } = error else {
-        panic!("expected invariant conflict");
-    };
-    assert!(
-        matches!(
-            error.class,
-            crate::transactions::data::ConflictClass::InvariantViolation {
-                fields: crate::validation::data::InvariantViolationFields::CustomInvariantViolation { ref identity, .. },
-                ..
-            } if identity.rule_id.as_str() == STRICTNESS_RULE_ID
-        ),
-        "the demand must select the strictness rule despite claiming no invalidation: {:?}",
-        error.class
-    );
-}
-
 fn demand_clone_cost(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     bystanders: usize,

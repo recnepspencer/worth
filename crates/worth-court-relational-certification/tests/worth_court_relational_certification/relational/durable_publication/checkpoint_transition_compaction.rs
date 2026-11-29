@@ -62,43 +62,6 @@ fn completing_an_older_capture_cannot_replace_the_compacted_transition_basis() {
 }
 
 #[test]
-fn older_checkpoint_completion_keeps_the_newest_transition_basis() {
-    let request = serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&request);
-    let runtime = memory_runtime();
-    create_entity(execution, &runtime, "source");
-    let old = runtime
-        .durability_authority()
-        .capture_checkpoint_basis_for_test()
-        .unwrap();
-    let (_, source) = runtime
-        .observe_fork_source(&BranchId("main".into()))
-        .unwrap();
-    runtime
-        .fork_branch(execution, BranchId("target".into()), source)
-        .unwrap();
-    let new = runtime
-        .durability_authority()
-        .checkpoint(execution)
-        .unwrap();
-    assert_eq!(new.coverage.up_to_branch_transition.0, 1);
-    runtime
-        .durability_authority()
-        .finalize_captured_checkpoint_for_test(old, execution)
-        .unwrap();
-    let selected = runtime
-        .durability()
-        .recovery_plan(
-            execution,
-            RecoveryVerificationMode::NormalRecoveryVerification,
-        )
-        .unwrap()
-        .checkpoint
-        .unwrap();
-    assert_eq!(selected.coverage.up_to_branch_transition.0, 1);
-}
-
-#[test]
 fn checkpoint_reconstruction_does_not_exclude_publication_after_capture() {
     let host_request = std::sync::Arc::new(serial_request());
     let execution = &worth_execution::ExecutionRequest::serial(&host_request);

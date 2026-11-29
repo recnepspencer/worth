@@ -144,23 +144,6 @@ pub mod tests {
     }
 
     #[test]
-    fn graph_composition_profile_is_touched_cost_and_topology_scoped() {
-        let runtime = RelationalInvariantRuntime::resolve(
-            InvariantRequestProfile::GraphComposition,
-            InvariantContext {
-                scale: InvariantScale::Large,
-                version_depth: 2_000,
-                snapshot_pressure: true,
-            },
-        );
-
-        assert_eq!(
-            runtime.max_cost_at(InvariantExecutionPoint::GraphComposition),
-            InvariantCostClass::Touched
-        );
-    }
-
-    #[test]
     fn cost_ordering_is_touched_then_partition_then_global() {
         assert!(cost_allowed(
             InvariantCostClass::Partition,

@@ -4,7 +4,6 @@ mod co_anchors;
 mod corruption_subjects;
 mod independent_source;
 mod legacy_history_open;
-mod legacy_history_recorder;
 mod live_members;
 mod owned_routes;
 mod refusals;

@@ -1,10 +1,7 @@
 mod certification;
-mod deterministic_matrix;
 mod recovery;
 mod replay_parity;
 mod savepoint_residue;
-mod snapshot_stability;
 mod subscriber_failures;
 mod subscriber_resume;
 mod support;
-mod window_boundaries;

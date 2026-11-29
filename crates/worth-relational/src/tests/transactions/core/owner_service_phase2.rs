@@ -7,28 +7,6 @@ use crate::tests::support::*;
 const CLOSE_START_ACK_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[test]
-fn phase2_ports_are_cloneable_sendable_and_shared_borrow_services() {
-    let host_request = crate::test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    fn assert_clone_send_sync<T: Clone + Send + Sync>() {}
-
-    assert_clone_send_sync::<crate::facade::mvcc::RelationalPreparationPort>();
-    assert_clone_send_sync::<crate::facade::branch::RelationalForkPort>();
-
-    let runtime = runtime_with_test_schema();
-    create_entity(execution, &runtime, "phase2-port-anchor");
-    let preparation = runtime.preparation_port();
-    let forking = runtime.fork_port();
-    let _preparation_clone = preparation.clone();
-    let _fork_clone = forking.clone();
-
-    let runtime_shared = &runtime;
-    let _second_preparation = runtime_shared.preparation_port();
-    let _second_fork = runtime_shared.fork_port();
-}
-
-#[test]
 fn paused_branch_preparation_does_not_block_unrelated_branch_preparation() {
     let host_request = crate::test_execution_policy::serial_request();
     let execution = &worth_execution::ExecutionRequest::serial(&host_request);

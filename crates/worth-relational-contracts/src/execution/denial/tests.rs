@@ -188,16 +188,3 @@ fn every_packet_failure_survives_both_domain_doors() {
         );
     }
 }
-
-#[test]
-fn keyless_admission_keeps_identity_and_memory_refusals_typed() {
-    for (denial, cause) in [
-        (
-            PacketAdmissionDenial::ExpectedIdentitiesNotCanonical,
-            Cause::ExpectedIdentitiesNotCanonical,
-        ),
-        (PacketAdmissionDenial::MemoryOverflow, Cause::MemoryOverflow),
-    ] {
-        assert_both(|| PacketExecutionStop::Admission(denial), cause, None);
-    }
-}

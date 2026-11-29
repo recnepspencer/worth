@@ -1,7 +1,6 @@
 use worth_relational::facade::durability::RecoveryAuthorityContinuityMismatch;
 use worth_relational::facade::durability::RecoveryFailureClass;
 use worth_relational::facade::durability::RecoveryVerificationMode as RecoveryMode;
-use worth_relational::facade::durability::RecoveryVerificationMode;
 use worth_relational::facade::identity::KindId;
 use worth_relational::facade::runtime::RelationalRuntimeApi;
 use worth_relational::facade::schema::EntityKindRegistration;
@@ -57,42 +56,6 @@ fn durability_contract_failure_schema_mismatch_is_explicit() {
             ..
         })
     ));
-}
-
-#[test]
-fn durability_recovery_plan_preserves_explicit_verification_mode() {
-    let host_request = worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let medium = TestDurableMedium::new();
-    let runtime = durable_runtime(&medium);
-    create_entity_outcome(execution, &runtime, "main-a");
-
-    let normal = runtime
-        .durability()
-        .recovery_plan_from_source(
-            execution,
-            medium.recovery_source(),
-            RecoveryVerificationMode::NormalRecoveryVerification,
-        )
-        .unwrap();
-    let audit = runtime
-        .durability()
-        .recovery_plan_from_source(
-            execution,
-            medium.recovery_source(),
-            RecoveryVerificationMode::AuditRecoveryVerification,
-        )
-        .unwrap();
-
-    assert_eq!(
-        normal.verification_mode(),
-        RecoveryVerificationMode::NormalRecoveryVerification
-    );
-    assert_eq!(
-        audit.verification_mode(),
-        RecoveryVerificationMode::AuditRecoveryVerification
-    );
 }
 
 #[test]

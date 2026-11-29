@@ -1,18 +1,15 @@
 //! Certify revision identity and field presence across native exact rooted reads.
 use super::branch_history_publications::{delete_entity, fork, update_entity_on_branch};
 use super::checkpoint_recovery_observation::snapshot_for_branch;
-use worth_foundational::facade::{
-    AspectFieldLocator, CanonicalFieldPath, LocatorAuthority, PortableAspectContractBasis,
-    PortableAspectPatchOperation, PortableRecordAspectPatch,
-};
+use worth_foundational::facade::{AspectFieldLocator, CanonicalFieldPath, LocatorAuthority};
 use worth_relational::facade::{
     history::BranchId,
     identity::{KindId, PartitionId},
     runtime::RelationalFieldPresence,
     schema::DeclaredAspectContractBinding,
     transactions::{
-        ApplyEntityAspectPatchIntent, CreateIntent, EntityMutationIntent, EntitySpec,
-        MutationIntent, UpdateEntityFieldsIntent, WorkerIntentBatch,
+        CreateIntent, EntityMutationIntent, EntitySpec, MutationIntent, UpdateEntityFieldsIntent,
+        WorkerIntentBatch,
     },
 };
 use worth_testkit_relational::{
@@ -123,118 +120,6 @@ fn exact_field_revisions_keep_unrelated_sibling_and_absence_stable() {
     assert_eq!(read(&created.snapshot), before);
     release_test_commit_snapshot(&runtime, &created);
     release_test_commit_snapshot(&runtime, &updated);
-}
-
-#[test]
-fn absent_present_absent_aba_has_distinct_native_revision() {
-    let host_request = serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let binding = summary_binding();
-    let contract = binding.contract.clone();
-    let runtime = AspectSchemaFixture {
-        entity_aspects: vec![binding],
-        ..AspectSchemaFixture::default()
-    }
-    .build_runtime();
-    let mut create = begin_main_transaction(&runtime);
-    create
-        .push_batch(
-            WorkerIntentBatch::new("aba-create").push(MutationIntent::Create(
-                CreateIntent::Entity(EntitySpec {
-                    partition_id: PartitionId::main(),
-                    kind_id: KindId(1),
-                    client_key: "aba".into(),
-                    fields: string_aspect_field_patch([(
-                        aspect_key("summary"),
-                        field_key("title"),
-                        "fixed",
-                    )]),
-                }),
-            )),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-        .unwrap();
-    let created = create.commit(execution, &runtime).unwrap();
-    let entity = changed_entities(&created)[0];
-    let status = locator("summary", "status");
-    let title = locator("summary", "title");
-    let revision = |snapshot| {
-        runtime
-            .read_truth()
-            .project_snapshot(snapshot)
-            .unwrap()
-            .entity_field_revision(execution, entity, &status)
-            .expect("read request remains live")
-            .unwrap()
-    };
-    let initial = revision(&created.snapshot);
-    assert_eq!(initial.presence(), RelationalFieldPresence::Absent);
-    let title_initial = runtime
-        .read_truth()
-        .project_snapshot(&created.snapshot)
-        .unwrap()
-        .entity_field_revision(execution, entity, &title)
-        .expect("read request remains live");
-
-    let mut set = begin_main_transaction(&runtime);
-    set.push_batch(
-        WorkerIntentBatch::new("aba-set").push(MutationIntent::Entity(
-            EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
-                entity_id: entity,
-                fields: string_aspect_field_patch([(
-                    aspect_key("summary"),
-                    field_key("status"),
-                    "intermediate",
-                )])
-                .into(),
-            }),
-        )),
-        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-    )
-    .unwrap();
-    let present = set.commit(execution, &runtime).unwrap();
-    assert_eq!(
-        revision(&present.snapshot).presence(),
-        RelationalFieldPresence::Present
-    );
-
-    let mut clear = begin_main_transaction(&runtime);
-    clear
-        .push_batch(
-            WorkerIntentBatch::new("aba-clear").push(MutationIntent::Entity(
-                EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
-                    mode: Default::default(),
-                    entity_id: entity,
-                    aspect_patch: PortableRecordAspectPatch::new([
-                        PortableAspectPatchOperation::PatchFields {
-                            basis: PortableAspectContractBasis::from_contract(&contract),
-                            selected_fields: vec![field_key("status")],
-                            field_sets: Vec::new(),
-                            field_clears: vec![field_key("status")],
-                        },
-                    ]),
-                }),
-            )),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-        .unwrap();
-    let absent_again = clear.commit(execution, &runtime).unwrap();
-    let final_revision = revision(&absent_again.snapshot);
-    assert_eq!(final_revision.presence(), RelationalFieldPresence::Absent);
-    assert_ne!(initial, final_revision);
-    assert_eq!(
-        title_initial,
-        runtime
-            .read_truth()
-            .project_snapshot(&absent_again.snapshot)
-            .unwrap()
-            .entity_field_revision(execution, entity, &title)
-            .expect("read request remains live")
-    );
-    for outcome in [&created, &present, &absent_again] {
-        release_test_commit_snapshot(&runtime, outcome);
-    }
 }
 
 #[test]

@@ -145,7 +145,7 @@ fn retired_materialized_c1_base_materializes_one_rep_and_aliases_peers() {
         worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request();
     let request = &ExecutionRequest::serial(&host);
     let medium = TestDurableMedium::new();
-    let mut producer = durable_named_runtime(&medium, u64::MAX / 4);
+    let producer = durable_named_runtime(&medium, u64::MAX / 4);
     let main = producer.main_branch_identity().branch_id().clone();
 
     let base_keys: Vec<String> = (0..300).map(|i| format!("matrep-base-{i:03}")).collect();
