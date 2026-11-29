@@ -67,6 +67,6 @@ mod tests {
             None,
             "retry exhaustion is derived routing meaning, not a settleable result"
         );
-        assert_eq!(decode_transition_outcome(11), None);
+        assert_eq!(decode_transition_outcome(12), None);
     }
 }
