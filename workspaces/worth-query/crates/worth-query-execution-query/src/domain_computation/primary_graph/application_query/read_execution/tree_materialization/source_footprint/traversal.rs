@@ -64,8 +64,6 @@ impl<'a> FootprintTraversal<'a> {
     #[allow(clippy::too_many_arguments)]
     pub fn collect(
         &mut self,
-        execution: &ExecutionRequest<'_, '_>,
-        projection: &VisibilityProjectionView,
         graph: &WorthQueryPrimaryGraphLayout,
         contract: &WorthQueryInstalledGraphReadContract,
         governance: &WorthQueryApplicationQueryGovernance,
@@ -75,14 +73,11 @@ impl<'a> FootprintTraversal<'a> {
         storage: &MaterialFootprintStorage<'_, '_, '_>,
     ) -> Result<(), WorthQueryApplicationReadExecutionDenial> {
         let Some(maximum_depth) = self.nested_depth else {
-            collect_node_content(
-                execution, projection, graph, contract, governance, root, work, footprint, storage,
-            )?;
+            collect_node_content(graph, contract, governance, root, work, footprint, storage)?;
             for relation in root.relations() {
                 for child in relation.rows() {
                     collect_node_content(
-                        execution, projection, graph, contract, governance, child, work, footprint,
-                        storage,
+                        graph, contract, governance, child, work, footprint, storage,
                     )?;
                 }
             }
@@ -93,8 +88,7 @@ impl<'a> FootprintTraversal<'a> {
             work.checkpoint(frame.node.result_path())?;
             if !frame.entered {
                 collect_node_content(
-                    execution, projection, graph, contract, governance, frame.node, work,
-                    footprint, storage,
+                    graph, contract, governance, frame.node, work, footprint, storage,
                 )?;
                 frame.entered = true;
             }

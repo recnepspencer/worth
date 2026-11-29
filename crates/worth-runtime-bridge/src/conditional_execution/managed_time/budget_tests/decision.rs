@@ -144,7 +144,8 @@ fn managed_trigger(factory: &impl Fn(BridgeConditionalRetentionBudget) -> Owner)
         let evidence = result.unwrap();
         assert_eq!(contacts, 1);
         assert!(evidence.retains_triggering_correspondence(trigger.change_set()));
-        assert_eq!(ledger.usage().2, resident + trigger_bytes + decision);
+        let session = layout::arc::<crate::conditional_execution::managed_wake_execution::RetainedWakeSession>();
+        assert_eq!(ledger.usage().2, resident + trigger_bytes + decision + session);
         let seed = evidence.retain_for_reentry();
         drop(evidence);
         let reentered = owner

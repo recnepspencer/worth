@@ -2,6 +2,7 @@
 use crate::aggregate_identity::pinned_witness::RelationalAdjacencyDirection;
 use crate::execution::denial_cause::RelationalExecutionDenialCause;
 use crate::identity::data::{EntityId, KindId};
+use crate::indexes::data::definition::DerivedIndexId;
 use worth_foundational::expression_api::{CompiledExpression, ExpressionProfile, ExpressionSchema};
 use worth_foundational::facade::{AspectFieldLocator, AspectValue, ScalarAspectType};
 
@@ -11,6 +12,7 @@ pub struct QueryCollectionScope<'a> {
     pub kind: KindId,
     pub predicate: QueryRowPredicate<'a>,
     pub related: &'a [QueryRelatedPredicate<'a>],
+    pub relation_fields: &'a [QueryRelationFieldPredicate<'a>],
 }
 
 #[derive(Default)]
@@ -52,6 +54,17 @@ pub struct QueryRelatedPredicate<'a> {
     pub polarity: QueryRelatedPolarity,
     pub target_kind: KindId,
     pub target: QueryRowPredicate<'a>,
+}
+
+/// Exact equality on an edge field, constrained to the kind of the opposite endpoint.
+pub struct QueryRelationFieldPredicate<'a> {
+    pub index: DerivedIndexId,
+    pub relation_kind: KindId,
+    pub locator: &'a AspectFieldLocator,
+    pub expected: &'a AspectValue,
+    pub direction: worth_foundational::facade::RelationDirection,
+    pub polarity: QueryRelatedPolarity,
+    pub target_kind: KindId,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

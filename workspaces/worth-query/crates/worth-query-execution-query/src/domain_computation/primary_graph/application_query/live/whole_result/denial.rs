@@ -5,7 +5,7 @@ use super::super::lease::validation::{open_denial, subscription_capacity_denial}
 use super::super::outcome::{
     WorthQueryApplicationLiveOpenDenial, WorthQueryApplicationLiveOpenDenialKind,
 };
-use super::footprint::FootprintStop;
+use super::recipe::FootprintStop;
 use super::{
     WorthQueryApplicationWholeResultLiveLease, WorthQueryApplicationWholeResultLiveOutcome,
 };
@@ -201,9 +201,7 @@ impl<Schema, Query, Parameters, QueryResult, Principal, PrincipalIdentity, Scope
             }
             AdmissionKind::StaleScope
             | AdmissionKind::ForeignScope
-            | AdmissionKind::ScopeTypeMismatch => {
-                self.terminate_outcome(Outcome::StaleScope)
-            }
+            | AdmissionKind::ScopeTypeMismatch => self.terminate_outcome(Outcome::StaleScope),
             AdmissionKind::Authorization(_) => {
                 let auth = denial.into_authorization_denial().unwrap_or_else(|| {
                     WorthQueryOperationAuthorizationDenial::inconsistent(self.query.name())

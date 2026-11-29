@@ -115,6 +115,12 @@ impl ScopedRecipeRegistry {
     }
 }
 
+impl RecipeRegistration {
+    pub(super) fn branch(&self) -> &BranchId {
+        &self.owner.branch
+    }
+}
+
 impl Drop for RecipeRegistration {
     fn drop(&mut self) {
         if let Some(registry) = self.owner.registry.upgrade() {

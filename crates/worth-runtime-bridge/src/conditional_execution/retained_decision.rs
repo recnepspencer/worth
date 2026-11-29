@@ -71,6 +71,7 @@ impl super::execution_view::BridgeConditionalExecutionView<'_> {
             query_capability_identity: request.query_capability_identity,
             reentry_counters: counters,
             performed_signal_invalidation: None,
+            managed_session: None,
         })
     }
 

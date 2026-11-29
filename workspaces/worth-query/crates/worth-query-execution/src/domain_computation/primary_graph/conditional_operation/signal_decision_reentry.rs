@@ -1,17 +1,17 @@
 use worth_runtime_bridge::facade::BridgeConditionalExecutionView;
 use worth_runtime_bridge::facade::{
-    BridgeConditionalDecisionEvidence, BridgeManagedConditionalExecutionRequest,
-    BridgeManagedDueWake,
+    BridgeConditionalDecisionEvidence, BridgeManagedConditionalComputeInput,
+    BridgeManagedConditionalExecutionRequest, BridgeManagedDueWake,
 };
-
-use super::predicate_admission::QueryConditionalComputeContext;
 
 pub use worth_query_execution_query::facade::domain_computation::primary_graph::conditional_operation::WorthQueryConditionalTruthBasis;
 
 mod retained_decision;
 pub(super) use retained_decision::{
-    WorthQueryOperationBackpressureCause, WorthQueryRetainedConditionalDecision,
+    ConditionalWakeProgress, WorthQueryOperationBackpressureCause,
+    WorthQueryRetainedConditionalDecision,
 };
+use ConditionalWakeProgress as Progress;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct WorthQueryConditionalContinuationIdentity {
@@ -49,100 +49,30 @@ pub(super) fn retained_decision_counts(
     wakes: &[WorthQueryRetainedConditionalWake],
 ) -> WorthQueryConditionalDecisionCounts {
     let mut counts = WorthQueryConditionalDecisionCounts::default();
+    use WorthQueryRetainedConditionalDecision as Decision;
     for wake in wakes {
-        let _intent_revision = wake.due.revision();
         match &wake.decision {
-            WorthQueryRetainedConditionalDecision::OperationCleanupRequired(evidence, cleanup) => {
-                let _ = (evidence, cleanup);
-                counts.failed += 1;
-            }
-            WorthQueryRetainedConditionalDecision::OperationPreparationPending(
-                evidence,
-                pending,
-            ) => {
-                let _ = (evidence, pending);
-                counts.failed += 1;
-            }
-            WorthQueryRetainedConditionalDecision::OperationPreparationRefused(
-                evidence,
-                refused,
-            ) => {
-                let _ = (evidence, refused);
-                counts.failed += 1;
-            }
-            WorthQueryRetainedConditionalDecision::OperationProductStale(evidence, stale) => {
-                let _decision = evidence.signal().class();
-                let _expected_product = stale.expected_product();
-                counts.failed += 1;
-            }
-            WorthQueryRetainedConditionalDecision::OperationNoEffect(evidence, cause) => {
-                let _decision = evidence.signal().class();
-                let _typed_no_effect_cause = cause;
-                counts.failed += 1;
-            }
-            WorthQueryRetainedConditionalDecision::Eligible(evidence) => {
-                let _decision = evidence.signal().class();
-                counts.eligible += 1;
-            }
-            WorthQueryRetainedConditionalDecision::Suppressed(evidence) => {
-                let _decision = evidence.signal().class();
-                counts.suppressed += 1;
-            }
-            WorthQueryRetainedConditionalDecision::Deferred(evidence) => {
-                let _decision = evidence.signal().class();
-                counts.deferred += 1;
-            }
-            WorthQueryRetainedConditionalDecision::OperationBackpressured(evidence, cause) => {
-                let _decision = evidence.signal().class();
-                let _typed_backpressure_cause = cause;
-                counts.deferred += 1;
-            }
-            WorthQueryRetainedConditionalDecision::OperationControlStopped(evidence, cause) => {
-                let _decision = evidence.signal().class();
-                let _typed_control_stop = cause;
-                counts.failed += 1;
-            }
-            WorthQueryRetainedConditionalDecision::OperationTerminalFailure(evidence, cause) => {
-                let _decision = evidence.signal().class();
-                let _typed_terminal_failure = cause;
-                counts.failed += 1;
-            }
-            WorthQueryRetainedConditionalDecision::OperationProductUnpublished(
-                evidence,
-                custody,
-                _,
-            ) => {
-                let _decision = evidence.signal().class();
-                let _custody = custody;
-                counts.failed += 1;
-            }
-            WorthQueryRetainedConditionalDecision::OperationExecutionControlRetryable(
-                evidence,
-                kind,
-            ) => {
-                let _ = (evidence, kind);
-                counts.failed += 1;
-            }
-            WorthQueryRetainedConditionalDecision::OperationCommitRetryable(evidence, kind) => {
-                let _ = (evidence, kind);
-                counts.failed += 1;
-            }
-            WorthQueryRetainedConditionalDecision::OperationRetryable(evidence, detail)
-            | WorthQueryRetainedConditionalDecision::OperationIndeterminate(evidence, detail) => {
-                let _decision = evidence.signal().class();
-                let _failure_cause = detail;
-                counts.failed += 1;
-            }
-            WorthQueryRetainedConditionalDecision::OperationCommitted(_, _)
-            | WorthQueryRetainedConditionalDecision::OperationAlreadyCommitted(_, _)
-            | WorthQueryRetainedConditionalDecision::OperationRetiredNoEffect(_) => {}
-            WorthQueryRetainedConditionalDecision::InterruptedDuringReentry => {
-                counts.failed += 1;
-            }
-            WorthQueryRetainedConditionalDecision::Failed(cause) => {
-                let _failure_kind = cause.kind();
-                counts.failed += 1;
-            }
+            Decision::Evaluated(_, progress) => match progress {
+                Progress::Eligible => counts.eligible += 1,
+                Progress::Suppressed => counts.suppressed += 1,
+                Progress::Deferred | Progress::Backpressured(_) => counts.deferred += 1,
+                Progress::Committed(_)
+                | Progress::AlreadyCommitted(_)
+                | Progress::RetiredNoEffect => {}
+                Progress::PreparationPending(_)
+                | Progress::PreparationRefused(_)
+                | Progress::CleanupRequired(_)
+                | Progress::ProductStale(_)
+                | Progress::NoEffect(_)
+                | Progress::Retryable(_)
+                | Progress::CommitRetryable(_)
+                | Progress::ExecutionControlRetryable(_)
+                | Progress::ControlStopped(_)
+                | Progress::TerminalFailure(_)
+                | Progress::ProductUnpublished(..)
+                | Progress::Indeterminate(_) => counts.failed += 1,
+            },
+            Decision::InterruptedDuringReentry | Decision::Failed(_) => counts.failed += 1,
         }
     }
     counts
@@ -162,34 +92,18 @@ pub(super) fn evaluate_due_wake(
     >,
 ) -> WorthQueryRetainedConditionalWake {
     let attempt = due.signal_ready_ordinal();
-    // A due wake is a fresh occurrence: its output always advances past the
-    // node's current version, however deliveries or earlier wakes moved it.
-    let mut compute = QueryConditionalComputeContext::fresh(attempt);
-    let lowering = signal_basis.installed_lowering_ref();
-    let result = bridge.execute_managed_due_wake(
+    let (decision, last_signal_decision) = decide_due_wake(
         execution,
-        BridgeManagedConditionalExecutionRequest {
-            due_wake: &due,
-            lowering,
-            signal_basis,
-            query_binding_identity,
-            query_capability_identity,
-            snapshot_identity: &truth.snapshot_projection(),
-            truth_branch_identity: Some(&truth.branch_projection()),
-            bridge_snapshot_identity: Some(truth.snapshot()),
-            triggering_correspondence,
-            attempt,
-        },
-        &mut compute,
+        bridge,
+        &due,
+        signal_basis,
+        query_binding_identity,
+        query_capability_identity,
+        truth,
+        triggering_correspondence,
+        None,
+        attempt,
     );
-    let last_signal_decision = result
-        .as_ref()
-        .ok()
-        .map(|evidence| super::execution_provenance::signal_decision(evidence.signal().class()));
-    let decision = match result {
-        Ok(evidence) => classify(evidence),
-        Err(denial) => WorthQueryRetainedConditionalDecision::Failed(denial),
-    };
     WorthQueryRetainedConditionalWake {
         lifecycle_token: Default::default(),
         due,
@@ -204,59 +118,13 @@ pub(super) fn evaluate_due_wake(
     }
 }
 
-pub(super) fn reconsider_retained_wake(
-    execution: worth_execution::ExecutionRequest<'_, '_>,
-
-    bridge: &BridgeConditionalExecutionView<'_>,
-    wake: &mut WorthQueryRetainedConditionalWake,
-    signal_basis: &worth_runtime_bridge::facade::BridgeConditionalSignalBasisBinding,
-    query_binding_identity: &str,
-    query_capability_identity: u64,
-    truth: &WorthQueryConditionalTruthBasis,
-    triggering_correspondence: Option<
-        &worth_runtime_bridge::facade::BridgeCorrespondenceDeliveryReceipt,
-    >,
-) {
-    if !matches!(
-        wake.decision,
-        WorthQueryRetainedConditionalDecision::Suppressed(_)
-            | WorthQueryRetainedConditionalDecision::Deferred(_)
-    ) {
-        return;
-    }
-    wake.attempt = wake.attempt.saturating_add(1);
-    let mut compute = QueryConditionalComputeContext::fresh(wake.attempt);
-    let lowering = signal_basis.installed_lowering_ref();
-    let result = bridge.execute_managed_due_wake(
-        execution,
-        BridgeManagedConditionalExecutionRequest {
-            due_wake: &wake.due,
-            lowering,
-            signal_basis,
-            query_binding_identity,
-            query_capability_identity,
-            snapshot_identity: &truth.snapshot_projection(),
-            truth_branch_identity: Some(&truth.branch_projection()),
-            bridge_snapshot_identity: Some(truth.snapshot()),
-            triggering_correspondence,
-            attempt: wake.attempt,
-        },
-        &mut compute,
-    );
-    wake.last_signal_decision = result
-        .as_ref()
-        .ok()
-        .map(|evidence| super::execution_provenance::signal_decision(evidence.signal().class()));
-    wake.application_attempted = false;
-    wake.application_admission_canonical_work =
-        worth_query_installation::facade::WorthQueryCanonicalWorkEvidence::zero();
-    wake.decision = match result {
-        Ok(evidence) => classify(evidence),
-        Err(denial) => WorthQueryRetainedConditionalDecision::Failed(denial),
-    };
+#[derive(Clone, Copy)]
+pub(super) enum WakeReconsideration {
+    InputChanged,
+    ExecutionDenied,
 }
 
-pub(super) fn reconsider_execution_denied_wake(
+pub(super) fn reconsider_retained_wake(
     execution: worth_execution::ExecutionRequest<'_, '_>,
     bridge: &BridgeConditionalExecutionView<'_>,
     wake: &mut WorthQueryRetainedConditionalWake,
@@ -267,25 +135,66 @@ pub(super) fn reconsider_execution_denied_wake(
     triggering_correspondence: Option<
         &worth_runtime_bridge::facade::BridgeCorrespondenceDeliveryReceipt,
     >,
+    trigger: WakeReconsideration,
 ) {
-    if !matches!(
-        &wake.decision,
-        WorthQueryRetainedConditionalDecision::Failed(denial)
+    use WorthQueryRetainedConditionalDecision::{Evaluated, Failed};
+    let preceding = match (trigger, &wake.decision) {
+        (
+            WakeReconsideration::InputChanged,
+            Evaluated(evidence, Progress::Suppressed | Progress::Deferred),
+        ) => Some(evidence),
+        (WakeReconsideration::ExecutionDenied, Failed(denial))
             if matches!(
                 denial.kind(),
                 worth_runtime_bridge::facade::BridgeConditionalDenialKind::ExecutionDenied(_)
-            )
-    ) {
-        return;
-    }
+            ) =>
+        {
+            None
+        }
+        _ => return,
+    };
+
     wake.attempt = wake.attempt.saturating_add(1);
-    let mut compute = QueryConditionalComputeContext::fresh(wake.attempt);
-    let lowering = signal_basis.installed_lowering_ref();
-    let result = bridge.execute_managed_due_wake(
+    (wake.decision, wake.last_signal_decision) = decide_due_wake(
+        execution,
+        bridge,
+        &wake.due,
+        signal_basis,
+        query_binding_identity,
+        query_capability_identity,
+        truth,
+        triggering_correspondence,
+        preceding,
+        wake.attempt,
+    );
+    wake.application_attempted = false;
+    wake.application_admission_canonical_work =
+        worth_query_installation::facade::WorthQueryCanonicalWorkEvidence::zero();
+}
+
+fn decide_due_wake(
+    execution: worth_execution::ExecutionRequest<'_, '_>,
+    bridge: &BridgeConditionalExecutionView<'_>,
+    due: &BridgeManagedDueWake,
+    signal_basis: &worth_runtime_bridge::facade::BridgeConditionalSignalBasisBinding,
+    query_binding_identity: &str,
+    query_capability_identity: u64,
+    truth: &WorthQueryConditionalTruthBasis,
+    triggering_correspondence: Option<
+        &worth_runtime_bridge::facade::BridgeCorrespondenceDeliveryReceipt,
+    >,
+    preceding: Option<&BridgeConditionalDecisionEvidence>,
+    attempt: u64,
+) -> (
+    WorthQueryRetainedConditionalDecision,
+    Option<super::WorthQueryConditionalSignalDecision>,
+) {
+    let mut compute = BridgeManagedConditionalComputeInput::new(attempt);
+    match bridge.reconsider_managed_due_wake(
         execution,
         BridgeManagedConditionalExecutionRequest {
-            due_wake: &wake.due,
-            lowering,
+            due_wake: due,
+            lowering: signal_basis.installed_lowering_ref(),
             signal_basis,
             query_binding_identity,
             query_capability_identity,
@@ -293,35 +202,34 @@ pub(super) fn reconsider_execution_denied_wake(
             truth_branch_identity: Some(&truth.branch_projection()),
             bridge_snapshot_identity: Some(truth.snapshot()),
             triggering_correspondence,
-            attempt: wake.attempt,
+            attempt,
         },
+        preceding,
         &mut compute,
-    );
-    wake.last_signal_decision = result
-        .as_ref()
-        .ok()
-        .map(|evidence| super::execution_provenance::signal_decision(evidence.signal().class()));
-    wake.application_attempted = false;
-    wake.application_admission_canonical_work =
-        worth_query_installation::facade::WorthQueryCanonicalWorkEvidence::zero();
-    wake.decision = match result {
-        Ok(evidence) => classify(evidence),
-        Err(denial) => WorthQueryRetainedConditionalDecision::Failed(denial),
-    };
+    ) {
+        Ok(evidence) => {
+            let signal = classify_bridge_signal(&evidence);
+            (classify(evidence, signal), Some(signal))
+        }
+        Err(denial) => (WorthQueryRetainedConditionalDecision::Failed(denial), None),
+    }
 }
 
-fn classify(evidence: BridgeConditionalDecisionEvidence) -> WorthQueryRetainedConditionalDecision {
-    match classify_bridge_signal(&evidence) {
+fn classify(
+    evidence: BridgeConditionalDecisionEvidence,
+    signal: super::WorthQueryConditionalSignalDecision,
+) -> WorthQueryRetainedConditionalDecision {
+    match signal {
         super::WorthQueryConditionalSignalDecision::Eligible => {
-            WorthQueryRetainedConditionalDecision::Eligible(evidence)
+            WorthQueryRetainedConditionalDecision::Evaluated(evidence, Progress::Eligible)
         }
         super::WorthQueryConditionalSignalDecision::DependencyUnchanged
         | super::WorthQueryConditionalSignalDecision::RevertedClean
         | super::WorthQueryConditionalSignalDecision::Suppressed => {
-            WorthQueryRetainedConditionalDecision::Suppressed(evidence)
+            WorthQueryRetainedConditionalDecision::Evaluated(evidence, Progress::Suppressed)
         }
         super::WorthQueryConditionalSignalDecision::Deferred => {
-            WorthQueryRetainedConditionalDecision::Deferred(evidence)
+            WorthQueryRetainedConditionalDecision::Evaluated(evidence, Progress::Deferred)
         }
     }
 }

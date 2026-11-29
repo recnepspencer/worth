@@ -41,6 +41,8 @@
 pub(crate) use worth_relational_branch::internal_port::{query, schema, snapshots, symbols};
 #[cfg(test)]
 pub(crate) use worth_relational_contracts::internal_port::canonical_basis_ready_sequence;
+#[doc(hidden)]
+pub use worth_relational_contracts::internal_port::query::data::collection_read_observation::observe_collection_reads_for_test;
 pub(crate) use worth_relational_contracts::internal_port::{
     aspect_wire, config, diagnostics, errors, graph_member, identity,
 };

@@ -97,7 +97,6 @@ pub fn attach_ordered_relation(
         relation,
         vec![children.len()],
         children,
-        None,
         work,
         vec![0],
         Vec::new(),

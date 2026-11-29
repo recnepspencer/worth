@@ -1,3 +1,4 @@
+use worth_runtime_bridge::facade::observe_scoped_recipe_edits_for_test;
 pub use crate::domain_computation::primary_graph::tests::application_query::derived_view::*;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountMembershipTag;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PublicAccountMembershipQuery;
@@ -252,7 +253,7 @@ fn certified_membership_changes_retain_clean_arcs_and_read_only_new_or_dirty_ent
         let after_v3 = change(after_v2.product(), &tag_locator, "open-v3");
         let mut first_reads = 0;
         let current = read_membership();
-        let retained = world
+        let (retained, edits) = observe_scoped_recipe_edits_for_test(|| world
             .application
             .reconcile_managed_derived_collection_pair_lazy(
                 &view,
@@ -268,7 +269,8 @@ fn certified_membership_changes_retain_clean_arcs_and_read_only_new_or_dirty_ent
                 |row| row.status().to_string(),
                 |_, body| SceneLabel(body.label().to_string()),
             )
-            .unwrap();
+            .unwrap());
+        assert_eq!((edits.inserted, edits.removed, edits.settled), (0, 0, 1));
         assert_eq!(
             (
                 first_reads,
@@ -288,7 +290,6 @@ fn certified_membership_changes_retain_clean_arcs_and_read_only_new_or_dirty_ent
                 .unwrap()
                 .unwrap()
         ));
-
         let after_none = change(after_v3.product(), &tag_locator, "none");
         let current = read_membership();
         assert!(current.rows()[0].members.is_empty());
@@ -314,10 +315,9 @@ fn certified_membership_changes_retain_clean_arcs_and_read_only_new_or_dirty_ent
             .get(&key)
             .unwrap()
             .is_none());
-
         let after_open = change(after_none.product(), &tag_locator, "open");
         let current = read_membership();
-        let added = world
+        let (added, edits) = observe_scoped_recipe_edits_for_test(|| world
             .application
             .reconcile_managed_derived_collection_pair_lazy(
                 &view,
@@ -330,7 +330,8 @@ fn certified_membership_changes_retain_clean_arcs_and_read_only_new_or_dirty_ent
                 |row| row.status().to_string(),
                 |_, body| SceneLabel(body.label().to_string()),
             )
-            .unwrap();
+            .unwrap());
+        assert_eq!((edits.inserted, edits.removed, edits.settled), (1, 0, 1));
         assert_eq!(
             (added.refreshed_entries(), added.retained_entries()),
             (1, 0)
@@ -393,7 +394,6 @@ fn certified_membership_changes_retain_clean_arcs_and_read_only_new_or_dirty_ent
         );
     }).expect("the membership fixture owns its installed host call");
 }
-
 #[path = "collection_locators/mod.rs"]
 pub mod collection_locators;
 #[path = "membership_rows/mod.rs"]

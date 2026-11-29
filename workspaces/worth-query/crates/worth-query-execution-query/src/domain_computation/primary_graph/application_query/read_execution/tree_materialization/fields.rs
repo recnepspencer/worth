@@ -14,6 +14,29 @@ pub fn project_fields(
 ) -> Result<Vec<WorthQueryApplicationProjectedField>, WorthQueryApplicationReadExecutionDenial> {
     for projection in fields {
         work.reads.record_fields(1);
+        if governance.is_disclosed(projection.slot_key_identity().as_ref()) {
+            let aspect = projection.aspect_key();
+            let field = projection.field_key();
+            if work
+                .witnesses
+                .field(record.entity_id(), aspect, field)
+                .is_none()
+            {
+                let revision = record
+                    .observed_field_revision(execution, aspect, field)
+                    .map_err(|cause| {
+                        super::super::relational_read_denial(cause, projection.result_path())
+                    })?;
+                super::read_witnesses::retain_field(
+                    record.entity_id(),
+                    aspect,
+                    field,
+                    revision,
+                    projection.result_path(),
+                    work,
+                )?;
+            }
+        }
         let Some(value) = field_presence::value(
             record.observe_aspect_field(projection.aspect_key(), projection.field_key()),
             projection.presence(),

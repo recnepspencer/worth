@@ -1,4 +1,5 @@
 //! Conditional posture projection for application commit deferrals.
+use crate::domain_computation::primary_graph::conditional_operation::signal_decision_reentry::ConditionalWakeProgress as Progress;
 
 use worth_runtime_bridge::facade::BridgeConditionalDecisionEvidence;
 
@@ -34,8 +35,8 @@ fn backpressured(
     evidence: BridgeConditionalDecisionEvidence,
     kind: Kind,
 ) {
-    wake.decision = WorthQueryRetainedConditionalDecision::OperationBackpressured(
+    wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
         evidence,
-        WorthQueryOperationBackpressureCause::ProviderCommit(kind),
+        Progress::Backpressured(WorthQueryOperationBackpressureCause::ProviderCommit(kind)),
     );
 }

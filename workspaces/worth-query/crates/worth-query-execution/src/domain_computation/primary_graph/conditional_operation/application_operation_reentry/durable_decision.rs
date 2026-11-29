@@ -9,6 +9,7 @@ use super::super::super::{
     WorthQueryPrimaryGraphApplicationRuntime,
 };
 use super::super::signal_decision_reentry::WorthQueryRetainedConditionalWake;
+use crate::domain_computation::primary_graph::conditional_operation::signal_decision_reentry::ConditionalWakeProgress as Progress;
 
 pub(in crate::domain_computation::primary_graph::conditional_operation) fn flush_record<
     Schema: worth_query_installation::facade::ApplicationSchema,
@@ -66,7 +67,7 @@ pub(in crate::domain_computation::primary_graph::conditional_operation) fn flush
     }
     let already_indeterminate = history.is_indeterminate(&key);
     let posture = match &mut wake.decision {
-        Decision::OperationCleanupRequired(_, cleanup) => {
+        Decision::Evaluated(_, Progress::CleanupRequired(cleanup)) => {
             let identity = cleanup
                 .obligation_identity()
                 .ok_or(QueryObligationDenial::UnknownObligation)?;
@@ -84,30 +85,30 @@ pub(in crate::domain_computation::primary_graph::conditional_operation) fn flush
             }
             Posture::CleanupRequired(identity)
         }
-        Decision::OperationRetryable(_, _) => {
+        Decision::Evaluated(_, Progress::Retryable(_)) => {
             if already_indeterminate {
                 return Ok(());
             }
             Posture::Retryable
         }
-        Decision::OperationCommitRetryable(_, _) => {
+        Decision::Evaluated(_, Progress::CommitRetryable(_)) => {
             if already_indeterminate {
                 return Ok(());
             }
             Posture::CommitRetryable
         }
-        Decision::OperationProductStale(_, _) => {
+        Decision::Evaluated(_, Progress::ProductStale(_)) => {
             if already_indeterminate {
                 return Ok(());
             }
             Posture::ProductStale
         }
-        Decision::OperationIndeterminate(_, _) => {
+        Decision::Evaluated(_, Progress::Indeterminate(_)) => {
             Posture::Indeterminate(history.retained_indeterminate_original(&key))
         }
-        Decision::OperationCommitted(_, _)
-        | Decision::OperationAlreadyCommitted(_, _)
-        | Decision::OperationRetiredNoEffect(_) => {
+        Decision::Evaluated(_, Progress::Committed(_))
+        | Decision::Evaluated(_, Progress::AlreadyCommitted(_))
+        | Decision::Evaluated(_, Progress::RetiredNoEffect) => {
             if runtime.take_refuse_next_decision_publication() {
                 return Err(QueryObligationDenial::PublicationUnresolved);
             }
@@ -115,17 +116,17 @@ pub(in crate::domain_computation::primary_graph::conditional_operation) fn flush
             wake.continuation_identity = None;
             return Ok(());
         }
-        Decision::Eligible(_)
-        | Decision::Suppressed(_)
-        | Decision::Deferred(_)
-        | Decision::OperationPreparationPending(_, _)
-        | Decision::OperationPreparationRefused(_, _)
-        | Decision::OperationProductUnpublished(_, _, _)
-        | Decision::OperationNoEffect(_, _)
-        | Decision::OperationExecutionControlRetryable(_, _)
-        | Decision::OperationBackpressured(_, _)
-        | Decision::OperationTerminalFailure(_, _)
-        | Decision::OperationControlStopped(_, _)
+        Decision::Evaluated(_, Progress::Eligible)
+        | Decision::Evaluated(_, Progress::Suppressed)
+        | Decision::Evaluated(_, Progress::Deferred)
+        | Decision::Evaluated(_, Progress::PreparationPending(_))
+        | Decision::Evaluated(_, Progress::PreparationRefused(_))
+        | Decision::Evaluated(_, Progress::ProductUnpublished(_, _))
+        | Decision::Evaluated(_, Progress::NoEffect(_))
+        | Decision::Evaluated(_, Progress::ExecutionControlRetryable(_))
+        | Decision::Evaluated(_, Progress::Backpressured(_))
+        | Decision::Evaluated(_, Progress::TerminalFailure(_))
+        | Decision::Evaluated(_, Progress::ControlStopped(_))
         | Decision::InterruptedDuringReentry
         | Decision::Failed(_) => return Ok(()),
     };

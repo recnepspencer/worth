@@ -1,7 +1,6 @@
 mod authoritative_clock_progression;
 mod bridge_clock_outcome;
 pub(crate) mod clock_source_observation;
-pub(crate) mod commit_watch;
 mod due_wake_retention;
 mod evaluation_affinity;
 mod evaluation_binding;
@@ -15,6 +14,7 @@ pub(crate) mod registry;
 mod resource_observation;
 mod runtime_rebinding;
 mod temporal_operation;
+mod touch_scope;
 pub(super) use super::clock_observation::{
     ErasedClockObservationOutcome, ErasedClockObservationReceipt,
     WorthQueryConditionalClockObservationFailureKind,
@@ -23,7 +23,7 @@ pub(super) use super::installation::ConditionalClockLease;
 pub(super) use super::signal_decision_reentry::WorthQueryConditionalTruthBasis;
 pub(in crate::domain_computation::primary_graph::conditional_operation) use clock_source_observation::isolate_clock_source;
 pub(in crate::domain_computation::primary_graph::conditional_operation) use due_wake_retention::prime_global_plateaus_for_test;
-pub(in crate::domain_computation::primary_graph::conditional_operation) use commit_watch::source_entity;
+pub(in crate::domain_computation::primary_graph::conditional_operation) use touch_scope::source_entity;
 pub(in crate::domain_computation::primary_graph::conditional_operation) use worth_runtime_bridge::facade::BridgePendingGranularInvalidations;
 pub(in crate::domain_computation::primary_graph) use installed_operation::{
     WorthQueryConditionalRetainedResourceCounts, WorthQueryInstalledConditionalOperation,

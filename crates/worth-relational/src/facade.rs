@@ -174,8 +174,9 @@ pub mod runtime {
         KeysetCursor, QueryAdjacencyWitness, QueryCollectionOrdering, QueryCollectionScope,
         QueryField, QueryFieldEquals, QueryOrderDirection, QueryOrderField, QueryPageAfter,
         QueryPageWindow, QueryPlanDenial, QueryPlanWitness, QueryRelatedPolarity,
-        QueryRelatedPredicate, QueryRowPredicate, QueryWhereFilter, RelationalQueryPlan,
-        RelationalQueryPlanResult,
+        QueryRelatedPredicate, QueryRelationFieldPredicate, QueryRelationFieldWitness,
+        QueryRowPredicate, QueryWhereFilter, RelatedQueryAdmission, RelationalQueryPlan,
+        RelationalQueryPlanResult, RelationalRelatedQueryPlan, RelationalRelatedQueryResult,
     };
     pub use crate::visibility::materialization::read_records::{
         AdjacencyTruthReadLimitExceeded, BoundedAdjacencyTruthRead, BoundedEntityKindTruthRead,
@@ -223,8 +224,8 @@ pub mod publication {
         PublishedRelationBirth, RecordStructuralChange,
     };
     pub use crate::publication::touch_window::{
-        CommitTouchEntities, CommitTouchFeed, CommitTouchInterest, CommitTouchPublication, CommitTouchWindow,
-        RelationMembership, TouchedCommit, TouchedCommits,
+        CommitTouchEntities, CommitTouchFeed, CommitTouchInterest, CommitTouchPublication,
+        CommitTouchWindow, RelationMembership, TouchedCommit, TouchedCommits,
     };
     pub use crate::publication::{
         PublicationArtifactsAccess, PublicationDiagnosticsAccess, PublicationPatchStreamAccess,
@@ -233,6 +234,8 @@ pub mod publication {
 }
 
 pub mod query {
+    #[doc(hidden)]
+    pub use crate::observe_collection_reads_for_test;
     pub use crate::query::data::index_parity_outcome::IndexParityVerifiedQueryOutcome;
     pub use crate::query::data::query_outcome::QueryExecutionOutcome;
     pub use crate::query::data::snapshot_pinned_plan::SnapshotPinnedQueryPlan;
@@ -243,6 +246,9 @@ pub mod query {
         QueryFragmentCounters, QueryLocalityClass, QueryOrderingContract, QueryParallelLegality,
         QueryParallelProfitability, QueryPlanContextId, QueryPlanEvidenceBasis, QueryScope,
         QuerySerialReason, QueryWorkerFragment, ReductionDiscipline,
+    };
+    pub use crate::visibility::materialization::read_records::reader::collection_plan::{
+        read_order, stable_read_order,
     };
 }
 

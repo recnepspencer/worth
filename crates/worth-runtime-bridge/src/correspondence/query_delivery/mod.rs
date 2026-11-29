@@ -1,4 +1,6 @@
 mod granular_invalidation;
+mod scoped_touches;
+pub use scoped_touches::BridgeScopedDeliveryTouches;
 mod outcome;
 mod pending_invalidations;
 mod performed_signal;

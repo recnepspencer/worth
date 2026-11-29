@@ -1,5 +1,6 @@
 //! Graceful handoff releases actual live clocks after retaining continuation data.
 use super::WorthQueryInstalledTemporalOperation;
+use crate::domain_computation::primary_graph::conditional_operation::signal_decision_reentry::ConditionalWakeProgress as Progress;
 use crate::domain_computation::primary_graph::{
     WorthQueryHomeRetirementDenial as Denial, WorthQueryHomeRetirementOwner as Owner,
     WorthQueryPrimaryGraphApplicationRuntime,
@@ -48,14 +49,14 @@ fn prepare_wake<Schema: worth_query_installation::facade::ApplicationSchema>(
 ) -> Result<(), Denial> {
     use super::super::signal_decision_reentry::WorthQueryRetainedConditionalDecision as Decision;
     request.consult().map_err(Denial::Execution)?;
-    if let Decision::OperationCleanupRequired(_, cleanup) = &mut wake.decision {
+    if let Decision::Evaluated(_, Progress::CleanupRequired(cleanup)) = &mut wake.decision {
         cleanup.retry_for_home(request);
     }
     super::super::application_operation_reentry::durable_decision::flush_record(
         runtime, request, wake,
     )
     .map_err(Denial::ManagedCleanup)?;
-    if let Decision::OperationCleanupRequired(_, cleanup) = &wake.decision
+    if let Decision::Evaluated(_, Progress::CleanupRequired(cleanup)) = &wake.decision
         && cleanup.pending_kind().is_some()
     {
         use crate::domain_computation::primary_graph::query_obligations::QueryObligationDenial;
@@ -67,20 +68,20 @@ fn prepare_wake<Schema: worth_query_installation::facade::ApplicationSchema>(
         ));
     }
     match &wake.decision {
-        Decision::Eligible(_)
-        | Decision::Suppressed(_)
-        | Decision::Deferred(_)
-        | Decision::OperationBackpressured(_, _)
-        | Decision::OperationCommitted(_, _)
-        | Decision::OperationAlreadyCommitted(_, _)
-        | Decision::OperationRetiredNoEffect(_) => Ok(()),
-        Decision::OperationRetryable(_, _)
-        | Decision::OperationCommitRetryable(_, _)
-        | Decision::OperationProductStale(_, _) => match wake.continuation_identity {
+        Decision::Evaluated(_, Progress::Eligible)
+        | Decision::Evaluated(_, Progress::Suppressed)
+        | Decision::Evaluated(_, Progress::Deferred)
+        | Decision::Evaluated(_, Progress::Backpressured(_))
+        | Decision::Evaluated(_, Progress::Committed(_))
+        | Decision::Evaluated(_, Progress::AlreadyCommitted(_))
+        | Decision::Evaluated(_, Progress::RetiredNoEffect) => Ok(()),
+        Decision::Evaluated(_, Progress::Retryable(_))
+        | Decision::Evaluated(_, Progress::CommitRetryable(_))
+        | Decision::Evaluated(_, Progress::ProductStale(_)) => match wake.continuation_identity {
             Some(_) => Ok(()),
             None => Err(Denial::Unsupported(Owner::ConditionalRuntime)),
         },
-        Decision::OperationIndeterminate(_, _) => {
+        Decision::Evaluated(_, Progress::Indeterminate(_)) => {
             if wake.continuation_identity.is_some()
                 || wake.original_retry_finish_confirmed == Some(true)
             {
@@ -89,7 +90,7 @@ fn prepare_wake<Schema: worth_query_installation::facade::ApplicationSchema>(
                 Err(Denial::Unsupported(Owner::ConditionalRuntime))
             }
         }
-        Decision::OperationCleanupRequired(_, cleanup) => {
+        Decision::Evaluated(_, Progress::CleanupRequired(cleanup)) => {
             if cleanup.logical_discharged() || wake.continuation_identity.is_some() {
                 Ok(())
             } else {
@@ -99,18 +100,19 @@ fn prepare_wake<Schema: worth_query_installation::facade::ApplicationSchema>(
         // A refused or no-effect attempt committed nothing and owes no
         // cleanup; the next Home re-derives the still-due wake from the
         // clock, unless a durable continuation row must be consumed first.
-        Decision::OperationNoEffect(_, _) | Decision::OperationTerminalFailure(_, _) => {
+        Decision::Evaluated(_, Progress::NoEffect(_))
+        | Decision::Evaluated(_, Progress::TerminalFailure(_)) => {
             if retains_durable_continuation(runtime, wake) {
                 Err(Denial::Unsupported(Owner::ConditionalRuntime))
             } else {
                 Ok(())
             }
         }
-        Decision::OperationPreparationPending(_, _)
-        | Decision::OperationPreparationRefused(_, _)
-        | Decision::OperationProductUnpublished(_, _, _)
-        | Decision::OperationExecutionControlRetryable(_, _)
-        | Decision::OperationControlStopped(_, _)
+        Decision::Evaluated(_, Progress::PreparationPending(_))
+        | Decision::Evaluated(_, Progress::PreparationRefused(_))
+        | Decision::Evaluated(_, Progress::ProductUnpublished(_, _))
+        | Decision::Evaluated(_, Progress::ExecutionControlRetryable(_))
+        | Decision::Evaluated(_, Progress::ControlStopped(_))
         | Decision::InterruptedDuringReentry
         | Decision::Failed(_) => Err(Denial::Unsupported(Owner::ConditionalRuntime)),
     }

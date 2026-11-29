@@ -1,6 +1,6 @@
 use super::{
-    allocate_result_vector, projection_denial, AdmittedOrdering, ResultTreeRead, ResultTreeWork,
-    WorthQueryApplicationProjectionNode, WorthQueryApplicationReadExecutionDenial,
+    allocate_result_vector, projection_denial, ResultTreeWork, WorthQueryApplicationProjectionNode,
+    WorthQueryApplicationReadExecutionDenial,
 };
 use crate::domain_computation::primary_graph::application_query::projection::WorthQueryApplicationProjectedRelation;
 use worth_query_installation::facade::WorthQueryInstalledGraphRelation;
@@ -11,11 +11,6 @@ pub fn distribute_relation_rows(
     relation: &WorthQueryInstalledGraphRelation,
     counts: Vec<usize>,
     children: Vec<WorthQueryApplicationProjectionNode>,
-    ordering: Option<(
-        &AdmittedOrdering<'_>,
-        &ResultTreeRead<'_>,
-        &worth_execution::ExecutionRequest<'_, '_>,
-    )>,
     work: &mut ResultTreeWork,
 
     predicate_counts: Vec<usize>,
@@ -36,9 +31,6 @@ pub fn distribute_relation_rows(
         let mut relation_predicate_sources =
             allocate_result_vector(predicate_count, relation.result_path())?;
         relation_predicate_sources.extend(predicate_sources.by_ref().take(predicate_count));
-        if let Some((ordering, read, execution)) = ordering {
-            ordering.order_rows(execution, read, &mut rows, work)?;
-        }
         if rows.len() != count
             || relation_predicate_sources.len() != predicate_count
             || !parent.insert_relation(WorthQueryApplicationProjectedRelation::new(

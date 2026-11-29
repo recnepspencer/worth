@@ -1,3 +1,4 @@
+use crate::domain_computation::primary_graph::conditional_operation::signal_decision_reentry::ConditionalWakeProgress as Progress;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_runtime_bridge::facade::BridgeConditionalExecutionView;
@@ -9,7 +10,7 @@ use super::{
 use crate::domain_computation::primary_graph::conditional_operation::{
     application_operation_reentry::WorthQueryTemporalReentryCounts,
     signal_decision_reentry::{
-        evaluate_due_wake, reconsider_execution_denied_wake, retained_decision_counts,
+        evaluate_due_wake, reconsider_retained_wake, retained_decision_counts, WakeReconsideration,
         WorthQueryRetainedConditionalDecision,
     },
 };
@@ -28,19 +29,29 @@ pub(super) fn retain_due(
             crate::domain_computation::primary_graph::conditional_operation::signal_decision_reentry::WorthQueryRetainedConditionalWake,
         >,
 ) -> ErasedClockObservationReceipt {
+    let sequence = accepted.sequence();
+    let observed_coordinate = accepted.observed_coordinate();
+    let due = accepted.into_due();
+    let due_wake_count = due.wakes().len();
+    let due_work_remaining = due.due_work_remaining();
+    let execution = phase
+        .request_for_owner(truth.owner_identity())
+        .expect("private conditional progression uses its admitted runtime");
+
+    let triggering_receipts =
+        worth_runtime_bridge::facade::BridgeScopedDeliveryTouches::from_deliveries(
+            if due_wake_count == 0 && retained_wakes.is_empty() {
+                &[]
+            } else {
+                authoritative_deliveries
+            },
+        );
+
     for wake in retained_wakes.iter_mut() {
-        let triggering_correspondence = authoritative_deliveries
-            .iter()
-            .map(|delivery| delivery.correspondence_receipt())
-            .find(|receipt| {
-                receipt.change_set().changes().iter().any(|change| {
-                    change.relational_record_identity() == Some(wake.due.source_record_identity())
-                })
-            });
-        reconsider_execution_denied_wake(
-            phase
-                .request_for_owner(truth.owner_identity())
-                .expect("private conditional progression uses its admitted runtime"),
+        let triggering_correspondence =
+            triggering_receipts.first_touch(wake.due.source_record_identity());
+        reconsider_retained_wake(
+            execution,
             bridge,
             wake,
             signal_basis,
@@ -48,40 +59,23 @@ pub(super) fn retain_due(
             runtime_capability_identity,
             truth,
             triggering_correspondence,
+            WakeReconsideration::ExecutionDenied,
         );
     }
-    let sequence = accepted.sequence();
-    let observed_coordinate = accepted.observed_coordinate();
-    let due = accepted.into_due();
-    let due_wake_count = due.wakes().len();
-    let due_work_remaining = due.due_work_remaining();
-    let evaluated = due
-        .into_wakes()
-        .into_iter()
-        .map(|wake| {
-            let triggering_correspondence = authoritative_deliveries
-                .iter()
-                .map(|delivery| delivery.correspondence_receipt())
-                .find(|receipt| {
-                    receipt.change_set().changes().iter().any(|change| {
-                        change.relational_record_identity() == Some(wake.source_record_identity())
-                    })
-                });
-            evaluate_due_wake(
-                phase
-                    .request_for_owner(truth.owner_identity())
-                    .expect("private conditional progression uses its admitted runtime"),
-                bridge,
-                wake,
-                signal_basis,
-                runtime_binding_identity,
-                runtime_capability_identity,
-                truth,
-                triggering_correspondence,
-            )
-        })
-        .collect::<Vec<_>>();
-    retained_wakes.extend(evaluated);
+    retained_wakes.extend(due.into_wakes().into_iter().map(|wake| {
+        let triggering_correspondence =
+            triggering_receipts.first_touch(wake.source_record_identity());
+        evaluate_due_wake(
+            execution,
+            bridge,
+            wake,
+            signal_basis,
+            runtime_binding_identity,
+            runtime_capability_identity,
+            truth,
+            triggering_correspondence,
+        )
+    }));
     let decisions = retained_decision_counts(retained_wakes);
     ErasedClockObservationReceipt {
         sequence,
@@ -130,7 +124,7 @@ pub(super) fn complete_clock_receipt(
     receipt.writeback_sources = retained_wakes
         .iter()
         .filter_map(|wake| match &wake.decision {
-            WorthQueryRetainedConditionalDecision::OperationCommitted(evidence, _) => {
+            WorthQueryRetainedConditionalDecision::Evaluated(evidence, Progress::Committed(_)) => {
                 evidence
                     .retain_causal_observation()
                     .writeback_source(&wake.due)
@@ -143,9 +137,15 @@ pub(super) fn complete_clock_receipt(
         wake.continuation_identity.is_some()
             || !matches!(
                 wake.decision,
-                WorthQueryRetainedConditionalDecision::OperationCommitted(_, _)
-                    | WorthQueryRetainedConditionalDecision::OperationAlreadyCommitted(_, _)
-                    | WorthQueryRetainedConditionalDecision::OperationRetiredNoEffect(_)
+                WorthQueryRetainedConditionalDecision::Evaluated(_, Progress::Committed(_))
+                    | WorthQueryRetainedConditionalDecision::Evaluated(
+                        _,
+                        Progress::AlreadyCommitted(_)
+                    )
+                    | WorthQueryRetainedConditionalDecision::Evaluated(
+                        _,
+                        Progress::RetiredNoEffect
+                    )
             )
     });
     let decisions = retained_decision_counts(retained_wakes);
@@ -168,18 +168,18 @@ pub(super) fn reset_retained_wakes_for_replay_for_test(
     for wake in retained_wakes {
         let prev = std::mem::replace(&mut wake.decision, D::InterruptedDuringReentry);
         wake.decision = match prev {
-            D::Eligible(e)
-            | D::OperationRetryable(e, _)
-            | D::OperationCommitRetryable(e, _)
-            | D::OperationExecutionControlRetryable(e, _)
-            | D::OperationBackpressured(e, _)
-            | D::OperationControlStopped(e, _)
-            | D::OperationTerminalFailure(e, _)
-            | D::OperationNoEffect(e, _)
-            | D::OperationProductStale(e, _)
-            | D::OperationPreparationPending(e, _)
-            | D::OperationPreparationRefused(e, _)
-            | D::OperationIndeterminate(e, _) => D::Eligible(e),
+            D::Evaluated(e, Progress::Eligible)
+            | D::Evaluated(e, Progress::Retryable(_))
+            | D::Evaluated(e, Progress::CommitRetryable(_))
+            | D::Evaluated(e, Progress::ExecutionControlRetryable(_))
+            | D::Evaluated(e, Progress::Backpressured(_))
+            | D::Evaluated(e, Progress::ControlStopped(_))
+            | D::Evaluated(e, Progress::TerminalFailure(_))
+            | D::Evaluated(e, Progress::NoEffect(_))
+            | D::Evaluated(e, Progress::ProductStale(_))
+            | D::Evaluated(e, Progress::PreparationPending(_))
+            | D::Evaluated(e, Progress::PreparationRefused(_))
+            | D::Evaluated(e, Progress::Indeterminate(_)) => D::Evaluated(e, Progress::Eligible),
             other => other,
         };
         wake.attempt = 0;

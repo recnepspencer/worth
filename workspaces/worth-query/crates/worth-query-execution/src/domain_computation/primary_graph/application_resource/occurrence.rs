@@ -91,13 +91,10 @@ pub(super) struct ResourceOccurrence {
     pub(super) business_product: WorthQueryProductBranchLease,
     pub(super) input: RetainedResourceValue,
     pub(super) lifecycle: ResourceLifecycle,
-    pub(super) last_clock: Option<worth_signal::facade::TemporalClockAdvanceSummary>,
     pub(super) ingress_lane: Option<super::storage::ResourceIngressIndex>,
     pub(super) attempt: Option<WorthQueryResourceProviderAttempt>,
     pub(super) provider_closed: bool,
     pub(super) cancellation: Option<super::closed::WorthQueryResourceCancellation>,
-    pub(super) timeout: Option<worth_runtime_bridge::facade::BridgeOwnedAsyncTimeoutAdmission>,
-    pub(super) retry: Option<worth_runtime_bridge::facade::BridgeOwnedAsyncRetrySchedule>,
     pub(super) candidate: Option<ResourceCandidate>,
     pub(super) relational_supersession:
         Option<worth_runtime_bridge::facade::BridgeAsyncBasisCurrencyOutcome>,

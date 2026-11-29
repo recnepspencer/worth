@@ -1,15 +1,21 @@
-//! One in-place heap ordering; callers own comparisons, swaps and their controls.
+//! Shared read ordering with fallible admission at comparisons and swaps.
 use std::cmp::Ordering;
-pub trait Heap {
+pub trait ReadOrder {
     type Error;
-    fn len(&self) -> usize;
+    fn positions(&self) -> usize;
     fn compare(&mut self, left: usize, right: usize) -> Result<Ordering, Self::Error>;
     fn swap(&mut self, left: usize, right: usize) -> Result<(), Self::Error>;
 }
-pub fn sort<H: Heap>(heap: &mut H) -> Result<(), H::Error> {
-    let len = heap.len();
-    for root in (0..len / 2).rev() {
-        sift(heap, root, len)?;
+pub fn sort<H: ReadOrder>(heap: &mut H) -> Result<(), H::Error> {
+    order(heap, false)
+}
+
+pub(super) fn order<H: ReadOrder>(heap: &mut H, heapified: bool) -> Result<(), H::Error> {
+    let len = heap.positions();
+    if !heapified {
+        for root in (0..len / 2).rev() {
+            sift(heap, root, len)?;
+        }
     }
     for end in (1..len).rev() {
         heap.swap(0, end)?;
@@ -17,7 +23,11 @@ pub fn sort<H: Heap>(heap: &mut H) -> Result<(), H::Error> {
     }
     Ok(())
 }
-fn sift<H: Heap>(heap: &mut H, mut root: usize, end: usize) -> Result<(), H::Error> {
+pub(super) fn sift<H: ReadOrder>(
+    heap: &mut H,
+    mut root: usize,
+    end: usize,
+) -> Result<(), H::Error> {
     loop {
         let left = root.saturating_mul(2).saturating_add(1);
         if left >= end {

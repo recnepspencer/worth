@@ -19,6 +19,7 @@ worth-query-testkit-certification-canonical = { path = "../worth-query-testkit-c
 worth-query-testkit-certification-operation = { path = "../worth-query-testkit-certification-operation" }
 worth-query-testkit-document-retention = { path = "../worth-query-testkit-document-retention" }
 worth-relational = { path = "../../../../crates/worth-relational" }
+worth-runtime-bridge = { path = "../../../../crates/worth-runtime-bridge" }
 
 [lints]
 workspace = true

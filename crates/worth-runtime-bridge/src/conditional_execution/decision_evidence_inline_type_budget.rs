@@ -8,6 +8,9 @@ pub(crate) fn collect(census: &mut crate::inline_type_sizes::Census) {
             "BridgeConditionalDecisionEvidence",
             128 * 1024,
         );
+        owner.field::<Option<std::sync::Arc<super::super::managed_wake_execution::RetainedWakeSession>>>(
+            "managed_session",
+        );
         owner.field::<std::sync::Arc<BridgeRetainedConditionalDecisionCore>>("core");
         owner.field::<std::sync::Arc<str>>("query_binding_identity");
         owner.field::<u64>("query_capability_identity");

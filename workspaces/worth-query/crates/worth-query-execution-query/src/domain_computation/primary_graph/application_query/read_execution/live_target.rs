@@ -64,7 +64,7 @@ pub fn read_live_target<
     let capture_indexed_selection = super::relation_field_indexes(graph, contract)
         .next()
         .is_some();
-    let selection = select_bounded_roots(
+    let (selection, _) = select_bounded_roots(
         runtime,
         execution,
         graph,
@@ -148,7 +148,9 @@ pub fn read_live_target<
             projected_fields: tree.projected_fields,
             reads: selection.reads.combined(tree.reads).combined(target.reads),
             root_path_steps: selection.root_path_steps,
-            ordering_comparisons: tree.ordering_comparisons,
+            ordering_comparisons: tree
+                .ordering_comparisons
+                .saturating_add(selection.ordering_comparisons),
             ordered_index_generation: None,
             ordered_index_entries_examined: 0,
             next_boundary: None,

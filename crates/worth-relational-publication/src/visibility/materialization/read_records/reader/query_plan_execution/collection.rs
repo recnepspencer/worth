@@ -1,13 +1,18 @@
 //! Ordinary collection execution shares the retained projection of either pin.
+mod edge_fields;
 mod expression;
 mod funding;
 mod ordering;
+pub use ordering::{read_order, stable_read_order};
 mod predicate;
 mod related;
+mod related_collection;
 mod text;
 mod witness;
 
-use self::{funding::Funding, ordering::OrderedRows, related::TargetMemo};
+use self::{edge_fields::EdgeFieldSelection, funding::Funding, ordering::OrderedRows, related::TargetMemo};
+pub use self::edge_fields::QueryRelationFieldWitness;
+pub use self::related_collection::{RelatedQueryAdmission, RelationalRelatedQueryPlan, RelationalRelatedQueryResult};
 pub use self::witness::{QueryAdjacencyWitness, QueryPlanWitness};
 use super::{PinnedQueryPlan, RelationalPinnedRead};
 use worth_execution::ExecutionRequest;
@@ -100,6 +105,9 @@ impl<Snapshot> PinnedQueryPlan<Snapshot> for RelationalQueryPlan<'_> {
         read: &RelationalPinnedRead<Snapshot>,
         execution: &ExecutionRequest<'_, '_>,
     ) -> Self::Output {
+        worth_relational_contracts::internal_port::query::data::collection_read_observation::record(
+            |work| work.collection_plans += 1,
+        );
         let mut answer = None;
         let scope = execution.run_native_with_checkpoint(|context| {
             let mut funding = Funding {
@@ -151,9 +159,11 @@ fn execute<Snapshot>(
         .try_reserve_exact(count)
         .map_err(|_| Cause::AllocationFailed)?;
     memos.resize_with(count, TargetMemo::default);
+    let edge_fields = EdgeFieldSelection::prepare(pin, &plan.scope, funding)?;
     let mut predicates = PredicateState {
         root_constants: None,
         memos,
+        edge_fields,
     };
     let anchor = rows.resolve_anchor(&mut read, plan, &mut predicates, funding)?;
     for (position, &entity) in plan.scope.candidates.iter().enumerate() {
@@ -172,6 +182,7 @@ fn execute<Snapshot>(
         }
     }
     rows.finish(&mut read, plan, funding)?;
+    read.witness.relation_fields = predicates.edge_fields.into_witnesses();
     Ok(RelationalQueryPlanResult {
         rows,
         witness: read.witness,
@@ -186,6 +197,7 @@ fn execute<Snapshot>(
 struct PredicateState {
     root_constants: Option<expression::BoundConstants>,
     memos: Vec<TargetMemo>,
+    edge_fields: EdgeFieldSelection,
 }
 
 impl CollectionRead<'_> {
@@ -196,6 +208,9 @@ impl CollectionRead<'_> {
         state: &mut PredicateState,
         funding: &mut Funding<'_, '_, '_, '_, '_, '_>,
     ) -> Result<bool, QueryPlanDenial> {
+        if !state.edge_fields.accepts(entity, funding)? {
+            return Ok(false);
+        }
         if !predicate::is_empty(&plan.scope.predicate)
             && !self.matches(
                 entity,

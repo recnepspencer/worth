@@ -75,6 +75,7 @@ impl BridgeAuthoredConditionalExecution<'_> {
     }
 
     pub fn view(&self) -> execution_view::BridgeConditionalExecutionView<'_> {
+        execution_view::record_view();
         execution_view::BridgeConditionalExecutionView {
             async_declarations: &self.async_declarations,
             async_definitions: Some(&self.async_definitions),

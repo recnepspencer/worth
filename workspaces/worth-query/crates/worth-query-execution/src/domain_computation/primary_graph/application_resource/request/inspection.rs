@@ -227,13 +227,7 @@ fn state(row: &ResourceRowLease) -> WorthQueryResourceState {
         if owner.has_pending_retry() {
             return WorthQueryResourceState::RetryPending;
         }
-        if row
-            .occurrence()
-            .timeout
-            .as_ref()
-            .and_then(|timeout| timeout.report().timed_out_request())
-            .is_some_and(|timeout| timeout.handle() == owner.request_handle())
-        {
+        if owner.has_managed_timeout() {
             return WorthQueryResourceState::TimedOut;
         }
     }

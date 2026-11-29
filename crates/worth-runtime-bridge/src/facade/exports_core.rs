@@ -50,19 +50,20 @@ pub use crate::conditional_execution::{
     BridgeLiveConditionalLowering, BridgeManagedClockAcceptedObservation,
     BridgeManagedClockBinding, BridgeManagedClockClosure, BridgeManagedClockInstallationParts,
     BridgeManagedClockObservationOutcome, BridgeManagedClockObservationParts,
-    BridgeManagedConditionalExecutionRequest, BridgeManagedDueWake, BridgeManagedDueWakeBatch,
-    BridgeManagedDueWakeBuffer, BridgeManagedDueWakeIntoIter, BridgeManagedTemporalDenial,
-    BridgeManagedTemporalDenialKind, BridgeManagedTemporalIntentIdentity,
-    BridgeManagedTemporalIntentLifecycle, BridgeManagedTemporalIntentReconciliation,
-    BridgeManagedTemporalIntentReconciliationParts, BridgeOutputComparisonDenial,
-    BridgeOutputComparisonStage, BridgeOwnedAsyncCommittedCompletion,
+    BridgeManagedConditionalComputeInput, BridgeManagedConditionalExecutionRequest,
+    BridgeManagedDueWake, BridgeManagedDueWakeBatch, BridgeManagedDueWakeBuffer,
+    BridgeManagedDueWakeIntoIter, BridgeManagedTemporalDenial, BridgeManagedTemporalDenialKind,
+    BridgeManagedTemporalIntentIdentity, BridgeManagedTemporalIntentLifecycle,
+    BridgeManagedTemporalIntentReconciliation, BridgeManagedTemporalIntentReconciliationParts,
+    BridgeOutputComparisonDenial, BridgeOutputComparisonStage, BridgeOwnedAsyncCommittedCompletion,
     BridgeOwnedAsyncCompletionAdmission, BridgeOwnedAsyncComputationKey,
     BridgeOwnedAsyncDeclarationDescription, BridgeOwnedAsyncEffectsIndeterminateIssuer,
     BridgeOwnedAsyncManagedDenial, BridgeOwnedAsyncManagedRequestAdmission,
     BridgeOwnedAsyncManagedRevalidation, BridgeOwnedAsyncReleasedResource,
     BridgeOwnedAsyncRequestAdmission, BridgeOwnedAsyncRequestResponseDeclaration,
     BridgeOwnedAsyncResourcePolicies, BridgeOwnedAsyncResourceReleaseRefusal,
-    BridgeOwnedAsyncRetention, BridgeOwnedAsyncRetryAdmission, BridgeOwnedAsyncRetrySchedule,
+    BridgeOwnedAsyncResourceStep, BridgeOwnedAsyncRetention, BridgeOwnedAsyncRetryAdmission,
+    BridgeOwnedAsyncRetryProgress, BridgeOwnedAsyncRetrySchedule,
     BridgeOwnedAsyncRevalidationAdmission, BridgeOwnedAsyncSupersessionAdmission,
     BridgeOwnedAsyncTimeoutAdmission, BridgeOwnedConditionalInstallationRequest,
     BridgeOwnedSignalRuntime, BridgePlannedDefinitionLeg,
@@ -89,10 +90,11 @@ pub use crate::correspondence::{
     BridgeInstalledSemanticCorrespondence, BridgePendingGranularInvalidations,
     BridgePerformedSignalInvalidation, BridgePerformedSignalInvalidationDenial,
     BridgePreparedScopedSignalInvalidation, BridgeReleasedGranularInvalidations,
-    BridgeSemanticCorrespondenceRegistration, BridgeSemanticDependencyCandidate,
-    BridgeSemanticDependencyCandidateParts, BridgeSemanticLocality,
-    BridgeSignalAspectTargetDeclaration, BridgeSignalGraphBinding, CorrespondenceAdmissionCounters,
-    CorrespondenceAdmissionOutcome, CorrespondenceDeliveryCounters, CorrespondenceDeliveryOutcome,
+    BridgeScopedDeliveryTouches, BridgeSemanticCorrespondenceRegistration,
+    BridgeSemanticDependencyCandidate, BridgeSemanticDependencyCandidateParts,
+    BridgeSemanticLocality, BridgeSignalAspectTargetDeclaration, BridgeSignalGraphBinding,
+    CorrespondenceAdmissionCounters, CorrespondenceAdmissionOutcome,
+    CorrespondenceDeliveryCounters, CorrespondenceDeliveryOutcome,
 };
 pub use crate::delivery::{
     BridgeDeliveryReceipt, BridgePreparedDeliveryRequest, BridgeSignalEvaluationRequest,
@@ -234,3 +236,6 @@ pub use crate::conditional_execution::BridgePreparedConditionalReconstitution;
 pub use crate::policy::BridgeConditionalRetentionBudget;
 
 pub use crate::correspondence::BridgeCorrespondenceSignalFailure;
+
+#[doc(hidden)]
+pub use crate::conditional_execution::observe_conditional_views_for_test;

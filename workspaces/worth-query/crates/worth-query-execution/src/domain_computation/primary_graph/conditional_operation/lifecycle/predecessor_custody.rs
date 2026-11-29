@@ -1,5 +1,6 @@
 //! Metered predecessor wake disposability, inactive continuation flushing, and
 //! safe Bridge clock reclamation.
+use crate::domain_computation::primary_graph::conditional_operation::signal_decision_reentry::ConditionalWakeProgress as Progress;
 
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
@@ -60,11 +61,20 @@ pub(super) fn wakes_disposable_metered(
                 }
                 if !matches!(
                     wake.decision,
-                    WorthQueryRetainedConditionalDecision::OperationCommitted(_, _)
-                        | WorthQueryRetainedConditionalDecision::OperationAlreadyCommitted(_, _)
-                        | WorthQueryRetainedConditionalDecision::OperationRetiredNoEffect(_)
-                        | WorthQueryRetainedConditionalDecision::OperationProductStale(_, _)
-                        | WorthQueryRetainedConditionalDecision::Eligible(_)
+                    WorthQueryRetainedConditionalDecision::Evaluated(_, Progress::Committed(_))
+                        | WorthQueryRetainedConditionalDecision::Evaluated(
+                            _,
+                            Progress::AlreadyCommitted(_)
+                        )
+                        | WorthQueryRetainedConditionalDecision::Evaluated(
+                            _,
+                            Progress::RetiredNoEffect
+                        )
+                        | WorthQueryRetainedConditionalDecision::Evaluated(
+                            _,
+                            Progress::ProductStale(_)
+                        )
+                        | WorthQueryRetainedConditionalDecision::Evaluated(_, Progress::Eligible)
                 ) {
                     return false;
                 }
@@ -220,8 +230,11 @@ fn promote_indeterminate_to_already_committed(
         WorthQueryRetainedConditionalDecision::InterruptedDuringReentry,
     );
     *decision = match prev {
-        WorthQueryRetainedConditionalDecision::OperationIndeterminate(evidence, _) => {
-            WorthQueryRetainedConditionalDecision::OperationAlreadyCommitted(evidence, None)
+        WorthQueryRetainedConditionalDecision::Evaluated(evidence, Progress::Indeterminate(_)) => {
+            WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::AlreadyCommitted(None),
+            )
         }
         other => other,
     };
@@ -258,9 +271,15 @@ fn prune_settled_inactive_wakes(wakes: &mut Vec<WorthQueryRetainedConditionalWak
         wake.continuation_identity.is_some()
             || !matches!(
                 wake.decision,
-                WorthQueryRetainedConditionalDecision::OperationCommitted(_, _)
-                    | WorthQueryRetainedConditionalDecision::OperationAlreadyCommitted(_, _)
-                    | WorthQueryRetainedConditionalDecision::OperationRetiredNoEffect(_)
+                WorthQueryRetainedConditionalDecision::Evaluated(_, Progress::Committed(_))
+                    | WorthQueryRetainedConditionalDecision::Evaluated(
+                        _,
+                        Progress::AlreadyCommitted(_)
+                    )
+                    | WorthQueryRetainedConditionalDecision::Evaluated(
+                        _,
+                        Progress::RetiredNoEffect
+                    )
             )
     });
 }

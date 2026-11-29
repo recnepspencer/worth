@@ -42,7 +42,6 @@ pub use kernel_outcome::{
 };
 pub use live_target::read_live_target;
 use root_selection::select_bounded_roots;
-pub use tree_materialization::fallible_heap;
 use tree_materialization::materialize_result_tree;
 use tree_materialization::{OrderedCollectionWindow, ResultTreeCollectionSelection};
 use worth_relational::facade::indexes::{DerivedIndexGenerationId, RelatedEntityOrderingBoundary};
@@ -156,27 +155,12 @@ pub fn read_prepared_root_rows(
 ) -> Result<RawNonLiveKernelOutcome, WorthQueryApplicationReadExecutionDenial> {
     entry_observation::record_kernel_entry(plan.root);
     let contract = plan.contract;
-    let mut selection =
+    let (selection, window) =
         select_bounded_roots(runtime, execution, graph, plan, true, spent, interruption)?;
-    let window = match plan.root_window {
-        Some(window) => Some(select_root_window_roots(
-            runtime,
-            execution,
-            graph,
-            plan,
-            &mut selection,
-            window,
-            spent,
-            interruption,
-        )?),
-        None => {
-            validate_read_cardinality(contract.cardinality(), selection.candidates.len(), plan)?;
-            None
-        }
-    };
-    let roots = window
-        .as_ref()
-        .map_or(selection.candidates.as_slice(), |window| &window.roots);
+    if window.is_none() {
+        validate_read_cardinality(contract.cardinality(), selection.candidates.len(), plan)?;
+    }
+    let roots = &selection.candidates;
     let (tree, row_projected_bytes, truncated_by_bytes) = if let (
         Some(req_window),
         Some(max_bytes),
@@ -214,11 +198,7 @@ pub fn read_prepared_root_rows(
             roots,
             &selection.selected_predicate_sources,
             selection.root_path_source.as_ref(),
-            if window.is_some() {
-                ResultTreeCollectionSelection::RootWindow
-            } else {
-                ResultTreeCollectionSelection::Complete
-            },
+            ResultTreeCollectionSelection::Complete,
             interruption,
             spent,
             plan.material_source,
@@ -279,14 +259,7 @@ pub fn read_prepared_root_rows(
             sel.boundaries[..returned].to_vec()
         })
         .unwrap_or_default();
-    let (window_reads, window_comparisons, window_work) = window.map_or_else(
-        || (WorthQueryInvariantProjectionWork::default(), 0, 0),
-        |window| (window.reads, window.ordering_comparisons, window.work_units),
-    );
-    let actual_work = selection
-        .work_units
-        .saturating_add(tree.work_units)
-        .saturating_add(window_work);
+    let actual_work = selection.work_units.saturating_add(tree.work_units);
     Ok(RawNonLiveKernelOutcome {
         raw: RawOneShotRows {
             material_source: plan.material_source.cloned(),
@@ -301,9 +274,11 @@ pub fn read_prepared_root_rows(
             target_identity_index_generation: None,
             projected_records: tree.projected_records,
             projected_fields: tree.projected_fields,
-            reads: selection.reads.combined(tree.reads).combined(window_reads),
+            reads: selection.reads.combined(tree.reads),
             root_path_steps: selection.root_path_steps,
-            ordering_comparisons: tree.ordering_comparisons.saturating_add(window_comparisons),
+            ordering_comparisons: tree
+                .ordering_comparisons
+                .saturating_add(selection.ordering_comparisons),
             ordered_index_generation: None,
             ordered_index_entries_examined: 0,
             next_boundary: None,
@@ -316,61 +291,6 @@ pub fn read_prepared_root_rows(
         },
         persistent_names: None,
     })
-}
-
-/// A window pages a `Many` collection, never an exact row, and is at most as
-/// wide as the result ceiling.
-fn select_root_window_roots(
-    runtime: &worth_relational::facade::runtime::RelationalPinnedRead,
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-    graph: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout,
-    plan: &read_plan::ReadPlan<'_>,
-    selection: &mut root_selection::BoundedRootSelection,
-    window: &super::root_window::WorthQueryApplicationRootWindow,
-    spent: Option<&OneShotReadWorkObservation<'_>>,
-    interruption: ReadInterruption<'_>,
-) -> Result<
-    tree_materialization::root_window::RootWindowSelection,
-    WorthQueryApplicationReadExecutionDenial,
-> {
-    // Orbit (anchor-forward) and component (whole-set metadata) selections
-    // are not windowable; the request layer refuses them first.
-    if plan.contract.orbit().is_some() || plan.contract.component_selection().is_some() {
-        return Err(read_execution_denial(
-            WorthQueryApplicationReadExecutionDenialKind::TraversalUnavailable,
-            plan.name,
-        ));
-    }
-    if plan.contract.cardinality() != ApplicationQueryCardinality::Many {
-        return Err(read_execution_denial(
-            WorthQueryApplicationReadExecutionDenialKind::CardinalityMismatch,
-            plan.name,
-        ));
-    }
-    if window.width().get() > plan.maximum_result_count {
-        return Err(read_execution_denial(
-            WorthQueryApplicationReadExecutionDenialKind::ResultLimitExceeded,
-            plan.name,
-        ));
-    }
-    let (window, witness) = tree_materialization::root_window::select_root_window(
-        execution,
-        runtime,
-        plan.snapshot,
-        graph,
-        plan.contract,
-        plan.governance,
-        &plan.request_binding_digest,
-        &selection.candidates,
-        window,
-        interruption,
-        spent,
-    )?;
-    let mut work = root_selection::RootSelectionWork::new(interruption, spent);
-    work.work_units = selection.work_units;
-    selection.record_native_witness(execution, graph, plan, &witness, &mut work, "root")?;
-    selection.work_units = work.work_units;
-    Ok(window)
 }
 
 pub mod continuation_page;

@@ -24,6 +24,13 @@ impl VisibilityProjectionView {
         Option<RelationalFieldRevision>,
         crate::execution::denial_cause::RelationalExecutionDenialCause,
     > {
+        worth_relational_contracts::internal_port::query::data::collection_read_observation::record(
+            |work| {
+                if work.projected_revisions != 0 {
+                    work.detached_revisions_after_projection += 1;
+                }
+            },
+        );
         super::super::read_work::metered(
             execution,
             |context| {

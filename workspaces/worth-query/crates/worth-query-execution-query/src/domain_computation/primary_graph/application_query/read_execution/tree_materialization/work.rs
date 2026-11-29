@@ -13,6 +13,7 @@ pub struct ResultTreeWork<'a, 'request, 'authority> {
     material: Option<super::material_storage::MaterialTreeStorage<'request, 'authority>>,
     interruption: super::super::ReadInterruption<'a>,
     window_budget: Option<WindowByteBudget>,
+    pub(super) witnesses: super::read_witnesses::ProjectionWitnesses,
 
     pub projected_records: usize,
     pub projected_fields: usize,
@@ -44,6 +45,7 @@ impl<'a, 'request, 'authority> ResultTreeWork<'a, 'request, 'authority> {
             }),
             interruption,
             window_budget: None,
+            witnesses: Default::default(),
 
             projected_records: 0,
             projected_fields: 0,
@@ -66,10 +68,6 @@ impl<'a, 'request, 'authority> ResultTreeWork<'a, 'request, 'authority> {
 
     pub fn clear_window_budget(&mut self) {
         self.window_budget = None;
-    }
-
-    pub const fn has_window_budget(&self) -> bool {
-        self.window_budget.is_some()
     }
 
     pub fn window_charged_bytes(&self) -> usize {

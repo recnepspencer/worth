@@ -1,7 +1,3 @@
-use worth_relational::facade::identity::EntityId;
-use worth_query_execution::facade::domain_computation::WorthQueryConditionalRuntimeInstallationDenialKind as Kind;
-use worth_relational::facade::identity::PartitionId;
-use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::conditional_operation::lifecycle::commit_watch::WorthQueryConditionalCommitWatchSet;
 use worth_execution::CancellationSource;
 use worth_execution::CancellationToken;
 use worth_execution::ExecutionRequest;
@@ -11,6 +7,9 @@ use worth_foundational::DeterminismContract;
 use worth_foundational::ExecutionBudget;
 use worth_foundational::ExecutionPosture;
 use worth_foundational::ExecutionRequestPolicy;
+use worth_relational::facade::identity::EntityId;
+use worth_relational::facade::identity::PartitionId;
+use worth_runtime_bridge::facade::{BridgeRetainedTouchScope, BridgeRetainedTouchScopeDenial};
 pub fn lease(memory: Option<u64>) -> ExecutionResourceLease<'static> {
     ExecutionResourceLease::serial(LeaseRequest {
         policy: ExecutionRequestPolicy::new(
@@ -30,33 +29,26 @@ pub fn entity(n: u64) -> EntityId {
 fn original_watch_backing_is_shared_and_successor_allocation_refuses_without_releasing_it() {
     let lease = lease(Some(32 * 1024));
     let request = ExecutionRequest::leased(&lease);
-    let entries = WorthQueryConditionalCommitWatchSet::retain_entities_for_test(
-        &request,
-        None,
-        [entity(1)].into_iter(),
-        1,
-        None,
-    )
-    .unwrap();
-    let original = WorthQueryConditionalCommitWatchSet::new_for_test(Some(entries), false);
+    let original =
+        BridgeRetainedTouchScope::extend(&request, None, [entity(1)].into_iter(), false, None)
+            .unwrap();
     let held = lease.charged_memory_bytes();
     assert!(held > 0);
     let clone = original.clone();
     assert_eq!(lease.charged_memory_bytes(), held);
-    let denied = WorthQueryConditionalCommitWatchSet::retain_entities_for_test(
+    let denied = BridgeRetainedTouchScope::extend(
         &request,
         Some(&original),
         [entity(2)].into_iter(),
-        1,
+        false,
         Some(1),
     );
-    assert!(matches!(denied, Err(ref cause) if cause.kind() == Kind::RetentionCapacityExhausted));
+    assert!(matches!(
+        denied,
+        Err(BridgeRetainedTouchScopeDenial::Capacity)
+    ));
     assert_eq!(
-        original
-            .entities_for_test()
-            .iter()
-            .copied()
-            .collect::<Vec<_>>(),
+        original.entities().iter().copied().collect::<Vec<_>>(),
         [entity(1)]
     );
     assert_eq!(lease.charged_memory_bytes(), held);
@@ -66,31 +58,31 @@ fn original_watch_backing_is_shared_and_successor_allocation_refuses_without_rel
     let stop = CancellationSource::new();
     let child = lease.controlled_child(stop.token(), None);
     stop.cancel();
-    let cancelled = WorthQueryConditionalCommitWatchSet::retain_entities_for_test(
+    let cancelled = BridgeRetainedTouchScope::extend(
         &ExecutionRequest::leased(&child),
         Some(&original),
         [entity(2)].into_iter(),
-        1,
+        false,
         None,
     );
-    assert!(
-        matches!(cancelled, Err(ref cause) if matches!(cause.kind(), Kind::ReadExecution(Err(worth_query_execution::facade::domain_computation::WorthQueryProviderSessionControlStopKind::Cancelled))))
-    );
+    assert!(matches!(
+        cancelled,
+        Err(BridgeRetainedTouchScopeDenial::Request(
+            worth_execution::MapKernelStop::Cancelled
+        ))
+    ));
     assert_eq!(lease.charged_memory_bytes(), 32 * 1024);
     drop(full);
-    let successor = WorthQueryConditionalCommitWatchSet::retain_entities_for_test(
+    let successor = BridgeRetainedTouchScope::extend(
         &request,
         Some(&original),
         [entity(2)].into_iter(),
-        1,
+        false,
         None,
     )
     .unwrap();
     assert_eq!(
-        (*successor.entities_for_test())
-            .iter()
-            .copied()
-            .collect::<Vec<_>>(),
+        (*successor.entities()).iter().copied().collect::<Vec<_>>(),
         [entity(1), entity(2)]
     );
     assert!(lease.charged_memory_bytes() > held);

@@ -13,6 +13,10 @@ use worth_relational::facade::{
         DerivedIndexMaintenanceBudget,
     },
     read::RelationalRelationFieldLookup,
+    runtime::{
+        QueryCollectionScope, QueryPageWindow, QueryRelatedPolarity, QueryRelationFieldPredicate,
+        QueryRowPredicate, RelationalQueryPlan,
+    },
     storage::AuthoritativeFieldComparisonKey,
 };
 use worth_testkit_relational::aspect_storage::{
@@ -25,7 +29,7 @@ fn registered_relation_index(
 ) -> (
     RelationalRuntime,
     CommitResult,
-    EntityId,
+    [EntityId; 2],
     AspectFieldLocator,
     DerivedIndexId,
 ) {
@@ -83,14 +87,14 @@ fn registered_relation_index(
         })
         .unwrap()
         .index_id;
-    (runtime, created, source, locator, index)
+    (runtime, created, [source, *destination], locator, index)
 }
 
 #[test]
 fn pinned_relation_field_lookup_refuses_unbuilt_committed_generation() {
     let host = request();
     let execution = &ExecutionRequest::serial(&host);
-    let (runtime, created, source, locator, index) = registered_relation_index(execution);
+    let (runtime, created, [source, _], locator, index) = registered_relation_index(execution);
     let pin = runtime
         .read_truth()
         .pin_read_capability(&created.snapshot, &[index], execution)
@@ -117,7 +121,7 @@ fn pinned_relation_field_lookup_refuses_unbuilt_committed_generation() {
 fn pinned_relation_field_lookup_observes_payload_revision_and_keeps_historical_bucket() {
     let host = request();
     let execution = &worth_execution::ExecutionRequest::serial(&host);
-    let (runtime, created, source, locator, index) = registered_relation_index(execution);
+    let (runtime, created, [source, _], locator, index) = registered_relation_index(execution);
     let edge = created
         .changed_records
         .iter()
@@ -236,4 +240,82 @@ fn pinned_relation_field_lookup_observes_payload_revision_and_keeps_historical_b
         initial.matches()[0].field_revision
     );
     assert_eq!(lookup(&before, "first").matches(), initial.matches());
+}
+
+#[test]
+fn edge_field_collection_filters_before_the_window_and_carries_the_bucket() {
+    let host = request();
+    let execution = &ExecutionRequest::serial(&host);
+    let (runtime, created, [source, destination], locator, index) =
+        registered_relation_index(execution);
+    let report = runtime.index_authority().build_for_commit(
+        execution,
+        DerivedIndexBuildRequest {
+            source_commit_id: created.commit.commit_id,
+            branch_id: runtime.config().history.main_branch.clone(),
+            index_ids: vec![index],
+        },
+    );
+    assert!(report.failed_indexes.is_empty());
+    let pin = runtime
+        .read_truth()
+        .pin_read_capability(&created.snapshot, &[index], execution)
+        .unwrap();
+    let value = string_aspect_value("first");
+    let plan = |polarity| {
+        let edge = QueryRelationFieldPredicate {
+            index,
+            relation_kind: KindId(2),
+            locator: &locator,
+            expected: &value,
+            direction: RelationDirection::Forward,
+            polarity,
+            target_kind: KindId(1),
+        };
+        pin.execute_query_plan(
+            RelationalQueryPlan {
+                scope: QueryCollectionScope {
+                    candidates: &[destination, source],
+                    kind: KindId(1),
+                    predicate: QueryRowPredicate::default(),
+                    related: &[],
+                    relation_fields: &[edge],
+                },
+                ordering: None,
+                window: Some(QueryPageWindow {
+                    after: None,
+                    page_width: 1,
+                }),
+                admit_work: None,
+            },
+            execution,
+        )
+        .unwrap()
+    };
+
+    let included = plan(QueryRelatedPolarity::Exists);
+    assert_eq!(
+        included.rows().map(|row| row.entity).collect::<Vec<_>>(),
+        [source]
+    );
+    assert_eq!(
+        plan(QueryRelatedPolarity::NotExists)
+            .rows()
+            .map(|row| row.entity)
+            .collect::<Vec<_>>(),
+        [destination]
+    );
+    let [witness] = included.witness.relation_fields() else {
+        panic!("expected the actual index observation");
+    };
+    assert_eq!(
+        witness.lookup().anchors,
+        &BTreeSet::from([source, destination])
+    );
+    assert!(witness.answer().generation().is_some());
+    assert_eq!(witness.answer().matches()[0].relation.source, source);
+    assert_eq!(
+        witness.answer().matches()[0].counterpart_kind,
+        Some(KindId(1))
+    );
 }

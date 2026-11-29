@@ -34,7 +34,7 @@ pub(in crate::domain_computation::primary_graph::conditional_operation) struct W
     pub(super) reconstruction_work: WorthQueryTemporalReconstructionWork,
     pub(super) authoritative_commit_cursor:
         Option<worth_relational::facade::publication::PatchStreamPosition>,
-    pub(super) commit_watch: super::commit_watch::WorthQueryConditionalCommitWatchSet,
+    pub(super) commit_watch: worth_runtime_bridge::facade::BridgeRetainedTouchScope,
 }
 
 #[rustfmt::skip]
@@ -228,7 +228,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
                     super::super::installation::WorthQueryConditionalRuntimeInstallationDenialKind::RetentionCapacityExhausted,
                     "conditional commit watch capacity overflowed")
             })).transpose()?;
-        let commit_watch = super::commit_watch::WorthQueryConditionalCommitWatchSet::successor(
+        let commit_watch = super::touch_scope::successor(
             execution,
             predecessor.map(|state| &state.commit_watch),
             &intents,

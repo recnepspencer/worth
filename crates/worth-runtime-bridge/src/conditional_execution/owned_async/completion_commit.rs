@@ -36,6 +36,47 @@ impl BridgeConditionalExecutionView<'_> {
         completion: &BridgeOwnedAsyncCompletionAdmission,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<BridgeOwnedAsyncCommittedCompletion, BridgeAsyncCompletionRejection> {
+        self.owned_async_ops()
+            .commit_owned_async_completion(request, completion, execution)
+    }
+
+    /// Freeze the completion's writeback under this exact managed lane. The
+    /// returned plan may be dispatched after releasing the Signal owner borrow.
+    pub fn prepare_owned_async_writeback(
+        &self,
+        request: crate::facade::BridgeAsyncWritebackAdmissionRequest,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<
+        crate::facade::PreparedBridgeAsyncWriteback,
+        crate::facade::BridgeAsyncWritebackRejection,
+    > {
+        self.bridge
+            .prepare_scoped_async_writeback(request, execution)
+    }
+
+    pub fn finish_owned_async_completion_timeout_cleanup(
+        &self,
+        committed: &mut BridgeOwnedAsyncCommittedCompletion,
+    ) -> Result<(), BridgeAsyncCompletionRejection> {
+        self.owned_async_ops()
+            .finish_owned_async_completion_timeout_cleanup(committed)
+    }
+}
+
+fn commit_denial(detail: impl Into<Arc<str>>) -> BridgeAsyncCompletionRejection {
+    BridgeAsyncCompletionRejection::new(
+        BridgeAsyncCompletionRejectionKind::SignalCompletionAdmissionUnavailable,
+        detail,
+    )
+}
+
+impl super::resource_step::OwnedAsyncOps<'_> {
+    pub(super) fn commit_owned_async_completion(
+        &self,
+        request: &BridgeOwnedAsyncRequestAdmission,
+        completion: &BridgeOwnedAsyncCompletionAdmission,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<BridgeOwnedAsyncCommittedCompletion, BridgeAsyncCompletionRejection> {
         self.require_owned_async_request(request)?;
         if !completion.is_owned_by(self.async_observation_authority) {
             return Err(super::foreign_continuation_denial());
@@ -73,21 +114,7 @@ impl BridgeConditionalExecutionView<'_> {
         })
     }
 
-    /// Freeze the completion's writeback under this exact managed lane. The
-    /// returned plan may be dispatched after releasing the Signal owner borrow.
-    pub fn prepare_owned_async_writeback(
-        &self,
-        request: crate::facade::BridgeAsyncWritebackAdmissionRequest,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<
-        crate::facade::PreparedBridgeAsyncWriteback,
-        crate::facade::BridgeAsyncWritebackRejection,
-    > {
-        self.bridge
-            .prepare_scoped_async_writeback(request, execution)
-    }
-
-    pub fn finish_owned_async_completion_timeout_cleanup(
+    pub(super) fn finish_owned_async_completion_timeout_cleanup(
         &self,
         committed: &mut BridgeOwnedAsyncCommittedCompletion,
     ) -> Result<(), BridgeAsyncCompletionRejection> {
@@ -99,11 +126,4 @@ impl BridgeConditionalExecutionView<'_> {
             .finish_owned_async_completion_timeout_cleanup(&mut committed.native)
             .map_err(|cause| commit_denial(format!("committed timeout cleanup refused: {cause:?}")))
     }
-}
-
-fn commit_denial(detail: impl Into<Arc<str>>) -> BridgeAsyncCompletionRejection {
-    BridgeAsyncCompletionRejection::new(
-        BridgeAsyncCompletionRejectionKind::SignalCompletionAdmissionUnavailable,
-        detail,
-    )
 }

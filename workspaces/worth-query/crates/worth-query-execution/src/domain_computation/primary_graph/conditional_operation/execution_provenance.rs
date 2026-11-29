@@ -4,6 +4,7 @@ use super::signal_decision_reentry::{
 };
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use crate::domain_computation::primary_graph as graph;
+use crate::domain_computation::primary_graph::conditional_operation::signal_decision_reentry::ConditionalWakeProgress as Progress;
 use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 use classification::WorthQueryConditionalExecutionCause as Cause;
 use graph::{
@@ -104,17 +105,12 @@ pub(super) fn execution_provenance(
             application_attempt_ordinal: wake.application_attempted.then_some(wake.attempt),
             terminal: terminal(&wake.decision),
             cause: cause(&wake.decision),
-            managed_cleanup_run_identity: match &wake.decision {
-                WorthQueryRetainedConditionalDecision::OperationCleanupRequired(_, cleanup) => {
-                    Some(cleanup.run_identity().to_owned())
-                }
+            managed_cleanup_run_identity: match wake.decision.progress() {
+                Some(Progress::CleanupRequired(cleanup)) => Some(cleanup.run_identity().to_owned()),
                 _ => None,
             },
-            published_commit: match &wake.decision {
-                WorthQueryRetainedConditionalDecision::OperationCommitted(_, commit)
-                | WorthQueryRetainedConditionalDecision::OperationAlreadyCommitted(_, commit) => {
-                    *commit
-                }
+            published_commit: match wake.decision.progress() {
+                Some(Progress::Committed(commit) | Progress::AlreadyCommitted(commit)) => *commit,
                 _ => None,
             },
             canonical_work: worth_query_installation::facade::WorthQueryCanonicalWorkPhases::new(
@@ -141,26 +137,27 @@ fn cause(
         WorthQueryApplicationCommitDenialKind as CommitKind,
         WorthQueryApplicationCommitDenialStage as Stage,
     };
-    match decision {
-        Decision::OperationExecutionControlRetryable(_, kind) => {
-            Some(Cause::ApplicationExecutionDenied {
-                stage: Stage::ProviderCommit,
-                cause: Err(*kind),
-            })
-        }
-        Decision::OperationTerminalFailure(_, Terminal::ApplicationExecution { stage, cause }) => {
+    let progress = match decision {
+        Decision::Evaluated(_, progress) => progress,
+        Decision::Failed(denial) => return Some(Cause::BridgeConditional(denial.kind())),
+        Decision::InterruptedDuringReentry => return Some(Cause::InterruptedDuringReentry),
+    };
+    match progress {
+        Progress::ExecutionControlRetryable(kind) => Some(Cause::ApplicationExecutionDenied {
+            stage: Stage::ProviderCommit,
+            cause: Err(*kind),
+        }),
+        Progress::TerminalFailure(Terminal::ApplicationExecution { stage, cause }) => {
             Some(Cause::ApplicationExecutionDenied {
                 stage: *stage,
                 cause: *cause,
             })
         }
-        Decision::OperationCommitRetryable(_, kind) => Some(Cause::ApplicationCommitDenied(*kind)),
-        Decision::OperationCleanupRequired(_, cleanup) => {
-            Some(Cause::ManagedCleanupRequired(cleanup.kind()))
-        }
-        Decision::OperationProductStale(_, _) => Some(Cause::ProductHeadChanged),
-        Decision::OperationNoEffect(_, cause) => Some(Cause::NoEffect(*cause)),
-        Decision::OperationBackpressured(_, cause) => match cause {
+        Progress::CommitRetryable(kind) => Some(Cause::ApplicationCommitDenied(*kind)),
+        Progress::CleanupRequired(cleanup) => Some(Cause::ManagedCleanupRequired(cleanup.kind())),
+        Progress::ProductStale(_) => Some(Cause::ProductHeadChanged),
+        Progress::NoEffect(cause) => Some(Cause::NoEffect(*cause)),
+        Progress::Backpressured(cause) => match cause {
             Backpressure::ActiveSnapshotCapacityExhausted {
                 maximum_active_snapshots,
             } => Some(Cause::ActiveSnapshotCapacityExhausted {
@@ -169,67 +166,56 @@ fn cause(
             Backpressure::RetentionCapacityExhausted => Some(Cause::RetentionCapacityExhausted),
             Backpressure::ProviderCommit(kind) => provider_commit_cause(kind.clone()),
         },
-        Decision::OperationControlStopped(_, Control::Cancelled) => Some(Cause::Cancelled),
-        Decision::OperationControlStopped(_, Control::TimedOut) => Some(Cause::TimedOut),
-        Decision::OperationControlStopped(_, Control::Authorization(denial)) => {
+        Progress::ControlStopped(Control::Cancelled) => Some(Cause::Cancelled),
+        Progress::ControlStopped(Control::TimedOut) => Some(Cause::TimedOut),
+        Progress::ControlStopped(Control::Authorization(denial)) => {
             Some(authorization_cause(denial))
         }
-        Decision::OperationTerminalFailure(
-            _,
-            Terminal::Admission(Admission::Authorization(denial)),
-        ) if matches!(denial.kind(), AuthorizationKind::Stopped(_)) => {
+        Progress::TerminalFailure(Terminal::Admission(Admission::Authorization(denial)))
+            if matches!(denial.kind(), AuthorizationKind::Stopped(_)) =>
+        {
             Some(authorization_cause(denial))
         }
-        Decision::OperationTerminalFailure(
-            _,
-            Terminal::ApplicationCommit(CommitKind::RetentionIdentityExhausted),
-        ) => Some(Cause::RetentionIdentityExhausted),
-        Decision::OperationTerminalFailure(_, Terminal::Admission(failure))
+        Progress::TerminalFailure(Terminal::ApplicationCommit(
+            CommitKind::RetentionIdentityExhausted,
+        )) => Some(Cause::RetentionIdentityExhausted),
+        Progress::TerminalFailure(Terminal::Admission(failure))
             if admission_retention_identity_exhausted(failure) =>
         {
             Some(Cause::RetentionIdentityExhausted)
         }
-        Decision::OperationTerminalFailure(
-            _,
-            Terminal::ApplicationCommit(CommitKind::SnapshotIdentityExhausted),
-        ) => Some(Cause::SnapshotIdentityExhausted),
-        Decision::OperationTerminalFailure(_, Terminal::Admission(failure))
+        Progress::TerminalFailure(Terminal::ApplicationCommit(
+            CommitKind::SnapshotIdentityExhausted,
+        )) => Some(Cause::SnapshotIdentityExhausted),
+        Progress::TerminalFailure(Terminal::Admission(failure))
             if admission_snapshot_identity_exhausted(failure) =>
         {
             Some(Cause::SnapshotIdentityExhausted)
         }
-        Decision::OperationTerminalFailure(
-            _,
-            Terminal::Admission(Admission::Principal(_) | Admission::Authorization(_)),
-        ) => Some(Cause::AuthorizationRefused),
-        Decision::OperationTerminalFailure(
-            _,
-            Terminal::Admission(
-                Admission::Entity(_) | Admission::Projection(_) | Admission::Invariant(_),
-            ),
-        ) => Some(Cause::TerminalFailure),
-        Decision::OperationTerminalFailure(_, Terminal::ApplicationCommit(kind)) => {
+        Progress::TerminalFailure(Terminal::Admission(
+            Admission::Principal(_) | Admission::Authorization(_),
+        )) => Some(Cause::AuthorizationRefused),
+        Progress::TerminalFailure(Terminal::Admission(
+            Admission::Entity(_) | Admission::Projection(_) | Admission::Invariant(_),
+        )) => Some(Cause::TerminalFailure),
+        Progress::TerminalFailure(Terminal::ApplicationCommit(kind)) => {
             Some(application_commit_cause(*kind))
         }
-        Decision::OperationTerminalFailure(_, Terminal::CustomInvariant(denial)) => {
+        Progress::TerminalFailure(Terminal::CustomInvariant(denial)) => {
             Some(Cause::CustomInvariant(denial.clone()))
         }
-        Decision::OperationProductUnpublished(_, _, cause) => {
-            Some(Cause::ProductUnpublished(*cause))
-        }
-        Decision::Eligible(_)
-        | Decision::Suppressed(_)
-        | Decision::Deferred(_)
-        | Decision::OperationPreparationPending(_, _)
-        | Decision::OperationPreparationRefused(_, _)
-        | Decision::OperationCommitted(_, _)
-        | Decision::OperationAlreadyCommitted(_, _)
-        | Decision::OperationRetiredNoEffect(_) => None,
-        Decision::OperationRetryable(_, cause) | Decision::OperationIndeterminate(_, cause) => {
+        Progress::ProductUnpublished(_, cause) => Some(Cause::ProductUnpublished(*cause)),
+        Progress::Eligible
+        | Progress::Suppressed
+        | Progress::Deferred
+        | Progress::PreparationPending(_)
+        | Progress::PreparationRefused(_)
+        | Progress::Committed(_)
+        | Progress::AlreadyCommitted(_)
+        | Progress::RetiredNoEffect => None,
+        Progress::Retryable(cause) | Progress::Indeterminate(cause) => {
             Some(Cause::Reentry(cause.clone()))
         }
-        Decision::Failed(denial) => Some(Cause::BridgeConditional(denial.kind())),
-        Decision::InterruptedDuringReentry => Some(Cause::InterruptedDuringReentry),
     }
 }
 
@@ -320,60 +306,28 @@ fn admission_snapshot_identity_exhausted(
 fn terminal(
     decision: &WorthQueryRetainedConditionalDecision,
 ) -> WorthQueryConditionalExecutionTerminal {
-    match decision {
-        WorthQueryRetainedConditionalDecision::Eligible(_) => {
-            WorthQueryConditionalExecutionTerminal::EligibleRetained
-        }
-        WorthQueryRetainedConditionalDecision::Suppressed(_) => {
-            WorthQueryConditionalExecutionTerminal::SuppressedRetained
-        }
-        WorthQueryRetainedConditionalDecision::Deferred(_) => {
-            WorthQueryConditionalExecutionTerminal::DeferredRetained
-        }
-        WorthQueryRetainedConditionalDecision::OperationExecutionControlRetryable(_, _)
-        | WorthQueryRetainedConditionalDecision::OperationCommitRetryable(_, _)
-        | WorthQueryRetainedConditionalDecision::OperationRetryable(_, _) => {
-            WorthQueryConditionalExecutionTerminal::Retryable
-        }
-        WorthQueryRetainedConditionalDecision::OperationBackpressured(_, _) => {
-            WorthQueryConditionalExecutionTerminal::DeferredRetained
-        }
-        WorthQueryRetainedConditionalDecision::OperationControlStopped(_, _) => {
-            WorthQueryConditionalExecutionTerminal::ControlStopped
-        }
-        WorthQueryRetainedConditionalDecision::OperationTerminalFailure(_, _) => {
-            WorthQueryConditionalExecutionTerminal::Failed
-        }
-        WorthQueryRetainedConditionalDecision::OperationCleanupRequired(_, _)
-        | WorthQueryRetainedConditionalDecision::OperationIndeterminate(_, _) => {
-            WorthQueryConditionalExecutionTerminal::Indeterminate
-        }
-        WorthQueryRetainedConditionalDecision::OperationPreparationPending(_, _) => {
-            WorthQueryConditionalExecutionTerminal::Indeterminate
-        }
-        WorthQueryRetainedConditionalDecision::OperationPreparationRefused(_, _) => {
-            WorthQueryConditionalExecutionTerminal::Failed
-        }
-        WorthQueryRetainedConditionalDecision::OperationProductUnpublished(_, _, _) => {
-            WorthQueryConditionalExecutionTerminal::ProductUnpublished
-        }
-        WorthQueryRetainedConditionalDecision::OperationProductStale(_, _) => {
-            WorthQueryConditionalExecutionTerminal::ProductStale
-        }
-        WorthQueryRetainedConditionalDecision::OperationNoEffect(_, _)
-        | WorthQueryRetainedConditionalDecision::OperationRetiredNoEffect(_) => {
-            WorthQueryConditionalExecutionTerminal::NoEffect
-        }
-        WorthQueryRetainedConditionalDecision::OperationCommitted(_, _) => {
-            WorthQueryConditionalExecutionTerminal::Committed
-        }
-        WorthQueryRetainedConditionalDecision::OperationAlreadyCommitted(_, _) => {
-            WorthQueryConditionalExecutionTerminal::AlreadyCommitted
-        }
-        WorthQueryRetainedConditionalDecision::Failed(_)
-        | WorthQueryRetainedConditionalDecision::InterruptedDuringReentry => {
-            WorthQueryConditionalExecutionTerminal::Failed
-        }
+    use WorthQueryConditionalExecutionTerminal as Terminal;
+    let Some(progress) = decision.progress() else {
+        return Terminal::Failed;
+    };
+    match progress {
+        Progress::Eligible => Terminal::EligibleRetained,
+        Progress::Suppressed => Terminal::SuppressedRetained,
+        Progress::Deferred => Terminal::DeferredRetained,
+        Progress::ExecutionControlRetryable(_)
+        | Progress::CommitRetryable(_)
+        | Progress::Retryable(_) => Terminal::Retryable,
+        Progress::Backpressured(_) => Terminal::DeferredRetained,
+        Progress::ControlStopped(_) => Terminal::ControlStopped,
+        Progress::TerminalFailure(_) => Terminal::Failed,
+        Progress::CleanupRequired(_) | Progress::Indeterminate(_) => Terminal::Indeterminate,
+        Progress::PreparationPending(_) => Terminal::Indeterminate,
+        Progress::PreparationRefused(_) => Terminal::Failed,
+        Progress::ProductUnpublished(_, _) => Terminal::ProductUnpublished,
+        Progress::ProductStale(_) => Terminal::ProductStale,
+        Progress::NoEffect(_) | Progress::RetiredNoEffect => Terminal::NoEffect,
+        Progress::Committed(_) => Terminal::Committed,
+        Progress::AlreadyCommitted(_) => Terminal::AlreadyCommitted,
     }
 }
 

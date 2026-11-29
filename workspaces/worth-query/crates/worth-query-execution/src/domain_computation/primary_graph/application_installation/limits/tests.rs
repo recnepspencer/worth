@@ -54,7 +54,7 @@ fn manual(
     queries: WorthQueryApplicationQueryResourceProfile,
     conditionals: SignalConditionalEvaluationBudget,
 ) -> Result<WorthQueryApplicationLimits, worth_runtime_world::facade::RuntimeWorldBudgetDenial> {
-    use crate::domain_computation::execution_runtime::product_world::WorthQueryInvalidationResources;
+    use crate::domain_computation::execution_runtime::WorthQueryInvalidationResources;
     WorthQueryProductWorldResources::install(
         budgets,
         WorthQueryAdmissionClock::system(),

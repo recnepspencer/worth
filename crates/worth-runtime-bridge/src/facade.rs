@@ -86,8 +86,9 @@ pub use crate::authorization::{
     BridgeAuthorizationRuleObservation, BridgeAuthorizationRuntime, BridgeRecordedActorComparison,
 };
 pub use crate::correspondence::scoped_recipe::{
-    BridgeRelationalRecipeScope, BridgeScopedRecipe, BridgeScopedRecipeInput, BridgeScopedRecipeInvalidation, BridgeScopedRecipeOwner,
-    BridgeScopedRecipeKey, BridgeScopedRecipeOutput,
+    BridgeRelationalRecipeScope, BridgeScopedRecipe, BridgeScopedRecipeAddress,
+    BridgeScopedRecipeInput, BridgeScopedRecipeInvalidation, BridgeScopedRecipeKey,
+    BridgeScopedRecipeOutput, BridgeScopedRecipeOwner,
 };
 pub use crate::correspondence::{
     AdmittedRuntimeWorldCorrespondenceBasis, BridgeCorrespondenceAdmissionIdentity,
@@ -117,3 +118,6 @@ pub use standard_path::{
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+#[doc(hidden)]
+pub use crate::correspondence::observe_scoped_recipe_edits_for_test;
