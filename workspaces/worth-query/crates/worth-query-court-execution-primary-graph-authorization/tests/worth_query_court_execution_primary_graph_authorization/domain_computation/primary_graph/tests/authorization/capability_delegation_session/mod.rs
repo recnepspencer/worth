@@ -1,14 +1,13 @@
 use std::num::NonZeroUsize;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::facade::domain_computation::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
 use worth_query_declaration::facade::application_query::ApplicationQueryParameterSet;
 
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityNotAfterField;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability_access_fixture::admit_touch_account_capability;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability_world_installation::installed_delegated_capability_world;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountIdentity;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::GovernedAccountOmissionQuery;
 use crate::domain_computation::primary_graph::tests::authorization::capability_delegation_mutation::field;
 use crate::domain_computation::primary_graph::tests::authorization::capability_delegation_mutation::update_grant_field;
@@ -31,7 +30,7 @@ fn delegated_chain_expiry_between_access_and_governed_query_sessions_denies() {
                 "capability-parent",
                 field(
                     &world,
-                    CapabilityNotAfterField::at("CapabilityNotAfterField"),
+                    select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::GrantRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityFacts, "CapabilityNotAfterField"),
                 ),
                 worth_foundational::facade::AspectValue::UInt64(101),
             )
@@ -46,7 +45,7 @@ fn delegated_chain_expiry_between_access_and_governed_query_sessions_denies() {
                 "capability-child",
                 field(
                     &world,
-                    CapabilityNotAfterField::at("CapabilityNotAfterField"),
+                    select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::GrantRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityFacts, "CapabilityNotAfterField"),
                 ),
                 worth_foundational::facade::AspectValue::UInt64(101),
             )
@@ -87,7 +86,7 @@ fn delegated_chain_expiry_between_access_and_governed_query_sessions_denies() {
                 .expect("the selected product branch remains admitted")
                 .resolve_entity(
                     &phase,
-                    AccountIdentity::at("AccountIdentity"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"),
                     "account-1".to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

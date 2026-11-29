@@ -1,3 +1,7 @@
+#![allow(
+    clippy::result_large_err,
+    reason = "The court observes native Query projection and attempt refusals directly"
+)]
 use bank_domain::estate::{
     CapabilityGrantId, CapabilityValidity, DelegationLimit, EstateAction,
     EstateCapabilityDelegationRequest, EstateCapabilityOperation, EstateCapabilityPurpose,

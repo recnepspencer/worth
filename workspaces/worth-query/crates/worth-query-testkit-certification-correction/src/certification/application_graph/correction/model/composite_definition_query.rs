@@ -1,6 +1,7 @@
 //! Current authored inputs for the installed temporal definition.
 use super::composite_definition_model::{DefinitionRevision, DefinitionRevisionFacts};
 use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     declaration::{application_query::*, application_schema::*},
     primary_graph::*,
@@ -26,18 +27,27 @@ worth_query_portable_type!(RevisionSlot => "numeric-definition.revision-slot.v1"
 worth_query_portable_type!(DueSlot => "numeric-definition.due-slot.v1");
 worth_query_portable_type!(LifecycleSlot => "numeric-definition.lifecycle-slot.v1");
 pub fn key_field() -> ApplicationQueryResultFieldRef<ReadQuery, KeySlot, NumericSchema, Key> {
-    ApplicationQueryResultFieldRef::new("key", Key::at("Key"))
+    ApplicationQueryResultFieldRef::new(
+        "key",
+        select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+    )
 }
 pub fn revision_field(
 ) -> ApplicationQueryResultFieldRef<ReadQuery, RevisionSlot, NumericSchema, DefinitionRevision> {
     ApplicationQueryResultFieldRef::new("revision", DefinitionRevision::at("DefinitionRevision"))
 }
 pub fn due_field() -> ApplicationQueryResultFieldRef<ReadQuery, DueSlot, NumericSchema, Secondary> {
-    ApplicationQueryResultFieldRef::new("due", Secondary::at("Secondary"))
+    ApplicationQueryResultFieldRef::new(
+        "due",
+        select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Secondary"),
+    )
 }
 pub fn lifecycle_field(
 ) -> ApplicationQueryResultFieldRef<ReadQuery, LifecycleSlot, NumericSchema, Ceiling> {
-    ApplicationQueryResultFieldRef::new("lifecycle", Ceiling::at("Ceiling"))
+    ApplicationQueryResultFieldRef::new(
+        "lifecycle",
+        select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"),
+    )
 }
 pub fn definition(
 ) -> ApplicationQueryDefinitionBuilder<NumericSchema, ReadQuery, Parameters, Row, Number> {
@@ -91,7 +101,7 @@ impl ApplicationQueryBinding<NumericSchema> for Binding {
     const IDENTITY: &'static str = "numeric-definition.read-binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> Key {
-        Key::at("Key")
+        select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         NumericSchema,

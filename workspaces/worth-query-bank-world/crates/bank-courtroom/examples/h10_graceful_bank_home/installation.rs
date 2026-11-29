@@ -1,7 +1,3 @@
-#![allow(
-    clippy::result_large_err,
-    reason = "The journey drives the real Home open, whose refusal hands back its original owner"
-)]
 //! One real assessed Bank installation; snapshots are inputs, never request authority.
 use bank_domain::{model::*, proposals::*, schema::*};
 use bank_server::{
@@ -156,7 +152,7 @@ impl Inputs {
             with_bootstrap_advancement(home_policy(), |phase| recipe.open_in_advancement(&phase))
                 .unwrap()
                 .unwrap();
-        let schema = home.runtime().runtime().installed_schema();
+        let schema = home.runtime().installed_schema();
         let authentication = bank_server::install_approval_authentication(
             schema,
             bank_server::BankApprovalAuthenticationConfiguration::denying(),

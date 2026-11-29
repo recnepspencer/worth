@@ -7,6 +7,11 @@ use bank_domain::schema::{
     CreatedPersonalAccountOutput, InstitutionAccount, InstitutionIdentityField, Kind,
     PersonalOwner, PrincipalIdentityField, Status,
 };
+use bank_domain::schema::{
+    AccountProfile, AccountRecords, AccountState, Identity, Institution, InstitutionIdentity,
+    Principal, PrincipalIdentity,
+};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use worth_query_host::facade::primary_graph::{
     CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
@@ -80,13 +85,23 @@ fn author_candidate(
     let (account_id, institution_id, owner_id, display_name) = decision.into_parts();
     let institution = candidate
         .resolve_entity(
-            InstitutionIdentityField::at("InstitutionIdentityField"),
+            select_field::<_, _, _, <InstitutionIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Institution,
+                InstitutionIdentity,
+                "InstitutionIdentityField",
+            ),
             institution_id,
         )
         .map_err(HandlerExecutionDenial::new)?;
     let owner = candidate
         .resolve_entity(
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Principal,
+                PrincipalIdentity,
+                "PrincipalIdentityField",
+            ),
             owner_id,
         )
         .map_err(HandlerExecutionDenial::new)?;
@@ -98,27 +113,64 @@ fn author_candidate(
         .create_entity_in_context(&institution, Account::reference(), key)
         .map_err(HandlerExecutionDenial::new)?;
     candidate
-        .initialize_field(&created, AccountIdentity::at("AccountIdentity"), account_id)
+        .initialize_field(
+            &created,
+            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                Identity,
+                "AccountIdentity",
+            ),
+            account_id,
+        )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
         .initialize_field(
             &created,
-            AccountDisplayName::at("AccountDisplayName"),
+            select_field::<_, _, _, <AccountDisplayName as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountProfile,
+                "AccountDisplayName",
+            ),
             display_name,
         )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
         .initialize_field(
             &created,
-            AccountingRevision::at("AccountingRevision"),
+            select_field::<_, _, _, <AccountingRevision as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "AccountingRevision",
+            ),
             AccountJournalRevision::default(),
         )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
-        .initialize_field(&created, Kind::at("Kind"), AccountKind::Personal)
+        .initialize_field(
+            &created,
+            select_field::<_, _, _, <Kind as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountProfile,
+                "Kind",
+            ),
+            AccountKind::Personal,
+        )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
-        .initialize_field(&created, Status::at("Status"), AccountStatus::Open)
+        .initialize_field(
+            &created,
+            select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "Status",
+            ),
+            AccountStatus::Open,
+        )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
         .link(

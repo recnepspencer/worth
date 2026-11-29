@@ -1,6 +1,7 @@
 //! Select the Scalar-only query from the actual settled producer observation.
 use super::super::super::{authentication::*, causal_inspection::capability, host, schema::*};
 use super::query;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     admission::authenticated_principal::{
         WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
@@ -58,7 +59,7 @@ pub(super) fn read_core(
             let entity = selected
                 .resolve_entity(
                     &phase,
-                    Key::at("Key"),
+                    select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
                     "numeric".to_owned(),
                     scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,

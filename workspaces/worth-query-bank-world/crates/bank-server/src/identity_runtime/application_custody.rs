@@ -1,7 +1,3 @@
-#![allow(
-    clippy::result_large_err,
-    reason = "A refused binding hands back the original application, workflow spec and signing owner without allocating on failure"
-)]
 //! Bank commands borrow either the current in-memory installation or its owned Home.
 use super::*;
 use worth_query_host::facade::{
@@ -57,12 +53,12 @@ impl BankUnboundApplication {
         authentication: WorthQueryAuthenticationEventSigningOwner<BankSchema>,
     ) -> Result<
         BankApplicationCustody,
-        (
+        Box<(
             Self,
             WorthQueryInstalledApplicationWorkflowSpec<BankSchema, ApprovedBusinessPaymentWorkflow>,
             WorthQueryAuthenticationEventSigningOwner<BankSchema>,
             WorthQueryWorkflowRuntimeBindingDenial,
-        ),
+        )>,
     > {
         match self {
             Self::Memory(runtime) => runtime
@@ -70,14 +66,14 @@ impl BankUnboundApplication {
                 .map(BankApplicationCustody::Memory)
                 .map_err(|refusal| {
                     let (runtime, workflow, authentication, denial) = refusal.into_parts();
-                    (Self::Memory(runtime), workflow, authentication, denial)
+                    Box::new((Self::Memory(runtime), workflow, authentication, denial))
                 }),
             Self::Home(home) => home
                 .retain_workflow_spec(workflow, authentication)
                 .map(BankApplicationCustody::Home)
                 .map_err(|refusal| {
                     let (home, workflow, authentication, denial) = refusal.into_parts();
-                    (Self::Home(home), workflow, authentication, denial)
+                    Box::new((Self::Home(home), workflow, authentication, denial))
                 }),
         }
     }
@@ -133,10 +129,10 @@ impl BankIdentityRuntime {
 
     /// Release Bank authentication and projection borrows before closing the actual Home.
     /// A caller holding a Memory installation receives its original runtime back.
-    pub fn into_home(self) -> Result<BankWorkflowHome, Self> {
+    pub fn into_home(self) -> Result<BankWorkflowHome, Box<Self>> {
         match self.runtime {
             BankApplicationCustody::Home(home) => Ok(home),
-            BankApplicationCustody::Memory(_) => Err(self),
+            BankApplicationCustody::Memory(_) => Err(Box::new(self)),
         }
     }
 }

@@ -1,5 +1,6 @@
 //! Readiness selects the root; the Native witness includes all three roles.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     authoring::*, binding::QueryBindingDescriptor, canonicalization::*,
 };
@@ -35,7 +36,12 @@ fn contract(
 ) -> Result<Contract, WorthQueryOutputReadinessContractDenial> {
     WorthQueryOutputReadinessContractBuilder::for_field(
         declaration,
-        GeneratedValue::at("GeneratedValue"),
+        select_field::<_, _, _, u64, _, _>(
+            SourceModel,
+            Generated,
+            GeneratedFacts,
+            "GeneratedValue",
+        ),
         domain::WorthQueryDomainOperationIdentity::new("source-subgraph.producer.v1", 1),
         "source-subgraph.producer.v1",
         canonical_query(),
@@ -45,7 +51,12 @@ fn contract(
     )?
     .field_dependency(
         declaration,
-        GeneratedValue::at("GeneratedValue"),
+        select_field::<_, _, _, u64, _, _>(
+            SourceModel,
+            Generated,
+            GeneratedFacts,
+            "GeneratedValue",
+        ),
         WorthQueryReadinessFieldUse::DeliveryAndEligibility,
     )?
     .build_typed()
@@ -102,7 +113,12 @@ impl WorthQueryApplicationConditionalBinding<Schema> for Readiness {
             .delivery_ordinal(
                 installation.installed_schema(),
                 node.declaration(),
-                GeneratedValue::at("GeneratedValue"),
+                select_field::<_, _, _, u64, _, _>(
+                    SourceModel,
+                    Generated,
+                    GeneratedFacts,
+                    "GeneratedValue",
+                ),
             )
             .unwrap();
         installation.bind_output_readiness::<producer::Producer, _, _, _, _, _, _>(node, ordinal)

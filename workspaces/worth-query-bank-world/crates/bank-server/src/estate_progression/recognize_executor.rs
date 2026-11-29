@@ -1,3 +1,7 @@
+use bank_domain::schema::{
+    AccountRecords, EstateCaseRecord, EstateRecords, LegalAuthority, LegalAuthorityRecord,
+    Principal, PrincipalIdentity,
+};
 use bank_domain::{
     estate::{EstateAction, EstateCaseId, LegalAuthorityId},
     model::BankPrincipalId,
@@ -7,6 +11,7 @@ use bank_domain::{
         PrincipalIdentityField, RecognizeEstateExecutorOperation,
     },
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationOperationInvariantProjectionReader, WorthQueryEntityResolutionDenial,
     WorthQueryInvariantDecisionPlanDenial, WorthQueryInvariantEntityIdentity,
@@ -28,7 +33,7 @@ pub enum BankExecutorRecognitionProjectionDenial {
     MissingHolderIdentity,
     AuthorityHolderMismatch,
     AlreadyRecognizedExecutor,
-    EntityResolution(WorthQueryEntityResolutionDenial),
+    EntityResolution(Box<WorthQueryEntityResolutionDenial>),
     DecisionPlan(WorthQueryInvariantDecisionPlanDenial),
     Traversal(WorthQueryInvariantProjectionTraversalDenial),
 }
@@ -68,22 +73,45 @@ pub(crate) fn project_recognition(
     command: RecognitionCommand,
 ) -> Result<(), BankExecutorRecognitionProjectionDenial> {
     let authority = reader.resolve_entity(
-        LegalAuthorityIdentityField::at("LegalAuthorityIdentityField"),
+        select_field::<_, _, _, <LegalAuthorityIdentityField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            LegalAuthority,
+            LegalAuthorityRecord,
+            "LegalAuthorityIdentityField",
+        ),
         command.authority,
     )?;
-    let recognized = reader
-        .decision_field(
-            &authority,
-            LegalAuthorityRecognizedField::at("LegalAuthorityRecognizedField"),
-        )?
-        .unwrap_or(false);
+    let recognized =
+        reader
+            .decision_field(
+                &authority,
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <LegalAuthorityRecognizedField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    EstateRecords,
+                    LegalAuthority,
+                    LegalAuthorityRecord,
+                    "LegalAuthorityRecognizedField",
+                ),
+            )?
+            .unwrap_or(false);
     if !recognized {
         return Err(BankExecutorRecognitionProjectionDenial::AuthorityNotRecognized);
     }
     require_authority_estate(reader, &authority, command.estate)?;
     require_authority_holder(reader, &authority, command.executor)?;
     let executor = reader.resolve_entity(
-        PrincipalIdentityField::at("PrincipalIdentityField"),
+        select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Principal,
+            PrincipalIdentity,
+            "PrincipalIdentityField",
+        ),
         command.executor,
     )?;
     let existing = reader.decision_relations_from(EstateExecutor::reference(), &executor)?;
@@ -114,7 +142,12 @@ fn require_authority_estate(
     let observed = reader
         .decision_field(
             relation.to(),
-            EstateCaseIdentityField::at("EstateCaseIdentityField"),
+            select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EstateCase,
+                EstateCaseRecord,
+                "EstateCaseIdentityField",
+            ),
         )?
         .ok_or(BankExecutorRecognitionProjectionDenial::MissingEstateIdentity)?;
     if observed != expected {
@@ -144,7 +177,12 @@ fn require_authority_holder(
     let observed = reader
         .decision_field(
             relation.to(),
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Principal,
+                PrincipalIdentity,
+                "PrincipalIdentityField",
+            ),
         )?
         .ok_or(BankExecutorRecognitionProjectionDenial::MissingHolderIdentity)?;
     if observed != expected {
@@ -155,15 +193,14 @@ fn require_authority_holder(
 
 impl From<WorthQueryEntityResolutionDenial> for BankExecutorRecognitionProjectionDenial {
     fn from(denial: WorthQueryEntityResolutionDenial) -> Self {
-        Self::EntityResolution(denial)
+        Self::EntityResolution(Box::new(denial))
     }
 }
 
 crate::bank_projection::projection_sources!(
     BankExecutorRecognitionProjectionDenial,
     InvalidInput,
-    worth_query_host::facade::Disposition::CorrectInput,
-    EntityResolution
+    worth_query_host::facade::Disposition::CorrectInput; EntityResolution
 );
 
 impl std::fmt::Display for BankExecutorRecognitionProjectionDenial {

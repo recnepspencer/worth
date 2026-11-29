@@ -1,5 +1,6 @@
 //! Literal keyed graph readback includes fresh physical ids only for lifecycle assertions.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::application_invariants::EntityId as NativeEntityId;
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Snapshot {
@@ -36,7 +37,10 @@ fn root_mark(
 pub struct RemarkMark;
 worth_query_portable_type!(RemarkMark => "source-subgraph.roster-note-mark.v1");
 fn remark_mark() -> ApplicationQueryOptionalAspectFieldRef<Query, RemarkMark, Schema, Mark> {
-    ApplicationQueryOptionalAspectFieldRef::new("mark", Mark::at("Mark"))
+    ApplicationQueryOptionalAspectFieldRef::new(
+        "mark",
+        select_field::<_, _, _, u64, _, _>(SourceFeature, Note, NoteMark, "Mark"),
+    )
 }
 pub struct Notes;
 worth_query_portable_type!(Notes => "source-subgraph.roster-notes.v1");
@@ -55,7 +59,10 @@ fn notes() -> ApplicationQueryResultRelationRef<
 pub struct NextKey;
 worth_query_portable_type!(NextKey => "source-subgraph.roster-next-key.v1");
 fn next_key() -> ApplicationQueryResultFieldRef<Query, NextKey, Schema, MemberKey> {
-    ApplicationQueryResultFieldRef::new("next_key", MemberKey::at("MemberKey"))
+    ApplicationQueryResultFieldRef::new(
+        "next_key",
+        select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"),
+    )
 }
 pub struct Members;
 pub struct Successor;
@@ -88,12 +95,18 @@ fn next() -> ApplicationQueryResultRelationRef<
 pub struct HeadKey;
 worth_query_portable_type!(HeadKey => "source-subgraph.roster-head-key.v1");
 fn head_key() -> ApplicationQueryResultFieldRef<Query, HeadKey, Schema, MemberKey> {
-    ApplicationQueryResultFieldRef::new("head_key", MemberKey::at("MemberKey"))
+    ApplicationQueryResultFieldRef::new(
+        "head_key",
+        select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"),
+    )
 }
 pub struct OperandKey;
 worth_query_portable_type!(OperandKey => "source-subgraph.roster-operand-key.v1");
 fn operand_key() -> ApplicationQueryResultFieldRef<Query, OperandKey, Schema, MemberKey> {
-    ApplicationQueryResultFieldRef::new("operand_key", MemberKey::at("MemberKey"))
+    ApplicationQueryResultFieldRef::new(
+        "operand_key",
+        select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"),
+    )
 }
 pub struct HeadMember;
 worth_query_portable_type!(HeadMember => "source-subgraph.roster-head.v1");
@@ -243,4 +256,4 @@ fn scope(read: Read) -> String {
 worth_query_query_binding!(pub Binding for Read, schema Schema, identity "source-subgraph.roster-read.v1", input ReadInput,
     query Query, parameters Parameters => |_| ApplicationQueryParameterSet::new(), result SnapshotBinding,
     principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope SourceKey, field SourceKey::at("SourceKey"), value scope, limits results 1);
+    scope SourceKey, field select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"), value scope, limits results 1);

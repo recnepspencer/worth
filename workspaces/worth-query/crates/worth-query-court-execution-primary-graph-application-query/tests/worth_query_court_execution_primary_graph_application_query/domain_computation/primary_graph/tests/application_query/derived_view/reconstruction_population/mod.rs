@@ -1,4 +1,5 @@
 //! A third declared root makes first, middle and last failure ranks distinct.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::product_publication::publish_relational_mutation;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountIdentity;
@@ -75,7 +76,7 @@ pub fn add_primary_reads(
     let root = selected
         .resolve_entity(
             phase_custody,
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
             "open".to_owned(),
             &scope,
             WorthQueryPrincipalResolutionMode::Ordinary,
@@ -114,7 +115,7 @@ pub fn add_primary_reads(
             selected
                 .resolve_entity(
                     phase_custody,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     status.to_owned(),
                     &scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,

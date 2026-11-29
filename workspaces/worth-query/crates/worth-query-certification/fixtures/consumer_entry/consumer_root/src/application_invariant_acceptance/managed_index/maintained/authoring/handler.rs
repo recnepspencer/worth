@@ -1,5 +1,6 @@
 //! Ordinary observed targets and candidate writer construction, with no raw identities.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 pub struct Handler;
 impl OperationHandler<Catalog, Binding> for Handler {
@@ -26,14 +27,29 @@ impl OperationHandler<Catalog, Binding> for Handler {
                 | Edit::RetireItem { directory, .. } => directory,
                 Edit::SetEnabled { directory, .. } => directory,
             };
-            let directory = reader
-                .resolve_entity(DirectoryIdentity::at("DirectoryIdentity"), scope.to_owned())?;
+            let directory = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    CatalogRecords,
+                    Directory,
+                    DirectoryFacts,
+                    "DirectoryIdentity",
+                ),
+                scope.to_owned(),
+            )?;
             reader
                 .reader()
                 .require_decision_entity(&directory, Directory::reference())
                 .map_err(HandlerExecutionDenial::new)?;
             if matches!(edit, Edit::Note { .. }) {
-                reader.field(&directory, DirectoryNote::at("DirectoryNote"))?;
+                reader.field(
+                    &directory,
+                    select_field::<_, _, _, String, _, _>(
+                        CatalogRecords,
+                        Directory,
+                        DirectoryFacts,
+                        "DirectoryNote",
+                    ),
+                )?;
             }
             if matches!(edit, Edit::UngrantDirectory { .. }) {
                 reader
@@ -45,13 +61,29 @@ impl OperationHandler<Catalog, Binding> for Handler {
             | Edit::RetireItem { item, .. }
             | Edit::SetEnabled { item, .. } = edit
             {
-                let item = reader.resolve_entity(ItemIdentity::at("ItemIdentity"), item.clone())?;
+                let item = reader.resolve_entity(
+                    select_field::<_, _, _, String, _, _>(
+                        CatalogRecords,
+                        Item,
+                        ItemFacts,
+                        "ItemIdentity",
+                    ),
+                    item.clone(),
+                )?;
                 reader
                     .reader()
                     .require_decision_entity(&item, Item::reference())
                     .map_err(HandlerExecutionDenial::new)?;
                 if matches!(edit, Edit::SetEnabled { .. }) {
-                    reader.field(&item, ItemEnabled::at("ItemEnabled"))?;
+                    reader.field(
+                        &item,
+                        select_field::<_, _, _, bool, _, _>(
+                            CatalogRecords,
+                            Item,
+                            ItemFacts,
+                            "ItemEnabled",
+                        ),
+                    )?;
                 }
                 Some(reader.mutation_target(&item)?)
             } else {
@@ -62,7 +94,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
                 Edit::GrantedDirectory { .. } | Edit::UngrantDirectory { .. }
             ) {
                 let grant = reader.resolve_entity(
-                    GrantIdentity::at("GrantIdentity"),
+                    select_field::<_, _, _, String, _, _>(crate::application_invariant_acceptance::managed_index::maintained::protected::access::grants::BoxGrantRecords, BoxGrant, crate::application_invariant_acceptance::managed_index::maintained::protected::access::grants::BoxGrantFacts, "GrantIdentity"),
                     "watch-access".to_owned(),
                 )?;
                 reader
@@ -105,12 +137,30 @@ impl OperationHandler<Catalog, Binding> for Handler {
                         )
                         .map_err(HandlerExecutionDenial::new)?;
                     writer
-                        .write_field(&item, ItemEnabled::at("ItemEnabled"), *enabled)
+                        .write_field(
+                            &item,
+                            select_field::<_, _, _, bool, _, _>(
+                                CatalogRecords,
+                                Item,
+                                ItemFacts,
+                                "ItemEnabled",
+                            ),
+                            *enabled,
+                        )
                         .map_err(HandlerExecutionDenial::new)?;
                 }
                 Edit::Note { note, .. } => {
                     writer
-                        .write_field(&directory, DirectoryNote::at("DirectoryNote"), note.clone())
+                        .write_field(
+                            &directory,
+                            select_field::<_, _, _, String, _, _>(
+                                CatalogRecords,
+                                Directory,
+                                DirectoryFacts,
+                                "DirectoryNote",
+                            ),
+                            note.clone(),
+                        )
                         .map_err(HandlerExecutionDenial::new)?;
                 }
                 Edit::UngrantDirectory { .. } => {
@@ -146,14 +196,24 @@ impl OperationHandler<Catalog, Binding> for Handler {
                     writer
                         .initialize_field(
                             &created,
-                            DirectoryIdentity::at("DirectoryIdentity"),
+                            select_field::<_, _, _, String, _, _>(
+                                CatalogRecords,
+                                Directory,
+                                DirectoryFacts,
+                                "DirectoryIdentity",
+                            ),
                             identity.clone(),
                         )
                         .map_err(HandlerExecutionDenial::new)?;
                     writer
                         .initialize_field(
                             &created,
-                            DirectoryNote::at("DirectoryNote"),
+                            select_field::<_, _, _, String, _, _>(
+                                CatalogRecords,
+                                Directory,
+                                DirectoryFacts,
+                                "DirectoryNote",
+                            ),
                             String::new(),
                         )
                         .map_err(HandlerExecutionDenial::new)?;
@@ -197,19 +257,38 @@ impl OperationHandler<Catalog, Binding> for Handler {
                         writer
                             .initialize_field(
                                 &created,
-                                ItemIdentity::at("ItemIdentity"),
+                                select_field::<_, _, _, String, _, _>(
+                                    CatalogRecords,
+                                    Item,
+                                    ItemFacts,
+                                    "ItemIdentity",
+                                ),
                                 identity.clone(),
                             )
                             .map_err(HandlerExecutionDenial::new)?;
                         writer
                             .initialize_field(
                                 &created,
-                                ItemName::at("ItemName"),
+                                select_field::<_, _, _, CatalogName, _, _>(
+                                    CatalogRecords,
+                                    Item,
+                                    ItemFacts,
+                                    "ItemName",
+                                ),
                                 name.clone().into(),
                             )
                             .map_err(HandlerExecutionDenial::new)?;
                         writer
-                            .initialize_field(&created, ItemEnabled::at("ItemEnabled"), true)
+                            .initialize_field(
+                                &created,
+                                select_field::<_, _, _, bool, _, _>(
+                                    CatalogRecords,
+                                    Item,
+                                    ItemFacts,
+                                    "ItemEnabled",
+                                ),
+                                true,
+                            )
                             .map_err(HandlerExecutionDenial::new)?;
                         writer
                             .initialize_field(

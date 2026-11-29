@@ -5,6 +5,7 @@ use super::super::{
     readiness::{binding, contract, ReadyNode},
 };
 use super::producer::Producer;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{application_contribution::*, declaration::application_schema::*};
 pub struct Readiness;
 impl WorthQueryApplicationConditionalBinding<Catalog> for Readiness {
@@ -47,7 +48,12 @@ impl WorthQueryApplicationConditionalBinding<Catalog> for Readiness {
             .delivery_ordinal(
                 installation.installed_schema(),
                 node.declaration(),
-                ItemName::at("ItemName"),
+                select_field::<_, _, _, CatalogName, _, _>(
+                    CatalogRecords,
+                    Item,
+                    ItemFacts,
+                    "ItemName",
+                ),
             )
             .unwrap();
         installation.bind_output_readiness::<Producer, _, _, _, _, _, _>(node, ordinal)

@@ -1,11 +1,11 @@
 use std::time::Duration;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_query::current_controls;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::filtered_activity_query::selected_activity_parameters;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountStatus;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::filtered_activity_query::SelectedActivityParameters;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::SelectedActivityQuery;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::filtered_activity_query::SelectedActivityResult;
@@ -60,7 +60,7 @@ fn filters_siblings_before_child_projection() {
                 .unwrap()
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     "open".to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -116,7 +116,7 @@ fn filters_siblings_before_child_projection() {
         (*source.aspects_for_test()).iter().any(|aspect| {
             (*aspect.entity_for_test()) == account.entity_id_for_test()
                 && (*aspect.aspect_for_test()).as_str()
-                    == AccountStatus::at("AccountStatus").aspect()
+                    == select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus").aspect()
         }),
         "the root predicate is a source dependency even when its field is not projected"
     );

@@ -9,10 +9,10 @@ use worth_query_host::facade::{
 };
 #[must_use]
 pub enum BankOperationConstructionRefusal<I: ApplicationMutationIntent<BankSchema>> {
-    Capture(WorthQueryOperationInputCaptureRefusal<BankSchema, I>),
+    Capture(Box<WorthQueryOperationInputCaptureRefusal<BankSchema, I>>),
     Declaration {
-        description: WorthQueryOperationDescription<BankSchema, I>,
-        denial: WorthQueryOperationConstructionDenial,
+        description: Box<WorthQueryOperationDescription<BankSchema, I>>,
+        denial: Box<WorthQueryOperationConstructionDenial>,
     },
 }
 impl<I: ApplicationMutationIntent<BankSchema>> std::fmt::Debug

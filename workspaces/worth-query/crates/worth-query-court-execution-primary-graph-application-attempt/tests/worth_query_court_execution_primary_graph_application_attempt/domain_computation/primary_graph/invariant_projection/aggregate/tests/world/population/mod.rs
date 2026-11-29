@@ -2,9 +2,7 @@ use crate::domain_computation::primary_graph::invariant_projection::aggregate::t
 use crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::AggregateSchema;
 use crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::AggregateSource;
 use crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::AggregateTarget;
-use crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::SourceAmount;
-use crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::SourceIdentity;
-use crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::TargetIdentity;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationEntityKey;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationEntitySeed;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationRelationSeed;
@@ -23,9 +21,9 @@ pub fn bind_world(
         let source = format!("source-{ordinal}");
         let mut seed =
             WorthQueryApplicationEntitySeed::new(AggregateSource::reference(), entity_key(&source))
-                .field(SourceIdentity::at("SourceIdentity"), source.clone());
+                .field(select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::AggregateSchemaRecords, AggregateSource, crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::SourceFacts, "SourceIdentity"), source.clone());
         if let Some(value) = value {
-            seed = seed.field(SourceAmount::at("SourceAmount"), value);
+            seed = seed.field(select_field::<_, _, _, i64, _, _>(crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::AggregateSchemaRecords, AggregateSource, crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::SourceFacts, "SourceAmount"), value);
         }
         bootstrap.bind_entity(seed).expect("source binds");
         bind_contribution(bootstrap, &source, "target", ordinal);
@@ -44,7 +42,7 @@ pub fn bind_target(
     bootstrap
         .bind_entity(
             WorthQueryApplicationEntitySeed::new(AggregateTarget::reference(), entity_key(target))
-                .field(TargetIdentity::at("TargetIdentity"), target.to_owned()),
+                .field(select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::AggregateSchemaRecords, AggregateTarget, crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::TargetFacts, "TargetIdentity"), target.to_owned()),
         )
         .expect("target binds");
 }

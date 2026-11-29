@@ -17,8 +17,7 @@ use worth_query_host::facade::{
     application_installation::ApplicationBuildIdentity,
     domain::WorthQueryInstalledApplicationSchema,
     primary_graph::*,
-    worth_query_application_contribution, worth_query_application_program,
-    WorthQueryApplicationHome, WorthQueryHomeConfig,
+    worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
 };
 
 use super::policy::case_rule;
@@ -34,7 +33,7 @@ impl ApplicationFeature<RebacSchema> for RebacFeature {
     const IDENTITY: &'static str = "rebac.dx.feature.v1";
 }
 
-worth_query_application_contribution! {
+worth_query_application_program! {
     pub feature CaseActions<RebacSchema> for RebacFeature => RebacRuntime {
         query(ReadCaseBinding) { definition: ReadCaseQuery::definition(); };
         body_action(AnnotateCaseBinding, CaseAnnotated) as AnnotateAction {

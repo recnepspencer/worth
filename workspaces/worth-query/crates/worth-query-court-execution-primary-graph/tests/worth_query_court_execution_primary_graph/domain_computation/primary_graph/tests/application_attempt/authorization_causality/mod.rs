@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_relational::facade::transactions::DeleteRelationIntent;
 use worth_relational::facade::transactions::MutationIntent;
 use worth_relational::facade::transactions::RelationMutationIntent;
@@ -10,7 +11,6 @@ use worth_query_testkit_execution_primary_graph_application_contribution::domain
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::resolved_account;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountOwner;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountStatus;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::authorization_world_installation::AuthorizationWorld;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::MultiTouchOperation;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitDenialKind;
@@ -145,7 +145,7 @@ fn distinct_abilities_sharing_one_policy_retain_exact_provider_cardinality() {
                     &admission,
                     |reader, root| {
                         reader
-                            .require_decision_field(root, AccountStatus::at("AccountStatus"))
+                            .require_decision_field(root, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                             .unwrap();
                     },
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -171,7 +171,7 @@ fn distinct_abilities_sharing_one_policy_retain_exact_provider_cardinality() {
                 .observe_field(
                     &host_custody.borrowed_request_for_test(),
                     &account,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                 )
                 .unwrap();
             reads
@@ -184,7 +184,7 @@ fn distinct_abilities_sharing_one_policy_retain_exact_provider_cardinality() {
     effects
         .write_field(
             &target,
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
             "two-requirements-committed".to_string(),
         )
         .unwrap();

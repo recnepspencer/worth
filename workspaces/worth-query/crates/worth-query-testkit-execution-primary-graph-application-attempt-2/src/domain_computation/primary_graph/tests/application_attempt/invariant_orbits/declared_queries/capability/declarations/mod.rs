@@ -1,4 +1,5 @@
 //! A real installed capability grant used only by the declared-orbit courts.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::*;
 use std::marker::PhantomData;
 use worth_query_declaration::facade::application_capability::*;
@@ -104,7 +105,7 @@ impl<S: OrbitModel> ApplicationCapabilityRequest<S, ReadOrbit<S>> for InspectInp
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                NodeKey::at("NodeKey"),
+                select_field::<_, _, _, u64, _, _>(OrbitRecords, Node, NodeData, "NodeKey"),
                 ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(self.root)
                     .unwrap(),
             )

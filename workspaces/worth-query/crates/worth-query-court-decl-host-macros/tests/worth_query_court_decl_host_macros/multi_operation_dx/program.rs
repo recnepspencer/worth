@@ -7,8 +7,7 @@ use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::{
     admission::authenticated_principal::*, application_installation::ApplicationBuildIdentity,
     domain::WorthQueryInstalledApplicationSchema, primary_graph::*,
-    worth_query_application_contribution, worth_query_application_program,
-    WorthQueryApplicationHome, WorthQueryHomeConfig,
+    worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
 };
 
 use super::adders::*;
@@ -32,7 +31,7 @@ leaf_feature!(AdderFeature, "multi-operation.dx.adders.v1");
 leaf_feature!(DutyFeature, "multi-operation.dx.duty.v1");
 leaf_feature!(ReadFeature, "multi-operation.dx.read.v1");
 
-worth_query_application_contribution! {
+worth_query_application_program! {
     pub feature AdderActions<BoardSchema> for AdderFeature => AdderRuntime {
         action one(AddOneBinding, AddedOne, Adder) {};
         action two(AddTwoBinding, AddedTwo, Adder) {};
@@ -47,7 +46,7 @@ worth_query_application_contribution! {
     }
 }
 
-worth_query_application_contribution! {
+worth_query_application_program! {
     pub feature DutyActions<BoardSchema> for DutyFeature => DutyRuntime {
         body_action(ResetMainBinding, MainReset) { operation: reset_main_operation(); };
         body_action(SetByLabelBinding, LabelSet) { operation: set_by_label_operation(); };
@@ -58,7 +57,7 @@ worth_query_application_contribution! {
     }
 }
 
-worth_query_application_contribution! {
+worth_query_application_program! {
     pub feature ReadActions<BoardSchema> for ReadFeature => ReadRuntime {
         query(ReadCounterBinding) { definition: ReadCounterQuery::definition(); };
     }

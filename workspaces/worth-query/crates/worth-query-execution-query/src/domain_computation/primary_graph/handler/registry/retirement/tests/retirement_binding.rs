@@ -1,5 +1,6 @@
 //! Declaration-only type parameters for private original-handler slot mechanics.
 //! No runtime, installation, session, principal admission or executable authority is made.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::fragment::{self, *};
 use worth_query_declaration::facade::{
     application_operation::*, application_schema::*, authentication::*,
@@ -29,7 +30,7 @@ worth_query_mutation_binding!(pub Binding for (), schema Schema,
     principal PrincipalBinding, mapping Mapping, principal_entity Principal,
         principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope Identity,
-    field Identity::at("Identity"), value scope,
+    field select_field::<_, _, _, u64, _, _>(IdentityRecords, Principal, PrincipalFacts, "Identity"), value scope,
 );
 pub struct Schema;
 impl Fragment for Schema {

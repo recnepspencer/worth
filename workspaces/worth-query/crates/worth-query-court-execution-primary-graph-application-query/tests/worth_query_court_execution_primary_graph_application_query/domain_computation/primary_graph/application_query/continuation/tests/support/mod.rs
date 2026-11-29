@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 use worth_query_declaration::facade::application_query::ApplicationQueryParameterSet;
 use worth_query_declaration::facade::application_schema::ApplicationScalarValueBinding;
@@ -23,7 +24,6 @@ use worth_query_execution::facade::domain_computation::WorthQueryApplicationQuer
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::live_account_query::live_account_parameters;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountIdentity;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::application_queries::AccountSummaryParameters;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::authorization_world_installation::AuthorizationWorld;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::IdentityExecutionSchema;
@@ -101,7 +101,7 @@ impl ContinuationTestContext {
                     .expect("the selected product branch remains admitted")
                     .resolve_entity(
                         phase_custody,
-                        AccountIdentity::at("AccountIdentity"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"),
                         "account-1".to_owned(),
                         &request,
                         WorthQueryPrincipalResolutionMode::Ordinary,
@@ -286,7 +286,7 @@ impl ContinuationTestContext {
         let graph = (*self.world.application.runtime_for_test())
             .primary_graph_for_test()
             .expect("test world publishes a primary graph");
-        let field = AccountIdentity::at("AccountIdentity");
+        let field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity");
         let locator = (*graph.layout_for_test())
             .field_locator_for_test(field.entity(), field.aspect(), field.field())
             .expect("account identity is installed")

@@ -1,3 +1,9 @@
+use crate::schema::{
+    Account, AccountProfile, AccountRecords, AccountState, Business, BusinessIdentity, EstateCase,
+    EstateCaseRecord, EstateRecords, Identity, Institution, InstitutionIdentity, LegalAuthority,
+    LegalAuthorityRecord, PaymentRecords, PostingValue, Principal, PrincipalIdentity,
+};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder;
 
 use crate::schema::{
@@ -18,38 +24,38 @@ pub(super) fn install(
         .operation_projection_work_budget(operation, 192)
         .operation_read_field(
             operation,
-            EstateCaseIdentityField::at("EstateCaseIdentityField"),
+            select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(EstateRecords, EstateCase, EstateCaseRecord, "EstateCaseIdentityField"),
         )
         .operation_read_field(
             operation,
-            EstateCaseStatusField::at("EstateCaseStatusField"),
+            select_field::<_, _, _, <EstateCaseStatusField as RecordSelection>::Value, _, _>(EstateRecords, EstateCase, EstateCaseRecord, "EstateCaseStatusField"),
         )
         .operation_read_field(
             operation,
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(AccountRecords, Principal, PrincipalIdentity, "PrincipalIdentityField"),
         )
         .operation_read_field(
             operation,
-            LegalAuthorityIdentityField::at("LegalAuthorityIdentityField"),
+            select_field::<_, _, _, <LegalAuthorityIdentityField as RecordSelection>::Value, _, _>(EstateRecords, LegalAuthority, LegalAuthorityRecord, "LegalAuthorityIdentityField"),
         )
         .operation_read_field(
             operation,
-            LegalAuthorityRecognizedField::at("LegalAuthorityRecognizedField"),
+            select_field::<_, _, _, <LegalAuthorityRecognizedField as RecordSelection>::Value, _, _>(EstateRecords, LegalAuthority, LegalAuthorityRecord, "LegalAuthorityRecognizedField"),
         )
-        .operation_read_field(operation, AccountIdentity::at("AccountIdentity"))
-        .operation_read_field(operation, AccountingRevision::at("AccountingRevision"))
-        .operation_read_field(operation, Status::at("Status"))
-        .operation_read_field(operation, Kind::at("Kind"))
-        .operation_read_field(operation, AccountDisplayName::at("AccountDisplayName"))
+        .operation_read_field(operation, select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(AccountRecords, Account, Identity, "AccountIdentity"))
+        .operation_read_field(operation, select_field::<_, _, _, <AccountingRevision as RecordSelection>::Value, _, _>(AccountRecords, Account, AccountState, "AccountingRevision"))
+        .operation_read_field(operation, select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(AccountRecords, Account, AccountState, "Status"))
+        .operation_read_field(operation, select_field::<_, _, _, <Kind as RecordSelection>::Value, _, _>(AccountRecords, Account, AccountProfile, "Kind"))
+        .operation_read_field(operation, select_field::<_, _, _, <AccountDisplayName as RecordSelection>::Value, _, _>(AccountRecords, Account, AccountProfile, "AccountDisplayName"))
         .operation_read_field(
             operation,
-            InstitutionIdentityField::at("InstitutionIdentityField"),
+            select_field::<_, _, _, <InstitutionIdentityField as RecordSelection>::Value, _, _>(AccountRecords, Institution, InstitutionIdentity, "InstitutionIdentityField"),
         )
         .operation_read_field(
             operation,
-            BusinessIdentityField::at("BusinessIdentityField"),
+            select_field::<_, _, _, <BusinessIdentityField as RecordSelection>::Value, _, _>(AccountRecords, Business, BusinessIdentity, "BusinessIdentityField"),
         )
-        .operation_read_field(operation, PostingAmount::at("PostingAmount"))
+        .operation_read_field(operation, select_field::<_, _, _, <PostingAmount as RecordSelection>::Value, _, _>(PaymentRecords, Posting, PostingValue, "PostingAmount"))
         .operation_read_relation(operation, EstateAccount::reference())
         .operation_read_relation(operation, EstateBeneficiary::reference())
         .operation_read_relation(operation, EstateJointOwner::reference())

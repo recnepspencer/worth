@@ -13,7 +13,7 @@ pub use storage_model::*;
 use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::{declaration, primary_graph};
 use worth_query_host::facade::{
-    worth_query_application_contribution, worth_query_operation, worth_query_operation_reads,
+    worth_query_application_program, worth_query_operation, worth_query_operation_reads,
     worth_query_operation_writes, worth_query_portable_type, worth_query_structured_value_binding,
 };
 

@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 pub(super) fn query_definition(
 ) -> worth_query_declaration::facade::application_query::ApplicationQueryDefinitionBuilder<
@@ -10,11 +11,21 @@ pub(super) fn query_definition(
 > {
     let sequence = ApplicationQueryResultFieldRef::<ActivityQuery, SequenceSlot, _, _>::new(
         "sequence",
-        Sequence::at("Sequence"),
+        select_field::<_, _, _, u64, _, _>(
+            PlanningModel,
+            Activity,
+            crate::application_query::tests::storage_model::ActivityFacts,
+            "Sequence",
+        ),
     );
     let account_id = ApplicationQueryResultFieldRef::<ActivityQuery, AccountIdSlot, _, _>::new(
         "account_id",
-        AccountId::at("AccountId"),
+        select_field::<_, _, _, u64, _, _>(
+            PlanningModel,
+            Account,
+            crate::application_query::tests::storage_model::AccountFacts,
+            "AccountId",
+        ),
     );
     let activity_relation = ApplicationQueryResultRelationRef::<
         ActivityQuery,
@@ -54,7 +65,15 @@ pub(super) fn query_definition(
         .lanes(ApplicationQueryLaneEligibility::one_shot().with_live())
         .public()
         .parameter(account_parameter())
-        .where_equal(AccountId::at("AccountId"), account_parameter())
+        .where_equal(
+            select_field::<_, _, _, u64, _, _>(
+                PlanningModel,
+                Account,
+                crate::application_query::tests::storage_model::AccountFacts,
+                "AccountId",
+            ),
+            account_parameter(),
+        )
         .order_by(sequence, ApplicationQueryOrderingDirection::Ascending)
         .continue_by(activity_relation)
         .live_by::<Activity, live_lane::PlanningLiveCause>(account_id, sequence)

@@ -1,5 +1,6 @@
 //! Fresh disclosure and READ policy consume real, independently scoped grants.
 use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_capability::*, application_schema::*, *};
 mod contract;
 pub mod grants;
@@ -54,7 +55,12 @@ impl ApplicationCapabilityRequest<Schema, ReadDomain> for ReadAccess {
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                ModelName::at("ModelName"),
+                select_field::<_, _, _, String, _, _>(
+                    ProposalRecords,
+                    Model,
+                    crate::proposal_acceptance::schema::storage_model::ModelFacts,
+                    "ModelName",
+                ),
                 ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new(
                     self.model.clone(),
                 )
@@ -126,7 +132,15 @@ pub fn declare(
                     .finish(),
             )
             .operation_projection_work_budget(InspectDomain::reference(), 32)
-            .operation_read_field(InspectDomain::reference(), ModelName::at("ModelName"))
+            .operation_read_field(
+                InspectDomain::reference(),
+                select_field::<_, _, _, String, _, _>(
+                    ProposalRecords,
+                    Model,
+                    crate::proposal_acceptance::schema::storage_model::ModelFacts,
+                    "ModelName",
+                ),
+            )
             .capability(contract::definition()),
     )
 }

@@ -1,3 +1,8 @@
+use crate::schema::{
+    AccountRecords, CapabilityGrant, CapabilityGrantRecord, EmployeeAssignment, EmployeeScope,
+    EstateRecords,
+};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{
     application_capability::{
         ApplicationCapabilityAcceptedValues, ApplicationCapabilityActorComposition,
@@ -110,7 +115,12 @@ fn guarded_employee_path(
     ApplicationCapabilityGraphClause::when(
         employee_allow_path(role),
         [ApplicationCapabilityAcceptedValues::one_of(
-            CapabilityDisclosureField::at("CapabilityDisclosureField"),
+            select_field::<_, _, _, <CapabilityDisclosureField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                CapabilityGrant,
+                CapabilityGrantRecord,
+                "CapabilityDisclosureField",
+            ),
             fields.into_iter().map(crate::schema::encoded_bank_value),
         )
         .unwrap()],
@@ -128,7 +138,12 @@ fn employee_path(
     let path = ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
         .reverse(AssignmentPrincipal::reference())
         .where_equal(
-            AssignmentRole::at("AssignmentRole"),
+            select_field::<_, _, _, <AssignmentRole as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                EmployeeAssignment,
+                EmployeeScope,
+                "AssignmentRole",
+            ),
             crate::schema::encoded_bank_value(role),
         )
         .expect("owned record selection is valid")
@@ -283,7 +298,12 @@ fn disclosure_rule(
     }
     ApplicationCapabilityDisclosureRule::permit([ApplicationCapabilityScopeGuard::requiring([
         ApplicationCapabilityAcceptedValues::one_of(
-            CapabilityDisclosureField::at("CapabilityDisclosureField"),
+            select_field::<_, _, _, <CapabilityDisclosureField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                CapabilityGrant,
+                CapabilityGrantRecord,
+                "CapabilityDisclosureField",
+            ),
             permitted_fields(purpose)
                 .into_iter()
                 .map(crate::schema::encoded_bank_value),

@@ -1,6 +1,8 @@
 //! Installed producers publish and regenerate from their semantic source count.
 use super::*;
 use std::sync::atomic::Ordering;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::{
     application_entry::*, primary_graph::WorthQueryApplicationEntitySeed,
     runtime::ExecutionAllocationPolicy,
@@ -112,9 +114,33 @@ fn seed(graph: &mut primary_graph::WorthQueryPrimaryGraphBootstrap<QuoteSchema>)
                 Body::reference(),
                 primary_graph::WorthQueryApplicationEntityKey::new("quote-source").unwrap(),
             )
-            .field(BodyKey::at("BodyKey"), "quote-source".to_owned())
-            .field(RequestedRows::at("RequestedRows"), 2.into())
-            .field(CountedTotal::at("CountedTotal"), 0.into()),
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    QuoteRecords,
+                    Body,
+                    crate::checkpoint_recovery::resource_quote::records::PlanarPosition,
+                    "BodyKey",
+                ),
+                "quote-source".to_owned(),
+            )
+            .field(
+                select_field::<_, _, _, <RequestedRows as RecordSelection>::Value, _, _>(
+                    QuoteRecords,
+                    Body,
+                    crate::checkpoint_recovery::resource_quote::records::QuoteSourceFacts,
+                    "RequestedRows",
+                ),
+                2.into(),
+            )
+            .field(
+                select_field::<_, _, _, <CountedTotal as RecordSelection>::Value, _, _>(
+                    QuoteRecords,
+                    Body,
+                    crate::checkpoint_recovery::resource_quote::records::QuoteOutputFacts,
+                    "CountedTotal",
+                ),
+                0.into(),
+            ),
         )
         .unwrap();
     support::principal_bootstrap::link_model_owner(graph, "quote-source", Body::owner()).unwrap();

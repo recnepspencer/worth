@@ -1,7 +1,7 @@
 //! HTTP custody contains the original native capability command through lawful close.
 #![allow(
     clippy::result_large_err,
-    reason = "Refusal returns the original native owner"
+    reason = "Refusal returns the original native Query owner and proof for retry"
 )]
 use super::mutation_custody::{describe_commit, CustodyDescription};
 use crate::BankHttpDenial;

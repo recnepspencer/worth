@@ -1,5 +1,7 @@
 //! The estate rail's action can only act under the installed service principal.
+use crate::schema::{AccountRecords, PrincipalIdentity};
 use serde::{Deserialize, Serialize};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{
     application_identity::ApplicationIdentityNamespace,
     application_schema::{
@@ -104,7 +106,19 @@ pub(crate) fn install_rail_completion_policy(
             [
                 ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
                     .where_equal(
-                        PrincipalIdentityField::at("PrincipalIdentityField"),
+                        select_field::<
+                            _,
+                            _,
+                            _,
+                            <PrincipalIdentityField as RecordSelection>::Value,
+                            _,
+                            _,
+                        >(
+                            AccountRecords,
+                            Principal,
+                            PrincipalIdentity,
+                            "PrincipalIdentityField",
+                        ),
                         crate::schema::encoded_bank_value(RAIL_COMPLETION_PRINCIPAL),
                     )
                     .expect("the service identity is a declared principal field")

@@ -100,11 +100,8 @@ fn revoked_starter_cannot_advance_but_second_actor_commits_attributed_payment() 
     assert!(
         matches!(
             &denied,
-            Err(bank_server::BankApprovedPaymentWorkflowError::Advance(
-                WorthQueryWorkflowAdvancePreparationDenial::AwaitingActor(required)
-            )) if required.instance() == instance.entity_id()
-                && required.denial().kind() == WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::CapabilityAuthorizationMissing)
-        ),
+            Err(bank_server::BankApprovedPaymentWorkflowError::Advance(cause)) if matches!(cause.as_ref(), WorthQueryWorkflowAdvancePreparationDenial::AwaitingActor(required) if required.instance() == instance.entity_id()
+                && required.denial().kind() == WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::CapabilityAuthorizationMissing))),
         "the revoked starter must lose current capability authority: {denied:?}"
     );
     let (instance, proposal, approval) = journey::prepare_approved_payment_approval_on_instance(

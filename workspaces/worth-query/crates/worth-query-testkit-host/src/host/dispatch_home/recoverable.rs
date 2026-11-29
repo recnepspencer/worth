@@ -7,6 +7,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_aftermath::*,
     application_operation::*,
@@ -89,7 +90,12 @@ impl ApplicationMutationBinding<DispatchHomeSchema> for RecoverableNoticeBinding
     const IDEMPOTENCY_IDENTITY: &'static str =
         "worth.query.host.dispatch-home.recoverable-notice-command.v1";
     fn scope_field() -> Number {
-        Number::at("AccountNumber")
+        select_field::<_, _, _, String, _, _>(
+            super::schema::HomeRecords,
+            super::schema::Account,
+            super::schema::AccountIdentity,
+            "AccountNumber",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         DispatchHomeSchema,
@@ -157,7 +163,9 @@ impl OperationHandler<DispatchHomeSchema, RecoverableNoticeBinding> for Recovera
     ) -> Result<u64, HandlerFailure<()>> {
         match writer.emit_external(BalanceNoticeEffect::reference(), *value) {
             Ok(()) => Ok(*value),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

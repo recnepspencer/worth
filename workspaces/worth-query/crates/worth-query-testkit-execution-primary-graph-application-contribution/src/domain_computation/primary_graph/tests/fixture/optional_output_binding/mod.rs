@@ -11,6 +11,7 @@ use worth_query_declaration::facade::application_operation::WorthQueryApplicatio
 use worth_query_declaration::facade::application_operation::WorthQueryAtMostOneOutput;
 use worth_query_declaration::facade::application_operation::WorthQueryExactlyOneOutput;
 use worth_query_declaration::facade::application_operation::WorthQueryPreserveOutput;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::ApplicationSchemaDeclarationBuilder;
 use worth_query_declaration::facade::application_schema::U64ApplicationValueBinding;
 use worth_query_execution::facade::domain_computation::CandidateWriter;
@@ -106,7 +107,7 @@ worth_query_declaration::worth_query_mutation_binding!(
         principal_identity u64,
         identity_binding U64ApplicationValueBinding,
     scope AccountStatus,
-    field AccountStatus::at("AccountStatus"),
+    field select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus"),
     value optional_output_scope,
 );
 
@@ -128,8 +129,24 @@ pub fn declare(
         )
         .operation_projection_work_budget(operation, 8)
         .operation_requires_ability(operation, ViewAccount::reference())
-        .operation_write(operation, AccountStatus::at("AccountStatus"))
-        .operation_read_field(operation, AccountStatus::at("AccountStatus"))
+        .operation_write(
+            operation,
+            select_field::<_, _, _, String, _, _>(
+                ExecutionRecords,
+                Account,
+                AccountPolicy,
+                "AccountStatus",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(
+                ExecutionRecords,
+                Account,
+                AccountPolicy,
+                "AccountStatus",
+            ),
+        )
         .application_mutation_binding::<OptionalOutputMutationBinding>()
 }
 
@@ -151,17 +168,28 @@ impl OperationHandler<IdentityExecutionSchema, OptionalOutputMutationBinding>
         >,
     ) -> Result<OptionalOutputInput, HandlerFailure<OptionalOutputInput>> {
         // The decision observes the scoped account, so the candidate may target it.
-        if let Err(denial) =
-            reader.resolve_entity(AccountStatus::at("AccountStatus"), input.status.clone())
-        {
+        if let Err(denial) = reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(
+                ExecutionRecords,
+                Account,
+                AccountPolicy,
+                "AccountStatus",
+            ),
+            input.status.clone(),
+        ) {
             return Err(HandlerFailure::Execution(denial));
         }
         if input.plan == OptionalOutputPlan::RequiredAfterIndexedAbsence {
-            let prepared = match reader.prepare_entity_selection(AccountStatus::at("AccountStatus"))
-            {
-                Ok(prepared) => prepared,
-                Err(denial) => return Err(HandlerFailure::Execution(denial)),
-            };
+            let prepared =
+                match reader.prepare_entity_selection(select_field::<_, _, _, String, _, _>(
+                    ExecutionRecords,
+                    Account,
+                    AccountPolicy,
+                    "AccountStatus",
+                )) {
+                    Ok(prepared) => prepared,
+                    Err(denial) => return Err(HandlerFailure::Execution(denial)),
+                };
             match reader.select_entities_prepared(&prepared, "pending-membership".to_owned(), 2) {
                 Ok(matches) if matches.is_empty() => {}
                 Ok(_) => return Err(HandlerFailure::Domain(input.clone())),
@@ -190,11 +218,24 @@ impl OperationHandler<IdentityExecutionSchema, OptionalOutputMutationBinding>
             "reviewed"
         };
         let bound = writer
-            .resolve_entity(AccountStatus::at("AccountStatus"), decision.status.clone())
+            .resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    ExecutionRecords,
+                    Account,
+                    AccountPolicy,
+                    "AccountStatus",
+                ),
+                decision.status.clone(),
+            )
             .and_then(|account| {
                 writer.write_field(
                     &account,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(
+                        ExecutionRecords,
+                        Account,
+                        AccountPolicy,
+                        "AccountStatus",
+                    ),
                     replacement.to_owned(),
                 )?;
                 if required {
@@ -207,7 +248,9 @@ impl OperationHandler<IdentityExecutionSchema, OptionalOutputMutationBinding>
             });
         match bound {
             Ok(()) => Ok(decision),
-            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial))),
+            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                denial,
+            ))),
         }
     }
 }
@@ -215,4 +258,7 @@ impl OperationHandler<IdentityExecutionSchema, OptionalOutputMutationBinding>
 #[path = "source_disclosure/mod.rs"]
 pub mod source_disclosure;
 
-impl worth_query_declaration::facade::application_schema::OperationWrites<OptionalOutputOperation> for AccountStatus {}
+impl worth_query_declaration::facade::application_schema::OperationWrites<OptionalOutputOperation>
+    for AccountStatus
+{
+}

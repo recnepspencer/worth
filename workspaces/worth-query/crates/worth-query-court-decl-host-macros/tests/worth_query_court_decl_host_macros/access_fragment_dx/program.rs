@@ -7,8 +7,7 @@ use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::{
     admission::authenticated_principal::*, application_installation::ApplicationBuildIdentity,
     domain::WorthQueryInstalledApplicationSchema, primary_graph::*,
-    worth_query_application_contribution, worth_query_application_program,
-    WorthQueryApplicationHome, WorthQueryHomeConfig,
+    worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
 };
 
 use super::moves::{AdjustBinding, Adjusted, Adjuster};
@@ -19,22 +18,6 @@ use super::transfers::{ShipBinding, Shipped, Shipper};
 worth_query_decl::facade::worth_query_authentication_method!(StockMethod);
 worth_query_decl::facade::worth_query_authentication_audience!(StockAudience);
 worth_query_decl::facade::worth_query_principal_issuer!(StockIssuer);
-
-pub struct PostingFeature;
-impl ApplicationFeature<StockSchema> for PostingFeature {
-    type Inputs = ApplicationFeatureInputLeaf;
-    const IDENTITY: &'static str = "access-fragment.dx.posting.v1";
-}
-
-worth_query_application_contribution! {
-    pub feature PostingActions<StockSchema> for PostingFeature => PostingRuntime {
-        action adjust(AdjustBinding, Adjusted, Adjuster) {};
-        action receive(ReceiveBinding, Received, Receiver) {};
-        action ship(ShipBinding, Shipped, Shipper) {};
-        query(ReadBinBinding) { definition: ReadBinQuery::definition(); };
-        query(ReadMovementBinding) { definition: ReadMovementQuery::definition(); };
-    }
-}
 
 fixture_owner_authorization!(FixtureOwnerAuthorization for StockSchema in Records, Owner;
     super::moves::AdjustOp, super::receipts::ReceiveOp, super::transfers::ShipOp,
@@ -48,7 +31,14 @@ worth_query_application_program! {
             identity: "access-fragment.dx.contribution.v1",
             members: [Records, OwnerBinding, FixtureOwnerAuthorization],
         },
-        feature_definition: PostingActions,
+        feature: PostingFeature => PostingActions / PostingRuntime {
+            identity: "access-fragment.dx.posting.v1",
+            action adjust(AdjustBinding, Adjusted, Adjuster) {};
+            action receive(ReceiveBinding, Received, Receiver) {};
+            action ship(ShipBinding, Shipped, Shipper) {};
+            query(ReadBinBinding) { definition: ReadBinQuery::definition(); };
+            query(ReadMovementBinding) { definition: ReadMovementQuery::definition(); };
+        }
     }
 }
 

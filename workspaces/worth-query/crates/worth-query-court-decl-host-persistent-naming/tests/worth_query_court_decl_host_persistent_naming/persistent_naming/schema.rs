@@ -1,4 +1,6 @@
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::application_schema::fragment::*;
 mod records;
 pub use records::*;
@@ -121,16 +123,31 @@ impl Actor {
             "Actor",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalId::at("ExternalId"),
+                    select_field::<_, _, _, <ExternalId as RecordSelection>::Value, _, _>(
+                        Storage,
+                        Mapping,
+                        MappingFacts,
+                        "ExternalId",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    Status::at("Status"),
+                    select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+                        Storage,
+                        Mapping,
+                        MappingFacts,
+                        "Status",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalId::at("PrincipalId"),
+                    select_field::<_, _, _, u64, _, _>(
+                        Storage,
+                        Principal,
+                        PrincipalFacts,
+                        "PrincipalId",
+                    ),
                 ),
             },
         )

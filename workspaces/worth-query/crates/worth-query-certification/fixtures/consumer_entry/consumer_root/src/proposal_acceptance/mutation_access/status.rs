@@ -1,6 +1,7 @@
 //! The genuine mutation-grant issuer alone can revoke or restore it.
 use super::{grants::*, *};
 use worth_query_decl::facade::application_operation::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::primary_graph::*;
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct SetStatus {
@@ -35,7 +36,7 @@ worth_query_mutation_binding!(pub Binding for SetStatus,schema Schema,
     workflow_requirements ApplicationWorkflowExecutionRequirements::not_applicable(),outputs NoApplicationMutationOutputs,
     principal PrincipalBinding,mapping ExternalMapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,
     scope GrantIdentity,
-    field GrantIdentity::at("GrantIdentity"),value identity,
+    field select_field::<_, _, _, String, _, _>(ProposalRecords, MutationGrant, crate::proposal_acceptance::schema::storage_model::MutationGrantFacts, "GrantIdentity"),value identity,
 );
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {
@@ -43,11 +44,12 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &SetStatus,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<Schema, MutationGrant>, HandlerFailure<Denial>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, MutationGrant>, HandlerFailure<Denial>>
+    {
         let mut read = || -> Result<_, HandlerExecutionDenial> {
             let grant = reader
-                .resolve_entity(GrantIdentity::at("GrantIdentity"), input.identity.clone())?;
-            if reader.field(&grant, GrantStatus::at("GrantStatus"))?
+                .resolve_entity(select_field::<_, _, _, String, _, _>(ProposalRecords, MutationGrant, crate::proposal_acceptance::schema::storage_model::MutationGrantFacts, "GrantIdentity"), input.identity.clone())?;
+            if reader.field(&grant, select_field::<_, _, _, u64, _, _>(ProposalRecords, MutationGrant, crate::proposal_acceptance::schema::storage_model::MutationGrantFacts, "GrantStatus"))?
                 == Some(u64::from(input.active))
             {
                 return Ok(None);
@@ -73,7 +75,7 @@ impl OperationHandler<Schema, Binding> for Handler {
                 writer
                     .write_field(
                         &grant,
-                        GrantStatus::at("GrantStatus"),
+                        select_field::<_, _, _, u64, _, _>(ProposalRecords, MutationGrant, crate::proposal_acceptance::schema::storage_model::MutationGrantFacts, "GrantStatus"),
                         u64::from(input.active),
                     )
                     .map_err(HandlerExecutionDenial::new)
@@ -92,8 +94,32 @@ pub fn declare(
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 16)
         .operation_requires_ability(op, ManageMutationGrants::reference())
-        .operation_read_field(op, GrantIdentity::at("GrantIdentity"))
-        .operation_read_field(op, GrantStatus::at("GrantStatus"))
-        .operation_write(op, GrantStatus::at("GrantStatus"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                ProposalRecords,
+                MutationGrant,
+                crate::proposal_acceptance::schema::storage_model::MutationGrantFacts,
+                "GrantIdentity",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                ProposalRecords,
+                MutationGrant,
+                crate::proposal_acceptance::schema::storage_model::MutationGrantFacts,
+                "GrantStatus",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                ProposalRecords,
+                MutationGrant,
+                crate::proposal_acceptance::schema::storage_model::MutationGrantFacts,
+                "GrantStatus",
+            ),
+        )
         .application_mutation_binding::<Binding>()
 }

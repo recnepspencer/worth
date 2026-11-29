@@ -1,4 +1,5 @@
 //! Answers and work at real read/reconstruction doors, also run on master.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::application_query::derived_view::registration::collection::pair::reconstruct_parallel::read_ceiling_tests::*;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_query::authorized_read::WorthQueryAuthorizedApplicationReadDenial;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_query::one_shot::map_authorized_read_denial;
@@ -33,7 +34,12 @@ fn unavailable_predicate_snapshot_keeps_masters_kind_and_query_subject() {
             let root = selected
                 .resolve_entity(
                     &phase,
-                    AccountIdentity::at("AccountIdentity"),
+                    select_field::<_, _, _, String, _, _>(
+                        ExecutionRecords,
+                        Account,
+                        AccountPolicy,
+                        "AccountIdentity",
+                    ),
                     "account-1".into(),
                     &scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -112,7 +118,12 @@ fn unavailable_root_path_snapshot_keeps_masters_kind_and_query_subject() {
             let root = selected
                 .resolve_entity(
                     &phase,
-                    AccountIdentity::at("AccountIdentity"),
+                    select_field::<_, _, _, String, _, _>(
+                        ExecutionRecords,
+                        Account,
+                        AccountPolicy,
+                        "AccountIdentity",
+                    ),
                     "account-1".into(),
                     &scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,

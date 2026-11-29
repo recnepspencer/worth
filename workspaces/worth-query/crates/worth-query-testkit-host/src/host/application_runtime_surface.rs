@@ -1,6 +1,7 @@
 #[path = "application_runtime_surface/records.rs"]
 mod storage_model;
 pub use storage_model::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::{
     StringApplicationValueBinding, U64ApplicationValueBinding,
 };
@@ -144,7 +145,12 @@ pub fn seed_identity_graph(
                 WorthQueryApplicationEntityKey::new("account-row").unwrap(),
             )
             .field(
-                AccountNumber::at("AccountNumber"),
+                select_field::<_, _, _, String, _, _>(
+                    IdentityModel,
+                    Account,
+                    AccountIdentity,
+                    "AccountNumber",
+                ),
                 "account-001".to_string(),
             ),
         )

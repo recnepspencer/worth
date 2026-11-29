@@ -4,6 +4,7 @@ use crate::application_query::{
     ApplicationQueryResultFieldRef, ApplicationQueryResultShapeBuilder,
 };
 use crate::application_schema::{ApplicationEntityRef, ApplicationSchemaMember};
+use crate::facade::application_schema::fragment::select_field;
 
 pub(super) struct QuerySchema;
 pub(super) struct QueryEntity;
@@ -28,7 +29,8 @@ worth_query_portable_type!(QueryFieldSlot => "worth.query.test.canonical-query-f
 pub(super) fn application_query(output_name: &'static str) -> ApplicationSchemaMember {
     let entity =
         ApplicationEntityRef::<QuerySchema, QueryEntity>::from_schema_identifier("QueryEntity");
-    let field = QueryField::at("QueryField");
+    let field =
+        select_field::<_, _, _, u64, _, _>(QueryModel, QueryEntity, QueryAspect, "QueryField");
     let result_field = ApplicationQueryResultFieldRef::<
         QueryMarker,
         QueryFieldSlot,

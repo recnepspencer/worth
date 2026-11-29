@@ -1,5 +1,6 @@
 //! Ordinary live cells are the actual outgoing members at the selected basis.
 use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_query::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 
@@ -19,10 +20,16 @@ pub struct ValueSlot;
 worth_query_portable_type!(KeySlot => "cell-history.key-slot.v1");
 worth_query_portable_type!(ValueSlot => "cell-history.value-slot.v1");
 fn key() -> ApplicationQueryResultFieldRef<Cells, KeySlot, Schema, CellKey> {
-    ApplicationQueryResultFieldRef::new("key", CellKey::at("CellKey"))
+    ApplicationQueryResultFieldRef::new(
+        "key",
+        select_field::<_, _, _, u64, _, _>(CellModel, Cell, CellFacts, "CellKey"),
+    )
 }
 fn value() -> ApplicationQueryResultFieldRef<Cells, ValueSlot, Schema, CellValue> {
-    ApplicationQueryResultFieldRef::new("value", CellValue::at("CellValue"))
+    ApplicationQueryResultFieldRef::new(
+        "value",
+        select_field::<_, _, _, u64, _, _>(CellModel, Cell, CellFacts, "CellValue"),
+    )
 }
 impl WorthQueryApplicationProjection<Schema, Cells> for CellRow {
     fn project(
@@ -54,7 +61,7 @@ worth_query_query_binding!(pub ReadBinding for LiveCells, schema Schema,
     principal PrincipalBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope FeatureKey,
-    field FeatureKey::at("FeatureKey"), value feature, limits results 16_384);
+    field select_field::<_, _, _, u64, _, _>(CellModel, Feature, FeatureFacts, "FeatureKey"), value feature, limits results 16_384);
 
 pub fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,

@@ -1,5 +1,7 @@
 //! Public byte readers share installed admission and field dependencies.
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 pub mod computation;
 pub mod invariant;
 use std::sync::{atomic::Ordering, Arc};
@@ -21,13 +23,13 @@ fn content_readers_resolve_identical_bytes_and_follow_field_identity_changes() {
         );
         host.runtime().with_host_advancement(|phase| {
             let ordinary = projection.project(&phase, |reader| {
-                let entity = reader.resolve_entity(Key::at("Key"), "record".to_owned()).unwrap();
+                let entity = reader.resolve_entity(select_field::<_, _, _, String, _, _>(ContentModel, Record, crate::content_door::Identity, "Key"), "record".to_owned()).unwrap();
                 let content = reader.content(&entity, samples()).unwrap().unwrap();
                 (content.identity(), content.payload().to_vec())
             }, worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation).unwrap();
             assert_eq!(ordinary.output(), &expected);
             let operation = projection.project_operation::<operation::Change, _>(&phase, |reader| {
-                let entity = reader.resolve_entity(Key::at("Key"), "record".to_owned()).unwrap();
+                let entity = reader.resolve_entity(select_field::<_, _, _, String, _, _>(ContentModel, Record, crate::content_door::Identity, "Key"), "record".to_owned()).unwrap();
                 let content = reader.content(&entity, samples()).unwrap().unwrap();
                 (content.identity(), content.payload().to_vec())
             }, worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation).unwrap();
@@ -51,12 +53,28 @@ fn content_projection_readers_refuse_a_substituted_format_even_if_swallowed() {
                 &phase,
                 |reader| {
                     let entity = reader
-                        .resolve_entity(Key::at("Key"), "record".to_owned())
+                        .resolve_entity(
+                            select_field::<_, _, _, String, _, _>(
+                                ContentModel,
+                                Record,
+                                crate::content_door::Identity,
+                                "Key",
+                            ),
+                            "record".to_owned(),
+                        )
                         .unwrap();
                     assert!(matches!(
                         reader.content(
                             &entity,
-                            content_field(Values::at("Values"), codec::Impostor)
+                            content_field(
+                                select_field::<_, _, _, <Values as RecordSelection>::Value, _, _>(
+                                    ContentModel,
+                                    Record,
+                                    Samples,
+                                    "Values"
+                                ),
+                                codec::Impostor
+                            )
                         ),
                         Err(ContentReadDenial::BindingContractMismatch)
                     ));
@@ -73,12 +91,28 @@ fn content_projection_readers_refuse_a_substituted_format_even_if_swallowed() {
                 &phase,
                 |reader| {
                     let entity = reader
-                        .resolve_entity(Key::at("Key"), "record".to_owned())
+                        .resolve_entity(
+                            select_field::<_, _, _, String, _, _>(
+                                ContentModel,
+                                Record,
+                                crate::content_door::Identity,
+                                "Key",
+                            ),
+                            "record".to_owned(),
+                        )
                         .unwrap();
                     assert!(matches!(
                         reader.content(
                             &entity,
-                            content_field(Values::at("Values"), codec::Impostor)
+                            content_field(
+                                select_field::<_, _, _, <Values as RecordSelection>::Value, _, _>(
+                                    ContentModel,
+                                    Record,
+                                    Samples,
+                                    "Values"
+                                ),
+                                codec::Impostor
+                            )
                         ),
                         Err(ContentReadDenial::BindingContractMismatch)
                     ));
@@ -106,7 +140,15 @@ fn absent_optional_content_is_absence_on_projection_and_invariant_readers() {
                     &phase,
                     |reader| {
                         let entity = reader
-                            .resolve_entity(Key::at("Key"), "record".to_owned())
+                            .resolve_entity(
+                                select_field::<_, _, _, String, _, _>(
+                                    ContentModel,
+                                    Record,
+                                    crate::content_door::Identity,
+                                    "Key",
+                                ),
+                                "record".to_owned(),
+                            )
                             .unwrap();
                         assert!(reader.content(&entity, samples()).unwrap().is_none());
                     },
@@ -130,30 +172,44 @@ fn cancelled_content_projection_releases_its_output_and_a_fresh_read_succeeds() 
         WorthQueryAdmissionClock::system(),
     );
     let selected = world::pin(&host);
-    let stopped =
-        host.runtime()
-            .with_application_advancement(&scope, |phase| {
-                let execution = phase
-                    .checked_execution_request_for(host.runtime().product_runtime())
-                    .unwrap();
-                execution.in_scope(|lease| {
-                    let payer = lease.expect("the host lends its original funded lease");
-                    let held = payer.charged_memory_bytes();
-                    let result = projection.project(&phase, |reader| {
-                let entity = reader.resolve_entity(Key::at("Key"), "record".to_owned()).unwrap();
-                let content = reader.content(&entity, samples()).unwrap().unwrap();
-                cancellation.cancel();
-                content
-            }, worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation);
-                    assert!(result.is_err(), "cancelled custody cannot escape");
-                    assert_eq!(
-                        payer.charged_memory_bytes(),
-                        held,
-                        "refused projection releases its original-funded read custody"
-                    );
-                    result
-                })
-            });
+    let stopped = host
+        .runtime()
+        .with_application_advancement(&scope, |phase| {
+            let execution = phase
+                .checked_execution_request_for(host.runtime().product_runtime())
+                .unwrap();
+            execution.in_scope(|lease| {
+                let payer = lease.expect("the host lends its original funded lease");
+                let held = payer.charged_memory_bytes();
+                let result = projection.project(
+                    &phase,
+                    |reader| {
+                        let entity = reader
+                            .resolve_entity(
+                                select_field::<_, _, _, String, _, _>(
+                                    ContentModel,
+                                    Record,
+                                    crate::content_door::Identity,
+                                    "Key",
+                                ),
+                                "record".to_owned(),
+                            )
+                            .unwrap();
+                        let content = reader.content(&entity, samples()).unwrap().unwrap();
+                        cancellation.cancel();
+                        content
+                    },
+                    worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
+                );
+                assert!(result.is_err(), "cancelled custody cannot escape");
+                assert_eq!(
+                    payer.charged_memory_bytes(),
+                    held,
+                    "refused projection releases its original-funded read custody"
+                );
+                result
+            })
+        });
     assert!(
         matches!(stopped, Err(_) | Ok(Err(_)) | Ok(Ok(Err(_)))),
         "cancelled custody cannot escape projection completion"

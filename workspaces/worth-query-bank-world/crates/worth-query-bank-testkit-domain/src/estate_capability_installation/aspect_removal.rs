@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 pub use storage_model::*;
 
 use worth_foundational::facade::{AspectContractRevision, AspectIdentity};
-use worth_query_decl::facade::application_schema::*;
+use worth_query_decl::facade::application_schema::{fragment::select_field, *};
 
 use super::{
     installed_program_targets, InstalledProgramTarget, WorthQueryInstallationAdmissionProfile,
@@ -43,8 +43,19 @@ impl ApplicationSchema for RemovalSchema {
                     .finish(),
             )
             .operation_requires_principal(RemoveFacts::reference())
-            .operation_read_field(RemoveFacts::reference(), Value::at("Value"))
-            .operation_read_field(RemoveFacts::reference(), Sibling::at("Sibling"))
+            .operation_read_field(
+                RemoveFacts::reference(),
+                select_field::<_, _, _, u64, _, _>(RemovalRecords, Subject, OptionalFacts, "Value"),
+            )
+            .operation_read_field(
+                RemoveFacts::reference(),
+                select_field::<_, _, _, u64, _, _>(
+                    RemovalRecords,
+                    Subject,
+                    OptionalFacts,
+                    "Sibling",
+                ),
+            )
             .operation_remove_aspect(RemoveFacts::reference(), OptionalFacts::reference())
             .build()
     }

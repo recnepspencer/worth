@@ -1,5 +1,6 @@
 //! Native decision and candidate authoring for the declared retention mutation.
 pub use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::primary_graph::HandlerFailure;
 
 #[path = "set_retention_handler/observation.rs"]
@@ -48,7 +49,12 @@ impl OperationHandler<DocumentRetentionSchema, SetRetentionBinding> for SetReten
             contacts.decision();
         }
         let document = match reader.resolve_entity(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                crate::facade::document_retention_model::record_history::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             input.identity.clone(),
         ) {
             Ok(document) => document,
@@ -56,10 +62,17 @@ impl OperationHandler<DocumentRetentionSchema, SetRetentionBinding> for SetReten
         };
         match reader.field(
             &document,
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(
+                crate::facade::document_retention_model::record_history::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentRetentionField",
+            ),
         ) {
             Ok(Some(current)) if current == input.retention_days => {
-                return Err(HandlerFailure::Domain(SetRetentionDenial::RetentionUnchanged))
+                return Err(HandlerFailure::Domain(
+                    SetRetentionDenial::RetentionUnchanged,
+                ))
             }
             Ok(_) => {}
             Err(error) => return Err(HandlerFailure::Execution(error)),
@@ -83,15 +96,24 @@ impl OperationHandler<DocumentRetentionSchema, SetRetentionBinding> for SetReten
         let document = match writer.projected_entity(&target) {
             Ok(document) => document,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         };
         if let Err(error) = writer.write_field(
             &document,
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(
+                crate::facade::document_retention_model::record_history::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentRetentionField",
+            ),
             input.retention_days,
         ) {
-            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            )));
         }
         Ok(DocumentRetentionWritten {
             retention_days: input.retention_days,

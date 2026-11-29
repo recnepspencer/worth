@@ -4,10 +4,15 @@ use bank_domain::model::{
 };
 use bank_domain::proposals::{BankProposalEngine, BankSnapshot, BankSnapshotBuilder};
 use bank_domain::schema::{
+    AccountRecords, Institution, InstitutionIdentity, PaymentIdentity, PaymentIntent,
+    PaymentRecords,
+};
+use bank_domain::schema::{
     ApplyOpeningFunding, Approval, ApprovePayment, ApprovePaymentOperation, CreateBusinessAccount,
     CreatePersonalAccount, InstitutionIdentityField, PaymentApproval, PaymentIdentityField,
     ReversalReason, ReverseJournal, ReverseJournalOperation,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationEntitySeed, WorthQueryApplicationRelationSeed,
 };
@@ -47,7 +52,22 @@ fn payment_projection_rejects_multiple_decision_entities() {
                 phase,
                 |reader| {
                     let payment_entity = reader
-                        .resolve_entity(PaymentIdentityField::at("PaymentIdentityField"), payment)
+                        .resolve_entity(
+                            select_field::<
+                                _,
+                                _,
+                                _,
+                                <PaymentIdentityField as RecordSelection>::Value,
+                                _,
+                                _,
+                            >(
+                                PaymentRecords,
+                                PaymentIntent,
+                                PaymentIdentity,
+                                "PaymentIdentityField",
+                            ),
+                            payment,
+                        )
                         .unwrap();
                     project_payment_approval(
                         reader,
@@ -98,7 +118,22 @@ fn payment_projection_preserves_the_source_account_balance() {
                 phase,
                 |reader| {
                     let payment_entity = reader
-                        .resolve_entity(PaymentIdentityField::at("PaymentIdentityField"), payment)
+                        .resolve_entity(
+                            select_field::<
+                                _,
+                                _,
+                                _,
+                                <PaymentIdentityField as RecordSelection>::Value,
+                                _,
+                                _,
+                            >(
+                                PaymentRecords,
+                                PaymentIntent,
+                                PaymentIdentity,
+                                "PaymentIdentityField",
+                            ),
+                            payment,
+                        )
                         .unwrap();
                     project_payment_approval(
                         reader,
@@ -144,7 +179,22 @@ fn payment_work(
                 phase,
                 |reader| {
                     let payment_entity = reader
-                        .resolve_entity(PaymentIdentityField::at("PaymentIdentityField"), payment)
+                        .resolve_entity(
+                            select_field::<
+                                _,
+                                _,
+                                _,
+                                <PaymentIdentityField as RecordSelection>::Value,
+                                _,
+                                _,
+                            >(
+                                PaymentRecords,
+                                PaymentIntent,
+                                PaymentIdentity,
+                                "PaymentIdentityField",
+                            ),
+                            payment,
+                        )
                         .unwrap();
                     project_payment_approval(
                         reader,
@@ -179,7 +229,19 @@ fn reversal_work(
                     let institution_id = id(InstitutionId::new, 1);
                     let institution = reader
                         .resolve_entity(
-                            InstitutionIdentityField::at("InstitutionIdentityField"),
+                            select_field::<
+                                _,
+                                _,
+                                _,
+                                <InstitutionIdentityField as RecordSelection>::Value,
+                                _,
+                                _,
+                            >(
+                                AccountRecords,
+                                Institution,
+                                InstitutionIdentity,
+                                "InstitutionIdentityField",
+                            ),
                             institution_id,
                         )
                         .unwrap();

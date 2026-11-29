@@ -1,8 +1,10 @@
 use bank_domain::proposals::BankSnapshot;
+use bank_domain::schema::{Account, AccountRecords, Identity};
 use bank_domain::schema::{
     AccountIdentity, GrantAccountAuthorization, GrantAccountAuthorizationOperation,
     RevokeAccountAuthorization, RevokeAccountAuthorizationOperation,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use super::bounded::{AccountEntity, BoundedProjectionState, ProjectionReader};
 use super::BankProjectionDenial;
@@ -14,7 +16,15 @@ pub(crate) fn project_account_authorization_grant(
 ) -> Result<BankSnapshot, BankProjectionDenial> {
     let mut state = BoundedProjectionState::for_capability_projection(reader)?;
     state.project_admitted_account(reader, account, input.account)?;
-    reader.require_decision_field(account, AccountIdentity::at("AccountIdentity"))?;
+    reader.require_decision_field(
+        account,
+        select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            Identity,
+            "AccountIdentity",
+        ),
+    )?;
     let principal = state.project_principal(reader, input.principal)?;
     state.project_matching_authorization(reader, &principal, input.account)?;
     state

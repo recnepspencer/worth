@@ -1,3 +1,5 @@
+use crate::schema::{EmergencyAccessRecord, EstateCaseRecord, EstateRecords};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{
     application_query::{
         ApplicationQueryBasisSupport, ApplicationQueryCardinality,
@@ -146,7 +148,7 @@ worth_query_decl::facade::worth_query_query_binding!(
     parameters EstateEmergencyAccessActivityQueryParametersBinding => |_| worth_query_decl::facade::application_query::ApplicationQueryParameterSet::new(),
     result EstateEmergencyAccessActivityQueryResultBinding,
     scope crate::schema::EstateCaseIdentityField,
-    field crate::schema::EstateCaseIdentityField::at("EstateCaseIdentityField"),
+    field select_field::<_, _, _, <crate::schema::EstateCaseIdentityField as RecordSelection>::Value, _, _>(EstateRecords, EstateCase, EstateCaseRecord, "EstateCaseIdentityField"),
     value EstateEmergencyAccessActivityRequest::estate,
     limits results 1_024
 );
@@ -190,19 +192,34 @@ pub fn estate_emergency_access_activity_definition() -> ApplicationQueryDefiniti
         ViewEstateEmergencyProtectionCapability::reference(),
     )
     .use_field_by(
-        EstateCaseIdentityField::at("EstateCaseIdentityField"),
+        select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            EstateCase,
+            EstateCaseRecord,
+            "EstateCaseIdentityField",
+        ),
         field(),
         live_scope.clone(),
     )
     .expect("owned record selection is valid")
     .use_field_by(
-        EmergencyAccessIdentityField::at("EmergencyAccessIdentityField"),
+        select_field::<_, _, _, <EmergencyAccessIdentityField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            EmergencyAccess,
+            EmergencyAccessRecord,
+            "EmergencyAccessIdentityField",
+        ),
         field(),
         access_ordering.clone(),
     )
     .expect("owned record selection is valid")
     .use_field_by(
-        EmergencyAccessIssuedAtField::at("EmergencyAccessIssuedAtField"),
+        select_field::<_, _, _, <EmergencyAccessIssuedAtField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            EmergencyAccess,
+            EmergencyAccessRecord,
+            "EmergencyAccessIssuedAtField",
+        ),
         field(),
         access_ordering.clone(),
     )

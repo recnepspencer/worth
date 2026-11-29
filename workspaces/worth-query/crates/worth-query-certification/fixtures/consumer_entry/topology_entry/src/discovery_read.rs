@@ -1,5 +1,6 @@
 use super::*;
 use std::marker::PhantomData;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_query::*, application_schema::*, worth_query_portable_type,
     worth_query_structured_value_binding,
@@ -62,7 +63,7 @@ impl<Schema: TopologySchemaBinding> ApplicationQueryBinding<Schema>
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
 
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey")
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -83,7 +84,10 @@ impl<Schema: TopologySchemaBinding> ApplicationQueryIntent<Schema> for PlanarDis
         ApplicationQueryParameterSet::new()
     }
     fn into_scope(self) -> DiscoveryScope {
-        DiscoveryScope::new(BodyKey::at("BodyKey"), self.body_key)
+        DiscoveryScope::new(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.body_key,
+        )
     }
 }
 
@@ -107,7 +111,10 @@ fn body_key<
     Schema: TopologySchemaBinding,
     Slot: worth_query_decl::facade::portable_identity::WorthQueryPortableType,
 >() -> ApplicationQueryResultFieldRef<PlanarDiscoveryQuery, Slot, Schema, BodyKey> {
-    ApplicationQueryResultFieldRef::new("body_key", BodyKey::at("BodyKey"))
+    ApplicationQueryResultFieldRef::new(
+        "body_key",
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+    )
 }
 
 pub fn planar_discovery_definition<Schema: TopologySchemaBinding>(

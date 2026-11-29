@@ -1,6 +1,7 @@
 //! Independent public readback of every NumberFacts payload field.
 use super::super::schema::*;
 use super::{Parameters, ParametersBinding};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     application_invariants::EntityId,
     declaration::{application_query::*, application_schema::*},
@@ -150,7 +151,7 @@ impl ApplicationQueryBinding<NumericSchema> for Binding {
     const IDENTITY: &'static str = "numeric-full-read.binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> Key {
-        Key::at("Key")
+        select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         NumericSchema,
@@ -169,6 +170,9 @@ impl ApplicationQueryIntent<NumericSchema> for Read {
         ApplicationQueryParameterSet::new()
     }
     fn into_scope(self) -> Scope {
-        Scope::new(Key::at("Key"), self.key)
+        Scope::new(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            self.key,
+        )
     }
 }

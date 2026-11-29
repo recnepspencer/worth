@@ -4,11 +4,11 @@ use worth_query_declaration::facade::application_capability::ApplicationCapabili
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityDisclosureRule;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityPropagationComposition;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityScopeGuard;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::ApplicationEncodedScalarValue;
 
 use crate::domain_computation::primary_graph::tests::fixture::capability::declaration::CapabilityDisclosure;
 use crate::domain_computation::primary_graph::tests::fixture::capability::declaration::CapabilityDisclosureBinding;
-use crate::domain_computation::primary_graph::tests::fixture::capability::declaration::CapabilityDisclosureField;
 
 pub fn capability_propagation() -> ApplicationCapabilityPropagationComposition {
     ApplicationCapabilityPropagationComposition::new(
@@ -17,7 +17,7 @@ pub fn capability_propagation() -> ApplicationCapabilityPropagationComposition {
         ),
         ApplicationCapabilityDisclosureRule::permit([ApplicationCapabilityScopeGuard::requiring(
             [ApplicationCapabilityAcceptedValues::one_of(
-                CapabilityDisclosureField::at("CapabilityDisclosureField"),
+                select_field::<_, _, _, CapabilityDisclosure, _, _>(crate::domain_computation::primary_graph::tests::fixture::GrantRecords, crate::domain_computation::primary_graph::tests::fixture::capability::declaration::CapabilityGrant, crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts, "CapabilityDisclosureField"),
                 [
                     ApplicationEncodedScalarValue::<CapabilityDisclosureBinding>::try_new(
                         CapabilityDisclosure::AccountActivity,

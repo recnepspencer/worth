@@ -2,6 +2,7 @@ use crate::domain_computation::primary_graph::tests::fixture::capability::*;
 use crate::domain_computation::primary_graph::tests::fixture::Account;
 use crate::domain_computation::primary_graph::tests::fixture::IdentityExecutionSchema;
 use crate::domain_computation::primary_graph::tests::fixture::Principal;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationEntityKey;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationEntitySeed;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationRelationSeed;
@@ -129,7 +130,7 @@ pub fn bind_action_records(
                     WorthQueryApplicationEntityKey::new(record).unwrap(),
                 )
                 .field(
-                    CapabilityActionRecordIdentity::at("CapabilityActionRecordIdentity"),
+                    select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, CapabilityActionRecord, crate::domain_computation::primary_graph::tests::fixture::CapabilityActionRecordFacts, "CapabilityActionRecordIdentity"),
                     record.to_owned(),
                 ),
             )

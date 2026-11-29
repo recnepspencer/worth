@@ -7,6 +7,7 @@ use worth_query_declaration::facade::application_query::ApplicationQueryLaneElig
 use worth_query_declaration::facade::application_query::ApplicationQueryResultFieldRef;
 use worth_query_declaration::facade::application_query::ApplicationQueryResultShapeBuilder;
 use worth_query_declaration::facade::application_query::ApplicationQueryRootPath;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::ApplicationEncodedScalarValue;
 use worth_query_declaration::facade::application_schema::ApplicationStructuredValueBinding;
 use worth_query_declaration::facade::application_schema::StringApplicationValueBinding;
@@ -16,7 +17,6 @@ use crate::domain_computation::primary_graph::tests::fixture::application_querie
 use crate::domain_computation::primary_graph::tests::fixture::capability::declaration::CapabilityDisclosure;
 use crate::domain_computation::primary_graph::tests::fixture::Account;
 use crate::domain_computation::primary_graph::tests::fixture::AccountAllActivity;
-use crate::domain_computation::primary_graph::tests::fixture::AccountLabel;
 use crate::domain_computation::primary_graph::tests::fixture::Activity;
 use crate::domain_computation::primary_graph::tests::fixture::ActivitySequence;
 use crate::domain_computation::primary_graph::tests::fixture::CapabilityDisclosureBinding;
@@ -122,7 +122,12 @@ where
         TouchAccountCapability::reference(),
     )
     .use_field_by(
-        AccountLabel::at("AccountLabel"),
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountLabel",
+        ),
         encoded_disclosure(CapabilityDisclosure::AccountActivity),
         guard_influence,
     )
@@ -144,7 +149,12 @@ where
         .root_path(
             ApplicationQueryRootPath::from(Account::reference())
                 .where_equal(
-                    AccountLabel::at("AccountLabel"),
+                    select_field::<_, _, _, String, _, _>(
+                        crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                        Account,
+                        crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                        "AccountLabel",
+                    ),
                     ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new(
                         "guard-match".to_owned(),
                     )
@@ -180,7 +190,15 @@ pub fn sequence<
     IdentityExecutionSchema,
     ActivitySequence,
 > {
-    ApplicationQueryResultFieldRef::new("sequence", ActivitySequence::at("ActivitySequence"))
+    ApplicationQueryResultFieldRef::new(
+        "sequence",
+        select_field::<_, _, _, u64, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivitySequence",
+        ),
+    )
 }
 
 pub fn encoded_disclosure(

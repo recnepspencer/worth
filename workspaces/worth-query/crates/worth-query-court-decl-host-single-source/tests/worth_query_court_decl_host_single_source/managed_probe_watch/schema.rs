@@ -1,5 +1,6 @@
 //! Public schema declaring entities, aspects, and native/binary probe bindings.
 use worth_query_decl::facade::application_query::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::fragment::{self, *};
 use worth_query_decl::facade::{
     application_schema::*, authentication::*, worth_query_native_scalar_bindings,
@@ -196,16 +197,31 @@ impl PrincipalBinding {
             "PrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, WorthQueryExternalPrincipalIdentity, _, _>(
+                        Catalog,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    StatusField::at("MappingStatus"),
+                    select_field::<_, _, _, WorthQueryPrincipalMappingStatus, _, _>(
+                        Catalog,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatus",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdField::at("PrincipalIdentity"),
+                    select_field::<_, _, _, u64, _, _>(
+                        Catalog,
+                        Principal,
+                        PrincipalFacts,
+                        "PrincipalIdentity",
+                    ),
                 ),
             },
         )

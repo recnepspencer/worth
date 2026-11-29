@@ -2,6 +2,7 @@
 use super::*;
 use crate::facade::*;
 use worth_query_declaration::facade::application_schema::fragment as records;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::*;
 struct Schema;
 impl records::Fragment for Schema {
@@ -73,8 +74,14 @@ impl records::Registration<Schema> for Remove {
                     .no_aftermath()
                     .finish(),
             )
-            .operation_read_field(Self::reference(), Left::at("Left"))
-            .operation_read_field(Self::reference(), Right::at("Right"))
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(Schema, Entity, Input, "Left"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(Schema, Entity, Input, "Right"),
+            )
             .operation_remove_aspect(Self::reference(), Input::reference()))
     }
 }

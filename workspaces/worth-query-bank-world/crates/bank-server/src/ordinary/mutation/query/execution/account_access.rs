@@ -42,9 +42,9 @@ impl
             .preconditions(self.preconditions)
             .idempotency_owned(key)
             .map_err(|(builder, key, denial)| {
-                crate::BankOperationConstructionRefusal::Capture(
+                crate::BankOperationConstructionRefusal::Capture(Box::new(
                     builder.into_capture_refusal(key, denial),
-                )
+                ))
             })?
             .retain_durable_operation::<BankApplication, crate::AccountAccessGrantAction>(
                 &request,
@@ -52,8 +52,8 @@ impl
             )
             .map_err(
                 |(description, denial)| crate::BankOperationConstructionRefusal::Declaration {
-                    description,
-                    denial,
+                    description: Box::new(description),
+                    denial: Box::new(denial),
                 },
             )
     }
@@ -94,9 +94,9 @@ impl
             .preconditions(self.preconditions)
             .idempotency_owned(key)
             .map_err(|(builder, key, denial)| {
-                crate::BankOperationConstructionRefusal::Capture(
+                crate::BankOperationConstructionRefusal::Capture(Box::new(
                     builder.into_capture_refusal(key, denial),
-                )
+                ))
             })?
             .retain_durable_operation::<BankApplication, crate::AccountAccessRevocationAction>(
                 &request,
@@ -104,8 +104,8 @@ impl
             )
             .map_err(
                 |(description, denial)| crate::BankOperationConstructionRefusal::Declaration {
-                    description,
-                    denial,
+                    description: Box::new(description),
+                    denial: Box::new(denial),
                 },
             )
     }

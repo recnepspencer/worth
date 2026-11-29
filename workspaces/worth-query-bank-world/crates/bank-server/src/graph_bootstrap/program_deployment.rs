@@ -1,6 +1,11 @@
 //! Production bootstrap issuance of exact, explicitly supplied deployment grants.
 use super::*;
 use crate::BankProgramDeploymentGrantSeed;
+use bank_domain::schema::{
+    DeploymentRecords, ProgramDeploymentGrant, ProgramDeploymentGrantFacts, ProgramDeploymentScope,
+    ProgramDeploymentScopeFacts,
+};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::declaration::application_program::ApplicationProgramRevision;
 pub(crate) fn bind_program_deployment_scopes(
     graph: &mut WorthQueryPrimaryGraphBootstrap<BankSchema>,
@@ -13,7 +18,19 @@ pub(crate) fn bind_program_deployment_scopes(
                 entity_key(scope_key(revision)),
             )
             .field(
-                ProgramDeploymentSourceRevision::at("ProgramDeploymentSourceRevision"),
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <ProgramDeploymentSourceRevision as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    DeploymentRecords,
+                    ProgramDeploymentScope,
+                    ProgramDeploymentScopeFacts,
+                    "ProgramDeploymentSourceRevision",
+                ),
                 revision.to_string(),
             ),
         )?;
@@ -31,35 +48,131 @@ pub(crate) fn bind_program_deployment_grants(
                 entity_key(grant.key.as_str().to_owned()),
             )
             .field(
-                ProgramDeploymentGrantIdentity::at("ProgramDeploymentGrantIdentity"),
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <ProgramDeploymentGrantIdentity as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    DeploymentRecords,
+                    ProgramDeploymentGrant,
+                    ProgramDeploymentGrantFacts,
+                    "ProgramDeploymentGrantIdentity",
+                ),
                 grant.key.as_str().to_owned(),
             )
             .field(
-                ProgramDeploymentGrantSourceRevision::at("ProgramDeploymentGrantSourceRevision"),
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <ProgramDeploymentGrantSourceRevision as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    DeploymentRecords,
+                    ProgramDeploymentGrant,
+                    ProgramDeploymentGrantFacts,
+                    "ProgramDeploymentGrantSourceRevision",
+                ),
                 grant.source.to_string(),
             )
             .field(
-                ProgramDeploymentGrantAction::at("ProgramDeploymentGrantAction"),
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <ProgramDeploymentGrantAction as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    DeploymentRecords,
+                    ProgramDeploymentGrant,
+                    ProgramDeploymentGrantFacts,
+                    "ProgramDeploymentGrantAction",
+                ),
                 "deploy-bank-program".to_owned(),
             )
             .field(
-                ProgramDeploymentGrantPurpose::at("ProgramDeploymentGrantPurpose"),
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <ProgramDeploymentGrantPurpose as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    DeploymentRecords,
+                    ProgramDeploymentGrant,
+                    ProgramDeploymentGrantFacts,
+                    "ProgramDeploymentGrantPurpose",
+                ),
                 "program-deployment".to_owned(),
             )
             .field(
-                ProgramDeploymentGrantStatus::at("ProgramDeploymentGrantStatus"),
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <ProgramDeploymentGrantStatus as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    DeploymentRecords,
+                    ProgramDeploymentGrant,
+                    ProgramDeploymentGrantFacts,
+                    "ProgramDeploymentGrantStatus",
+                ),
                 "active".to_owned(),
             )
             .field(
-                ProgramDeploymentGrantNotBefore::at("ProgramDeploymentGrantNotBefore"),
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <ProgramDeploymentGrantNotBefore as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    DeploymentRecords,
+                    ProgramDeploymentGrant,
+                    ProgramDeploymentGrantFacts,
+                    "ProgramDeploymentGrantNotBefore",
+                ),
                 grant.not_before,
             )
             .field(
-                ProgramDeploymentGrantNotAfter::at("ProgramDeploymentGrantNotAfter"),
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <ProgramDeploymentGrantNotAfter as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    DeploymentRecords,
+                    ProgramDeploymentGrant,
+                    ProgramDeploymentGrantFacts,
+                    "ProgramDeploymentGrantNotAfter",
+                ),
                 grant.not_after,
             )
             .field(
-                ProgramDeploymentGrantDepth::at("ProgramDeploymentGrantDepth"),
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <ProgramDeploymentGrantDepth as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    DeploymentRecords,
+                    ProgramDeploymentGrant,
+                    ProgramDeploymentGrantFacts,
+                    "ProgramDeploymentGrantDepth",
+                ),
                 0,
             ),
         )?;

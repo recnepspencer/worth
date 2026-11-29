@@ -32,7 +32,9 @@ impl<'runtime, 'principal, 'scope>
                     .program_runtime(),
                 worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
             )
-            .map_err(BankApprovedPaymentWorkflowError::OperationMutation)?;
+            .map_err(|cause| {
+                BankApprovedPaymentWorkflowError::OperationMutation(Box::new(cause))
+            })?;
         Ok(match effect {
             WorthQueryApplicationMutationOutcome::Committed { receipt, .. } => {
                 BankApprovedPaymentApplyOutcome::Performed(BankApprovedPaymentPerformedOperation {

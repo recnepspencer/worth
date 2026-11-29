@@ -2,6 +2,7 @@
 use crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::AggregateWorld;
 use std::collections::BTreeMap;
 use worth_foundational::facade::AspectValue;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_relational::facade::transactions::AspectFieldPatch;
 use worth_relational::facade::transactions::EntityMutationIntent;
 use worth_relational::facade::transactions::MutationIntent;
@@ -22,7 +23,7 @@ fn native_publication_advances_query_without_a_query_commit_callback() {
             let locator = (*world
                 .authority
                 .layout_for_test())
-                .field_locator_for_test("AggregateSource", super::SourceAmount::at("SourceAmount").aspect(), "SourceAmount")
+                .field_locator_for_test("AggregateSource", select_field::<_, _, _, i64, _, _>(super::AggregateSchemaRecords, super::AggregateSource, super::SourceFacts, "SourceAmount").aspect(), "SourceAmount")
                 .unwrap()
                 .clone();
             (*world.authority.graph_for_test()).with_runtime_for_test(&healthy, |runtime| {

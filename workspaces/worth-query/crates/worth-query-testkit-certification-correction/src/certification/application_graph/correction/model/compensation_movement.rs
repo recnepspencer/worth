@@ -1,11 +1,12 @@
 //! Separate ordinary credit and debit actions with an explicit compensation binding.
-use worth_query_host::facade::primary_graph::HandlerFailure;
 use super::{
     edit::{DenialBinding, Edited, MissingValue, ResultBinding},
     query,
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::worth_query_mutation_binding;
+use worth_query_host::facade::primary_graph::HandlerFailure;
 use worth_query_host::facade::{
     declaration::{
         application_aftermath::*, application_operation::*, application_program::*,
@@ -39,9 +40,9 @@ macro_rules! worlds_certification_application_graph_correction_model_compensatio
         impl ApplicationDeclaredOperation<NumericSchema> for $Operation {
             fn declare_access(schema: ApplicationSchemaDeclarationBuilder<NumericSchema>) -> ApplicationSchemaDeclarationBuilder<NumericSchema> {
                 schema.operation_projection_work_budget(Self::reference(), 8)
-                    .operation_read_field(Self::reference(), Key::at("Key"))
-                    .operation_read_field(Self::reference(), Primary::at("Primary"))
-                    .operation_write(Self::reference(), Primary::at("Primary"))
+                    .operation_read_field(Self::reference(), select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"))
+                    .operation_read_field(Self::reference(), select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"))
+                    .operation_write(Self::reference(), select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"))
             }
         }
         worth_query_mutation_binding!(
@@ -53,7 +54,7 @@ macro_rules! worlds_certification_application_graph_correction_model_compensatio
             principal ActorBinding, mapping ExternalMapping, principal_entity Principal,
             principal_identity u64, identity_binding U64ApplicationValueBinding,
             scope Key,
-            field Key::at("Key"), value $Input::scope_key,
+            field select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"), value $Input::scope_key,
         );
         pub struct $Handler;
         static $Counter: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -65,10 +66,10 @@ macro_rules! worlds_certification_application_graph_correction_model_compensatio
 
             fn decide(&self, input: &$Input, reader: &mut DecisionReader<'_, '_, '_, NumericSchema, $Binding>) -> Result<BalanceDecision, HandlerFailure<MissingValue>> {
                 $Counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let root = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
+                let root = match reader.resolve_entity(select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"), input.key.clone()) {
                     Ok(root) => root, Err(error) => return Err(HandlerFailure::Execution(error)),
                 };
-                let balance = match reader.field(&root, Primary::at("Primary")) {
+                let balance = match reader.field(&root, select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary")) {
                     Ok(Some(balance)) => balance,
                     Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
                     Err(error) => return Err(HandlerFailure::Execution(error)),
@@ -84,7 +85,7 @@ macro_rules! worlds_certification_application_graph_correction_model_compensatio
                     Ok(target) => target,
                     Err(error) => return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
                 };
-                match writer.write_field(&target, Primary::at("Primary"), Counter(decision.next)) {
+                match writer.write_field(&target, select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"), Counter(decision.next)) {
                     Ok(()) => Ok(Edited),
                     Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
                 }
@@ -119,18 +120,24 @@ movement!(
 );
 
 pub struct RegisterCredit;
-impl worth_query_decl::facade::application_schema::fragment::Registration<NumericSchema> for RegisterCredit {
+impl worth_query_decl::facade::application_schema::fragment::Registration<NumericSchema>
+    for RegisterCredit
+{
     fn register(
-        schema: worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder<NumericSchema>,
+        schema: worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder<
+            NumericSchema,
+        >,
     ) -> Result<
-        worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder<NumericSchema>,
+        worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder<
+            NumericSchema,
+        >,
         worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationDenial,
     > {
         Ok(schema
             .declared_operation(
                 CreditOperation::reference()
-            .definition()
-            .no_external_effect()
+                    .definition()
+                    .no_external_effect()
                     .no_aftermath()
                     .finish(),
             )

@@ -19,8 +19,7 @@ use worth_query_host::facade::{
     domain::WorthQueryInstalledApplicationSchema,
     local_calendar::WorthQueryTimeZone,
     primary_graph::*,
-    worth_query_application_contribution, worth_query_application_program,
-    WorthQueryApplicationHome, WorthQueryHomeConfig,
+    worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
 };
 
 use super::assign::AssignRoleHandler;
@@ -40,7 +39,7 @@ impl ApplicationFeature<QmsSchema> for QmsFeature {
     const IDENTITY: &'static str = "standing-grant.dx.feature.v1";
 }
 
-worth_query_application_contribution! {
+worth_query_application_program! {
     pub feature QmsActions<QmsSchema> for QmsFeature => QmsRuntime {
         body_action(SetSiteStatusBinding, SiteStatusSet) as SetSiteStatusAction {
             operation: set_site_status_operation();

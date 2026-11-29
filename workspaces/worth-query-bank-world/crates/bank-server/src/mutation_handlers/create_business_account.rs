@@ -7,6 +7,11 @@ use bank_domain::schema::{
     CreateBusinessAccountMutationBinding, CreateBusinessAccountResult,
     CreatedBusinessAccountOutput, InstitutionAccount, InstitutionIdentityField, Kind, Status,
 };
+use bank_domain::schema::{
+    AccountProfile, AccountRecords, AccountState, Business, BusinessIdentity, Identity,
+    Institution, InstitutionIdentity,
+};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use worth_query_host::facade::primary_graph::{
     CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
@@ -90,13 +95,23 @@ fn author_account(
         .ok_or_else(|| HandlerExecutionDenial::new(InvalidBusinessAccountCandidate))?;
     let institution = candidate
         .resolve_entity(
-            InstitutionIdentityField::at("InstitutionIdentityField"),
+            select_field::<_, _, _, <InstitutionIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Institution,
+                InstitutionIdentity,
+                "InstitutionIdentityField",
+            ),
             account.institution(),
         )
         .map_err(HandlerExecutionDenial::new)?;
     let business = candidate
         .resolve_entity(
-            BusinessIdentityField::at("BusinessIdentityField"),
+            select_field::<_, _, _, <BusinessIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Business,
+                BusinessIdentity,
+                "BusinessIdentityField",
+            ),
             business_id,
         )
         .map_err(HandlerExecutionDenial::new)?;
@@ -111,29 +126,62 @@ fn author_account(
     candidate
         .initialize_field(
             &created,
-            AccountIdentity::at("AccountIdentity"),
+            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                Identity,
+                "AccountIdentity",
+            ),
             account.id(),
         )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
         .initialize_field(
             &created,
-            AccountDisplayName::at("AccountDisplayName"),
+            select_field::<_, _, _, <AccountDisplayName as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountProfile,
+                "AccountDisplayName",
+            ),
             account.display_name().clone(),
         )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
         .initialize_field(
             &created,
-            AccountingRevision::at("AccountingRevision"),
+            select_field::<_, _, _, <AccountingRevision as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "AccountingRevision",
+            ),
             AccountJournalRevision::default(),
         )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
-        .initialize_field(&created, Kind::at("Kind"), AccountKind::Business)
+        .initialize_field(
+            &created,
+            select_field::<_, _, _, <Kind as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountProfile,
+                "Kind",
+            ),
+            AccountKind::Business,
+        )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
-        .initialize_field(&created, Status::at("Status"), AccountStatus::Open)
+        .initialize_field(
+            &created,
+            select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "Status",
+            ),
+            AccountStatus::Open,
+        )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
         .link(

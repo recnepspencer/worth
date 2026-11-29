@@ -1,5 +1,7 @@
 //! Alternate-row selector capability & alias-shift mutation contract for watch-entity courts.
 
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{
     application_capability::*,
     application_operation::*,
@@ -46,7 +48,12 @@ impl ApplicationCapabilityRequest<SharedProjectSchema, WatchProjectByAliasCapabi
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                ProjectAliasField::at("ProjectAlias"),
+                select_field::<_, _, _, String, _, _>(
+                    super::schema::SharedModel,
+                    Project,
+                    super::schema::ProjectStateAspect,
+                    "ProjectAlias",
+                ),
                 text(self),
             )
             .unwrap(),
@@ -76,9 +83,33 @@ impl Registration<SharedProjectSchema> for WatchProjectByAliasOperation {
                     .finish(),
             )
             .operation_projection_work_budget(Self::reference(), 64)
-            .operation_read_field(Self::reference(), ProjectKeyField::at("ProjectKey"))
-            .operation_read_field(Self::reference(), ProjectVersionField::at("ProjectVersion"))
-            .operation_read_field(Self::reference(), ProjectAliasField::at("ProjectAlias")))
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(
+                    super::schema::SharedModel,
+                    Project,
+                    super::schema::ProjectStateAspect,
+                    "ProjectKey",
+                ),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(
+                    super::schema::SharedModel,
+                    Project,
+                    super::schema::ProjectStateAspect,
+                    "ProjectVersion",
+                ),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(
+                    super::schema::SharedModel,
+                    Project,
+                    super::schema::ProjectStateAspect,
+                    "ProjectAlias",
+                ),
+            ))
     }
 }
 
@@ -139,7 +170,12 @@ impl ApplicationMutationBinding<SharedProjectSchema> for SetProjectAliasBinding 
     const HANDLER_IDENTITY: &'static str = "worth.query.court.shared_access.set_alias_handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.court.shared_access.set_alias_cmd.v1";
     fn scope_field() -> ProjectKeyField {
-        ProjectKeyField::at("ProjectKey")
+        select_field::<_, _, _, String, _, _>(
+            super::schema::SharedModel,
+            Project,
+            super::schema::ProjectStateAspect,
+            "ProjectKey",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         SharedProjectSchema,
@@ -162,7 +198,12 @@ impl ApplicationMutationIntent<SharedProjectSchema> for SetProjectAliasIntent {
     }
     fn scope_binding(&self) -> ProjectFieldScope {
         ProjectFieldScope::new(
-            ProjectKeyField::at("ProjectKey"),
+            select_field::<_, _, _, String, _, _>(
+                super::schema::SharedModel,
+                Project,
+                super::schema::ProjectStateAspect,
+                "ProjectKey",
+            ),
             self.0.project_key.clone(),
         )
     }
@@ -189,9 +230,33 @@ impl Registration<SharedProjectSchema> for SetProjectAlias {
                 .finish(),
         )
         .operation_projection_work_budget(Self::reference(), 64)
-        .operation_read_field(Self::reference(), ProjectKeyField::at("ProjectKey"))
-        .operation_read_field(Self::reference(), ProjectAliasField::at("ProjectAlias"))
-        .operation_write(Self::reference(), ProjectAliasField::at("ProjectAlias")))
+        .operation_read_field(
+            Self::reference(),
+            select_field::<_, _, _, String, _, _>(
+                super::schema::SharedModel,
+                Project,
+                super::schema::ProjectStateAspect,
+                "ProjectKey",
+            ),
+        )
+        .operation_read_field(
+            Self::reference(),
+            select_field::<_, _, _, String, _, _>(
+                super::schema::SharedModel,
+                Project,
+                super::schema::ProjectStateAspect,
+                "ProjectAlias",
+            ),
+        )
+        .operation_write(
+            Self::reference(),
+            select_field::<_, _, _, String, _, _>(
+                super::schema::SharedModel,
+                Project,
+                super::schema::ProjectStateAspect,
+                "ProjectAlias",
+            ),
+        ))
     }
 }
 
@@ -215,14 +280,29 @@ impl OperationHandler<SharedProjectSchema, SetProjectAliasBinding> for SetProjec
         &self,
         input: &SetProjectAliasInput,
         reader: &mut DecisionReader<'_, '_, '_, SharedProjectSchema, SetProjectAliasBinding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<SharedProjectSchema, Project>, HandlerFailure<()>> {
-        let project = match reader
-            .resolve_entity(ProjectKeyField::at("ProjectKey"), input.project_key.clone())
-        {
+    ) -> Result<WorthQueryInvariantMutationTarget<SharedProjectSchema, Project>, HandlerFailure<()>>
+    {
+        let project = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(
+                super::schema::SharedModel,
+                Project,
+                super::schema::ProjectStateAspect,
+                "ProjectKey",
+            ),
+            input.project_key.clone(),
+        ) {
             Ok(p) => p,
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
-        if let Err(cause) = reader.field(&project, ProjectAliasField::at("ProjectAlias")) {
+        if let Err(cause) = reader.field(
+            &project,
+            select_field::<_, _, _, String, _, _>(
+                super::schema::SharedModel,
+                Project,
+                super::schema::ProjectStateAspect,
+                "ProjectAlias",
+            ),
+        ) {
             return Err(HandlerFailure::Execution(cause));
         }
         match reader.mutation_target(&project) {
@@ -242,7 +322,12 @@ impl OperationHandler<SharedProjectSchema, SetProjectAliasBinding> for SetProjec
         };
         match writer.write_field(
             &entity,
-            ProjectAliasField::at("ProjectAlias"),
+            select_field::<_, _, _, String, _, _>(
+                super::schema::SharedModel,
+                Project,
+                super::schema::ProjectStateAspect,
+                "ProjectAlias",
+            ),
             input.next_alias.clone(),
         ) {
             Ok(()) => Ok(1),

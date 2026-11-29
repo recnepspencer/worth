@@ -1,4 +1,5 @@
 //! A real installed handler uses each complete-read method as a decision input.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::schema::*;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::decision_walks::binding::*;
 use worth_query_execution::facade::domain_computation::CandidateWriter;
@@ -16,8 +17,14 @@ impl OperationHandler<WalkSchema, CheckWalkBinding> for CheckWalkHandler {
     ) -> Result<CheckWalkDecision, HandlerFailure<CheckWalkOutcome>> {
         let result = (|| {
             let root = reader.scope().clone();
-            reader.field(&root, NodeKey::at("NodeKey"))?;
-            reader.field(&root, Active::at("Active"))?;
+            reader.field(
+                &root,
+                select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"),
+            )?;
+            reader.field(
+                &root,
+                select_field::<_, _, _, bool, _, _>(WalkSchemaRecords, Node, NodeData, "Active"),
+            )?;
             let walk = reader
                 .bounded_relation_walk(
                     Next::reference(), Forward, &root,
@@ -52,10 +59,27 @@ impl OperationHandler<WalkSchema, CheckWalkBinding> for CheckWalkHandler {
     ) -> Result<CheckWalkOutcome, HandlerFailure<CheckWalkOutcome>> {
         let result = (|| {
             let root = candidate
-                .resolve_entity(NodeKey::at("NodeKey"), decision.root)
+                .resolve_entity(
+                    select_field::<_, _, _, u64, _, _>(
+                        WalkSchemaRecords,
+                        Node,
+                        NodeData,
+                        "NodeKey",
+                    ),
+                    decision.root,
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             candidate
-                .write_field(&root, Active::at("Active"), true)
+                .write_field(
+                    &root,
+                    select_field::<_, _, _, bool, _, _>(
+                        WalkSchemaRecords,
+                        Node,
+                        NodeData,
+                        "Active",
+                    ),
+                    true,
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             Ok::<_, HandlerExecutionDenial>(CheckWalkOutcome(decision.visited))
         })();

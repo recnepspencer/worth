@@ -1,9 +1,10 @@
 //! `stir-child`, discovered from the root's output: it creates (then keeps)
 //! output `stir-child:<model>` and writes member `reference` to the edit's
 //! value plus one, the value the root's Preserve read.
-use worth_query_host::facade::primary_graph::HandlerFailure;
 use super::super::readiness;
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_host::facade::primary_graph::HandlerFailure;
 
 pub const PROFILE: &str = "stir-child";
 
@@ -70,9 +71,9 @@ macro_rules! child_phase {
             use super::*;
             worth_query_operation!(pub $operation for Schema, input InputBinding; access {
                 read_entities: [Model, Member];
-                read_fields: [ModelKey::at("ModelKey"), ModelValue::at("ModelValue"), MemberKey::at("MemberKey"), MemberValue::at("MemberValue")];
+                read_fields: [ModelKey::at("ModelKey"), ModelValue::at("ModelValue"), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
                 read_relations: [ModelMember];
-                writes: [MemberKey::at("MemberKey"), MemberValue::at("MemberValue")];
+                writes: [select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
                 creates: [Member]; links: [ModelMember];
             });
             impl OperationWrites<$operation> for MemberValue {}
@@ -106,8 +107,8 @@ macro_rules! child_phase {
                         let source = reader.resolve_entity(model_key(), input.key.clone())?;
                         reader.field(&source, ModelValue::at("ModelValue"))?;
                         let reference = reader
-                            .resolve_entity(MemberKey::at("MemberKey"), "reference".to_owned())?;
-                        reader.field(&reference, MemberValue::at("MemberValue"))?;
+                            .resolve_entity(select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), "reference".to_owned())?;
+                        reader.field(&reference, select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"))?;
                         pending_read!(reader, input, $posture);
                         let prior = prior!(reader, $posture);
                         Ok::<_, HandlerExecutionDenial>((
@@ -132,7 +133,7 @@ macro_rules! child_phase {
                 ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
                     let result = (|| {
                         let reference = writer.projected_entity(&targets.reference)?;
-                        writer.write_field(&reference, MemberValue::at("MemberValue"), input.value + 1)?;
+                        writer.write_field(&reference, select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"), input.value + 1)?;
                         output!($posture, writer, targets, prior, input);
                         Ok::<_, WorthQueryApplicationAttemptDenial>(())
                     })();
@@ -159,12 +160,15 @@ macro_rules! prior {
     };
     ($reader:ident, Preserve) => {{
         let prior = $reader.prior_output_preserved_or_created::<
-                        Binding,
-                        Primary,
-                        super::initial::Binding,
-                        super::initial::Primary,
-                    >()?;
-        $reader.field(&prior, MemberValue::at("MemberValue"))?;
+                            Binding,
+                            Primary,
+                            super::initial::Binding,
+                            super::initial::Primary,
+                        >()?;
+        $reader.field(
+            &prior,
+            select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),
+        )?;
         Some($reader.mutation_target(&prior)?)
     }};
 }
@@ -179,8 +183,16 @@ macro_rules! output {
             Member::reference(),
             WorthQueryApplicationEntityKey::new(key.clone()).unwrap(),
         )?;
-        $writer.initialize_field(&output, MemberKey::at("MemberKey"), key.clone())?;
-        $writer.initialize_field(&output, MemberValue::at("MemberValue"), $input.value)?;
+        $writer.initialize_field(
+            &output,
+            select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"),
+            key.clone(),
+        )?;
+        $writer.initialize_field(
+            &output,
+            select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),
+            $input.value,
+        )?;
         $writer.link(
             ModelMember::reference(),
             format!("owns:{key}"),
@@ -193,7 +205,11 @@ macro_rules! output {
     (Preserve, $writer:ident, $targets:ident, $prior:ident, $input:ident) => {{
         let prior = $prior.expect("a Preserve keeps its prior output");
         let output = $writer.projected_entity(&prior)?;
-        $writer.write_field(&output, MemberValue::at("MemberValue"), $input.value)?;
+        $writer.write_field(
+            &output,
+            select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),
+            $input.value,
+        )?;
         $writer.preserve_output::<Primary>(&output)?;
     }};
 }

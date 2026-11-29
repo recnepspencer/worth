@@ -4,6 +4,7 @@ use super::super::{
     schema::*,
 };
 use super::{Binding, Create, CreateModel};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 
@@ -37,37 +38,136 @@ pub(super) fn issue(
                 )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&grant, GrantIdentity::at("GrantIdentity"), key.clone())
+                .initialize_field(
+                    &grant,
+                    select_field::<_, _, _, String, _, _>(
+                        ProposalRecords,
+                        Grant,
+                        crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                        "GrantIdentity",
+                    ),
+                    key.clone(),
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&grant, GrantAction::at("GrantAction"), 1)
+                .initialize_field(
+                    &grant,
+                    select_field::<_, _, _, u64, _, _>(
+                        ProposalRecords,
+                        Grant,
+                        crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                        "GrantAction",
+                    ),
+                    1,
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&grant, GrantReadKind::at("GrantReadKind"), kind.code())
+                .initialize_field(
+                    &grant,
+                    select_field::<_, _, _, u64, _, _>(
+                        ProposalRecords,
+                        Grant,
+                        crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                        "GrantReadKind",
+                    ),
+                    kind.code(),
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&grant, GrantPurpose::at("GrantPurpose"), 1)
+                .initialize_field(
+                    &grant,
+                    select_field::<_, _, _, u64, _, _>(
+                        ProposalRecords,
+                        Grant,
+                        crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                        "GrantPurpose",
+                    ),
+                    1,
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&grant, GrantStatus::at("GrantStatus"), 1)
+                .initialize_field(
+                    &grant,
+                    select_field::<_, _, _, u64, _, _>(
+                        ProposalRecords,
+                        Grant,
+                        crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                        "GrantStatus",
+                    ),
+                    1,
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&grant, GrantReadStatus::at("GrantReadStatus"), 1)
+                .initialize_field(
+                    &grant,
+                    select_field::<_, _, _, u64, _, _>(
+                        ProposalRecords,
+                        Grant,
+                        crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                        "GrantReadStatus",
+                    ),
+                    1,
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&grant, GrantScope::at("GrantScope"), input.name.clone())
+                .initialize_field(
+                    &grant,
+                    select_field::<_, _, _, String, _, _>(
+                        ProposalRecords,
+                        Grant,
+                        crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                        "GrantScope",
+                    ),
+                    input.name.clone(),
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&grant, GrantNotBefore::at("GrantNotBefore"), 0)
+                .initialize_field(
+                    &grant,
+                    select_field::<_, _, _, u64, _, _>(
+                        ProposalRecords,
+                        Grant,
+                        crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                        "GrantNotBefore",
+                    ),
+                    0,
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&grant, GrantNotAfter::at("GrantNotAfter"), u64::MAX)
+                .initialize_field(
+                    &grant,
+                    select_field::<_, _, _, u64, _, _>(
+                        ProposalRecords,
+                        Grant,
+                        crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                        "GrantNotAfter",
+                    ),
+                    u64::MAX,
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&grant, GrantDepth::at("GrantDepth"), 0)
+                .initialize_field(
+                    &grant,
+                    select_field::<_, _, _, u64, _, _>(
+                        ProposalRecords,
+                        Grant,
+                        crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                        "GrantDepth",
+                    ),
+                    0,
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&grant, GrantDisclosure::at("GrantDisclosure"), 1)
+                .initialize_field(
+                    &grant,
+                    select_field::<_, _, _, u64, _, _>(
+                        ProposalRecords,
+                        Grant,
+                        crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                        "GrantDisclosure",
+                    ),
+                    1,
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
                 .link(
@@ -103,17 +203,105 @@ pub(super) fn declare(
     let op = Create::reference();
     schema
         .operation_create(op, Grant::reference())
-        .operation_write(op, GrantIdentity::at("GrantIdentity"))
-        .operation_write(op, GrantAction::at("GrantAction"))
-        .operation_write(op, GrantReadKind::at("GrantReadKind"))
-        .operation_write(op, GrantPurpose::at("GrantPurpose"))
-        .operation_write(op, GrantStatus::at("GrantStatus"))
-        .operation_write(op, GrantReadStatus::at("GrantReadStatus"))
-        .operation_write(op, GrantScope::at("GrantScope"))
-        .operation_write(op, GrantNotBefore::at("GrantNotBefore"))
-        .operation_write(op, GrantNotAfter::at("GrantNotAfter"))
-        .operation_write(op, GrantDepth::at("GrantDepth"))
-        .operation_write(op, GrantDisclosure::at("GrantDisclosure"))
+        .operation_write(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                ProposalRecords,
+                Grant,
+                crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                "GrantIdentity",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                ProposalRecords,
+                Grant,
+                crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                "GrantAction",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                ProposalRecords,
+                Grant,
+                crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                "GrantReadKind",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                ProposalRecords,
+                Grant,
+                crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                "GrantPurpose",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                ProposalRecords,
+                Grant,
+                crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                "GrantStatus",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                ProposalRecords,
+                Grant,
+                crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                "GrantReadStatus",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                ProposalRecords,
+                Grant,
+                crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                "GrantScope",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                ProposalRecords,
+                Grant,
+                crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                "GrantNotBefore",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                ProposalRecords,
+                Grant,
+                crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                "GrantNotAfter",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                ProposalRecords,
+                Grant,
+                crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                "GrantDepth",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                ProposalRecords,
+                Grant,
+                crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                "GrantDisclosure",
+            ),
+        )
         .operation_link(op, GrantResource::reference())
         .operation_link(op, GrantGrantee::reference())
         .operation_link(op, GrantGrantor::reference())

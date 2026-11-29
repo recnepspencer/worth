@@ -1,5 +1,7 @@
 use super::*;
 use worth_query_consumer_values::{PlanarAdjustmentResult, PlanarMutationDenial, PlanarOperation};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 use worth_query_decl::facade::application_schema::{
     OperationCreates, OperationLinks, OperationReads, OperationUnlinks, OperationWrites,
@@ -32,9 +34,27 @@ where
     Schema: TopologySchemaBinding,
     Binding: worth_query_decl::facade::application_operation::ApplicationMutationBinding<Schema>,
 {
-    let standing = reader.select_entities(Length::at("Length"), length, SURVEY_WIDTH)?;
+    let standing = reader.select_entities(
+        select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+            TopologyRecords,
+            Body,
+            Geometry,
+            "Length",
+        ),
+        length,
+        SURVEY_WIDTH,
+    )?;
     reader
-        .select_entities(Length::at("Length"), length, standing.len())
+        .select_entities(
+            select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                Geometry,
+                "Length",
+            ),
+            length,
+            standing.len(),
+        )
         .map(drop)
 }
 
@@ -99,7 +119,10 @@ where
         HANDLER_CONTACTS.with(|contacts| contacts.set(contacts.get() + 1));
         #[cfg(test)]
         DECISION_ENTRIES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        if let Err(error) = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone()) {
+        if let Err(error) = reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            input.scope_key.clone(),
+        ) {
             return Err(HandlerFailure::Execution(error));
         }
         match &input.operation {
@@ -110,13 +133,27 @@ where
             }
             PlanarOperation::Adjust(adjustments) => {
                 for adjustment in adjustments {
-                    let entity = match reader
-                        .resolve_entity(BodyKey::at("BodyKey"), adjustment.body_key.clone())
-                    {
+                    let entity = match reader.resolve_entity(
+                        select_field::<_, _, _, String, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "BodyKey",
+                        ),
+                        adjustment.body_key.clone(),
+                    ) {
                         Ok(entity) => entity,
                         Err(error) => return Err(HandlerFailure::Execution(error)),
                     };
-                    match reader.field(&entity, PositionY::at("PositionY")) {
+                    match reader.field(
+                        &entity,
+                        select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "PositionY",
+                        ),
+                    ) {
                         Ok(Some(_)) => {}
                         Ok(None) => {
                             return Err(HandlerFailure::Domain(
@@ -140,15 +177,32 @@ where
                 {
                     return Err(HandlerFailure::Execution(error));
                 }
-                let entity =
-                    match reader.resolve_entity(BodyKey::at("BodyKey"), output.body_key.clone()) {
-                        Ok(entity) => entity,
-                        Err(error) => return Err(HandlerFailure::Execution(error)),
-                    };
-                match reader.field(&entity, Length::at("Length")) {
+                let entity = match reader.resolve_entity(
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
+                    output.body_key.clone(),
+                ) {
+                    Ok(entity) => entity,
+                    Err(error) => return Err(HandlerFailure::Execution(error)),
+                };
+                match reader.field(
+                    &entity,
+                    select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        Geometry,
+                        "Length",
+                    ),
+                ) {
                     Ok(Some(_)) => {}
                     Ok(None) => {
-                        return Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate))
+                        return Err(HandlerFailure::Domain(
+                            PlanarMutationDenial::MissingCoordinate,
+                        ))
                     }
                     Err(error) => return Err(HandlerFailure::Execution(error)),
                 }
@@ -158,20 +212,39 @@ where
                 previous_target_key,
                 replacement_target_key,
             } => {
-                let source = match reader.resolve_entity(BodyKey::at("BodyKey"), source_key.clone())
-                {
+                let source = match reader.resolve_entity(
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
+                    source_key.clone(),
+                ) {
                     Ok(entity) => entity,
                     Err(error) => return Err(HandlerFailure::Execution(error)),
                 };
-                let previous = match reader
-                    .resolve_entity(BodyKey::at("BodyKey"), previous_target_key.clone())
-                {
+                let previous = match reader.resolve_entity(
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
+                    previous_target_key.clone(),
+                ) {
                     Ok(entity) => entity,
                     Err(error) => return Err(HandlerFailure::Execution(error)),
                 };
-                if let Err(error) =
-                    reader.resolve_entity(BodyKey::at("BodyKey"), replacement_target_key.clone())
-                {
+                if let Err(error) = reader.resolve_entity(
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
+                    replacement_target_key.clone(),
+                ) {
                     return Err(HandlerFailure::Execution(error));
                 }
                 match reader.related_one(PlanarSuccessor::reference(), &source) {
@@ -182,7 +255,9 @@ where
                         ))
                     }
                     Err(error) => {
-                        return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                        return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                            error,
+                        )))
                     }
                 }
                 match reader.related_one_incoming(PlanarSuccessor::reference(), &previous) {
@@ -193,16 +268,24 @@ where
                         ))
                     }
                     Err(error) => {
-                        return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                        return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                            error,
+                        )))
                     }
                 }
             }
             PlanarOperation::VerifyCurrentOutputs(expectations)
             | PlanarOperation::VerifyFinalCurrentOutputs(expectations) => {
                 for expectation in expectations {
-                    let producer = match reader
-                        .resolve_entity(BodyKey::at("BodyKey"), expectation.producer_key.clone())
-                    {
+                    let producer = match reader.resolve_entity(
+                        select_field::<_, _, _, String, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "BodyKey",
+                        ),
+                        expectation.producer_key.clone(),
+                    ) {
                         Ok(entity) => entity,
                         Err(error) => return Err(HandlerFailure::Execution(error)),
                     };
@@ -231,7 +314,15 @@ where
                         }
                         Err(error) => return Err(HandlerFailure::Execution(error)),
                     };
-                    match reader.field(&output, BodyKey::at("BodyKey")) {
+                    match reader.field(
+                        &output,
+                        select_field::<_, _, _, String, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "BodyKey",
+                        ),
+                    ) {
                         Ok(Some(key)) if key == expectation.output_key => {}
                         Ok(_) => {
                             return Err(HandlerFailure::Domain(
@@ -256,117 +347,17 @@ where
         #[cfg(test)]
         checkpoint_polling::candidate_started();
         match author(Binding::planar_input(input), writer) {
-            Ok(changed_vertices) => {
-                Ok(PlanarAdjustmentResult { changed_vertices })
-            }
+            Ok(changed_vertices) => Ok(PlanarAdjustmentResult { changed_vertices }),
             Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 }
-fn author<Schema: TopologySchemaBinding, Binding: PlanarHandlerBinding<Schema>>(
-    input: &PlanarMutation,
-    writer: &mut CandidateWriter<'_, Schema, Binding>,
-) -> Result<usize, HandlerExecutionDenial>
-where
-    Body: OperationReads<Binding::Operation> + OperationCreates<Binding::Operation>,
-    PositionY: OperationWrites<Binding::Operation>,
-    Length: OperationWrites<Binding::Operation>,
-
-    PlanarSuccessor: OperationReads<Binding::Operation>
-        + OperationLinks<Binding::Operation>
-        + OperationUnlinks<Binding::Operation>,
-{
-    let anchor = writer
-        .resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())
-        .map_err(HandlerExecutionDenial::new)?;
-    writer
-        .preserve_output::<PlanarAnchorOutput<Schema>>(&anchor)
-        .map_err(HandlerExecutionDenial::new)?;
-    match &input.operation {
-        PlanarOperation::CreateCycle(vertices) => {
-            let mut allocated = Vec::with_capacity(vertices.len());
-            for vertex in vertices {
-                let key = WorthQueryApplicationEntityKey::new(&vertex.body_key)
-                    .map_err(HandlerExecutionDenial::new)?;
-                let entity = writer
-                    .create_entity(Body::reference(), key)
-                    .map_err(HandlerExecutionDenial::new)?;
-                super::planar_vertex::initialize_planar_vertex(writer, &entity, vertex)?;
-                writer
-                    .create_member::<PlanarCreatedOutputs<Schema>>(&vertex.body_key, &entity)
-                    .map_err(HandlerExecutionDenial::new)?;
-                allocated.push(entity);
-            }
-            for index in 0..allocated.len() {
-                writer
-                    .link(
-                        PlanarSuccessor::reference(),
-                        format!("successor:{}", vertices[index].body_key),
-                        &allocated[index],
-                        &allocated[(index + 1) % allocated.len()],
-                    )
-                    .map_err(HandlerExecutionDenial::new)?;
-            }
-            Ok(allocated.len())
-        }
-        PlanarOperation::Adjust(adjustments) => {
-            for adjustment in adjustments {
-                let entity = writer
-                    .resolve_entity(BodyKey::at("BodyKey"), adjustment.body_key.clone())
-                    .map_err(HandlerExecutionDenial::new)?;
-                writer
-                    .write_field(
-                        &entity,
-                        PositionY::at("PositionY"),
-                        adjustment.replacement_y,
-                    )
-                    .map_err(HandlerExecutionDenial::new)?;
-            }
-            Ok(adjustments.len())
-        }
-        PlanarOperation::PublishDerivedOutput(output) => {
-            let entity = writer
-                .resolve_entity(BodyKey::at("BodyKey"), output.body_key.clone())
-                .map_err(HandlerExecutionDenial::new)?;
-            writer
-                .write_field(&entity, Length::at("Length"), output.value)
-                .map_err(HandlerExecutionDenial::new)?;
-            Ok(1)
-        }
-        PlanarOperation::RetargetSuccessor {
-            source_key,
-            previous_target_key,
-            replacement_target_key,
-        } => {
-            let source = writer
-                .resolve_entity(BodyKey::at("BodyKey"), source_key.clone())
-                .map_err(HandlerExecutionDenial::new)?;
-            let previous = writer
-                .resolve_entity(BodyKey::at("BodyKey"), previous_target_key.clone())
-                .map_err(HandlerExecutionDenial::new)?;
-            let replacement = writer
-                .resolve_entity(BodyKey::at("BodyKey"), replacement_target_key.clone())
-                .map_err(HandlerExecutionDenial::new)?;
-            writer
-                .unlink(PlanarSuccessor::reference(), &source, &previous)
-                .map_err(HandlerExecutionDenial::new)?;
-            writer
-                .link(
-                    PlanarSuccessor::reference(),
-                    format!("retarget:{source_key}:{replacement_target_key}"),
-                    &source,
-                    &replacement,
-                )
-                .map_err(HandlerExecutionDenial::new)?;
-            Ok(0)
-        }
-        PlanarOperation::VerifyCurrentOutputs(_)
-        | PlanarOperation::VerifyFinalCurrentOutputs(_) => Ok(0),
-    }
-}
+mod candidate;
+use candidate::author;
 
 #[cfg(test)]
 thread_local! { static HANDLER_CONTACTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
 #[cfg(test)]
 pub(crate) fn handler_contacts() -> usize {
     HANDLER_CONTACTS.with(std::cell::Cell::get)

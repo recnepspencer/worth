@@ -1,4 +1,6 @@
 use std::marker::PhantomData;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 use worth_query_decl::facade::{
     application_operation::*, application_schema::*, worth_query_operation,
@@ -33,8 +35,8 @@ worth_query_structured_value_binding!(pub FinalPlanarMutationInputBinding for Fi
 worth_query_operation!(pub PublishFinalPlanarOutput for Schema: TopologySchemaBinding, input FinalPlanarMutationInputBinding;
     access {
         read_entities: [Body, Principal];
-        read_fields: [BodyKey::at("BodyKey"), Length::at("Length"), crate::PrincipalIdentity::at("PrincipalIdentity")];
-        writes: [BodyKey::at("BodyKey"), PositionX::at("PositionX"), PositionY::at("PositionY"), Length::at("Length")];
+        read_fields: [select_field::<_, _, _, String, _, _>(super::TopologyRecords, Body, super::PlanarPosition, "BodyKey"), select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(super::TopologyRecords, Body, super::Geometry, "Length"), crate::PrincipalIdentity::at("PrincipalIdentity")];
+        writes: [select_field::<_, _, _, String, _, _>(super::TopologyRecords, Body, super::PlanarPosition, "BodyKey"), select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(super::TopologyRecords, Body, super::PlanarPosition, "PositionX"), select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(super::TopologyRecords, Body, super::PlanarPosition, "PositionY"), select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(super::TopologyRecords, Body, super::Geometry, "Length")];
         creates: [Body]; links: [PlanarSuccessor, crate::BodyEditor];
     }
 );
@@ -47,7 +49,6 @@ pub use output_roles::*;
 impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
     for FinalPlanarMutationBinding<Schema>
 {
-
     type Input = FinalPlanarMutation;
     type InputBinding = FinalPlanarMutationInputBinding;
     type Result = worth_query_consumer_values::PlanarAdjustmentResult;
@@ -71,7 +72,12 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.certification.final-planar-command.v1";
 
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(
+            super::TopologyRecords,
+            Body,
+            super::PlanarPosition,
+            "BodyKey",
+        )
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -94,7 +100,15 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationIntent<Schema> for FinalP
     }
 
     fn scope_binding(&self) -> PlanarMutationScope {
-        PlanarMutationScope::new(BodyKey::at("BodyKey"), self.scope_key.clone())
+        PlanarMutationScope::new(
+            select_field::<_, _, _, String, _, _>(
+                super::TopologyRecords,
+                Body,
+                super::PlanarPosition,
+                "BodyKey",
+            ),
+            self.scope_key.clone(),
+        )
     }
 }
 

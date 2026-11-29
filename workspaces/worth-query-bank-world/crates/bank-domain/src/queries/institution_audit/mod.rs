@@ -3,11 +3,13 @@ mod projection;
 mod relations;
 mod shape;
 
+use crate::schema::{AccountRecords, InstitutionIdentity};
 use worth_query_decl::facade::application_query::{
     ApplicationQueryBasisSupport, ApplicationQueryCardinality, ApplicationQueryDefinitionBuilder,
     ApplicationQueryDisclosureContract, ApplicationQueryLaneEligibility,
     ApplicationQueryOrderingDirection,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::worth_query_application_query;
 
 use crate::authorization::AuditInstitution;
@@ -59,7 +61,7 @@ worth_query_decl::facade::worth_query_query_binding!(
     parameters InstitutionAuditQueryParametersBinding => |_| worth_query_decl::facade::application_query::ApplicationQueryParameterSet::new(),
     result InstitutionAuditQueryResultBinding,
     scope crate::schema::InstitutionIdentityField,
-    field crate::schema::InstitutionIdentityField::at("InstitutionIdentityField"),
+    field select_field::<_, _, _, <crate::schema::InstitutionIdentityField as RecordSelection>::Value, _, _>(AccountRecords, Institution, InstitutionIdentity, "InstitutionIdentityField"),
     value InstitutionAuditRequest::institution,
     limits results 1_024
 

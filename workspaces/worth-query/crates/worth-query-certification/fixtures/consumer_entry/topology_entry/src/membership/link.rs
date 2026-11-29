@@ -1,4 +1,5 @@
 use std::marker::PhantomData;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 use worth_query_consumer_values::{PlanarAdjustmentResult, PlanarMutationDenial};
 use worth_query_decl::facade::{
@@ -37,7 +38,6 @@ pub struct PlanarDiscoveryLinkBinding<Schema>(PhantomData<fn() -> Schema>);
 impl<Schema: MembershipSchemaBinding> ApplicationMutationBinding<Schema>
     for PlanarDiscoveryLinkBinding<Schema>
 {
-
     type Input = PlanarDiscoveryLink;
     type InputBinding = PlanarDiscoveryLinkInputBinding;
     type Result = PlanarAdjustmentResult;
@@ -63,7 +63,7 @@ impl<Schema: MembershipSchemaBinding> ApplicationMutationBinding<Schema>
         "worth.query.certification.planar-discovery-link-command.v1";
 
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey")
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -86,7 +86,10 @@ impl<Schema: MembershipSchemaBinding> ApplicationMutationIntent<Schema> for Plan
     }
 
     fn scope_binding(&self) -> PlanarMutationScope {
-        PlanarMutationScope::new(BodyKey::at("BodyKey"), self.scope_key.clone())
+        PlanarMutationScope::new(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.scope_key.clone(),
+        )
     }
 }
 
@@ -104,11 +107,29 @@ impl<Schema: MembershipSchemaBinding> OperationHandler<Schema, PlanarDiscoveryLi
         &self,
         input: &PlanarDiscoveryLink,
         reader: &mut DecisionReader<'_, '_, '_, Schema, PlanarDiscoveryLinkBinding<Schema>>,
-    ) -> Result<[WorthQueryInvariantMutationTarget<Schema, Body>; 2], HandlerFailure<PlanarMutationDenial>>
-    {
+    ) -> Result<
+        [WorthQueryInvariantMutationTarget<Schema, Body>; 2],
+        HandlerFailure<PlanarMutationDenial>,
+    > {
         let result = (|| {
-            let from = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
-            let to = reader.resolve_entity(BodyKey::at("BodyKey"), input.target_key.clone())?;
+            let from = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
+                input.scope_key.clone(),
+            )?;
+            let to = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
+                input.target_key.clone(),
+            )?;
             reader
                 .relations_from(PlanarDiscoverySource::reference(), &from)
                 .map_err(HandlerExecutionDenial::new)?;
@@ -166,7 +187,10 @@ pub(crate) fn declare_planar_discovery_link<Schema: MembershipSchemaBinding>(
         )
         .operation_projection_work_budget(operation, 128)
         .operation_read_entity(operation, Body::reference())
-        .operation_read_field(operation, BodyKey::at("BodyKey"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+        )
         .operation_read_relation(operation, PlanarDiscoverySource::reference())
         .operation_link(operation, PlanarDiscoverySource::reference())
         .application_mutation_binding::<PlanarDiscoveryLinkBinding<Schema>>()

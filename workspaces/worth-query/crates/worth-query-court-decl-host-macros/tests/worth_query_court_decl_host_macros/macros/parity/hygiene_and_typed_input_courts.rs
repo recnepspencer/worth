@@ -2,9 +2,7 @@
 //! - `#[serde(rename_all = "lowercase")]` identity semantics on mixed-case struct fields
 //! - `pub` action structs with private `Serialize` member types (zero `E0446`)
 //! - typed `InputMember` selectors and the bound input's serialized field names
-use super::super::actions::{
-    Rename, RenameTask, Reschedule, RescheduleTask,
-};
+use super::super::actions::{Rename, RenameTask, Reschedule, RescheduleTask};
 use super::super::schema::*;
 use worth_foundational::facade::ScalarAspectType;
 use worth_query_decl::facade::application_identity::ApplicationIdentityNamespace;
@@ -144,7 +142,7 @@ worth_query_structured_value_binding!(pub UnshapedRenameInput for Rename {
 });
 worth_query_operation!(
     pub UnshapedRenameOp for Schema, input UnshapedRenameInput;
-    access { read_fields: [TaskKey::at("TaskKey")]; };
+    access { read_fields: [TaskFactsValue::select_key()]; };
     reads [Task];
     writes [Task]
 );
@@ -155,7 +153,7 @@ worth_query_structured_value_binding!(pub SameShapeRenameInput for Rename {
 });
 worth_query_operation!(
     pub SameShapeRenameOp for Schema, input SameShapeRenameInput;
-    access { read_fields: [TaskKey::at("TaskKey")]; };
+    access { read_fields: [TaskFactsValue::select_key()]; };
     reads [Task];
     writes [Task]
 );
@@ -237,7 +235,8 @@ fn private_member_compiles_without_e0446_and_unverified_selectors_are_refused() 
         .assign_input(TaskFacts::title(), valid_for_rename)
         .finish()
         .is_ok());
-    let own_same_shape = InputMember::<SameShapeRenameInput, String>::required("title", |input| &input.title);
+    let own_same_shape =
+        InputMember::<SameShapeRenameInput, String>::required("title", |input| &input.title);
     assert!(SameShapeRenameOp::reference()
         .typed_body()
         .assign_input(TaskFacts::title(), own_same_shape)

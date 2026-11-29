@@ -7,6 +7,7 @@ use super::declaration::{AssignForgedSchedule, AssignSchedule};
 use serde::{ser::SerializeStruct, Serialize, Serializer};
 use std::marker::PhantomData;
 use worth_foundational::facade::{CanonicalDate, CanonicalTime, InlineBytes};
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::{application_operation::*, application_schema::*},
     primary_graph::{WorthQueryOperationBodyDecision, WorthQueryOperationBodyDenial},
@@ -87,7 +88,7 @@ macro_rules! schedule_binding {
                 concat!("worth.query.body-court.", $name, "-command.v1");
 
             fn scope_field() -> DocumentIdentityField {
-                DocumentIdentityField::at("DocumentIdentityField")
+                select_field::<_, _, _, String, _, _>(BodyModel, Document, DocumentFacts, "DocumentIdentityField")
             }
             fn principal_binding() -> ApplicationPrincipalBindingRef<
                 DocumentRetentionSchema<MODE>,
@@ -110,7 +111,7 @@ macro_rules! schedule_binding {
             }
             fn scope_binding(&self) -> ApplicationMutationFieldScope<DocumentIdentityField> {
                 ApplicationMutationFieldScope::new(
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(BodyModel, Document, DocumentFacts, "DocumentIdentityField"),
                     self.0.identity.clone(),
                 )
             }

@@ -1,4 +1,5 @@
 //! The receiving comparison consumes real retirement metadata at both roots.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::facade::domain_computation::WorthQueryCorrectionDerivationDenial as Denial;
 use worth_execution::ExecutionRequest;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::fact::WorthQueryApplicationObservedFact as Fact;
@@ -7,7 +8,6 @@ use worth_query_execution::court_doors_for_test::domain_computation::primary_gra
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::product_publication::publish_relational_mutation;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountIdentity;
 use worth_query_execution::facade::domain_computation::WorthQueryPrincipalResolutionMode;
 use std::num::NonZeroUsize;
 use worth_relational::facade::history::RelationalAuthoredWritePageLimits;
@@ -38,11 +38,11 @@ fn paired_retirement_support_checks_original_and_target_exact_metadata() {
         let custody = host.phase_for_application_for_test(&world.application);
         let before = world.selected_product(&host);
         let entity = before.resolve_entity(
-            &custody, AccountIdentity::at("AccountIdentity"), "account-2".into(), &live_scope(),
+            &custody, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"), "account-2".into(), &live_scope(),
             WorthQueryPrincipalResolutionMode::Ordinary,
         ).unwrap().entity_id_for_test();
         let other = before.resolve_entity(
-            &custody, AccountIdentity::at("AccountIdentity"), "account-1".into(), &live_scope(),
+            &custody, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"), "account-1".into(), &live_scope(),
             WorthQueryPrincipalResolutionMode::Ordinary,
         ).unwrap().entity_id_for_test();
         let delete = |entity| WorkerIntentBatch::new("retirement-support").push(
@@ -175,8 +175,10 @@ fn paired_aspect_presence_finds_native_optional_upserts_in_authored_history() {
     let request = serial_request();
     let execution = ExecutionRequest::serial(&request);
     let aspect = aspect_key("summary");
-    let DeclaredAspectContractBinding { binding, contract: shape_basis } =
-        entity_summary_struct_aspect(aspect.clone(), field_key("summary"));
+    let DeclaredAspectContractBinding {
+        binding,
+        contract: shape_basis,
+    } = entity_summary_struct_aspect(aspect.clone(), field_key("summary"));
     let contract = aspects()
         .contract()
         .for_key(aspect.clone())

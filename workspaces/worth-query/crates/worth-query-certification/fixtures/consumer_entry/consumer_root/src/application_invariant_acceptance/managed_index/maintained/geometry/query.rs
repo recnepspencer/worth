@@ -4,6 +4,8 @@ use super::super::{
     schema::*,
 };
 use super::{provider::BoxIndex, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{
     application_query::*, application_schema::*, portable_identity::WorthQueryPortableType, *,
 };
@@ -36,11 +38,22 @@ worth_query_portable_type!(EndRegionSlot => "maintained-geometry.end-region-slot
 
 pub(super) fn identity<Q>() -> ApplicationQueryResultFieldRef<Q, IdentitySlot, Catalog, EdgeIdentity>
 {
-    ApplicationQueryResultFieldRef::new("identity", EdgeIdentity::at("EdgeIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "identity",
+        select_field::<_, _, _, String, _, _>(GeometryRecords, Edge, EdgeFacts, "EdgeIdentity"),
+    )
 }
 type RegionSelector<Q, Slot> = ApplicationQueryResultFieldRef<Q, Slot, Catalog, VertexRegion>;
 fn region<Q, Slot: WorthQueryPortableType>() -> RegionSelector<Q, Slot> {
-    ApplicationQueryResultFieldRef::new("region", VertexRegion::at("VertexRegion"))
+    ApplicationQueryResultFieldRef::new(
+        "region",
+        select_field::<_, _, _, <VertexRegion as RecordSelection>::Value, _, _>(
+            GeometryRecords,
+            Vertex,
+            VertexFacts,
+            "VertexRegion",
+        ),
+    )
 }
 pub fn start<Q>() -> ApplicationQueryResultRelationRef<
     Q,
@@ -173,8 +186,8 @@ fn box_scope(input: FindBoxes) -> String {
 worth_query_query_binding!(pub SourceBinding for ReadSource, schema Catalog, identity "maintained-geometry.source-binding.v1", input SourceInputBinding,
     query SourceQuery, parameters ParametersBinding => |_| ApplicationQueryParameterSet::new(), result ResultBinding,
     principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope DirectoryIdentity, field DirectoryIdentity::at("DirectoryIdentity"), value source_scope, limits results 100000);
+    scope DirectoryIdentity, field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value source_scope, limits results 100000);
 worth_query_query_binding!(pub BoxBinding for FindBoxes, schema Catalog, identity "maintained-geometry.box-binding.v1", input BoxInputBinding,
     query BoxQuery, parameters ParametersBinding => |input:&FindBoxes| ApplicationQueryParameterSet::new().bind(probe(),input.probe).unwrap(), result ResultBinding,
     principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope DirectoryIdentity, field DirectoryIdentity::at("DirectoryIdentity"), value box_scope, limits results 4096);
+    scope DirectoryIdentity, field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value box_scope, limits results 4096);

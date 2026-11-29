@@ -1,8 +1,10 @@
+use crate::schema::{AccountRecords, Institution, InstitutionIdentity};
 use worth_foundational::facade::{
     canonicalization, prepare_canonical_basis_sequence, CanonicalBasisDomain, CanonicalBasisEntry,
     CanonicalBasisEntryKind, CanonicalBasisLocus, CanonicalBasisValue, CanonicalDigestAlgorithmId,
     CanonicalDigestId, CanonicalizationRuleVersion,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{
     application_operation::{
         ApplicationMutationOutputContract, ApplicationMutationOutputRoleDescriptor,
@@ -128,7 +130,7 @@ worth_query_mutation_binding!(
     program required,
     outputs CreatePersonalAccountOutputs,
     scope InstitutionIdentityField,
-    field InstitutionIdentityField::at("InstitutionIdentityField"),
+    field select_field::<_, _, _, <InstitutionIdentityField as RecordSelection>::Value, _, _>(AccountRecords, Institution, InstitutionIdentity, "InstitutionIdentityField"),
     value institution_scope,
 );
 

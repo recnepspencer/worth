@@ -1,7 +1,3 @@
-#![allow(
-    clippy::result_large_err,
-    reason = "A refused close hands back the genuine listener, mutation or Home owner without allocating on failure"
-)]
 //! Process failures retain the genuine listener, mutation or Home close owner.
 use std::sync::Arc;
 use worth_query_host::facade::WorthQueryHomeCloseOptions;
@@ -42,7 +38,7 @@ pub(crate) enum BankHttpProcessCloseRefused {
         close: BankHttpServerClose,
     },
     IdentityInUse(Arc<AuthentikBankIdentity>),
-    Memory(bank_server::BankIdentityRuntime),
+    Memory(Box<bank_server::BankIdentityRuntime>),
     Home(
         worth_query_host::facade::WorthQueryHomeClosePolicyRefused<BankHome, BankHomeCloseRefused>,
     ),
@@ -53,13 +49,13 @@ pub(super) async fn finish(
     mutations: BankHttpMutationContinuation,
     close: BankHttpServerClose,
     scope: &worth_query_host::facade::admission::authenticated_principal::WorthQueryRequestScope,
-) -> Result<(), BankHttpProcessCloseRefused> {
+) -> Result<(), Box<BankHttpProcessCloseRefused>> {
     if let Err(mutations) = mutations.finish().await {
-        return Err(BankHttpProcessCloseRefused::Mutations {
+        return Err(Box::new(BankHttpProcessCloseRefused::Mutations {
             identity,
             mutations,
             close,
-        });
+        }));
     }
     // All listener and mutation workers are joined. Release their local callback
     // route at the graceful handoff; pending rail provenance remains World custody.

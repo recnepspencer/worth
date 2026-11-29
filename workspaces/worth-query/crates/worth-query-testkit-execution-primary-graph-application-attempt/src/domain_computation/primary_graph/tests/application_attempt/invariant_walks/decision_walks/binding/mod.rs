@@ -1,6 +1,7 @@
 //! One ordinary field-writing handler whose decision reads a complete path.
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::schema::*;
 use worth_query_declaration::facade::application_operation::NoApplicationMutationOutputs;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::*;
 use worth_query_declaration::*;
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
@@ -36,7 +37,7 @@ worth_query_mutation_binding!(pub CheckWalkBinding for CheckWalkInput,
     principal IdentityBinding,mapping ExternalMapping,principal_entity Principal,
     principal_identity u64,identity_binding U64ApplicationValueBinding,
     scope NodeKey,
-    field NodeKey::at("NodeKey"),value scope_key,
+    field select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"),value scope_key,
 );
 pub fn scope_key(input: &CheckWalkInput) -> u64 {
     input.root
@@ -54,10 +55,22 @@ pub fn declare(
         )
         .operation_requires_ability(CheckWalk::reference(), EditNode::reference())
         .operation_read_entity(CheckWalk::reference(), Node::reference())
-        .operation_read_field(CheckWalk::reference(), NodeKey::at("NodeKey"))
-        .operation_read_field(CheckWalk::reference(), Active::at("Active"))
+        .operation_read_field(
+            CheckWalk::reference(),
+            select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"),
+        )
+        .operation_read_field(
+            CheckWalk::reference(),
+            select_field::<_, _, _, bool, _, _>(WalkSchemaRecords, Node, NodeData, "Active"),
+        )
         .operation_read_relation(CheckWalk::reference(), Next::reference())
-        .operation_expected_fact(CheckWalk::reference(), Active::at("Active"))
-        .operation_write(CheckWalk::reference(), Active::at("Active"))
+        .operation_expected_fact(
+            CheckWalk::reference(),
+            select_field::<_, _, _, bool, _, _>(WalkSchemaRecords, Node, NodeData, "Active"),
+        )
+        .operation_write(
+            CheckWalk::reference(),
+            select_field::<_, _, _, bool, _, _>(WalkSchemaRecords, Node, NodeData, "Active"),
+        )
         .application_mutation_binding::<CheckWalkBinding>()
 }

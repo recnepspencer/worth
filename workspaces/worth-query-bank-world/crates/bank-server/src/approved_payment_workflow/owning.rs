@@ -38,6 +38,10 @@ pub type BankCompletedApprovedPayment = WorthQueryCompletedWorkflowOperation<
     crate::ApprovedPaymentEffectAction,
 >;
 impl BankApprovedPaymentWorkflow<'_, '_, '_> {
+    #[allow(
+        clippy::result_large_err,
+        reason = "Refused workflow acceptance hands back the original Query completion owner"
+    )]
     pub fn accept_owned_applied(
         &self,
         instance: PublishedWorkflowInstanceRef,
@@ -62,7 +66,10 @@ impl BankApprovedPaymentWorkflow<'_, '_, '_> {
         let prepared = match prepared {
             Ok(prepared) => prepared,
             Err(cause) => {
-                return Err((operation, BankApprovedPaymentWorkflowError::Advance(cause)))
+                return Err((
+                    operation,
+                    BankApprovedPaymentWorkflowError::Advance(Box::new(cause)),
+                ))
             }
         };
         prepared

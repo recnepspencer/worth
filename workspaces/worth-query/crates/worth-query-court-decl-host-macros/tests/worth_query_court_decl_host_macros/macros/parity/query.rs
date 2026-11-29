@@ -162,7 +162,7 @@ mod written {
         input WrittenSearchInput,
         query WrittenSearchQuery,
         parameters => search_params,
-        scope ProjectKey, field ProjectKey::at("ProjectKey"), value search_project,
+        scope ProjectKey, field ProjectFactsValue::select_key(), value search_project,
         limits results 32
     );
 
@@ -170,7 +170,7 @@ mod written {
         cardinality: ApplicationQueryCardinality,
     ) -> ApplicationQueryDefinitionBuilder<Schema, WrittenSearchQuery, (), TaskRow, Project> {
         let filter = ApplicationQueryWhereFilterOperands::new()
-            .field("title", Title::at("Title"))
+            .field("title", TaskFactsValue::select_title())
             .and_then(|operands| operands.parameter("q", q_ref()))
             .and_then(|operands| operands.parse("contains_ignore_ascii_case(title, q)"))
             .expect("written filter admits");
@@ -204,7 +204,7 @@ mod written {
         identity worth_query_identity!(FIXED_SCOPE_QUERY, binding),
         input WrittenInboxInput,
         query WrittenInboxQuery,
-        scope ProjectKey, field ProjectKey::at("ProjectKey"), value written_fixed_project,
+        scope ProjectKey, field ProjectFactsValue::select_key(), value written_fixed_project,
         limits results 1
     );
 

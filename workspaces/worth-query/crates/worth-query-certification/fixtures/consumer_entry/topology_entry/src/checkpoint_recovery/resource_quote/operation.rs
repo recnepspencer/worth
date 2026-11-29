@@ -2,6 +2,8 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use worth_query_consumer_values::{PlanarAdjustmentResult, PlanarMutationDenial};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{
     application_operation::*, worth_query_mutation_binding, worth_query_operation,
     worth_query_operation_reads, worth_query_structured_value_binding,
@@ -45,7 +47,7 @@ worth_query_mutation_binding! {
         mapping ExternalPrincipalMapping,principal_entity Principal,principal_identity u64,
         identity_binding U64ApplicationValueBinding,
     scope BodyKey,
-    field BodyKey::at("BodyKey"),value_field scope_key,
+    field select_field::<_, _, _, String, _, _>(QuoteRecords, Body, crate::checkpoint_recovery::resource_quote::records::PlanarPosition, "BodyKey"),value_field scope_key,
 }
 worth_query_mutation_binding! {
     pub EditBinding for Edit,schema generic S:TopologySchemaBinding,
@@ -58,7 +60,7 @@ worth_query_mutation_binding! {
         mapping ExternalPrincipalMapping,principal_entity Principal,principal_identity u64,
         identity_binding U64ApplicationValueBinding,
     scope BodyKey,
-    field BodyKey::at("BodyKey"),value_field scope_key,
+    field select_field::<_, _, _, String, _, _>(QuoteRecords, Body, crate::checkpoint_recovery::resource_quote::records::PlanarPosition, "BodyKey"),value_field scope_key,
 }
 pub(super) fn declare<S: TopologySchemaBinding>(
     schema: ApplicationSchemaDeclarationBuilder<S>,
@@ -75,16 +77,72 @@ pub(super) fn declare<S: TopologySchemaBinding>(
         .operation_requires_ability(e, ability)
         .operation(p.definition().no_external_effect().no_aftermath().finish())
         .operation_read_entity(p, Body::reference())
-        .operation_read_field(p, BodyKey::at("BodyKey"))
-        .operation_read_field(p, RequestedRows::at("RequestedRows"))
-        .operation_read_field(p, CountedTotal::at("CountedTotal"))
-        .operation_write(p, CountedTotal::at("CountedTotal"))
+        .operation_read_field(
+            p,
+            select_field::<_, _, _, String, _, _>(
+                QuoteRecords,
+                Body,
+                crate::checkpoint_recovery::resource_quote::records::PlanarPosition,
+                "BodyKey",
+            ),
+        )
+        .operation_read_field(
+            p,
+            select_field::<_, _, _, <RequestedRows as RecordSelection>::Value, _, _>(
+                QuoteRecords,
+                Body,
+                crate::checkpoint_recovery::resource_quote::records::QuoteSourceFacts,
+                "RequestedRows",
+            ),
+        )
+        .operation_read_field(
+            p,
+            select_field::<_, _, _, <CountedTotal as RecordSelection>::Value, _, _>(
+                QuoteRecords,
+                Body,
+                crate::checkpoint_recovery::resource_quote::records::QuoteOutputFacts,
+                "CountedTotal",
+            ),
+        )
+        .operation_write(
+            p,
+            select_field::<_, _, _, <CountedTotal as RecordSelection>::Value, _, _>(
+                QuoteRecords,
+                Body,
+                crate::checkpoint_recovery::resource_quote::records::QuoteOutputFacts,
+                "CountedTotal",
+            ),
+        )
         .application_mutation_binding::<ProduceBinding<S>>()
         .operation(e.definition().no_external_effect().no_aftermath().finish())
         .operation_read_entity(e, Body::reference())
-        .operation_read_field(e, BodyKey::at("BodyKey"))
-        .operation_read_field(e, RequestedRows::at("RequestedRows"))
-        .operation_write(e, RequestedRows::at("RequestedRows"))
+        .operation_read_field(
+            e,
+            select_field::<_, _, _, String, _, _>(
+                QuoteRecords,
+                Body,
+                crate::checkpoint_recovery::resource_quote::records::PlanarPosition,
+                "BodyKey",
+            ),
+        )
+        .operation_read_field(
+            e,
+            select_field::<_, _, _, <RequestedRows as RecordSelection>::Value, _, _>(
+                QuoteRecords,
+                Body,
+                crate::checkpoint_recovery::resource_quote::records::QuoteSourceFacts,
+                "RequestedRows",
+            ),
+        )
+        .operation_write(
+            e,
+            select_field::<_, _, _, <RequestedRows as RecordSelection>::Value, _, _>(
+                QuoteRecords,
+                Body,
+                crate::checkpoint_recovery::resource_quote::records::QuoteSourceFacts,
+                "RequestedRows",
+            ),
+        )
         .application_mutation_binding::<EditBinding<S>>()
 }
 pub struct Handler;
@@ -98,12 +156,37 @@ impl<S: TopologySchemaBinding> OperationHandler<S, ProduceBinding<S>> for Handle
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, S, ProduceBinding<S>>,
-    ) -> Result<WorthQueryInvariantMutationTarget<S, Body>, HandlerFailure<PlanarMutationDenial>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<S, Body>, HandlerFailure<PlanarMutationDenial>>
+    {
         OPERATIONS.fetch_add(1, Ordering::SeqCst);
         let result = (|| {
-            let entity = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
-            reader.field(&entity, RequestedRows::at("RequestedRows"))?;
-            reader.field(&entity, CountedTotal::at("CountedTotal"))?;
+            let entity = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    QuoteRecords,
+                    Body,
+                    crate::checkpoint_recovery::resource_quote::records::PlanarPosition,
+                    "BodyKey",
+                ),
+                input.scope_key.clone(),
+            )?;
+            reader.field(
+                &entity,
+                select_field::<_, _, _, <RequestedRows as RecordSelection>::Value, _, _>(
+                    QuoteRecords,
+                    Body,
+                    crate::checkpoint_recovery::resource_quote::records::QuoteSourceFacts,
+                    "RequestedRows",
+                ),
+            )?;
+            reader.field(
+                &entity,
+                select_field::<_, _, _, <CountedTotal as RecordSelection>::Value, _, _>(
+                    QuoteRecords,
+                    Body,
+                    crate::checkpoint_recovery::resource_quote::records::QuoteOutputFacts,
+                    "CountedTotal",
+                ),
+            )?;
             reader.mutation_target(&entity)
         })();
         match result {
@@ -124,7 +207,16 @@ impl<S: TopologySchemaBinding> OperationHandler<S, ProduceBinding<S>> for Handle
                 .map_err(HandlerExecutionDenial::new)?;
             let total = input.count;
             writer
-                .write_field(&entity, CountedTotal::at("CountedTotal"), total.into())
+                .write_field(
+                    &entity,
+                    select_field::<_, _, _, <CountedTotal as RecordSelection>::Value, _, _>(
+                        QuoteRecords,
+                        Body,
+                        crate::checkpoint_recovery::resource_quote::records::QuoteOutputFacts,
+                        "CountedTotal",
+                    ),
+                    total.into(),
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
                 .preserve_output::<PlanarAnchorOutput<S>>(&entity)
@@ -149,10 +241,27 @@ impl<S: TopologySchemaBinding> OperationHandler<S, EditBinding<S>> for Handler {
         &self,
         input: &Edit,
         reader: &mut DecisionReader<'_, '_, '_, S, EditBinding<S>>,
-    ) -> Result<WorthQueryInvariantMutationTarget<S, Body>, HandlerFailure<PlanarMutationDenial>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<S, Body>, HandlerFailure<PlanarMutationDenial>>
+    {
         let result = (|| {
-            let entity = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
-            reader.field(&entity, RequestedRows::at("RequestedRows"))?;
+            let entity = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    QuoteRecords,
+                    Body,
+                    crate::checkpoint_recovery::resource_quote::records::PlanarPosition,
+                    "BodyKey",
+                ),
+                input.scope_key.clone(),
+            )?;
+            reader.field(
+                &entity,
+                select_field::<_, _, _, <RequestedRows as RecordSelection>::Value, _, _>(
+                    QuoteRecords,
+                    Body,
+                    crate::checkpoint_recovery::resource_quote::records::QuoteSourceFacts,
+                    "RequestedRows",
+                ),
+            )?;
             reader.mutation_target(&entity)
         })();
         match result {
@@ -174,7 +283,12 @@ impl<S: TopologySchemaBinding> OperationHandler<S, EditBinding<S>> for Handler {
             writer
                 .write_field(
                     &entity,
-                    RequestedRows::at("RequestedRows"),
+                    select_field::<_, _, _, <RequestedRows as RecordSelection>::Value, _, _>(
+                        QuoteRecords,
+                        Body,
+                        crate::checkpoint_recovery::resource_quote::records::QuoteSourceFacts,
+                        "RequestedRows",
+                    ),
                     input.count.into(),
                 )
                 .map_err(HandlerExecutionDenial::new)?;

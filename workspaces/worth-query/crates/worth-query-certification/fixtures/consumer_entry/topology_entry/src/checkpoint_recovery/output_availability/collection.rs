@@ -1,6 +1,8 @@
 //! One checked owner, one complete population, pure count/available-value reduction.
 use super::*;
 use worth_query_decl::facade::application_program::PartitionedComputation;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 type Reader<'a, 'b, 'c> = WorthQueryComputationReader<'a, 'b, 'c, Schema, binding::PublishQuantity>;
 type InputDenial = WorthQueryComputationInputDenial<u32>;
 pub(super) struct PopulationInput;
@@ -149,9 +151,22 @@ impl WorthQueryPartitionedComputationOwner<Schema, program::QuantityFeature, Tot
                     match observed.state() {
                         WorthQueryOutputAvailabilityState::Pending => (Measure::Pending, None),
                         WorthQueryOutputAvailabilityState::Current(identity) => {
-                            let value = reader
-                                .field(identity, Length::at("Length"))?
-                                .ok_or(WorthQueryComputationInputDenial::Owner(3))?;
+                            let value =
+                                reader
+                                    .field(
+                                        identity,
+                                        select_field::<
+                                            _,
+                                            _,
+                                            _,
+                                            <Length as RecordSelection>::Value,
+                                            _,
+                                            _,
+                                        >(
+                                            TopologyRecords, Body, Geometry, "Length"
+                                        ),
+                                    )?
+                                    .ok_or(WorthQueryComputationInputDenial::Owner(3))?;
                             (
                                 Measure::Complete(
                                     worth_query_consumer_values::PositiveLength::get(&value),

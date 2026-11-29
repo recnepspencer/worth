@@ -1,4 +1,5 @@
 //! Actual read backing, native release, touched-bucket cleanup and live marking.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::output_lineage::invalidation::mark_state::MarkState;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::native_journey_tests::field_fact;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::native_journey_tests::snapshot;
@@ -9,8 +10,6 @@ use worth_query_execution::court_doors_for_test::domain_computation::primary_gra
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::output_lineage::invalidation::query_coverage::QueryReadBinding;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountLabel;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountStatus;
 use worth_query_execution::facade::domain_computation::WorthQueryPrincipalResolutionMode;
 
 #[test]
@@ -28,7 +27,7 @@ fn released_query_backing_preserves_historical_truth_and_marks_only_live_readers
             let entity = selected
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     "open".to_owned(),
                     &live_scope(),
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -38,13 +37,13 @@ fn released_query_backing_preserves_historical_truth_and_marks_only_live_readers
             let graph = (*world.application.runtime_for_test()).primary_graph_for_test().unwrap();
             let handle = graph.integration_handle_for_test();
             let owner = (*handle.source_owner_for_test()).invalidation_owner_for_test();
-            let label_ref = AccountLabel::at("AccountLabel");
+            let label_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
             let label = graph
                 .layout_for_test()
                 .field_locator_for_test(label_ref.entity(), label_ref.aspect(), label_ref.field())
                 .unwrap()
                 .clone();
-            let status_ref = AccountStatus::at("AccountStatus");
+            let status_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
             let status = graph
                 .layout_for_test()
                 .field_locator_for_test(status_ref.entity(), status_ref.aspect(), status_ref.field())

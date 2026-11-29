@@ -51,7 +51,7 @@ pub enum BankEstateProgressionDenial {
     Proposal(bank_domain::proposals::BankProposalDenial),
     CapabilityDelegationProjection(BankCapabilityDelegationProjectionDenial),
     CapabilityRevocationProjection(BankCapabilityRevocationProjectionDenial),
-    Idempotency(WorthQueryApplicationIdempotencyResolutionDenial),
+    Idempotency(Box<WorthQueryApplicationIdempotencyResolutionDenial>),
     LifecycleProjection(BankEstateLifecycleProjectionDenial),
     Attempt(Box<WorthQueryApplicationAttemptDenial>),
     Recovery(WorthQueryRecoveryHandleDenial),
@@ -137,7 +137,7 @@ impl BankEstateProgressionDenial {
     pub(crate) fn from_idempotency(
         denial: WorthQueryApplicationIdempotencyResolutionDenial,
     ) -> Self {
-        Self::Idempotency(denial)
+        Self::Idempotency(Box::new(denial))
     }
 
     pub(crate) fn from_mutation_identity(

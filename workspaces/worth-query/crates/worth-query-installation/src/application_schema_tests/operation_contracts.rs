@@ -1,4 +1,5 @@
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 mod optional_projection_budget;
 
 use super::*;
@@ -76,7 +77,12 @@ fn installed_application_operation_compiles_existing_authority_contract_families
     assert_eq!(
         projection.aspect().as_str(),
         worth_query_declaration::facade::application_schema::fragment::RecordSelection::aspect(
-            FixturePrincipalIdentityField::at("PrincipalIdentityField")
+            select_field::<_, _, _, u64, _, _>(
+                InstallationFields,
+                FixtureEntity,
+                FixtureIdentityAspect,
+                "PrincipalIdentityField"
+            )
         )
     );
     let declaration = TestSchema::declaration().unwrap();

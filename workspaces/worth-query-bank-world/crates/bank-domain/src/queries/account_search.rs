@@ -1,5 +1,7 @@
 //! The principal's visible accounts whose display name contains a needle,
 //! ignoring ASCII case: a residual where filter over account discovery.
+use crate::schema::{AccountProfile, AccountRecords, PrincipalIdentity};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{
     application_query::{
         ApplicationQueryBasisSupport, ApplicationQueryCardinality,
@@ -68,7 +70,7 @@ worth_query_query_binding!(
     parameters AccountDiscoveryQueryParametersBinding => parameters,
     result AccountDiscoveryQueryResultBinding,
     scope PrincipalIdentityField,
-    principal_field PrincipalIdentityField::at("PrincipalIdentityField"),
+    principal_field select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(AccountRecords, Principal, PrincipalIdentity, "PrincipalIdentityField"),
     limits results 1_024
 );
 
@@ -81,7 +83,15 @@ pub fn account_search_definition() -> ApplicationQueryDefinitionBuilder<
     Principal,
 > {
     let filter = ApplicationQueryWhereFilterOperands::new()
-        .field("display_name", AccountDisplayName::at("AccountDisplayName"))
+        .field(
+            "display_name",
+            select_field::<_, _, _, <AccountDisplayName as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountProfile,
+                "AccountDisplayName",
+            ),
+        )
         .and_then(|operands| operands.parameter("needle", needle()))
         .and_then(|operands| operands.parse("contains_ignore_ascii_case(display_name, needle)"))
         .expect("the account search filter admits statically");

@@ -1,4 +1,5 @@
 //! One actual birth implementation for producer and ordinary action bindings.
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::operation::*;
 macro_rules! birth_handler {
     ($binding:ty, $input:ident, $reader:ident, $writer:ident, $decision:ident, $prepare:block, $apply:block) => {
@@ -60,13 +61,13 @@ impl<Schema: BirthSchema> OperationHandler<Schema, $binding> for Handler {
                 )
                 .map_err(HandlerExecutionDenial::new)?;
             $writer
-                .initialize_field(&present, Value::at("Value"), "native-present".to_owned())
+                .initialize_field(&present, select_field::<NodeRecords, _, _, String, _, _>(NodeRecords, PresentNode, PresentFacts, "Value"), "native-present".to_owned())
                 .map_err(HandlerExecutionDenial::new)?;
             if $input.incomplete {
                 $writer
                     .initialize_field(
                         &strict,
-                        Extra::at("Extra"),
+                        select_field::<NodeRecords, _, _, String, _, _>(NodeRecords, StrictNode, StrictFacts, "Extra"),
                         "present-but-incomplete".to_owned(),
                     )
                     .map_err(HandlerExecutionDenial::new)?;

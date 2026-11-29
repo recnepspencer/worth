@@ -162,16 +162,16 @@ mod predicate_refusal_fixtures {
                 "UnitPrincipal",
                 ApplicationPrincipalBindingRequirements {
                     mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                        ExtId::at("ExtId"),
+                        UnitMappingValue::select_identity(),
                     ),
                     mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                        MapStatus::at("MapStatus"),
+                        UnitMappingValue::select_status(),
                     ),
                     target: ApplicationPrincipalTargetRequirement::from_relation(
                         UnitMappingTarget::reference(),
                     ),
                     principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                        PersonId::at("PersonId"),
+                        UnitPersonValue::select_person_id(),
                     ),
                 },
             )

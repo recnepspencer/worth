@@ -5,6 +5,7 @@ use super::{
     query,
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::fragment::Registration;
 use worth_query_decl::facade::worth_query_mutation_binding;
 use worth_query_host::facade::{
@@ -47,7 +48,7 @@ worth_query_mutation_binding!(
     principal ActorBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope Key,
-    field Key::at("Key"), value key,
+    field select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"), value key,
 );
 impl ApplicationDeclaredOperation<NumericSchema> for ConfigureAdjacencyLink {
     fn declare_access(
@@ -55,10 +56,29 @@ impl ApplicationDeclaredOperation<NumericSchema> for ConfigureAdjacencyLink {
     ) -> ApplicationSchemaDeclarationBuilder<NumericSchema> {
         schema
             .operation_read_entity(Self::reference(), Number::reference())
-            .operation_read_field(Self::reference(), Key::at("Key"))
-            .operation_read_field(Self::reference(), Primary::at("Primary"))
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, Counter, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "Primary",
+                ),
+            )
             .operation_read_relation(Self::reference(), AuthoredReference::reference())
-            .operation_write(Self::reference(), Primary::at("Primary"))
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, Counter, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "Primary",
+                ),
+            )
             .operation_link(Self::reference(), AuthoredReference::reference())
             .operation_unlink(Self::reference(), AuthoredReference::reference())
     }
@@ -75,15 +95,24 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         input: &Link,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
     ) -> Result<Decision, HandlerFailure<MissingValue>> {
-        let from = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
+        let from = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            input.key.clone(),
+        ) {
             Ok(value) => value,
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
-        let to = match reader.resolve_entity(Key::at("Key"), input.other.clone()) {
+        let to = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            input.other.clone(),
+        ) {
             Ok(value) => value,
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
-        match reader.field(&from, Primary::at("Primary")) {
+        match reader.field(
+            &from,
+            select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"),
+        ) {
             Ok(Some(_)) => {}
             Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
@@ -94,7 +123,9 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         {
             Ok(value) => value,
             Err(cause) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    cause,
+                )))
             }
         };
         let matching = relations
@@ -124,19 +155,27 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         let from = match writer.projected_entity(&decision.from) {
             Ok(value) => value,
             Err(cause) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    cause,
+                )))
             }
         };
         let to = match writer.projected_entity(&decision.to) {
             Ok(value) => value,
             Err(cause) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    cause,
+                )))
             }
         };
-        if let Err(cause) =
-            writer.write_field(&from, Primary::at("Primary"), Counter(input.primary))
-        {
-            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)));
+        if let Err(cause) = writer.write_field(
+            &from,
+            select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"),
+            Counter(input.primary),
+        ) {
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            )));
         }
         let result = if input.present {
             writer.link(
@@ -150,7 +189,9 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         };
         match result {
             Ok(()) => Ok(Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

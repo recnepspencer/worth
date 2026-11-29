@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
@@ -5,8 +6,6 @@ use worth_query_testkit_execution_primary_graph_application_contribution::domain
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationAttemptDenialKind;
 
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountActivityEffect;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountLabel;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountStatus;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::MultiTouchOperation;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::TouchAccountOperation;
 
@@ -62,10 +61,10 @@ fn compile_capability_does_not_widen_the_installed_effect_program() {
                     &admission,
                     |reader, _| {
                         let projected = reader
-                            .resolve_entity(AccountStatus::at("AccountStatus"), "open".to_string())
+                            .resolve_entity(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), "open".to_string())
                             .unwrap();
                         reader
-                            .require_decision_field(&projected, AccountStatus::at("AccountStatus"))
+                            .require_decision_field(&projected, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                             .unwrap();
                     },
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -82,7 +81,7 @@ fn compile_capability_does_not_widen_the_installed_effect_program() {
                 )
                 .unwrap();
             reads
-                .observe_field(execution, &account, AccountStatus::at("AccountStatus"))
+                .observe_field(execution, &account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                 .unwrap();
             let mut effects = reads
                 .complete(worth_execution::ExecutionAllocationPolicy::SystemAllocation)
@@ -92,7 +91,7 @@ fn compile_capability_does_not_widen_the_installed_effect_program() {
 
             let Err(denial) = effects.write_field(
                 &target,
-                AccountLabel::at("AccountLabel"),
+                select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"),
                 "forged".to_string(),
             ) else {
                 panic!("a compile-capable field outside the installed program must deny");
@@ -175,10 +174,10 @@ fn entity_from_another_admitted_scope_cannot_become_an_effect_target() {
                     &admission,
                     |reader, _| {
                         let projected = reader
-                            .resolve_entity(AccountStatus::at("AccountStatus"), "open".to_string())
+                            .resolve_entity(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), "open".to_string())
                             .unwrap();
                         reader
-                            .require_decision_field(&projected, AccountStatus::at("AccountStatus"))
+                            .require_decision_field(&projected, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                             .unwrap();
                     },
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -195,7 +194,7 @@ fn entity_from_another_admitted_scope_cannot_become_an_effect_target() {
                 )
                 .unwrap();
             reads
-                .observe_field(execution, &account, AccountStatus::at("AccountStatus"))
+                .observe_field(execution, &account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                 .unwrap();
             let effects = reads
                 .complete(worth_execution::ExecutionAllocationPolicy::SystemAllocation)

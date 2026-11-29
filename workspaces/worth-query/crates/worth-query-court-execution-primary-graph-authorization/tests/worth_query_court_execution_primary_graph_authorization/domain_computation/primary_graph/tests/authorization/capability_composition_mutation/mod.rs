@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::identity::PartitionId;
 use worth_relational::facade::identity::RelationId;
@@ -12,14 +13,11 @@ use worth_relational::facade::transactions::RelationSpec;
 use worth_relational::facade::transactions::WorkerIntentBatch;
 
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityActionRecord;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityActionRecordIdentity;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountIdentity;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::authorization_world_installation::AuthorizationWorld;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::IdentityExecutionSchema;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Principal;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalIdentityField;
 use worth_query_execution::facade::domain_computation::WorthQueryPrincipalResolutionMode;
 
 pub fn add_policy_relation<Relation>(
@@ -133,7 +131,7 @@ pub fn actor_and_account(
         .expect("the selected product branch remains admitted")
         .resolve_entity(
             phase_custody,
-            AccountIdentity::at("AccountIdentity"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"),
             "account-1".to_owned(),
             &scope,
             WorthQueryPrincipalResolutionMode::Ordinary,
@@ -160,7 +158,7 @@ pub fn actor(
         .expect("the selected product branch remains admitted")
         .resolve_entity(
             phase_custody,
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalRecords, Principal, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalIdentity, "PrincipalIdentityField"),
             1_u64,
             &live_scope(),
             WorthQueryPrincipalResolutionMode::Ordinary,
@@ -187,7 +185,7 @@ pub fn resolve_action_record(
         .expect("the selected product branch remains admitted")
         .resolve_entity(
             phase_custody,
-            CapabilityActionRecordIdentity::at("CapabilityActionRecordIdentity"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, CapabilityActionRecord, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityActionRecordFacts, "CapabilityActionRecordIdentity"),
             record.to_owned(),
             &live_scope(),
             WorthQueryPrincipalResolutionMode::Ordinary,

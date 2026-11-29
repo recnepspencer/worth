@@ -26,32 +26,27 @@ pub(super) async fn disburse(
     };
     let admitted = match admit_disbursement(request, state.maximum_deadline, &state.clock) {
         Ok(admitted) => admitted,
-        Err(outcome) => return response(outcome),
+        Err((request_id, denial)) => return response(disbursement_denied(request_id, denial)),
     };
     response(state.recovery.disburse(admitted).await)
 }
 
-#[allow(
-    clippy::result_large_err,
-    reason = "Admission preserves the by-value protocol refusal without a wrapper allocation"
-)]
 fn admit_disbursement(
     request: BankHttpEstateDisbursementRequest,
     maximum_deadline: Duration,
     clock: &worth_execution::MonotonicClock,
-) -> Result<AdmittedBankHttpDisbursementRequest, BankHttpEstateDisbursementOutcome> {
+) -> Result<AdmittedBankHttpDisbursementRequest, (Option<String>, BankHttpDenial)> {
     let action = parse_disbursement(&request)
-        .ok_or_else(|| disbursement_denied(Some(request.request_id.clone()), malformed()))?;
+        .ok_or_else(|| (Some(request.request_id.clone()), malformed()))?;
     let controls = admit_controls(
         request.protocol,
         request.request_id,
         request.controls.deadline_milliseconds,
         maximum_deadline,
         clock,
-    )
-    .map_err(|(request_id, denial)| disbursement_denied(request_id, denial))?;
+    )?;
     let idempotency_key = BankIdempotencyKey::new(request.idempotency_key)
-        .map_err(|_| disbursement_denied(Some(controls.request_id.clone()), malformed()))?;
+        .map_err(|_| (Some(controls.request_id.clone()), malformed()))?;
     Ok(AdmittedBankHttpDisbursementRequest {
         request_id: controls.request_id,
         credential: request.credential,

@@ -1,8 +1,10 @@
+use crate::schema::{EstateCaseRecord, EstateRecords};
 use worth_query_decl::facade::application_query::{
     ApplicationQueryBasisSupport, ApplicationQueryCardinality, ApplicationQueryDefinitionBuilder,
     ApplicationQueryDisclosureContract, ApplicationQueryInfluenceContract,
     ApplicationQueryLaneEligibility,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::worth_query_application_query;
 
 use crate::{
@@ -63,7 +65,7 @@ worth_query_decl::facade::worth_query_query_binding!(
     parameters EstateLegalComplianceQueryParametersBinding => |_| worth_query_decl::facade::application_query::ApplicationQueryParameterSet::new(),
     result EstateLegalComplianceQueryResultBinding,
     scope crate::schema::EstateCaseIdentityField,
-    field crate::schema::EstateCaseIdentityField::at("EstateCaseIdentityField"),
+    field select_field::<_, _, _, <crate::schema::EstateCaseIdentityField as RecordSelection>::Value, _, _>(EstateRecords, EstateCase, EstateCaseRecord, "EstateCaseIdentityField"),
     value EstateLegalComplianceRequest::estate,
     limits results 1_024
 );

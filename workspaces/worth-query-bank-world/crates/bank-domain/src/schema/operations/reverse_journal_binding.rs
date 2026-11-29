@@ -1,3 +1,5 @@
+use crate::schema::{AccountRecords, Institution, InstitutionIdentity};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{
     application_operation::NoApplicationMutationOutputs, worth_query_mutation_binding,
     worth_query_structured_value_binding,
@@ -33,6 +35,6 @@ worth_query_mutation_binding!(
     program required,
     outputs NoApplicationMutationOutputs,
     scope InstitutionIdentityField,
-    field InstitutionIdentityField::at("InstitutionIdentityField"),
+    field select_field::<_, _, _, <InstitutionIdentityField as RecordSelection>::Value, _, _>(AccountRecords, Institution, InstitutionIdentity, "InstitutionIdentityField"),
     value reversal_scope,
 );

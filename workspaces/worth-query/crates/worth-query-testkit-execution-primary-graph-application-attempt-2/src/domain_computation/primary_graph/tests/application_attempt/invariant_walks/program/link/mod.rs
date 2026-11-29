@@ -1,4 +1,5 @@
 //! Add one explicitly admitted absent pair at an existing empty leaf.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::invariant_walks::schema::*;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::world::World;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::program::authorization::authorize;
@@ -41,7 +42,12 @@ pub fn link(
             let to = selected
                 .resolve_entity(
                     &phase,
-                    NodeKey::at("NodeKey"),
+                    select_field::<_, _, _, u64, _, _>(
+                        WalkSchemaRecords,
+                        Node,
+                        NodeData,
+                        "NodeKey",
+                    ),
                     target,
                     request,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -57,10 +63,26 @@ pub fn link(
                             .require_decision_entity(subject, Node::reference())
                             .unwrap();
                         reader
-                            .require_decision_field(subject, NodeKey::at("NodeKey"))
+                            .require_decision_field(
+                                subject,
+                                select_field::<_, _, _, u64, _, _>(
+                                    WalkSchemaRecords,
+                                    Node,
+                                    NodeData,
+                                    "NodeKey",
+                                ),
+                            )
                             .unwrap();
                         let target = reader
-                            .resolve_entity(NodeKey::at("NodeKey"), target)
+                            .resolve_entity(
+                                select_field::<_, _, _, u64, _, _>(
+                                    WalkSchemaRecords,
+                                    Node,
+                                    NodeData,
+                                    "NodeKey",
+                                ),
+                                target,
+                            )
                             .unwrap();
                         reader
                             .require_decision_entity(&target, Node::reference())

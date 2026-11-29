@@ -1,6 +1,7 @@
 //! Install the grant used by recovery and adoption histories.
 use super::super::super::entry_correction::capability::*;
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::primary_graph::WorthQueryPrimaryGraphBootstrap;
 pub(in crate::checkpoint_recovery::computation_partition::oracle) fn seed(
     graph: &mut WorthQueryPrimaryGraphBootstrap<CheckpointSchema>,
@@ -28,16 +29,69 @@ pub(in crate::checkpoint_recovery::computation_partition::oracle) fn seed_grant(
     graph
         .bind_entity(
             Seed::new(CorrectionGrant::reference(), key(grant))
-                .field(CorrectionAction::at("CorrectionAction"), action)
-                .field(CorrectionPurpose::at("CorrectionPurpose"), action)
-                .field(CorrectionStatus::at("CorrectionStatus"), 1)
                 .field(
-                    CorrectionScopeKey::at("CorrectionScopeKey"),
+                    select_field::<_, _, _, u64, _, _>(
+                        CorrectionGrantRecords,
+                        CorrectionGrant,
+                        CorrectionGrantFacts,
+                        "CorrectionAction",
+                    ),
+                    action,
+                )
+                .field(
+                    select_field::<_, _, _, u64, _, _>(
+                        CorrectionGrantRecords,
+                        CorrectionGrant,
+                        CorrectionGrantFacts,
+                        "CorrectionPurpose",
+                    ),
+                    action,
+                )
+                .field(
+                    select_field::<_, _, _, u64, _, _>(
+                        CorrectionGrantRecords,
+                        CorrectionGrant,
+                        CorrectionGrantFacts,
+                        "CorrectionStatus",
+                    ),
+                    1,
+                )
+                .field(
+                    select_field::<_, _, _, String, _, _>(
+                        CorrectionGrantRecords,
+                        CorrectionGrant,
+                        CorrectionGrantFacts,
+                        "CorrectionScopeKey",
+                    ),
                     scope.to_owned(),
                 )
-                .field(CorrectionNotBefore::at("CorrectionNotBefore"), 0)
-                .field(CorrectionNotAfter::at("CorrectionNotAfter"), u64::MAX)
-                .field(CorrectionDepth::at("CorrectionDepth"), 0),
+                .field(
+                    select_field::<_, _, _, u64, _, _>(
+                        CorrectionGrantRecords,
+                        CorrectionGrant,
+                        CorrectionGrantFacts,
+                        "CorrectionNotBefore",
+                    ),
+                    0,
+                )
+                .field(
+                    select_field::<_, _, _, u64, _, _>(
+                        CorrectionGrantRecords,
+                        CorrectionGrant,
+                        CorrectionGrantFacts,
+                        "CorrectionNotAfter",
+                    ),
+                    u64::MAX,
+                )
+                .field(
+                    select_field::<_, _, _, u64, _, _>(
+                        CorrectionGrantRecords,
+                        CorrectionGrant,
+                        CorrectionGrantFacts,
+                        "CorrectionDepth",
+                    ),
+                    0,
+                ),
         )
         .unwrap();
     graph

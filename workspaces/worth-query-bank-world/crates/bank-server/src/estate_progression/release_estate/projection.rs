@@ -1,3 +1,7 @@
+use bank_domain::schema::{
+    AccountRecords, EstateCaseRecord, EstateRecords, LegalAuthorityRecord, MandatoryReview,
+    MandatoryReviewRecord, PrincipalIdentity,
+};
 use bank_domain::{
     estate::{EstateCaseId, EstateCaseStatus, MandatoryReviewKind, MandatoryReviewStatus},
     model::BankPrincipalId,
@@ -9,6 +13,7 @@ use bank_domain::{
         ReviewEstate, ReviewPrincipal,
     },
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationOperationInvariantProjectionReader, WorthQueryEntityResolutionDenial,
     WorthQueryInvariantDecisionPlanDenial, WorthQueryInvariantEntityIdentity,
@@ -41,7 +46,7 @@ pub enum BankEstateReleaseProjectionDenial {
     ReviewEstateCardinality { observed: usize },
     ReviewEstateMismatch,
     ReviewPrincipalCardinality { observed: usize },
-    EntityResolution(WorthQueryEntityResolutionDenial),
+    EntityResolution(Box<WorthQueryEntityResolutionDenial>),
     DecisionPlan(WorthQueryInvariantDecisionPlanDenial),
     Traversal(WorthQueryInvariantProjectionTraversalDenial),
 }
@@ -70,14 +75,27 @@ fn project_estate(
     let observed = reader
         .decision_field(
             estate,
-            EstateCaseIdentityField::at("EstateCaseIdentityField"),
+            select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EstateCase,
+                EstateCaseRecord,
+                "EstateCaseIdentityField",
+            ),
         )?
         .ok_or(BankEstateReleaseProjectionDenial::MissingEstateIdentity)?;
     if observed != expected_estate {
         return Err(BankEstateReleaseProjectionDenial::EstateMismatch);
     }
     let status = reader
-        .decision_field(estate, EstateCaseStatusField::at("EstateCaseStatusField"))?
+        .decision_field(
+            estate,
+            select_field::<_, _, _, <EstateCaseStatusField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EstateCase,
+                EstateCaseRecord,
+                "EstateCaseStatusField",
+            ),
+        )?
         .ok_or(BankEstateReleaseProjectionDenial::MissingEstateStatus)?;
     if status != EstateCaseStatus::Open {
         return Err(BankEstateReleaseProjectionDenial::EstateNotOpen);
@@ -94,21 +112,44 @@ fn project_executor(
     command: super::ReleaseCommand,
 ) -> Result<(), BankEstateReleaseProjectionDenial> {
     let executor = reader.resolve_entity(
-        PrincipalIdentityField::at("PrincipalIdentityField"),
+        select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Principal,
+            PrincipalIdentity,
+            "PrincipalIdentityField",
+        ),
         command.executor,
     )?;
     require_selected_executor_identity(reader, &executor, command.executor)?;
     let authority = reader.resolve_entity(
-        LegalAuthorityIdentityField::at("LegalAuthorityIdentityField"),
+        select_field::<_, _, _, <LegalAuthorityIdentityField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            LegalAuthority,
+            LegalAuthorityRecord,
+            "LegalAuthorityIdentityField",
+        ),
         command.authority,
     )?;
     require_selected_authority_identity(reader, &authority, command.authority)?;
-    let recognized = reader
-        .decision_field(
-            &authority,
-            LegalAuthorityRecognizedField::at("LegalAuthorityRecognizedField"),
-        )?
-        .ok_or(BankEstateReleaseProjectionDenial::LegalAuthorityRecognitionMissing)?;
+    let recognized =
+        reader
+            .decision_field(
+                &authority,
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <LegalAuthorityRecognizedField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    EstateRecords,
+                    LegalAuthority,
+                    LegalAuthorityRecord,
+                    "LegalAuthorityRecognizedField",
+                ),
+            )?
+            .ok_or(BankEstateReleaseProjectionDenial::LegalAuthorityRecognitionMissing)?;
     if !recognized {
         return Err(BankEstateReleaseProjectionDenial::RecognizedExecutorAuthorityMissing);
     }
@@ -129,7 +170,12 @@ fn require_selected_executor_identity(
     let observed = reader
         .decision_field(
             executor,
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Principal,
+                PrincipalIdentity,
+                "PrincipalIdentityField",
+            ),
         )?
         .ok_or(BankEstateReleaseProjectionDenial::ExecutorIdentityMissing)?;
     if observed != expected {
@@ -149,7 +195,12 @@ fn require_selected_authority_identity(
     let observed = reader
         .decision_field(
             authority,
-            LegalAuthorityIdentityField::at("LegalAuthorityIdentityField"),
+            select_field::<_, _, _, <LegalAuthorityIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                LegalAuthority,
+                LegalAuthorityRecord,
+                "LegalAuthorityIdentityField",
+            ),
         )?
         .ok_or(BankEstateReleaseProjectionDenial::LegalAuthorityIdentityMissing)?;
     if observed != expected {
@@ -211,19 +262,34 @@ fn project_release_review(
     expected_review: bank_domain::estate::MandatoryReviewId,
 ) -> Result<(), BankEstateReleaseProjectionDenial> {
     let review = reader.resolve_entity(
-        MandatoryReviewIdentityField::at("MandatoryReviewIdentityField"),
+        select_field::<_, _, _, <MandatoryReviewIdentityField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            MandatoryReview,
+            MandatoryReviewRecord,
+            "MandatoryReviewIdentityField",
+        ),
         expected_review,
     )?;
     reader
         .decision_field(
             &review,
-            MandatoryReviewIdentityField::at("MandatoryReviewIdentityField"),
+            select_field::<_, _, _, <MandatoryReviewIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                MandatoryReview,
+                MandatoryReviewRecord,
+                "MandatoryReviewIdentityField",
+            ),
         )?
         .ok_or(BankEstateReleaseProjectionDenial::ReviewIdentityMissing)?;
     let kind = reader
         .decision_field(
             &review,
-            MandatoryReviewKindField::at("MandatoryReviewKindField"),
+            select_field::<_, _, _, <MandatoryReviewKindField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                MandatoryReview,
+                MandatoryReviewRecord,
+                "MandatoryReviewKindField",
+            ),
         )?
         .ok_or(BankEstateReleaseProjectionDenial::ReleaseReviewMissing)?;
     if kind != MandatoryReviewKind::EstateRelease {
@@ -232,7 +298,12 @@ fn project_release_review(
     let status = reader
         .decision_field(
             &review,
-            MandatoryReviewStatusField::at("MandatoryReviewStatusField"),
+            select_field::<_, _, _, <MandatoryReviewStatusField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                MandatoryReview,
+                MandatoryReviewRecord,
+                "MandatoryReviewStatusField",
+            ),
         )?
         .ok_or(BankEstateReleaseProjectionDenial::ReleaseReviewMissing)?;
     if status != MandatoryReviewStatus::Completed {
@@ -258,7 +329,12 @@ fn project_release_review(
     reader
         .decision_field(
             reviewer.from(),
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Principal,
+                PrincipalIdentity,
+                "PrincipalIdentityField",
+            ),
         )?
         .ok_or(BankEstateReleaseProjectionDenial::ReviewPrincipalIdentityMissing)?;
     Ok(())
@@ -266,15 +342,14 @@ fn project_release_review(
 
 impl From<WorthQueryEntityResolutionDenial> for BankEstateReleaseProjectionDenial {
     fn from(denial: WorthQueryEntityResolutionDenial) -> Self {
-        Self::EntityResolution(denial)
+        Self::EntityResolution(Box::new(denial))
     }
 }
 
 crate::bank_projection::projection_sources!(
     BankEstateReleaseProjectionDenial,
     InvalidInput,
-    worth_query_host::facade::Disposition::CorrectInput,
-    EntityResolution
+    worth_query_host::facade::Disposition::CorrectInput; EntityResolution
 );
 
 impl std::fmt::Display for BankEstateReleaseProjectionDenial {

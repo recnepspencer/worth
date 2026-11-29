@@ -1,5 +1,7 @@
 //! Both infallible binding callbacks retain field expectations at composition.
 use super::{lifecycle::*, *};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::application_schema::fragment::*;
 type S = Model<0>;
 fn invalid_actor(
@@ -84,7 +86,13 @@ impl ApplicationQueryBinding<S> for BadQuery {
 fn require_refusal(
     result: Result<ApplicationSchemaDeclaration<S>, ApplicationSchemaDeclarationDenial>,
 ) {
-    let expected = ExternalId::at("external_typo")
+    let expected =
+        select_field::<OwnershipModel, _, _, <ExternalId as RecordSelection>::Value, _, _>(
+            OwnershipModel,
+            super::Mapping,
+            MappingFacts,
+            "external_typo",
+        )
         .binding_recipe()
         .locus()
         .clone();

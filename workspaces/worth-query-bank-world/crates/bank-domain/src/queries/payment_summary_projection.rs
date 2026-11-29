@@ -1,8 +1,13 @@
+use crate::schema::{
+    AccountRecords, BusinessIdentity, Identity, PaymentIdentity, PaymentRecords, PaymentState,
+    PaymentValue, PrincipalIdentity,
+};
 use worth_query_decl::facade::application_query::{
     ApplicationQueryResultFieldRef, ApplicationQueryResultRelationRef,
     ApplicationQueryResultShapeBuilder, ExactlyOneResult, ForwardResultTraversal,
     OptionalOneResult, ReverseResultTraversal,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationProjectionDenial, WorthQueryApplicationProjectionRow,
 };
@@ -157,36 +162,86 @@ where
 }
 
 pub(super) fn payment_identity<Query>() -> PaymentIdentitySelector<Query> {
-    ApplicationQueryResultFieldRef::new("payment", PaymentIdentityField::at("PaymentIdentityField"))
+    ApplicationQueryResultFieldRef::new(
+        "payment",
+        select_field::<_, _, _, <PaymentIdentityField as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            PaymentIntent,
+            PaymentIdentity,
+            "PaymentIdentityField",
+        ),
+    )
 }
 
 pub(super) fn payment_amount<Query>() -> PaymentAmountSelector<Query> {
-    ApplicationQueryResultFieldRef::new("amount", PaymentAmount::at("PaymentAmount"))
+    ApplicationQueryResultFieldRef::new(
+        "amount",
+        select_field::<_, _, _, <PaymentAmount as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            PaymentIntent,
+            PaymentValue,
+            "PaymentAmount",
+        ),
+    )
 }
 
 fn payment_status<Query>() -> PaymentStatusSelector<Query> {
-    ApplicationQueryResultFieldRef::new("status", PaymentStatusField::at("PaymentStatusField"))
+    ApplicationQueryResultFieldRef::new(
+        "status",
+        select_field::<_, _, _, <PaymentStatusField as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            PaymentIntent,
+            PaymentState,
+            "PaymentStatusField",
+        ),
+    )
 }
 
 fn source_identity<Query>() -> AccountIdentitySelector<Query, SourceIdentitySlot> {
-    ApplicationQueryResultFieldRef::new("source", AccountIdentity::at("AccountIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "source",
+        select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            Identity,
+            "AccountIdentity",
+        ),
+    )
 }
 
 fn destination_identity<Query>() -> AccountIdentitySelector<Query, DestinationIdentitySlot> {
-    ApplicationQueryResultFieldRef::new("destination", AccountIdentity::at("AccountIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "destination",
+        select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            Identity,
+            "AccountIdentity",
+        ),
+    )
 }
 
 fn business_identity<Query>() -> BusinessIdentitySelector<Query> {
     ApplicationQueryResultFieldRef::new(
         "business",
-        BusinessIdentityField::at("BusinessIdentityField"),
+        select_field::<_, _, _, <BusinessIdentityField as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Business,
+            BusinessIdentity,
+            "BusinessIdentityField",
+        ),
     )
 }
 
 fn initiator_identity<Query>() -> PrincipalIdentitySelector<Query, InitiatorIdentitySlot> {
     ApplicationQueryResultFieldRef::new(
         "initiator",
-        PrincipalIdentityField::at("PrincipalIdentityField"),
+        select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Principal,
+            PrincipalIdentity,
+            "PrincipalIdentityField",
+        ),
     )
 }
 
@@ -194,7 +249,12 @@ fn deciding_principal_identity<Query>(
 ) -> PrincipalIdentitySelector<Query, DecidingPrincipalIdentitySlot> {
     ApplicationQueryResultFieldRef::new(
         "deciding_principal",
-        PrincipalIdentityField::at("PrincipalIdentityField"),
+        select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Principal,
+            PrincipalIdentity,
+            "PrincipalIdentityField",
+        ),
     )
 }
 

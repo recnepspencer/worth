@@ -1,5 +1,6 @@
 //! Admitted programs built from a selected product.
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 pub fn admitted_program_from_selected(
     phase_custody: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<'_>,
@@ -32,7 +33,7 @@ pub fn admitted_program_from_selected(
             &admission,
             |reader, projected| {
                 reader
-                    .require_decision_field(projected, AccountStatus::at("AccountStatus"))
+                    .require_decision_field(projected, select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::schema_types::storage_model::ExecutionRecords, crate::domain_computation::primary_graph::tests::fixture::Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                     .unwrap();
             },
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -59,7 +60,7 @@ pub fn admitted_program_from_selected(
     effects
         .write_field(
             &account,
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::schema_types::storage_model::ExecutionRecords, crate::domain_computation::primary_graph::tests::fixture::Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
             options.replacement.to_owned(),
         )
         .unwrap();
@@ -74,4 +75,7 @@ pub fn admitted_program_from_selected(
     effects.finish().unwrap()
 }
 
-impl worth_query_declaration::facade::application_schema::OperationWrites<TouchAccountOperation> for AccountStatus {}
+impl worth_query_declaration::facade::application_schema::OperationWrites<TouchAccountOperation>
+    for AccountStatus
+{
+}

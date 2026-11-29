@@ -1,9 +1,9 @@
 //! Real census growth retains clean entry custody without a caller size gate.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_query::derived_view::*;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountOwner;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::OwnerMembersQuery;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::owner_members_query::OwnerMembersResult;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalIdentityField;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PublicScopedAccountSummaryQuery;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -79,7 +79,7 @@ fn owner_sized_image_grows_from_actual_census_and_preserves_clean_arcs() {
                     )
                     .resolve_entity(
                         &host_custody.phase_for_application_for_test(&world.application),
-                        AccountLabel::at("AccountLabel"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"),
                         label.to_owned(),
                         &request,
                         WorthQueryPrincipalResolutionMode::Ordinary,
@@ -94,7 +94,7 @@ fn owner_sized_image_grows_from_actual_census_and_preserves_clean_arcs() {
                 )
                 .resolve_entity(
                     &host_custody.phase_for_application_for_test(&world.application),
-                    PrincipalIdentityField::at("PrincipalIdentityField"),
+                    select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Principal, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalIdentity, "PrincipalIdentityField"),
                     1_u64,
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -182,7 +182,7 @@ fn owner_sized_image_grows_from_actual_census_and_preserves_clean_arcs() {
                 let scope = current
                     .resolve_entity(
                         &host_custody.phase_for_application_for_test(&world.application),
-                        PrincipalIdentityField::at("PrincipalIdentityField"),
+                        select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Principal, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalIdentity, "PrincipalIdentityField"),
                         1_u64,
                         &request,
                         WorthQueryPrincipalResolutionMode::Ordinary,

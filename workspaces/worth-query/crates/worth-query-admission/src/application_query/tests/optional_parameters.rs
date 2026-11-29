@@ -8,6 +8,7 @@ use crate::facade::application_query::{
 };
 use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::application_query::ApplicationQueryWhereFilterOperands;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::StringApplicationValueBinding;
 
 struct OptionalSearchParam;
@@ -76,7 +77,15 @@ pub(super) fn required_null_definition() -> ApplicationQueryDefinitionBuilder<
         RequiredNullSlot,
         PlanningTestSchema,
         AccountId,
-    >::new("account_id", AccountId::at("AccountId")))
+    >::new(
+        "account_id",
+        select_field::<_, _, _, u64, _, _>(
+            PlanningModel,
+            Account,
+            crate::application_query::tests::storage_model::AccountFacts,
+            "AccountId",
+        ),
+    ))
     .build();
     ApplicationQueryDefinitionBuilder::declare(RequiredNullQuery::reference())
         .root(Account::reference())
@@ -108,7 +117,15 @@ pub(super) fn definition() -> ApplicationQueryDefinitionBuilder<
 > {
     let text = optional_text_param();
     let filter = ApplicationQueryWhereFilterOperands::new()
-        .field("id", AccountId::at("AccountId"))
+        .field(
+            "id",
+            select_field::<_, _, _, u64, _, _>(
+                PlanningModel,
+                Account,
+                crate::application_query::tests::storage_model::AccountFacts,
+                "AccountId",
+            ),
+        )
         .and_then(|operands| operands.parameter("text", text))
         .and_then(|operands| operands.parse("!is_some(text) || id == id"))
         .expect("optional parameter filter admits");
@@ -124,7 +141,15 @@ pub(super) fn definition() -> ApplicationQueryDefinitionBuilder<
         OptionalSearchSlot,
         PlanningTestSchema,
         AccountId,
-    >::new("account_id", AccountId::at("AccountId")))
+    >::new(
+        "account_id",
+        select_field::<_, _, _, u64, _, _>(
+            PlanningModel,
+            Account,
+            crate::application_query::tests::storage_model::AccountFacts,
+            "AccountId",
+        ),
+    ))
     .build();
     ApplicationQueryDefinitionBuilder::declare(OptionalSearchQuery::reference())
         .root(Account::reference())

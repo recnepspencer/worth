@@ -1,10 +1,11 @@
 //! An explicitly Source-bound observer preserves authored dependency history.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 #[derive(Clone, Debug, WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
 pub struct Observe;
 worth_query_structured_value_binding!(pub Input for Observe {identity:"content-source.observer-input.v1"});
-worth_query_operation!(pub ReadSource for Schema,input Input;access{read_fields:[Key::at("Key")];});
+worth_query_operation!(pub ReadSource for Schema,input Input;access{read_fields:[select_field::<_, _, _, String, _, _>(ContentModel, Record, crate::content_door::Identity, "Key")];});
 pub struct Binding;
 impl ApplicationMutationAdmissionBinding<Schema> for Binding {
     type Admission = ApplicationConventionalAdmission;
@@ -30,10 +31,16 @@ impl ApplicationMutationBinding<Schema> for Binding {
     const IDENTITY: &'static str = "content-source.observer.v1";
     const HANDLER_IDENTITY: &'static str = "content-source.observer-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "content-source.observer-key.v1";
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        Schema,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::Program;
     fn scope_field() -> Key {
-        Key::at("Key")
+        select_field::<_, _, _, String, _, _>(
+            ContentModel,
+            Record,
+            crate::content_door::Identity,
+            "Key",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -60,7 +67,15 @@ impl ApplicationMutationIntent<Schema> for Observe {
         self
     }
     fn scope_binding(&self) -> <Binding as ApplicationMutationBinding<Schema>>::ScopeBinding {
-        ApplicationMutationFieldScope::new(Key::at("Key"), "record".to_owned())
+        ApplicationMutationFieldScope::new(
+            select_field::<_, _, _, String, _, _>(
+                ContentModel,
+                Record,
+                crate::content_door::Identity,
+                "Key",
+            ),
+            "record".to_owned(),
+        )
     }
 }
 pub struct Handler;

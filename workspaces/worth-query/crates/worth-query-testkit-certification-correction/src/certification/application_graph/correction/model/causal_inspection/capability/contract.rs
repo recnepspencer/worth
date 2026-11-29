@@ -1,5 +1,6 @@
 //! The existing grant graph admits one current diagnostic classification.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub(super) fn definition(
 ) -> ApplicationCapabilityContract<NumericSchema, Inspect, InspectCausalEvidence, Input> {
     let allow = ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
@@ -31,7 +32,20 @@ pub(super) fn definition(
                     "GrantScopeKey",
                 ))
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(Key::at("Key")).unwrap(),
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    _,
+                    _,
+                    _,
+                    String,
+                    _,
+                    _,
+                >(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "Key",
+                ))
+                .unwrap(),
             ),
             ApplicationCapabilityValidityDefinition::new(
                 ApplicationCapabilityValidityTimeline::UnixEpochSeconds,

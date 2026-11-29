@@ -7,6 +7,11 @@ use bank_domain::schema::{
     PaymentIdentityField, PaymentInitiator, PaymentIntent, PaymentSource, PaymentStatusField,
     PrincipalIdentityField,
 };
+use bank_domain::schema::{
+    Account, AccountRecords, Business, BusinessIdentity, Identity, PaymentIdentity, PaymentRecords,
+    PaymentState, PaymentValue, Principal, PrincipalIdentity,
+};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use worth_query_host::facade::primary_graph::{
     CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
@@ -80,22 +85,45 @@ fn author_candidate(
     let (payment, approval_grantees) = decision.into_parts();
     let business = candidate
         .resolve_entity(
-            BusinessIdentityField::at("BusinessIdentityField"),
+            select_field::<_, _, _, <BusinessIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Business,
+                BusinessIdentity,
+                "BusinessIdentityField",
+            ),
             payment.business(),
         )
         .map_err(HandlerExecutionDenial::new)?;
     let source = candidate
-        .resolve_entity(AccountIdentity::at("AccountIdentity"), payment.source())
+        .resolve_entity(
+            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                Identity,
+                "AccountIdentity",
+            ),
+            payment.source(),
+        )
         .map_err(HandlerExecutionDenial::new)?;
     let destination = candidate
         .resolve_entity(
-            AccountIdentity::at("AccountIdentity"),
+            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                Identity,
+                "AccountIdentity",
+            ),
             payment.destination(),
         )
         .map_err(HandlerExecutionDenial::new)?;
     let initiator = candidate
         .resolve_entity(
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Principal,
+                PrincipalIdentity,
+                "PrincipalIdentityField",
+            ),
             payment.initiator(),
         )
         .map_err(HandlerExecutionDenial::new)?;
@@ -109,21 +137,36 @@ fn author_candidate(
     candidate
         .initialize_field(
             &created,
-            PaymentIdentityField::at("PaymentIdentityField"),
+            select_field::<_, _, _, <PaymentIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentIdentity,
+                "PaymentIdentityField",
+            ),
             payment.id(),
         )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
         .initialize_field(
             &created,
-            PaymentAmount::at("PaymentAmount"),
+            select_field::<_, _, _, <PaymentAmount as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentValue,
+                "PaymentAmount",
+            ),
             payment.amount(),
         )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
         .initialize_field(
             &created,
-            PaymentStatusField::at("PaymentStatusField"),
+            select_field::<_, _, _, <PaymentStatusField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentState,
+                "PaymentStatusField",
+            ),
             payment.status(),
         )
         .map_err(HandlerExecutionDenial::new)?;

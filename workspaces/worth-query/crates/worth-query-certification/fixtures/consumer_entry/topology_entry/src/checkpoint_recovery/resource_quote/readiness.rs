@@ -1,4 +1,6 @@
 use super::CountedTotal;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::declaration::{
     authoring::{
         AspectFieldSelector, AuthoredQueryBundleRequest, AuthoredResultShapeField,
@@ -105,7 +107,12 @@ pub(super) fn operation_contract(
 > {
     application_contribution::WorthQueryOutputReadinessContractBuilder::for_field(
         declaration,
-        CountedTotal::at("CountedTotal"),
+        select_field::<_, _, _, <CountedTotal as RecordSelection>::Value, _, _>(
+            super::QuoteRecords,
+            super::Body,
+            crate::checkpoint_recovery::resource_quote::records::QuoteOutputFacts,
+            "CountedTotal",
+        ),
         domain::WorthQueryDomainOperationIdentity::new("counted-output-readiness", 1),
         "counted-output-ready",
         canonical_query(),
@@ -115,7 +122,12 @@ pub(super) fn operation_contract(
     )?
     .field_dependency(
         declaration,
-        CountedTotal::at("CountedTotal"),
+        select_field::<_, _, _, <CountedTotal as RecordSelection>::Value, _, _>(
+            super::QuoteRecords,
+            super::Body,
+            crate::checkpoint_recovery::resource_quote::records::QuoteOutputFacts,
+            "CountedTotal",
+        ),
         application_contribution::WorthQueryReadinessFieldUse::DeliveryAndEligibility,
     )?
     .build_typed()
@@ -124,12 +136,33 @@ pub(super) fn operation_contract(
 pub(super) fn canonical_query(
 ) -> worth_query_host::facade::declaration::canonicalization::CanonicalQueryBundle {
     let query = DetailQueryBuilder::new(
-        RootEntityKey::new(CountedTotal::at("CountedTotal").entity()).unwrap(),
+        RootEntityKey::new(
+            select_field::<_, _, _, <CountedTotal as RecordSelection>::Value, _, _>(
+                super::QuoteRecords,
+                super::Body,
+                crate::checkpoint_recovery::resource_quote::records::QuoteOutputFacts,
+                "CountedTotal",
+            )
+            .entity(),
+        )
+        .unwrap(),
     )
     .project(
         AspectFieldSelector::new(
-            CountedTotal::at("CountedTotal").aspect(),
-            CountedTotal::at("CountedTotal").field(),
+            select_field::<_, _, _, <CountedTotal as RecordSelection>::Value, _, _>(
+                super::QuoteRecords,
+                super::Body,
+                crate::checkpoint_recovery::resource_quote::records::QuoteOutputFacts,
+                "CountedTotal",
+            )
+            .aspect(),
+            select_field::<_, _, _, <CountedTotal as RecordSelection>::Value, _, _>(
+                super::QuoteRecords,
+                super::Body,
+                crate::checkpoint_recovery::resource_quote::records::QuoteOutputFacts,
+                "CountedTotal",
+            )
+            .field(),
         )
         .unwrap(),
     )
@@ -139,8 +172,20 @@ pub(super) fn canonical_query(
     let shape = DetailResultShapeBuilder::new()
         .field(
             AuthoredResultShapeField::new(
-                CountedTotal::at("CountedTotal").aspect(),
-                CountedTotal::at("CountedTotal").field(),
+                select_field::<_, _, _, <CountedTotal as RecordSelection>::Value, _, _>(
+                    super::QuoteRecords,
+                    super::Body,
+                    crate::checkpoint_recovery::resource_quote::records::QuoteOutputFacts,
+                    "CountedTotal",
+                )
+                .aspect(),
+                select_field::<_, _, _, <CountedTotal as RecordSelection>::Value, _, _>(
+                    super::QuoteRecords,
+                    super::Body,
+                    crate::checkpoint_recovery::resource_quote::records::QuoteOutputFacts,
+                    "CountedTotal",
+                )
+                .field(),
                 "total",
             )
             .unwrap(),

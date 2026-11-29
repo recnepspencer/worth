@@ -2,6 +2,7 @@
 use super::*;
 use sparse::annotation::{AnnotationNote, AnnotationValue};
 use worth_query_decl::facade::application_aftermath::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub mod correction;
 pub mod restore;
 pub mod retire;
@@ -10,7 +11,12 @@ impl ApplicationAuthoredCorrectionFamily<Schema> for Family {
     const IDENTITY: &'static str = "native-record-patterns.complete-family.v1";
     type Entity = Record;
     fn logical_key() -> ApplicationAuthoredLogicalKey<Schema, Record> {
-        ApplicationAuthoredLogicalKey::from_field(Key::at("Key"))
+        ApplicationAuthoredLogicalKey::from_field(select_field::<_, _, _, String, _, _>(
+            PatternModel,
+            Record,
+            Identity,
+            "Key",
+        ))
     }
 }
 #[derive(Clone, Debug, WorthValue)]
@@ -23,11 +29,36 @@ pub struct Image {
 }
 pub fn loci() -> Vec<DeclaredPreImageLocus<Schema>> {
     vec![
-        DeclaredPreImageLocus::from_field(Key::at("Key")),
-        DeclaredPreImageLocus::from_field(FirstValue::at("FirstValue")),
-        DeclaredPreImageLocus::from_field(SecondValue::at("SecondValue")),
-        DeclaredPreImageLocus::from_field(SecondRequired::at("SecondRequired")),
-        DeclaredPreImageLocus::from_field(ThirdValue::at("ThirdValue")),
+        DeclaredPreImageLocus::from_field(select_field::<_, _, _, String, _, _>(
+            PatternModel,
+            Record,
+            Identity,
+            "Key",
+        )),
+        DeclaredPreImageLocus::from_field(select_field::<_, _, _, u64, _, _>(
+            PatternModel,
+            Record,
+            First,
+            "FirstValue",
+        )),
+        DeclaredPreImageLocus::from_field(select_field::<_, _, _, u64, _, _>(
+            PatternModel,
+            Record,
+            Second,
+            "SecondValue",
+        )),
+        DeclaredPreImageLocus::from_field(select_field::<_, _, _, u64, _, _>(
+            PatternModel,
+            Record,
+            Second,
+            "SecondRequired",
+        )),
+        DeclaredPreImageLocus::from_field(select_field::<_, _, _, u64, _, _>(
+            PatternModel,
+            Record,
+            Third,
+            "ThirdValue",
+        )),
         DeclaredPreImageLocus::from_field(AnnotationValue::at("Value")),
         DeclaredPreImageLocus::from_field(AnnotationNote::at("Note")),
     ]

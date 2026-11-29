@@ -4,6 +4,7 @@ use super::{
     edit::{Edited, MissingValue},
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::primary_graph::*;
 pub struct Handler;
 #[macro_export]
@@ -67,11 +68,11 @@ macro_rules! worlds_certification_application_graph_correction_model_authored_id
                 input: &$Input,
                 reader: &mut DecisionReader<'_, '_, '_, NumericSchema, $Binding>,
             ) -> Result<Target, HandlerFailure<MissingValue>> {
-                let parent = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
+                let parent = match reader.resolve_entity(select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"), input.key.clone()) {
                     Ok(entity) => entity,
                     Err(cause) => return Err(HandlerFailure::Execution(cause)),
                 };
-                match reader.field(&parent, Primary::at("Primary")) {
+                match reader.field(&parent, select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary")) {
                     Ok(Some(_)) => (),
                     Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
                     Err(cause) => return Err(HandlerFailure::Execution(cause)),
@@ -116,8 +117,9 @@ creation!(CreateBinding, Create, |input: &Create| Restore {
 });
 creation!(RestoreBinding, Restore, |input: &Restore| input.clone());
 impl OperationHandler<NumericSchema, RetireBinding> for Handler {
-    fn declared_durable_capabilities(
-    ) -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> {
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
         Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
     }
 
@@ -126,7 +128,10 @@ impl OperationHandler<NumericSchema, RetireBinding> for Handler {
         input: &Retire,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, RetireBinding>,
     ) -> Result<Retirement, HandlerFailure<MissingValue>> {
-        let entity = match reader.resolve_entity(Key::at("Key"), input.target.clone()) {
+        let entity = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            input.target.clone(),
+        ) {
             Ok(entity) => entity,
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
@@ -166,7 +171,9 @@ impl OperationHandler<NumericSchema, RetireBinding> for Handler {
         let entity = match writer.projected_entity(&target.root) {
             Ok(entity) => entity,
             Err(cause) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    cause,
+                )))
             }
         };
         if let Err(cause) = collateral::delete(writer, target.collateral) {
@@ -177,7 +184,9 @@ impl OperationHandler<NumericSchema, RetireBinding> for Handler {
             .and_then(|()| writer.retire_output::<Retired>(&entity))
         {
             Ok(()) => Ok(Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

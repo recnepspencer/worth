@@ -1,5 +1,6 @@
 //! Ordinary relation authoring supplies a live incoming edge from outside a roster.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 #[derive(Clone, Debug, WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
 pub struct Connect {
@@ -8,7 +9,7 @@ pub struct Connect {
 }
 worth_query_structured_value_binding!(pub Input for Connect { identity: "source-subgraph.connect-input.v1" });
 worth_query_operation!(pub ConnectMembers for Schema, input Input; access {
-    read_fields: [SourceKey::at("SourceKey"), MemberKey::at("MemberKey")]; read_relations: [Next]; links: [Next];
+    read_fields: [select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"), select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey")]; read_relations: [Next]; links: [Next];
 });
 fn scope(_: &Connect) -> String {
     "source".into()
@@ -18,7 +19,7 @@ worth_query_mutation_binding!(pub Binding for Connect, schema Schema,
     idempotency String, identity "source-subgraph.connect-key.v1", decision (MemberTarget, MemberTarget), denial edit::DenialBinding,
     handler identity "source-subgraph.connect-handler.v1", program required, outputs NoApplicationMutationOutputs,
     principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope SourceKey, field SourceKey::at("SourceKey"), value scope,
+    scope SourceKey, field select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"), value scope,
 );
 pub fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,
@@ -41,8 +42,24 @@ impl OperationHandler<Schema, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
     ) -> Result<(MemberTarget, MemberTarget), HandlerFailure<edit::Denial>> {
         let result = (|| {
-            let from = reader.resolve_entity(MemberKey::at("MemberKey"), input.from.clone())?;
-            let to = reader.resolve_entity(MemberKey::at("MemberKey"), input.to.clone())?;
+            let from = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    SourceModel,
+                    Member,
+                    MemberFacts,
+                    "MemberKey",
+                ),
+                input.from.clone(),
+            )?;
+            let to = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    SourceModel,
+                    Member,
+                    MemberFacts,
+                    "MemberKey",
+                ),
+                input.to.clone(),
+            )?;
             reader
                 .relations_from(Next::reference(), &from)
                 .map_err(HandlerExecutionDenial::new)?;
@@ -66,7 +83,9 @@ impl OperationHandler<Schema, Binding> for Handler {
         })();
         match result {
             Ok(()) => Ok(edit::Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

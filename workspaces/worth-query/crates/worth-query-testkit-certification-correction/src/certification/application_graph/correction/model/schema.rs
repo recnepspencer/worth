@@ -7,6 +7,8 @@ pub use super::write_admission::{
     DelegatedCounter,
 };
 use super::{correction::RegisterEdit, other_edit, principal_status, query};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 mod operation_authorization;
 pub use storage_model::{
@@ -127,27 +129,62 @@ impl Registration<NumericSchema> for Contracts {
                     .finish(),
             )
             .operation_projection_work_budget(other_edit::EditOther::reference(), 8)
-            .operation_read_field(other_edit::EditOther::reference(), Key::at("Key"))
-            .operation_read_field(other_edit::EditOther::reference(), Primary::at("Primary"))
             .operation_read_field(
                 other_edit::EditOther::reference(),
-                Secondary::at("Secondary"),
+                select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
             )
             .operation_read_field(
                 other_edit::EditOther::reference(),
-                ReadEnabled::at("ReadEnabled"),
+                select_field::<_, _, _, Counter, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "Primary",
+                ),
             )
-            .operation_read_field(other_edit::EditOther::reference(), Ceiling::at("Ceiling"))
+            .operation_read_field(
+                other_edit::EditOther::reference(),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Secondary"),
+            )
+            .operation_read_field(
+                other_edit::EditOther::reference(),
+                select_field::<_, _, _, bool, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "ReadEnabled",
+                ),
+            )
+            .operation_read_field(
+                other_edit::EditOther::reference(),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"),
+            )
             .operation_write(
                 other_edit::EditOther::reference(),
-                Secondary::at("Secondary"),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Secondary"),
             )
-            .operation_write(other_edit::EditOther::reference(), Primary::at("Primary"))
             .operation_write(
                 other_edit::EditOther::reference(),
-                ReadEnabled::at("ReadEnabled"),
+                select_field::<_, _, _, Counter, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "Primary",
+                ),
             )
-            .operation_write(other_edit::EditOther::reference(), Ceiling::at("Ceiling"))
+            .operation_write(
+                other_edit::EditOther::reference(),
+                select_field::<_, _, _, bool, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "ReadEnabled",
+                ),
+            )
+            .operation_write(
+                other_edit::EditOther::reference(),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"),
+            )
             .application_mutation_binding::<other_edit::OtherBinding>()
             .operation(
                 principal_status::Disable::reference()
@@ -159,15 +196,30 @@ impl Registration<NumericSchema> for Contracts {
             .operation_projection_work_budget(principal_status::Disable::reference(), 8)
             .operation_read_field(
                 principal_status::Disable::reference(),
-                ExternalIdentityField::at("ExternalIdentityField"),
+                select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+                    NumericModel,
+                    ExternalMapping,
+                    ExternalIdentity,
+                    "ExternalIdentityField",
+                ),
             )
             .operation_read_field(
                 principal_status::Disable::reference(),
-                MappingStatusField::at("MappingStatusField"),
+                select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                    NumericModel,
+                    ExternalMapping,
+                    ExternalIdentity,
+                    "MappingStatusField",
+                ),
             )
             .operation_write(
                 principal_status::Disable::reference(),
-                MappingStatusField::at("MappingStatusField"),
+                select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                    NumericModel,
+                    ExternalMapping,
+                    ExternalIdentity,
+                    "MappingStatusField",
+                ),
             )
             .application_mutation_binding::<principal_status::Binding>()
         })
@@ -188,16 +240,31 @@ impl ActorBinding {
             "ActorBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+                        NumericModel,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatusField::at("MappingStatusField"),
+                    select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                        NumericModel,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatusField",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentityField::at("PrincipalIdentityField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        NumericModel,
+                        Principal,
+                        PrincipalFacts,
+                        "PrincipalIdentityField",
+                    ),
                 ),
             },
         )

@@ -1,6 +1,7 @@
 //! Explicit Native source edits and retirement; no producer is driven by these actions.
 use super::split_model::*;
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 #[derive(Clone, serde::Serialize)]
 pub enum Change {
     Edit { value: u64, width: u64 },
@@ -15,8 +16,8 @@ pub struct Control {
 worth_query_structured_value_binding!(pub Input for Control { identity: "dispatch.control.input" });
 worth_query_operation!(pub ControlSource for Schema, input Input; access {
     principal_only: [];
-    read_entities: [Node, Realization]; read_fields: [Key::at("Key"), Value::at("Value"), Width::at("Width"), ParentName::at("ParentName"), RealizationKey::at("RealizationKey"), RealizedValue::at("RealizedValue")];
-    read_relations: [GeneratedBy, Realizes]; writes: [Value::at("Value"), Width::at("Width")]; deletes: [Node, Realization]; unlinks: [GeneratedBy, Realizes]; links: [Realizes];
+    read_entities: [Node, Realization]; read_fields: [select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "Key"), Value::at("Value"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width"), select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "ParentName"), select_field::<_, _, _, String, _, _>(DispatchModel, Realization, RealizationFacts, "RealizationKey"), select_field::<_, _, _, u64, _, _>(DispatchModel, Realization, RealizationFacts, "RealizedValue")];
+    read_relations: [GeneratedBy, Realizes]; writes: [Value::at("Value"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width")]; deletes: [Node, Realization]; unlinks: [GeneratedBy, Realizes]; links: [Realizes];
 });
 impl ApplicationOperationAuthorization<Schema> for ControlSource {
     type Mode = PrincipalOnly;
@@ -70,7 +71,7 @@ worth_query_mutation_binding!(pub Binding for Control, schema Schema,
     idempotency u64, identity "dispatch.control.command", decision Decision, denial DenialBinding,
     handler identity "dispatch.control.handler", outputs Outputs,
     principal PrincipalBinding, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope Key, field Key::at("Key"), value scope,
+    scope Key, field select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "Key"), value scope,
 );
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {
@@ -83,22 +84,38 @@ impl OperationHandler<Schema, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
     ) -> Result<Decision, HandlerFailure<Denial>> {
         let result = (|| {
-            let source = reader.resolve_entity(Key::at("Key"), input.key.clone())?;
+            let source = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "Key"),
+                input.key.clone(),
+            )?;
             match input.change {
                 Change::Edit { .. } => {
                     reader.field(&source, Value::at("Value"))?;
-                    reader.field(&source, Width::at("Width"))?;
+                    reader.field(
+                        &source,
+                        select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width"),
+                    )?;
                     Ok(Decision::Edit(reader.mutation_target(&source)?))
                 }
                 Change::CorruptRealization => {
-                    let output = reader
-                        .resolve_entity(RealizationKey::at("RealizationKey"), input.key.clone())?;
+                    let output = reader.resolve_entity(
+                        select_field::<_, _, _, String, _, _>(
+                            DispatchModel,
+                            Realization,
+                            RealizationFacts,
+                            "RealizationKey",
+                        ),
+                        input.key.clone(),
+                    )?;
                     let links = reader
                         .relations_from(Realizes::reference(), &output)
                         .map_err(HandlerExecutionDenial::new)?;
                     assert_eq!(links.len(), 1);
                     assert_eq!(links[0].to().entity_id(), source.entity_id());
-                    let foreign = reader.resolve_entity(Key::at("Key"), "root".to_string())?;
+                    let foreign = reader.resolve_entity(
+                        select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "Key"),
+                        "root".to_string(),
+                    )?;
                     Ok(Decision::Corrupt {
                         output: reader.mutation_target(&output)?,
                         source: reader.mutation_target(&source)?,
@@ -154,7 +171,11 @@ impl OperationHandler<Schema, Binding> for Handler {
                 (Decision::Edit(target), Change::Edit { value, width }) => {
                     let source = writer.projected_entity(&target)?;
                     writer.write_field(&source, Value::at("Value"), *value)?;
-                    writer.write_field(&source, Width::at("Width"), *width)?;
+                    writer.write_field(
+                        &source,
+                        select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width"),
+                        *width,
+                    )?;
                 }
                 (
                     Decision::Corrupt {
@@ -201,7 +222,9 @@ impl OperationHandler<Schema, Binding> for Handler {
         })();
         match result {
             Ok(()) => Ok(()),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

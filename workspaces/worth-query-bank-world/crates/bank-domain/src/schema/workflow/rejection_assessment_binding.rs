@@ -1,3 +1,5 @@
+use crate::schema::{PaymentIdentity, PaymentRecords, PaymentState};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{worth_query_operation, worth_query_structured_value_binding};
 
 use worth_query_host::facade::declaration::{
@@ -101,7 +103,12 @@ impl ApplicationMutationBinding<BankSchema> for RejectedPaymentAssessmentBinding
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.bank.rejected-payment-assessment.command.v1";
 
     fn scope_field() -> PaymentIdentityField {
-        PaymentIdentityField::at("PaymentIdentityField")
+        select_field::<_, _, _, <PaymentIdentityField as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            PaymentIntent,
+            PaymentIdentity,
+            "PaymentIdentityField",
+        )
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -125,7 +132,12 @@ impl ApplicationMutationIntent<BankSchema> for RejectedPaymentAssessmentInput {
 
     fn scope_binding(&self) -> AssessmentScope {
         AssessmentScope::new(
-            PaymentIdentityField::at("PaymentIdentityField"),
+            select_field::<_, _, _, <PaymentIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentIdentity,
+                "PaymentIdentityField",
+            ),
             self.payment,
         )
     }
@@ -146,11 +158,21 @@ pub(crate) fn install_rejected_payment_assessment(
         .operation_projection_work_budget(PublishRejectedPaymentAssessment::reference(), 1_024)
         .operation_read_field(
             PublishRejectedPaymentAssessment::reference(),
-            PaymentIdentityField::at("PaymentIdentityField"),
+            select_field::<_, _, _, <PaymentIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentIdentity,
+                "PaymentIdentityField",
+            ),
         )
         .operation_read_field(
             PublishRejectedPaymentAssessment::reference(),
-            PaymentStatusField::at("PaymentStatusField"),
+            select_field::<_, _, _, <PaymentStatusField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentState,
+                "PaymentStatusField",
+            ),
         )
         .application_mutation_binding::<RejectedPaymentAssessmentBinding>()
 }

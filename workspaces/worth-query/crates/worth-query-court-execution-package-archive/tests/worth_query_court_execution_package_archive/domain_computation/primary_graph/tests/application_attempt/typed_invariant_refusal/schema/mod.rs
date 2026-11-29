@@ -3,6 +3,8 @@
 #[path = "records.rs"]
 mod storage_model;
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_declaration::facade::application_schema::fragment::{self};
 #[derive(Clone, Copy)]
 pub struct RefusalSchema;
@@ -60,15 +62,30 @@ impl Registration<RefusalSchema> for Contracts {
             .operation_read_entity(ChangeStatus::reference(), Account::reference())
             .operation_read_field(
                 ChangeStatus::reference(),
-                AccountStatus::at("AccountStatus"),
+                select_field::<_, _, _, String, _, _>(
+                    RefusalSchemaRecords,
+                    Account,
+                    AccountPolicy,
+                    "AccountStatus",
+                ),
             )
             .operation_expected_fact(
                 ChangeStatus::reference(),
-                AccountStatus::at("AccountStatus"),
+                select_field::<_, _, _, String, _, _>(
+                    RefusalSchemaRecords,
+                    Account,
+                    AccountPolicy,
+                    "AccountStatus",
+                ),
             )
             .operation_write(
                 ChangeStatus::reference(),
-                AccountStatus::at("AccountStatus"),
+                select_field::<_, _, _, String, _, _>(
+                    RefusalSchemaRecords,
+                    Account,
+                    AccountPolicy,
+                    "AccountStatus",
+                ),
             )
             .invariant(super::rule::definition::<super::rule::First>())
             .invariant(super::rule::definition::<super::rule::Second>())
@@ -84,7 +101,12 @@ impl Registration<RefusalSchema> for Contracts {
             .operation_read_entity(CloseAccount::reference(), Account::reference())
             .operation_read_field(
                 CloseAccount::reference(),
-                AccountStatus::at("AccountStatus"),
+                select_field::<_, _, _, String, _, _>(
+                    RefusalSchemaRecords,
+                    Account,
+                    AccountPolicy,
+                    "AccountStatus",
+                ),
             )
             .operation_delete(CloseAccount::reference(), Account::reference())
             .invariant(super::ledger_rule::definition()))
@@ -105,16 +127,31 @@ impl IdentityBinding {
             "IdentityBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+                        RefusalSchemaRecords,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatusField::at("MappingStatusField"),
+                    select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                        RefusalSchemaRecords,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatusField",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentityField::at("PrincipalIdentityField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        RefusalSchemaRecords,
+                        Principal,
+                        PrincipalIdentity,
+                        "PrincipalIdentityField",
+                    ),
                 ),
             },
         )

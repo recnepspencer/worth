@@ -1,5 +1,6 @@
 //! A complete native image initializes a genuine successor in the retained scope.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 #[derive(Clone, Debug, WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
 pub struct Input {
@@ -34,7 +35,7 @@ worth_query_mutation_binding!(pub Binding for Input, schema Schema,
     program required, outputs Outputs,
     principal Actor, mapping Mapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope Key, field Key::at("Key"), value scope,
+    scope Key, field select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"), value scope,
 );
 impl ApplicationDeclaredOperation<Schema> for Restore {
     fn declare_access(
@@ -43,12 +44,30 @@ impl ApplicationDeclaredOperation<Schema> for Restore {
         schema
             .operation_projection_work_budget(Self::reference(), 64)
             .operation_read_entity(Self::reference(), Record::reference())
-            .operation_read_field(Self::reference(), Key::at("Key"))
-            .operation_write(Self::reference(), Key::at("Key"))
-            .operation_write(Self::reference(), FirstValue::at("FirstValue"))
-            .operation_write(Self::reference(), SecondValue::at("SecondValue"))
-            .operation_write(Self::reference(), SecondRequired::at("SecondRequired"))
-            .operation_write(Self::reference(), ThirdValue::at("ThirdValue"))
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, First, "FirstValue"),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondValue"),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondRequired"),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Third, "ThirdValue"),
+            )
             .operation_write(Self::reference(), AnnotationValue::at("Value"))
             .operation_write(Self::reference(), AnnotationNote::at("Note"))
             .operation_create(Self::reference(), Record::reference())
@@ -60,10 +79,17 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         _: &Input,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Record>, HandlerFailure<authoring::Denial>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Record>, HandlerFailure<authoring::Denial>>
+    {
         let result = (|| {
-            let context = reader.resolve_entity(Key::at("Key"), "neighbour".to_owned())?;
-            reader.field(&context, Key::at("Key"))?;
+            let context = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+                "neighbour".to_owned(),
+            )?;
+            reader.field(
+                &context,
+                select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+            )?;
             reader.mutation_target(&context)
         })();
         match result {
@@ -84,18 +110,43 @@ impl OperationHandler<Schema, Binding> for Handler {
                 Record::reference(),
                 WorthQueryApplicationEntityKey::new(&input.image.key).unwrap(),
             )?;
-            writer.initialize_field(&root, Key::at("Key"), input.image.key.clone())?;
+            writer.initialize_field(
+                &root,
+                select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+                input.image.key.clone(),
+            )?;
             if let Some(value) = input.image.row.first {
-                writer.initialize_field(&root, FirstValue::at("FirstValue"), value)?;
+                writer.initialize_field(
+                    &root,
+                    select_field::<_, _, _, u64, _, _>(PatternModel, Record, First, "FirstValue"),
+                    value,
+                )?;
             }
             if let Some(value) = input.image.row.second {
-                writer.initialize_field(&root, SecondValue::at("SecondValue"), value)?;
+                writer.initialize_field(
+                    &root,
+                    select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondValue"),
+                    value,
+                )?;
             }
             if let Some(value) = input.image.row.required {
-                writer.initialize_field(&root, SecondRequired::at("SecondRequired"), value)?;
+                writer.initialize_field(
+                    &root,
+                    select_field::<_, _, _, u64, _, _>(
+                        PatternModel,
+                        Record,
+                        Second,
+                        "SecondRequired",
+                    ),
+                    value,
+                )?;
             }
             if let Some(value) = input.image.row.third {
-                writer.initialize_field(&root, ThirdValue::at("ThirdValue"), value)?;
+                writer.initialize_field(
+                    &root,
+                    select_field::<_, _, _, u64, _, _>(PatternModel, Record, Third, "ThirdValue"),
+                    value,
+                )?;
             }
             if let Some(value) = input.image.annotation {
                 writer.initialize_field(&root, AnnotationValue::at("Value"), value)?;
@@ -107,7 +158,9 @@ impl OperationHandler<Schema, Binding> for Handler {
         })();
         match result {
             Ok(()) => Ok(authoring::Edited),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

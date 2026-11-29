@@ -4,6 +4,7 @@ use worth_query_declaration::facade::application_query::{
     ApplicationQueryResultFieldRef, ApplicationQueryResultRelationRef,
     ApplicationQueryResultShapeBuilder, ForwardResultTraversal, ManyResults,
 };
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::{
     worth_query_application_query, worth_query_portable_type, worth_query_structured_value_binding,
 };
@@ -128,7 +129,12 @@ where
     .field(
         ApplicationQueryResultFieldRef::<Query, FirstKindSlot, _, _>::new(
             "kind",
-            ActivityKind::at("ActivityKind"),
+            select_field::<_, _, _, u64, _, _>(
+                QueryTestSchema,
+                Activity,
+                super::ActivityFacts,
+                "ActivityKind",
+            ),
         ),
     );
     let first = if split_after_first {
@@ -140,7 +146,13 @@ where
             _,
             _,
         >::new(
-            "sequence", ActivitySequence::at("ActivitySequence")
+            "sequence",
+            select_field::<_, _, _, u64, _, _>(
+                QueryTestSchema,
+                Activity,
+                super::ActivityFacts,
+                "ActivitySequence",
+            ),
         ))
     };
     let second = ApplicationQueryResultShapeBuilder::<
@@ -158,7 +170,13 @@ where
                 _,
                 _,
             >::new(
-                "sequence", ActivitySequence::at("ActivitySequence")
+                "sequence",
+                select_field::<_, _, _, u64, _, _>(
+                    QueryTestSchema,
+                    Activity,
+                    super::ActivityFacts,
+                    "ActivitySequence",
+                ),
             ))
             .field(ApplicationQueryResultFieldRef::<
                 Query,
@@ -166,7 +184,13 @@ where
                 _,
                 _,
             >::new(
-                "status", ActivityStatus::at("ActivityStatus")
+                "status",
+                select_field::<_, _, _, u64, _, _>(
+                    QueryTestSchema,
+                    Activity,
+                    super::ActivityFacts,
+                    "ActivityStatus",
+                ),
             ))
     } else {
         second.field(ApplicationQueryResultFieldRef::<
@@ -175,7 +199,13 @@ where
             _,
             _,
         >::new(
-            "status", ActivityStatus::at("ActivityStatus")
+            "status",
+            select_field::<_, _, _, u64, _, _>(
+                QueryTestSchema,
+                Activity,
+                super::ActivityFacts,
+                "ActivityStatus",
+            ),
         ))
     };
     let shape = ApplicationQueryResultShapeBuilder::<
@@ -188,7 +218,12 @@ where
     .field(
         ApplicationQueryResultFieldRef::<Query, AccountIdSlot, _, _>::new(
             "account_id",
-            AccountId::at("AccountId"),
+            select_field::<_, _, _, u64, _, _>(
+                QueryTestSchema,
+                Account,
+                super::AccountFacts,
+                "AccountId",
+            ),
         ),
     )
     .relation(

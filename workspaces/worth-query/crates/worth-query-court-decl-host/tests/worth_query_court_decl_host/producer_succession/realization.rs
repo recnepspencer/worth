@@ -1,5 +1,6 @@
 //! A producer owns its separate realization, with a typed link to immutable source.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub fn output_next() -> ApplicationRelationRef<Schema, OutputNext, Realization, Realization> {
     ApplicationRelationRef::from_schema_identifiers(
         "OutputNext",
@@ -36,8 +37,17 @@ pub fn canonical_query() -> worth_query_decl::facade::canonicalization::Canonica
     };
     let query = DetailQueryBuilder::new(RootEntityKey::new("Realization").unwrap())
         .project(
-            AspectFieldSelector::new(RealizedValue::at("RealizedValue").aspect(), "RealizedValue")
-                .unwrap(),
+            AspectFieldSelector::new(
+                select_field::<_, Realization, _, u64, _, _>(
+                    super::schema::storage_model::DispatchModel,
+                    Realization,
+                    super::schema::storage_model::RealizationFacts,
+                    "RealizedValue",
+                )
+                .aspect(),
+                "RealizedValue",
+            )
+            .unwrap(),
         )
         .build()
         .unwrap()
@@ -45,7 +55,13 @@ pub fn canonical_query() -> worth_query_decl::facade::canonicalization::Canonica
     let shape = DetailResultShapeBuilder::new()
         .field(
             AuthoredResultShapeField::new(
-                RealizedValue::at("RealizedValue").aspect(),
+                select_field::<_, Realization, _, u64, _, _>(
+                    super::schema::storage_model::DispatchModel,
+                    Realization,
+                    super::schema::storage_model::RealizationFacts,
+                    "RealizedValue",
+                )
+                .aspect(),
                 "RealizedValue",
                 "value",
             )
@@ -61,11 +77,11 @@ pub fn canonical_query() -> worth_query_decl::facade::canonicalization::Canonica
     .unwrap()
 }
 
-pub use super::schema::storage_model::{
-    Realization, RealizationKey, RealizedValue, Realizes,
-};
+pub use super::schema::storage_model::{Realization, RealizationKey, RealizedValue, Realizes};
 
 pub struct OutputNext;
 impl worth_query_decl::facade::application_schema::fragment::Relation for OutputNext {
-    const NAME: &'static str = "OutputNext"; type To = Realization; const ORBIT: bool = true;
+    const NAME: &'static str = "OutputNext";
+    type To = Realization;
+    const ORBIT: bool = true;
 }

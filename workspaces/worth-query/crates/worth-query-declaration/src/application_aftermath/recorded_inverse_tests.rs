@@ -3,6 +3,7 @@ use crate::application_schema::{
     fragment::{self, *},
     *,
 };
+use crate::facade::application_schema::fragment::select_field;
 
 struct Schema;
 struct Fixture;
@@ -71,7 +72,12 @@ type SecondPart = FieldSelection<Fixture, FirstEntity, SecondAspect, u64>;
 
 #[test]
 fn duplicate_exact_locus_is_denied() {
-    let first = locus(First::at("first"));
+    let first = locus(select_field::<_, _, _, u64, _, _>(
+        Fixture,
+        FirstEntity,
+        Facts,
+        "first",
+    ));
     assert_eq!(
         DeclaredPreImageDemand::new([first.clone(), first], 64).validate(),
         Err(DeclaredPreImageDemandDenial::DuplicateLocus)
@@ -79,16 +85,41 @@ fn duplicate_exact_locus_is_denied() {
 }
 #[test]
 fn heterogeneous_loci_defer_authored_anchor_admission_to_installation() {
-    let demand =
-        DeclaredPreImageDemand::new([locus(First::at("first")), locus(Second::at("second"))], 64);
+    let demand = DeclaredPreImageDemand::new(
+        [
+            locus(select_field::<_, _, _, u64, _, _>(
+                Fixture,
+                FirstEntity,
+                Facts,
+                "first",
+            )),
+            locus(select_field::<_, _, _, u64, _, _>(
+                Fixture,
+                SecondEntity,
+                Facts,
+                "second",
+            )),
+        ],
+        64,
+    );
     assert_eq!(demand.loci().len(), 2);
 }
 #[test]
 fn multiple_exact_fields_on_one_entity_role_are_admissible() {
     let demand = DeclaredPreImageDemand::new(
         [
-            locus(FirstPart::at("first")),
-            locus(SecondPart::at("second")),
+            locus(select_field::<_, _, _, u64, _, _>(
+                Fixture,
+                FirstEntity,
+                FirstAspect,
+                "first",
+            )),
+            locus(select_field::<_, _, _, u64, _, _>(
+                Fixture,
+                FirstEntity,
+                SecondAspect,
+                "second",
+            )),
         ],
         64,
     );

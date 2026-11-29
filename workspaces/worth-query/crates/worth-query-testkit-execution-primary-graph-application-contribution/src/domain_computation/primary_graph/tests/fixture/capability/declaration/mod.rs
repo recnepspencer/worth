@@ -4,6 +4,7 @@ use worth_query_declaration::facade::application_capability::ApplicationCapabili
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequestContext;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequestProjection;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequestProjectionDenial;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::ApplicationEncodedScalarValue;
 use worth_query_declaration::facade::application_schema::ApplicationStructuredValueBinding;
 use worth_query_declaration::facade::application_schema::ApplicationValueValidationDenial;
@@ -16,7 +17,6 @@ use worth_query_declaration::worth_query_capability_provenance;
 use worth_query_declaration::worth_query_operation;
 
 use crate::domain_computation::primary_graph::tests::fixture::Account;
-use crate::domain_computation::primary_graph::tests::fixture::AccountIdentity;
 use crate::domain_computation::primary_graph::tests::fixture::IdentityExecutionSchema;
 
 pub use crate::domain_computation::primary_graph::tests::fixture::capability::declaration::value_bindings::CapabilityActionBinding;
@@ -145,7 +145,7 @@ impl ApplicationCapabilityRequest<IdentityExecutionSchema, ComposedTouchAccountC
                 .entity(
                     CapabilityRequestActorSlot::reference(),
                     ApplicationCapabilityEntitySelector::new(
-                        CapabilityActionRecordIdentity::at("CapabilityActionRecordIdentity"),
+                        select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, CapabilityActionRecord, crate::domain_computation::primary_graph::tests::fixture::CapabilityActionRecordFacts, "CapabilityActionRecordIdentity"),
                         ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new(
                             self.request_record.clone(),
                         )
@@ -156,7 +156,7 @@ impl ApplicationCapabilityRequest<IdentityExecutionSchema, ComposedTouchAccountC
                 .entity(
                     CapabilityPriorActorSlot::reference(),
                     ApplicationCapabilityEntitySelector::new(
-                        CapabilityActionRecordIdentity::at("CapabilityActionRecordIdentity"),
+                        select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, CapabilityActionRecord, crate::domain_computation::primary_graph::tests::fixture::CapabilityActionRecordFacts, "CapabilityActionRecordIdentity"),
                         ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new(
                             self.prior_record.clone(),
                         )
@@ -185,7 +185,12 @@ impl CapabilityTouchInput {
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                AccountIdentity::at("AccountIdentity"),
+                select_field::<_, _, _, String, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                    Account,
+                    crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                    "AccountIdentity",
+                ),
                 ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new(
                     self.account.clone(),
                 )
@@ -201,7 +206,12 @@ impl CapabilityTouchInput {
         .related_entity(ApplicationCapabilityRelatedEntitySelector::new(
             CapabilityRelated::reference(),
             ApplicationCapabilityEntitySelector::new(
-                AccountIdentity::at("AccountIdentity"),
+                select_field::<_, _, _, String, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                    Account,
+                    crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                    "AccountIdentity",
+                ),
                 ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new(
                     self.related_account.clone(),
                 )

@@ -1,5 +1,7 @@
 //! An accepted authoring scope hands its bounded attachments to commit once.
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_relational::facade::content::MAXIMUM_STAGED_CONTENT_BYTES;
 
 pub(super) const MODE: u64 = 21;
@@ -22,13 +24,29 @@ pub(super) fn stage(
             step.write_content(target, samples(), &grid).unwrap();
             step.write_content(
                 target,
-                content_field(OtherValues::at("OtherValues"), codec::OtherGrid),
+                content_field(
+                    select_field::<_, _, _, <OtherValues as RecordSelection>::Value, _, _>(
+                        ContentModel,
+                        Record,
+                        OtherSamples,
+                        "OtherValues",
+                    ),
+                    codec::OtherGrid,
+                ),
                 &grid,
             )
             .unwrap();
             step.write_content(
                 target,
-                content_field(VersionedValues::at("VersionedValues"), codec::GridV2),
+                content_field(
+                    select_field::<_, _, _, <VersionedValues as RecordSelection>::Value, _, _>(
+                        ContentModel,
+                        Record,
+                        VersionedSamples,
+                        "VersionedValues",
+                    ),
+                    codec::GridV2,
+                ),
                 &grid,
             )
             .unwrap();

@@ -64,7 +64,7 @@ pub(super) fn execute<A: super::authentication::BankHttpApplicationAuthenticator
                         denial: kind,
                         accepted_sequence: Some(command.sequence),
                     };
-                    (NativeCleanupCustody::Pending(custody), outcome)
+                    (NativeCleanupCustody::Pending(*custody), outcome)
                 }
             }
         }

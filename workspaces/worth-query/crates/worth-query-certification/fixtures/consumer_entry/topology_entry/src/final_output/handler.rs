@@ -1,4 +1,6 @@
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::primary_graph::{
     CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryInvariantMutationTarget, WorthQueryOperationDurableCapability,
@@ -27,7 +29,15 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
         HandlerFailure<worth_query_consumer_values::PlanarMutationDenial>,
     > {
         (|| {
-            let source = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
+            let source = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    crate::storage_model::TopologyRecords,
+                    Body,
+                    crate::storage_model::PlanarPosition,
+                    "BodyKey",
+                ),
+                input.scope_key.clone(),
+            )?;
             let editor = reader.resolve_entity(
                 crate::PrincipalIdentity::at("PrincipalIdentity"),
                 crate::operation_authorization::MODEL_OWNER_IDENTITY,
@@ -51,7 +61,9 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
         let retained = match writer.projected_entity(&targets.source) {
             Ok(entity) => entity,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         };
         for bound in [
@@ -59,13 +71,17 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
             writer.preserve_member::<FinalRetainedSources<Schema>>(&input.scope_key, &retained),
         ] {
             if let Err(error) = bound {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )));
             }
         }
         let editor = match writer.projected_entity(&targets.editor) {
             Ok(entity) => entity,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )));
             }
         };
         let keys = [
@@ -88,31 +104,65 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
                 ) {
                     Ok(key) => key,
                     Err(error) => {
-                        return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                        return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                            error,
+                        )))
                     }
                 };
             let entity = match writer.create_entity(Body::reference(), entity_key) {
                 Ok(entity) => entity,
                 Err(error) => {
-                    return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                    return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                        error,
+                    )))
                 }
             };
             for result in [
-                writer.initialize_field(&entity, BodyKey::at("BodyKey"), key.clone()),
                 writer.initialize_field(
                     &entity,
-                    PositionX::at("PositionX"),
+                    select_field::<_, _, _, String, _, _>(
+                        crate::storage_model::TopologyRecords,
+                        Body,
+                        crate::storage_model::PlanarPosition,
+                        "BodyKey",
+                    ),
+                    key.clone(),
+                ),
+                writer.initialize_field(
+                    &entity,
+                    select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                        crate::storage_model::TopologyRecords,
+                        Body,
+                        crate::storage_model::PlanarPosition,
+                        "PositionX",
+                    ),
                     worth_query_consumer_values::PositiveLength::new(x).unwrap(),
                 ),
                 writer.initialize_field(
                     &entity,
-                    PositionY::at("PositionY"),
+                    select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                        crate::storage_model::TopologyRecords,
+                        Body,
+                        crate::storage_model::PlanarPosition,
+                        "PositionY",
+                    ),
                     worth_query_consumer_values::PositiveLength::new(y).unwrap(),
                 ),
-                writer.initialize_field(&entity, Length::at("Length"), input.value),
+                writer.initialize_field(
+                    &entity,
+                    select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                        crate::storage_model::TopologyRecords,
+                        Body,
+                        crate::storage_model::Geometry,
+                        "Length",
+                    ),
+                    input.value,
+                ),
             ] {
                 if let Err(error) = result {
-                    return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
+                    return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                        error,
+                    )));
                 }
             }
             if let Err(error) = writer.link(
@@ -121,7 +171,9 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
                 &entity,
                 &editor,
             ) {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )));
             }
             entities.push(entity);
         }
@@ -132,7 +184,9 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
                 &entities[index],
                 &entities[(index + 1) % entities.len()],
             ) {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )));
             }
         }
         let entity = &entities[0];
@@ -142,7 +196,9 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
             writer.create_output::<FinalClosingOutput<Schema>>(&entities[2]),
         ] {
             if let Err(error) = bound {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )));
             }
         }
         Ok(worth_query_consumer_values::PlanarAdjustmentResult {

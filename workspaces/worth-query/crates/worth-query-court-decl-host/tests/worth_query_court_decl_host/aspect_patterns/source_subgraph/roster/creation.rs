@@ -1,5 +1,6 @@
 //! Ordinary creation and recorded restoration use the same native graph effects.
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub struct Handler;
 pub struct RestorationHandler {
     pub omit_anchor: bool,
@@ -14,7 +15,10 @@ pub fn valid(image: &Image) -> bool {
 pub fn scope<B: ApplicationMutationBinding<Schema>>(
     reader: &mut DecisionReader<'_, '_, '_, Schema, B>,
 ) -> Result<AnchorTarget, HandlerExecutionDenial> {
-    let scope = reader.resolve_entity(SourceKey::at("SourceKey"), "source".to_owned())?;
+    let scope = reader.resolve_entity(
+        select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"),
+        "source".to_owned(),
+    )?;
     reader.mutation_target(&scope)
 }
 pub fn graph<B, Root, Members>(
@@ -48,8 +52,16 @@ where
         Source::reference(),
         WorthQueryApplicationEntityKey::new(&image.key).unwrap(),
     )?;
-    writer.initialize_field(&root, SourceKey::at("SourceKey"), image.key.clone())?;
-    writer.initialize_field(&root, SourceValue::at("SourceValue"), image.value)?;
+    writer.initialize_field(
+        &root,
+        select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"),
+        image.key.clone(),
+    )?;
+    writer.initialize_field(
+        &root,
+        select_field::<_, _, _, u64, _, _>(SourceFeature, Source, SourceFacts, "SourceValue"),
+        image.value,
+    )?;
     writer.create_output::<Root>(&root)?;
     let mut members = Vec::new();
     for row in &image.members {
@@ -58,8 +70,16 @@ where
             Member::reference(),
             WorthQueryApplicationEntityKey::new(&row.key).unwrap(),
         )?;
-        writer.initialize_field(&member, MemberKey::at("MemberKey"), row.key.clone())?;
-        writer.initialize_field(&member, Value::at("MemberValue"), row.value)?;
+        writer.initialize_field(
+            &member,
+            select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"),
+            row.key.clone(),
+        )?;
+        writer.initialize_field(
+            &member,
+            select_field::<_, _, _, u64, _, _>(SourceModel, Member, MemberFacts, "MemberValue"),
+            row.value,
+        )?;
         writer.link(
             OwnedBy::reference(),
             format!("owner:{}", row.key),
@@ -113,7 +133,9 @@ impl OperationHandler<Schema, CreateBinding> for Handler {
     ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
         match graph::<_, Created, CreatedMembers>(writer, &target, &input.0) {
             Ok(()) => Ok(edit::Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }
@@ -161,10 +183,24 @@ impl OperationHandler<Schema, RestoreBinding> for RestorationHandler {
                     )?;
                     writer.initialize_field(
                         &member,
-                        MemberKey::at("MemberKey"),
+                        select_field::<_, _, _, String, _, _>(
+                            SourceModel,
+                            Member,
+                            MemberFacts,
+                            "MemberKey",
+                        ),
                         row.key.clone(),
                     )?;
-                    writer.initialize_field(&member, Value::at("MemberValue"), row.value)?;
+                    writer.initialize_field(
+                        &member,
+                        select_field::<_, _, _, u64, _, _>(
+                            SourceModel,
+                            Member,
+                            MemberFacts,
+                            "MemberValue",
+                        ),
+                        row.value,
+                    )?;
                     writer.create_member::<RestoredMembers>(&row.key, &member)?;
                 }
                 Ok(())
@@ -174,7 +210,9 @@ impl OperationHandler<Schema, RestoreBinding> for RestorationHandler {
         })();
         match result {
             Ok(()) => Ok(edit::Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

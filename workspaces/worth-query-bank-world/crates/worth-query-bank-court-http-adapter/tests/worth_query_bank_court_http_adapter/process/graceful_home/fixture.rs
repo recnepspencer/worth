@@ -1,7 +1,3 @@
-#![allow(
-    clippy::result_large_err,
-    reason = "The court drives the real Home open, whose refusal hands back its original owner"
-)]
 //! Actual Directory Homes share only external rail custody and immutable fixture inputs.
 use worth_query_host::facade::application_entry::{WorthQueryApplicationMutationOutcome,WorthQueryApplicationRequestExt};
 use worth_query_host::facade::application_contribution::WorthQueryAdvancementPhase;
@@ -204,7 +200,6 @@ impl Opened {
         self.admitted(value, key, |phase, admission, binding, input| {
             self.home
                 .runtime()
-                .runtime()
                 .mint_admitted_recovery_handle(phase, admission, binding, input)
         })
         .unwrap()
@@ -243,7 +238,6 @@ impl Opened {
         self.admitted_reject(value, key, |phase, admission, binding, input| {
             self.home
                 .runtime()
-                .runtime()
                 .mint_admitted_recovery_handle(phase, admission, binding, input)
         })
         .unwrap()
@@ -251,7 +245,6 @@ impl Opened {
     pub fn maintain(&self) {
         let report = self
             .home
-            .runtime()
             .runtime()
             .maintain_inbound_occurrences(
                 &self.verifier,
@@ -300,9 +293,11 @@ pub fn open_at(
     })
     .unwrap()
     .unwrap_or_else(|denial| panic!("actual Directory Home open: {denial:?}"));
-    let transport = Arc::new(BankEstateRailTransport::connected_to(rail_addr, control_addr));
+    let transport = Arc::new(BankEstateRailTransport::connected_to(
+        rail_addr,
+        control_addr,
+    ));
     home.runtime()
-        .runtime()
         .install_external_effect_transport(transport.clone())
         .unwrap();
     let installation = BankRailCompletionServerInstallation::new(
@@ -316,12 +311,10 @@ pub fn open_at(
     .unwrap();
     let op = home
         .runtime()
-        .runtime()
         .installed_schema()
         .installed_operation(NotifyRail::reference())
         .unwrap();
     let verifier = home
-        .runtime()
         .runtime()
         .install_inbound_occurrence_verifier(&op, installation.estate_verifier())
         .unwrap();

@@ -363,7 +363,7 @@ revision is refused naming the current one.
 
 For an ordinary installed feature, start with the Host facade's
 [complete feature definition](../../../../docs/build-an-application.md#complete-feature-definitions):
-`worth_query_application_contribution! { pub feature Definition<S: Bound> for Feature => Runtime { ... } }`.
+`worth_query_application_program! { pub feature Definition<S: Bound> for Feature => Runtime { ... } }`.
 Its typed `action` and `required_pair` members project schema access, feature
 specs, output roots, contracts and runtime slots through the existing owners.
 Supply actual handler/provider/readiness values to the generated runtime;

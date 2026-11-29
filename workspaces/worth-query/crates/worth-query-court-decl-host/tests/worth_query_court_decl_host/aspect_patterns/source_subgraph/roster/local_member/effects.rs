@@ -1,5 +1,6 @@
 //! Ordinary readers observe every removed link; writers author only that local delta.
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub struct Handler(pub world::Fault);
 impl OperationHandler<Schema, DeleteBinding> for Handler {
     fn decide(
@@ -8,19 +9,34 @@ impl OperationHandler<Schema, DeleteBinding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Schema, DeleteBinding>,
     ) -> Result<Selection, HandlerFailure<edit::Denial>> {
         let result = (|| {
-            let owner = reader.resolve_entity(SourceKey::at("SourceKey"), input.owner.clone())?;
+            let owner = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"),
+                input.owner.clone(),
+            )?;
             if input.owner_value.is_some() {
-                reader.field(&owner, SourceValue::at("SourceValue"))?;
+                reader.field(
+                    &owner,
+                    select_field::<_, _, _, u64, _, _>(SourceFeature, Source, SourceFacts, "SourceValue"),
+                )?;
             }
             reader
                 .relations_from(Head::reference(), &owner)
                 .map_err(HandlerExecutionDenial::new)?;
             let mut members = Vec::new();
             for key in &input.members {
-                let member = reader.resolve_entity(MemberKey::at("MemberKey"), key.clone())?;
+                let member = reader.resolve_entity(
+                    select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"),
+                    key.clone(),
+                )?;
                 reader.entity(&member, Member::reference())?;
-                reader.field(&member, MemberKey::at("MemberKey"))?;
-                reader.field(&member, Value::at("MemberValue"))?;
+                reader.field(
+                    &member,
+                    select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"),
+                )?;
+                reader.field(
+                    &member,
+                    select_field::<_, _, _, u64, _, _>(SourceModel, Member, MemberFacts, "MemberValue"),
+                )?;
                 reader
                     .relations_from(OwnedBy::reference(), &member)
                     .map_err(HandlerExecutionDenial::new)?;
@@ -31,20 +47,35 @@ impl OperationHandler<Schema, DeleteBinding> for Handler {
             }
             let operand = match &input.operand {
                 Some(key) => {
-                    let operand = reader.resolve_entity(MemberKey::at("MemberKey"), key.clone())?;
+                    let operand = reader.resolve_entity(
+                        select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"),
+                        key.clone(),
+                    )?;
                     Some(reader.mutation_target(&operand)?)
                 }
                 None => None,
             };
             let mut notes = Vec::new();
             for key in &input.notes {
-                let note = reader.resolve_entity(NoteKey::at("NoteKey"), key.clone())?;
+                let note = reader.resolve_entity(
+                    select_field::<_, _, _, String, _, _>(SourceModel, Note, NoteFacts, "NoteKey"),
+                    key.clone(),
+                )?;
                 reader.entity(&note, Note::reference())?;
-                reader.field(&note, NoteKey::at("NoteKey"))?;
-                reader.field(&note, NoteValue::at("NoteValue"))?;
+                reader.field(
+                    &note,
+                    select_field::<_, _, _, String, _, _>(SourceModel, Note, NoteFacts, "NoteKey"),
+                )?;
+                reader.field(
+                    &note,
+                    select_field::<_, _, _, u64, _, _>(SourceModel, Note, NoteFacts, "NoteValue"),
+                )?;
                 // Reading the mark observes it present or absent on this note.
                 if self.0 != world::Fault::UnreadNoteMark {
-                    reader.field(&note, Mark::at("Mark"))?;
+                    reader.field(
+                        &note,
+                        select_field::<_, _, _, u64, _, _>(SourceFeature, Note, NoteMark, "Mark"),
+                    )?;
                 }
                 reader
                     .relations_from(NotedBy::reference(), &note)
@@ -53,9 +84,14 @@ impl OperationHandler<Schema, DeleteBinding> for Handler {
             }
             let revalued = match &input.revalue {
                 Some(row) => {
-                    let member =
-                        reader.resolve_entity(MemberKey::at("MemberKey"), row.key.clone())?;
-                    reader.field(&member, Value::at("MemberValue"))?;
+                    let member = reader.resolve_entity(
+                        select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"),
+                        row.key.clone(),
+                    )?;
+                    reader.field(
+                        &member,
+                        select_field::<_, _, _, u64, _, _>(SourceModel, Member, MemberFacts, "MemberValue"),
+                    )?;
                     Some(reader.mutation_target(&member)?)
                 }
                 None => None,
@@ -82,7 +118,11 @@ impl OperationHandler<Schema, DeleteBinding> for Handler {
         let result = (|| {
             let owner = writer.projected_entity(&target.owner)?;
             if let Some(value) = input.owner_value {
-                writer.write_field(&owner, SourceValue::at("SourceValue"), value)?;
+                writer.write_field(
+                    &owner,
+                    select_field::<_, _, _, u64, _, _>(SourceFeature, Source, SourceFacts, "SourceValue"),
+                    value,
+                )?;
             }
             for (index, (key, member)) in input.members.iter().zip(&target.members).enumerate() {
                 let member = writer.projected_entity(member)?;
@@ -103,7 +143,11 @@ impl OperationHandler<Schema, DeleteBinding> for Handler {
             }
             if let (Some(row), Some(member)) = (&input.revalue, &target.revalued) {
                 let member = writer.projected_entity(member)?;
-                writer.write_field(&member, Value::at("MemberValue"), row.value)?;
+                writer.write_field(
+                    &member,
+                    select_field::<_, _, _, u64, _, _>(SourceModel, Member, MemberFacts, "MemberValue"),
+                    row.value,
+                )?;
                 writer.preserve_member::<Kept>(&row.key, &member)?;
             }
             Ok::<_, WorthQueryApplicationAttemptDenial>(())
@@ -126,22 +170,36 @@ impl OperationHandler<Schema, RestoreBinding> for Handler {
             } else {
                 &input.owner
             };
-            let owner = reader.resolve_entity(SourceKey::at("SourceKey"), owner_key.to_owned())?;
+            let owner = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"),
+                owner_key.to_owned(),
+            )?;
             if input.owner_value.is_some() {
-                reader.field(&owner, SourceValue::at("SourceValue"))?;
+                reader.field(
+                    &owner,
+                    select_field::<_, _, _, u64, _, _>(SourceFeature, Source, SourceFacts, "SourceValue"),
+                )?;
             }
             let operand = match &input.operand {
                 Some(key) => {
-                    let operand = reader.resolve_entity(MemberKey::at("MemberKey"), key.clone())?;
+                    let operand = reader.resolve_entity(
+                        select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"),
+                        key.clone(),
+                    )?;
                     Some(reader.mutation_target(&operand)?)
                 }
                 None => None,
             };
             let revalued = match &input.revalue {
                 Some(row) => {
-                    let member =
-                        reader.resolve_entity(MemberKey::at("MemberKey"), row.key.clone())?;
-                    reader.field(&member, Value::at("MemberValue"))?;
+                    let member = reader.resolve_entity(
+                        select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"),
+                        row.key.clone(),
+                    )?;
+                    reader.field(
+                        &member,
+                        select_field::<_, _, _, u64, _, _>(SourceModel, Member, MemberFacts, "MemberValue"),
+                    )?;
                     Some(reader.mutation_target(&member)?)
                 }
                 None => None,
@@ -167,7 +225,11 @@ impl OperationHandler<Schema, RestoreBinding> for Handler {
         let result = (|| {
             let owner = writer.projected_entity(&target.owner)?;
             if let Some(value) = input.owner_value {
-                writer.write_field(&owner, SourceValue::at("SourceValue"), value)?;
+                writer.write_field(
+                    &owner,
+                    select_field::<_, _, _, u64, _, _>(SourceFeature, Source, SourceFacts, "SourceValue"),
+                    value,
+                )?;
             }
             // A fault corrupts only the first returned member.
             for (index, row) in input.members.iter().enumerate() {
@@ -175,18 +237,21 @@ impl OperationHandler<Schema, RestoreBinding> for Handler {
                 let member = writer.create_entity_in_context(
                     &owner,
                     Member::reference(),
-                    WorthQueryApplicationEntityKey::new(format!("returned-member.{}", row.key))
-                        .unwrap(),
+                    WorthQueryApplicationEntityKey::new(format!("returned-member.{}", row.key)).unwrap(),
                 )?;
                 let key = if first && self.0 == ChangedRestoredKey {
                     "changed".into()
                 } else {
                     row.key.clone()
                 };
-                writer.initialize_field(&member, MemberKey::at("MemberKey"), key)?;
                 writer.initialize_field(
                     &member,
-                    Value::at("MemberValue"),
+                    select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"),
+                    key,
+                )?;
+                writer.initialize_field(
+                    &member,
+                    select_field::<_, _, _, u64, _, _>(SourceModel, Member, MemberFacts, "MemberValue"),
                     row.value + u64::from(first && self.0 == ChangedRestoredValue),
                 )?;
                 let link = format!("returned-owner.{}", row.key);
@@ -202,13 +267,24 @@ impl OperationHandler<Schema, RestoreBinding> for Handler {
                 let note = writer.create_entity_in_context(
                     &owner,
                     Note::reference(),
-                    WorthQueryApplicationEntityKey::new(format!("returned-note.{}", row.key))
-                        .unwrap(),
+                    WorthQueryApplicationEntityKey::new(format!("returned-note.{}", row.key)).unwrap(),
                 )?;
-                writer.initialize_field(&note, NoteKey::at("NoteKey"), row.key.clone())?;
-                writer.initialize_field(&note, NoteValue::at("NoteValue"), row.value)?;
+                writer.initialize_field(
+                    &note,
+                    select_field::<_, _, _, String, _, _>(SourceModel, Note, NoteFacts, "NoteKey"),
+                    row.key.clone(),
+                )?;
+                writer.initialize_field(
+                    &note,
+                    select_field::<_, _, _, u64, _, _>(SourceModel, Note, NoteFacts, "NoteValue"),
+                    row.value,
+                )?;
                 if let Some(mark) = input.marks.iter().find(|mark| mark.key == row.key) {
-                    writer.initialize_field(&note, Mark::at("Mark"), mark.value)?;
+                    writer.initialize_field(
+                        &note,
+                        select_field::<_, _, _, u64, _, _>(SourceFeature, Note, NoteMark, "Mark"),
+                        mark.value,
+                    )?;
                 }
                 let link = format!("returned-noted.{}", row.key);
                 writer.link(NotedBy::reference(), link, &note, &owner)?;
@@ -216,7 +292,11 @@ impl OperationHandler<Schema, RestoreBinding> for Handler {
             }
             if let (Some(row), Some(member)) = (&input.revalue, &target.revalued) {
                 let member = writer.projected_entity(member)?;
-                writer.write_field(&member, Value::at("MemberValue"), row.value)?;
+                writer.write_field(
+                    &member,
+                    select_field::<_, _, _, u64, _, _>(SourceModel, Member, MemberFacts, "MemberValue"),
+                    row.value,
+                )?;
             }
             if matches!(self.0, RepeatedRestoredMember | ExtraRestoredMember) {
                 let extra = writer.create_entity_in_context(
@@ -231,8 +311,16 @@ impl OperationHandler<Schema, RestoreBinding> for Handler {
                     _ => input.operand.clone().unwrap_or_else(|| "stray".into()),
                 };
                 let value = input.members.first().map_or(0, |row| row.value);
-                writer.initialize_field(&extra, MemberKey::at("MemberKey"), key)?;
-                writer.initialize_field(&extra, Value::at("MemberValue"), value)?;
+                writer.initialize_field(
+                    &extra,
+                    select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"),
+                    key,
+                )?;
+                writer.initialize_field(
+                    &extra,
+                    select_field::<_, _, _, u64, _, _>(SourceModel, Member, MemberFacts, "MemberValue"),
+                    value,
+                )?;
                 writer.link(OwnedBy::reference(), "additional-owner", &extra, &owner)?;
                 writer.create_member::<Additional>("extra", &extra)?;
             }

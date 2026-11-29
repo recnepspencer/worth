@@ -1,5 +1,6 @@
 //! Authored members are separate records with one owner and optional chain links.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::fragment::*;
 pub struct Member;
 impl Entity for Member {
@@ -64,7 +65,12 @@ impl ApplicationAuthoredCorrectionFamily<Schema> for AnchorFamily {
     const IDENTITY: &'static str = "source-subgraph.anchor.v1";
     type Entity = Source;
     fn logical_key() -> ApplicationAuthoredLogicalKey<Schema, Source> {
-        ApplicationAuthoredLogicalKey::from_field(SourceKey::at("SourceKey"))
+        ApplicationAuthoredLogicalKey::from_field(select_field::<_, _, _, String, _, _>(
+            SourceFeature,
+            Source,
+            SourceFacts,
+            "SourceKey",
+        ))
     }
 }
 pub struct MemberFamily;
@@ -72,7 +78,12 @@ impl ApplicationAuthoredCorrectionFamily<Schema> for MemberFamily {
     const IDENTITY: &'static str = "source-subgraph.member.v1";
     type Entity = Member;
     fn logical_key() -> ApplicationAuthoredLogicalKey<Schema, Member> {
-        ApplicationAuthoredLogicalKey::from_field(MemberKey::at("MemberKey"))
+        ApplicationAuthoredLogicalKey::from_field(select_field::<_, _, _, String, _, _>(
+            SourceModel,
+            Member,
+            MemberFacts,
+            "MemberKey",
+        ))
     }
 }
 

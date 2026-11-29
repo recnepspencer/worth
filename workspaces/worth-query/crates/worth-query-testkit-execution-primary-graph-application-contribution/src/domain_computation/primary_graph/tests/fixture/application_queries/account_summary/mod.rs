@@ -1,5 +1,6 @@
 //! Account summary query definitions: plain, scoped, governed and ordered.
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 worth_query_declaration::worth_query_disclosure_classification!(AccountHolderDisclosure);
 
@@ -61,7 +62,7 @@ pub fn governed_account_summary_definition() -> ApplicationQueryDefinitionBuilde
             TouchAccountCapability::reference(),
         )
         .use_field_by(
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::schema_types::storage_model::ExecutionRecords, Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
             encoded_disclosure(CapabilityDisclosure::AccountActivity),
             ApplicationQueryInfluenceContract::permit_all(),
         )

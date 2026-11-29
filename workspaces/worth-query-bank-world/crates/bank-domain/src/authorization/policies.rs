@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::application_schema::{
     ApplicationAuthorizationPath, ApplicationAuthorizationPathBuilder,
     ApplicationSchemaDeclarationBuilder,
@@ -103,7 +104,12 @@ fn employee_path(role: EmployeeRole) -> ApplicationAuthorizationPath {
     ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
         .reverse(AssignmentPrincipal::reference())
         .where_equal(
-            AssignmentRole::at("AssignmentRole"),
+            select_field::<_, _, _, <AssignmentRole as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                EmployeeAssignment,
+                EmployeeScope,
+                "AssignmentRole",
+            ),
             crate::schema::encoded_bank_value(role),
         )
         .expect("owned record selection is valid")
@@ -130,7 +136,12 @@ fn estate_assignment_path(role: EmployeeRole) -> ApplicationAuthorizationPath {
     ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
         .reverse(AssignmentPrincipal::reference())
         .where_equal(
-            AssignmentRole::at("AssignmentRole"),
+            select_field::<_, _, _, <AssignmentRole as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                EmployeeAssignment,
+                EmployeeScope,
+                "AssignmentRole",
+            ),
             crate::schema::encoded_bank_value(role),
         )
         .expect("owned record selection is valid")
@@ -175,7 +186,12 @@ fn account_role_path(role: CustomerRole) -> ApplicationAuthorizationPath {
     ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
         .forward(AccountAuthorizedUser::reference())
         .where_equal(
-            AuthorizationRole::at("AuthorizationRole"),
+            select_field::<_, _, _, <AuthorizationRole as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                AccountAuthorization,
+                AuthorizationScope,
+                "AuthorizationRole",
+            ),
             crate::schema::encoded_bank_value(role),
         )
         .expect("owned record selection is valid")
@@ -198,7 +214,12 @@ fn business_paths(role: CustomerRole) -> Vec<ApplicationAuthorizationPath> {
         ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
             .forward(AccountAuthorizedUser::reference())
             .where_equal(
-                AuthorizationRole::at("AuthorizationRole"),
+                select_field::<_, _, _, <AuthorizationRole as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    AccountAuthorization,
+                    AuthorizationScope,
+                    "AuthorizationRole",
+                ),
                 crate::schema::encoded_bank_value(role),
             )
             .expect("owned record selection is valid")
@@ -213,7 +234,12 @@ fn approval_paths() -> Vec<ApplicationAuthorizationPath> {
         ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
             .forward(AccountAuthorizedUser::reference())
             .where_equal(
-                AuthorizationRole::at("AuthorizationRole"),
+                select_field::<_, _, _, <AuthorizationRole as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    AccountAuthorization,
+                    AuthorizationScope,
+                    "AuthorizationRole",
+                ),
                 crate::schema::encoded_bank_value(CustomerRole::Approver),
             )
             .expect("owned record selection is valid")
@@ -253,7 +279,12 @@ fn payment_view_paths() -> Vec<ApplicationAuthorizationPath> {
             ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
                 .forward(AccountAuthorizedUser::reference())
                 .where_equal(
-                    AuthorizationRole::at("AuthorizationRole"),
+                    select_field::<_, _, _, <AuthorizationRole as RecordSelection>::Value, _, _>(
+                        AccountRecords,
+                        AccountAuthorization,
+                        AuthorizationScope,
+                        "AuthorizationRole",
+                    ),
                     crate::schema::encoded_bank_value(role),
                 )
                 .expect("owned record selection is valid")

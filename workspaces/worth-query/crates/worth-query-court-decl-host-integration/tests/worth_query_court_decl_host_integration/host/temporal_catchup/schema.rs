@@ -4,6 +4,7 @@ mod authorization;
 mod operations;
 pub use operations::*;
 
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_schema::{
         fragment::{self, *},
@@ -275,28 +276,63 @@ pub type ReminderStringField = FieldSelection<ReminderModel, ReminderIntent, Rem
 pub type ReminderU64Field = FieldSelection<ReminderModel, ReminderIntent, ReminderFacts, u64>;
 
 pub fn identity_field() -> ReminderStringField {
-    ReminderStringField::at("ReminderIdentity")
+    select_field::<_, _, _, String, _, _>(
+        ReminderModel,
+        ReminderIntent,
+        ReminderFacts,
+        "ReminderIdentity",
+    )
 }
 pub fn revision_field() -> ReminderU64Field {
-    ReminderU64Field::at("ReminderRevision")
+    select_field::<_, _, _, u64, _, _>(
+        ReminderModel,
+        ReminderIntent,
+        ReminderFacts,
+        "ReminderRevision",
+    )
 }
 pub fn due_field() -> ReminderU64Field {
-    ReminderU64Field::at("ReminderDue")
+    select_field::<_, _, _, u64, _, _>(ReminderModel, ReminderIntent, ReminderFacts, "ReminderDue")
 }
 pub fn interval_field() -> ReminderU64Field {
-    ReminderU64Field::at("ReminderInterval")
+    select_field::<_, _, _, u64, _, _>(
+        ReminderModel,
+        ReminderIntent,
+        ReminderFacts,
+        "ReminderInterval",
+    )
 }
 pub fn max_fires_field() -> ReminderU64Field {
-    ReminderU64Field::at("ReminderMaxFires")
+    select_field::<_, _, _, u64, _, _>(
+        ReminderModel,
+        ReminderIntent,
+        ReminderFacts,
+        "ReminderMaxFires",
+    )
 }
 pub fn fired_count_field() -> ReminderU64Field {
-    ReminderU64Field::at("ReminderFiredCount")
+    select_field::<_, _, _, u64, _, _>(
+        ReminderModel,
+        ReminderIntent,
+        ReminderFacts,
+        "ReminderFiredCount",
+    )
 }
 pub fn lifecycle_field() -> ReminderStringField {
-    ReminderStringField::at("ReminderLifecycle")
+    select_field::<_, _, _, String, _, _>(
+        ReminderModel,
+        ReminderIntent,
+        ReminderFacts,
+        "ReminderLifecycle",
+    )
 }
 pub fn gate_field() -> ReminderStringField {
-    ReminderStringField::at("ReminderGate")
+    select_field::<_, _, _, String, _, _>(
+        ReminderModel,
+        ReminderIntent,
+        ReminderFacts,
+        "ReminderGate",
+    )
 }
 
 pub struct ReminderPrincipalBinding;

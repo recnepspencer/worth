@@ -1,5 +1,6 @@
 //! An authored predicate parameter and its ordinary combined source operation.
 use super::{query, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     declaration::{
         application_aftermath::*, application_operation::*, application_program::*,
@@ -33,8 +34,19 @@ impl ApplicationDeclaredOperation<NumericSchema> for ChangeDefinition {
         schema: ApplicationSchemaDeclarationBuilder<NumericSchema>,
     ) -> ApplicationSchemaDeclarationBuilder<NumericSchema> {
         schema
-            .operation_read_field(Self::reference(), Key::at("Key"))
-            .operation_read_field(Self::reference(), Primary::at("Primary"))
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, Counter, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "Primary",
+                ),
+            )
             .operation_read_field(
                 Self::reference(),
                 DefinitionRevision::at("DefinitionRevision"),
@@ -43,7 +55,15 @@ impl ApplicationDeclaredOperation<NumericSchema> for ChangeDefinition {
                 Self::reference(),
                 DefinitionRevision::at("DefinitionRevision"),
             )
-            .operation_write(Self::reference(), Primary::at("Primary"))
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, Counter, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "Primary",
+                ),
+            )
     }
 }
 pub fn declare(
@@ -65,13 +85,34 @@ pub fn declare(
             Tick::reference(),
             DefinitionRevision::at("DefinitionRevision"),
         )
-        .operation_read_field(Tick::reference(), Key::at("Key"))
-        .operation_read_field(Tick::reference(), Primary::at("Primary"))
-        .operation_read_field(Tick::reference(), Secondary::at("Secondary"))
-        .operation_read_field(Tick::reference(), Ceiling::at("Ceiling"))
-        .operation_write(Tick::reference(), Secondary::at("Secondary"))
-        .operation_write(Tick::reference(), Primary::at("Primary"))
-        .operation_write(Tick::reference(), Ceiling::at("Ceiling"))
+        .operation_read_field(
+            Tick::reference(),
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+        )
+        .operation_read_field(
+            Tick::reference(),
+            select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"),
+        )
+        .operation_read_field(
+            Tick::reference(),
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Secondary"),
+        )
+        .operation_read_field(
+            Tick::reference(),
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"),
+        )
+        .operation_write(
+            Tick::reference(),
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Secondary"),
+        )
+        .operation_write(
+            Tick::reference(),
+            select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"),
+        )
+        .operation_write(
+            Tick::reference(),
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"),
+        )
         .application_query(super::composite_definition_query::definition())
         .application_query_binding::<super::composite_definition_query::Binding>()
 }
@@ -107,7 +148,7 @@ impl ApplicationMutationBinding<NumericSchema> for Binding {
     const HANDLER_IDENTITY: &'static str = "numeric-definition.handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "numeric-definition.command.v1";
     fn scope_field() -> Key {
-        Key::at("Key")
+        select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         NumericSchema,
@@ -126,22 +167,31 @@ impl ApplicationMutationIntent<NumericSchema> for Change {
         self
     }
     fn scope_binding(&self) -> Scope {
-        Scope::new(Key::at("Key"), self.key.clone())
+        Scope::new(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            self.key.clone(),
+        )
     }
 }
 pub struct RegisterDefinitionEdit;
-impl worth_query_decl::facade::application_schema::fragment::Registration<NumericSchema> for RegisterDefinitionEdit {
+impl worth_query_decl::facade::application_schema::fragment::Registration<NumericSchema>
+    for RegisterDefinitionEdit
+{
     fn register(
-        schema: worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder<NumericSchema>,
+        schema: worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder<
+            NumericSchema,
+        >,
     ) -> Result<
-        worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder<NumericSchema>,
+        worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder<
+            NumericSchema,
+        >,
         worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationDenial,
     > {
         Ok(schema
             .declared_operation(
                 ChangeDefinition::reference()
-            .definition()
-            .no_external_effect()
+                    .definition()
+                    .no_external_effect()
                     .no_aftermath()
                     .finish(),
             )

@@ -1,3 +1,6 @@
+use bank_domain::schema::{
+    AccountRecords, EstateCase, EstateCaseRecord, EstateRecords, Principal, PrincipalIdentity,
+};
 use bank_domain::{
     estate::EstateAction,
     schema::{
@@ -5,6 +8,7 @@ use bank_domain::{
         EstateMutationResult, PrincipalIdentityField, RecognizeEstateExecutorMutationBinding,
     },
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::primary_graph::{
     CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
 };
@@ -38,7 +42,9 @@ impl OperationHandler<BankSchema, RecognizeEstateExecutorMutationBinding>
             command,
         ) {
             Ok(()) => Ok(*input),
-            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial))),
+            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                denial,
+            ))),
         }
     }
 
@@ -55,21 +61,35 @@ impl OperationHandler<BankSchema, RecognizeEstateExecutorMutationBinding>
             return Err(HandlerFailure::Domain(EstateMutationDenial::InputVariant));
         };
         let estate_entity = match candidate.resolve_entity(
-            EstateCaseIdentityField::at("EstateCaseIdentityField"),
+            select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EstateCase,
+                EstateCaseRecord,
+                "EstateCaseIdentityField",
+            ),
             estate,
         ) {
             Ok(entity) => entity,
             Err(denial) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    denial,
+                )))
             }
         };
         let executor_entity = match candidate.resolve_entity(
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Principal,
+                PrincipalIdentity,
+                "PrincipalIdentityField",
+            ),
             executor,
         ) {
             Ok(entity) => entity,
             Err(denial) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    denial,
+                )))
             }
         };
         if let Err(denial) = candidate.link(
@@ -78,7 +98,9 @@ impl OperationHandler<BankSchema, RecognizeEstateExecutorMutationBinding>
             &executor_entity,
             &estate_entity,
         ) {
-            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                denial,
+            )));
         }
         Ok(EstateMutationResult { estate })
     }

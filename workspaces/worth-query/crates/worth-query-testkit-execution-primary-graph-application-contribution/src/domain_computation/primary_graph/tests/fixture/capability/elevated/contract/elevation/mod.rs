@@ -10,34 +10,27 @@ use worth_query_declaration::facade::application_capability::ApplicationCapabili
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityValidityDefinition;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityValidityTimeline;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityValueBinding;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_declaration::facade::application_schema::ApplicationEncodedScalarValue;
 
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::ApproveCapabilityElevationOperation;
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::ApproveElevationCapability;
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevationApprover;
-use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevationClosedAt;
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevationGrant;
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevationIdentity;
-use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevationNotAfter;
-use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevationNotBefore;
-use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevationReason;
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevationRequester;
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevationResource;
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevationReview;
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevationSlot;
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevationStatus;
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevationStatusBinding;
-use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevationStatusField;
-use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityReviewIdentity;
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityReviewKind;
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::value_bindings::CapabilityReviewKindBinding;
-use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityReviewKindField;
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityReviewResource;
-use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityReviewReviewedAt;
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityReviewSlot;
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityReviewStatus;
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityReviewStatusBinding;
-use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityReviewStatusField;
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityReviewer;
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CompleteCapabilityReviewOperation;
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CompleteElevationReviewCapability;
@@ -49,7 +42,7 @@ use crate::domain_computation::primary_graph::tests::fixture::capability::elevat
 pub fn definition() -> ApplicationCapabilityElevationRule {
     let state = |value| {
         ApplicationCapabilityValueBinding::new(
-            CapabilityElevationStatusField::at("CapabilityElevationStatusField"),
+            select_field::<_, _, _, CapabilityElevationStatus, _, _>(crate::domain_computation::primary_graph::tests::fixture::ElevationRecords, crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevation, crate::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationStatusField"),
             ApplicationEncodedScalarValue::<CapabilityElevationStatusBinding>::try_new(value)
                 .expect("fixture elevation status must encode"),
         )
@@ -57,21 +50,13 @@ pub fn definition() -> ApplicationCapabilityElevationRule {
     };
     ApplicationCapabilityElevationRule::governed(
         ApplicationCapabilityElevationDefinition::new(
-            ApplicationCapabilityFieldBinding::from_reference(CapabilityElevationIdentity::at(
-                "CapabilityElevationIdentity",
-            ))
+            ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, <CapabilityElevationIdentity as RecordSelection>::Value, _, _>(crate::domain_computation::primary_graph::tests::fixture::ElevationRecords, crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevation, crate::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationIdentity"))
             .unwrap(),
-            ApplicationCapabilityFieldBinding::from_reference(CapabilityElevationReason::at(
-                "CapabilityElevationReason",
-            ))
+            ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ElevationRecords, crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevation, crate::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationReason"))
             .unwrap(),
-            ApplicationCapabilityFieldBinding::from_reference(CapabilityElevationStatusField::at(
-                "CapabilityElevationStatusField",
-            ))
+            ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, CapabilityElevationStatus, _, _>(crate::domain_computation::primary_graph::tests::fixture::ElevationRecords, crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevation, crate::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationStatusField"))
             .unwrap(),
-            ApplicationCapabilityFieldBinding::from_reference(CapabilityElevationClosedAt::at(
-                "CapabilityElevationClosedAt",
-            ))
+            ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(crate::domain_computation::primary_graph::tests::fixture::ElevationRecords, crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevation, crate::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationClosedAt"))
             .unwrap(),
             ApplicationCapabilityElevationStates::new(
                 state(CapabilityElevationStatus::Requested),
@@ -82,12 +67,10 @@ pub fn definition() -> ApplicationCapabilityElevationRule {
             ApplicationCapabilityValidityDefinition::new(
                 ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
                 ApplicationCapabilityFieldBinding::from_reference(
-                    CapabilityElevationNotBefore::at("CapabilityElevationNotBefore"),
+                    select_field::<_, _, _, u64, _, _>(crate::domain_computation::primary_graph::tests::fixture::ElevationRecords, crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevation, crate::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationNotBefore"),
                 )
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(CapabilityElevationNotAfter::at(
-                    "CapabilityElevationNotAfter",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(crate::domain_computation::primary_graph::tests::fixture::ElevationRecords, crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityElevation, crate::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationNotAfter"))
                 .unwrap(),
             ),
             std::time::Duration::from_secs(20 * 60),
@@ -128,12 +111,10 @@ pub fn definition() -> ApplicationCapabilityElevationRule {
                 ApplicationCapabilityRelationBinding::from_reference(
                     CapabilityElevationReview::reference(),
                 ),
-                ApplicationCapabilityFieldBinding::from_reference(CapabilityReviewIdentity::at(
-                    "CapabilityReviewIdentity",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::schema_types::storage_model::ExecutionRecords, crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityReview, crate::domain_computation::primary_graph::tests::fixture::CapabilityReviewFacts, "CapabilityReviewIdentity"))
                 .unwrap(),
                 ApplicationCapabilityValueBinding::new(
-                    CapabilityReviewKindField::at("CapabilityReviewKindField"),
+                    select_field::<_, _, _, CapabilityReviewKind, _, _>(crate::domain_computation::primary_graph::tests::fixture::schema_types::storage_model::ExecutionRecords, crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityReview, crate::domain_computation::primary_graph::tests::fixture::CapabilityReviewFacts, "CapabilityReviewKindField"),
                     ApplicationEncodedScalarValue::<CapabilityReviewKindBinding>::try_new(
                         CapabilityReviewKind::Elevation,
                     )
@@ -146,16 +127,12 @@ pub fn definition() -> ApplicationCapabilityElevationRule {
                 ApplicationCapabilityRelationBinding::from_reference(
                     CapabilityReviewer::reference(),
                 ),
-                ApplicationCapabilityFieldBinding::from_reference(CapabilityReviewStatusField::at(
-                    "CapabilityReviewStatusField",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, CapabilityReviewStatus, _, _>(crate::domain_computation::primary_graph::tests::fixture::schema_types::storage_model::ExecutionRecords, crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityReview, crate::domain_computation::primary_graph::tests::fixture::CapabilityReviewFacts, "CapabilityReviewStatusField"))
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(CapabilityReviewReviewedAt::at(
-                    "CapabilityReviewReviewedAt",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(crate::domain_computation::primary_graph::tests::fixture::schema_types::storage_model::ExecutionRecords, crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityReview, crate::domain_computation::primary_graph::tests::fixture::CapabilityReviewFacts, "CapabilityReviewReviewedAt"))
                 .unwrap(),
                 ApplicationCapabilityValueBinding::new(
-                    CapabilityReviewStatusField::at("CapabilityReviewStatusField"),
+                    select_field::<_, _, _, CapabilityReviewStatus, _, _>(crate::domain_computation::primary_graph::tests::fixture::schema_types::storage_model::ExecutionRecords, crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityReview, crate::domain_computation::primary_graph::tests::fixture::CapabilityReviewFacts, "CapabilityReviewStatusField"),
                     ApplicationEncodedScalarValue::<CapabilityReviewStatusBinding>::try_new(
                         CapabilityReviewStatus::Required,
                     )
@@ -163,7 +140,7 @@ pub fn definition() -> ApplicationCapabilityElevationRule {
                 )
                 .unwrap(),
                 ApplicationCapabilityValueBinding::new(
-                    CapabilityReviewStatusField::at("CapabilityReviewStatusField"),
+                    select_field::<_, _, _, CapabilityReviewStatus, _, _>(crate::domain_computation::primary_graph::tests::fixture::schema_types::storage_model::ExecutionRecords, crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityReview, crate::domain_computation::primary_graph::tests::fixture::CapabilityReviewFacts, "CapabilityReviewStatusField"),
                     ApplicationEncodedScalarValue::<CapabilityReviewStatusBinding>::try_new(
                         CapabilityReviewStatus::Completed,
                     )

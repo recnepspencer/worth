@@ -1,5 +1,7 @@
-use worth_query_host::facade::primary_graph::HandlerResult;
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
+use worth_query_host::facade::primary_graph::HandlerResult;
 use worth_query_host::facade::primary_graph::{
     HandlerExecutionDenial, WorthQueryInvariantEntityIdentity, WorthQueryInvariantMutationTarget,
 };
@@ -37,8 +39,24 @@ pub(super) fn observe_replacement<Schema: TopologySchemaBinding>(
     }
     for vertex in &vertices {
         for result in [
-            reader.field(vertex, PositionX::at("PositionX")),
-            reader.field(vertex, PositionY::at("PositionY")),
+            reader.field(
+                vertex,
+                select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                    crate::storage_model::TopologyRecords,
+                    Body,
+                    crate::storage_model::PlanarPosition,
+                    "PositionX",
+                ),
+            ),
+            reader.field(
+                vertex,
+                select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                    crate::storage_model::TopologyRecords,
+                    Body,
+                    crate::storage_model::PlanarPosition,
+                    "PositionY",
+                ),
+            ),
         ] {
             match result {
                 Ok(Some(_)) => {}
@@ -88,9 +106,33 @@ fn resolve_vertices<Schema: TopologySchemaBinding>(
     reader: &mut DecisionReader<'_, '_, '_, Schema, VertexReplacementBinding<Schema>>,
 ) -> Result<[WorthQueryInvariantEntityIdentity<Schema, Body>; 3], HandlerExecutionDenial> {
     Ok([
-        reader.resolve_entity(BodyKey::at("BodyKey"), keys[0].clone())?,
-        reader.resolve_entity(BodyKey::at("BodyKey"), keys[1].clone())?,
-        reader.resolve_entity(BodyKey::at("BodyKey"), keys[2].clone())?,
+        reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(
+                crate::storage_model::TopologyRecords,
+                Body,
+                crate::storage_model::PlanarPosition,
+                "BodyKey",
+            ),
+            keys[0].clone(),
+        )?,
+        reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(
+                crate::storage_model::TopologyRecords,
+                Body,
+                crate::storage_model::PlanarPosition,
+                "BodyKey",
+            ),
+            keys[1].clone(),
+        )?,
+        reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(
+                crate::storage_model::TopologyRecords,
+                Body,
+                crate::storage_model::PlanarPosition,
+                "BodyKey",
+            ),
+            keys[2].clone(),
+        )?,
     ])
 }
 

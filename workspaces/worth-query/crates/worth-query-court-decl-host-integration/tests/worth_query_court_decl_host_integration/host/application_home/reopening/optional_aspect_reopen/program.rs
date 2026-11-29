@@ -4,6 +4,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_program::*,
     application_schema::{fragment::Registration, *},
@@ -43,20 +44,20 @@ macro_rules! readiness_binding {
             pub struct Readiness;
             fn query_bundle() -> worth_query_host::facade::declaration::canonicalization::CanonicalQueryBundle {
                 let q = DetailQueryBuilder::new(RootEntityKey::new("Derived").unwrap())
-                    .project(AspectFieldSelector::new(DerivedTag::at("DerivedTag").aspect(), "DerivedTag").unwrap())
+                    .project(AspectFieldSelector::new(select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedTag").aspect(), "DerivedTag").unwrap())
                     .build().unwrap().into_raw();
                 let s = DetailResultShapeBuilder::new()
-                    .field(AuthoredResultShapeField::new(DerivedTag::at("DerivedTag").aspect(), "DerivedTag", "tag").unwrap())
+                    .field(AuthoredResultShapeField::new(select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedTag").aspect(), "DerivedTag", "tag").unwrap())
                     .build().unwrap().into_raw();
                 canonicalize_request(AuthoredQueryBundleRequest::for_ordinary_read(q, s, QueryBindingDescriptor::new()).unwrap()).unwrap()
             }
             fn contract(decl: &ErasedApplicationSchemaDeclaration) -> Result<WorthQueryOutputReadinessContract<Domain, Op, Fam>, WorthQueryOutputReadinessContractDenial> {
                 WorthQueryOutputReadinessContractBuilder::for_field(
-                    decl, DerivedTag::at("DerivedTag"), domain::WorthQueryDomainOperationIdentity::new($node_name, 1),
+                    decl, select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedTag"), domain::WorthQueryDomainOperationIdentity::new($node_name, 1),
                     $node_name, query_bundle(), domain::WorthQueryOperationProjectionRole::new("published-output").unwrap(),
                     domain::WorthQueryExecutionStrategyName::new($node_name).unwrap(), $id,
                 )?
-                .field_dependency(decl, DerivedTag::at("DerivedTag"), WorthQueryReadinessFieldUse::DeliveryAndEligibility)?
+                .field_dependency(decl, select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedTag"), WorthQueryReadinessFieldUse::DeliveryAndEligibility)?
                 .build_typed()
             }
             fn cond_binding() -> domain::WorthQueryApplicationConditionalOperationBinding<OptionalAspectSchema, $op, $input, Domain, Op, Fam> {
@@ -79,7 +80,7 @@ macro_rules! readiness_binding {
                     let op = installation.installed_schema().installed_operation($op::reference()).unwrap();
                     let node = installation.installed_packages().bind_conditional_application_operation(op, &cond_binding()).unwrap().bind_node(Node::reference()).unwrap();
                     let c = contract(installation.installed_schema().installed_declaration()).unwrap();
-                    let ord = c.delivery_ordinal(installation.installed_schema(), node.declaration(), DerivedTag::at("DerivedTag")).unwrap();
+                    let ord = c.delivery_ordinal(installation.installed_schema(), node.declaration(), select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedTag")).unwrap();
                     installation.bind_output_readiness::<$producer, _, _, _, _, _, _>(node, ord)
                 }
             }
@@ -123,14 +124,28 @@ impl Registration<OptionalAspectSchema> for Contracts {
                     .finish(),
             )
             .operation_projection_work_budget(InitialProduce::reference(), 16)
-            .operation_read_field(InitialProduce::reference(), AnchorKey::at("AnchorKey"))
             .operation_read_field(
                 InitialProduce::reference(),
-                SourceSelection::at("SourceSelection"),
+                select_field::<_, _, _, String, _, _>(Records, Anchor, AnchorFacts, "AnchorKey"),
+            )
+            .operation_read_field(
+                InitialProduce::reference(),
+                select_field::<_, _, _, String, _, _>(
+                    Records,
+                    Anchor,
+                    OptionalSource,
+                    "SourceSelection",
+                ),
             )
             .operation_create(InitialProduce::reference(), Derived::reference())
-            .operation_write(InitialProduce::reference(), DerivedKey::at("DerivedKey"))
-            .operation_write(InitialProduce::reference(), DerivedTag::at("DerivedTag"))
+            .operation_write(
+                InitialProduce::reference(),
+                select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedKey"),
+            )
+            .operation_write(
+                InitialProduce::reference(),
+                select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedTag"),
+            )
             .application_mutation_binding::<InitialBinding>()
             .operation(
                 PreserveProduce::reference()
@@ -140,14 +155,28 @@ impl Registration<OptionalAspectSchema> for Contracts {
                     .finish(),
             )
             .operation_projection_work_budget(PreserveProduce::reference(), 16)
-            .operation_read_field(PreserveProduce::reference(), AnchorKey::at("AnchorKey"))
             .operation_read_field(
                 PreserveProduce::reference(),
-                SourceSelection::at("SourceSelection"),
+                select_field::<_, _, _, String, _, _>(Records, Anchor, AnchorFacts, "AnchorKey"),
+            )
+            .operation_read_field(
+                PreserveProduce::reference(),
+                select_field::<_, _, _, String, _, _>(
+                    Records,
+                    Anchor,
+                    OptionalSource,
+                    "SourceSelection",
+                ),
             )
             .operation_read_entity(PreserveProduce::reference(), Derived::reference())
-            .operation_read_field(PreserveProduce::reference(), DerivedTag::at("DerivedTag"))
-            .operation_write(PreserveProduce::reference(), DerivedTag::at("DerivedTag"))
+            .operation_read_field(
+                PreserveProduce::reference(),
+                select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedTag"),
+            )
+            .operation_write(
+                PreserveProduce::reference(),
+                select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedTag"),
+            )
             .application_mutation_binding::<PreserveBinding>()
             .operation(
                 MaterializeOther::reference()
@@ -157,14 +186,27 @@ impl Registration<OptionalAspectSchema> for Contracts {
                     .finish(),
             )
             .operation_projection_work_budget(MaterializeOther::reference(), 16)
-            .operation_read_field(MaterializeOther::reference(), AnchorKey::at("AnchorKey"))
             .operation_read_field(
                 MaterializeOther::reference(),
-                SourceContent::at("SourceContent"),
+                select_field::<_, _, _, String, _, _>(Records, Anchor, AnchorFacts, "AnchorKey"),
+            )
+            .operation_read_field(
+                MaterializeOther::reference(),
+                select_field::<_, _, _, String, _, _>(
+                    Records,
+                    Anchor,
+                    OptionalSource,
+                    "SourceContent",
+                ),
             )
             .operation_write(
                 MaterializeOther::reference(),
-                SourceContent::at("SourceContent"),
+                select_field::<_, _, _, String, _, _>(
+                    Records,
+                    Anchor,
+                    OptionalSource,
+                    "SourceContent",
+                ),
             )
             .application_mutation_binding::<MaterializeBinding>())
     }
@@ -317,7 +359,15 @@ pub fn open_directory(
                         Anchor::reference(),
                         WorthQueryApplicationEntityKey::new("anchor-a").unwrap(),
                     )
-                    .field(AnchorKey::at("AnchorKey"), "anchor-a".to_owned()),
+                    .field(
+                        select_field::<_, _, _, String, _, _>(
+                            Records,
+                            Anchor,
+                            AnchorFacts,
+                            "AnchorKey",
+                        ),
+                        "anchor-a".to_owned(),
+                    ),
                 )?;
                 Ok(())
             },

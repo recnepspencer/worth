@@ -1,6 +1,7 @@
 //! Scope and membership are observed before minting the actual mutation target.
 use super::super::schema::data::Coordinates;
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 fn coordinates<Entity>(entity: &WorthQueryInvariantEntityIdentity<Schema, Entity>) -> Coordinates {
     let id = entity.entity_id();
@@ -26,19 +27,27 @@ impl OperationHandler<Schema, Binding> for Handler {
             return Err(HandlerFailure::Domain(Denial::ModelOccurrence));
         }
         let observed = (|| -> Result<_, HandlerExecutionDenial> {
-            reader.field(&model, ModelName::at("ModelName"))?;
+            reader.field(
+                &model,
+                select_field::<_, _, _, String, _, _>(
+                    ProposalRecords,
+                    Model,
+                    crate::proposal_acceptance::schema::storage_model::ModelFacts,
+                    "ModelName",
+                ),
+            )?;
             for relation in reader
                 .relations_from(ModelTarget::reference(), &model)
                 .map_err(HandlerExecutionDenial::new)?
             {
                 let target = relation.to();
                 if coordinates(target) == input.target.occurrence {
-                    if reader.field(target, TargetName::at("TargetName"))?
+                    if reader.field(target, select_field::<_, _, _, String, _, _>(ProposalRecords, Target, crate::proposal_acceptance::schema::storage_model::TargetFacts, "TargetName"))?
                         != Some(input.target.label.clone())
                     {
                         return Ok(None);
                     }
-                    reader.field(target, Retention::at("Retention"))?;
+                    reader.field(target, select_field::<_, _, _, u64, _, _>(ProposalRecords, Target, crate::proposal_acceptance::schema::storage_model::TargetFacts, "Retention"))?;
                     return reader.mutation_target(target).map(Some);
                 }
             }
@@ -61,7 +70,7 @@ impl OperationHandler<Schema, Binding> for Handler {
             .map_err(HandlerExecutionDenial::new)
             .and_then(|target| {
                 writer
-                    .write_field(&target, Retention::at("Retention"), input.days)
+                    .write_field(&target, select_field::<_, _, _, u64, _, _>(ProposalRecords, Target, crate::proposal_acceptance::schema::storage_model::TargetFacts, "Retention"), input.days)
                     .map_err(HandlerExecutionDenial::new)
             });
         match effect {

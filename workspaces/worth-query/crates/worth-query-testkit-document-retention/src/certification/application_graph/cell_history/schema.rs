@@ -2,6 +2,8 @@
 #[path = "schema/records.rs"]
 mod storage_model;
 pub use storage_model::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{application_schema::*, authentication::*};
 
 use worth_query_decl::facade::application_schema::fragment::{self, *};
@@ -60,16 +62,31 @@ impl PrincipalBinding {
             "PrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+                        CellModel,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatus::at("MappingStatus"),
+                    select_field::<_, _, _, <MappingStatus as RecordSelection>::Value, _, _>(
+                        CellModel,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatus",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentity::at("PrincipalIdentity"),
+                    select_field::<_, _, _, u64, _, _>(
+                        CellModel,
+                        Principal,
+                        PrincipalFacts,
+                        "PrincipalIdentity",
+                    ),
                 ),
             },
         )

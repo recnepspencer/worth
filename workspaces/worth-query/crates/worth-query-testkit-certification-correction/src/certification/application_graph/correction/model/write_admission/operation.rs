@@ -6,6 +6,7 @@ use super::{
     },
     Binary, Canonical, CanonicalCounter, Delegated,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::worth_query_mutation_binding;
 use worth_query_host::facade::{
     declaration::{application_operation::*, application_schema::*},
@@ -43,12 +44,13 @@ worth_query_mutation_binding!(
     principal ActorBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope Key,
-    field Key::at("Key"), value key,
+    field select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"), value key,
 );
 pub struct Handler;
 impl OperationHandler<NumericSchema, Binding> for Handler {
-    fn declared_durable_capabilities(
-    ) -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> {
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
         Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
     }
 
@@ -56,9 +58,15 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         &self,
         input: &Write,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Number>, HandlerFailure<MissingValue>> {
+    ) -> Result<
+        WorthQueryInvariantMutationTarget<NumericSchema, Number>,
+        HandlerFailure<MissingValue>,
+    > {
         let decision = (|| {
-            let root = reader.resolve_entity(Key::at("Key"), input.key.clone())?;
+            let root = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+                input.key.clone(),
+            )?;
             match input.encoding {
                 Encoding::Binary => {
                     reader.field(&root, Binary::at("Binary"))?;
@@ -98,7 +106,9 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             });
         match result {
             Ok(()) => Ok(Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

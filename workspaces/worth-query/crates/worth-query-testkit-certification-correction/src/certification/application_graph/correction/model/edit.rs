@@ -1,6 +1,7 @@
 //! A field edit reads and writes only the chosen authored value.
 use super::authored_identity_model::AuthoredReference;
 use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     declaration::{application_operation::*, application_schema::*},
     primary_graph::*,
@@ -39,14 +40,42 @@ impl ApplicationDeclaredOperation<NumericSchema> for EditNumber {
     ) -> ApplicationSchemaDeclarationBuilder<NumericSchema> {
         schema
             .operation_projection_work_budget(Self::reference(), 8)
-            .operation_read_field(Self::reference(), Key::at("Key"))
-            .operation_read_field(Self::reference(), Primary::at("Primary"))
-            .operation_read_field(Self::reference(), Calculated::at("Calculated"))
-            .operation_read_field(Self::reference(), Ceiling::at("Ceiling"))
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, Counter, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "Primary",
+                ),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"),
+            )
             .operation_read_entity(Self::reference(), Number::reference())
             .operation_read_relation(Self::reference(), AuthoredReference::reference())
-            .operation_write(Self::reference(), Primary::at("Primary"))
-            .operation_write(Self::reference(), Calculated::at("Calculated"))
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, Counter, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "Primary",
+                ),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
+            )
     }
 }
 
@@ -83,7 +112,7 @@ impl ApplicationMutationBinding<NumericSchema> for EditBinding {
     const HANDLER_IDENTITY: &'static str = "numeric-correction.edit.handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "numeric-correction.edit.command.v1";
     fn scope_field() -> Key {
-        Key::at("Key")
+        select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         NumericSchema,
@@ -102,7 +131,10 @@ impl ApplicationMutationIntent<NumericSchema> for Edit {
         self
     }
     fn scope_binding(&self) -> Scope {
-        Scope::new(Key::at("Key"), self.key.clone())
+        Scope::new(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            self.key.clone(),
+        )
     }
 }
 pub struct Handler;
@@ -116,8 +148,14 @@ impl OperationHandler<NumericSchema, EditBinding> for Handler {
         &self,
         input: &Edit,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, EditBinding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Number>, HandlerFailure<MissingValue>> {
-        let root = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
+    ) -> Result<
+        WorthQueryInvariantMutationTarget<NumericSchema, Number>,
+        HandlerFailure<MissingValue>,
+    > {
+        let root = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            input.key.clone(),
+        ) {
             Ok(root) => root,
             Err(error) => return Err(HandlerFailure::Execution(error)),
         };
@@ -130,7 +168,9 @@ impl OperationHandler<NumericSchema, EditBinding> for Handler {
             {
                 Ok(related) => Some(related),
                 Err(cause) => {
-                    return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
+                    return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                        cause,
+                    )))
                 }
             }
         } else {
@@ -141,7 +181,10 @@ impl OperationHandler<NumericSchema, EditBinding> for Handler {
             None | Some([]) => &root,
             Some(_) => return Err(HandlerFailure::Domain(MissingValue)),
         };
-        let ceiling = match reader.field(ceiling_root, Ceiling::at("Ceiling")) {
+        let ceiling = match reader.field(
+            ceiling_root,
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"),
+        ) {
             Ok(Some(value)) => value,
             Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
             Err(error) => return Err(HandlerFailure::Execution(error)),
@@ -151,10 +194,26 @@ impl OperationHandler<NumericSchema, EditBinding> for Handler {
                 return Err(HandlerFailure::Domain(MissingValue))
             }
             Value::Calculated(_) => reader
-                .field(&root, Calculated::at("Calculated"))
+                .field(
+                    &root,
+                    select_field::<_, _, _, u64, _, _>(
+                        NumericModel,
+                        Number,
+                        NumberFacts,
+                        "Calculated",
+                    ),
+                )
                 .map(|value| value.is_some()),
             Value::Primary(_) | Value::AdjacentPrimary(_) => reader
-                .field(&root, Primary::at("Primary"))
+                .field(
+                    &root,
+                    select_field::<_, _, _, Counter, _, _>(
+                        NumericModel,
+                        Number,
+                        NumberFacts,
+                        "Primary",
+                    ),
+                )
                 .map(|value| value.is_some()),
             _ => return Err(HandlerFailure::Domain(MissingValue)),
         };
@@ -177,21 +236,34 @@ impl OperationHandler<NumericSchema, EditBinding> for Handler {
         let target = match writer.projected_entity(&target) {
             Ok(target) => target,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         };
         let written = match input.value {
-            Value::Calculated(value) => {
-                writer.write_field(&target, Calculated::at("Calculated"), value)
-            }
-            Value::Primary(value) | Value::AdjacentPrimary(value) => {
-                writer.write_field(&target, Primary::at("Primary"), Counter(value))
-            }
+            Value::Calculated(value) => writer.write_field(
+                &target,
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
+                value,
+            ),
+            Value::Primary(value) | Value::AdjacentPrimary(value) => writer.write_field(
+                &target,
+                select_field::<_, _, _, Counter, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "Primary",
+                ),
+                Counter(value),
+            ),
             _ => return Err(HandlerFailure::Domain(MissingValue)),
         };
         match written {
             Ok(()) => Ok(Edited),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

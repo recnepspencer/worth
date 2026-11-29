@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_operation::{
     WorthQueryApplicationOutputRole, WorthQueryCreateOutput, WorthQueryExactlyOneOutput,
     WorthQueryRetireOutput,
 };
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::ApplicationOperationProgramTarget as Target;
 
 struct CreatedOutputs;
@@ -38,7 +39,12 @@ mutation_binding!(
     MutationDecision,
     MutationDenialBinding,
     "fixture.authored.create-handler.v1",
-    FixturePrincipalIdentityField::at("PrincipalIdentityField"),
+    select_field::<_, _, _, u64, _, _>(
+        InstallationFields,
+        FixtureEntity,
+        FixtureIdentityAspect,
+        "PrincipalIdentityField"
+    ),
     test_principal_binding::<MutationSchema>(),
     CreatedOutputs
 );
@@ -51,7 +57,12 @@ mutation_binding!(
     MutationDecision,
     MutationDenialBinding,
     "fixture.authored.retire-handler.v1",
-    FixturePrincipalIdentityField::at("PrincipalIdentityField"),
+    select_field::<_, _, _, u64, _, _>(
+        InstallationFields,
+        FixtureEntity,
+        FixtureIdentityAspect,
+        "PrincipalIdentityField"
+    ),
     test_principal_binding::<MutationSchema>(),
     RetiredOutputs
 );
@@ -88,7 +99,12 @@ mutation_binding!(
     MutationDecision,
     MutationDenialBinding,
     "fixture.authored.create-members-handler.v1",
-    FixturePrincipalIdentityField::at("PrincipalIdentityField"),
+    select_field::<_, _, _, u64, _, _>(
+        InstallationFields,
+        FixtureEntity,
+        FixtureIdentityAspect,
+        "PrincipalIdentityField"
+    ),
     test_principal_binding::<MutationSchema>(),
     CreatedMemberOutputs
 );
@@ -101,7 +117,12 @@ mutation_binding!(
     MutationDecision,
     MutationDenialBinding,
     "fixture.authored.retire-members-handler.v1",
-    FixturePrincipalIdentityField::at("PrincipalIdentityField"),
+    select_field::<_, _, _, u64, _, _>(
+        InstallationFields,
+        FixtureEntity,
+        FixtureIdentityAspect,
+        "PrincipalIdentityField"
+    ),
     test_principal_binding::<MutationSchema>(),
     RetiredMemberOutputs
 );

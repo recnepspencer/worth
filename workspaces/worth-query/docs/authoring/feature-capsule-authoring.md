@@ -7,7 +7,7 @@ requirements, correspondence, and external input. It does not install handlers,
 publish results, or create a second registry.
 
 For a complete installed feature, use the Host facade's named
-`worth_query_application_contribution!` feature form documented in
+`worth_query_application_program!` feature form documented in
 [Build an Application](../../../../docs/build-an-application.md#required-initial-and-preserve-output-roles).
 Its single member body retains typed bindings, delivery roots, handlers and
 required roles before producing this canonical spec. It generates schema access,

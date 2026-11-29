@@ -2,6 +2,7 @@ use worth_foundational::facade::{
     AspectBinding, AspectContractRevision, AspectIdentity, AspectShape, FieldKey, FieldRequirement,
     ScalarAspectType,
 };
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 use super::{installed_index, TestSchema};
 
@@ -29,7 +30,13 @@ impl ApplicationSchema for CrossOwnerSchema {
     }
 }
 fn identity_aspect() -> &'static str {
-    super::FixturePrincipalIdentityField::at("PrincipalIdentityField").aspect()
+    select_field::<_, _, _, u64, _, _>(
+        super::InstallationFields,
+        super::FixtureEntity,
+        super::FixtureIdentityAspect,
+        "PrincipalIdentityField",
+    )
+    .aspect()
 }
 fn identity_id() -> AspectIdentity {
     AspectIdentity(name_identity(

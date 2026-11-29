@@ -1,10 +1,6 @@
 //! Real retained settlement checks typed phase outcomes and the independent journal.
 //! The focused assessment protocol model is unit-tested separately; it does not
 //! judges each actual advancement and its owner-applied order.
-#![allow(
-    clippy::result_large_err,
-    reason = "Assessment history exercises complete native workflow refusals without narrowing their evidence"
-)]
 
 pub use super::journal_model;
 pub use crate::facade::approved_payment_workflow::authentication;

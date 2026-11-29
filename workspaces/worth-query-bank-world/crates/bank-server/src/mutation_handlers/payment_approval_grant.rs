@@ -1,6 +1,9 @@
 use bank_domain::model::BankPrincipalId;
 use bank_domain::payments::BusinessPayment;
 use bank_domain::schema::{
+    AccountRecords, ApprovalRecords, ApprovedBusinessPaymentGrantFacts, PrincipalIdentity,
+};
+use bank_domain::schema::{
     ApprovedBusinessPaymentGrant, ApprovedBusinessPaymentGrantAction,
     ApprovedBusinessPaymentGrantDelegationLimit, ApprovedBusinessPaymentGrantGrantee,
     ApprovedBusinessPaymentGrantGrantor, ApprovedBusinessPaymentGrantNotAfter,
@@ -9,6 +12,7 @@ use bank_domain::schema::{
     ApprovedBusinessPaymentGrantWorkflow, BankSchema, Business,
     InitiateBusinessPaymentMutationBinding, PaymentIntent, Principal, PrincipalIdentityField,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::primary_graph::{
     CandidateWriter, HandlerExecutionDenial, WorthQueryApplicationEntityKey,
 };
@@ -32,7 +36,12 @@ pub(super) fn author_approval_grant(
 ) -> Result<(), HandlerExecutionDenial> {
     let grantee_entity = candidate
         .resolve_entity(
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Principal,
+                PrincipalIdentity,
+                "PrincipalIdentityField",
+            ),
             grantee,
         )
         .map_err(HandlerExecutionDenial::new)?;
@@ -47,49 +56,131 @@ pub(super) fn author_approval_grant(
     candidate
         .initialize_field(
             &grant,
-            ApprovedBusinessPaymentGrantAction::at("ApprovedBusinessPaymentGrantAction"),
+            select_field::<
+                _,
+                _,
+                _,
+                <ApprovedBusinessPaymentGrantAction as RecordSelection>::Value,
+                _,
+                _,
+            >(
+                ApprovalRecords,
+                ApprovedBusinessPaymentGrant,
+                ApprovedBusinessPaymentGrantFacts,
+                "ApprovedBusinessPaymentGrantAction",
+            ),
             "manage-approved-business-payment-workflow".to_owned(),
         )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
         .initialize_field(
             &grant,
-            ApprovedBusinessPaymentGrantPurpose::at("ApprovedBusinessPaymentGrantPurpose"),
+            select_field::<
+                _,
+                _,
+                _,
+                <ApprovedBusinessPaymentGrantPurpose as RecordSelection>::Value,
+                _,
+                _,
+            >(
+                ApprovalRecords,
+                ApprovedBusinessPaymentGrant,
+                ApprovedBusinessPaymentGrantFacts,
+                "ApprovedBusinessPaymentGrantPurpose",
+            ),
             "business-payment-approval".to_owned(),
         )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
         .initialize_field(
             &grant,
-            ApprovedBusinessPaymentGrantStatus::at("ApprovedBusinessPaymentGrantStatus"),
+            select_field::<
+                _,
+                _,
+                _,
+                <ApprovedBusinessPaymentGrantStatus as RecordSelection>::Value,
+                _,
+                _,
+            >(
+                ApprovalRecords,
+                ApprovedBusinessPaymentGrant,
+                ApprovedBusinessPaymentGrantFacts,
+                "ApprovedBusinessPaymentGrantStatus",
+            ),
             "active".to_owned(),
         )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
         .initialize_field(
             &grant,
-            ApprovedBusinessPaymentGrantWorkflow::at("ApprovedBusinessPaymentGrantWorkflow"),
+            select_field::<
+                _,
+                _,
+                _,
+                <ApprovedBusinessPaymentGrantWorkflow as RecordSelection>::Value,
+                _,
+                _,
+            >(
+                ApprovalRecords,
+                ApprovedBusinessPaymentGrant,
+                ApprovedBusinessPaymentGrantFacts,
+                "ApprovedBusinessPaymentGrantWorkflow",
+            ),
             payment.id(),
         )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
         .initialize_field(
             &grant,
-            ApprovedBusinessPaymentGrantNotBefore::at("ApprovedBusinessPaymentGrantNotBefore"),
+            select_field::<
+                _,
+                _,
+                _,
+                <ApprovedBusinessPaymentGrantNotBefore as RecordSelection>::Value,
+                _,
+                _,
+            >(
+                ApprovalRecords,
+                ApprovedBusinessPaymentGrant,
+                ApprovedBusinessPaymentGrantFacts,
+                "ApprovedBusinessPaymentGrantNotBefore",
+            ),
             0,
         )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
         .initialize_field(
             &grant,
-            ApprovedBusinessPaymentGrantNotAfter::at("ApprovedBusinessPaymentGrantNotAfter"),
+            select_field::<
+                _,
+                _,
+                _,
+                <ApprovedBusinessPaymentGrantNotAfter as RecordSelection>::Value,
+                _,
+                _,
+            >(
+                ApprovalRecords,
+                ApprovedBusinessPaymentGrant,
+                ApprovedBusinessPaymentGrantFacts,
+                "ApprovedBusinessPaymentGrantNotAfter",
+            ),
             u64::MAX,
         )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
         .initialize_field(
             &grant,
-            ApprovedBusinessPaymentGrantDelegationLimit::at(
+            select_field::<
+                _,
+                _,
+                _,
+                <ApprovedBusinessPaymentGrantDelegationLimit as RecordSelection>::Value,
+                _,
+                _,
+            >(
+                ApprovalRecords,
+                ApprovedBusinessPaymentGrant,
+                ApprovedBusinessPaymentGrantFacts,
                 "ApprovedBusinessPaymentGrantDelegationLimit",
             ),
             0,

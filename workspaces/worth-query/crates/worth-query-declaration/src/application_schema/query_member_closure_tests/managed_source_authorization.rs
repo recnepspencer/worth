@@ -3,6 +3,7 @@ use super::*;
 use crate::application_query::*;
 use crate::application_schema::*;
 use crate::archive_decode_authority::ARCHIVE_DECODE;
+use crate::facade::application_schema::fragment::select_field;
 use crate::portable_identity::WorthQueryPortableTypeIdentity as Id;
 crate::worth_query_application_query!(ParentQuery for TestSchema,
     identity "worth.tests.source-authorization.parent.v1", parameters AccountQueryParametersBinding,
@@ -39,7 +40,14 @@ fn members_with_source(
             result: source.result_type.clone(),
             scope: source.scope_type.clone(),
             scope_entity: "Account".into(),
-            scope_aspect: AccountId::at("AccountId").aspect().into(),
+            scope_aspect: select_field::<_, _, _, u64, _, _>(
+                QueryModel,
+                Account,
+                AccountFacts,
+                "AccountId",
+            )
+            .aspect()
+            .into(),
             scope_field: "AccountId".into(),
             scope_value: Id::declared("worth.rust.u64"),
             scope_resolution: ApplicationQueryScopeResolutionMode::PrincipalIdentity,
@@ -65,7 +73,7 @@ fn members_with_source(
     parent.name = "indexed_account".into();
     parent.query_type = Id::declared("worth.tests.source-authorization.parent.v1");
     let account = ApplicationEntityRef::<TestSchema, Account>::from_schema_identifier("Account");
-    let field = AccountId::at("AccountId");
+    let field = select_field::<_, _, _, u64, _, _>(QueryModel, Account, AccountFacts, "AccountId");
     parent.result_shape = ApplicationQueryResultShapeBuilder::<
         TestSchema,
         ParentQuery,

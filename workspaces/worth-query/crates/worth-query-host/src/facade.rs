@@ -95,7 +95,7 @@ pub use crate::{
 /// Read-only observations for facade-only certification; these reports grant no authority.
 pub use worth_query_execution::facade::{
     certification, convergence_epoch, installed, primary_graph, product, runtime,
-    worth_query_application_contribution, worth_query_application_program,
+    worth_query_application_program,
 };
 pub use worth_query_installation::facade as domain;
 pub use worth_query_installation::facade::{

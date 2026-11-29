@@ -2,6 +2,8 @@
 //! Literal authored boxes and an actual scoped active grant.
 use super::super::schema::*;
 use super::{access::grants::*, coordinates::Coordinates, field::ItemBounds};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::primary_graph::*;
 pub const BOXES: [(&str, Coordinates, bool); 6] = [
     ("box-a", Coordinates::new(0, 0, 2, 2), true),
@@ -29,16 +31,96 @@ pub fn populate(
             BoxGrant::reference(),
             WorthQueryApplicationEntityKey::new("box-access").unwrap(),
         )
-        .field(GrantIdentity::at("GrantIdentity"), "box-access".to_owned())
-        .field(GrantAction::at("GrantAction"), 1u64)
-        .field(GrantPurpose::at("GrantPurpose"), 1u64)
-        .field(GrantStatus::at("GrantStatus"), 1u64)
-        .field(GrantReadStatus::at("GrantReadStatus"), 1u64)
-        .field(GrantScope::at("GrantScope"), "boxes".to_owned())
-        .field(GrantNotBefore::at("GrantNotBefore"), 0u64)
-        .field(GrantNotAfter::at("GrantNotAfter"), u64::MAX)
-        .field(GrantDepth::at("GrantDepth"), 0u64)
-        .field(GrantDisclosure::at("GrantDisclosure"), 1u64),
+        .field(
+            select_field::<_, _, _, String, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantIdentity",
+            ),
+            "box-access".to_owned(),
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantAction",
+            ),
+            1u64,
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantPurpose",
+            ),
+            1u64,
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantStatus",
+            ),
+            1u64,
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantReadStatus",
+            ),
+            1u64,
+        )
+        .field(
+            select_field::<_, _, _, String, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantScope",
+            ),
+            "boxes".to_owned(),
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantNotBefore",
+            ),
+            0u64,
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantNotAfter",
+            ),
+            u64::MAX,
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantDepth",
+            ),
+            0u64,
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantDisclosure",
+            ),
+            1u64,
+        ),
     )?;
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(
         GrantResource::reference(),
@@ -73,10 +155,27 @@ fn seed_box(
             Item::reference(),
             WorthQueryApplicationEntityKey::new(identity).unwrap(),
         )
-        .field(ItemIdentity::at("ItemIdentity"), identity.to_owned())
-        .field(ItemName::at("ItemName"), identity.into())
-        .field(ItemEnabled::at("ItemEnabled"), enabled)
-        .field(ItemBounds::at("ItemBounds"), bounds),
+        .field(
+            select_field::<_, _, _, String, _, _>(CatalogRecords, Item, ItemFacts, "ItemIdentity"),
+            identity.to_owned(),
+        )
+        .field(
+            select_field::<_, _, _, CatalogName, _, _>(CatalogRecords, Item, ItemFacts, "ItemName"),
+            identity.into(),
+        )
+        .field(
+            select_field::<_, _, _, bool, _, _>(CatalogRecords, Item, ItemFacts, "ItemEnabled"),
+            enabled,
+        )
+        .field(
+            select_field::<_, _, _, <ItemBounds as RecordSelection>::Value, _, _>(
+                CatalogRecords,
+                Item,
+                ItemFacts,
+                "ItemBounds",
+            ),
+            bounds,
+        ),
     )?;
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(
         Contains::reference(),

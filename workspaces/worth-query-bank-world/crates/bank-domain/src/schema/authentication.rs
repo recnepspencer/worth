@@ -1,4 +1,6 @@
-use worth_query_decl::facade::application_schema::{fragment::RecordSelection, *};
+use crate::schema::AccountRecords;
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
+use worth_query_decl::facade::application_schema::*;
 
 use super::entities::{ExternalPrincipalMapping, Principal};
 use super::relations::ExternalPrincipal;
@@ -18,16 +20,31 @@ impl BankPrincipalBinding {
             "BankPrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityKey::at("ExternalIdentityKey"),
+                    select_field::<_, _, _, <ExternalIdentityKey as RecordSelection>::Value, _, _>(
+                        AccountRecords,
+                        ExternalPrincipalMapping,
+                        ExternalPrincipalIdentity,
+                        "ExternalIdentityKey",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    ExternalMappingStatus::at("ExternalMappingStatus"),
+                    select_field::<_, _, _, <ExternalMappingStatus as RecordSelection>::Value, _, _>(
+                        AccountRecords,
+                        ExternalPrincipalMapping,
+                        ExternalPrincipalIdentity,
+                        "ExternalMappingStatus",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     ExternalPrincipal::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentityField::at("PrincipalIdentityField"),
+                    select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                        AccountRecords,
+                        Principal,
+                        PrincipalIdentity,
+                        "PrincipalIdentityField",
+                    ),
                 ),
             },
         )

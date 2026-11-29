@@ -272,14 +272,14 @@ pub fn no_demand_mutation_program(
             &admission,
             |reader, projected| {
                 reader
-                    .require_decision_field(projected, AccountStatus::at("AccountStatus"))
+                    .require_decision_field(projected, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                     .unwrap();
                 if wide {
                     let other = reader
-                        .resolve_entity(AccountStatus::at("AccountStatus"), "unrelated".to_owned())
+                        .resolve_entity(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), "unrelated".to_owned())
                         .unwrap();
                     reader
-                        .require_decision_field(&other, AccountLabel::at("AccountLabel"))
+                        .require_decision_field(&other, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"))
                         .unwrap();
                 }
             },
@@ -307,14 +307,14 @@ pub fn no_demand_mutation_program(
     effects
         .write_field(
             &account,
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
             "breadth".to_owned(),
         )
         .unwrap();
     if let Some(other) = other {
         let other = effects.existing_entity(&other).unwrap();
         effects
-            .write_field(&other, AccountLabel::at("AccountLabel"), "wide".to_owned())
+            .write_field(&other, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"), "wide".to_owned())
             .unwrap();
     }
     effects.finish().unwrap()
@@ -352,3 +352,4 @@ pub mod locality;
 #[path = "unrelated_population/mod.rs"]
 pub mod unrelated_population;
 use unrelated_population::grow_unrelated_accounts;
+use worth_query_declaration::facade::application_schema::fragment::select_field;

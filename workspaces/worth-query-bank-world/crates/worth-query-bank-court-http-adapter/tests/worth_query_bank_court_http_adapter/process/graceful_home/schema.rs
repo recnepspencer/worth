@@ -88,20 +88,20 @@ impl RailIdentityBinding {
             "RailIdentityBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    FieldSelection::<
+                    select_field::<_, _, _, WorthQueryExternalPrincipalIdentity, _, _>(
                         HomeRecords,
                         ExternalMapping,
                         ExternalIdentity,
-                        WorthQueryExternalPrincipalIdentity,
-                    >::at("ExternalIdentityField"),
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    FieldSelection::<
+                    select_field::<_, _, _, WorthQueryPrincipalMappingStatus, _, _>(
                         HomeRecords,
                         ExternalMapping,
                         ExternalIdentity,
-                        WorthQueryPrincipalMappingStatus,
-                    >::at("MappingStatusField"),
+                        "MappingStatusField",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(fragment::relation(
                     HomeRecords,
@@ -109,7 +109,10 @@ impl RailIdentityBinding {
                     MappingTarget,
                 )),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    FieldSelection::<HomeRecords, Principal, PrincipalIdentity, u64>::at(
+                    select_field::<_, _, _, u64, _, _>(
+                        HomeRecords,
+                        Principal,
+                        PrincipalIdentity,
                         "PrincipalIdentityField",
                     ),
                 ),
@@ -152,13 +155,21 @@ pub(super) fn seed(
                 WorthQueryApplicationEntityKey::new("account-row").unwrap(),
             )
             .field(
-                FieldSelection::<HomeRecords, Account, AccountIdentity, String>::at(
+                select_field::<_, _, _, String, _, _>(
+                    HomeRecords,
+                    Account,
+                    AccountIdentity,
                     "AccountNumber",
                 ),
                 "account-001".to_string(),
             )
             .field(
-                FieldSelection::<HomeRecords, Account, AccountIdentity, u64>::at("Balance"),
+                select_field::<_, _, _, u64, _, _>(
+                    HomeRecords,
+                    Account,
+                    AccountIdentity,
+                    "Balance",
+                ),
                 7,
             ),
         )

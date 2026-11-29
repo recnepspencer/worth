@@ -1,6 +1,7 @@
 //! Authoritative bootstrap gives each observer an actual record and scoped grant.
 use super::super::super::{adoption::*, schema::*};
 use super::super::capability::Disclosure;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::primary_graph::*;
 pub(super) const OBSERVER: &str = "observer";
 pub(super) const DECOY: &str = "observer-decoy";
@@ -13,12 +14,40 @@ pub(in super::super) fn seed(
                 Number::reference(),
                 WorthQueryApplicationEntityKey::new(key).unwrap(),
             )
-            .field(Key::at("Key"), key.to_owned())
-            .field(Primary::at("Primary"), Counter(17))
-            .field(Secondary::at("Secondary"), 0)
-            .field(ReadEnabled::at("ReadEnabled"), true)
-            .field(Ceiling::at("Ceiling"), 1000)
-            .field(Calculated::at("Calculated"), 0),
+            .field(
+                select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+                key.to_owned(),
+            )
+            .field(
+                select_field::<_, _, _, Counter, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "Primary",
+                ),
+                Counter(17),
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Secondary"),
+                0,
+            )
+            .field(
+                select_field::<_, _, _, bool, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "ReadEnabled",
+                ),
+                true,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"),
+                1000,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
+                0,
+            ),
         )?;
         let grant_key = format!("{key}-inspection-grant");
         let grant =

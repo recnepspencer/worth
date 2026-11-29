@@ -1,4 +1,6 @@
 use std::marker::PhantomData;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 use worth_query_consumer_values::PositiveLength;
 use worth_query_decl::facade::{
@@ -101,12 +103,23 @@ pub fn planar_output_query_definition<Schema: TopologySchemaBinding>(
 
 fn body_key_result<Schema: TopologySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<PlanarOutputQuery, PlanarOutputBodyKeySlot, Schema, BodyKey> {
-    ApplicationQueryResultFieldRef::new("body_key", BodyKey::at("BodyKey"))
+    ApplicationQueryResultFieldRef::new(
+        "body_key",
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+    )
 }
 
 fn output_value_result<Schema: TopologySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<PlanarOutputQuery, PlanarOutputValueSlot, Schema, Length> {
-    ApplicationQueryResultFieldRef::new("value", Length::at("Length"))
+    ApplicationQueryResultFieldRef::new(
+        "value",
+        select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+            TopologyRecords,
+            Body,
+            Geometry,
+            "Length",
+        ),
+    )
 }
 
 fn output_successor_result<Schema: TopologySchemaBinding>() -> ApplicationQueryResultRelationRef<
@@ -128,7 +141,10 @@ fn successor_body_key_result<Schema: TopologySchemaBinding>() -> ApplicationQuer
     Schema,
     BodyKey,
 > {
-    ApplicationQueryResultFieldRef::new("successor_body_key", BodyKey::at("BodyKey"))
+    ApplicationQueryResultFieldRef::new(
+        "successor_body_key",
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+    )
 }
 
 impl<Schema: TopologySchemaBinding> WorthQueryApplicationProjection<Schema, PlanarOutputQuery>
@@ -169,7 +185,7 @@ impl<Schema: TopologySchemaBinding> ApplicationQueryBinding<Schema>
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
 
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey")
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -192,6 +208,9 @@ impl<Schema: TopologySchemaBinding> ApplicationQueryIntent<Schema> for PlanarOut
     }
 
     fn into_scope(self) -> PlanarOutputReadScope {
-        PlanarOutputReadScope::new(BodyKey::at("BodyKey"), self.body_key)
+        PlanarOutputReadScope::new(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.body_key,
+        )
     }
 }

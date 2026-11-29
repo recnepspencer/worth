@@ -1,6 +1,7 @@
 //! Exact installed catalogue dispatch of a recursive nondefault value.
 use super::*;
 use worth_foundational::facade::{CanonicalValue, ValueShapeBody, WorthValue};
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 #[derive(Debug, PartialEq, WorthValue)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -19,7 +20,11 @@ fn recursive_installed_dispatch_has_exact_native_meaning_and_one_original_loan()
         .unwrap();
     let binding = installed
         .value_bindings()
-        .field("Node", Saved::at("value").aspect(), "value")
+        .field(
+            "Node",
+            select_field::<_, _, _, Tree, _, _>(TreeSchema, Node, Facts, "value").aspect(),
+            "value",
+        )
         .unwrap();
     let value = Tree::Branch {
         children: vec![Tree::Leaf {
@@ -61,7 +66,10 @@ fn recursive_installed_dispatch_has_exact_native_meaning_and_one_original_loan()
     let codec = meanings[0].fields()[0].codec_digest().unwrap();
     let worth_foundational::facade::AspectShape::Struct(shape) = installed
         .native_contracts()
-        .aspect("Node", Saved::at("value").aspect())
+        .aspect(
+            "Node",
+            select_field::<_, _, _, Tree, _, _>(TreeSchema, Node, Facts, "value").aspect(),
+        )
         .unwrap()
         .contract()
         .shape()

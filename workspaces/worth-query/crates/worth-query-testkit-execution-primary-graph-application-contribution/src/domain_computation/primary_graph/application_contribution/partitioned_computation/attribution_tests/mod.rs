@@ -1,6 +1,7 @@
 //! Which owner calls the sealed read set keeps for each fact, for an owner
 //! reading through the reader of a real admitted operation.
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_program::PartitionedComputation;
 use std::sync::Mutex;
 use serde::Serialize;
@@ -36,8 +37,6 @@ use crate::domain_computation::primary_graph::tests::application_attempt::resolv
 use crate::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 use crate::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
 use crate::domain_computation::primary_graph::tests::fixture::Account;
-use crate::domain_computation::primary_graph::tests::fixture::AccountLabel;
-use crate::domain_computation::primary_graph::tests::fixture::AccountStatus;
 use crate::domain_computation::primary_graph::tests::fixture::IdentityExecutionSchema as Schema;
 use crate::domain_computation::primary_graph::tests::fixture::TouchAccountOperation;
 use worth_query_execution::facade::domain_computation::WorthQueryInvariantEntityIdentity;
@@ -145,7 +144,15 @@ impl WorthQueryPartitionedComputationOwner<Schema, Feature, Computation> for Own
     ) -> Result<WorthQueryComputationPartitionPlan<Number>, WorthQueryComputationInputDenial<u32>>
     {
         if matches!(self.status, StatusReadBy::Membership) {
-            reader.field(account, AccountStatus::at("AccountStatus"))?;
+            reader.field(
+                account,
+                select_field::<_, _, _, String, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                    Account,
+                    crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                    "AccountStatus",
+                ),
+            )?;
         }
         Ok(WorthQueryComputationPartitionPlan::keyed(
             [3, 1, 2].map(Number),
@@ -160,7 +167,15 @@ impl WorthQueryPartitionedComputationOwner<Schema, Feature, Computation> for Own
         item: &Number,
     ) -> Result<Parity, WorthQueryComputationInputDenial<u32>> {
         if matches!(self.status, StatusReadBy::ItemKeys) {
-            reader.field(account, AccountStatus::at("AccountStatus"))?;
+            reader.field(
+                account,
+                select_field::<_, _, _, String, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                    Account,
+                    crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                    "AccountStatus",
+                ),
+            )?;
         }
         Ok(Parity(item.0 % 2))
     }
@@ -171,7 +186,15 @@ impl WorthQueryPartitionedComputationOwner<Schema, Feature, Computation> for Own
         account: &Root,
         partition: WorthQueryComputationPartitionMembers<'_, Parity, Number>,
     ) -> Result<u64, WorthQueryComputationInputDenial<u32>> {
-        reader.field(account, AccountLabel::at("AccountLabel"))?;
+        reader.field(
+            account,
+            select_field::<_, _, _, String, _, _>(
+                crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                Account,
+                crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                "AccountLabel",
+            ),
+        )?;
         self.gathered.lock().unwrap().push(partition.identity());
         Ok(partition.items().map(|(_, item)| item.0).sum())
     }
@@ -252,7 +275,7 @@ pub fn routed(
                         }
                         if handler_reads_status {
                             reader
-                                .require_decision_field(root, AccountStatus::at("AccountStatus"))
+                                .require_decision_field(root, select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                                 .unwrap();
                         }
                     },

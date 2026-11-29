@@ -1,4 +1,8 @@
+use bank_domain::schema::{Account, AccountRecords, AccountState};
 pub(crate) use worth_query_bank_testkit_server::facade::ordinary_mutations::preconditions::*;
+use worth_query_host::facade::declaration::application_schema::fragment::{
+    select_field, RecordSelection,
+};
 
 #[test]
 fn ordinary_send_money_carries_typed_preconditions_through_retry_receipts() {
@@ -20,11 +24,24 @@ fn ordinary_send_money_carries_typed_preconditions_through_retry_receipts() {
         .mutate(mutations::send_money(send.clone()))
         .as_principal(&owner)
         .expect_version(
-            AccountingRevision::at("AccountingRevision"),
+            select_field::<_, _, _, <AccountingRevision as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "AccountingRevision",
+            ),
             before.accounting_revision(),
         )
         .unwrap()
-        .expect_fact(Status::at("Status"), AccountStatus::Closed)
+        .expect_fact(
+            select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "Status",
+            ),
+            AccountStatus::Closed,
+        )
         .unwrap()
         .controls(BankMutationControls::new(
             request_scope(),
@@ -62,11 +79,24 @@ fn ordinary_send_money_carries_typed_preconditions_through_retry_receipts() {
         .mutate(mutations::send_money(send.clone()))
         .as_principal(&owner)
         .expect_version(
-            AccountingRevision::at("AccountingRevision"),
+            select_field::<_, _, _, <AccountingRevision as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "AccountingRevision",
+            ),
             before.accounting_revision(),
         )
         .unwrap()
-        .expect_fact(Status::at("Status"), before.status())
+        .expect_fact(
+            select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "Status",
+            ),
+            before.status(),
+        )
         .unwrap()
         .controls(BankMutationControls::new(
             request_scope(),
@@ -102,11 +132,24 @@ fn ordinary_send_money_carries_typed_preconditions_through_retry_receipts() {
         .mutate(mutations::send_money(send.clone()))
         .as_principal(&owner)
         .expect_version(
-            AccountingRevision::at("AccountingRevision"),
+            select_field::<_, _, _, <AccountingRevision as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "AccountingRevision",
+            ),
             before.accounting_revision(),
         )
         .unwrap()
-        .expect_fact(Status::at("Status"), before.status())
+        .expect_fact(
+            select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "Status",
+            ),
+            before.status(),
+        )
         .unwrap()
         .controls(BankMutationControls::new(
             request_scope(),
@@ -164,11 +207,24 @@ fn ordinary_send_money_carries_typed_preconditions_through_retry_receipts() {
         .mutate(mutations::send_money(send))
         .as_principal(&owner)
         .expect_version(
-            AccountingRevision::at("AccountingRevision"),
+            select_field::<_, _, _, <AccountingRevision as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "AccountingRevision",
+            ),
             before.accounting_revision().next().unwrap(),
         )
         .unwrap()
-        .expect_fact(Status::at("Status"), before.status())
+        .expect_fact(
+            select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "Status",
+            ),
+            before.status(),
+        )
         .unwrap()
         .controls(BankMutationControls::new(
             request_scope(),

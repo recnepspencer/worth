@@ -19,8 +19,7 @@ use worth_query_host::facade::{
     application_installation::ApplicationBuildIdentity,
     domain::WorthQueryInstalledApplicationSchema,
     primary_graph::*,
-    worth_query_application_contribution, worth_query_application_program,
-    WorthQueryApplicationHome, WorthQueryHomeConfig,
+    worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
 };
 
 use super::handler::NoteDeskHandler;
@@ -37,7 +36,7 @@ impl ApplicationFeature<DeskSchema> for DeskFeature {
     const IDENTITY: &'static str = "body-admission-time.dx.feature.v1";
 }
 
-worth_query_application_contribution! {
+worth_query_application_program! {
     pub feature DeskActions<DeskSchema> for DeskFeature => DeskRuntime {
         query(ReadTicketBinding) { definition: ReadTicketQuery::definition(); };
         query(ReadEntryBinding) { definition: ReadEntryQuery::definition(); };

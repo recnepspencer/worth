@@ -1,5 +1,6 @@
 //! Ordinary current queries independently observe the optional native link.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 #[derive(Clone, Debug, WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
 pub struct Row {
@@ -15,19 +16,28 @@ pub struct AnnotationSlot;
 worth_query_portable_type!(AnnotationSlot => "native-record-patterns.sparse.annotation-slot.v1");
 fn annotation(
 ) -> ApplicationQueryOptionalAspectFieldRef<Query, AnnotationSlot, Schema, AnnotationValue> {
-    ApplicationQueryOptionalAspectFieldRef::new("annotation", AnnotationValue::at("Value"))
+    ApplicationQueryOptionalAspectFieldRef::new(
+        "annotation",
+        select_field::<_, _, _, u64, _, _>(PatternModel, Record, Annotation, "Value"),
+    )
 }
 pub struct NoteSlot;
 worth_query_portable_type!(NoteSlot => "native-record-patterns.sparse.note-slot.v1");
 fn note() -> ApplicationQueryOptionalResultFieldRef<Query, NoteSlot, Schema, AnnotationNote> {
-    ApplicationQueryOptionalResultFieldRef::new("note", AnnotationNote::at("Note"))
+    ApplicationQueryOptionalResultFieldRef::new(
+        "note",
+        select_field::<_, _, _, u64, _, _>(PatternModel, Record, Annotation, "Note"),
+    )
 }
 pub struct Links;
 pub struct TargetKey;
 worth_query_portable_type!(Links => "native-record-patterns.sparse.links-slot.v1");
 worth_query_portable_type!(TargetKey => "native-record-patterns.sparse.target-key-slot.v1");
 fn target_key() -> ApplicationQueryResultFieldRef<Query, TargetKey, Schema, Key> {
-    ApplicationQueryResultFieldRef::new("key", Key::at("Key"))
+    ApplicationQueryResultFieldRef::new(
+        "key",
+        select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+    )
 }
 fn links() -> ApplicationQueryResultRelationRef<
     Query,
@@ -103,7 +113,7 @@ impl ApplicationQueryBinding<Schema> for Binding {
     const IDENTITY: &'static str = "native-record-patterns.sparse.link-binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> Key {
-        Key::at("Key")
+        select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -122,6 +132,9 @@ impl ApplicationQueryIntent<Schema> for Read {
         ApplicationQueryParameterSet::new()
     }
     fn into_scope(self) -> Scope {
-        Scope::new(Key::at("Key"), self.key)
+        Scope::new(
+            select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+            self.key,
+        )
     }
 }

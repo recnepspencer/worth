@@ -2,6 +2,8 @@
 use super::schema::*;
 use crate::{Count, Parameter};
 use worth_query_consumer_values::PositiveCount;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::application_schema::*;
 use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::application_installation::ApplicationBuildIdentity;
@@ -62,7 +64,7 @@ pub(super) fn install() -> World {
                     Parameter::reference(),
                     WorthQueryApplicationEntityKey::new("parameter-1").unwrap(),
                 )
-                .field(Count::at("value"), PositiveCount::new(7).unwrap()),
+                .field(select_field::<_, _, _, <Count as RecordSelection>::Value, _, _>(crate::ParameterModel, Parameter, crate::ParameterValue, "value"), PositiveCount::new(7).unwrap()),
             )?;
             bootstrap.bind_relation(WorthQueryApplicationRelationSeed::new(
                 ParameterOwner::reference(),

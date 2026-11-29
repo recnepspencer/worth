@@ -1,5 +1,7 @@
 //! The six editable bodies and their successor rings for checkpoint recovery.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 pub(in crate::checkpoint_recovery) fn seed_cycle<Schema: TopologySchemaBinding>(
     graph: &mut WorthQueryPrimaryGraphBootstrap<Schema>,
@@ -16,12 +18,44 @@ pub(in crate::checkpoint_recovery) fn seed_cycle<Schema: TopologySchemaBinding>(
         graph
             .bind_entity(
                 WorthQueryApplicationEntitySeed::new(Body::reference::<Schema>(), entity_key(&key))
-                    .field(BodyKey::at("BodyKey"), key.clone())
+                    .field(
+                        select_field::<_, _, _, String, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "BodyKey",
+                        ),
+                        key.clone(),
+                    )
                     // The initial performed publication writes an equal derived
                     // value; native revisions still decide whether it can reuse.
-                    .field(Length::at("Length"), length(y + 1))
-                    .field(PositionX::at("PositionX"), length(x))
-                    .field(PositionY::at("PositionY"), length(y)),
+                    .field(
+                        select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                            TopologyRecords,
+                            Body,
+                            Geometry,
+                            "Length",
+                        ),
+                        length(y + 1),
+                    )
+                    .field(
+                        select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "PositionX",
+                        ),
+                        length(x),
+                    )
+                    .field(
+                        select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "PositionY",
+                        ),
+                        length(y),
+                    ),
             )
             .unwrap();
         principal_bootstrap::link_body_editor(graph, &key);

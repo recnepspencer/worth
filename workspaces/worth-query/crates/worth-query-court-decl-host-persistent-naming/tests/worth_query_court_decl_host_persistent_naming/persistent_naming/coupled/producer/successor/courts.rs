@@ -9,6 +9,7 @@ use super::*;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use worth_query_decl::facade::application_naming::{NameSelection, ResolvedName};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::application_naming::WorthQueryDecisionNameDenial;
 
 /// What one round's decision read, each read's own outcome.
@@ -61,9 +62,18 @@ pub(super) fn decide(
         return Ok(None);
     };
     let exact = NameSelection::Exact;
-    let member = reader.resolve_entity(MemberKey::at("MemberKey"), plan.member.clone())?;
-    let from = reader.resolve_entity(MemberKey::at("MemberKey"), "direct".to_owned())?;
-    let to = reader.resolve_entity(MemberKey::at("MemberKey"), "nested".to_owned())?;
+    let member = reader.resolve_entity(
+        select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"),
+        plan.member.clone(),
+    )?;
+    let from = reader.resolve_entity(
+        select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"),
+        "direct".to_owned(),
+    )?;
+    let to = reader.resolve_entity(
+        select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"),
+        "nested".to_owned(),
+    )?;
     let seam = reader
         .relations_from(Seam::reference(), &from)
         .map_err(HandlerExecutionDenial::new)?

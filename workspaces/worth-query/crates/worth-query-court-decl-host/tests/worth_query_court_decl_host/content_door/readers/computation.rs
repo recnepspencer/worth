@@ -1,6 +1,8 @@
 //! One partition gathers the actual content field through its lent reader.
 use super::super::*;
 use worth_query_declaration::facade::application_program::PartitionedComputation;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 pub struct Port;
 impl ApplicationOutputPort<Schema, world::Feature> for Port {
     type Value = operation::ResultBinding;
@@ -104,7 +106,15 @@ impl WorthQueryPartitionedComputationOwner<Schema, world::Feature, Computation> 
             assert!(matches!(
                 reader.content(
                     &input.entity,
-                    content_field(Values::at("Values"), codec::Impostor)
+                    content_field(
+                        select_field::<_, _, _, <Values as RecordSelection>::Value, _, _>(
+                            ContentModel,
+                            Record,
+                            Samples,
+                            "Values"
+                        ),
+                        codec::Impostor
+                    )
                 ),
                 Err(ContentReadDenial::BindingContractMismatch)
             ));

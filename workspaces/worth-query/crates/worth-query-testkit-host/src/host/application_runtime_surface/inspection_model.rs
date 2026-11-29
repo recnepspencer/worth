@@ -3,6 +3,7 @@ use super::{
     Account, AccountIdentity, AccountNumber, ExternalMapping, HostIdentitySchema, IdentityBinding,
     Principal,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_query::{
         ApplicationQueryBasisSupport, ApplicationQueryCardinality,
@@ -42,7 +43,15 @@ worth_query_application_query!(
 
 pub(super) fn number_result<Q>(
 ) -> ApplicationQueryResultFieldRef<Q, NumberSlot, HostIdentitySchema, AccountNumber> {
-    ApplicationQueryResultFieldRef::new("number", AccountNumber::at("AccountNumber"))
+    ApplicationQueryResultFieldRef::new(
+        "number",
+        select_field::<_, _, _, String, _, _>(
+            super::IdentityModel,
+            Account,
+            AccountIdentity,
+            "AccountNumber",
+        ),
+    )
 }
 
 pub(super) fn definition() -> ApplicationQueryDefinitionBuilder<
@@ -100,7 +109,7 @@ worth_query_query_binding!(
     principal IdentityBinding, mapping ExternalMapping, principal_entity Principal,
         principal_identity u64, identity_binding worth_query_decl::facade::application_schema::U64ApplicationValueBinding,
     scope AccountNumber,
-    field AccountNumber::at("AccountNumber"),
+    field select_field::<_, _, _, String, _, _>(super::IdentityModel, Account, AccountIdentity, "AccountNumber"),
     value AccountRead::into_number,
     limits results 1
 );

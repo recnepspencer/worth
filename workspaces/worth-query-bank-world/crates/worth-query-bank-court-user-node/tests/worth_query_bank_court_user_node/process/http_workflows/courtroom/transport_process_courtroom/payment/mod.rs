@@ -1,8 +1,3 @@
-#![allow(
-    clippy::result_large_err,
-    reason = "Transport payment courts retain complete native workflow and cleanup refusal owners"
-)]
-
 pub(crate) use worth_query_bank_testkit_courtroom::facade::transport_process_courtroom::payment::*;
 
 pub(crate) mod cancellation;
@@ -153,12 +148,9 @@ async fn completed_payment_callback_waits_for_fresh_workflow_advance() {
     });
     assert!(matches!(
         revoked,
-        Err(BankApprovedPaymentWorkflowError::Advance(
-            WorthQueryWorkflowAdvancePreparationDenial::AwaitingActor(ref required)
-        )) if required.instance() == instance.entity_id()
+        Err(BankApprovedPaymentWorkflowError::Advance(cause)) if matches!(cause.as_ref(), WorthQueryWorkflowAdvancePreparationDenial::AwaitingActor(required) if required.instance() == instance.entity_id()
             && required.denial().kind()
-                == WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::CapabilityAuthorizationMissing)
-    ));
+                == WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::CapabilityAuthorizationMissing))));
     tokio::task::block_in_place(|| {
         authority::restore_approver(
             &runtime,

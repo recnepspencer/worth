@@ -1,5 +1,6 @@
 //! Rebuild the genuine output role and both exact retained membership endpoints.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub(super) fn complete(
     world: &host::Host,
     suspended: WorthQuerySuspendedGeneratedOutput,
@@ -33,15 +34,23 @@ pub(super) fn with_bounds(
     reconstruction
         .field(
             &item,
-            ItemIdentity::at("ItemIdentity"),
+            select_field::<_, _, _, String, _, _>(CatalogRecords, Item, ItemFacts, "ItemIdentity"),
             "generated-item".to_owned(),
         )
         .unwrap();
     reconstruction
-        .field(&item, ItemName::at("ItemName"), name.to_owned().into())
+        .field(
+            &item,
+            select_field::<_, _, _, CatalogName, _, _>(CatalogRecords, Item, ItemFacts, "ItemName"),
+            name.to_owned().into(),
+        )
         .unwrap();
     reconstruction
-        .field(&item, ItemEnabled::at("ItemEnabled"), true)
+        .field(
+            &item,
+            select_field::<_, _, _, bool, _, _>(CatalogRecords, Item, ItemFacts, "ItemEnabled"),
+            true,
+        )
         .unwrap();
     reconstruction
         .field(&item, bounds::ItemBounds::at("ItemBounds"), coordinates)

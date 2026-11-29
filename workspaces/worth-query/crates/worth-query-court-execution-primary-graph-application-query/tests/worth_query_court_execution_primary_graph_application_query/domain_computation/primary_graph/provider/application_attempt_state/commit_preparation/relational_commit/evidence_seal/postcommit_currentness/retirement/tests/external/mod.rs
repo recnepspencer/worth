@@ -1,5 +1,5 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::provider::application_attempt_state::commit_preparation::relational_commit::evidence_seal::postcommit_currentness::retirement::tests::*;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ActivityIdentity;
 use worth_relational::facade::transactions::DeleteRelationIntent;
 use worth_relational::facade::transactions::RelationMutationIntent;
 
@@ -21,7 +21,7 @@ fn external_pair_and_adjacency_remain_current_after_owned_endpoint_retirement() 
             let owned = selected
                 .resolve_entity(
                     &host_custody.phase_for_application_for_test(&world.application),
-                    ActivityIdentity::at("ActivityIdentity"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Activity, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ActivityFacts, "ActivityIdentity"),
                     "activity-primary".to_owned(),
                     &live_scope(),
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -42,7 +42,7 @@ fn external_pair_and_adjacency_remain_current_after_owned_endpoint_retirement() 
                 .kind_for_test();
             let kind = (*graph
                 .layout_for_test())
-                .entity_kind_for_test(ActivityIdentity::at("ActivityIdentity").entity())
+                .entity_kind_for_test(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Activity, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ActivityFacts, "ActivityIdentity").entity())
                 .unwrap();
             let relations = graph.integration_handle_for_test().with_runtime(&phase.borrowed_request_for_test(), |runtime| {
                 worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::fact::adjacency::observe_adjacency(

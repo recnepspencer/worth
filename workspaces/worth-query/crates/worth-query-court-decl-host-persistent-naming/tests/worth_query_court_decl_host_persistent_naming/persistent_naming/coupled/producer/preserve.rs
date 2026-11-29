@@ -2,12 +2,13 @@
 //! place. It writes their values and creates nothing, so it names nothing:
 //! both members keep the names the Initial minted.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 worth_query_operation!(pub PiecesPreserve for Schema, input InputBinding; access {
     read_entities: [Model, Member];
-    read_fields: [ModelKey::at("ModelKey"), ModelValue::at("ModelValue"), MemberKey::at("MemberKey"), MemberValue::at("MemberValue")];
+    read_fields: [ModelKey::at("ModelKey"), ModelValue::at("ModelValue"), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
     read_relations: [ModelMember, Seam];
-    writes: [MemberValue::at("MemberValue")];
+    writes: [select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
 });
 pub type Operation = PiecesPreserve;
 pub struct Outputs;
@@ -64,8 +65,14 @@ impl OperationHandler<Schema, Binding> for Handler {
                 super::initial::Binding,
                 super::initial::Secondary,
             >()?;
-            reader.field(&primary, MemberValue::at("MemberValue"))?;
-            reader.field(&secondary, MemberValue::at("MemberValue"))?;
+            reader.field(
+                &primary,
+                select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),
+            )?;
+            reader.field(
+                &secondary,
+                select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),
+            )?;
             Ok::<_, HandlerExecutionDenial>(Decision {
                 primary: reader.mutation_target(&primary)?,
                 secondary: reader.mutation_target(&secondary)?,
@@ -86,15 +93,25 @@ impl OperationHandler<Schema, Binding> for Handler {
         let result = (|| {
             let primary = writer.projected_entity(&decision.primary)?;
             let secondary = writer.projected_entity(&decision.secondary)?;
-            writer.write_field(&primary, MemberValue::at("MemberValue"), input.value)?;
-            writer.write_field(&secondary, MemberValue::at("MemberValue"), input.value + 1)?;
+            writer.write_field(
+                &primary,
+                select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),
+                input.value,
+            )?;
+            writer.write_field(
+                &secondary,
+                select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),
+                input.value + 1,
+            )?;
             writer.preserve_output::<Primary>(&primary)?;
             writer.preserve_output::<Secondary>(&secondary)?;
             Ok::<_, WorthQueryApplicationAttemptDenial>(())
         })();
         match result {
             Ok(()) => Ok(edit::Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

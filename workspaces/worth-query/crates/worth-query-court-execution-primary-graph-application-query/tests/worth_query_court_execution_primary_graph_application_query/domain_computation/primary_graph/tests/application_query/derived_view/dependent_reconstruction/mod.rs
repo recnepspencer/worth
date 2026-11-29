@@ -1,4 +1,5 @@
 //! A first native row supplies another root's scope on the same issued basis.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_query::derived_view::*;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world_with_label;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::application_queries::AccountSummaryResult;
@@ -96,7 +97,7 @@ pub fn journey(case: Case) {
         let principal = selected.resolve_authenticated_principal(
             &phase, &world.binding, &external, &scope, WorthQueryPrincipalResolutionMode::Ordinary,
         ).unwrap();
-        let root = selected.resolve_entity(&phase, AccountStatus::at("AccountStatus"), "open".into(),
+        let root = selected.resolve_entity(&phase, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), "open".into(),
             &scope, WorthQueryPrincipalResolutionMode::Ordinary).unwrap();
         let sibling = (case == Case::ForeignBasis).then(|| {
             let fork = world.application.branches().fork(world.application.current_world())
@@ -152,7 +153,7 @@ pub fn journey(case: Case) {
                 request, &view, selected.product(), &membership,
                 |row| row.members.iter().map(|root| (*root, row.tag.clone())).collect(), &batch,
                 |_: &String, read| {
-                    let local = selected.resolve_entity(&phase, AccountStatus::at("AccountStatus"), "open".into(),
+                    let local = selected.resolve_entity(&phase, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), "open".into(),
                         &scope, WorthQueryPrincipalResolutionMode::Ordinary).unwrap();
                     let access = WorthQueryApplicationQueryAccessContext::new(&principal, &local);
                     let plan = selected.retain_selection_for_test(&issued).unwrap().admit_application_query(
@@ -175,7 +176,7 @@ pub fn journey(case: Case) {
                     let principal = if failure && case == Case::ForeignBasis { sibling_principal.as_ref().unwrap() } else { &principal };
                     let local_scope = if failure && case == Case::ForeignRequest { &foreign_scope } else { &scope };
                     let selector = if failure && case == Case::WrongScope { "open" } else { first.label() };
-                    let local = selected.resolve_entity(&phase, AccountStatus::at("AccountStatus"), selector.to_owned(),
+                    let local = selected.resolve_entity(&phase, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), selector.to_owned(),
                         local_scope, WorthQueryPrincipalResolutionMode::Ordinary).unwrap();
                     assert!(failure && case == Case::WrongScope || local.entity_id_for_test() != root.entity_id_for_test());
                     let access = WorthQueryApplicationQueryAccessContext::new(principal, &local);
@@ -206,7 +207,7 @@ pub fn journey(case: Case) {
                     if failure && case == Case::AfterProjection { cancellation.cancel(); }
                     if failure && case == Case::StaleProduct {
                         let graph = (*world.application.runtime_for_test()).primary_graph_for_test().unwrap();
-                        let field = AccountLabel::at("AccountLabel");
+                        let field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
                         let locator = (*graph.layout_for_test()).field_locator_for_test(field.entity(), field.aspect(), field.field()).unwrap().clone();
                         let prepared = graph.managed_derived_views_for_test().prepare_publication_for_test(
                             publication_basis(selected.product()),

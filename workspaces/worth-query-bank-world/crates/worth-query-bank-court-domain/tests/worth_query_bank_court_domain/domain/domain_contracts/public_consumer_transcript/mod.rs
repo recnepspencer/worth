@@ -1,3 +1,5 @@
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
+use bank_domain::schema::{Account, AccountAuthorization, AccountProfile, AccountRecords, AccountState, AuthorizationScope, Identity, PaymentIntent, PaymentRecords, PaymentState, Posting, PostingIdentity, PostingValue};
 pub(crate) use worth_query_bank_testkit_domain::facade::domain_contracts::public_consumer_transcript::*;
 
 #[test]
@@ -5,11 +7,49 @@ fn installed_read_and_directional_traversal_authoring_are_usable() {
     let (index, bank) = installed_bank();
     let read = bank
         .query(Account::reference())
-        .project(AccountIdentity::at("AccountIdentity"))
-        .project(AccountDisplayName::at("AccountDisplayName"))
-        .project(AccountingRevision::at("AccountingRevision"))
+        .project(select_field::<
+            _,
+            _,
+            _,
+            <AccountIdentity as RecordSelection>::Value,
+            _,
+            _,
+        >(
+            AccountRecords, Account, Identity, "AccountIdentity"
+        ))
+        .project(select_field::<
+            _,
+            _,
+            _,
+            <AccountDisplayName as RecordSelection>::Value,
+            _,
+            _,
+        >(
+            AccountRecords,
+            Account,
+            AccountProfile,
+            "AccountDisplayName",
+        ))
+        .project(select_field::<
+            _,
+            _,
+            _,
+            <AccountingRevision as RecordSelection>::Value,
+            _,
+            _,
+        >(
+            AccountRecords,
+            Account,
+            AccountState,
+            "AccountingRevision",
+        ))
         .where_equal(
-            Status::at("Status"),
+            select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "Status",
+            ),
             encoded::<AccountStatusBinding>(AccountStatus::Open),
         )
         .build()
@@ -24,7 +64,16 @@ fn installed_read_and_directional_traversal_authoring_are_usable() {
     let owned = bank
         .query(Principal::reference())
         .traverse(PersonalOwner::reference())
-        .project(AccountIdentity::at("AccountIdentity"))
+        .project(select_field::<
+            _,
+            _,
+            _,
+            <AccountIdentity as RecordSelection>::Value,
+            _,
+            _,
+        >(
+            AccountRecords, Account, Identity, "AccountIdentity"
+        ))
         .build()
         .unwrap();
     assert_eq!(owned.current_entity(), "Account");
@@ -46,7 +95,12 @@ fn installed_money_mutation_and_effect_program_are_usable() {
         .create(JournalEntry::reference())
         .create(Posting::reference())
         .set(
-            PostingAmount::at("PostingAmount"),
+            select_field::<_, _, _, <PostingAmount as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                Posting,
+                PostingValue,
+                "PostingAmount",
+            ),
             encoded::<SignedUsdMoneyBinding>(SignedMoney::<USD>::from_minor(-1_250)),
         )
         .build()
@@ -87,7 +141,12 @@ fn installed_approval_grant_and_revoke_programs_are_usable() {
         .link(PaymentApproval::reference())
         .link(ApprovalPrincipal::reference())
         .set(
-            PaymentStatusField::at("PaymentStatusField"),
+            select_field::<_, _, _, <PaymentStatusField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentState,
+                "PaymentStatusField",
+            ),
             encoded::<PaymentStatusBinding>(PaymentStatus::Committed),
         )
         .build()
@@ -105,7 +164,12 @@ fn installed_approval_grant_and_revoke_programs_are_usable() {
         .link(AccountAuthorizedUser::reference())
         .link(AuthorizationAccount::reference())
         .set(
-            AuthorizationRole::at("AuthorizationRole"),
+            select_field::<_, _, _, <AuthorizationRole as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                AccountAuthorization,
+                AuthorizationScope,
+                "AuthorizationRole",
+            ),
             encoded::<CustomerRoleBinding>(CustomerRole::Viewer),
         )
         .build()
@@ -131,7 +195,12 @@ fn installed_approval_grant_and_revoke_programs_are_usable() {
 fn read_only_fields_and_foreign_currency_bindings_are_denied_independently() {
     let (_, bank) = installed_bank();
     let (from, recipient, amount) = transfer_values();
-    let read_only = PostingIdentityField::at("PostingIdentityField");
+    let read_only = select_field::<_, _, _, <PostingIdentityField as RecordSelection>::Value, _, _>(
+        PaymentRecords,
+        Posting,
+        PostingIdentity,
+        "PostingIdentityField",
+    );
     let denial = bank
         .operation(SendMoneyOperation::reference())
         .input(SendMoney {

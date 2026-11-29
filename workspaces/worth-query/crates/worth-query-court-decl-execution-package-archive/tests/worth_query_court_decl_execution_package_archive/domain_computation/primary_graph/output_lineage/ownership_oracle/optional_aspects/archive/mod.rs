@@ -1,5 +1,6 @@
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::*;
 use worth_foundational::facade::AbsenceLaw;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_installation::facade::*;
 use worth_query_package_archive::facade::*;
 pub fn roundtrip<Schema: BirthSchema>() {
@@ -58,7 +59,16 @@ pub fn roundtrip<Schema: BirthSchema>() {
     assert_eq!(
         installed
             .native_contracts()
-            .aspect("OutputNode", Note::at("Note").aspect())
+            .aspect(
+                "OutputNode",
+                select_field::<NodeRecords, OutputNode, _, String, _, _>(
+                    NodeRecords,
+                    OutputNode,
+                    NodeFacts,
+                    "Note"
+                )
+                .aspect()
+            )
             .unwrap()
             .contract()
             .absence(),

@@ -1,4 +1,5 @@
 //! Canonical work refusal with two distinct roots and actual parallel dispatch.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::application_query::derived_view::registration::collection::pair::reconstruct_parallel::read_ceiling_tests::*;
 #[test]
 fn parallel_read_request_exhaustion_keeps_a_canonical_prefix_and_releases_memory() {
@@ -42,7 +43,12 @@ fn parallel_read_request_exhaustion_keeps_a_canonical_prefix_and_releases_memory
                 selected
                     .resolve_entity(
                         &phase,
-                        AccountStatus::at("AccountStatus"),
+                        select_field::<_, _, _, String, _, _>(
+                            ExecutionRecords,
+                            Account,
+                            AccountPolicy,
+                            "AccountStatus",
+                        ),
                         status.to_owned(),
                         &scope,
                         WorthQueryPrincipalResolutionMode::Ordinary,

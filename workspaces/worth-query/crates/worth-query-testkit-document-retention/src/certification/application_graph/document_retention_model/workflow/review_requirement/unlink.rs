@@ -1,6 +1,7 @@
 //! A real native unlink lets the certification court observe relation ABA.
 
 use super::super::operation_authorization;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{worth_query_operation_reads, worth_query_operation_unlinks};
 pub use worth_query_host::facade::worth_query_operation;
 pub use worth_query_host::facade::worth_query_structured_value_binding;
@@ -23,7 +24,6 @@ worth_query_structured_value_binding!(pub ReviewRequirementUnlinkedBinding for R
 
 pub struct UnlinkReviewRequirementBinding;
 impl ApplicationMutationBinding<DocumentRetentionSchema> for UnlinkReviewRequirementBinding {
-
     type Input = ReviewRequirementInput;
     type InputBinding = ReviewRequirementInputBinding;
     type Result = ReviewRequirementUnlinked;
@@ -49,7 +49,12 @@ impl ApplicationMutationBinding<DocumentRetentionSchema> for UnlinkReviewRequire
         "worth.query.certification.review-requirement-unlink-command.v1";
 
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            crate::facade::document_retention_model::record_history::RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         DocumentRetentionSchema,
@@ -74,7 +79,12 @@ impl ApplicationMutationIntent<DocumentRetentionSchema> for UnlinkReviewRequirem
     }
     fn scope_binding(&self) -> ReviewRequirementScope {
         ReviewRequirementScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                crate::facade::document_retention_model::record_history::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.input.resource.clone(),
         )
     }
@@ -96,14 +106,24 @@ impl OperationHandler<DocumentRetentionSchema, UnlinkReviewRequirementBinding>
         >,
     ) -> Result<ReviewRequirementTargets, HandlerFailure<ReviewRequirementDenial>> {
         let resource = match reader.resolve_entity(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                crate::facade::document_retention_model::record_history::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             input.resource.clone(),
         ) {
             Ok(value) => value,
             Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         let related = match reader.resolve_entity(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                crate::facade::document_retention_model::record_history::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             input.related.clone(),
         ) {
             Ok(value) => value,
@@ -111,9 +131,15 @@ impl OperationHandler<DocumentRetentionSchema, UnlinkReviewRequirementBinding>
         };
         match reader.relations_from(ReviewRequired::reference(), &resource) {
             Ok(relations) if relations.len() == 1 && relations[0].to() == &related => {}
-            Ok(_) => return Err(HandlerFailure::Domain(ReviewRequirementDenial::RelationMismatch)),
+            Ok(_) => {
+                return Err(HandlerFailure::Domain(
+                    ReviewRequirementDenial::RelationMismatch,
+                ))
+            }
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         }
         let resource = match reader.mutation_target(&resource) {
@@ -136,18 +162,24 @@ impl OperationHandler<DocumentRetentionSchema, UnlinkReviewRequirementBinding>
         let resource = match writer.projected_entity(&decision.resource) {
             Ok(value) => value,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         };
         let related = match writer.projected_entity(&decision.related) {
             Ok(value) => value,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         };
         match writer.unlink(ReviewRequired::reference(), &resource, &related) {
             Ok(()) => Ok(ReviewRequirementUnlinked),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }
@@ -167,7 +199,12 @@ pub fn declare(
         .operation_projection_work_budget(operation, 32)
         .operation_read_field(
             operation,
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                crate::facade::document_retention_model::record_history::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
         )
         .operation_read_relation(operation, ReviewRequired::reference())
         .operation_unlink(operation, ReviewRequired::reference())

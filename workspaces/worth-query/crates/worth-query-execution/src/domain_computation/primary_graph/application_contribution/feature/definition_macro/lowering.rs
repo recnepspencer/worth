@@ -1,4 +1,4 @@
-//! Lowering of accumulated `worth_query_application_contribution!` members to
+//! Lowering of accumulated `worth_query_application_program!` members to
 //! the definition, its runtime and the public feature traits.
 
 #[doc(hidden)]

@@ -1,7 +1,8 @@
 //! Candidate publication consumes the original checked owner's decision.
-use worth_query_host::facade::primary_graph::HandlerFailure;
 use super::*;
 use members::{Quantity, QuantityKey, QuantitySnapshot};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_host::facade::primary_graph::HandlerFailure;
 type Run<B> = Box<
     dyn Fn(
             &mut DecisionReader<'_, '_, '_, Schema, B>,
@@ -42,7 +43,7 @@ macro_rules! handler {
                         ));
                     }
                 }
-                match reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone()) {
+                match reader.resolve_entity(select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"), input.scope_key.clone()) {
                     Ok(root) => (self.0)(reader, &root),
                     Err(error) => {
                         WorthQueryDecisionPlan::immediate(HandlerResult::ExecutionDenied(error))

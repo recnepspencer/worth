@@ -1,7 +1,3 @@
-#![allow(
-    clippy::result_large_err,
-    reason = "A refused Home attachment hands back the original runtime and its owners without allocating on failure"
-)]
 //! Attach Bank command and workflow owners to the actual fresh or readmitted Home.
 use super::*;
 use worth_query_host::facade::{WorthQueryApplicationHome, WorthQueryApplicationHomeOpenRefused};
@@ -11,7 +7,7 @@ pub enum BankHomeOpenRefused {
     Advancement(worth_query_host::facade::application_contribution::WorthQueryAdvancementDenial),
     Open(Box<WorthQueryApplicationHomeOpenRefused<BankSchema, BankApplication>>),
     Attachment {
-        home: WorthQueryApplicationHome<BankSchema, BankApplication>,
+        home: Box<WorthQueryApplicationHome<BankSchema, BankApplication>>,
         cause: BankIdentityRuntimeBuildError,
     },
 }
@@ -56,7 +52,12 @@ fn attach(
     })();
     let (binding, approval, workflow) = match prepared {
         Ok(prepared) => prepared,
-        Err(cause) => return Err(BankHomeOpenRefused::Attachment { home, cause }),
+        Err(cause) => {
+            return Err(BankHomeOpenRefused::Attachment {
+                home: Box::new(home),
+                cause,
+            })
+        }
     };
     let projection = home.retain_invariant_projection_authority();
     super::super::BankIdentityRuntimeWorkflowBinding::new(

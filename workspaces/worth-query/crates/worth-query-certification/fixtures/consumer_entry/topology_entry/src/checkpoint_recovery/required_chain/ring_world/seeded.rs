@@ -1,6 +1,8 @@
 //! The seeded rings.
 
 use super::{super::*, key};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
     WorthQueryApplicationRelationSeed, WorthQueryPrimaryGraphBootstrap,
@@ -32,10 +34,42 @@ pub(in super::super) fn seed<const RINGS: usize>(
                         Body::reference::<CheckpointSchema>(),
                         entity_key(&body_key),
                     )
-                    .field(BodyKey::at("BodyKey"), body_key.clone())
-                    .field(Length::at("Length"), length(y + 1))
-                    .field(PositionX::at("PositionX"), length(x + offset))
-                    .field(PositionY::at("PositionY"), length(y)),
+                    .field(
+                        select_field::<_, _, _, String, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "BodyKey",
+                        ),
+                        body_key.clone(),
+                    )
+                    .field(
+                        select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                            TopologyRecords,
+                            Body,
+                            Geometry,
+                            "Length",
+                        ),
+                        length(y + 1),
+                    )
+                    .field(
+                        select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "PositionX",
+                        ),
+                        length(x + offset),
+                    )
+                    .field(
+                        select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "PositionY",
+                        ),
+                        length(y),
+                    ),
                 )
                 .unwrap();
             crate::checkpoint_recovery::support::principal_bootstrap::link_body_editor(

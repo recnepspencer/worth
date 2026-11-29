@@ -1,7 +1,3 @@
-#![allow(
-    clippy::result_large_err,
-    reason = "A refused installation step hands back the original owners and typed denial without allocating on failure"
-)]
 use bank_domain::{
     queries::{PaymentAmountQueryBinding, PaymentDetailQueryBinding},
     schema::{
@@ -106,6 +102,7 @@ pub(super) fn prepare_installation(
     );
     let runtime = worth_query_host::facade::application_contribution::with_bootstrap_advancement(
         bootstrap_policy,
+                #[allow(clippy::result_large_err, reason = "Query installation returns its original preparation denial through bootstrap advancement")]
         |phase| match authorization_time {
             BankAuthorizationTimeInstallation::System => in_memory_rostered_program_in_advancement(
                 &phase,

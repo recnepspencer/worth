@@ -1,4 +1,6 @@
 use std::collections::BTreeMap;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 
 use worth_foundational::facade::AspectFieldLocator;
 use worth_query_installation::facade::ApplicationScalarValueBinding;
@@ -12,7 +14,6 @@ use crate::domain_computation::primary_graph::tests::fixture::authorization_worl
 use crate::domain_computation::primary_graph::tests::fixture::capability::declaration::CapabilityStatus;
 use crate::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
 use crate::domain_computation::primary_graph::tests::fixture::CapabilityIdentity;
-use crate::domain_computation::primary_graph::tests::fixture::CapabilityStatusField;
 use worth_query_execution::facade::domain_computation::WorthQueryPrincipalResolutionMode;
 
 pub fn revoke_current_capability(
@@ -32,13 +33,23 @@ pub fn revoke_current_capability(
         .expect("the selected product branch remains admitted")
         .resolve_entity(
             &phase_custody.phase_for_application_for_test(&world.application),
-            CapabilityIdentity::at("CapabilityIdentity"),
+            select_field::<_, _, _, <CapabilityIdentity as RecordSelection>::Value, _, _>(
+                crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+                crate::domain_computation::primary_graph::tests::fixture::CapabilityGrant,
+                crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
+                "CapabilityIdentity",
+            ),
             "capability-1".into(),
             &live_scope(),
             WorthQueryPrincipalResolutionMode::Ordinary,
         )
         .unwrap();
-    let field = CapabilityStatusField::at("CapabilityStatusField");
+    let field = select_field::<_, _, _, CapabilityStatus, _, _>(
+        crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+        crate::domain_computation::primary_graph::tests::fixture::CapabilityGrant,
+        crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
+        "CapabilityStatusField",
+    );
     let locator = installed_field(world, field.entity(), field.aspect(), field.field());
     let fields = AspectFieldPatch::from(BTreeMap::from([(
         locator,

@@ -1,5 +1,6 @@
 //! The adjacency comparison stays its own arm beside a retirement fact, so a
 //! retirement arm (public #445, deferred to public #465) cannot end the comparison early.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use super::retirement::payload;
 use worth_query_execution::facade::domain_computation::WorthQueryCorrectionDerivationDenial as Denial;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::fact::WorthQueryApplicationAdjacencyDirection as DecisionDirection;
@@ -12,8 +13,6 @@ use worth_query_testkit_execution_primary_graph_application_contribution::domain
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::product_publication::publish_relational_mutation;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountOwner;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ActivityIdentity;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalIdentityField;
 use worth_query_execution::facade::domain_computation::WorthQueryPrincipalResolutionMode;
 use worth_relational::facade::transactions::DeleteEntityIntent;
 use worth_relational::facade::transactions::DeleteRelationIntent;
@@ -37,11 +36,11 @@ fn paired_support_keeps_the_adjacency_comparison_beside_a_relaxed_retirement() {
         // activity has an AccountOwner edge, so retiring one leaves no audit-only
         // link in the anchor's adjacency.
         let anchor = before.resolve_entity(
-            &custody, PrincipalIdentityField::at("PrincipalIdentityField"), 1, &live_scope(),
+            &custody, select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Principal, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalIdentity, "PrincipalIdentityField"), 1, &live_scope(),
             WorthQueryPrincipalResolutionMode::Ordinary,
         ).unwrap().entity_id_for_test();
         let activity = |key: &str| before.resolve_entity(
-            &custody, ActivityIdentity::at("ActivityIdentity"), key.to_owned(), &live_scope(),
+            &custody, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Activity, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ActivityFacts, "ActivityIdentity"), key.to_owned(), &live_scope(),
             WorthQueryPrincipalResolutionMode::Ordinary,
         ).unwrap().entity_id_for_test();
         let (retired_entity, unrelated) = (activity("activity-secondary"), activity("activity-primary"));

@@ -2,11 +2,6 @@
 //! cancellation, migration or program adoption disposes of it before the
 //! owner settles.
 
-#![allow(
-    clippy::result_large_err,
-    reason = "Custody courts retain the original native workflow refusal and cleanup owner"
-)]
-
 pub use bank_external_rail::test_control::FaultScript;
 pub use bank_server::{BankApplicationP1, BankApprovedPaymentWorkflowError};
 pub use worth_query_host::facade::application_entry::{
@@ -45,15 +40,19 @@ pub fn assert_in_owner_custody(
     outcome: Result<WorkflowInstanceCancellationOutcome, BankApprovedPaymentWorkflowError>,
 ) {
     match outcome {
-        Err(BankApprovedPaymentWorkflowError::InstanceCancellation(
-            WorthQueryWorkflowInstancePreparationDenial::InstancePreparation(
+        Err(BankApprovedPaymentWorkflowError::InstanceCancellation(cause)) => {
+            let WorthQueryWorkflowInstancePreparationDenial::InstancePreparation(
                 WorkflowInstancePreparationDenial::Attempt(attempt),
-            ),
-        )) => assert_eq!(
-            attempt.kind(),
-            WorthQueryApplicationAttemptDenialKind::WorkflowOperationInOwnerCustody,
-            "cancellation never disposes the custody the rail owner holds",
-        ),
+            ) = cause.as_ref()
+            else {
+                panic!("expected the workflow attempt refusal");
+            };
+            assert_eq!(
+                attempt.kind(),
+                WorthQueryApplicationAttemptDenialKind::WorkflowOperationInOwnerCustody,
+                "cancellation never disposes the custody the rail owner holds",
+            )
+        }
         other => panic!("a payment in owner custody must refuse cancellation: {other:?}"),
     }
 }

@@ -6,6 +6,8 @@ use super::records::{
     DocumentDueDateField, DocumentOpensAtField, DocumentPayloadField, DocumentTokenField,
 };
 use worth_foundational::facade::CanonicalDate;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_host::facade::{
     application_contribution::WorthQueryApplicationContributionSetup,
     declaration::{application_program::*, application_schema::*},
@@ -28,19 +30,51 @@ pub fn declare<const MODE: u64>(
     }
     let ordinary = AssignSchedule::reference()
         .body()
-        .assign_optional_input(DocumentDueDateField::at("DocumentDueDateField"), "due")
+        .assign_optional_input(
+            select_field::<_, _, _, <DocumentDueDateField as RecordSelection>::Value, _, _>(
+                BodyModel,
+                Document,
+                super::records::DocumentScheduleFacts,
+                "DocumentDueDateField",
+            ),
+            "due",
+        )
         .unwrap()
-        .assign_optional_input(DocumentOpensAtField::at("DocumentOpensAtField"), "opens")
+        .assign_optional_input(
+            select_field::<_, _, _, <DocumentOpensAtField as RecordSelection>::Value, _, _>(
+                BodyModel,
+                Document,
+                super::records::DocumentScheduleFacts,
+                "DocumentOpensAtField",
+            ),
+            "opens",
+        )
         .unwrap()
         .assign_optional_input(DocumentTokenField::at("DocumentTokenField"), "token")
         .unwrap()
-        .assign_optional_input(DocumentPayloadField::at("DocumentPayloadField"), "payload")
+        .assign_optional_input(
+            select_field::<_, _, _, <DocumentPayloadField as RecordSelection>::Value, _, _>(
+                BodyModel,
+                Document,
+                super::records::DocumentScheduleFacts,
+                "DocumentPayloadField",
+            ),
+            "payload",
+        )
         .unwrap()
         .finish()
         .unwrap();
     let forged = AssignForgedSchedule::reference()
         .body()
-        .assign_optional_input(DocumentDueDateField::at("DocumentDueDateField"), "due")
+        .assign_optional_input(
+            select_field::<_, _, _, <DocumentDueDateField as RecordSelection>::Value, _, _>(
+                BodyModel,
+                Document,
+                super::records::DocumentScheduleFacts,
+                "DocumentDueDateField",
+            ),
+            "due",
+        )
         .unwrap()
         .finish()
         .unwrap();
@@ -67,11 +101,21 @@ pub fn declare<const MODE: u64>(
         .operation_projection_work_budget(AssignForgedSchedule::reference(), 8)
         .operation_read_field(
             AssignSchedule::reference(),
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                BodyModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
         )
         .operation_read_field(
             AssignForgedSchedule::reference(),
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                BodyModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
         )
         .application_mutation_binding::<ScheduleBinding<MODE>>()
         .application_mutation_binding::<ForgedScheduleBinding<MODE>>()

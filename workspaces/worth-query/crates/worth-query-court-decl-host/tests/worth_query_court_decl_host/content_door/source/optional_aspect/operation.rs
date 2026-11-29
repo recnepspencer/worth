@@ -1,5 +1,7 @@
 //! Ordinary admitted writes create, replace and remove the optional content aspect.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 #[derive(Clone, Debug, WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
 pub struct Edit {
@@ -25,7 +27,7 @@ worth_query_mutation_binding!(pub Binding for Edit,schema Schema,
  idempotency String,identity "optional-content.key.v1",decision Decision,denial super::super::super::operation::DenialBinding,
  handler identity "optional-content.handler.v1",program required,outputs NoApplicationMutationOutputs,
  principal Actor,mapping Mapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,
- scope Key,field Key::at("Key"),value scope,);
+ scope Key,field select_field::<_, _, _, String, _, _>(ContentModel, Record, crate::content_door::Identity, "Key"),value scope,);
 pub struct Decision {
     root: WorthQueryInvariantMutationTarget<Schema, Record>,
     target: Option<WorthQueryInvariantMutationTarget<Schema, Record>>,
@@ -35,12 +37,60 @@ impl ApplicationDeclaredOperation<Schema> for EditOptionalSamples {
         schema: ApplicationSchemaDeclarationBuilder<Schema>,
     ) -> ApplicationSchemaDeclarationBuilder<Schema> {
         schema
-            .operation_read_field(Self::reference(), Key::at("Key"))
-            .operation_read_field(Self::reference(), Values::at("Values"))
-            .operation_read_field(Self::reference(), OptionalValues::at("OptionalValues"))
-            .operation_read_field(Self::reference(), UnboundValues::at("UnboundValues"))
-            .operation_write(Self::reference(), Key::at("Key"))
-            .operation_write(Self::reference(), Values::at("Values"))
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(
+                    ContentModel,
+                    Record,
+                    crate::content_door::Identity,
+                    "Key",
+                ),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, <Values as RecordSelection>::Value, _, _>(
+                    ContentModel,
+                    Record,
+                    Samples,
+                    "Values",
+                ),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, <OptionalValues as RecordSelection>::Value, _, _>(
+                    ContentModel,
+                    Record,
+                    Samples,
+                    "OptionalValues",
+                ),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, <UnboundValues as RecordSelection>::Value, _, _>(
+                    ContentModel,
+                    Record,
+                    Samples,
+                    "UnboundValues",
+                ),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(
+                    ContentModel,
+                    Record,
+                    crate::content_door::Identity,
+                    "Key",
+                ),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, <Values as RecordSelection>::Value, _, _>(
+                    ContentModel,
+                    Record,
+                    Samples,
+                    "Values",
+                ),
+            )
             .operation_create(Self::reference(), Record::reference())
             .operation_link(Self::reference(), ContainsOptionalSamples::reference())
             .operation_remove_aspect(Self::reference(), Samples::reference())
@@ -67,16 +117,48 @@ impl OperationHandler<Schema, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
     ) -> Result<Decision, HandlerFailure<super::super::super::operation::Denial>> {
         let result = (|| {
-            let root = reader.resolve_entity(Key::at("Key"), "record".to_owned())?;
+            let root = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    ContentModel,
+                    Record,
+                    crate::content_door::Identity,
+                    "Key",
+                ),
+                "record".to_owned(),
+            )?;
             let target = if input.create {
                 None
             } else {
-                let entity = reader.resolve_entity(Key::at("Key"), input.key.clone())?;
+                let entity = reader.resolve_entity(
+                    select_field::<_, _, _, String, _, _>(
+                        ContentModel,
+                        Record,
+                        crate::content_door::Identity,
+                        "Key",
+                    ),
+                    input.key.clone(),
+                )?;
                 reader
                     .content(&entity, samples())
                     .map_err(HandlerExecutionDenial::new)?;
-                reader.field(&entity, OptionalValues::at("OptionalValues"))?;
-                reader.field(&entity, UnboundValues::at("UnboundValues"))?;
+                reader.field(
+                    &entity,
+                    select_field::<_, _, _, <OptionalValues as RecordSelection>::Value, _, _>(
+                        ContentModel,
+                        Record,
+                        Samples,
+                        "OptionalValues",
+                    ),
+                )?;
+                reader.field(
+                    &entity,
+                    select_field::<_, _, _, <UnboundValues as RecordSelection>::Value, _, _>(
+                        ContentModel,
+                        Record,
+                        Samples,
+                        "UnboundValues",
+                    ),
+                )?;
                 Some(reader.mutation_target(&entity)?)
             };
             Ok(Decision {
@@ -108,7 +190,16 @@ impl OperationHandler<Schema, Binding> for Handler {
                     )
                     .map_err(HandlerExecutionDenial::new)?;
                 writer
-                    .initialize_field(&child, Key::at("Key"), input.key.clone())
+                    .initialize_field(
+                        &child,
+                        select_field::<_, _, _, String, _, _>(
+                            ContentModel,
+                            Record,
+                            crate::content_door::Identity,
+                            "Key",
+                        ),
+                        input.key.clone(),
+                    )
                     .map_err(HandlerExecutionDenial::new)?;
                 writer
                     .link(

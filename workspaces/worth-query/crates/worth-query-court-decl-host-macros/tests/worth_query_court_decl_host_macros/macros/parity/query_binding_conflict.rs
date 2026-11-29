@@ -85,7 +85,7 @@ mod conflicting {
         identity worth_query_identity!(CONFLICT_NS, binding),
         input ConflictInputB,
         query ConflictQuery,
-        scope ProjectKey, field ProjectKey::at("ProjectKey"), value project_of,
+        scope ProjectKey, field ProjectFactsValue::select_key(), value project_of,
         limits results 9
     );
 

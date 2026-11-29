@@ -1,4 +1,5 @@
 use std::marker::PhantomData;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 use worth_query_consumer_values::{PlanarAdjustmentResult, PlanarMutationDenial};
 use worth_query_decl::facade::{
@@ -32,7 +33,6 @@ pub struct PlanarEditBinding<Schema>(PhantomData<fn() -> Schema>);
 impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
     for PlanarEditBinding<Schema>
 {
-
     type Input = PlanarMutation;
     type InputBinding = PlanarMutationInputBinding;
     type Result = PlanarAdjustmentResult;
@@ -56,7 +56,7 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.certification.planar-edit-command.v1";
 
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey")
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -79,7 +79,10 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationIntent<Schema> for Planar
     }
 
     fn scope_binding(&self) -> PlanarMutationScope {
-        PlanarMutationScope::new(BodyKey::at("BodyKey"), self.0.scope_key.clone())
+        PlanarMutationScope::new(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.0.scope_key.clone(),
+        )
     }
 }
 

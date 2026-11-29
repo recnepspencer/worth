@@ -1,4 +1,6 @@
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 #[derive(Clone, Copy)]
 pub struct Node {
     slot: WorthQueryManagedIndexSourceSlot,
@@ -40,7 +42,15 @@ impl WorthQueryManagedIndexProvider<Schema, Index> for Provider {
                 query::ContentSlot,
                 Schema,
                 Values,
-            >::new("missing", Values::at("Values"));
+            >::new(
+                "missing",
+                select_field::<_, _, _, <Values as RecordSelection>::Value, _, _>(
+                    ContentModel,
+                    Record,
+                    Samples,
+                    "Values",
+                ),
+            );
             let ignored = row.with_content(invalid, codec::GridFormat, |_| ());
             assert!(matches!(
                 ignored,

@@ -2,6 +2,7 @@
 use super::capability::encoded;
 use super::*;
 use worth_query_decl::facade::application_capability::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub(crate) fn install(
     schema: ApplicationSchemaDeclarationBuilder<ConsumerSchema>,
 ) -> ApplicationSchemaDeclarationBuilder<ConsumerSchema> {
@@ -18,7 +19,12 @@ pub(crate) fn install(
         .operation_projection_work_budget(DeployConsumerProgramOperation::reference(), 512)
         .operation_read_field(
             DeployConsumerProgramOperation::reference(),
-            ProgramDeploymentSourceRevision::at("ProgramDeploymentSourceRevision"),
+            select_field::<_, _, _, String, _, _>(
+                DeploymentRecords,
+                ProgramDeploymentScope,
+                ProgramDeploymentScopeFacts,
+                "ProgramDeploymentSourceRevision",
+            ),
         )
         .capability(contract())
 }
@@ -39,7 +45,7 @@ fn contract() -> ApplicationCapabilityContract<
     )
     .target(ApplicationCapabilityTargetDefinition::new(
         ApplicationCapabilityValueBinding::new(
-            ProgramDeploymentGrantAction::at("ProgramDeploymentGrantAction"),
+            select_field::<_, _, _, String, _, _>(DeploymentRecords, ProgramDeploymentGrant, ProgramDeploymentGrantFacts, "ProgramDeploymentGrantAction"),
             encoded("deploy-consumer-program".to_owned()),
         ).unwrap(),
         ApplicationCapabilityRelationBinding::from_reference(
@@ -48,7 +54,7 @@ fn contract() -> ApplicationCapabilityContract<
         ApplicationCapabilityRelationDimension::not_applicable(),
         ApplicationCapabilityFieldDimension::not_applicable(),
         ApplicationCapabilityValueBinding::new(
-            ProgramDeploymentGrantPurpose::at("ProgramDeploymentGrantPurpose"),
+            select_field::<_, _, _, String, _, _>(DeploymentRecords, ProgramDeploymentGrant, ProgramDeploymentGrantFacts, "ProgramDeploymentGrantPurpose"),
             encoded("program-deployment".to_owned()),
         ).unwrap(),
     ))
@@ -57,24 +63,24 @@ fn contract() -> ApplicationCapabilityContract<
         ApplicationCapabilityCardinalityDimension::One,
         ApplicationCapabilityCurrentnessDefinition::new(
             ApplicationCapabilityValueBinding::new(
-                ProgramDeploymentGrantStatus::at("ProgramDeploymentGrantStatus"),
+                select_field::<_, _, _, String, _, _>(DeploymentRecords, ProgramDeploymentGrant, ProgramDeploymentGrantFacts, "ProgramDeploymentGrantStatus"),
                 encoded("active".to_owned()),
             ).unwrap(),
             ApplicationCapabilityWorkflowDefinition::new(
                 ApplicationCapabilityFieldBinding::from_reference(
-                    ProgramDeploymentGrantSourceRevision::at("ProgramDeploymentGrantSourceRevision"),
+                    select_field::<_, _, _, String, _, _>(DeploymentRecords, ProgramDeploymentGrant, ProgramDeploymentGrantFacts, "ProgramDeploymentGrantSourceRevision"),
                 ).unwrap(),
                 ApplicationCapabilityFieldBinding::from_reference(
-                    ProgramDeploymentSourceRevision::at("ProgramDeploymentSourceRevision"),
+                    select_field::<_, _, _, String, _, _>(DeploymentRecords, ProgramDeploymentScope, ProgramDeploymentScopeFacts, "ProgramDeploymentSourceRevision"),
                 ).unwrap(),
             ),
             ApplicationCapabilityValidityDefinition::new(
                 ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
                 ApplicationCapabilityFieldBinding::from_reference(
-                    ProgramDeploymentGrantNotBefore::at("ProgramDeploymentGrantNotBefore"),
+                    select_field::<_, _, _, u64, _, _>(DeploymentRecords, ProgramDeploymentGrant, ProgramDeploymentGrantFacts, "ProgramDeploymentGrantNotBefore"),
                 ).unwrap(),
                 ApplicationCapabilityFieldBinding::from_reference(
-                    ProgramDeploymentGrantNotAfter::at("ProgramDeploymentGrantNotAfter"),
+                    select_field::<_, _, _, u64, _, _>(DeploymentRecords, ProgramDeploymentGrant, ProgramDeploymentGrantFacts, "ProgramDeploymentGrantNotAfter"),
                 ).unwrap(),
             ),
         ),
@@ -90,7 +96,7 @@ fn contract() -> ApplicationCapabilityContract<
         ApplicationCapabilityRelationBinding::from_reference(
             ProgramDeploymentGrantGrantee::reference(),
         ),
-        ApplicationCapabilityFieldBinding::from_reference(ProgramDeploymentGrantDepth::at("ProgramDeploymentGrantDepth")).unwrap(),
+        ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(DeploymentRecords, ProgramDeploymentGrant, ProgramDeploymentGrantFacts, "ProgramDeploymentGrantDepth")).unwrap(),
         ProgramDeploymentProvenance::reference(),
     ))
     .composition(ApplicationCapabilityComposition::new(

@@ -47,7 +47,7 @@ impl<'runtime, 'principal, 'scope>
             .without_source()
             .idempotency(command_key)
             .prepare_workflow_advance(self.runtime.approved_payment_workflow_runtime(), instance)
-            .map_err(BankApprovedPaymentWorkflowError::Advance)?
+            .map_err(|cause| BankApprovedPaymentWorkflowError::Advance(Box::new(cause)))?
             .accept_operation_from_owner(required, &original.receipt, operation)
             .map_err(|denial| {
                 BankApprovedPaymentWorkflowError::OperationOwnerAcceptance(Box::new(denial))
@@ -108,7 +108,7 @@ impl<'runtime, 'principal, 'scope>
             .without_source()
             .idempotency(command_key)
             .prepare_workflow_advance(self.runtime.approved_payment_workflow_runtime(), instance)
-            .map_err(BankApprovedPaymentWorkflowError::Advance)?
+            .map_err(|cause| BankApprovedPaymentWorkflowError::Advance(Box::new(cause)))?
             .accept_recovered_operation_from_owner(required, &original.receipt, operation, recovery)
             .map_err(|denial| {
                 BankApprovedPaymentWorkflowError::OperationOwnerAcceptance(Box::new(denial))

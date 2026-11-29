@@ -1,11 +1,23 @@
 //! Shared lookup must retain the installed entry without bypassing admission.
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 pub(super) fn check(
     catalogue: &WorthQueryInstalledApplicationValueBindingCatalog,
     retained: &WorthQueryInstalledApplicationValueBindingCatalog,
 ) {
     let binding = catalogue
-        .field("Entity", super::Field::at("Field").aspect(), "Field")
+        .field(
+            "Entity",
+            select_field::<_, _, _, <super::Field as RecordSelection>::Value, _, _>(
+                NestedSchema,
+                Entity,
+                Aspect,
+                "Field",
+            )
+            .aspect(),
+            "Field",
+        )
         .unwrap();
     let mut admissions = 0;
     let mut prepare = |_, _| {
@@ -15,7 +27,13 @@ pub(super) fn check(
     let shared = catalogue
         .shared_field_admitted(
             "Entity",
-            super::Field::at("Field").aspect(),
+            select_field::<_, _, _, <super::Field as RecordSelection>::Value, _, _>(
+                NestedSchema,
+                Entity,
+                Aspect,
+                "Field",
+            )
+            .aspect(),
             "Field",
             &mut prepare,
         )
@@ -24,7 +42,13 @@ pub(super) fn check(
     let again = retained
         .shared_field_admitted(
             "Entity",
-            super::Field::at("Field").aspect(),
+            select_field::<_, _, _, <super::Field as RecordSelection>::Value, _, _>(
+                NestedSchema,
+                Entity,
+                Aspect,
+                "Field",
+            )
+            .aspect(),
             "Field",
             &mut prepare,
         )
@@ -36,7 +60,13 @@ pub(super) fn check(
     assert!(catalogue
         .shared_field_admitted(
             "Entity",
-            super::Field::at("Field").aspect(),
+            select_field::<_, _, _, <super::Field as RecordSelection>::Value, _, _>(
+                NestedSchema,
+                Entity,
+                Aspect,
+                "Field"
+            )
+            .aspect(),
             "Field",
             &mut |_, _| Err("original refusal")
         )

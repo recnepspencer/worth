@@ -1,5 +1,6 @@
 //! One literal active capability and independent READ grant on the actual root.
 use super::{super::schema::*, access::grants::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::primary_graph::*;
 pub(in super::super) fn populate(
     graph: &mut WorthQueryPrimaryGraphBootstrap<Catalog>,
@@ -10,18 +11,95 @@ pub(in super::super) fn populate(
             WorthQueryApplicationEntityKey::new("watch-access").unwrap(),
         )
         .field(
-            GrantIdentity::at("GrantIdentity"),
+            select_field::<_, _, _, String, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantIdentity",
+            ),
             "watch-access".to_owned(),
         )
-        .field(GrantAction::at("GrantAction"), 1u64)
-        .field(GrantPurpose::at("GrantPurpose"), 1u64)
-        .field(GrantStatus::at("GrantStatus"), 1u64)
-        .field(GrantReadStatus::at("GrantReadStatus"), 1u64)
-        .field(GrantScope::at("GrantScope"), "catalog".to_owned())
-        .field(GrantNotBefore::at("GrantNotBefore"), 0u64)
-        .field(GrantNotAfter::at("GrantNotAfter"), u64::MAX)
-        .field(GrantDepth::at("GrantDepth"), 0u64)
-        .field(GrantDisclosure::at("GrantDisclosure"), 1u64),
+        .field(
+            select_field::<_, _, _, u64, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantAction",
+            ),
+            1u64,
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantPurpose",
+            ),
+            1u64,
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantStatus",
+            ),
+            1u64,
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantReadStatus",
+            ),
+            1u64,
+        )
+        .field(
+            select_field::<_, _, _, String, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantScope",
+            ),
+            "catalog".to_owned(),
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantNotBefore",
+            ),
+            0u64,
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantNotAfter",
+            ),
+            u64::MAX,
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantDepth",
+            ),
+            0u64,
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantDisclosure",
+            ),
+            1u64,
+        ),
     )?;
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(
         GrantResource::reference(),

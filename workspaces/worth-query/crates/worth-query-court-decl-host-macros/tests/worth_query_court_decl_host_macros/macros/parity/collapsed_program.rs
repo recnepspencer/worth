@@ -12,7 +12,7 @@ use worth_query_decl::facade::application_schema::fragment::Registration;
 use worth_query_decl::facade::application_schema::*;
 use worth_query_host::facade::{
     application_contribution::*, primary_graph::WorthQueryPrimaryGraphInstallationDenial,
-    worth_query_application_contribution,
+    worth_query_application_program,
 };
 
 mod manual {
@@ -23,7 +23,7 @@ mod manual {
         type Inputs = ApplicationFeatureInputLeaf;
         const IDENTITY: &'static str = "macros.board.feature.v1";
     }
-    worth_query_application_contribution! {
+    worth_query_application_program! {
         pub feature ManualDefinition<Schema> for ManualFeature => ManualRuntime {
             schema: |schema| {
                 schema

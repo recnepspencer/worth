@@ -11,6 +11,7 @@ use worth_query_declaration::facade::application_query::ApplicationQueryResultRe
 use worth_query_declaration::facade::application_query::ApplicationQueryResultShapeBuilder;
 use worth_query_declaration::facade::application_query::ForwardResultTraversal;
 use worth_query_declaration::facade::application_query::ManyResults;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::ApplicationEncodedScalarValue;
 use worth_query_declaration::worth_query_application_query;
 
@@ -117,7 +118,12 @@ pub fn governed_hidden_ordering_definition() -> ApplicationQueryDefinitionBuilde
         TouchAccountCapability::reference(),
     )
     .use_field_by(
-        ActivitySequence::at("ActivitySequence"),
+        select_field::<_, _, _, u64, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivitySequence",
+        ),
         encoded_disclosure(CapabilityDisclosure::AccountActivity),
         ApplicationQueryInfluenceContract::permit([ApplicationQueryObservableInfluence::Ordering]),
     )
@@ -194,7 +200,15 @@ pub fn activity_identity() -> ApplicationQueryResultFieldRef<
     IdentityExecutionSchema,
     ActivityIdentity,
 > {
-    ApplicationQueryResultFieldRef::new("identity", ActivityIdentity::at("ActivityIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "identity",
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivityIdentity",
+        ),
+    )
 }
 
 pub fn activity_sequence() -> ApplicationQueryResultFieldRef<
@@ -203,7 +217,15 @@ pub fn activity_sequence() -> ApplicationQueryResultFieldRef<
     IdentityExecutionSchema,
     ActivitySequence,
 > {
-    ApplicationQueryResultFieldRef::new("sequence", ActivitySequence::at("ActivitySequence"))
+    ApplicationQueryResultFieldRef::new(
+        "sequence",
+        select_field::<_, _, _, u64, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivitySequence",
+        ),
+    )
 }
 
 pub fn activities() -> ApplicationQueryResultRelationRef<

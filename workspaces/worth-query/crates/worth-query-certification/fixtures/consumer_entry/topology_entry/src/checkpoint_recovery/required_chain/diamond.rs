@@ -2,6 +2,8 @@
 
 use super::*;
 use worth_query_consumer_values::PositiveLength;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
     WorthQueryApplicationRelationSeed, WorthQueryPrimaryGraphBootstrap,
@@ -23,10 +25,42 @@ pub(super) fn seed(graph: &mut WorthQueryPrimaryGraphBootstrap<CheckpointSchema>
                         Body::reference::<CheckpointSchema>(),
                         entity_key(key),
                     )
-                    .field(BodyKey::at("BodyKey"), key.clone())
-                    .field(Length::at("Length"), length(offset + y + 1))
-                    .field(PositionX::at("PositionX"), length(offset + x))
-                    .field(PositionY::at("PositionY"), length(offset + y)),
+                    .field(
+                        select_field::<_, _, _, String, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "BodyKey",
+                        ),
+                        key.clone(),
+                    )
+                    .field(
+                        select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                            TopologyRecords,
+                            Body,
+                            Geometry,
+                            "Length",
+                        ),
+                        length(offset + y + 1),
+                    )
+                    .field(
+                        select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "PositionX",
+                        ),
+                        length(offset + x),
+                    )
+                    .field(
+                        select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "PositionY",
+                        ),
+                        length(offset + y),
+                    ),
                 )
                 .unwrap();
             crate::checkpoint_recovery::support::principal_bootstrap::link_body_editor(graph, key);

@@ -47,7 +47,7 @@ impl<S: TopologySchemaBinding> ApplicationFixedActionDelivery<S, PlanarSourceAdj
     type Projection = ApplicationNoProjection;
 }
 
-worth_query_host::facade::worth_query_application_contribution! {
+worth_query_host::facade::worth_query_application_program! {
     pub feature PlanarSourceFeatureDefinition<Schema: TopologySchemaBinding>
         for PlanarSourceFeature => PlanarSourceRuntime {
         schema: |schema| { schema };

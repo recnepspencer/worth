@@ -1,5 +1,6 @@
 //! Native independently compares these submitted roles to live owner adjacency.
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub struct Handler {
     pub retain_anchor: bool,
 }
@@ -15,10 +16,19 @@ where
     Head: OperationReads<B::Operation>,
     Operand: OperationReads<B::Operation>,
 {
-    let root = reader.resolve_entity(SourceKey::at("SourceKey"), input.key.clone())?;
+    let root = reader.resolve_entity(
+        select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"),
+        input.key.clone(),
+    )?;
     reader.entity(&root, Source::reference())?;
-    reader.field(&root, SourceKey::at("SourceKey"))?;
-    reader.field(&root, SourceValue::at("SourceValue"))?;
+    reader.field(
+        &root,
+        select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"),
+    )?;
+    reader.field(
+        &root,
+        select_field::<_, _, _, u64, _, _>(SourceFeature, Source, SourceFacts, "SourceValue"),
+    )?;
     reader
         .relations_to(OwnedBy::reference(), &root)
         .map_err(HandlerExecutionDenial::new)?;
@@ -33,12 +43,26 @@ where
     let mut operands = Vec::new();
     let mut observed = std::collections::BTreeSet::new();
     for key in &input.members {
-        let member = reader.resolve_entity(MemberKey::at("MemberKey"), key.clone())?;
+        let member = reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"),
+            key.clone(),
+        )?;
         let mut owner = None;
         if observed.insert(key) {
             reader.entity(&member, Member::reference())?;
-            reader.field(&member, MemberKey::at("MemberKey"))?;
-            reader.field(&member, Value::at("MemberValue"))?;
+            reader.field(
+                &member,
+                select_field::<_, _, _, String, _, _>(
+                    SourceModel,
+                    Member,
+                    MemberFacts,
+                    "MemberKey",
+                ),
+            )?;
+            reader.field(
+                &member,
+                select_field::<_, _, _, u64, _, _>(SourceModel, Member, MemberFacts, "MemberValue"),
+            )?;
             let owners = reader
                 .relations_from(OwnedBy::reference(), &member)
                 .map_err(HandlerExecutionDenial::new)?;
@@ -174,7 +198,9 @@ impl OperationHandler<Schema, RetireBinding> for Handler {
         })();
         match result {
             Ok(()) => Ok(edit::Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

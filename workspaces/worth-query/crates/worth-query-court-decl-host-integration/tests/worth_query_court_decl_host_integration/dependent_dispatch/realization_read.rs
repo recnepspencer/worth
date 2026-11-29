@@ -1,6 +1,7 @@
 //! Observe actual realization content independently of the producer's decision.
 use super::split_model::*;
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 #[derive(Clone, Debug)]
 pub struct ReadRealization(pub String);
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,11 +18,27 @@ worth_query_portable_type!(KeySlot => "dispatch.realization.key");
 worth_query_portable_type!(ValueSlot => "dispatch.realization.value");
 pub fn key_field(
 ) -> ApplicationQueryResultFieldRef<RealizationQuery, KeySlot, Schema, RealizationKey> {
-    ApplicationQueryResultFieldRef::new("key", RealizationKey::at("RealizationKey"))
+    ApplicationQueryResultFieldRef::new(
+        "key",
+        select_field::<_, _, _, String, _, _>(
+            DispatchModel,
+            Realization,
+            RealizationFacts,
+            "RealizationKey",
+        ),
+    )
 }
 pub fn value_field(
 ) -> ApplicationQueryResultFieldRef<RealizationQuery, ValueSlot, Schema, RealizedValue> {
-    ApplicationQueryResultFieldRef::new("value", RealizedValue::at("RealizedValue"))
+    ApplicationQueryResultFieldRef::new(
+        "value",
+        select_field::<_, _, _, u64, _, _>(
+            DispatchModel,
+            Realization,
+            RealizationFacts,
+            "RealizedValue",
+        ),
+    )
 }
 pub fn definition(
 ) -> ApplicationQueryDefinitionBuilder<Schema, RealizationQuery, (), Realized, Realization> {
@@ -62,4 +79,4 @@ pub fn scope(input: ReadRealization) -> String {
 worth_query_query_binding!(pub Binding for ReadRealization, schema Schema, identity "dispatch.realization.read", input Input,
     query RealizationQuery, parameters Parameters => |_| ApplicationQueryParameterSet::new(), result ResultBinding,
     principal PrincipalBinding, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope RealizationKey, field RealizationKey::at("RealizationKey"), value scope, limits results 1);
+    scope RealizationKey, field select_field::<_, _, _, String, _, _>(DispatchModel, Realization, RealizationFacts, "RealizationKey"), value scope, limits results 1);

@@ -1,9 +1,13 @@
+use crate::schema::{
+    AccountRecords, BusinessIdentity, Identity, InstitutionIdentity, PrincipalIdentity,
+};
 use worth_query_decl::facade::application_query::{
     ApplicationQueryBasisSupport, ApplicationQueryCardinality, ApplicationQueryDefinitionBuilder,
     ApplicationQueryDisclosureContract, ApplicationQueryLaneEligibility,
     ApplicationQueryResultFieldRef, ApplicationQueryResultRelationRef,
     ApplicationQueryResultShapeBuilder, OptionalOneResult, ReverseResultTraversal,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::worth_query_application_query;
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationProjection, WorthQueryApplicationProjectionDenial,
@@ -62,7 +66,7 @@ worth_query_decl::facade::worth_query_query_binding!(
     parameters AccountDetailQueryParametersBinding => |_| worth_query_decl::facade::application_query::ApplicationQueryParameterSet::new(),
     result AccountDetailQueryResultBinding,
     scope crate::schema::AccountIdentity,
-    field crate::schema::AccountIdentity::at("AccountIdentity"),
+    field select_field::<_, _, _, <crate::schema::AccountIdentity as RecordSelection>::Value, _, _>(AccountRecords, Account, Identity, "AccountIdentity"),
     value AccountDetailRequest::account,
     limits results 1_024
 
@@ -192,21 +196,36 @@ impl WorthQueryApplicationProjection<BankSchema, AccountDetailQuery> for Account
 fn institution_identity() -> InstitutionIdentitySelector {
     ApplicationQueryResultFieldRef::new(
         "institution",
-        InstitutionIdentityField::at("InstitutionIdentityField"),
+        select_field::<_, _, _, <InstitutionIdentityField as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Institution,
+            InstitutionIdentity,
+            "InstitutionIdentityField",
+        ),
     )
 }
 
 fn principal_identity() -> PrincipalIdentitySelector {
     ApplicationQueryResultFieldRef::new(
         "principal",
-        PrincipalIdentityField::at("PrincipalIdentityField"),
+        select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Principal,
+            PrincipalIdentity,
+            "PrincipalIdentityField",
+        ),
     )
 }
 
 fn business_identity() -> BusinessIdentitySelector {
     ApplicationQueryResultFieldRef::new(
         "business",
-        BusinessIdentityField::at("BusinessIdentityField"),
+        select_field::<_, _, _, <BusinessIdentityField as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Business,
+            BusinessIdentity,
+            "BusinessIdentityField",
+        ),
     )
 }
 

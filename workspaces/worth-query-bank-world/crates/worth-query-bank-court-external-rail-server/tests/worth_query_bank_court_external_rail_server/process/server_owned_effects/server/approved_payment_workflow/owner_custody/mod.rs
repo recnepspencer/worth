@@ -1,8 +1,3 @@
-#![allow(
-    clippy::result_large_err,
-    reason = "Custody courts retain the original native workflow refusal and cleanup owner"
-)]
-
 pub(crate) use worth_query_bank_testkit_server::facade::approved_payment_workflow::owner_custody::*;
 
 pub(crate) mod terminal_rail;
@@ -107,15 +102,19 @@ fn a_migration_stays_blocked_after_rail_completion_without_inbound() {
         )
     };
     match migrate("approved-payment:migrate:in-custody") {
-        Err(BankApprovedPaymentWorkflowError::InstanceMigration(
-            WorthQueryWorkflowInstancePreparationDenial::InstancePreparation(
+        Err(BankApprovedPaymentWorkflowError::InstanceMigration(cause)) => {
+            let WorthQueryWorkflowInstancePreparationDenial::InstancePreparation(
                 WorkflowInstancePreparationDenial::Attempt(attempt),
-            ),
-        )) => assert_eq!(
-            attempt.kind(),
-            WorthQueryApplicationAttemptDenialKind::WorkflowOperationInOwnerCustody,
-            "migration never ends a source the rail owner still settles into",
-        ),
+            ) = cause.as_ref()
+            else {
+                panic!("expected the workflow attempt refusal");
+            };
+            assert_eq!(
+                attempt.kind(),
+                WorthQueryApplicationAttemptDenialKind::WorkflowOperationInOwnerCustody,
+                "migration never ends a source the rail owner still settles into",
+            );
+        }
         other => panic!("a payment in owner custody must refuse migration: {other:?}"),
     }
     owner_remains_pending(
@@ -124,15 +123,19 @@ fn a_migration_stays_blocked_after_rail_completion_without_inbound() {
         "approved-payment:operation:accept:before-migrate",
     );
     match migrate("approved-payment:migrate:without-inbound") {
-        Err(BankApprovedPaymentWorkflowError::InstanceMigration(
-            WorthQueryWorkflowInstancePreparationDenial::InstancePreparation(
+        Err(BankApprovedPaymentWorkflowError::InstanceMigration(cause)) => {
+            let WorthQueryWorkflowInstancePreparationDenial::InstancePreparation(
                 WorkflowInstancePreparationDenial::Attempt(attempt),
-            ),
-        )) => assert_eq!(
-            attempt.kind(),
-            WorthQueryApplicationAttemptDenialKind::WorkflowOperationInOwnerCustody,
-            "rail completion without inbound acceptance still owns the operation",
-        ),
+            ) = cause.as_ref()
+            else {
+                panic!("expected the workflow attempt refusal");
+            };
+            assert_eq!(
+                attempt.kind(),
+                WorthQueryApplicationAttemptDenialKind::WorkflowOperationInOwnerCustody,
+                "rail completion without inbound acceptance still owns the operation",
+            );
+        }
         other => panic!("migration must name retained owner custody: {other:?}"),
     }
     assert_eq!(ready.rail.completed_effect_count(), 1);

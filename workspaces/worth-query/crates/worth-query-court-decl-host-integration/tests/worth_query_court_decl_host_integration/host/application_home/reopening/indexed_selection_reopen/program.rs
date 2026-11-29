@@ -1,5 +1,6 @@
 //! Readiness, contracts, program definition, and Directory Home opener for indexed-selection reopen.
 use super::{ops::*, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_program::*,
     application_schema::{fragment::Registration, *},
@@ -10,8 +11,8 @@ use worth_query_host::facade::{
     application_installation::*,
     declaration::{
         authoring::{
-            AspectFieldSelector, AuthoredQueryBundleRequest, AuthoredResultShapeField,
-            DetailQueryBuilder, DetailResultShapeBuilder, RootEntityKey,
+            AspectFieldSelector, AuthoredQueryBundleRequest, AuthoredResultShapeField, DetailQueryBuilder,
+            DetailResultShapeBuilder, RootEntityKey,
         },
         binding::QueryBindingDescriptor,
         canonicalization::canonicalize_request,
@@ -39,20 +40,20 @@ macro_rules! readiness_binding {
             pub struct Readiness;
             fn query_bundle() -> worth_query_host::facade::declaration::canonicalization::CanonicalQueryBundle {
                 let q = DetailQueryBuilder::new(RootEntityKey::new("Derived").unwrap())
-                    .project(AspectFieldSelector::new(DerivedMarker::at("DerivedMarker").aspect(), "DerivedMarker").unwrap())
+                    .project(AspectFieldSelector::new(select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedMarker").aspect(), "DerivedMarker").unwrap())
                     .build().unwrap().into_raw();
                 let s = DetailResultShapeBuilder::new()
-                    .field(AuthoredResultShapeField::new(DerivedMarker::at("DerivedMarker").aspect(), "DerivedMarker", "marker").unwrap())
+                    .field(AuthoredResultShapeField::new(select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedMarker").aspect(), "DerivedMarker", "marker").unwrap())
                     .build().unwrap().into_raw();
                 canonicalize_request(AuthoredQueryBundleRequest::for_ordinary_read(q, s, QueryBindingDescriptor::new()).unwrap()).unwrap()
             }
             fn contract(decl: &ErasedApplicationSchemaDeclaration) -> Result<WorthQueryOutputReadinessContract<Domain, Op, Fam>, WorthQueryOutputReadinessContractDenial> {
                 WorthQueryOutputReadinessContractBuilder::for_field(
-                    decl, DerivedMarker::at("DerivedMarker"), domain::WorthQueryDomainOperationIdentity::new($node_name, 1),
+                    decl, select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedMarker"), domain::WorthQueryDomainOperationIdentity::new($node_name, 1),
                     $node_name, query_bundle(), domain::WorthQueryOperationProjectionRole::new("published-output").unwrap(),
                     domain::WorthQueryExecutionStrategyName::new($node_name).unwrap(), $id,
                 )?
-                .field_dependency(decl, DerivedMarker::at("DerivedMarker"), WorthQueryReadinessFieldUse::DeliveryAndEligibility)?
+                .field_dependency(decl, select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedMarker"), WorthQueryReadinessFieldUse::DeliveryAndEligibility)?
                 .build_typed()
             }
             fn cond_binding() -> domain::WorthQueryApplicationConditionalOperationBinding<IndexedSelectionSchema, $op, $input, Domain, Op, Fam> {
@@ -75,7 +76,7 @@ macro_rules! readiness_binding {
                     let op = installation.installed_schema().installed_operation($op::reference()).unwrap();
                     let node = installation.installed_packages().bind_conditional_application_operation(op, &cond_binding()).unwrap().bind_node(Node::reference()).unwrap();
                     let c = contract(installation.installed_schema().installed_declaration()).unwrap();
-                    let ord = c.delivery_ordinal(installation.installed_schema(), node.declaration(), DerivedMarker::at("DerivedMarker")).unwrap();
+                    let ord = c.delivery_ordinal(installation.installed_schema(), node.declaration(), select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedMarker")).unwrap();
                     installation.bind_output_readiness::<$producer, _, _, _, _, _, _>(node, ord)
                 }
             }
@@ -103,10 +104,7 @@ pub struct Contracts;
 impl Registration<IndexedSelectionSchema> for Contracts {
     fn register(
         schema: ApplicationSchemaDeclarationBuilder<IndexedSelectionSchema>,
-    ) -> Result<
-        ApplicationSchemaDeclarationBuilder<IndexedSelectionSchema>,
-        ApplicationSchemaDeclarationDenial,
-    > {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<IndexedSelectionSchema>, ApplicationSchemaDeclarationDenial> {
         Ok(schema
             .principal_binding(OperatorPrincipalBinding::reference())
             .application_query_binding::<AccountReadBinding>()
@@ -119,22 +117,31 @@ impl Registration<IndexedSelectionSchema> for Contracts {
                     .finish(),
             )
             .operation_projection_work_budget(InitialProduce::reference(), 16)
-            .operation_read_field(InitialProduce::reference(), AccountKey::at("AccountKey"))
             .operation_read_field(
                 InitialProduce::reference(),
-                AccountStatus::at("AccountStatus"),
+                select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountKey"),
+            )
+            .operation_read_field(
+                InitialProduce::reference(),
+                select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountStatus"),
             )
             .operation_create(InitialProduce::reference(), Account::reference())
-            .operation_write(InitialProduce::reference(), AccountKey::at("AccountKey"))
             .operation_write(
                 InitialProduce::reference(),
-                AccountStatus::at("AccountStatus"),
+                select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountKey"),
+            )
+            .operation_write(
+                InitialProduce::reference(),
+                select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountStatus"),
             )
             .operation_create(InitialProduce::reference(), Derived::reference())
-            .operation_write(InitialProduce::reference(), DerivedKey::at("DerivedKey"))
             .operation_write(
                 InitialProduce::reference(),
-                DerivedMarker::at("DerivedMarker"),
+                select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedKey"),
+            )
+            .operation_write(
+                InitialProduce::reference(),
+                select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedMarker"),
             )
             .application_mutation_binding::<InitialBinding>()
             .operation(
@@ -145,19 +152,22 @@ impl Registration<IndexedSelectionSchema> for Contracts {
                     .finish(),
             )
             .operation_projection_work_budget(PreserveProduce::reference(), 16)
-            .operation_read_field(PreserveProduce::reference(), AccountKey::at("AccountKey"))
             .operation_read_field(
                 PreserveProduce::reference(),
-                AccountStatus::at("AccountStatus"),
+                select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountKey"),
+            )
+            .operation_read_field(
+                PreserveProduce::reference(),
+                select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountStatus"),
             )
             .operation_read_entity(PreserveProduce::reference(), Derived::reference())
             .operation_read_field(
                 PreserveProduce::reference(),
-                DerivedMarker::at("DerivedMarker"),
+                select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedMarker"),
             )
             .operation_write(
                 PreserveProduce::reference(),
-                DerivedMarker::at("DerivedMarker"),
+                select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedMarker"),
             )
             .application_mutation_binding::<PreserveBinding>()
             .operation(
@@ -168,14 +178,17 @@ impl Registration<IndexedSelectionSchema> for Contracts {
                     .finish(),
             )
             .operation_projection_work_budget(UpdateStatus::reference(), 16)
-            .operation_read_field(UpdateStatus::reference(), AccountKey::at("AccountKey"))
             .operation_read_field(
                 UpdateStatus::reference(),
-                AccountStatus::at("AccountStatus"),
+                select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountKey"),
+            )
+            .operation_read_field(
+                UpdateStatus::reference(),
+                select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountStatus"),
             )
             .operation_write(
                 UpdateStatus::reference(),
-                AccountStatus::at("AccountStatus"),
+                select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountStatus"),
             )
             .application_mutation_binding::<UpdateStatusBinding>())
     }
@@ -231,38 +244,22 @@ pub struct StartConn;
 impl ApplicationConnectionIdentity for StartConn {
     const IDENTITY: &'static str = "indexed-selection-reopen.start.v1";
 }
-impl ApplicationOccurrenceConnectionBinding<IndexedSelectionSchema, EntryFeature, RootFeature>
-    for StartConn
-{
-}
+impl ApplicationOccurrenceConnectionBinding<IndexedSelectionSchema, EntryFeature, RootFeature> for StartConn {}
 impl WorthQueryApplicationRequiredOutputConnection<IndexedSelectionSchema> for StartConn {
     type Source = UpdateStatusBinding;
     type Demand = Demand;
     const IDENTITY: &'static str = <Self as ApplicationConnectionIdentity>::IDENTITY;
-    fn demand_from_source(
-        input: &UpdateStatusInput,
-    ) -> Result<Demand, WorthQueryRequiredOutputConnectionDenial> {
+    fn demand_from_source(input: &UpdateStatusInput) -> Result<Demand, WorthQueryRequiredOutputConnectionDenial> {
         Ok(Demand(input.key.clone()))
     }
 }
-impl WorthQueryApplicationRequiredOutputSource<IndexedSelectionSchema, StartConn>
-    for UpdateStatusBinding
-{
-    fn demand_from_source(
-        input: &UpdateStatusInput,
-    ) -> Result<Demand, WorthQueryRequiredOutputConnectionDenial> {
+impl WorthQueryApplicationRequiredOutputSource<IndexedSelectionSchema, StartConn> for UpdateStatusBinding {
+    fn demand_from_source(input: &UpdateStatusInput) -> Result<Demand, WorthQueryRequiredOutputConnectionDenial> {
         <StartConn as WorthQueryApplicationRequiredOutputConnection<IndexedSelectionSchema>>::demand_from_source(input)
     }
 }
 pub type Root = ApplicationDemandOutputGraph<
-    ApplicationConnectionRef<
-        IndexedSelectionSchema,
-        EntryFeature,
-        OutputPort,
-        RootFeature,
-        RootInput,
-        StartConn,
-    >,
+    ApplicationConnectionRef<IndexedSelectionSchema, EntryFeature, OutputPort, RootFeature, RootInput, StartConn>,
     ApplicationOutputLeaf,
 >;
 pub struct Program;
@@ -270,8 +267,7 @@ impl ApplicationProgramDefinition<IndexedSelectionSchema> for Program {
     type Contributions = (IndexedSelectionContribution,);
     type Outputs = ApplicationProgramOutputs<Root>;
     type Rules = ApplicationRuleLeaf;
-    const IDENTITY: ApplicationProgramIdentity =
-        ApplicationProgramIdentity::new("indexed-selection-reopen.program.v1");
+    const IDENTITY: ApplicationProgramIdentity = ApplicationProgramIdentity::new("indexed-selection-reopen.program.v1");
     fn feature_specs() -> Vec<ApplicationFeatureSpec> {
         vec![
             ApplicationFeatureSpec::root::<IndexedSelectionSchema, EntryFeature>()
@@ -287,9 +283,7 @@ impl ApplicationProgramDefinition<IndexedSelectionSchema> for Program {
     }
 }
 
-pub fn open_directory(
-    dir: std::path::PathBuf,
-) -> DirectoryHomeGuard<IndexedSelectionSchema, Program> {
+pub fn open_directory(dir: std::path::PathBuf) -> DirectoryHomeGuard<IndexedSelectionSchema, Program> {
     let schema = IndexedSelectionSchema::declaration().unwrap();
     let program = ApplicationProgramAuthoring::<IndexedSelectionSchema, Program>::begin()
         .with_schema(&schema)
@@ -325,8 +319,14 @@ pub fn open_directory(
                         Account::reference(),
                         WorthQueryApplicationEntityKey::new("acct-1").unwrap(),
                     )
-                    .field(AccountKey::at("AccountKey"), "acct-1".to_owned())
-                    .field(AccountStatus::at("AccountStatus"), "active".to_owned()),
+                    .field(
+                        select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountKey"),
+                        "acct-1".to_owned(),
+                    )
+                    .field(
+                        select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountStatus"),
+                        "active".to_owned(),
+                    ),
                 )?;
                 Ok(())
             },

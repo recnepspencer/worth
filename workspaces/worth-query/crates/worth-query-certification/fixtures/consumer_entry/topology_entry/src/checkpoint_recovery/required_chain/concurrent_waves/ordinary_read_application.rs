@@ -1,11 +1,14 @@
 //! Owner preparation reads an ordinary sibling fact; commit must reject stale inputs.
 use super::*;
 use worth_query_consumer_values::{PlanarAdjustmentResult, PlanarMutationDenial};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 use worth_query_decl::facade::application_schema::*;
 use worth_query_host::facade::application_contribution::*;
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerFailure, HandlerResult, OperationHandler, WorthQueryDecisionPlan,
+    CandidateWriter, DecisionReader, HandlerFailure, HandlerResult, OperationHandler,
+    WorthQueryDecisionPlan,
 };
 type Installed = WorthQueryInstalledManagedComputation<
     CheckpointSchema,
@@ -23,7 +26,11 @@ impl Handler {
     }
 }
 impl OperationHandler<CheckpointSchema, PlanarMutationBinding<CheckpointSchema>> for Handler {
-    fn declared_durable_capabilities() -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> { Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation]) }
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
+        Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
+    }
     fn decide(
         &self,
         input: &PlanarMutation,
@@ -61,7 +68,15 @@ impl OperationHandler<CheckpointSchema, PlanarMutationBinding<CheckpointSchema>>
         }
         // This is an ordinary field read: it declares no producer prerequisite.
         let next = if let Some(key) = computation::ordinary_predecessor(&input.scope_key) {
-            let entity = match reader.resolve_entity(BodyKey::at("BodyKey"), key) {
+            let entity = match reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
+                key,
+            ) {
                 Ok(entity) => entity,
                 Err(error) => {
                     return WorthQueryDecisionPlan::immediate(HandlerResult::ExecutionDenied(
@@ -69,7 +84,15 @@ impl OperationHandler<CheckpointSchema, PlanarMutationBinding<CheckpointSchema>>
                     ));
                 }
             };
-            match reader.field(&entity, Length::at("Length")) {
+            match reader.field(
+                &entity,
+                select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    Geometry,
+                    "Length",
+                ),
+            ) {
                 Ok(Some(value)) => PositiveLength::get(&value) + 1,
                 Ok(None) => {
                     return WorthQueryDecisionPlan::immediate(HandlerResult::DomainDenied(

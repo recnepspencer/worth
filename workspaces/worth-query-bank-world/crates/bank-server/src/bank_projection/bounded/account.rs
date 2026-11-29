@@ -1,6 +1,7 @@
 use bank_domain::accounting::{BankAccount, BankAccountProjection};
 use bank_domain::model::AccountJournalRevision;
 use bank_domain::schema::*;
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::domain::OperationReads;
 
 use super::{AccountEntity, BoundedProjectionState, ProjectionReader};
@@ -49,14 +50,32 @@ impl BoundedProjectionState {
         BusinessAccount: OperationReads<Operation>,
     {
         let id = required_field(
-            self.projected_field(reader, entity, AccountIdentity::at("AccountIdentity"))?,
+            self.projected_field(
+                reader,
+                entity,
+                select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    Account,
+                    Identity,
+                    "AccountIdentity",
+                ),
+            )?,
             "AccountIdentity",
         )?;
         if admitted_identity.is_some_and(|expected| expected != id) {
             return Err(BankProjectionDenial::AmbiguousRelation("AccountIdentity"));
         }
         let revision = required_field(
-            self.projected_field(reader, entity, AccountingRevision::at("AccountingRevision"))?,
+            self.projected_field(
+                reader,
+                entity,
+                select_field::<_, _, _, <AccountingRevision as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    Account,
+                    AccountState,
+                    "AccountingRevision",
+                ),
+            )?,
             "AccountingRevision",
         )?;
         if let Some(projected) = self.accounts.get(&id) {
@@ -66,14 +85,31 @@ impl BoundedProjectionState {
             return Ok(revision);
         }
         if admitted_identity.is_none() {
-            let canonical = reader.resolve_entity(AccountIdentity::at("AccountIdentity"), id)?;
+            let canonical = reader.resolve_entity(
+                select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    Account,
+                    Identity,
+                    "AccountIdentity",
+                ),
+                id,
+            )?;
             if &canonical != entity {
                 return Err(BankProjectionDenial::AmbiguousRelation("AccountIdentity"));
             }
         }
         let institution_id = self.project_account_institution(reader, entity)?;
         let kind = required_field(
-            self.projected_field(reader, entity, Kind::at("Kind"))?,
+            self.projected_field(
+                reader,
+                entity,
+                select_field::<_, _, _, <Kind as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    Account,
+                    AccountProfile,
+                    "Kind",
+                ),
+            )?,
             "Kind",
         )?;
         let (personal_owner, business_owner) =
@@ -83,11 +119,29 @@ impl BoundedProjectionState {
             institution: institution_id,
             kind,
             status: required_field(
-                self.projected_field(reader, entity, Status::at("Status"))?,
+                self.projected_field(
+                    reader,
+                    entity,
+                    select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+                        AccountRecords,
+                        Account,
+                        AccountState,
+                        "Status",
+                    ),
+                )?,
                 "Status",
             )?,
             display_name: required_field(
-                self.projected_field(reader, entity, AccountDisplayName::at("AccountDisplayName"))?,
+                self.projected_field(
+                    reader,
+                    entity,
+                    select_field::<_, _, _, <AccountDisplayName as RecordSelection>::Value, _, _>(
+                        AccountRecords,
+                        Account,
+                        AccountProfile,
+                        "AccountDisplayName",
+                    ),
+                )?,
                 "AccountDisplayName",
             )?,
             personal_owner,
@@ -119,12 +173,24 @@ impl BoundedProjectionState {
             self.projected_field(
                 reader,
                 institution,
-                InstitutionIdentityField::at("InstitutionIdentityField"),
+                select_field::<_, _, _, <InstitutionIdentityField as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    Institution,
+                    InstitutionIdentity,
+                    "InstitutionIdentityField",
+                ),
             )?,
             "InstitutionIdentityField",
         )?;
-        let canonical =
-            reader.resolve_entity(InstitutionIdentityField::at("InstitutionIdentityField"), id)?;
+        let canonical = reader.resolve_entity(
+            select_field::<_, _, _, <InstitutionIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Institution,
+                InstitutionIdentity,
+                "InstitutionIdentityField",
+            ),
+            id,
+        )?;
         if &canonical != institution {
             return Err(BankProjectionDenial::AmbiguousRelation(
                 "InstitutionIdentityField",
@@ -161,14 +227,39 @@ impl BoundedProjectionState {
                     self.projected_field(
                         reader,
                         owner,
-                        PrincipalIdentityField::at("PrincipalIdentityField"),
+                        select_field::<
+                            _,
+                            _,
+                            _,
+                            <PrincipalIdentityField as RecordSelection>::Value,
+                            _,
+                            _,
+                        >(
+                            AccountRecords,
+                            Principal,
+                            PrincipalIdentity,
+                            "PrincipalIdentityField",
+                        ),
                     )?,
                     "PrincipalIdentityField",
                 )?;
-                let canonical_owner = reader.resolve_entity(
-                    PrincipalIdentityField::at("PrincipalIdentityField"),
-                    owner_id,
-                )?;
+                let canonical_owner =
+                    reader.resolve_entity(
+                        select_field::<
+                            _,
+                            _,
+                            _,
+                            <PrincipalIdentityField as RecordSelection>::Value,
+                            _,
+                            _,
+                        >(
+                            AccountRecords,
+                            Principal,
+                            PrincipalIdentity,
+                            "PrincipalIdentityField",
+                        ),
+                        owner_id,
+                    )?;
                 if &canonical_owner != owner {
                     return Err(BankProjectionDenial::AmbiguousRelation(
                         "PrincipalIdentityField",
@@ -186,12 +277,39 @@ impl BoundedProjectionState {
                     self.projected_field(
                         reader,
                         owner,
-                        BusinessIdentityField::at("BusinessIdentityField"),
+                        select_field::<
+                            _,
+                            _,
+                            _,
+                            <BusinessIdentityField as RecordSelection>::Value,
+                            _,
+                            _,
+                        >(
+                            AccountRecords,
+                            Business,
+                            BusinessIdentity,
+                            "BusinessIdentityField",
+                        ),
                     )?,
                     "BusinessIdentityField",
                 )?;
-                let canonical_owner = reader
-                    .resolve_entity(BusinessIdentityField::at("BusinessIdentityField"), owner_id)?;
+                let canonical_owner =
+                    reader.resolve_entity(
+                        select_field::<
+                            _,
+                            _,
+                            _,
+                            <BusinessIdentityField as RecordSelection>::Value,
+                            _,
+                            _,
+                        >(
+                            AccountRecords,
+                            Business,
+                            BusinessIdentity,
+                            "BusinessIdentityField",
+                        ),
+                        owner_id,
+                    )?;
                 if &canonical_owner != owner {
                     return Err(BankProjectionDenial::AmbiguousRelation(
                         "BusinessIdentityField",

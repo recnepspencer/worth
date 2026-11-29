@@ -1,5 +1,6 @@
 use super::*;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityDelegationActivationDefinition;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::ApplicationOperationMarkerIdentity;
 
 struct ActivationOperation;
@@ -30,7 +31,12 @@ pub(crate) fn activated_contract() -> ErasedApplicationCapabilityContract {
         )
         .with_activation(ApplicationCapabilityDelegationActivationDefinition::new(
             ApplicationOperationRef::<Schema, ActivationOperation, ()>::from_declaration(),
-            field_binding(Action::at("Action")),
+            field_binding(select_field::<_, _, _, u64, _, _>(
+                super::field_references::CapabilityFields,
+                Grant,
+                Facts,
+                "Action",
+            )),
         )),
     )
     .composition(composition(None))

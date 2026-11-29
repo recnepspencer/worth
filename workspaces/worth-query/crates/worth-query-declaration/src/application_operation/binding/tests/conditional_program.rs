@@ -7,6 +7,7 @@ use crate::application_program::{
     ApplicationSemanticDiff, ApplicationSemanticFamily,
 };
 use crate::application_schema::ApplicationOperationMarkerIdentity;
+use crate::facade::application_schema::fragment::select_field;
 
 // Deliberately aliases the operation's portable name: the native conditional
 // binding tag, not a conveniently different string, must distinguish meaning.
@@ -21,7 +22,7 @@ crate::worth_query_mutation_binding!(@binding
         principal_identity u64, identity_binding crate::application_schema::U64ApplicationValueBinding,
     scope_binding crate::application_operation::ApplicationMutationFieldScope<AccountIdField>,
     scope_field_type AccountIdField,
-    scope_field AccountIdField::at("AccountIdField"),
+    scope_field select_field::<_, _, _, u64, _, _>(MutationModel, Account, AccountIdentity, "AccountIdField"),
 );
 
 struct Feature;

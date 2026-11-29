@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 
 use worth_query_host::facade::{
     application_contribution::{
@@ -22,9 +23,8 @@ use super::application::admit_identity_adapter;
 use super::contract::{self, TemporalReadyNode};
 use super::integrity;
 use super::schema::{
-    ExecuteTemporal, IntentIdentityField, IntentLifecycleField, IntentRevisionField,
-    TemporalHostContribution, TemporalHostSchema, TemporalIntegrity, TemporalIntentQuery,
-    TemporalPrincipalBinding,
+    ExecuteTemporal, TemporalHostContribution, TemporalHostSchema, TemporalIntegrity,
+    TemporalIntentQuery, TemporalPrincipalBinding,
 };
 
 pub struct TemporalContributionConfiguration {
@@ -118,9 +118,24 @@ impl WorthQueryApplicationConditionalBinding<TemporalHostSchema> for TemporalCon
         let execution = primary_graph::WorthQueryTemporalOperationExecution::with_authorization(
             Arc::clone(&invariant),
             Invoker,
-            IntentIdentityField::at("IntentIdentityField"),
-            IntentRevisionField::at("IntentRevisionField"),
-            IntentLifecycleField::at("IntentLifecycleField"),
+            select_field::<_, _, _, String, _, _>(
+                super::schema::TemporalModel,
+                super::schema::TemporalIntent,
+                super::schema::IntentFacts,
+                "IntentIdentityField",
+            ),
+            select_field::<_, _, _, u64, _, _>(
+                super::schema::TemporalModel,
+                super::schema::TemporalIntent,
+                super::schema::IntentFacts,
+                "IntentRevisionField",
+            ),
+            select_field::<_, _, _, String, _, _>(
+                super::schema::TemporalModel,
+                super::schema::TemporalIntent,
+                super::schema::IntentFacts,
+                "IntentLifecycleField",
+            ),
             "active".to_owned(),
             configuration.completed_lifecycle,
             primary_graph::WorthQueryPublicTemporalOperationAuthorization,
@@ -129,7 +144,12 @@ impl WorthQueryApplicationConditionalBinding<TemporalHostSchema> for TemporalCon
         let reconstruction = primary_graph::WorthQueryTemporalReconstructionAccess::new(
             principal_binding,
             PrincipalSource::new(authentication),
-            IntentIdentityField::at("IntentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::schema::TemporalModel,
+                super::schema::TemporalIntent,
+                super::schema::IntentFacts,
+                "IntentIdentityField",
+            ),
             "intent-1".to_owned(),
         )
         .expect("the temporal reconstruction source is installed");

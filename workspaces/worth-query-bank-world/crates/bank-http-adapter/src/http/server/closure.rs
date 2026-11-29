@@ -11,7 +11,7 @@ pub struct BankHttpServerClose {
 
 pub struct BankHttpServerCloseFailure {
     error: io::Error,
-    close: BankHttpServerClose,
+    close: Box<BankHttpServerClose>,
     server: Option<Box<super::BankHttpServer>>,
 }
 
@@ -34,7 +34,7 @@ impl BankHttpServerCloseFailure {
     pub(super) fn new(error: io::Error, close: BankHttpServerClose) -> Self {
         Self {
             error,
-            close,
+            close: Box::new(close),
             server: None,
         }
     }
@@ -42,7 +42,7 @@ impl BankHttpServerCloseFailure {
     pub(super) fn retained(error: io::Error, server: super::BankHttpServer) -> Self {
         Self {
             error,
-            close: BankHttpServerClose::new(None),
+            close: Box::new(BankHttpServerClose::new(None)),
             server: Some(Box::new(server)),
         }
     }
@@ -63,7 +63,7 @@ impl BankHttpServerCloseFailure {
         if self.server.is_some() {
             return Err(self);
         }
-        Ok(self.close)
+        Ok(*self.close)
     }
 }
 

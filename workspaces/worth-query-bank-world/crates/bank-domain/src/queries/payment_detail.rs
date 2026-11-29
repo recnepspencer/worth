@@ -1,7 +1,9 @@
+use crate::schema::{PaymentIdentity, PaymentRecords};
 use worth_query_decl::facade::application_query::{
     ApplicationQueryBasisSupport, ApplicationQueryCardinality, ApplicationQueryDefinitionBuilder,
     ApplicationQueryDisclosureContract, ApplicationQueryLaneEligibility,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::worth_query_application_query;
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationProjection, WorthQueryApplicationProjectionDenial,
@@ -56,7 +58,7 @@ worth_query_decl::facade::worth_query_query_binding!(
     parameters PaymentDetailQueryParametersBinding => |_| worth_query_decl::facade::application_query::ApplicationQueryParameterSet::new(),
     result PaymentDetailQueryResultBinding,
     scope crate::schema::PaymentIdentityField,
-    field crate::schema::PaymentIdentityField::at("PaymentIdentityField"),
+    field select_field::<_, _, _, <crate::schema::PaymentIdentityField as RecordSelection>::Value, _, _>(PaymentRecords, PaymentIntent, PaymentIdentity, "PaymentIdentityField"),
     value PaymentDetailRequest::payment,
     limits results 1_024
 

@@ -15,6 +15,7 @@ pub use worth_query_installation::facade::*;
 pub mod storage_model;
 use storage_model::ComponentRecords;
 pub use storage_model::{Node, NodeKey};
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 mod principal_binding;
 
@@ -121,8 +122,15 @@ pub fn install() -> World {
         for key in 0_u64..5 {
             bootstrap
                 .bind_entity(
-                    WorthQueryApplicationEntitySeed::new(Node::reference(), node_key(key))
-                        .field(NodeKey::at("NodeKey"), key),
+                    WorthQueryApplicationEntitySeed::new(Node::reference(), node_key(key)).field(
+                        select_field::<_, _, _, u64, _, _>(
+                            ComponentRecords,
+                            Node,
+                            storage_model::NodeData,
+                            "NodeKey",
+                        ),
+                        key,
+                    ),
                 )
                 .unwrap();
         }

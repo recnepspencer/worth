@@ -11,6 +11,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     application_contribution::*,
     declaration::{
@@ -203,9 +204,9 @@ impl WorthQueryApplicationConditionalBinding<NumericSchema> for Conditional {
         let execution = WorthQueryTemporalOperationExecution::with_authorization(
             invariant,
             Invoker,
-            Key::at("Key"),
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
             DefinitionRevision::at("DefinitionRevision"),
-            Ceiling::at("Ceiling"),
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"),
             100_u64,
             101_u64,
             WorthQueryPublicTemporalOperationAuthorization,
@@ -214,7 +215,7 @@ impl WorthQueryApplicationConditionalBinding<NumericSchema> for Conditional {
         let reconstruction = WorthQueryTemporalReconstructionAccess::new(
             principal,
             PrincipalSource(authentication),
-            Key::at("Key"),
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
             "numeric".to_owned(),
         )
         .unwrap();

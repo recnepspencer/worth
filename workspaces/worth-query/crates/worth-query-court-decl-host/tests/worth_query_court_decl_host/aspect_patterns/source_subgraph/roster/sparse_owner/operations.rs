@@ -1,6 +1,7 @@
 //! A self-inverse revision: a preserved owner beside two zero-minimum member families.
 use super::*;
 use local_member::Returned;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 /// `value` rewrites the owner's value; `mark` edits its optional mark;
 /// `retire` names members that leave and `create` the members that arrive.
 #[derive(Clone, Debug, WorthValue)]
@@ -36,16 +37,68 @@ impl ApplicationDeclaredOperation<Schema> for ReviseOwner {
         schema
             .operation_read_entity(operation, Source::reference())
             .operation_read_entity(operation, Member::reference())
-            .operation_read_field(operation, SourceKey::at("SourceKey"))
-            .operation_read_field(operation, SourceValue::at("SourceValue"))
-            .operation_read_field(operation, OwnerMark::at("OwnerMark"))
-            .operation_read_field(operation, MemberKey::at("MemberKey"))
-            .operation_read_field(operation, Value::at("MemberValue"))
+            .operation_read_field(
+                operation,
+                select_field::<_, _, _, String, _, _>(
+                    SourceFeature,
+                    Source,
+                    SourceFacts,
+                    "SourceKey",
+                ),
+            )
+            .operation_read_field(
+                operation,
+                select_field::<_, _, _, u64, _, _>(
+                    SourceFeature,
+                    Source,
+                    SourceFacts,
+                    "SourceValue",
+                ),
+            )
+            .operation_read_field(
+                operation,
+                select_field::<_, _, _, u64, _, _>(SourceFeature, Source, SourceMark, "OwnerMark"),
+            )
+            .operation_read_field(
+                operation,
+                select_field::<_, _, _, String, _, _>(
+                    SourceModel,
+                    Member,
+                    MemberFacts,
+                    "MemberKey",
+                ),
+            )
+            .operation_read_field(
+                operation,
+                select_field::<_, _, _, u64, _, _>(SourceModel, Member, MemberFacts, "MemberValue"),
+            )
             .operation_read_relation(operation, OwnedBy::reference())
-            .operation_write(operation, SourceValue::at("SourceValue"))
-            .operation_write(operation, OwnerMark::at("OwnerMark"))
-            .operation_write(operation, MemberKey::at("MemberKey"))
-            .operation_write(operation, Value::at("MemberValue"))
+            .operation_write(
+                operation,
+                select_field::<_, _, _, u64, _, _>(
+                    SourceFeature,
+                    Source,
+                    SourceFacts,
+                    "SourceValue",
+                ),
+            )
+            .operation_write(
+                operation,
+                select_field::<_, _, _, u64, _, _>(SourceFeature, Source, SourceMark, "OwnerMark"),
+            )
+            .operation_write(
+                operation,
+                select_field::<_, _, _, String, _, _>(
+                    SourceModel,
+                    Member,
+                    MemberFacts,
+                    "MemberKey",
+                ),
+            )
+            .operation_write(
+                operation,
+                select_field::<_, _, _, u64, _, _>(SourceModel, Member, MemberFacts, "MemberValue"),
+            )
             .operation_remove_aspect(operation, SourceMark::reference())
             .operation_create(operation, Member::reference())
             .operation_delete(operation, Member::reference())
@@ -100,4 +153,4 @@ worth_query_mutation_binding!(pub ReviseBinding for Revise, schema Schema,
     program required, outputs RevisionOutputs,
     principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64,
     identity_binding U64ApplicationValueBinding,
-    scope SourceKey, field SourceKey::at("SourceKey"), value scope,);
+    scope SourceKey, field select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"), value scope,);

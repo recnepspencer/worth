@@ -1,3 +1,6 @@
+use bank_domain::schema::{
+    AccountRecords, DeathNotice, DeathNoticeRecord, EstateRecords, Principal, PrincipalIdentity,
+};
 use bank_domain::{
     estate::{DeathNoticeId, DeathNoticeStatus, EstateAction, EstateCaseId},
     model::BankPrincipalId,
@@ -7,6 +10,7 @@ use bank_domain::{
         NotifyDeathEstateOperation, PrincipalIdentityField,
     },
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryRequestScope,
     declaration::application_schema::TypedMutationPreconditions,
@@ -41,7 +45,7 @@ pub enum BankDeathNotificationProjectionDenial {
     MissingSubjectIdentity(&'static str),
     NoticeSubjectMismatch,
     EstateSubjectMismatch,
-    EntityResolution(WorthQueryEntityResolutionDenial),
+    EntityResolution(Box<WorthQueryEntityResolutionDenial>),
     DecisionPlan(WorthQueryInvariantDecisionPlanDenial),
     Traversal(WorthQueryInvariantProjectionTraversalDenial),
 }
@@ -124,7 +128,12 @@ pub(crate) fn project_notification(
     let status = reader
         .decision_field(
             &notice,
-            DeathNoticeStatusField::at("DeathNoticeStatusField"),
+            select_field::<_, _, _, <DeathNoticeStatusField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                DeathNotice,
+                DeathNoticeRecord,
+                "DeathNoticeStatusField",
+            ),
         )?
         .ok_or(BankDeathNotificationProjectionDenial::MissingNoticeStatus)?;
     if status != DeathNoticeStatus::Reported {
@@ -153,7 +162,12 @@ fn exact_notice(
     let observed = reader
         .decision_field(
             &notice,
-            DeathNoticeIdentityField::at("DeathNoticeIdentityField"),
+            select_field::<_, _, _, <DeathNoticeIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                DeathNotice,
+                DeathNoticeRecord,
+                "DeathNoticeIdentityField",
+            ),
         )?
         .ok_or(BankDeathNotificationProjectionDenial::MissingNoticeIdentity)?;
     if observed != expected {
@@ -177,7 +191,12 @@ fn require_notice_subject(
     let observed = reader
         .decision_field(
             relation.to(),
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Principal,
+                PrincipalIdentity,
+                "PrincipalIdentityField",
+            ),
         )?
         .ok_or(BankDeathNotificationProjectionDenial::MissingSubjectIdentity("death notice"))?;
     if observed != expected {
@@ -201,7 +220,12 @@ fn require_estate_subject(
     let observed = reader
         .decision_field(
             relation.to(),
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Principal,
+                PrincipalIdentity,
+                "PrincipalIdentityField",
+            ),
         )?
         .ok_or(BankDeathNotificationProjectionDenial::MissingSubjectIdentity("estate"))?;
     if observed != expected {
@@ -223,15 +247,14 @@ fn relation_cardinality(
 
 impl From<WorthQueryEntityResolutionDenial> for BankDeathNotificationProjectionDenial {
     fn from(denial: WorthQueryEntityResolutionDenial) -> Self {
-        Self::EntityResolution(denial)
+        Self::EntityResolution(Box::new(denial))
     }
 }
 
 crate::bank_projection::projection_sources!(
     BankDeathNotificationProjectionDenial,
     InvalidInput,
-    worth_query_host::facade::Disposition::CorrectInput,
-    EntityResolution
+    worth_query_host::facade::Disposition::CorrectInput; EntityResolution
 );
 
 impl std::fmt::Display for BankDeathNotificationProjectionDenial {

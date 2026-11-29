@@ -1,5 +1,6 @@
 //! Two genuinely different authored kinds share one Native co-anchor inverse.
 use super::{lifecycle::*, *};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 mod courts;
 pub mod query;
 pub struct BodyCreated<S>(PhantomData<fn() -> S>);
@@ -38,11 +39,35 @@ pub fn declare<S: Scenario>(
     }
     schema
         .operation_create(CreateOp::reference(), Body::reference())
-        .operation_write(CreateOp::reference(), BodyKey::at("BodyKey"))
+        .operation_write(
+            CreateOp::reference(),
+            select_field::<OwnershipModel, _, _, u64, _, _>(
+                OwnershipModel,
+                Body,
+                BodyIdentity,
+                "BodyKey",
+            ),
+        )
         .operation_create(RestoreOp::reference(), Body::reference())
-        .operation_write(RestoreOp::reference(), BodyKey::at("BodyKey"))
+        .operation_write(
+            RestoreOp::reference(),
+            select_field::<OwnershipModel, _, _, u64, _, _>(
+                OwnershipModel,
+                Body,
+                BodyIdentity,
+                "BodyKey",
+            ),
+        )
         .operation_read_entity(RetireOp::reference(), Body::reference())
-        .operation_read_field(RetireOp::reference(), BodyKey::at("BodyKey"))
+        .operation_read_field(
+            RetireOp::reference(),
+            select_field::<OwnershipModel, _, _, u64, _, _>(
+                OwnershipModel,
+                Body,
+                BodyIdentity,
+                "BodyKey",
+            ),
+        )
         .operation_delete(RetireOp::reference(), Body::reference())
         .application_query(query::definition())
         .application_query_binding::<query::Binding<S>>()
@@ -109,7 +134,16 @@ impl<const DECLARED: bool> Profile for Present<DECLARED> {
             Body::reference(),
             WorthQueryApplicationEntityKey::new(format!("body-{}", input.id)).unwrap(),
         )?;
-        writer.initialize_field(&body, BodyKey::at("BodyKey"), 10000 + input.id)?;
+        writer.initialize_field(
+            &body,
+            select_field::<OwnershipModel, _, _, u64, _, _>(
+                OwnershipModel,
+                Body,
+                BodyIdentity,
+                "BodyKey",
+            ),
+            10000 + input.id,
+        )?;
         writer.create_output::<BodyCreated<S>>(&body)?;
         Ok(())
     }
@@ -134,7 +168,16 @@ impl<const DECLARED: bool> Profile for Present<DECLARED> {
             Body::reference(),
             WorthQueryApplicationEntityKey::new(format!("restored-body-{}", input.id)).unwrap(),
         )?;
-        writer.initialize_field(&body, BodyKey::at("BodyKey"), input.co_values[0])?;
+        writer.initialize_field(
+            &body,
+            select_field::<OwnershipModel, _, _, u64, _, _>(
+                OwnershipModel,
+                Body,
+                BodyIdentity,
+                "BodyKey",
+            ),
+            input.co_values[0],
+        )?;
         writer.create_output::<BodyCreated<S>>(&body)?;
         Ok(())
     }

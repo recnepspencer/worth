@@ -2,6 +2,8 @@
 use super::*;
 use crate::model::BankPrincipalId;
 use crate::schema::{BankPrincipalBinding, BankPrincipalIdBinding, ExternalPrincipalMapping};
+use crate::schema::{DeploymentRecords, ProgramDeploymentGrant, ProgramDeploymentGrantFacts};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use worth_query_decl::facade::{
     application_operation::*, worth_query_ability, worth_query_operation, worth_query_policy,
@@ -49,8 +51,9 @@ pub struct ProgramDeploymentRevocationBinding;
 type GrantScope = ApplicationMutationFieldScope<ProgramDeploymentGrantIdentity>;
 
 impl ApplicationMutationBinding<BankSchema> for ProgramDeploymentRevocationBinding {
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<BankSchema> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        BankSchema,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::Program;
 
     type Input = ProgramDeploymentRevocationInput;
     type InputBinding = ProgramDeploymentRevocationInputBinding;
@@ -76,7 +79,12 @@ impl ApplicationMutationBinding<BankSchema> for ProgramDeploymentRevocationBindi
         "worth.bank.program-deployment-revocation-command.v1";
 
     fn scope_field() -> ProgramDeploymentGrantIdentity {
-        ProgramDeploymentGrantIdentity::at("ProgramDeploymentGrantIdentity")
+        select_field::<_, _, _, <ProgramDeploymentGrantIdentity as RecordSelection>::Value, _, _>(
+            DeploymentRecords,
+            ProgramDeploymentGrant,
+            ProgramDeploymentGrantFacts,
+            "ProgramDeploymentGrantIdentity",
+        )
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -100,7 +108,12 @@ impl ApplicationMutationIntent<BankSchema> for ProgramDeploymentRevocationIntent
 
     fn scope_binding(&self) -> GrantScope {
         GrantScope::new(
-            ProgramDeploymentGrantIdentity::at("ProgramDeploymentGrantIdentity"),
+            select_field::<_, _, _, <ProgramDeploymentGrantIdentity as RecordSelection>::Value, _, _>(
+                DeploymentRecords,
+                ProgramDeploymentGrant,
+                ProgramDeploymentGrantFacts,
+                "ProgramDeploymentGrantIdentity",
+            ),
             self.input.grant_identity.clone(),
         )
     }
@@ -120,15 +133,15 @@ pub(super) fn install(
         .operation_projection_work_budget(ProgramDeploymentRevocationOperation::reference(), 64)
         .operation_read_field(
             ProgramDeploymentRevocationOperation::reference(),
-            ProgramDeploymentGrantIdentity::at("ProgramDeploymentGrantIdentity"),
+            select_field::<_, _, _, <ProgramDeploymentGrantIdentity as RecordSelection>::Value, _, _>(DeploymentRecords, ProgramDeploymentGrant, ProgramDeploymentGrantFacts, "ProgramDeploymentGrantIdentity"),
         )
         .operation_read_field(
             ProgramDeploymentRevocationOperation::reference(),
-            ProgramDeploymentGrantStatus::at("ProgramDeploymentGrantStatus"),
+            select_field::<_, _, _, <ProgramDeploymentGrantStatus as RecordSelection>::Value, _, _>(DeploymentRecords, ProgramDeploymentGrant, ProgramDeploymentGrantFacts, "ProgramDeploymentGrantStatus"),
         )
         .operation_write(
             ProgramDeploymentRevocationOperation::reference(),
-            ProgramDeploymentGrantStatus::at("ProgramDeploymentGrantStatus"),
+            select_field::<_, _, _, <ProgramDeploymentGrantStatus as RecordSelection>::Value, _, _>(DeploymentRecords, ProgramDeploymentGrant, ProgramDeploymentGrantFacts, "ProgramDeploymentGrantStatus"),
         )
         .application_mutation_binding::<ProgramDeploymentRevocationBinding>()
         .ability(RevokeProgramDeploymentGrant::reference())

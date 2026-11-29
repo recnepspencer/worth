@@ -4,6 +4,7 @@
 use super::{protected::access::grants::GrantResource, query, schema::*};
 use crate::application_invariant_acceptance::catalog_authorization;
 use std::cell::{Cell, RefCell};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     application_contribution::{
         WorthQueryAdvancementDenial, WorthQueryManagedComputationInterruption,
@@ -76,10 +77,23 @@ pub(super) fn seed(
             WorthQueryApplicationEntityKey::new("peer").unwrap(),
         )
         .field(
-            DirectoryIdentity::at("DirectoryIdentity"),
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryIdentity",
+            ),
             "peer".to_owned(),
         )
-        .field(DirectoryNote::at("DirectoryNote"), String::new()),
+        .field(
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryNote",
+            ),
+            String::new(),
+        ),
     )?;
     catalog_authorization::seed_editor(graph, Directory::editor(), "peer", "catalog-reader")?;
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(
@@ -96,10 +110,23 @@ pub(super) fn seed(
                 WorthQueryApplicationEntityKey::new(directory).unwrap(),
             )
             .field(
-                DirectoryIdentity::at("DirectoryIdentity"),
+                select_field::<_, _, _, String, _, _>(
+                    CatalogRecords,
+                    Directory,
+                    DirectoryFacts,
+                    "DirectoryIdentity",
+                ),
                 directory.to_owned(),
             )
-            .field(DirectoryNote::at("DirectoryNote"), String::new()),
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    CatalogRecords,
+                    Directory,
+                    DirectoryFacts,
+                    "DirectoryNote",
+                ),
+                String::new(),
+            ),
         )?;
         catalog_authorization::seed_editor(
             graph,
@@ -150,10 +177,23 @@ where
         return Ok(());
     };
     let directory = reader.resolve_entity(
-        DirectoryIdentity::at("DirectoryIdentity"),
+        select_field::<_, _, _, String, _, _>(
+            CatalogRecords,
+            Directory,
+            DirectoryFacts,
+            "DirectoryIdentity",
+        ),
         directory.to_owned(),
     )?;
-    reader.field(&directory, DirectoryNote::at("DirectoryNote"))?;
+    reader.field(
+        &directory,
+        select_field::<_, _, _, String, _, _>(
+            CatalogRecords,
+            Directory,
+            DirectoryFacts,
+            "DirectoryNote",
+        ),
+    )?;
     Ok(())
 }
 

@@ -1,5 +1,6 @@
 //! Deliberately inconsistent domain owners exercise ordinary write admission.
 use super::schema::*;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 use worth_query_host::facade::{declaration::application_schema::*, *};
 mod binary;
 mod canonical;
@@ -20,7 +21,10 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(operation::WriteOperation::reference(), 8)
-        .operation_read_field(operation::WriteOperation::reference(), Key::at("Key"))
+        .operation_read_field(
+            operation::WriteOperation::reference(),
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+        )
         .operation_read_field(operation::WriteOperation::reference(), Binary::at("Binary"))
         .operation_read_field(
             operation::WriteOperation::reference(),

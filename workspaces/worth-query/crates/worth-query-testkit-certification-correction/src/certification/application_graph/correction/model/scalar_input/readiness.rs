@@ -2,6 +2,7 @@
 use super::super::schema::*;
 use super::calculation::{Calculate, CalculateScalar, Producer};
 use super::Total;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     application_contribution::*,
     declaration::{
@@ -54,7 +55,7 @@ fn contract(
     )?
     .field_dependency(
         declaration,
-        Calculated::at("Calculated"),
+        select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
         WorthQueryReadinessFieldUse::Eligibility,
     )?
     .build_typed()

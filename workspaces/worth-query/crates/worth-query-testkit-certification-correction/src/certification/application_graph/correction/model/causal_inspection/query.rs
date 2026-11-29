@@ -6,6 +6,7 @@ use super::{
     },
     capability,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::worth_query_query_binding;
 use worth_query_host::facade::{
     declaration::{application_query::*, application_schema::*},
@@ -30,13 +31,22 @@ worth_query_structured_value_binding!(pub ResultBinding for Row { identity: "num
 worth_query_application_query!(pub Query for NumericSchema, identity "numeric-correction.causal-query.v1",
     parameters ParametersBinding, result ResultBinding, scope Number => "Number", name "causal-calculation");
 fn input() -> ApplicationQueryResultFieldRef<Query, InputSlot, NumericSchema, Primary> {
-    ApplicationQueryResultFieldRef::new("input", Primary::at("Primary"))
+    ApplicationQueryResultFieldRef::new(
+        "input",
+        select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"),
+    )
 }
 fn output() -> ApplicationQueryResultFieldRef<Query, OutputSlot, NumericSchema, Calculated> {
-    ApplicationQueryResultFieldRef::new("calculated", Calculated::at("Calculated"))
+    ApplicationQueryResultFieldRef::new(
+        "calculated",
+        select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
+    )
 }
 fn operand() -> ApplicationQueryOptionalResultFieldRef<Query, OperandSlot, NumericSchema, Operand> {
-    ApplicationQueryOptionalResultFieldRef::new("operand", Operand::at("Operand"))
+    ApplicationQueryOptionalResultFieldRef::new(
+        "operand",
+        select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Operand"),
+    )
 }
 pub fn definition(
 ) -> ApplicationQueryDefinitionBuilder<NumericSchema, Query, Parameters, Row, Number> {
@@ -105,5 +115,5 @@ worth_query_query_binding!(pub Binding for Read, schema NumericSchema, identity 
     input InputBinding, query Query, parameters ParametersBinding => |_| ApplicationQueryParameterSet::new(), result ResultBinding,
     principal ActorBinding, mapping ExternalMapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope Key,
-    field Key::at("Key"), value Read::into_key, limits results 1
+    field select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"), value Read::into_key, limits results 1
 );

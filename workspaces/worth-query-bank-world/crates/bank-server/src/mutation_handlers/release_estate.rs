@@ -1,3 +1,6 @@
+use bank_domain::schema::{
+    AccountRecords, EstateCase, EstateCaseRecord, EstateRecords, Principal, PrincipalIdentity,
+};
 use bank_domain::{
     estate::{EstateAction, EstateCaseStatus},
     schema::{
@@ -6,6 +9,7 @@ use bank_domain::{
         ReleaseEstateMutationBinding,
     },
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::primary_graph::{
     CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
 };
@@ -37,11 +41,18 @@ impl OperationHandler<BankSchema, ReleaseEstateMutationBinding> for ReleaseEstat
         ) {
             Ok(()) => {}
             Err(denial) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    denial,
+                )))
             }
         };
         let executor = match reader.resolve_entity(
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Principal,
+                PrincipalIdentity,
+                "PrincipalIdentityField",
+            ),
             command.executor,
         ) {
             Ok(executor) => executor,
@@ -50,7 +61,9 @@ impl OperationHandler<BankSchema, ReleaseEstateMutationBinding> for ReleaseEstat
         let relations = match reader.relations_from(EstateExecutor::reference(), &executor) {
             Ok(relations) => relations,
             Err(denial) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    denial,
+                )))
             }
         };
         let observed = relations
@@ -75,20 +88,34 @@ impl OperationHandler<BankSchema, ReleaseEstateMutationBinding> for ReleaseEstat
             return Err(HandlerFailure::Domain(EstateMutationDenial::InputVariant));
         };
         let estate_entity = match candidate.resolve_entity(
-            EstateCaseIdentityField::at("EstateCaseIdentityField"),
+            select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EstateCase,
+                EstateCaseRecord,
+                "EstateCaseIdentityField",
+            ),
             estate,
         ) {
             Ok(entity) => entity,
             Err(denial) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    denial,
+                )))
             }
         };
         if let Err(denial) = candidate.write_field(
             &estate_entity,
-            EstateCaseStatusField::at("EstateCaseStatusField"),
+            select_field::<_, _, _, <EstateCaseStatusField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EstateCase,
+                EstateCaseRecord,
+                "EstateCaseStatusField",
+            ),
             EstateCaseStatus::Released,
         ) {
-            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                denial,
+            )));
         }
         Ok(EstateMutationResult { estate })
     }

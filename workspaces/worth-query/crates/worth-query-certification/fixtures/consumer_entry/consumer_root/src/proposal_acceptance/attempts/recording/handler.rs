@@ -1,6 +1,7 @@
 //! Complete observed claim/result facts bind publication to the original issued claim.
 use super::super::super::schema::data::Coordinates;
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {
     fn decide(
@@ -32,7 +33,16 @@ impl OperationHandler<Schema, Binding> for Handler {
             return Err(HandlerFailure::Domain(Denial::PrincipalMismatch));
         }
         let observed = (|| -> Result<_, HandlerExecutionDenial> {
-            if reader.field(&model, ModelName::at("ModelName"))? != Some(model_ref.label.clone()) {
+            if reader.field(
+                &model,
+                select_field::<_, _, _, String, _, _>(
+                    ProposalRecords,
+                    Model,
+                    crate::proposal_acceptance::schema::storage_model::ModelFacts,
+                    "ModelName",
+                ),
+            )? != Some(model_ref.label.clone())
+            {
                 return Ok(Err(Denial::ModelMismatch));
             }
             let mut matches = 0;
@@ -48,7 +58,7 @@ impl OperationHandler<Schema, Binding> for Handler {
                     generation: id.generation_value(),
                 };
                 if occurrence == input.data.claim.occurrence {
-                    if reader.field(claim, ClaimData::at("ClaimData"))?.as_ref()
+                    if reader.field(claim, select_field::<_, _, _, StoredClaim, _, _>(ProposalRecords, AcceptanceClaim, crate::proposal_acceptance::schema::storage_model::ClaimFacts, "ClaimData"))?.as_ref()
                         != Some(&input.data.claim.data)
                     {
                         return Ok(Err(Denial::ClaimMismatch));
@@ -63,7 +73,15 @@ impl OperationHandler<Schema, Binding> for Handler {
                 .relations_from(ModelResult::reference(), &model)
                 .map_err(HandlerExecutionDenial::new)?
             {
-                if let Some(result) = reader.field(relation.to(), ResultData::at("ResultData"))? {
+                if let Some(result) = reader.field(
+                    relation.to(),
+                    select_field::<_, _, _, StoredResult, _, _>(
+                        ProposalRecords,
+                        AcceptanceResult,
+                        crate::proposal_acceptance::schema::storage_model::ResultFacts,
+                        "ResultData",
+                    ),
+                )? {
                     if result.claim.occurrence == input.data.claim.occurrence {
                         return Ok(Err(Denial::AlreadyRecorded));
                     }
@@ -100,10 +118,28 @@ impl OperationHandler<Schema, Binding> for Handler {
                 )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&result, ResultName::at("ResultName"), key.clone())
+                .initialize_field(
+                    &result,
+                    select_field::<_, _, _, String, _, _>(
+                        ProposalRecords,
+                        AcceptanceResult,
+                        crate::proposal_acceptance::schema::storage_model::ResultFacts,
+                        "ResultName",
+                    ),
+                    key.clone(),
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&result, ResultData::at("ResultData"), input.data.clone())
+                .initialize_field(
+                    &result,
+                    select_field::<_, _, _, StoredResult, _, _>(
+                        ProposalRecords,
+                        AcceptanceResult,
+                        crate::proposal_acceptance::schema::storage_model::ResultFacts,
+                        "ResultData",
+                    ),
+                    input.data.clone(),
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
                 .link(ModelResult::reference(), key, &model, &result)

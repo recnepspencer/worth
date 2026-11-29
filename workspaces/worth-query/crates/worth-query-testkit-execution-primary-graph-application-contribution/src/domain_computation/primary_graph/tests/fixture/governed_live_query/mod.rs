@@ -13,6 +13,7 @@ use worth_query_declaration::facade::application_query::ApplicationQueryResultRe
 use worth_query_declaration::facade::application_query::ApplicationQueryResultShapeBuilder;
 use worth_query_declaration::facade::application_query::ForwardResultTraversal;
 use worth_query_declaration::facade::application_query::ManyResults;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::ApplicationEncodedScalarValue;
 use worth_query_declaration::facade::application_schema::ApplicationScalarValueBinding;
 use worth_query_declaration::facade::application_schema::StringApplicationValueBinding;
@@ -128,19 +129,34 @@ pub fn governed_live_account_definition() -> ApplicationQueryDefinitionBuilder<
         TouchAccountCapability::reference(),
     )
     .use_field_by(
-        AccountIdentity::at("AccountIdentity"),
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountIdentity",
+        ),
         encoded_disclosure(CapabilityDisclosure::AccountActivity),
         influence.clone(),
     )
     .expect("record field contract")
     .use_field_by(
-        ActivityIdentity::at("ActivityIdentity"),
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivityIdentity",
+        ),
         encoded_disclosure(CapabilityDisclosure::AccountActivity),
         influence.clone(),
     )
     .expect("record field contract")
     .use_field_by(
-        ActivitySequence::at("ActivitySequence"),
+        select_field::<_, _, _, u64, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivitySequence",
+        ),
         encoded_disclosure(CapabilityDisclosure::AccountActivity),
         influence.clone(),
     )
@@ -185,7 +201,15 @@ pub fn governed_live_account_definition() -> ApplicationQueryDefinitionBuilder<
         )
         .public()
         .parameter(account_parameter())
-        .where_equal(AccountIdentity::at("AccountIdentity"), account_parameter())
+        .where_equal(
+            select_field::<_, _, _, String, _, _>(
+                crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                Account,
+                crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                "AccountIdentity",
+            ),
+            account_parameter(),
+        )
         .order_by(
             activity_sequence(),
             ApplicationQueryOrderingDirection::Ascending,
@@ -279,7 +303,15 @@ pub fn account_identity() -> ApplicationQueryResultFieldRef<
     IdentityExecutionSchema,
     AccountIdentity,
 > {
-    ApplicationQueryResultFieldRef::new("account", AccountIdentity::at("AccountIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "account",
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountIdentity",
+        ),
+    )
 }
 
 pub fn account_label() -> ApplicationQueryResultFieldRef<
@@ -288,7 +320,15 @@ pub fn account_label() -> ApplicationQueryResultFieldRef<
     IdentityExecutionSchema,
     AccountLabel,
 > {
-    ApplicationQueryResultFieldRef::new("label", AccountLabel::at("AccountLabel"))
+    ApplicationQueryResultFieldRef::new(
+        "label",
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountLabel",
+        ),
+    )
 }
 
 pub fn activity_identity() -> ApplicationQueryResultFieldRef<
@@ -297,7 +337,15 @@ pub fn activity_identity() -> ApplicationQueryResultFieldRef<
     IdentityExecutionSchema,
     ActivityIdentity,
 > {
-    ApplicationQueryResultFieldRef::new("activity", ActivityIdentity::at("ActivityIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "activity",
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivityIdentity",
+        ),
+    )
 }
 
 pub fn activity_sequence() -> ApplicationQueryResultFieldRef<
@@ -306,7 +354,15 @@ pub fn activity_sequence() -> ApplicationQueryResultFieldRef<
     IdentityExecutionSchema,
     ActivitySequence,
 > {
-    ApplicationQueryResultFieldRef::new("sequence", ActivitySequence::at("ActivitySequence"))
+    ApplicationQueryResultFieldRef::new(
+        "sequence",
+        select_field::<_, _, _, u64, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivitySequence",
+        ),
+    )
 }
 
 pub fn activities() -> ApplicationQueryResultRelationRef<

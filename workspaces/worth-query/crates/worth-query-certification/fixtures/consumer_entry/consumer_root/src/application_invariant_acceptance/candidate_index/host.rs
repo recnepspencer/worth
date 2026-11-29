@@ -7,6 +7,7 @@ use crate::application_invariant_acceptance::catalog_authorization;
 use crate::application_invariant_acceptance::managed_index::prefix_observation;
 use std::sync::Arc;
 use worth_query_decl::facade::application_program::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     application_contribution::*, application_installation::*,
     declaration::authentication::WorthQueryPrincipalMappingStatus, primary_graph::*,
@@ -111,7 +112,12 @@ pub(super) fn install_configuration(
                     directory_key(directory),
                 )
                 .field(
-                    DirectoryIdentity::at("DirectoryIdentity"),
+                    select_field::<_, _, _, String, _, _>(
+                        CatalogRecords,
+                        Directory,
+                        DirectoryFacts,
+                        "DirectoryIdentity",
+                    ),
                     directory.to_owned(),
                 ),
             )?;
@@ -137,9 +143,33 @@ pub(super) fn install_configuration(
                     Item::reference(),
                     WorthQueryApplicationEntityKey::new(identity).unwrap(),
                 )
-                .field(ItemIdentity::at("ItemIdentity"), identity.to_owned())
-                .field(ItemName::at("ItemName"), name.into())
-                .field(ItemEnabled::at("ItemEnabled"), enabled)
+                .field(
+                    select_field::<_, _, _, String, _, _>(
+                        CatalogRecords,
+                        Item,
+                        ItemFacts,
+                        "ItemIdentity",
+                    ),
+                    identity.to_owned(),
+                )
+                .field(
+                    select_field::<_, _, _, CatalogName, _, _>(
+                        CatalogRecords,
+                        Item,
+                        ItemFacts,
+                        "ItemName",
+                    ),
+                    name.into(),
+                )
+                .field(
+                    select_field::<_, _, _, bool, _, _>(
+                        CatalogRecords,
+                        Item,
+                        ItemFacts,
+                        "ItemEnabled",
+                    ),
+                    enabled,
+                )
                 // Name-only rows still populate every required ItemFacts field.
                 .field(
                     boxes::ItemBounds::at("ItemBounds"),

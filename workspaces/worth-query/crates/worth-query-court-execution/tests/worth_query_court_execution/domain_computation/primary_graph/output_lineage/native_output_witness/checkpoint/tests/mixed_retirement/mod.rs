@@ -1,6 +1,6 @@
 //! Owner controls on real native deletion, separate from the installed Ready journey.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::output_lineage::native_output_witness::checkpoint::tests::*;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountIdentity;
 use worth_relational::facade::transactions::DeleteEntityIntent;
 
 #[test]
@@ -25,7 +25,7 @@ fn mixed_native_witness_retains_exact_retirement_and_refuses_tampered_recovery()
                 selected
                     .resolve_entity(
                         &phase,
-                        AccountIdentity::at("AccountIdentity"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"),
                         key.to_owned(),
                         &live_scope(),
                         WorthQueryPrincipalResolutionMode::Ordinary,
@@ -206,7 +206,7 @@ fn mixed_native_witness_retains_exact_retirement_and_refuses_tampered_recovery()
                 assert!(wrong_posture
                     .finish_for_test(&correspondence, runtime, &committed)
                     .is_none());
-                let label_ref = AccountLabel::at("AccountLabel");
+                let label_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
                 let label = layout
                     .field_locator_for_test(label_ref.entity(), label_ref.aspect(), label_ref.field())
                     .unwrap()

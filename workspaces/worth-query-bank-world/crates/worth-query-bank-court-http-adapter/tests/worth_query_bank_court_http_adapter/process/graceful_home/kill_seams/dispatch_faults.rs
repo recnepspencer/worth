@@ -22,11 +22,18 @@ fn application_kill_in_flight_reconciles_all_six_bank_rail_fault_cases_without_s
         let rc = rail_correlation(&info.correlation);
         let handle = reopened.recover(expected_notice, key);
         let disposition = reopened.admitted(expected_notice, key, |phase, admission, _, _| {
-            let rt = reopened.home.runtime().runtime();
-            let err = rt.settle_recorded_recovery_completion(phase, handle, admission).unwrap_err();
-            assert_eq!(err.kind(), WorthQueryRecoveryHandleDenialKind::UnresolvedExternalPosture);
+            let rt = reopened.home.runtime();
+            let err = rt
+                .settle_recorded_recovery_completion(phase, handle, admission)
+                .unwrap_err();
+            assert_eq!(
+                err.kind(),
+                WorthQueryRecoveryHandleDenialKind::UnresolvedExternalPosture
+            );
             let handle = err.into_parts().1.expect("claim retained");
-            let auth = rt.admit_recovery_effect_authority(&handle, admission).unwrap();
+            let auth = rt
+                .admit_recovery_effect_authority(&handle, admission)
+                .unwrap();
             let reconcile = reconcile_recovery_handle(phase, handle, &auth).unwrap();
             reopened.transport.reconcile_admitted_effect(&reconcile)
         });
@@ -46,7 +53,6 @@ fn application_kill_in_flight_reconciles_all_six_bank_rail_fault_cases_without_s
             reopened.admitted(expected_notice, key, |phase, admission, binding, _| {
                 reopened
                     .home
-                    .runtime()
                     .runtime()
                     .resolve_admitted_recovery_claim_status(phase, admission, binding)
                     .unwrap()
@@ -79,13 +85,22 @@ fn application_kill_in_flight_reconciles_all_six_bank_rail_fault_cases_without_s
         let reopened = world.open(execution, false);
         assert_unresolved_unknown(&reopened, &info.correlation, "lost-response");
         let rc = rail_correlation(&info.correlation);
-        assert_eq!(reopened.transport.ledger_status(&rc), LedgerStatus::Completed);
+        assert_eq!(
+            reopened.transport.ledger_status(&rc),
+            LedgerStatus::Completed
+        );
         let handle = reopened.recover(notice(key), key);
-        reopened.transport.under(FaultScript::Succeed, Duration::from_secs(5));
+        reopened
+            .transport
+            .under(FaultScript::Succeed, Duration::from_secs(5));
         reopened.admitted(notice(key), key, |phase, admission, _, _| {
-            let rt = reopened.home.runtime().runtime();
-            let auth = rt.admit_recovery_effect_authority(&handle, admission).unwrap();
-            let redisp = rt.redispatch_admitted_external_effect(phase, &handle, &auth, admission).unwrap();
+            let rt = reopened.home.runtime();
+            let auth = rt
+                .admit_recovery_effect_authority(&handle, admission)
+                .unwrap();
+            let redisp = rt
+                .redispatch_admitted_external_effect(phase, &handle, &auth, admission)
+                .unwrap();
             safe_retry_recovery_handle(phase, handle, &auth, redisp).unwrap();
         });
         assert_eq!(reopened.transport.admission_count(), 1);
@@ -107,21 +122,33 @@ fn application_kill_in_flight_reconciles_all_six_bank_rail_fault_cases_without_s
         let reopened = world.open(execution, false);
         assert_unresolved_unknown(&reopened, &info.correlation, "dup-ack");
         let rc = rail_correlation(&info.correlation);
-        assert_eq!(reopened.transport.ledger_status(&rc), LedgerStatus::Acknowledged);
+        assert_eq!(
+            reopened.transport.ledger_status(&rc),
+            LedgerStatus::Acknowledged
+        );
         assert_eq!(reopened.transport.admission_count(), 1);
         assert_eq!(reopened.transport.completed_effect_count(), 0);
         let handle = reopened.recover(notice(key), key);
-        reopened.transport.under(FaultScript::Succeed, Duration::from_secs(5));
+        reopened
+            .transport
+            .under(FaultScript::Succeed, Duration::from_secs(5));
         let disposition = reopened.admitted(notice(key), key, |phase, admission, _, _| {
-            let rt = reopened.home.runtime().runtime();
-            let auth = rt.admit_recovery_effect_authority(&handle, admission).unwrap();
-            let redisp = rt.redispatch_admitted_external_effect(phase, &handle, &auth, admission).unwrap();
+            let rt = reopened.home.runtime();
+            let auth = rt
+                .admit_recovery_effect_authority(&handle, admission)
+                .unwrap();
+            let redisp = rt
+                .redispatch_admitted_external_effect(phase, &handle, &auth, admission)
+                .unwrap();
             assert_eq!(
                 redisp.dispatch().posture().kind(),
                 WorthQueryExternalDispatchPostureKind::Acknowledged
             );
             let err = safe_retry_recovery_handle(phase, handle, &auth, redisp).unwrap_err();
-            assert_eq!(err.kind(), WorthQueryRecoveryHandleDenialKind::UnresolvedExternalPosture);
+            assert_eq!(
+                err.kind(),
+                WorthQueryRecoveryHandleDenialKind::UnresolvedExternalPosture
+            );
             let retained = err.into_parts().1.expect("claim retained");
             let reconcile = reconcile_recovery_handle(phase, retained, &auth).unwrap();
             reopened.transport.reconcile_admitted_effect(&reconcile)
@@ -136,13 +163,15 @@ fn application_kill_in_flight_reconciles_all_six_bank_rail_fault_cases_without_s
             reopened
                 .home
                 .runtime()
-                .runtime()
                 .durable_dispatch_custody(&info.correlation)
                 .unwrap()
                 .observation(),
             Some(QueryDispatchRecordedObservation::Acknowledged)
         );
-        assert_eq!(reopened.transport.ledger_status(&rc), LedgerStatus::Acknowledged);
+        assert_eq!(
+            reopened.transport.ledger_status(&rc),
+            LedgerStatus::Acknowledged
+        );
         assert_eq!(reopened.transport.admission_count(), 1);
         assert_eq!(reopened.transport.completed_effect_count(), 0);
         reopened.close(&execution);
@@ -163,7 +192,6 @@ fn application_kill_in_flight_reconciles_all_six_bank_rail_fault_cases_without_s
         let rx = reopened
             .home
             .runtime()
-            .runtime()
             .receive_inbound_occurrence(&reopened.verifier, &body, &request_scope())
             .unwrap();
         assert_eq!(rx.posture(), WorthQueryInboundReceiptPosture::Performed);
@@ -172,14 +200,12 @@ fn application_kill_in_flight_reconciles_all_six_bank_rail_fault_cases_without_s
         assert!(reopened
             .home
             .runtime()
-            .runtime()
             .observe_inbound_terminal(&reopened.verifier, info.correlation)
             .is_some());
         let handle = reopened.recover(notice(key), key);
         reopened.admitted(notice(key), key, |phase, admission, _, _| {
             reopened
                 .home
-                .runtime()
                 .runtime()
                 .settle_recorded_recovery_completion(phase, handle, admission)
                 .unwrap();
@@ -205,14 +231,23 @@ fn application_kill_in_flight_reconciles_all_six_bank_rail_fault_cases_without_s
         let reopened = world.open(execution, false);
         assert_unresolved_unknown(&reopened, &info.correlation, "disappear");
         let rc = rail_correlation(&info.correlation);
-        assert_eq!(reopened.transport.ledger_status(&rc), LedgerStatus::NoRecord);
+        assert_eq!(
+            reopened.transport.ledger_status(&rc),
+            LedgerStatus::NoRecord
+        );
         assert_eq!(reopened.transport.admission_count(), 0);
         let handle = reopened.recover(notice(key), key);
-        reopened.transport.under(FaultScript::Succeed, Duration::from_secs(5));
+        reopened
+            .transport
+            .under(FaultScript::Succeed, Duration::from_secs(5));
         reopened.admitted(notice(key), key, |phase, admission, _, _| {
-            let rt = reopened.home.runtime().runtime();
-            let auth = rt.admit_recovery_effect_authority(&handle, admission).unwrap();
-            let redisp = rt.redispatch_admitted_external_effect(phase, &handle, &auth, admission).unwrap();
+            let rt = reopened.home.runtime();
+            let auth = rt
+                .admit_recovery_effect_authority(&handle, admission)
+                .unwrap();
+            let redisp = rt
+                .redispatch_admitted_external_effect(phase, &handle, &auth, admission)
+                .unwrap();
             safe_retry_recovery_handle(phase, handle, &auth, redisp).unwrap();
         });
         assert_eq!(reopened.transport.admission_count(), 1);
@@ -235,8 +270,10 @@ fn application_kill_in_flight_reconciles_all_six_bank_rail_fault_cases_without_s
         assert_eq!(reopened.transport.completed_effect_count(), 0);
         let handle = reopened.recover_reject(notice(key), key);
         let disposition = reopened.admitted_reject(notice(key), key, |phase, admission, _, _| {
-            let rt = reopened.home.runtime().runtime();
-            let auth = rt.admit_recovery_effect_authority(&handle, admission).unwrap();
+            let rt = reopened.home.runtime();
+            let auth = rt
+                .admit_recovery_effect_authority(&handle, admission)
+                .unwrap();
             let performed = rt
                 .redispatch_admitted_external_effect(phase, &handle, &auth, admission)
                 .unwrap();
@@ -256,7 +293,6 @@ fn application_kill_in_flight_reconciles_all_six_bank_rail_fault_cases_without_s
         assert_eq!(
             reopened
                 .home
-                .runtime()
                 .runtime()
                 .durable_dispatch_custody(&info.correlation)
                 .unwrap()

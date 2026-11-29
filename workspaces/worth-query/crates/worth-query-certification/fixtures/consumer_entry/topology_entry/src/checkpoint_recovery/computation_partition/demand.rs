@@ -5,18 +5,20 @@
 use std::marker::PhantomData;
 
 use worth_query_consumer_values::{PlanarAdjustmentResult, PlanarMutationDenial, PositiveLength};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*, application_schema::*, worth_query_operation,
     worth_query_operation_reads, worth_query_structured_value_binding,
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, HandlerResult, OperationHandler,
-    WorthQueryDecisionPlan, WorthQueryInvariantEntityIdentity, WorthQueryInvariantMutationTarget,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, HandlerResult,
+    OperationHandler, WorthQueryDecisionPlan, WorthQueryInvariantEntityIdentity,
+    WorthQueryInvariantMutationTarget,
 };
 
 use super::facts::{
-    EntryFault, EntryNumber, EntryRegion, EntrySet, EntrySetKey, EntrySetMember, EntryValueBits,
-    EntryWork, SetEntry,
+    EntryFault, EntryNumber, EntryRegion, EntrySet, EntrySetFacts, EntrySetMember, EntryValueBits,
+    EntryWork, FactsRecords, SetEntry,
 };
 use super::*;
 
@@ -41,7 +43,6 @@ pub(super) struct RegionTotalsDemandBinding<Schema>(PhantomData<fn() -> Schema>)
 impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
     for RegionTotalsDemandBinding<Schema>
 {
-
     type Input = RegionTotalsDemand;
     type InputBinding = RegionTotalsDemandInputBinding;
     type Result = PlanarAdjustmentResult;
@@ -67,7 +68,7 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
         "worth.query.certification.region-totals-demand-command.v1";
 
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey")
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -90,7 +91,10 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationIntent<Schema> for Region
     }
 
     fn scope_binding(&self) -> PlanarMutationScope {
-        PlanarMutationScope::new(BodyKey::at("BodyKey"), self.scope_key.clone())
+        PlanarMutationScope::new(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.scope_key.clone(),
+        )
     }
 }
 
@@ -145,17 +149,39 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
         &self,
         input: &RegionTotalsDemand,
         reader: &mut Decision<'_, '_, '_, Schema>,
-    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Body>, HandlerFailure<PlanarMutationDenial>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Body>, HandlerFailure<PlanarMutationDenial>>
+    {
         let decided = (|| {
-            let scope = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
-            if reader.field(&scope, PositionY::at("PositionY"))?.is_none() {
+            let scope = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
+                input.scope_key.clone(),
+            )?;
+            if reader
+                .field(
+                    &scope,
+                    select_field::<_, _, _, PositiveLength, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "PositionY",
+                    ),
+                )?
+                .is_none()
+            {
                 return Ok(None);
             }
             reader.mutation_target(&scope).map(Some)
         })();
         match decided {
             Ok(Some(target)) => Ok(target),
-            Ok(None) => Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate)),
+            Ok(None) => Err(HandlerFailure::Domain(
+                PlanarMutationDenial::MissingCoordinate,
+            )),
             Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
@@ -167,9 +193,15 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
     ) -> WorthQueryDecisionPlan<WorthQueryInvariantMutationTarget<Schema, Body>, PlanarMutationDenial>
     {
         let plan = if let Some(run) = &self.0 {
-            let set = match reader
-                .resolve_entity(EntrySetKey::at("EntrySetKey"), input.entries.clone())
-            {
+            let set = match reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    FactsRecords,
+                    EntrySet,
+                    EntrySetFacts,
+                    "EntrySetKey",
+                ),
+                input.entries.clone(),
+            ) {
                 Ok(set) => set,
                 Err(error) => {
                     return WorthQueryDecisionPlan::immediate(HandlerResult::ExecutionDenied(error))
@@ -190,13 +222,24 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
         writer: &mut CandidateWriter<'_, Schema, RegionTotalsDemandBinding<Schema>>,
     ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let written = writer.projected_entity(&target).and_then(|entity| {
-            writer.write_field(&entity, PositionY::at("PositionY"), input.replacement_y)
+            writer.write_field(
+                &entity,
+                select_field::<_, _, _, PositiveLength, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "PositionY",
+                ),
+                input.replacement_y,
+            )
         });
         match written {
             Ok(()) => Ok(PlanarAdjustmentResult {
                 changed_vertices: 1,
             }),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }
@@ -219,10 +262,29 @@ pub(super) fn declare<Schema: TopologySchemaBinding>(
         )
         .operation_projection_work_budget(operation, 4_096)
         .operation_read_entity(operation, Body::reference())
-        .operation_read_field(operation, BodyKey::at("BodyKey"))
-        .operation_read_field(operation, PositionY::at("PositionY"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, PositiveLength, _, _>(
+                TopologyRecords,
+                Body,
+                PlanarPosition,
+                "PositionY",
+            ),
+        )
         .operation_read_entity(operation, EntrySet::reference())
-        .operation_read_field(operation, EntrySetKey::at("EntrySetKey"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(
+                FactsRecords,
+                EntrySet,
+                EntrySetFacts,
+                "EntrySetKey",
+            ),
+        )
         .operation_read_relation(operation, EntrySetMember::reference())
         .operation_read_entity(operation, SetEntry::reference())
         .operation_read_field(operation, EntryNumber::at("EntryNumber"))
@@ -230,6 +292,14 @@ pub(super) fn declare<Schema: TopologySchemaBinding>(
         .operation_read_field(operation, EntryValueBits::at("EntryValueBits"))
         .operation_read_field(operation, EntryWork::at("EntryWork"))
         .operation_read_field(operation, EntryFault::at("EntryFault"))
-        .operation_write(operation, PositionY::at("PositionY"))
+        .operation_write(
+            operation,
+            select_field::<_, _, _, PositiveLength, _, _>(
+                TopologyRecords,
+                Body,
+                PlanarPosition,
+                "PositionY",
+            ),
+        )
         .application_mutation_binding::<RegionTotalsDemandBinding<Schema>>()
 }

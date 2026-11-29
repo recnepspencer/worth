@@ -1,5 +1,6 @@
 //! Executes one authored plan through the candidate writer.
 use std::collections::BTreeMap;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 use super::super::super::*;
 use super::{Binding, Held, HeldSeam, Keeper, Plan, SeamKeeper, Step};
@@ -29,8 +30,16 @@ pub(super) fn execute(
         } else {
             writer.create_entity_in_context(&context, Member::reference(), member_key)?
         };
-        writer.initialize_field(&created, MemberKey::at("MemberKey"), key.clone())?;
-        writer.initialize_field(&created, MemberValue::at("MemberValue"), 7)?;
+        writer.initialize_field(
+            &created,
+            select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"),
+            key.clone(),
+        )?;
+        writer.initialize_field(
+            &created,
+            select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),
+            7,
+        )?;
         // An issued member stays unowned: owning links may not cross
         // creation contexts.
         let named_owner = plan.owners.iter().find(|(member, _)| member == key);
@@ -51,7 +60,10 @@ pub(super) fn execute(
         members.insert(key.clone(), created);
     }
     for key in plan.reads.iter().chain(&plan.plain_reads) {
-        let existing = writer.resolve_entity(MemberKey::at("MemberKey"), key.clone())?;
+        let existing = writer.resolve_entity(
+            select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"),
+            key.clone(),
+        )?;
         members.entry(key.clone()).or_insert(existing);
     }
     for (key, from, to) in &plan.moves {

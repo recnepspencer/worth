@@ -2,6 +2,7 @@
 use super::{application::*, expected_history::World};
 use crate::principal::*;
 use worth_query_decl::facade::application_program::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::application_installation::ApplicationBuildIdentity;
 use worth_query_host::facade::{
     admission::authenticated_principal as authentication,
@@ -45,9 +46,25 @@ pub(super) fn install(world: &World) -> Application {
                         Node::reference::<Schema>(),
                         WorthQueryApplicationEntityKey::new(key_name.clone()).unwrap(),
                     )
-                    .field(NodeKey::at("NodeKey"), member.key)
+                    .field(
+                        select_field::<_, _, _, u64, _, _>(
+                            HistoryRecords,
+                            Node,
+                            NodeFacts,
+                            "NodeKey",
+                        ),
+                        member.key,
+                    )
                     .field(Value::at("Value"), 0)
-                    .field(Applied::at("Applied"), 0),
+                    .field(
+                        select_field::<_, _, _, u64, _, _>(
+                            HistoryRecords,
+                            Node,
+                            NodeFacts,
+                            "Applied",
+                        ),
+                        0,
+                    ),
                 )?;
                 crate::checkpoint_recovery::support::principal_bootstrap::link_model_owner(
                     graph,

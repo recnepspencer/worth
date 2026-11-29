@@ -5,6 +5,7 @@ use crate::authentication::{
     WorthQueryExternalPrincipalIdentity, WorthQueryExternalPrincipalIdentityBinding,
     WorthQueryPrincipalMappingStatus, WorthQueryPrincipalMappingStatusBinding,
 };
+use crate::facade::application_schema::fragment::select_field;
 
 #[derive(serde::Serialize)]
 pub(super) struct ProposalInput;
@@ -119,16 +120,31 @@ impl PrincipalBinding {
             "PrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalId::at("ExternalId"),
+                    select_field::<_, _, _, WorthQueryExternalPrincipalIdentity, _, _>(
+                        WorkflowActors,
+                        ExternalMapping,
+                        MappingFacts,
+                        "ExternalId",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatus::at("MappingStatus"),
+                    select_field::<_, _, _, WorthQueryPrincipalMappingStatus, _, _>(
+                        WorkflowActors,
+                        ExternalMapping,
+                        MappingFacts,
+                        "MappingStatus",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalId::at("PrincipalId"),
+                    select_field::<_, _, _, u64, _, _>(
+                        WorkflowActors,
+                        Principal,
+                        PrincipalFacts,
+                        "PrincipalId",
+                    ),
                 ),
             },
         )
@@ -150,13 +166,23 @@ crate::worth_query_mutation_binding!(@binding
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope_binding crate::application_operation::ApplicationMutationFieldScope<PrincipalId>,
     scope_field_type PrincipalId,
-    scope_field PrincipalId::at("PrincipalId"),
+    scope_field select_field::<_, _, _, u64, _, _>(WorkflowActors, Principal, PrincipalFacts, "PrincipalId"),
 );
 
 #[test]
 fn guarded_binding_members_keep_their_declared_identities() {
-    let principal = PrincipalId::at("PrincipalId");
-    let mapping = ExternalId::at("ExternalId");
+    let principal = select_field::<_, _, _, u64, _, _>(
+        WorkflowActors,
+        Principal,
+        PrincipalFacts,
+        "PrincipalId",
+    );
+    let mapping = select_field::<_, _, _, WorthQueryExternalPrincipalIdentity, _, _>(
+        WorkflowActors,
+        ExternalMapping,
+        MappingFacts,
+        "ExternalId",
+    );
     assert_eq!(principal.entity(), "Principal");
     assert_eq!(mapping.entity(), "ExternalMapping");
     assert_eq!(

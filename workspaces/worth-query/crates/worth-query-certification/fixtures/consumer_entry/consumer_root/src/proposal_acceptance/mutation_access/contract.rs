@@ -1,5 +1,6 @@
 //! The existing capability owner binds the edit to current model-scoped grant truth.
 use super::{grants::*, *};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub(super) fn definition(
 ) -> ApplicationCapabilityContract<Schema, EditRetention, retention::SetRetention, RetentionEdit> {
     let path = ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
@@ -12,34 +13,30 @@ pub(super) fn definition(
         MutationGrant::reference(),
     )
     .target(ApplicationCapabilityTargetDefinition::new(
-        ApplicationCapabilityValueBinding::new(GrantAction::at("GrantAction"), encoded(2)).unwrap(),
+        ApplicationCapabilityValueBinding::new(select_field::<_, _, _, u64, _, _>(ProposalRecords, MutationGrant, crate::proposal_acceptance::schema::storage_model::MutationGrantFacts, "GrantAction"), encoded(2)).unwrap(),
         ApplicationCapabilityRelationBinding::from_reference(MutationGrantResource::reference()),
         ApplicationCapabilityRelationDimension::not_applicable(),
         ApplicationCapabilityFieldDimension::not_applicable(),
-        ApplicationCapabilityValueBinding::new(GrantPurpose::at("GrantPurpose"), encoded(1))
+        ApplicationCapabilityValueBinding::new(select_field::<_, _, _, u64, _, _>(ProposalRecords, MutationGrant, crate::proposal_acceptance::schema::storage_model::MutationGrantFacts, "GrantPurpose"), encoded(1))
             .unwrap(),
     ))
     .constraints(ApplicationCapabilityConstraintDefinition::new(
         ApplicationCapabilityMagnitudeDimension::not_applicable(),
         ApplicationCapabilityCardinalityDimension::One,
         ApplicationCapabilityCurrentnessDefinition::new(
-            ApplicationCapabilityValueBinding::new(GrantStatus::at("GrantStatus"), encoded(1))
+            ApplicationCapabilityValueBinding::new(select_field::<_, _, _, u64, _, _>(ProposalRecords, MutationGrant, crate::proposal_acceptance::schema::storage_model::MutationGrantFacts, "GrantStatus"), encoded(1))
                 .unwrap(),
             ApplicationCapabilityWorkflowDefinition::new(
-                ApplicationCapabilityFieldBinding::from_reference(GrantScope::at("GrantScope"))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, String, _, _>(ProposalRecords, MutationGrant, crate::proposal_acceptance::schema::storage_model::MutationGrantFacts, "GrantScope"))
                     .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(ModelName::at("ModelName"))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, String, _, _>(ProposalRecords, Model, crate::proposal_acceptance::schema::storage_model::ModelFacts, "ModelName"))
                     .unwrap(),
             ),
             ApplicationCapabilityValidityDefinition::new(
                 ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                ApplicationCapabilityFieldBinding::from_reference(GrantNotBefore::at(
-                    "GrantNotBefore",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(ProposalRecords, MutationGrant, crate::proposal_acceptance::schema::storage_model::MutationGrantFacts, "GrantNotBefore"))
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(GrantNotAfter::at(
-                    "GrantNotAfter",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(ProposalRecords, MutationGrant, crate::proposal_acceptance::schema::storage_model::MutationGrantFacts, "GrantNotAfter"))
                 .unwrap(),
             ),
         ),
@@ -49,7 +46,7 @@ pub(super) fn definition(
         ApplicationCapabilityRelationBinding::from_reference(MutationGrantParent::reference()),
         ApplicationCapabilityRelationBinding::from_reference(MutationGrantGrantor::reference()),
         ApplicationCapabilityRelationBinding::from_reference(MutationGrantGrantee::reference()),
-        ApplicationCapabilityFieldBinding::from_reference(GrantDepth::at("GrantDepth")).unwrap(),
+        ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(ProposalRecords, MutationGrant, crate::proposal_acceptance::schema::storage_model::MutationGrantFacts, "GrantDepth")).unwrap(),
         EditProvenance::reference(),
     ))
     .composition(ApplicationCapabilityComposition::new(

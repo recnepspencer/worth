@@ -18,6 +18,7 @@ worth-query-host.workspace = true
 worth-query-decl.workspace = true
 
 [dev-dependencies]
+worth-harness = { path = "../../../../crates/worth-harness" }
 worth-query-bank-testkit = { path = "../worth-query-bank-testkit" }
 serde_json.workspace = true
 bank-external-rail.workspace = true

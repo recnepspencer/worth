@@ -2,6 +2,8 @@
 #[path = "records.rs"]
 mod storage_model;
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_declaration::facade::application_schema::fragment::{self};
 #[derive(Clone, Copy)]
 pub struct WalkSchema;
@@ -62,8 +64,8 @@ pub fn members(
         .operation_projection_work_budget(ReplaceNext::reference(), 128)
         .operation_requires_ability(ReplaceNext::reference(), EditNode::reference())
         .operation_read_entity(ReplaceNext::reference(), Node::reference())
-        .operation_read_field(ReplaceNext::reference(), NodeKey::at("NodeKey"))
-        .operation_expected_fact(ReplaceNext::reference(), NodeKey::at("NodeKey"))
+        .operation_read_field(ReplaceNext::reference(), select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"))
+        .operation_expected_fact(ReplaceNext::reference(), select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"))
         .operation_read_relation(ReplaceNext::reference(), Next::reference())
         .operation_link(ReplaceNext::reference(), Next::reference())
         .operation_unlink(ReplaceNext::reference(), Next::reference())
@@ -76,7 +78,7 @@ pub fn members(
         )
         .operation_requires_ability(InspectWalk::reference(), EditNode::reference())
         .operation_read_entity(InspectWalk::reference(), Node::reference())
-        .operation_read_field(InspectWalk::reference(), NodeKey::at("NodeKey"))
+        .operation_read_field(InspectWalk::reference(), select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"))
         .operation_read_relation(InspectWalk::reference(), Next::reference())
         .operation(
             SetActive::reference()
@@ -88,10 +90,10 @@ pub fn members(
         .operation_projection_work_budget(SetActive::reference(), 64)
         .operation_requires_ability(SetActive::reference(), EditNode::reference())
         .operation_read_entity(SetActive::reference(), Node::reference())
-        .operation_read_field(SetActive::reference(), NodeKey::at("NodeKey"))
-        .operation_read_field(SetActive::reference(), Active::at("Active"))
-        .operation_expected_fact(SetActive::reference(), Active::at("Active"))
-        .operation_write(SetActive::reference(), Active::at("Active"))
+        .operation_read_field(SetActive::reference(), select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"))
+        .operation_read_field(SetActive::reference(), select_field::<_, _, _, bool, _, _>(WalkSchemaRecords, Node, NodeData, "Active"))
+        .operation_expected_fact(SetActive::reference(), select_field::<_, _, _, bool, _, _>(WalkSchemaRecords, Node, NodeData, "Active"))
+        .operation_write(SetActive::reference(), select_field::<_, _, _, bool, _, _>(WalkSchemaRecords, Node, NodeData, "Active"))
         .invariant(crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::rule::definition())
         .invariant(crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::probe::definition());
     crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::reobservation::declaration::declare(crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::declared_queries::declarations::declare(
@@ -113,16 +115,31 @@ impl IdentityBinding {
             "IdentityBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+                        WalkSchemaRecords,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatusField::at("MappingStatusField"),
+                    select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                        WalkSchemaRecords,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatusField",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentityField::at("PrincipalIdentityField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        WalkSchemaRecords,
+                        Principal,
+                        PrincipalIdentity,
+                        "PrincipalIdentityField",
+                    ),
                 ),
             },
         )

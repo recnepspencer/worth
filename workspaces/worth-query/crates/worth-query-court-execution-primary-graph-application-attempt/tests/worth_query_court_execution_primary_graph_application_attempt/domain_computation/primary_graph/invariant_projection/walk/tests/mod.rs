@@ -1,4 +1,5 @@
 //! Real installed snapshot callbacks use the pinned Native complete walk.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::invariant_walks::schema::*;
 use worth_execution::ExecutionRequest;
 use worth_query_execution::facade::domain_computation::WorthQueryInvariantProjectionDenialKind;
@@ -24,7 +25,10 @@ fn snapshot_walks_mint_local_identities_without_rereading_metadata() {
                     &phase,
                     |reader| {
                         let root = reader
-                            .resolve_entity(NodeKey::at("NodeKey"), 0_u64)
+                            .resolve_entity(
+                                select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"),
+                                0_u64,
+                            )
                             .unwrap();
                         let before = reader.work();
                         let walk = reader
@@ -34,13 +38,9 @@ fn snapshot_walks_mint_local_identities_without_rereading_metadata() {
                             reader.work().endpoint_records_read() - before.endpoint_records_read(),
                             5
                         );
+                        assert_eq!(reader.work().adjacency_lists_read() - before.adjacency_lists_read(), 5);
                         assert_eq!(
-                            reader.work().adjacency_lists_read() - before.adjacency_lists_read(),
-                            5
-                        );
-                        assert_eq!(
-                            reader.work().adjacency_edges_inspected()
-                                - before.adjacency_edges_inspected(),
+                            reader.work().adjacency_edges_inspected() - before.adjacency_edges_inspected(),
                             7
                         );
                         let after = reader.work();
@@ -49,11 +49,7 @@ fn snapshot_walks_mint_local_identities_without_rereading_metadata() {
                             vec![0, 1, 1, 2, 3]
                         );
                         assert_eq!(walk.relations().len(), 7);
-                        assert_eq!(
-                            reader.work(),
-                            after,
-                            "typed iteration performs no graph reads"
-                        );
+                        assert_eq!(reader.work(), after, "typed iteration performs no graph reads");
                         let last = walk.entities().last().unwrap();
                         let reverse = reader
                             .walk(Next::reference(), RelationDirection::Reverse, &last)
@@ -66,23 +62,19 @@ fn snapshot_walks_mint_local_identities_without_rereading_metadata() {
                             .unwrap();
                         assert!(empty.is_empty());
                         assert!(empty.issued_at_for_test(
-                            &(*reader.native_for_test())
-                                .origin_for_test(reader.snapshot_for_test()),
+                            &(*reader.native_for_test()).origin_for_test(reader.snapshot_for_test()),
                             *reader.authority_identity_for_test()
                         ));
                         assert!(!empty.issued_at_for_test(
-                            &(*reader.native_for_test())
-                                .origin_for_test(reader.snapshot_for_test()),
+                            &(*reader.native_for_test()).origin_for_test(reader.snapshot_for_test()),
                             (*reader.authority_identity_for_test()).wrapping_add(1)
                         ));
                         assert!(walk.issued_at_for_test(
-                            &(*reader.native_for_test())
-                                .origin_for_test(reader.snapshot_for_test()),
+                            &(*reader.native_for_test()).origin_for_test(reader.snapshot_for_test()),
                             *reader.authority_identity_for_test()
                         ));
                         assert!(!walk.issued_at_for_test(
-                            &(*reader.native_for_test())
-                                .origin_for_test(reader.snapshot_for_test()),
+                            &(*reader.native_for_test()).origin_for_test(reader.snapshot_for_test()),
                             (*reader.authority_identity_for_test()).wrapping_add(1)
                         ));
                         let closure = reader
@@ -107,7 +99,11 @@ fn snapshot_walks_mint_local_identities_without_rereading_metadata() {
         .entities()
         .map(|id| {
             snapshot
-                .field(&execution, &id, NodeKey::at("NodeKey"))
+                .field(
+                    &execution,
+                    &id,
+                    select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"),
+                )
                 .unwrap()
                 .unwrap()
         })
@@ -121,13 +117,7 @@ pub fn basis(
 ) -> worth_relational::facade::branch::AdmittedRelationalBranchBasis {
     world
         .application
-        .select_product_branch_for_test(
-            execution,
-            world
-                .application
-                .product_runtime()
-                .default_branch_for_test(),
-        )
+        .select_product_branch_for_test(execution, world.application.product_runtime().default_branch_for_test())
         .unwrap()
         .product()
         .publication_binding_for_test()
@@ -148,7 +138,13 @@ fn snapshot_walk_refuses_foreign_roots_and_a_swallowed_partial_stop() {
                 .invariant
                 .project(
                     &phase,
-                    |r| r.resolve_entity(NodeKey::at("NodeKey"), 0_u64).unwrap(),
+                    |r| {
+                        r.resolve_entity(
+                            select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"),
+                            0_u64,
+                        )
+                        .unwrap()
+                    },
                     Allocation::SystemAllocation,
                 )
                 .unwrap()
@@ -174,7 +170,10 @@ fn snapshot_walk_refuses_foreign_roots_and_a_swallowed_partial_stop() {
                         );
                         assert_eq!(reader.work(), before);
                         let local = reader
-                            .resolve_entity(NodeKey::at("NodeKey"), 0_u64)
+                            .resolve_entity(
+                                select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"),
+                                0_u64,
+                            )
                             .unwrap();
                         assert_eq!(
                             reader
@@ -200,7 +199,10 @@ fn snapshot_walk_refuses_foreign_roots_and_a_swallowed_partial_stop() {
             selected,
             |reader| {
                 let local = reader
-                    .resolve_entity(NodeKey::at("NodeKey"), 0_u64)
+                    .resolve_entity(
+                        select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"),
+                        0_u64,
+                    )
                     .unwrap();
                 let error = reader
                     .walk(Next::reference(), RelationDirection::Forward, &local)
@@ -223,8 +225,7 @@ fn snapshot_walk_refuses_foreign_roots_and_a_swallowed_partial_stop() {
         use worth_execution::SerialMemoryBudget;
         use worth_execution::SerialRequest;
         let cancellation = CancellationSource::new();
-        let host =
-            SerialRequest::from_memory(SerialMemoryBudget::new(None), cancellation.token(), None);
+        let host = SerialRequest::from_memory(SerialMemoryBudget::new(None), cancellation.token(), None);
         let execution = ExecutionRequest::serial(&host);
         let selected = basis(&world, &execution);
         let before = std::cell::Cell::new(None);
@@ -236,14 +237,15 @@ fn snapshot_walk_refuses_foreign_roots_and_a_swallowed_partial_stop() {
                 selected,
                 |reader| {
                     let local = reader
-                        .resolve_entity(NodeKey::at("NodeKey"), 0_u64)
+                        .resolve_entity(
+                            select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"),
+                            0_u64,
+                        )
                         .unwrap();
                     before.set(Some(reader.work()));
                     cancellation.cancel();
                     let refusal = if reachability {
-                        reader
-                            .reaches(Next::reference(), &local, &local)
-                            .map(|_| ())
+                        reader.reaches(Next::reference(), &local, &local).map(|_| ())
                     } else {
                         reader
                             .walk(Next::reference(), RelationDirection::Forward, &local)
@@ -291,7 +293,10 @@ fn snapshot_walk_keeps_scope_payment_after_result_drop_and_spends_cumulative_ser
             selected.clone(),
             |reader| {
                 let root = reader
-                    .resolve_entity(NodeKey::at("NodeKey"), 0_u64)
+                    .resolve_entity(
+                        select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"),
+                        0_u64,
+                    )
                     .unwrap();
                 reader
                     .walk(Next::reference(), RelationDirection::Forward, &root)
@@ -318,7 +323,10 @@ fn snapshot_walk_keeps_scope_payment_after_result_drop_and_spends_cumulative_ser
                 selected.clone(),
                 |reader| {
                     let root = reader
-                        .resolve_entity(NodeKey::at("NodeKey"), 0_u64)
+                        .resolve_entity(
+                            select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"),
+                            0_u64,
+                        )
                         .unwrap();
                     let roots = vec![root; count];
                     reader

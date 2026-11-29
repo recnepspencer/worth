@@ -1,5 +1,6 @@
 //! Multi-intent temporal query traversing `IntentLiveTarget` from the scoped intent.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_query::{
         ApplicationQueryBasisSupport, ApplicationQueryCardinality,
@@ -24,22 +25,59 @@ pub type TargetsResultField<Slot, Field> =
     ApplicationQueryResultFieldRef<TemporalIntentTargetsQuery, Slot, TemporalHostSchema, Field>;
 
 fn target_identity() -> TargetsResultField<IntentIdentitySlot, IntentIdentityField> {
-    ApplicationQueryResultFieldRef::new("identity", IntentIdentityField::at("IntentIdentityField"))
+    ApplicationQueryResultFieldRef::new(
+        "identity",
+        select_field::<_, _, _, String, _, _>(
+            TemporalModel,
+            TemporalIntent,
+            IntentFacts,
+            "IntentIdentityField",
+        ),
+    )
 }
 fn target_revision() -> TargetsResultField<IntentRevisionSlot, IntentRevisionField> {
-    ApplicationQueryResultFieldRef::new("revision", IntentRevisionField::at("IntentRevisionField"))
+    ApplicationQueryResultFieldRef::new(
+        "revision",
+        select_field::<_, _, _, u64, _, _>(
+            TemporalModel,
+            TemporalIntent,
+            IntentFacts,
+            "IntentRevisionField",
+        ),
+    )
 }
 fn target_due() -> TargetsResultField<IntentDueSlot, IntentDueField> {
-    ApplicationQueryResultFieldRef::new("due", IntentDueField::at("IntentDueField"))
+    ApplicationQueryResultFieldRef::new(
+        "due",
+        select_field::<_, _, _, u64, _, _>(
+            TemporalModel,
+            TemporalIntent,
+            IntentFacts,
+            "IntentDueField",
+        ),
+    )
 }
 fn target_lifecycle() -> TargetsResultField<IntentLifecycleSlot, IntentLifecycleField> {
     ApplicationQueryResultFieldRef::new(
         "lifecycle",
-        IntentLifecycleField::at("IntentLifecycleField"),
+        select_field::<_, _, _, String, _, _>(
+            TemporalModel,
+            TemporalIntent,
+            IntentFacts,
+            "IntentLifecycleField",
+        ),
     )
 }
 fn target_input() -> TargetsResultField<IntentInputSlot, IntentInputField> {
-    ApplicationQueryResultFieldRef::new("input", IntentInputField::at("IntentInputField"))
+    ApplicationQueryResultFieldRef::new(
+        "input",
+        select_field::<_, _, _, String, _, _>(
+            TemporalModel,
+            TemporalIntent,
+            IntentFacts,
+            "IntentInputField",
+        ),
+    )
 }
 
 pub fn temporal_intent_targets_query_definition() -> ApplicationQueryDefinitionBuilder<
@@ -125,7 +163,7 @@ worth_query_query_binding!(
     principal TemporalPrincipalBinding, mapping ExternalMapping, principal_entity Principal,
         principal_identity u64, identity_binding worth_query_decl::facade::application_schema::U64ApplicationValueBinding,
     scope IntentIdentityField,
-    field IntentIdentityField::at("IntentIdentityField"),
+    field select_field::<_, _, _, String, _, _>(TemporalModel, TemporalIntent, IntentFacts, "IntentIdentityField"),
     value TemporalIntentTargetsReadRequest::into_identity,
     limits results 8
 );

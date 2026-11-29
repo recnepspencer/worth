@@ -1,6 +1,8 @@
+use crate::schema::{CapabilityGrant, CapabilityGrantRecord, EstateRecords};
 use worth_query_decl::facade::application_query::{
     ApplicationQueryOptionalResultFieldRef, ApplicationQueryResultFieldRef,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use crate::schema::{
     AccountIdentity, BankSchema, BranchIdentityField, CapabilityAmountCeilingField,
@@ -200,7 +202,12 @@ pub(in crate::queries::estate) fn capability_field() -> ApplicationQueryOptional
 > {
     ApplicationQueryOptionalResultFieldRef::new(
         "field",
-        CapabilityDisclosureField::at("CapabilityDisclosureField"),
+        select_field::<_, _, _, <CapabilityDisclosureField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            CapabilityGrant,
+            CapabilityGrantRecord,
+            "CapabilityDisclosureField",
+        ),
     )
 }
 
@@ -212,6 +219,11 @@ pub(in crate::queries::estate) fn capability_amount() -> ApplicationQueryOptiona
 > {
     ApplicationQueryOptionalResultFieldRef::new(
         "amount_ceiling",
-        CapabilityAmountCeilingField::at("CapabilityAmountCeilingField"),
+        select_field::<_, _, _, <CapabilityAmountCeilingField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            CapabilityGrant,
+            CapabilityGrantRecord,
+            "CapabilityAmountCeilingField",
+        ),
     )
 }

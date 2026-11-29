@@ -1,5 +1,6 @@
 //! The bounded edit operation's schema and declared reads and effects.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 /// The edit's operation: it resolves the set or the entry it changes.
 pub(in super::super) fn declare<Schema: TopologySchemaBinding>(
@@ -16,7 +17,10 @@ pub(in super::super) fn declare<Schema: TopologySchemaBinding>(
         )
         .operation_projection_work_budget(operation, 4_096)
         .operation_read_entity(operation, Body::reference())
-        .operation_read_field(operation, BodyKey::at("BodyKey"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+        )
         .operation_read_entity(operation, EntrySet::reference())
         .operation_read_field(operation, EntrySetKey::at("EntrySetKey"))
         .operation_read_field(operation, EntrySetWeight::at("EntrySetWeight"))

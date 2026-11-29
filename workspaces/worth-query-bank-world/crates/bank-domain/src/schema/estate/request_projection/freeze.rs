@@ -1,8 +1,10 @@
+use crate::schema::{Account, AccountRecords, Identity};
 use worth_query_decl::facade::application_capability::{
     ApplicationCapabilityEntitySelector, ApplicationCapabilityRelatedEntitySelector,
     ApplicationCapabilityRequest, ApplicationCapabilityRequestProjection,
     ApplicationCapabilityRequestProjectionDenial,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use crate::{
     estate::EstateAction,
@@ -33,7 +35,12 @@ impl ApplicationCapabilityRequest<BankSchema, FreezeEstateAccountCapability> for
             ApplicationCapabilityRelatedEntitySelector::new(
                 CapabilityAccount::reference(),
                 ApplicationCapabilityEntitySelector::new(
-                    AccountIdentity::at("AccountIdentity"),
+                    select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                        AccountRecords,
+                        Account,
+                        Identity,
+                        "AccountIdentity",
+                    ),
                     crate::schema::encoded_bank_value::<crate::schema::AccountIdBinding>(account),
                 )
                 .unwrap(),

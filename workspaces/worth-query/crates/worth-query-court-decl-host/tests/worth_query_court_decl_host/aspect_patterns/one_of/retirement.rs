@@ -1,5 +1,6 @@
 //! Retirement consumes the complete live record through its declared output role.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 #[derive(Clone, Debug, WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
 pub struct Retire {
@@ -35,7 +36,7 @@ worth_query_mutation_binding!(pub Binding for Retire, schema Schema,
     principal Actor, mapping Mapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope Key,
-    field Key::at("Key"), value key,
+    field select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"), value key,
 );
 impl ApplicationDeclaredOperation<Schema> for RetireRecord {
     fn declare_access(
@@ -44,11 +45,26 @@ impl ApplicationDeclaredOperation<Schema> for RetireRecord {
         schema
             .operation_projection_work_budget(Self::reference(), 32)
             .operation_read_entity(Self::reference(), Record::reference())
-            .operation_read_field(Self::reference(), Key::at("Key"))
-            .operation_read_field(Self::reference(), FirstValue::at("FirstValue"))
-            .operation_read_field(Self::reference(), SecondValue::at("SecondValue"))
-            .operation_read_field(Self::reference(), SecondRequired::at("SecondRequired"))
-            .operation_read_field(Self::reference(), ThirdValue::at("ThirdValue"))
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, First, "FirstValue"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondValue"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondRequired"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Third, "ThirdValue"),
+            )
             .operation_delete(Self::reference(), Record::reference())
     }
 }
@@ -76,15 +92,34 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Retire,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Record>, HandlerFailure<authoring::Denial>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Record>, HandlerFailure<authoring::Denial>>
+    {
         let result = (|| {
-            let root = reader.resolve_entity(Key::at("Key"), input.key.clone())?;
+            let root = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+                input.key.clone(),
+            )?;
             reader.entity(&root, Record::reference())?;
-            reader.field(&root, Key::at("Key"))?;
-            reader.field(&root, FirstValue::at("FirstValue"))?;
-            reader.field(&root, SecondValue::at("SecondValue"))?;
-            reader.field(&root, SecondRequired::at("SecondRequired"))?;
-            reader.field(&root, ThirdValue::at("ThirdValue"))?;
+            reader.field(
+                &root,
+                select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+            )?;
+            reader.field(
+                &root,
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, First, "FirstValue"),
+            )?;
+            reader.field(
+                &root,
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondValue"),
+            )?;
+            reader.field(
+                &root,
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondRequired"),
+            )?;
+            reader.field(
+                &root,
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Third, "ThirdValue"),
+            )?;
             reader.mutation_target(&root)
         })();
         match result {
@@ -105,7 +140,9 @@ impl OperationHandler<Schema, Binding> for Handler {
         })();
         match effect {
             Ok(()) => Ok(authoring::Edited),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

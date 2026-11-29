@@ -1,5 +1,6 @@
 //! Genuine grant population and installed capability declaration for these courts.
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::*;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationEntityKey;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationEntitySeed;
@@ -21,14 +22,78 @@ pub fn seed<const O: bool>(bootstrap: &mut WorthQueryPrimaryGraphBootstrap<Orbit
     bootstrap
         .bind_entity(
             WorthQueryApplicationEntitySeed::new(Grant::reference(), grant())
-                .field(GrantAction::at("GrantAction"), false)
-                .field(GrantPurpose::at("GrantPurpose"), false)
-                .field(GrantActive::at("GrantActive"), true)
-                .field(GrantWorkflow::at("GrantWorkflow"), false)
-                .field(GrantDisclosure::at("GrantDisclosure"), 0)
-                .field(GrantFrom::at("GrantFrom"), 0)
-                .field(GrantUntil::at("GrantUntil"), 4_102_444_800_u64)
-                .field(GrantLimit::at("GrantLimit"), 1),
+                .field(
+                    select_field::<_, _, _, bool, _, _>(
+                        GrantRecords,
+                        Grant,
+                        GrantFacts,
+                        "GrantAction",
+                    ),
+                    false,
+                )
+                .field(
+                    select_field::<_, _, _, bool, _, _>(
+                        GrantRecords,
+                        Grant,
+                        GrantFacts,
+                        "GrantPurpose",
+                    ),
+                    false,
+                )
+                .field(
+                    select_field::<_, _, _, bool, _, _>(
+                        GrantRecords,
+                        Grant,
+                        GrantFacts,
+                        "GrantActive",
+                    ),
+                    true,
+                )
+                .field(
+                    select_field::<_, _, _, bool, _, _>(
+                        GrantRecords,
+                        Grant,
+                        GrantFacts,
+                        "GrantWorkflow",
+                    ),
+                    false,
+                )
+                .field(
+                    select_field::<_, _, _, u64, _, _>(
+                        GrantRecords,
+                        Grant,
+                        GrantFacts,
+                        "GrantDisclosure",
+                    ),
+                    0,
+                )
+                .field(
+                    select_field::<_, _, _, u64, _, _>(
+                        GrantRecords,
+                        Grant,
+                        GrantFacts,
+                        "GrantFrom",
+                    ),
+                    0,
+                )
+                .field(
+                    select_field::<_, _, _, u64, _, _>(
+                        GrantRecords,
+                        Grant,
+                        GrantFacts,
+                        "GrantUntil",
+                    ),
+                    4_102_444_800_u64,
+                )
+                .field(
+                    select_field::<_, _, _, u64, _, _>(
+                        GrantRecords,
+                        Grant,
+                        GrantFacts,
+                        "GrantLimit",
+                    ),
+                    1,
+                ),
         )
         .unwrap();
     bootstrap

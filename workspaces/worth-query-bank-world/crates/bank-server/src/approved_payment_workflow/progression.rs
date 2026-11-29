@@ -27,7 +27,7 @@ impl<'runtime> BankApprovedPaymentWorkflow<'runtime, '_, '_> {
             .idempotency(command_key)
             .prepare_workflow_advance(self.runtime.approved_payment_workflow_runtime(), instance)
             .map(|request| request.execute())
-            .map_err(BankApprovedPaymentWorkflowError::Advance)
+            .map_err(|cause| BankApprovedPaymentWorkflowError::Advance(Box::new(cause)))
     }
 
     /// Prepares ending a live payment workflow where it stands. A payment the
@@ -50,7 +50,9 @@ impl<'runtime> BankApprovedPaymentWorkflow<'runtime, '_, '_> {
                 self.runtime.approved_payment_workflow_runtime(),
                 instance,
             )
-            .map_err(BankApprovedPaymentWorkflowError::InstanceCancellation)?;
+            .map_err(|cause| {
+                BankApprovedPaymentWorkflowError::InstanceCancellation(Box::new(cause))
+            })?;
         Ok(BankApprovedPaymentCancellation {
             execute: Box::new(move || request.execute()),
         })
@@ -79,7 +81,7 @@ impl<'runtime> BankApprovedPaymentWorkflow<'runtime, '_, '_> {
                 resume_at,
             )
             .map(|request| request.execute())
-            .map_err(BankApprovedPaymentWorkflowError::InstanceMigration)
+            .map_err(|cause| BankApprovedPaymentWorkflowError::InstanceMigration(Box::new(cause)))
     }
 
     pub fn run(

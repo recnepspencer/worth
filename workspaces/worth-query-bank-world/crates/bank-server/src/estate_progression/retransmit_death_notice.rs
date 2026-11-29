@@ -1,3 +1,6 @@
+use bank_domain::schema::{
+    AccountRecords, DeathNotice, DeathNoticeRecord, EstateRecords, Principal, PrincipalIdentity,
+};
 use bank_domain::{
     estate::{DeathNoticeId, DeathNoticeStatus, EstateAction},
     model::BankPrincipalId,
@@ -7,6 +10,7 @@ use bank_domain::{
         RetransmitDeathNoticeEstateOperation,
     },
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationOperationInvariantProjectionReader, WorthQueryInvariantEntityIdentity,
 };
@@ -46,7 +50,12 @@ pub(crate) fn project_retransmit(
     let status = reader
         .decision_field(
             &notice,
-            DeathNoticeStatusField::at("DeathNoticeStatusField"),
+            select_field::<_, _, _, <DeathNoticeStatusField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                DeathNotice,
+                DeathNoticeRecord,
+                "DeathNoticeStatusField",
+            ),
         )?
         .ok_or(BankDeathNotificationProjectionDenial::MissingNoticeStatus)?;
     if status != DeathNoticeStatus::NotificationRequested {
@@ -75,7 +84,12 @@ fn exact_notice(
     let observed = reader
         .decision_field(
             &notice,
-            DeathNoticeIdentityField::at("DeathNoticeIdentityField"),
+            select_field::<_, _, _, <DeathNoticeIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                DeathNotice,
+                DeathNoticeRecord,
+                "DeathNoticeIdentityField",
+            ),
         )?
         .ok_or(BankDeathNotificationProjectionDenial::MissingNoticeIdentity)?;
     if observed != expected {
@@ -99,7 +113,12 @@ fn require_notice_subject(
     let observed = reader
         .decision_field(
             relation.to(),
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Principal,
+                PrincipalIdentity,
+                "PrincipalIdentityField",
+            ),
         )?
         .ok_or(BankDeathNotificationProjectionDenial::MissingSubjectIdentity("death notice"))?;
     if observed != expected {
@@ -123,7 +142,12 @@ fn require_estate_subject(
     let observed = reader
         .decision_field(
             relation.to(),
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Principal,
+                PrincipalIdentity,
+                "PrincipalIdentityField",
+            ),
         )?
         .ok_or(BankDeathNotificationProjectionDenial::MissingSubjectIdentity("estate"))?;
     if observed != expected {

@@ -1,6 +1,7 @@
 //! Ordinary domain creation issues the model and its initial target occurrence.
 use super::operation_authorization::ModelParticipant;
 use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 mod authorization;
@@ -43,7 +44,7 @@ worth_query_mutation_binding!(pub Binding for CreateModel, schema Schema,
     principal PrincipalBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope RegistryName,
-    field RegistryName::at("RegistryName"), value registry,
+    field select_field::<_, _, _, String, _, _>(ProposalRecords, Registry, crate::proposal_acceptance::schema::storage_model::RegistryFacts, "RegistryName"), value registry,
 );
 
 pub struct Handler;
@@ -54,14 +55,60 @@ impl OperationHandler<Schema, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
     ) -> Result<CreationTargets, HandlerFailure<Denial>> {
         let observed = (|| -> Result<_, HandlerExecutionDenial> {
-            let registry =
-                reader.resolve_entity(RegistryName::at("RegistryName"), "models".to_owned())?;
-            reader.field(&registry, RegistryName::at("RegistryName"))?;
-            let author = reader.resolve_entity(PrincipalIdentity::at("PrincipalIdentity"), 1u64)?;
-            let reviewer =
-                reader.resolve_entity(PrincipalIdentity::at("PrincipalIdentity"), 2u64)?;
-            reader.field(&author, PrincipalIdentity::at("PrincipalIdentity"))?;
-            reader.field(&reviewer, PrincipalIdentity::at("PrincipalIdentity"))?;
+            let registry = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    ProposalRecords,
+                    Registry,
+                    crate::proposal_acceptance::schema::storage_model::RegistryFacts,
+                    "RegistryName",
+                ),
+                "models".to_owned(),
+            )?;
+            reader.field(
+                &registry,
+                select_field::<_, _, _, String, _, _>(
+                    ProposalRecords,
+                    Registry,
+                    crate::proposal_acceptance::schema::storage_model::RegistryFacts,
+                    "RegistryName",
+                ),
+            )?;
+            let author = reader.resolve_entity(
+                select_field::<_, _, _, u64, _, _>(
+                    ProposalRecords,
+                    Principal,
+                    crate::proposal_acceptance::schema::storage_model::PrincipalFacts,
+                    "PrincipalIdentity",
+                ),
+                1u64,
+            )?;
+            let reviewer = reader.resolve_entity(
+                select_field::<_, _, _, u64, _, _>(
+                    ProposalRecords,
+                    Principal,
+                    crate::proposal_acceptance::schema::storage_model::PrincipalFacts,
+                    "PrincipalIdentity",
+                ),
+                2u64,
+            )?;
+            reader.field(
+                &author,
+                select_field::<_, _, _, u64, _, _>(
+                    ProposalRecords,
+                    Principal,
+                    crate::proposal_acceptance::schema::storage_model::PrincipalFacts,
+                    "PrincipalIdentity",
+                ),
+            )?;
+            reader.field(
+                &reviewer,
+                select_field::<_, _, _, u64, _, _>(
+                    ProposalRecords,
+                    Principal,
+                    crate::proposal_acceptance::schema::storage_model::PrincipalFacts,
+                    "PrincipalIdentity",
+                ),
+            )?;
             Ok(CreationTargets {
                 registry: reader.mutation_target(&registry)?,
                 principals: [
@@ -94,7 +141,16 @@ impl OperationHandler<Schema, Binding> for Handler {
                 )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&model, ModelName::at("ModelName"), input.name.clone())
+                .initialize_field(
+                    &model,
+                    select_field::<_, _, _, String, _, _>(
+                        ProposalRecords,
+                        Model,
+                        crate::proposal_acceptance::schema::storage_model::ModelFacts,
+                        "ModelName",
+                    ),
+                    input.name.clone(),
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             let target = writer
                 .create_entity_in_context(
@@ -105,10 +161,28 @@ impl OperationHandler<Schema, Binding> for Handler {
                 )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&target, TargetName::at("TargetName"), "feature".to_owned())
+                .initialize_field(
+                    &target,
+                    select_field::<_, _, _, String, _, _>(
+                        ProposalRecords,
+                        Target,
+                        crate::proposal_acceptance::schema::storage_model::TargetFacts,
+                        "TargetName",
+                    ),
+                    "feature".to_owned(),
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&target, Retention::at("Retention"), input.days)
+                .initialize_field(
+                    &target,
+                    select_field::<_, _, _, u64, _, _>(
+                        ProposalRecords,
+                        Target,
+                        crate::proposal_acceptance::schema::storage_model::TargetFacts,
+                        "Retention",
+                    ),
+                    input.days,
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
                 .link(
@@ -149,13 +223,53 @@ pub fn declare(
         schema
             .operation(op.definition().no_external_effect().no_aftermath().finish())
             .operation_projection_work_budget(op, 16)
-            .operation_read_field(op, RegistryName::at("RegistryName"))
-            .operation_read_field(op, PrincipalIdentity::at("PrincipalIdentity"))
+            .operation_read_field(
+                op,
+                select_field::<_, _, _, String, _, _>(
+                    ProposalRecords,
+                    Registry,
+                    crate::proposal_acceptance::schema::storage_model::RegistryFacts,
+                    "RegistryName",
+                ),
+            )
+            .operation_read_field(
+                op,
+                select_field::<_, _, _, u64, _, _>(
+                    ProposalRecords,
+                    Principal,
+                    crate::proposal_acceptance::schema::storage_model::PrincipalFacts,
+                    "PrincipalIdentity",
+                ),
+            )
             .operation_create(op, Model::reference())
             .operation_create(op, Target::reference())
-            .operation_write(op, ModelName::at("ModelName"))
-            .operation_write(op, TargetName::at("TargetName"))
-            .operation_write(op, Retention::at("Retention"))
+            .operation_write(
+                op,
+                select_field::<_, _, _, String, _, _>(
+                    ProposalRecords,
+                    Model,
+                    crate::proposal_acceptance::schema::storage_model::ModelFacts,
+                    "ModelName",
+                ),
+            )
+            .operation_write(
+                op,
+                select_field::<_, _, _, String, _, _>(
+                    ProposalRecords,
+                    Target,
+                    crate::proposal_acceptance::schema::storage_model::TargetFacts,
+                    "TargetName",
+                ),
+            )
+            .operation_write(
+                op,
+                select_field::<_, _, _, u64, _, _>(
+                    ProposalRecords,
+                    Target,
+                    crate::proposal_acceptance::schema::storage_model::TargetFacts,
+                    "Retention",
+                ),
+            )
             .operation_link(op, ModelTarget::reference())
             .operation_link(op, ModelParticipant::reference())
             .application_mutation_binding::<Binding>(),

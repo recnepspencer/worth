@@ -7,6 +7,8 @@ use worth_query_declaration::facade::application_capability::ApplicationCapabili
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequestProjection;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequestProjectionDenial;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityValueBinding;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_declaration::facade::application_schema::ApplicationEncodedScalarValue;
 use worth_query_declaration::facade::application_schema::StringApplicationValueBinding;
 use worth_query_declaration::facade::application_schema::U64ApplicationValueBinding;
@@ -19,7 +21,6 @@ use worth_query_declaration::worth_query_operation_reads;
 
 use crate::domain_computation::primary_graph::tests::fixture::capability::declaration::*;
 use crate::domain_computation::primary_graph::tests::fixture::Account;
-use crate::domain_computation::primary_graph::tests::fixture::AccountIdentity;
 use crate::domain_computation::primary_graph::tests::fixture::IdentityExecutionSchema;
 
 pub use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::value_bindings::CapabilityElevationStatusBinding;
@@ -133,26 +134,26 @@ impl
         ApplicationCapabilityElevationRequestProjection::new(
             self.target_projection(),
             ApplicationCapabilityEntitySelector::new(
-                CapabilityIdentity::at("CapabilityIdentity"),
+                select_field::<_, _, _, <CapabilityIdentity as RecordSelection>::Value, _, _>(crate::domain_computation::primary_graph::tests::fixture::GrantRecords, CapabilityGrant, crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts, "CapabilityIdentity"),
                 ApplicationEncodedScalarValue::<<CapabilityIdentity as worth_query_declaration::facade::application_schema::fragment::RecordSelection>::Binding>::try_new(self.grant.clone().into())
                 .expect("fixture grant identity must encode"),
             ).unwrap(),
             self.elevation_key.clone(),
             ApplicationCapabilityValueBinding::new(
-                CapabilityElevationIdentity::at("CapabilityElevationIdentity"),
+                select_field::<_, _, _, <CapabilityElevationIdentity as RecordSelection>::Value, _, _>(crate::domain_computation::primary_graph::tests::fixture::ElevationRecords, CapabilityElevation, crate::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationIdentity"),
                 ApplicationEncodedScalarValue::<<CapabilityElevationIdentity as worth_query_declaration::facade::application_schema::fragment::RecordSelection>::Binding>::try_new(self.elevation_identity.clone().into())
                 .expect("fixture elevation identity must encode"),
             ).unwrap(),
             self.review_key.clone(),
             ApplicationCapabilityValueBinding::new(
-                CapabilityReviewIdentity::at("CapabilityReviewIdentity"),
+                select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, CapabilityReview, crate::domain_computation::primary_graph::tests::fixture::CapabilityReviewFacts, "CapabilityReviewIdentity"),
                 ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new(
                     self.review_identity.clone(),
                 )
                 .expect("fixture review identity must encode"),
             ).unwrap(),
             ApplicationCapabilityValueBinding::new(
-                CapabilityElevationReason::at("CapabilityElevationReason"),
+                select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ElevationRecords, CapabilityElevation, crate::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationReason"),
                 ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new(
                     self.reason.clone(),
                 )
@@ -173,7 +174,12 @@ impl RequestElevationInput {
     > {
         ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                AccountIdentity::at("AccountIdentity"),
+                select_field::<_, _, _, String, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                    Account,
+                    crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                    "AccountIdentity",
+                ),
                 ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new(
                     self.account.clone(),
                 )
@@ -201,7 +207,12 @@ impl RequestElevationInput {
     > {
         ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                AccountIdentity::at("AccountIdentity"),
+                select_field::<_, _, _, String, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                    Account,
+                    crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                    "AccountIdentity",
+                ),
                 ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new(
                     self.target_account.clone(),
                 )

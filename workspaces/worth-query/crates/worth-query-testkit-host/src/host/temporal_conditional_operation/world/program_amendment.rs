@@ -3,6 +3,7 @@
 #![allow(dead_code)] // This fixture is compiled by several independent certification targets.
 
 use super::combined_amendment::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::application_installation::WorthQueryProgramApplicationRuntime;
 
 /// The installed temporal program owns `AmendTemporal`, so the change commits
@@ -102,7 +103,12 @@ where
             selected
                 .resolve_entity(
                     &phase,
-                    IntentIdentityField::at("IntentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentIdentityField",
+                    ),
                     "intent-1".to_string(),
                     &request,
                     primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,
@@ -135,19 +141,59 @@ where
                     &admission,
                     |reader, scope| {
                         reader
-                            .decision_field(scope, IntentRevisionField::at("IntentRevisionField"))
+                            .decision_field(
+                                scope,
+                                select_field::<_, _, _, u64, _, _>(
+                                    TemporalModel,
+                                    TemporalIntent,
+                                    IntentFacts,
+                                    "IntentRevisionField",
+                                ),
+                            )
                             .unwrap();
                         reader
-                            .decision_field(scope, IntentLifecycleField::at("IntentLifecycleField"))
+                            .decision_field(
+                                scope,
+                                select_field::<_, _, _, String, _, _>(
+                                    TemporalModel,
+                                    TemporalIntent,
+                                    IntentFacts,
+                                    "IntentLifecycleField",
+                                ),
+                            )
                             .unwrap();
                         reader
-                            .decision_field(scope, IntentGateField::at("IntentGateField"))
+                            .decision_field(
+                                scope,
+                                select_field::<_, _, _, String, _, _>(
+                                    TemporalModel,
+                                    TemporalIntent,
+                                    IntentFacts,
+                                    "IntentGateField",
+                                ),
+                            )
                             .unwrap();
                         reader
-                            .decision_field(scope, IntentDueField::at("IntentDueField"))
+                            .decision_field(
+                                scope,
+                                select_field::<_, _, _, u64, _, _>(
+                                    TemporalModel,
+                                    TemporalIntent,
+                                    IntentFacts,
+                                    "IntentDueField",
+                                ),
+                            )
                             .unwrap();
                         reader
-                            .decision_field(scope, IntentInputField::at("IntentInputField"))
+                            .decision_field(
+                                scope,
+                                select_field::<_, _, _, String, _, _>(
+                                    TemporalModel,
+                                    TemporalIntent,
+                                    IntentFacts,
+                                    "IntentInputField",
+                                ),
+                            )
                             .unwrap();
                     },
                     worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
@@ -177,29 +223,62 @@ where
         .expect("installed host call opens");
     let intent = effects.existing_entity(&intent).unwrap();
     effects
-        .write_field(&intent, IntentRevisionField::at("IntentRevisionField"), 2)
+        .write_field(
+            &intent,
+            select_field::<_, _, _, u64, _, _>(
+                TemporalModel,
+                TemporalIntent,
+                IntentFacts,
+                "IntentRevisionField",
+            ),
+            2,
+        )
         .unwrap();
     effects
         .write_field(
             &intent,
-            IntentLifecycleField::at("IntentLifecycleField"),
+            select_field::<_, _, _, String, _, _>(
+                TemporalModel,
+                TemporalIntent,
+                IntentFacts,
+                "IntentLifecycleField",
+            ),
             "active".to_string(),
         )
         .unwrap();
     effects
-        .write_field(&intent, IntentDueField::at("IntentDueField"), 11)
+        .write_field(
+            &intent,
+            select_field::<_, _, _, u64, _, _>(
+                TemporalModel,
+                TemporalIntent,
+                IntentFacts,
+                "IntentDueField",
+            ),
+            11,
+        )
         .unwrap();
     effects
         .write_field(
             &intent,
-            IntentInputField::at("IntentInputField"),
+            select_field::<_, _, _, String, _, _>(
+                TemporalModel,
+                TemporalIntent,
+                IntentFacts,
+                "IntentInputField",
+            ),
             input.to_string(),
         )
         .unwrap();
     effects
         .write_field(
             &intent,
-            IntentGateField::at("IntentGateField"),
+            select_field::<_, _, _, String, _, _>(
+                TemporalModel,
+                TemporalIntent,
+                IntentFacts,
+                "IntentGateField",
+            ),
             "ready".to_string(),
         )
         .unwrap();

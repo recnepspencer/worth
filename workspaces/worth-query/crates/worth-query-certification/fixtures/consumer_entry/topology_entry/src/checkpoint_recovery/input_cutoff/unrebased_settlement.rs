@@ -1,6 +1,8 @@
 //! A commit whose facts could not be rebased retains none of them.
 
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::application_entry::WorthQueryApplicationOutputDemandDenial;
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
@@ -65,10 +67,42 @@ fn seed(graph: &mut WorthQueryPrimaryGraphBootstrap<CheckpointSchema>) {
     };
     let body = |name: &str, x, y, standing| {
         WorthQueryApplicationEntitySeed::new(Body::reference::<CheckpointSchema>(), key(name))
-            .field(BodyKey::at("BodyKey"), name.to_owned())
-            .field(Length::at("Length"), length(standing))
-            .field(PositionX::at("PositionX"), length(x))
-            .field(PositionY::at("PositionY"), length(y))
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
+                name.to_owned(),
+            )
+            .field(
+                select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    Geometry,
+                    "Length",
+                ),
+                length(standing),
+            )
+            .field(
+                select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "PositionX",
+                ),
+                length(x),
+            )
+            .field(
+                select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "PositionY",
+                ),
+                length(y),
+            )
     };
     // A commit gives its anchor the length one above its height. Every ring
     // starts two above its heights, where no commit puts it, but for

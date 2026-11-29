@@ -1,5 +1,6 @@
 //! Conditional projections reuse the completed record declarations.
 use super::super::schema::*;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 use worth_query_host::facade::declaration::application_schema::{
     fragment::RecordSelection, ApplicationSchema,
 };
@@ -14,22 +15,52 @@ fn contract<F: RecordSelection>(field: F) -> AspectContract {
         .clone()
 }
 pub fn curve_contract() -> AspectContract {
-    contract(CurveZeroRateField::at("CurveZeroRateField"))
+    contract(select_field::<_, _, _, u64, _, _>(
+        FinancialModel,
+        MarketObservation,
+        CurveFacts,
+        "CurveZeroRateField",
+    ))
 }
 pub fn volatility_contract() -> AspectContract {
-    contract(VolatilitySurfaceField::at("VolatilitySurfaceField"))
+    contract(select_field::<_, _, _, u64, _, _>(
+        FinancialModel,
+        MarketObservation,
+        VolatilityFacts,
+        "VolatilitySurfaceField",
+    ))
 }
 pub fn audit_contract() -> AspectContract {
-    contract(AuditLabelField::at("AuditLabelField"))
+    contract(select_field::<_, _, _, String, _, _>(
+        FinancialModel,
+        MarketObservation,
+        AuditFacts,
+        "AuditLabelField",
+    ))
 }
 pub fn price_contract() -> AspectContract {
-    contract(QuoteMidField::at("QuoteMidField"))
+    contract(select_field::<_, _, _, u64, _, _>(
+        FinancialModel,
+        MarketObservation,
+        PriceFacts,
+        "QuoteMidField",
+    ))
 }
 pub fn risk_contract() -> AspectContract {
-    contract(RiskValueField::at("RiskValueField"))
+    contract(select_field::<_, _, _, u64, _, _>(
+        FinancialModel,
+        MarketObservation,
+        RiskFacts,
+        "RiskValueField",
+    ))
 }
 pub fn portfolio_contract() -> AspectContract {
-    contract(PortfolioValueField::at("PortfolioValueField"))
+    contract(select_field::<_, _, _, u64, _, _>(
+        FinancialModel,
+        MarketObservation,
+        PortfolioFacts,
+        "PortfolioValueField",
+    ))
 }
 pub fn field_mask(field: &'static str) -> AspectMask<ProjectionMask> {
     AspectMask::new([domain::CanonicalFieldPath::single(

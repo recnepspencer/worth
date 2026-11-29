@@ -118,7 +118,7 @@ worth_query_query_binding!(
     principal_identity u64,
     identity_binding U64ApplicationValueBinding,
     scope ProjectKey,
-    field ProjectKey::at("ProjectKey"),
+    field ProjectFactsValue::select_project_key(),
     value tag_scope,
     limits results 16
 );
@@ -188,7 +188,7 @@ impl PredicatedOutlineQuery {
         .relation_where_absent(
             ProjectWithTasksRow::tasks::<Self>(),
             TaskRow::result_shape_builder::<Self, NestedChildBinding>(),
-            DueDate::at("DueDate"),
+            TaskFactsValue::select_due_date(),
         )
         .build();
         ApplicationQueryDefinitionBuilder::declare(Self::reference())
@@ -225,7 +225,7 @@ worth_query_query_binding!(
     principal_identity u64,
     identity_binding U64ApplicationValueBinding,
     scope ProjectKey,
-    field ProjectKey::at("ProjectKey"),
+    field ProjectFactsValue::select_project_key(),
     value pred_scope,
     limits results 8
 );

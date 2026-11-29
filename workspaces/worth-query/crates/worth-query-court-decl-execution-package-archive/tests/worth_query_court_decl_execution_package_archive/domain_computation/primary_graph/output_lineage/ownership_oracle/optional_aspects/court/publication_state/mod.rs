@@ -1,4 +1,5 @@
 //! Observe the real primary payload and complete roster's native incidence.
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::court::*;
 use worth_relational::facade::runtime::ProjectionAspectRequirement;
 use worth_relational::facade::runtime::ProjectionAspectScope;
@@ -64,7 +65,12 @@ pub fn observe_roles<Schema: BirthSchema>(
         .runtime_for_test()
         .primary_provider_for_test()
         .graph_for_test();
-    let field = Value::at("Value");
+    let field = select_field::<NodeRecords, _, _, String, _, _>(
+        NodeRecords,
+        PresentNode,
+        PresentFacts,
+        "Value",
+    );
     let locator = (*graph.layout_for_test())
         .field_locator_for_test(field.entity(), field.aspect(), field.field())
         .unwrap();

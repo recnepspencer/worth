@@ -2,6 +2,8 @@
 use super::*;
 use crate::model::BankPrincipalId;
 use crate::schema::{BankPrincipalBinding, BankPrincipalIdBinding, ExternalPrincipalMapping};
+use crate::schema::{DeploymentRecords, ProgramDeploymentScope, ProgramDeploymentScopeFacts};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{
     application_capability::*, application_program::*, worth_query_capability,
     worth_query_capability_context, worth_query_capability_provenance, worth_query_operation,
@@ -59,7 +61,19 @@ impl ApplicationCapabilityRequest<BankSchema, DeployBankProgram> for ProgramDepl
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                ProgramDeploymentSourceRevision::at("ProgramDeploymentSourceRevision"),
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <ProgramDeploymentSourceRevision as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    DeploymentRecords,
+                    ProgramDeploymentScope,
+                    ProgramDeploymentScopeFacts,
+                    "ProgramDeploymentSourceRevision",
+                ),
                 encoded(self.source.clone()),
             )
             .unwrap(),

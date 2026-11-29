@@ -1,14 +1,16 @@
 use super::*;
 use std::marker::PhantomData;
 use worth_query_consumer_values::{PlanarAdjustmentResult, PlanarMutationDenial};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 use worth_query_decl::facade::{
     application_operation::*, application_schema::*, worth_query_operation,
     worth_query_operation_reads, worth_query_structured_value_binding,
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, HandlerResult, OperationHandler,
-    WorthQueryCurrentOutputSelection,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, HandlerResult,
+    OperationHandler, WorthQueryCurrentOutputSelection,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
@@ -89,11 +91,13 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationIntent<Schema> for ChainI
         self
     }
     fn scope_binding(&self) -> PlanarMutationScope {
-        PlanarMutationScope::new(BodyKey::at("BodyKey"), self.scope_key.clone())
+        PlanarMutationScope::new(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.scope_key.clone(),
+        )
     }
 }
 impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema> for ChainBinding<Schema> {
-
     type Input = ChainInput;
     type InputBinding = ChainInputBinding;
     type Result = PlanarAdjustmentResult;
@@ -117,7 +121,7 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema> for Chain
         "worth.query.certification.consumed-chain-command.v1";
 
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -147,22 +151,47 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, ChainBinding<Schema
     ) -> Result<(), HandlerFailure<PlanarMutationDenial>> {
         // The target's actual decision read establishes effect selection for
         // the candidate; each upstream read below establishes a consumed edge.
-        let target = match reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone()) {
+        let target = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            input.scope_key.clone(),
+        ) {
             Ok(entity) => entity,
             Err(error) => return Err(HandlerFailure::Execution(error)),
         };
-        match reader.field(&target, Length::at("Length")) {
+        match reader.field(
+            &target,
+            select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                Geometry,
+                "Length",
+            ),
+        ) {
             Ok(Some(value)) if value == input.value => {}
-            Ok(_) => return Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate)),
+            Ok(_) => {
+                return Err(HandlerFailure::Domain(
+                    PlanarMutationDenial::MissingCoordinate,
+                ))
+            }
             Err(error) => return Err(HandlerFailure::Execution(error)),
         }
         // A real decision fact, absent from the source projection and prepared
         // input key, can remove the previously consumed diamond edges.
         let drop_upstreams = if input.scope_key == "diamond-join" {
-            match reader.field(&target, PositionY::at("PositionY")) {
+            match reader.field(
+                &target,
+                select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "PositionY",
+                ),
+            ) {
                 Ok(Some(value)) => value == length(105),
                 Ok(None) => {
-                    return Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate))
+                    return Err(HandlerFailure::Domain(
+                        PlanarMutationDenial::MissingCoordinate,
+                    ))
                 }
                 Err(error) => return Err(HandlerFailure::Execution(error)),
             }
@@ -206,13 +235,30 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, ChainBinding<Schema
     ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let result = (|| {
             let entity = writer
-                .resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())
+                .resolve_entity(
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
+                    input.scope_key.clone(),
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
                 .preserve_output::<PlanarAnchorOutput<Schema>>(&entity)
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .write_field(&entity, Length::at("Length"), input.value)
+                .write_field(
+                    &entity,
+                    select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        Geometry,
+                        "Length",
+                    ),
+                    input.value,
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             Ok::<_, HandlerExecutionDenial>(PlanarAdjustmentResult {
                 changed_vertices: 1,
@@ -231,7 +277,10 @@ fn consumed_length<Schema: TopologySchemaBinding>(
     upstream: &ChainUpstream,
     reader: &mut DecisionReader<'_, '_, '_, Schema, ChainBinding<Schema>>,
 ) -> HandlerResult<PositiveLength, PlanarMutationDenial> {
-    let entity = match reader.resolve_entity(BodyKey::at("BodyKey"), upstream.key.clone()) {
+    let entity = match reader.resolve_entity(
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+        upstream.key.clone(),
+    ) {
         Ok(entity) => entity,
         Err(error) => return HandlerResult::ExecutionDenied(error),
     };
@@ -245,12 +294,23 @@ fn consumed_length<Schema: TopologySchemaBinding>(
         Ok(_) => return HandlerResult::DomainDenied(PlanarMutationDenial::CurrentOutputMissing),
         Err(error) => return HandlerResult::ExecutionDenied(error),
     };
-    match reader.field(&output, BodyKey::at("BodyKey")) {
+    match reader.field(
+        &output,
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+    ) {
         Ok(Some(key)) if key == upstream.key => {}
         Ok(_) => return HandlerResult::DomainDenied(PlanarMutationDenial::UnexpectedCurrentOutput),
         Err(error) => return HandlerResult::ExecutionDenied(error),
     }
-    match reader.field(&output, Length::at("Length")) {
+    match reader.field(
+        &output,
+        select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+            TopologyRecords,
+            Body,
+            Geometry,
+            "Length",
+        ),
+    ) {
         Ok(Some(value)) => HandlerResult::Completed(value),
         Ok(None) => HandlerResult::DomainDenied(PlanarMutationDenial::CurrentOutputMissing),
         Err(error) => HandlerResult::ExecutionDenied(error),
@@ -273,9 +333,36 @@ pub(super) fn declare<Schema: TopologySchemaBinding>(
         // currentness inside the handler's projection allowance.
         .operation_projection_work_budget(operation, 4_096)
         .operation_read_entity(operation, Body::reference())
-        .operation_read_field(operation, BodyKey::at("BodyKey"))
-        .operation_read_field(operation, Length::at("Length"))
-        .operation_read_field(operation, PositionY::at("PositionY"))
-        .operation_write(operation, Length::at("Length"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                Geometry,
+                "Length",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                PlanarPosition,
+                "PositionY",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                Geometry,
+                "Length",
+            ),
+        )
         .application_mutation_binding::<ChainBinding<Schema>>()
 }

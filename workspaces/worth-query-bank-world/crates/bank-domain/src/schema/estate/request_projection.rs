@@ -1,3 +1,7 @@
+use crate::schema::{
+    CapabilityGrant, CapabilityGrantRecord, EstateCaseRecord, EstateRecords, LegalAuthority,
+    LegalAuthorityRecord,
+};
 use worth_query_decl::facade::application_capability::{
     ApplicationCapabilityEntitySelector, ApplicationCapabilityRequest,
     ApplicationCapabilityRequestContext, ApplicationCapabilityRequestProjection,
@@ -5,6 +9,7 @@ use worth_query_decl::facade::application_capability::{
     ApplicationCapabilityRevocationRequestProjection,
     ApplicationCapabilityRevocationRequestProjectionDenial,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use crate::{
     estate::EstateAction,
@@ -108,7 +113,19 @@ impl ApplicationCapabilityRevocationRequest<BankSchema, RevokeEstateCapability> 
         };
         Ok(ApplicationCapabilityRevocationRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                CapabilityGrantIdentityField::at("CapabilityGrantIdentityField"),
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <CapabilityGrantIdentityField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    EstateRecords,
+                    CapabilityGrant,
+                    CapabilityGrantRecord,
+                    "CapabilityGrantIdentityField",
+                ),
                 crate::schema::encoded_bank_value::<crate::schema::CapabilityGrantIdBinding>(grant),
             )
             .unwrap(),
@@ -140,7 +157,19 @@ macro_rules! view_request {
                 };
                 Ok(ApplicationCapabilityRequestProjection::new(
                     ApplicationCapabilityEntitySelector::new(
-                        EstateCaseIdentityField::at("EstateCaseIdentityField"),
+                        select_field::<
+                            _,
+                            _,
+                            _,
+                            <EstateCaseIdentityField as RecordSelection>::Value,
+                            _,
+                            _,
+                        >(
+                            EstateRecords,
+                            EstateCase,
+                            EstateCaseRecord,
+                            "EstateCaseIdentityField",
+                        ),
                         crate::schema::encoded_bank_value::<crate::schema::EstateCaseIdBinding>(
                             estate,
                         ),
@@ -187,7 +216,12 @@ impl ApplicationCapabilityRequest<BankSchema, RecognizeEstateExecutorCapability>
         };
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                EstateCaseIdentityField::at("EstateCaseIdentityField"),
+                select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(
+                    EstateRecords,
+                    EstateCase,
+                    EstateCaseRecord,
+                    "EstateCaseIdentityField",
+                ),
                 crate::schema::encoded_bank_value::<crate::schema::EstateCaseIdBinding>(estate),
             )
             .unwrap(),
@@ -200,7 +234,19 @@ impl ApplicationCapabilityRequest<BankSchema, RecognizeEstateExecutorCapability>
             ApplicationCapabilityRequestContext::new(EstateActionContext::reference()).entity(
                 EstateLegalAuthoritySlot::reference(),
                 ApplicationCapabilityEntitySelector::new(
-                    LegalAuthorityIdentityField::at("LegalAuthorityIdentityField"),
+                    select_field::<
+                        _,
+                        _,
+                        _,
+                        <LegalAuthorityIdentityField as RecordSelection>::Value,
+                        _,
+                        _,
+                    >(
+                        EstateRecords,
+                        LegalAuthority,
+                        LegalAuthorityRecord,
+                        "LegalAuthorityIdentityField",
+                    ),
                     crate::schema::encoded_bank_value::<crate::schema::LegalAuthorityIdBinding>(
                         authority,
                     ),
@@ -217,7 +263,12 @@ fn estate_request(
 ) -> ApplicationCapabilityRequestProjection<BankSchema, EstateCase, EstateActionContext> {
     ApplicationCapabilityRequestProjection::new(
         ApplicationCapabilityEntitySelector::new(
-            EstateCaseIdentityField::at("EstateCaseIdentityField"),
+            select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EstateCase,
+                EstateCaseRecord,
+                "EstateCaseIdentityField",
+            ),
             crate::schema::encoded_bank_value::<crate::schema::EstateCaseIdBinding>(estate),
         )
         .unwrap(),

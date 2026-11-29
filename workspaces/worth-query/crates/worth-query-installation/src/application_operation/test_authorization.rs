@@ -3,6 +3,8 @@ use crate::application_principal_binding_tests::{
     Bindings, ExternalIdentityField, ExternalMapping, MappingStatusField, MappingTarget, Principal,
     PrincipalIdentityField,
 };
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_declaration::facade::application_schema::{fragment as records, *};
 
 struct FixtureAbility;
@@ -20,7 +22,8 @@ pub(crate) fn self_scoped_ability<Schema, Operation, Input>(
     builder: ApplicationSchemaDeclarationBuilder<Schema>,
     operation: ApplicationOperationRef<Schema, Operation, Input>,
 ) -> ApplicationSchemaDeclarationBuilder<Schema> {
-    let scope: ApplicationEntityRef<Schema, Principal> = records::entity(FixtureAuthority, Principal);
+    let scope: ApplicationEntityRef<Schema, Principal> =
+        records::entity(FixtureAuthority, Principal);
     let ability =
         ApplicationAbilityRef::<Schema, FixtureAbility, Principal>::from_schema_identifiers(
             "FixtureSelfAccess",
@@ -34,10 +37,20 @@ pub(crate) fn self_scoped_ability<Schema, Operation, Input>(
             "FixturePrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+                        crate::application_principal_binding_tests::IdentitySchema,
+                        ExternalMapping,
+                        crate::application_principal_binding_tests::ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatusField::at("MappingStatusField"),
+                    select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                        crate::application_principal_binding_tests::IdentitySchema,
+                        ExternalMapping,
+                        crate::application_principal_binding_tests::ExternalIdentity,
+                        "MappingStatusField",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(records::relation(
                     FixtureAuthority,
@@ -45,7 +58,12 @@ pub(crate) fn self_scoped_ability<Schema, Operation, Input>(
                     MappingTarget,
                 )),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentityField::at("PrincipalIdentityField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        crate::application_principal_binding_tests::IdentitySchema,
+                        Principal,
+                        crate::application_principal_binding_tests::PrincipalIdentity,
+                        "PrincipalIdentityField",
+                    ),
                 ),
             },
         );

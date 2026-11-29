@@ -1,3 +1,5 @@
+use crate::schema::{EstateCase, EstateCaseRecord, EstateRecords};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{
     application_operation::{
         ApplicationCapabilityAdmission, ApplicationCapabilityMutationBinding,
@@ -123,7 +125,7 @@ worth_query_mutation_binding!(
     program required,
     outputs NoApplicationMutationOutputs,
     scope EstateCaseIdentityField,
-    field EstateCaseIdentityField::at("EstateCaseIdentityField"),
+    field select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(EstateRecords, EstateCase, EstateCaseRecord, "EstateCaseIdentityField"),
     value NotifyEstateDeath::scope_estate,
 );
 
@@ -145,7 +147,7 @@ worth_query_mutation_binding!(
     program required,
     outputs NoApplicationMutationOutputs,
     scope EstateCaseIdentityField,
-    field EstateCaseIdentityField::at("EstateCaseIdentityField"),
+    field select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(EstateRecords, EstateCase, EstateCaseRecord, "EstateCaseIdentityField"),
     value FreezeEstateAccount::scope_estate,
 );
 
@@ -161,7 +163,12 @@ impl ApplicationMutationInputScope<BankSchema, FreezeEstateAccountMutationBindin
     ) -> <FreezeEstateAccountMutationBinding as ApplicationMutationBinding<BankSchema>>::ScopeBinding
     {
         ApplicationMutationFieldScope::new(
-            EstateCaseIdentityField::at("EstateCaseIdentityField"),
+            select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EstateCase,
+                EstateCaseRecord,
+                "EstateCaseIdentityField",
+            ),
             self.estate()
                 .expect("every estate action variant carries its estate"),
         )

@@ -5,6 +5,8 @@
 //! rings). One commit of 10,000 rings would exceed Relational's 256 MiB
 //! canonical frame, so the population is installed in bounded batches.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::application_contribution::WorthQueryBootstrapAdvancementPhase;
 
 /// Rings per seed batch: about 31 MiB of canonical artifact per commit.
@@ -57,10 +59,42 @@ fn ring_rows(graph: &mut WorthQueryPrimaryGraphBootstrap<CheckpointSchema>, ring
         graph
             .bind_entity(
                 WorthQueryApplicationEntitySeed::new(Body::reference(), entity_key(&key))
-                    .field(BodyKey::at("BodyKey"), key)
-                    .field(Length::at("Length"), length(y + 1))
-                    .field(PositionX::at("PositionX"), length(x + ring as u64 * 20))
-                    .field(PositionY::at("PositionY"), length(y)),
+                    .field(
+                        select_field::<_, _, _, String, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "BodyKey",
+                        ),
+                        key,
+                    )
+                    .field(
+                        select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                            TopologyRecords,
+                            Body,
+                            Geometry,
+                            "Length",
+                        ),
+                        length(y + 1),
+                    )
+                    .field(
+                        select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "PositionX",
+                        ),
+                        length(x + ring as u64 * 20),
+                    )
+                    .field(
+                        select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "PositionY",
+                        ),
+                        length(y),
+                    ),
             )
             .unwrap();
     }

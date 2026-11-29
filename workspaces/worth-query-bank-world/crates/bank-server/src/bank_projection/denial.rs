@@ -11,7 +11,7 @@ pub use worth_query_host::facade::primary_graph::WorthQueryInvariantAggregateDen
 // Bank projections can add business refusals. Their native decision and walk
 // failures always carry the original typed cause.
 macro_rules! projection_sources {
-    ($denial:ty, $class:ident, $disposition:expr $(, $variant:ident)*) => {
+    ($denial:ty, $class:ident, $disposition:expr $(, $variant:ident)* $(; $boxed:ident)?) => {
         impl From<worth_query_host::facade::primary_graph::WorthQueryInvariantProjectionTraversalDenial> for $denial {
             fn from(cause: worth_query_host::facade::primary_graph::WorthQueryInvariantProjectionTraversalDenial) -> Self {
                 Self::Traversal(cause)
@@ -29,6 +29,7 @@ macro_rules! projection_sources {
                 match self {
                     Self::Traversal(cause) => Some(cause),
                     Self::DecisionPlan(cause) => Some(cause),
+                    $(Self::$boxed(cause) => Some(cause.as_ref()),)?
                     $(Self::$variant(cause) => Some(cause),)*
                     _ => None,
                 }
@@ -69,7 +70,7 @@ pub enum BankProjectionDenial {
     MissingField(&'static str),
     MissingRelation(&'static str),
     AmbiguousRelation(&'static str),
-    EntityResolution(WorthQueryEntityResolutionDenial),
+    EntityResolution(Box<WorthQueryEntityResolutionDenial>),
     Traversal(WorthQueryInvariantProjectionTraversalDenial),
     Aggregate(WorthQueryInvariantAggregateDenial),
     DecisionPlan(WorthQueryInvariantDecisionPlanDenial),
@@ -92,7 +93,7 @@ impl std::fmt::Display for BankProjectionDenial {
 
 impl From<WorthQueryEntityResolutionDenial> for BankProjectionDenial {
     fn from(denial: WorthQueryEntityResolutionDenial) -> Self {
-        Self::EntityResolution(denial)
+        Self::EntityResolution(Box::new(denial))
     }
 }
 
@@ -100,8 +101,7 @@ crate::bank_projection::projection_sources!(
     BankProjectionDenial,
     InvalidInput,
     worth_query_host::facade::Disposition::CorrectInput,
-    EntityResolution,
-    Aggregate
+    Aggregate; EntityResolution
 );
 
 impl From<WorthQueryInvariantAggregateDenial> for BankProjectionDenial {

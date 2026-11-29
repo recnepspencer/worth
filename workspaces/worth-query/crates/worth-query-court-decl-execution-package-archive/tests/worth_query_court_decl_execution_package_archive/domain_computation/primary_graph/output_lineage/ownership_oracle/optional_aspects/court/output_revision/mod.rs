@@ -1,4 +1,5 @@
 //! A current Preserve supplier does not become the creator of an unchanged field.
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::court::*;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::admitted_capture::retained_stage::run_retained_stage;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_output_demand::settlement::observation::OriginalSettledProducerSource;
@@ -89,7 +90,12 @@ pub fn observe<Schema: BirthSchema>(
     phase: &WorthQueryAdvancementPhase<'_>,
     receipt: &WorthQueryApplicationCommitReceipt,
 ) -> (EntityId, RelationalFieldRevision, Effect) {
-    let field = Value::at("Value");
+    let field = select_field::<NodeRecords, _, _, String, _, _>(
+        NodeRecords,
+        PresentNode,
+        PresentFacts,
+        "Value",
+    );
     let mut roles = receipt
         .output_correspondence()
         .native_witness_roles_for_test()

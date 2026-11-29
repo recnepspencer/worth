@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 // A direct domain-contract constructor cannot turn an unmarked structured
 // binding into a leaf claim that bypasses the source guard.
@@ -87,12 +88,27 @@ fn domain_and_inline_byte_fields_refuse_semantic_equality_before_codec_effects()
             domain.erased(),
             format!(
                 "DomainEntity:{}:DomainField",
-                DomainField::at("DomainField").aspect()
+                select_field::<_, _, _, String, _, _>(
+                    DomainEquality,
+                    DomainEntity,
+                    DomainAspect,
+                    "DomainField"
+                )
+                .aspect()
             ),
         ),
         (
             raw.erased(),
-            format!("RawEntity:{}:RawField", RawField::at("RawField").aspect()),
+            format!(
+                "RawEntity:{}:RawField",
+                select_field::<_, _, _, String, _, _>(
+                    RawEquality,
+                    RawEntity,
+                    RawAspect,
+                    "RawField"
+                )
+                .aspect()
+            ),
         ),
     ] {
         let refusal = collect_declared_fields(declaration).unwrap_err();

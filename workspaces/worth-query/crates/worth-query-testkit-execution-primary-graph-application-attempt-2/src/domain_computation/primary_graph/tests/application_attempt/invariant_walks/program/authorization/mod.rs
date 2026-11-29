@@ -1,4 +1,5 @@
 //! The common operation grant ends before the operations' different reads.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::invariant_walks::schema::*;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::world::World;
 use worth_query_execution::facade::domain_computation::WorthQueryAdmittedApplicationOperation;
@@ -56,7 +57,7 @@ where
     let subject = selected
         .resolve_entity(
             phase,
-            NodeKey::at("NodeKey"),
+            select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"),
             key,
             request,
             WorthQueryPrincipalResolutionMode::Ordinary,

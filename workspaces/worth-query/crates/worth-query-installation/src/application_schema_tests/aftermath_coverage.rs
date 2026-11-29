@@ -5,6 +5,8 @@ use worth_query_declaration::facade::application_aftermath::{
     DeclaredCorrectionMechanism, DeclaredLoweringCorrespondenceRef, DeclaredPreImageDemand,
     DeclaredPreImageLocus, DeclaredRecordedInverse,
 };
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_declaration::facade::application_schema::{
     ApplicationOperationRef, ApplicationSchema, ApplicationSchemaDeclaration,
 };
@@ -45,9 +47,24 @@ fn aftermath_schema_members<Schema: ApplicationSchema>(
     uncovered: bool,
 ) -> ApplicationSchemaDeclarationBuilder<Schema> {
     let preimage_locus = if uncovered {
-        DeclaredPreImageLocus::from_field(FixtureMappingStatusField::at("MappingStatusField"))
+        DeclaredPreImageLocus::from_field(select_field::<
+            _,
+            _,
+            _,
+            <FixtureMappingStatusField as RecordSelection>::Value,
+            _,
+            _,
+        >(
+            InstallationFields,
+            FixtureEntity,
+            FixtureIdentityAspect,
+            "MappingStatusField",
+        ))
     } else {
-        DeclaredPreImageLocus::from_field(FixturePrincipalIdentityField::at(
+        DeclaredPreImageLocus::from_field(select_field::<_, _, _, u64, _, _>(
+            InstallationFields,
+            FixtureEntity,
+            FixtureIdentityAspect,
             "PrincipalIdentityField",
         ))
     };

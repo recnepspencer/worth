@@ -2,6 +2,7 @@
 use super::super::{authoring, schema::*};
 use super::{program, Demand};
 use crate::application_invariant_acceptance::catalog_authorization;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*, application_program::*, application_schema::*, *,
 };
@@ -26,7 +27,7 @@ worth_query_mutation_binding!(pub Binding for Create, schema Catalog, identity "
     handler identity "nested-required-support.directory-handler.v1", program required,
     workflow_requirements ApplicationWorkflowExecutionRequirements::not_applicable(), outputs NoApplicationMutationOutputs,
     principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope DirectoryIdentity, field DirectoryIdentity::at("DirectoryIdentity"), value scope,);
+    scope DirectoryIdentity, field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value scope,);
 
 pub struct Handler;
 impl OperationHandler<Catalog, Binding> for Handler {
@@ -34,11 +35,18 @@ impl OperationHandler<Catalog, Binding> for Handler {
         &self,
         _: &Create,
         reader: &mut DecisionReader<'_, '_, '_, Catalog, Binding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<Catalog, Directory>, HandlerFailure<authoring::Denial>>
-    {
+    ) -> Result<
+        WorthQueryInvariantMutationTarget<Catalog, Directory>,
+        HandlerFailure<authoring::Denial>,
+    > {
         (|| {
             let entity = reader.resolve_entity(
-                DirectoryIdentity::at("DirectoryIdentity"),
+                select_field::<_, _, _, String, _, _>(
+                    CatalogRecords,
+                    Directory,
+                    DirectoryFacts,
+                    "DirectoryIdentity",
+                ),
                 "catalog".to_owned(),
             )?;
             reader
@@ -77,7 +85,12 @@ impl OperationHandler<Catalog, Binding> for Handler {
             writer
                 .initialize_field(
                     &created,
-                    DirectoryIdentity::at("DirectoryIdentity"),
+                    select_field::<_, _, _, String, _, _>(
+                        CatalogRecords,
+                        Directory,
+                        DirectoryFacts,
+                        "DirectoryIdentity",
+                    ),
                     input.directory.clone(),
                 )
                 .map_err(HandlerExecutionDenial::new)?;
@@ -93,10 +106,26 @@ pub(super) fn declare(
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 16)
         .operation_read_entity(op, Directory::reference())
-        .operation_read_field(op, DirectoryIdentity::at("DirectoryIdentity"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryIdentity",
+            ),
+        )
         .operation_create(op, Directory::reference())
         .operation_link(op, Directory::parent())
-        .operation_write(op, DirectoryIdentity::at("DirectoryIdentity"))
+        .operation_write(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryIdentity",
+            ),
+        )
         .application_mutation_binding::<Binding>()
 }
 impl WorthQueryApplicationRequiredOutputSource<Catalog, program::Connection> for Binding {

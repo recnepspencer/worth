@@ -2,6 +2,7 @@
 //! product branch.
 
 use std::cell::Cell;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::identity::RelationId;
@@ -12,8 +13,6 @@ use worth_relational::facade::transactions::WorkerIntentBatch;
 
 use crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::AggregateContribution;
 use crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::AggregateWorld;
-use crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::SourceAmount;
-use crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::SourceIdentity;
 use worth_query_execution::facade::domain_computation::WorthQueryInvariantAggregateDenialKind;
 use worth_query_execution::facade::product::WorthQueryProductBranch;
 
@@ -60,7 +59,7 @@ impl AggregateWorld {
                 |reader| {
                     let result = reader.summarize_exclusive_incoming(
                         AggregateContribution::reference(),
-                        SourceAmount::at("SourceAmount"),
+                        select_field::<_, _, _, i64, _, _>(crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::AggregateSchemaRecords, crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::AggregateSource, crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::SourceFacts, "SourceAmount"),
                         &self.target,
                     );
                     observed.set(Some(result.as_ref().map_or_else(
@@ -86,7 +85,7 @@ impl AggregateWorld {
             .project(
                 phase_custody,
                 |reader| {
-                    reader.resolve_entity(SourceIdentity::at("SourceIdentity"), source.to_owned())
+                    reader.resolve_entity(select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::AggregateSchemaRecords, crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::AggregateSource, crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::SourceFacts, "SourceIdentity"), source.to_owned())
                 },
                 worth_execution::ExecutionAllocationPolicy::SystemAllocation,
             )

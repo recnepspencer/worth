@@ -1,3 +1,5 @@
+use crate::schema::{AccountRecords, Business, BusinessIdentity};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{
     application_operation::{
         ApplicationMutationOutputContract, ApplicationMutationOutputRoleDescriptor,
@@ -106,6 +108,6 @@ worth_query_mutation_binding!(
     program required,
     outputs InitiateBusinessPaymentOutputs,
     scope BusinessIdentityField,
-    field BusinessIdentityField::at("BusinessIdentityField"),
+    field select_field::<_, _, _, <BusinessIdentityField as RecordSelection>::Value, _, _>(AccountRecords, Business, BusinessIdentity, "BusinessIdentityField"),
     value business_scope,
 );

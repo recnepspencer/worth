@@ -38,14 +38,7 @@ fn completed_bank_rail_custody_reopens_without_another_contact_or_handler() {
     let old = first
         .home
         .runtime()
-        .runtime()
-        .with_host_advancement(|phase| {
-            first
-                .home
-                .runtime()
-                .runtime()
-                .mint_recovery_handle(&phase, &receipt)
-        })
+        .with_host_advancement(|phase| first.home.runtime().mint_recovery_handle(&phase, &receipt))
         .unwrap()
         .unwrap();
     drop(receipt);
@@ -58,7 +51,6 @@ fn completed_bank_rail_custody_reopens_without_another_contact_or_handler() {
         .admitted(input, 8701, |phase, admission, _, _| {
             second
                 .home
-                .runtime()
                 .runtime()
                 .settle_recorded_recovery_completion(phase, handle, admission)
         })
@@ -100,7 +92,7 @@ fn lost_bank_response_safe_retries_the_same_original_after_graceful_reopen() {
         .transport
         .under(FaultScript::Succeed, Duration::from_secs(5));
     second.admitted(input, 8711, |phase, admission, _, _| {
-        let runtime = second.home.runtime().runtime();
+        let runtime = second.home.runtime();
         let authority = runtime
             .admit_recovery_effect_authority(&handle, admission)
             .unwrap();
@@ -158,7 +150,6 @@ fn duplicate_bank_acknowledgement_keeps_its_durable_pending_identity_after_reope
     let recorded = first
         .home
         .runtime()
-        .runtime()
         .durable_dispatch_custody(&correlation)
         .unwrap();
     let original = receipt.commit_reference().clone();
@@ -169,7 +160,6 @@ fn duplicate_bank_acknowledgement_keeps_its_durable_pending_identity_after_reope
         second
             .home
             .runtime()
-            .runtime()
             .durable_dispatch_custody(&correlation)
             .unwrap(),
         recorded
@@ -177,7 +167,6 @@ fn duplicate_bank_acknowledgement_keeps_its_durable_pending_identity_after_reope
     second.admitted(input, 8721, |phase, admission, binding, _| {
         let read = second
             .home
-            .runtime()
             .runtime()
             .resolve_admitted_application_idempotency(phase, admission, binding)
             .unwrap();
@@ -236,7 +225,6 @@ fn bank_semantic_rejection_reopens_as_proven_no_effect_without_a_remote_admissio
     assert_eq!(
         second
             .home
-            .runtime()
             .runtime()
             .durable_dispatch_custody(&correlation)
             .unwrap(),

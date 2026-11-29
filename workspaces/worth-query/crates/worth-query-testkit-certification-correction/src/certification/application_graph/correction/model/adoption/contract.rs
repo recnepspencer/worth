@@ -1,5 +1,6 @@
 //! Installed grant and graph rules for ordinary program adoption.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub fn contract(
 ) -> ApplicationCapabilityContract<NumericSchema, AdoptCapability, AdoptOperation, AdoptInput> {
     let allow = ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
@@ -40,7 +41,20 @@ pub fn contract(
                     "GrantScopeKey",
                 ))
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(Key::at("Key")).unwrap(),
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    _,
+                    _,
+                    _,
+                    String,
+                    _,
+                    _,
+                >(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "Key",
+                ))
+                .unwrap(),
             ),
             ApplicationCapabilityValidityDefinition::new(
                 ApplicationCapabilityValidityTimeline::UnixEpochSeconds,

@@ -1,6 +1,8 @@
 #[path = "schema/records.rs"]
 mod storage_model;
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 mod decode_probe;
 pub(super) use decode_probe::{refuse_during, DecodeProbeKey};
 mod authorization;
@@ -79,16 +81,31 @@ impl Actor {
             "Actor",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalId::at("ExternalId"),
+                    select_field::<_, _, _, <ExternalId as RecordSelection>::Value, _, _>(
+                        ContentModel,
+                        Mapping,
+                        MappingFacts,
+                        "ExternalId",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    Status::at("Status"),
+                    select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+                        ContentModel,
+                        Mapping,
+                        MappingFacts,
+                        "Status",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalId::at("PrincipalId"),
+                    select_field::<_, _, _, u64, _, _>(
+                        ContentModel,
+                        Principal,
+                        PrincipalFacts,
+                        "PrincipalId",
+                    ),
                 ),
             },
         )
@@ -96,7 +113,15 @@ impl Actor {
 }
 
 pub fn samples() -> ApplicationContentFieldRef<Values, codec::GridFormat> {
-    content_field(Values::at("Values"), codec::GridFormat)
+    content_field(
+        select_field::<_, _, _, <Values as RecordSelection>::Value, _, _>(
+            ContentModel,
+            Record,
+            Samples,
+            "Values",
+        ),
+        codec::GridFormat,
+    )
 }
 pub fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,

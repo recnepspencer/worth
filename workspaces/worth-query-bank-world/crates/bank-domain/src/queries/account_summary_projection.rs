@@ -1,7 +1,11 @@
+use crate::schema::{
+    AccountProfile, AccountRecords, AccountState, Identity, PaymentRecords, PostingValue,
+};
 use worth_query_decl::facade::application_query::{
     ApplicationQueryResultFieldRef, ApplicationQueryResultRelationRef,
     ApplicationQueryResultShapeBuilder, ManyResults, ReverseResultTraversal,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationProjectionDenial, WorthQueryApplicationProjectionRow,
 };
@@ -106,33 +110,75 @@ where
 }
 
 fn account_identity<Query>() -> AccountIdentitySelector<Query> {
-    ApplicationQueryResultFieldRef::new("account", AccountIdentity::at("AccountIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "account",
+        select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            Identity,
+            "AccountIdentity",
+        ),
+    )
 }
 
 fn account_display_name<Query>() -> AccountDisplayNameSelector<Query> {
     ApplicationQueryResultFieldRef::new(
         "display_name",
-        AccountDisplayName::at("AccountDisplayName"),
+        select_field::<_, _, _, <AccountDisplayName as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            AccountProfile,
+            "AccountDisplayName",
+        ),
     )
 }
 
 fn account_kind<Query>() -> AccountKindSelector<Query> {
-    ApplicationQueryResultFieldRef::new("kind", Kind::at("Kind"))
+    ApplicationQueryResultFieldRef::new(
+        "kind",
+        select_field::<_, _, _, <Kind as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            AccountProfile,
+            "Kind",
+        ),
+    )
 }
 
 fn account_status<Query>() -> AccountStatusSelector<Query> {
-    ApplicationQueryResultFieldRef::new("status", Status::at("Status"))
+    ApplicationQueryResultFieldRef::new(
+        "status",
+        select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            AccountState,
+            "Status",
+        ),
+    )
 }
 
 fn account_revision<Query>() -> AccountRevisionSelector<Query> {
     ApplicationQueryResultFieldRef::new(
         "accounting_revision",
-        AccountingRevision::at("AccountingRevision"),
+        select_field::<_, _, _, <AccountingRevision as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            AccountState,
+            "AccountingRevision",
+        ),
     )
 }
 
 fn posting_amount<Query>() -> PostingAmountSelector<Query> {
-    ApplicationQueryResultFieldRef::new("amount", PostingAmount::at("PostingAmount"))
+    ApplicationQueryResultFieldRef::new(
+        "amount",
+        select_field::<_, _, _, <PostingAmount as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            Posting,
+            PostingValue,
+            "PostingAmount",
+        ),
+    )
 }
 
 fn account_postings<Query>() -> ApplicationQueryResultRelationRef<

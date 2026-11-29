@@ -1,9 +1,6 @@
 //! Public contract for the internal execution authority.
 
-pub use crate::{
-    __worth_query_complete_feature, worth_query_application_contribution,
-    worth_query_application_program,
-};
+pub use crate::{__worth_query_complete_feature, worth_query_application_program};
 #[doc(hidden)]
 pub use worth_query_declaration::facade as declaration;
 #[doc(hidden)]
@@ -108,9 +105,9 @@ pub mod runtime {
         WorthQueryInstalledDomainExecutionAuthority, WorthQueryManagedDirectRunAdmissionFailure,
         WorthQueryManagedGraphCallRequest, WorthQueryManagedRunAdmission,
         WorthQueryManagedTruthReadRequest, WorthQueryManagedWorkflowRunAdmissionFailure,
-        WorthQueryRunningDirectRun, WorthQueryRunningWorkflow,
-        WorthQueryWorkflowGraphStepOutcome, WorthQueryWorkflowRunCleanupOutcome,
-        WorthQueryWorkflowRunCleanupReceipt, WorthQueryWorkflowRunTerminal,
+        WorthQueryRunningDirectRun, WorthQueryRunningWorkflow, WorthQueryWorkflowGraphStepOutcome,
+        WorthQueryWorkflowRunCleanupOutcome, WorthQueryWorkflowRunCleanupReceipt,
+        WorthQueryWorkflowRunTerminal,
     };
     pub use worth_execution::{
         build_ordered_tree, build_sorted_ordered_tree, insert_ordered_tree, remove_ordered_tree,

@@ -1,5 +1,6 @@
 //! Ordinary independently admitted field disclosure for causal inspection.
 use super::super::{adoption::*, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{worth_query_capability, worth_query_operation_reads};
 use worth_query_host::facade::{
     declaration::{application_capability::*, application_schema::*},
@@ -32,7 +33,11 @@ impl ApplicationCapabilityRequest<NumericSchema, Inspect> for Input {
         ApplicationCapabilityRequestProjectionDenial,
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
-            ApplicationCapabilityEntitySelector::new(Key::at("Key"), text(&self.key)).unwrap(),
+            ApplicationCapabilityEntitySelector::new(
+                select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+                text(&self.key),
+            )
+            .unwrap(),
             text("inspect"),
             text("audit"),
             ApplicationCapabilityRequestContext::new(AdoptContext::reference()),
@@ -55,7 +60,10 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(InspectCausalEvidence::reference(), 512)
-        .operation_read_field(InspectCausalEvidence::reference(), Key::at("Key"))
+        .operation_read_field(
+            InspectCausalEvidence::reference(),
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+        )
         .capability(contract::definition())
 }
 pub fn seed(graph: &mut WorthQueryPrimaryGraphBootstrap<NumericSchema>) {

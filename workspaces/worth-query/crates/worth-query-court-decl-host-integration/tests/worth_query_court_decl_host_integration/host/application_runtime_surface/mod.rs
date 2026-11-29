@@ -1,4 +1,5 @@
 use std::time::Duration;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     admission::authenticated_principal::{WorthQueryCancellationSource, WorthQueryRequestScope},
     application_installation::ApplicationBuildIdentity,
@@ -38,7 +39,12 @@ fn host_facade_publishes_a_narrow_primary_graph_application_runtime() {
                 .expect("the selected product branch remains admitted")
                 .resolve_entity(
                     &phase,
-                    AccountNumber::at("AccountNumber"),
+                    select_field::<_, _, _, String, _, _>(
+                        IdentityModel,
+                        Account,
+                        AccountIdentity,
+                        "AccountNumber",
+                    ),
                     "account-001".to_string(),
                     &request_scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,

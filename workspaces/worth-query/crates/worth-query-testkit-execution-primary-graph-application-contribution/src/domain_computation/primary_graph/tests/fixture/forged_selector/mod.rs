@@ -8,13 +8,13 @@ use worth_query_declaration::facade::application_query::ApplicationQueryResultRe
 use worth_query_declaration::facade::application_query::ApplicationQueryResultShapeBuilder;
 use worth_query_declaration::facade::application_query::ExactlyOneResult;
 use worth_query_declaration::facade::application_query::ForwardResultTraversal;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::worth_query_application_query;
 
 use crate::domain_computation::primary_graph::tests::fixture::application_queries::parameter_reference::status_parameter;
 use crate::domain_computation::primary_graph::tests::fixture::application_queries::AccountSummaryParameters;
 use crate::domain_computation::primary_graph::tests::fixture::Account;
 use crate::domain_computation::primary_graph::tests::fixture::AccountPrimaryActivity;
-use crate::domain_computation::primary_graph::tests::fixture::AccountStatus;
 use crate::domain_computation::primary_graph::tests::fixture::Activity;
 use crate::domain_computation::primary_graph::tests::fixture::ActivitySequence;
 use crate::domain_computation::primary_graph::tests::fixture::IdentityExecutionSchema;
@@ -97,15 +97,39 @@ pub fn forged_selector_definition() -> ApplicationQueryDefinitionBuilder<
         .lanes(ApplicationQueryLaneEligibility::one_shot())
         .public()
         .parameter(status_parameter())
-        .where_equal(AccountStatus::at("AccountStatus"), status_parameter())
+        .where_equal(
+            select_field::<_, _, _, String, _, _>(
+                crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                Account,
+                crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                "AccountStatus",
+            ),
+            status_parameter(),
+        )
 }
 
 pub fn declared_sequence() -> SequenceSelector {
-    ApplicationQueryResultFieldRef::new("sequence", ActivitySequence::at("ActivitySequence"))
+    ApplicationQueryResultFieldRef::new(
+        "sequence",
+        select_field::<_, _, _, u64, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivitySequence",
+        ),
+    )
 }
 
 pub fn forged_sequence() -> SequenceSelector {
-    ApplicationQueryResultFieldRef::new("invented_output", ActivitySequence::at("ActivitySequence"))
+    ApplicationQueryResultFieldRef::new(
+        "invented_output",
+        select_field::<_, _, _, u64, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivitySequence",
+        ),
+    )
 }
 
 pub fn activity() -> ApplicationQueryResultRelationRef<

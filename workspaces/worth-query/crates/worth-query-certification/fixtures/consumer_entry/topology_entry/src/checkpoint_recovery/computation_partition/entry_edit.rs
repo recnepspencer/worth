@@ -3,6 +3,7 @@
 //! trading numbers.
 
 use std::marker::PhantomData;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 use worth_query_consumer_values::{PlanarAdjustmentResult, PlanarMutationDenial};
 use worth_query_decl::facade::{
@@ -162,7 +163,10 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationIntent<Schema> for EntryE
     }
 
     fn scope_binding(&self) -> PlanarMutationScope {
-        PlanarMutationScope::new(BodyKey::at("BodyKey"), self.scope_key.clone())
+        PlanarMutationScope::new(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.scope_key.clone(),
+        )
     }
 }
 
@@ -186,7 +190,6 @@ pub(super) enum EditTarget<Schema> {
 impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
     for EntryEditBinding<Schema>
 {
-
     type Input = EntryEdit;
     type InputBinding = EntryEditInputBinding;
     type Result = PlanarAdjustmentResult;
@@ -212,7 +215,7 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.certification.entry-edit-command.v1";
 
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey")
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -232,14 +235,26 @@ pub(super) struct EntryEditHandler;
 impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryEditBinding<Schema>>
     for EntryEditHandler
 {
-    fn declared_durable_capabilities() -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> { Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation]) }
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
+        Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
+    }
     fn decide(
         &self,
         input: &EntryEdit,
         reader: &mut DecisionReader<'_, '_, '_, Schema, EntryEditBinding<Schema>>,
     ) -> Result<EditTarget<Schema>, HandlerFailure<PlanarMutationDenial>> {
         let decided = (|| {
-            reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
+            reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
+                input.scope_key.clone(),
+            )?;
             // A write lowers to the replacement of a fact the attempt
             // observed, and one nothing read is refused at proposal binding,
             // so the edit reads the fact it writes.
@@ -308,7 +323,9 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryEditBinding<Sc
             Ok(()) => Ok(PlanarAdjustmentResult {
                 changed_vertices: 1,
             }),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

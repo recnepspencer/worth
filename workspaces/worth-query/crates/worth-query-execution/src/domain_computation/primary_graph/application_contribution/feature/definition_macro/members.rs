@@ -1,4 +1,4 @@
-//! Member accumulation for `worth_query_application_contribution!`.
+//! Member accumulation for `worth_query_application_program!`.
 //!
 //! The header is `[vis Definition [names] [declared generics] [where] Schema,
 //! Feature, Runtime, schema body]`. Members accumulate, in this order, into

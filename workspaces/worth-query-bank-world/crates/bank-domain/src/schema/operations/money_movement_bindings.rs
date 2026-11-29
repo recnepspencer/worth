@@ -1,3 +1,5 @@
+use crate::schema::{Account, AccountRecords, Identity, Institution, InstitutionIdentity};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{
     application_operation::NoApplicationMutationOutputs, worth_query_mutation_binding,
     worth_query_structured_value_binding,
@@ -61,7 +63,7 @@ macro_rules! institution_movement_binding {
             program required,
             outputs NoApplicationMutationOutputs,
             scope InstitutionIdentityField,
-    field InstitutionIdentityField::at("InstitutionIdentityField"),
+    field select_field::<_, _, _, <InstitutionIdentityField as RecordSelection>::Value, _, _>(AccountRecords, Institution, InstitutionIdentity, "InstitutionIdentityField"),
             value $scope,
         );
     };
@@ -106,6 +108,6 @@ worth_query_mutation_binding!(
     program required,
     outputs SendMoneyOutputs,
     scope AccountIdentity,
-    field AccountIdentity::at("AccountIdentity"),
+    field select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(AccountRecords, Account, Identity, "AccountIdentity"),
     value send_scope,
 );

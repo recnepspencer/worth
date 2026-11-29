@@ -1,4 +1,5 @@
 //! Real prepared native records, pre-effect refusal and shared physical custody.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use std::sync::Arc;
 use worth_execution::ExecutionAllocationPolicy;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::provider::application_attempt_state::commit_preparation::relational_commit::commit_execution::touched_records::PreparedTouchedRecords;
@@ -8,9 +9,6 @@ use worth_query_execution::court_doors_for_test::domain_computation::execution_r
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountIdentity;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountLabel;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountStatus;
 use std::alloc::Layout;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
@@ -86,9 +84,9 @@ pub fn native_prepared_records_are_admitted_before_effects_and_shared_until_last
                 .unwrap()
                 .clone()
         };
-        let identity = AccountIdentity::at("AccountIdentity");
-        let status = AccountStatus::at("AccountStatus");
-        let label = AccountLabel::at("AccountLabel");
+        let identity = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity");
+        let status = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
+        let label = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
         let value = StringApplicationValueBinding::encode(&"prepared-custody".to_owned()).unwrap();
         let fields = BTreeMap::from([
             (

@@ -1,4 +1,5 @@
 //! Ordinary admitted CRUD changes only the initially empty component member kind.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::*;
 use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::world::World;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationEffectProgram;
@@ -37,10 +38,10 @@ pub fn change_spare<const O: bool>(
                             .require_decision_entity(root, Node::reference())
                             .unwrap();
                         reader
-                            .require_decision_field(root, NodeKey::at("NodeKey"))
+                            .require_decision_field(root, select_field::<OrbitRecords, Node, _, u64, _, _>(OrbitRecords, Node, NodeData, "NodeKey"))
                             .unwrap();
                         let spare = reader
-                            .resolve_optional_entity(SpareKey::at("SpareKey"), 19u64)
+                            .resolve_optional_entity(select_field::<OrbitRecords, _, _, u64, _, _>(OrbitRecords, Spare, SpareData, "SpareKey"), 19u64)
                             .unwrap();
                         if create {
                             assert!(spare.is_none());
@@ -50,7 +51,7 @@ pub fn change_spare<const O: bool>(
                                 .require_decision_entity(&spare, Spare::reference())
                                 .unwrap();
                             reader
-                                .require_decision_field(&spare, SpareKey::at("SpareKey"))
+                                .require_decision_field(&spare, select_field::<OrbitRecords, _, _, u64, _, _>(OrbitRecords, Spare, SpareData, "SpareKey"))
                                 .unwrap();
                         }
                     },
@@ -81,7 +82,7 @@ pub fn change_spare<const O: bool>(
                     selected
                         .resolve_entity(
                             &phase,
-                            SpareKey::at("SpareKey"),
+                            select_field::<OrbitRecords, _, _, u64, _, _>(OrbitRecords, Spare, SpareData, "SpareKey"),
                             19u64,
                             request,
                             WorthQueryPrincipalResolutionMode::Ordinary,
@@ -103,7 +104,7 @@ pub fn change_spare<const O: bool>(
                     )
                     .unwrap();
                 effects
-                    .initialize_field(&spare, SpareKey::at("SpareKey"), 19u64)
+                    .initialize_field(&spare, select_field::<OrbitRecords, _, _, u64, _, _>(OrbitRecords, Spare, SpareData, "SpareKey"), 19u64)
                     .unwrap();
             } else {
                 let spare = effects.existing_entity(&spare.unwrap()).unwrap();

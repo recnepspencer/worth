@@ -6,6 +6,8 @@ pub use storage_model::{
     ModelProposal, ModelTarget, Principal, PrincipalIdentity, Proposal, ProposalData, ProposalName,
     ProposalRecords, Registry, RegistryName, Retention, Target, TargetName,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{application_schema::*, authentication::*};
 
 pub mod data;
@@ -86,16 +88,31 @@ impl PrincipalBinding {
             "PrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+                        ProposalRecords,
+                        ExternalMapping,
+                        storage_model::ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatus::at("MappingStatus"),
+                    select_field::<_, _, _, <MappingStatus as RecordSelection>::Value, _, _>(
+                        ProposalRecords,
+                        ExternalMapping,
+                        storage_model::ExternalIdentity,
+                        "MappingStatus",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentity::at("PrincipalIdentity"),
+                    select_field::<_, _, _, u64, _, _>(
+                        ProposalRecords,
+                        Principal,
+                        storage_model::PrincipalFacts,
+                        "PrincipalIdentity",
+                    ),
                 ),
             },
         )

@@ -1,8 +1,3 @@
-#![allow(
-    clippy::result_large_err,
-    reason = "Authorization courts preserve complete native workflow refusal evidence"
-)]
-
 pub(crate) use worth_query_bank_testkit_server::facade::business_authorization::*;
 
 #[test]

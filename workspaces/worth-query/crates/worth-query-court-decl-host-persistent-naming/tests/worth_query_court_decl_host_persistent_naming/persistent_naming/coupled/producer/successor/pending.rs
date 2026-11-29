@@ -13,6 +13,7 @@ use super::super::super::candidate::created;
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 /// What a registered decision reads.
 #[derive(Clone)]
@@ -75,8 +76,16 @@ pub(super) fn bear(
         Member::reference(),
         WorthQueryApplicationEntityKey::new(key.clone()).unwrap(),
     )?;
-    writer.initialize_field(&made, MemberKey::at("MemberKey"), key.clone())?;
-    writer.initialize_field(&made, MemberValue::at("MemberValue"), 1)?;
+    writer.initialize_field(
+        &made,
+        select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"),
+        key.clone(),
+    )?;
+    writer.initialize_field(
+        &made,
+        select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),
+        1,
+    )?;
     writer.link(
         ModelMember::reference(),
         format!("owns:{key}"),
@@ -96,7 +105,10 @@ pub(super) fn child_read(
     };
     let seen = match read {
         Read::Name => {
-            let made = reader.resolve_entity(MemberKey::at("MemberKey"), "made".to_owned())?;
+            let made = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"),
+                "made".to_owned(),
+            )?;
             format!("{:?}", reader.reader().name_of(&made))
         }
         Read::Birth(held) => format!(

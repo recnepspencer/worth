@@ -4,6 +4,8 @@ use super::super::super::{
     schema::*,
 };
 use crate::application_invariant_acceptance::catalog_authorization;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 #[derive(Clone, Debug, serde::Serialize)]
@@ -38,7 +40,7 @@ worth_query_mutation_binding!(pub Binding for RequestItem, schema Catalog, ident
     principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value scope,
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value scope,
 );
 pub struct Handler;
 impl<B> OperationHandler<Catalog, B> for Handler
@@ -59,10 +61,23 @@ where
     ) -> Result<WorthQueryInvariantMutationTarget<Catalog, Directory>, HandlerFailure<Denial>> {
         (|| {
             let directory = reader.resolve_entity(
-                DirectoryIdentity::at("DirectoryIdentity"),
+                select_field::<_, _, _, String, _, _>(
+                    CatalogRecords,
+                    Directory,
+                    DirectoryFacts,
+                    "DirectoryIdentity",
+                ),
                 input.directory.clone(),
             )?;
-            reader.field(&directory, DirectoryNote::at("DirectoryNote"))?;
+            reader.field(
+                &directory,
+                select_field::<_, _, _, String, _, _>(
+                    CatalogRecords,
+                    Directory,
+                    DirectoryFacts,
+                    "DirectoryNote",
+                ),
+            )?;
             Ok(reader.mutation_target(&directory)?)
         })()
     }
@@ -79,7 +94,12 @@ where
             writer
                 .write_field(
                     &directory,
-                    DirectoryNote::at("DirectoryNote"),
+                    select_field::<_, _, _, String, _, _>(
+                        CatalogRecords,
+                        Directory,
+                        DirectoryFacts,
+                        "DirectoryNote",
+                    ),
                     input.name.clone(),
                 )
                 .map_err(HandlerExecutionDenial::new)?;
@@ -129,22 +149,70 @@ pub(in super::super) fn declare(
         )
         .operation_projection_work_budget(operation, 64)
         .operation_read_entity(operation, Directory::reference())
-        .operation_read_field(operation, DirectoryIdentity::at("DirectoryIdentity"))
-        .operation_read_field(operation, DirectoryNote::at("DirectoryNote"))
-        .operation_write(operation, DirectoryNote::at("DirectoryNote"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryIdentity",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryNote",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryNote",
+            ),
+        )
         .operation_create(operation, Item::reference())
         .operation_create(operation, Directory::reference())
         .operation_link(operation, Directory::parent())
-        .operation_write(operation, DirectoryIdentity::at("DirectoryIdentity"))
+        .operation_write(
+            operation,
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryIdentity",
+            ),
+        )
         .operation_link(operation, Contains::reference())
         .operation_link(operation, Previous::reference())
         .operation_link(operation, Entries::reference())
-        .operation_write(operation, ItemIdentity::at("ItemIdentity"))
-        .operation_write(operation, ItemName::at("ItemName"))
-        .operation_write(operation, ItemEnabled::at("ItemEnabled"))
         .operation_write(
             operation,
-            super::super::super::bounds::ItemBounds::at("ItemBounds"),
+            select_field::<_, _, _, String, _, _>(CatalogRecords, Item, ItemFacts, "ItemIdentity"),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, CatalogName, _, _>(CatalogRecords, Item, ItemFacts, "ItemName"),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, bool, _, _>(CatalogRecords, Item, ItemFacts, "ItemEnabled"),
+        )
+        .operation_write(
+            operation,
+            select_field::<
+                _,
+                _,
+                _,
+                <super::super::super::bounds::ItemBounds as RecordSelection>::Value,
+                _,
+                _,
+            >(CatalogRecords, Item, ItemFacts, "ItemBounds"),
         )
         .application_mutation_binding::<Binding>()
 }
@@ -164,18 +232,37 @@ fn create_item<B: ApplicationMutationBinding<Catalog, Operation = RequestGenerat
         )
         .map_err(HandlerExecutionDenial::new)?;
     writer
-        .initialize_field(&item, ItemIdentity::at("ItemIdentity"), identity.to_owned())
-        .map_err(HandlerExecutionDenial::new)?;
-    writer
-        .initialize_field(&item, ItemName::at("ItemName"), identity.to_owned().into())
-        .map_err(HandlerExecutionDenial::new)?;
-    writer
-        .initialize_field(&item, ItemEnabled::at("ItemEnabled"), true)
+        .initialize_field(
+            &item,
+            select_field::<_, _, _, String, _, _>(CatalogRecords, Item, ItemFacts, "ItemIdentity"),
+            identity.to_owned(),
+        )
         .map_err(HandlerExecutionDenial::new)?;
     writer
         .initialize_field(
             &item,
-            super::super::super::bounds::ItemBounds::at("ItemBounds"),
+            select_field::<_, _, _, CatalogName, _, _>(CatalogRecords, Item, ItemFacts, "ItemName"),
+            identity.to_owned().into(),
+        )
+        .map_err(HandlerExecutionDenial::new)?;
+    writer
+        .initialize_field(
+            &item,
+            select_field::<_, _, _, bool, _, _>(CatalogRecords, Item, ItemFacts, "ItemEnabled"),
+            true,
+        )
+        .map_err(HandlerExecutionDenial::new)?;
+    writer
+        .initialize_field(
+            &item,
+            select_field::<
+                _,
+                _,
+                _,
+                <super::super::super::bounds::ItemBounds as RecordSelection>::Value,
+                _,
+                _,
+            >(CatalogRecords, Item, ItemFacts, "ItemBounds"),
             super::super::super::bounds::Coordinates::new(0, 0, 0, 0),
         )
         .map_err(HandlerExecutionDenial::new)?;
@@ -215,12 +302,26 @@ fn create_sibling<B: ApplicationMutationBinding<Catalog, Operation = RequestGene
     writer
         .initialize_field(
             &sibling,
-            DirectoryIdentity::at("DirectoryIdentity"),
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryIdentity",
+            ),
             identity.to_owned(),
         )
         .map_err(HandlerExecutionDenial::new)?;
     writer
-        .initialize_field(&sibling, DirectoryNote::at("DirectoryNote"), String::new())
+        .initialize_field(
+            &sibling,
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryNote",
+            ),
+            String::new(),
+        )
         .map_err(HandlerExecutionDenial::new)?;
     Ok(sibling)
 }

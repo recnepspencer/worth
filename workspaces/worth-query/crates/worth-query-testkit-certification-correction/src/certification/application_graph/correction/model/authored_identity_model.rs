@@ -3,6 +3,7 @@ use super::{
     edit::{DenialBinding, ResultBinding},
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::worth_query_mutation_binding;
 use worth_query_host::facade::{
     declaration::{application_operation::*, application_program::*, application_schema::*},
@@ -143,7 +144,7 @@ macro_rules! worlds_certification_application_graph_correction_model_authored_id
             principal ActorBinding, mapping ExternalMapping, principal_entity Principal,
             principal_identity u64, identity_binding U64ApplicationValueBinding,
             scope Key,
-            field Key::at("Key"), value $Input::scope_key,
+            field select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"), value $Input::scope_key,
         );
     }
 }
@@ -184,14 +185,14 @@ macro_rules! worlds_certification_application_graph_correction_model_authored_id
                 schema: ApplicationSchemaDeclarationBuilder<NumericSchema>,
             ) -> ApplicationSchemaDeclarationBuilder<NumericSchema> {
                 schema
-                    .operation_read_field(Self::reference(), Key::at("Key"))
-                    .operation_read_field(Self::reference(), Primary::at("Primary"))
-                    .operation_write(Self::reference(), Key::at("Key"))
-                    .operation_write(Self::reference(), Primary::at("Primary"))
-                    .operation_write(Self::reference(), Secondary::at("Secondary"))
-                    .operation_write(Self::reference(), ReadEnabled::at("ReadEnabled"))
-                    .operation_write(Self::reference(), Ceiling::at("Ceiling"))
-                    .operation_write(Self::reference(), Calculated::at("Calculated"))
+                    .operation_read_field(Self::reference(), select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"))
+                    .operation_read_field(Self::reference(), select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"))
+                    .operation_write(Self::reference(), select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"))
+                    .operation_write(Self::reference(), select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"))
+                    .operation_write(Self::reference(), select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Secondary"))
+                    .operation_write(Self::reference(), select_field::<_, _, _, bool, _, _>(NumericModel, Number, NumberFacts, "ReadEnabled"))
+                    .operation_write(Self::reference(), select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"))
+                    .operation_write(Self::reference(), select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"))
                     .operation_create(Self::reference(), Number::reference())
                     $($link)*
             }
@@ -207,12 +208,40 @@ impl ApplicationDeclaredOperation<NumericSchema> for RetireAuthoredEntity {
     ) -> ApplicationSchemaDeclarationBuilder<NumericSchema> {
         schema
             .operation_read_entity(Self::reference(), Number::reference())
-            .operation_read_field(Self::reference(), Key::at("Key"))
-            .operation_read_field(Self::reference(), Primary::at("Primary"))
-            .operation_read_field(Self::reference(), Secondary::at("Secondary"))
-            .operation_read_field(Self::reference(), ReadEnabled::at("ReadEnabled"))
-            .operation_read_field(Self::reference(), Ceiling::at("Ceiling"))
-            .operation_read_field(Self::reference(), Calculated::at("Calculated"))
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, Counter, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "Primary",
+                ),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Secondary"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, bool, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "ReadEnabled",
+                ),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
+            )
             .operation_delete(Self::reference(), Number::reference())
     }
 }

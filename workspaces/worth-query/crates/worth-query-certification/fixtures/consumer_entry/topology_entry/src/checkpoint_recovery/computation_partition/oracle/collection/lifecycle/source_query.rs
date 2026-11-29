@@ -4,6 +4,7 @@ use facts::{
     BodyEntrySet, EntryFault, EntryNumber, EntryRegion, EntrySet, EntrySetKey, EntrySetMember,
     EntrySetWeight, EntryValueBits, EntryWork, SetEntry,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_query::*, application_schema::*, worth_query_portable_type,
     worth_query_structured_value_binding,
@@ -64,7 +65,7 @@ impl<Schema: TopologySchemaBinding> ApplicationQueryBinding<Schema> for Binding<
     const IDENTITY: &'static str = "collection-source-read.binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -83,7 +84,10 @@ impl<Schema: TopologySchemaBinding> ApplicationQueryIntent<Schema> for SourceRea
         ApplicationQueryParameterSet::new()
     }
     fn into_scope(self) -> PlanarReadScope {
-        PlanarReadScope::new(BodyKey::at("BodyKey"), self.body_key)
+        PlanarReadScope::new(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.body_key,
+        )
     }
 }
 

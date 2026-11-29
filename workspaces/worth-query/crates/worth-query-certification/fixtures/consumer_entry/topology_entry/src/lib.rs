@@ -4,6 +4,8 @@
 
 use fixture_values::PositiveLength;
 use worth_query_consumer_values as fixture_values;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 #[cfg(test)]
 use worth_query_decl::facade::application_schema::ApplicationSchema;
 use worth_query_host::facade as runtime_api;
@@ -98,9 +100,7 @@ pub(crate) type CheckpointRecords = (checkpoint_recovery::computation_partition:
 #[cfg(test)]
 pub(crate) type CheckpointMembers<S> = (
     CheckpointRecords,
-    checkpoint_recovery::computation_partition::entry_correction::recorded::RegisterEntryEdit<
-        S,
-    >,
+    checkpoint_recovery::computation_partition::entry_correction::recorded::RegisterEntryEdit<S>,
 );
 pub struct TopologyContribution;
 impl<S: TopologySchemaBinding> ApplicationSchemaContribution<S> for TopologyContribution {
@@ -156,16 +156,42 @@ impl<Schema: TopologySchemaBinding> Registration<Schema> for TopologyContracts {
                     MutatePlanar::reference::<Schema>(),
                     Body::reference::<Schema>(),
                 )
-                .operation_read_field(MutatePlanar::reference::<Schema>(), BodyKey::at("BodyKey"))
                 .operation_read_field(
                     MutatePlanar::reference::<Schema>(),
-                    PositionX::at("PositionX"),
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
                 )
                 .operation_read_field(
                     MutatePlanar::reference::<Schema>(),
-                    PositionY::at("PositionY"),
+                    select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "PositionX",
+                    ),
                 )
-                .operation_read_field(MutatePlanar::reference::<Schema>(), Length::at("Length"))
+                .operation_read_field(
+                    MutatePlanar::reference::<Schema>(),
+                    select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "PositionY",
+                    ),
+                )
+                .operation_read_field(
+                    MutatePlanar::reference::<Schema>(),
+                    select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        Geometry,
+                        "Length",
+                    ),
+                )
                 .operation_read_relation(
                     MutatePlanar::reference::<Schema>(),
                     PlanarSuccessor::reference::<Schema>(),
@@ -174,16 +200,42 @@ impl<Schema: TopologySchemaBinding> Registration<Schema> for TopologyContracts {
                     MutatePlanar::reference::<Schema>(),
                     Body::reference::<Schema>(),
                 )
-                .operation_write(MutatePlanar::reference::<Schema>(), BodyKey::at("BodyKey"))
                 .operation_write(
                     MutatePlanar::reference::<Schema>(),
-                    PositionX::at("PositionX"),
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
                 )
                 .operation_write(
                     MutatePlanar::reference::<Schema>(),
-                    PositionY::at("PositionY"),
+                    select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "PositionX",
+                    ),
                 )
-                .operation_write(MutatePlanar::reference::<Schema>(), Length::at("Length"))
+                .operation_write(
+                    MutatePlanar::reference::<Schema>(),
+                    select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "PositionY",
+                    ),
+                )
+                .operation_write(
+                    MutatePlanar::reference::<Schema>(),
+                    select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        Geometry,
+                        "Length",
+                    ),
+                )
                 .operation_link(
                     MutatePlanar::reference::<Schema>(),
                     PlanarSuccessor::reference::<Schema>(),
@@ -204,16 +256,42 @@ impl<Schema: TopologySchemaBinding> Registration<Schema> for TopologyContracts {
                     EditPlanar::reference::<Schema>(),
                     Body::reference::<Schema>(),
                 )
-                .operation_read_field(EditPlanar::reference::<Schema>(), BodyKey::at("BodyKey"))
                 .operation_read_field(
                     EditPlanar::reference::<Schema>(),
-                    PositionX::at("PositionX"),
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
                 )
                 .operation_read_field(
                     EditPlanar::reference::<Schema>(),
-                    PositionY::at("PositionY"),
+                    select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "PositionX",
+                    ),
                 )
-                .operation_read_field(EditPlanar::reference::<Schema>(), Length::at("Length"))
+                .operation_read_field(
+                    EditPlanar::reference::<Schema>(),
+                    select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "PositionY",
+                    ),
+                )
+                .operation_read_field(
+                    EditPlanar::reference::<Schema>(),
+                    select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        Geometry,
+                        "Length",
+                    ),
+                )
                 .operation_read_relation(
                     EditPlanar::reference::<Schema>(),
                     PlanarSuccessor::reference::<Schema>(),
@@ -222,16 +300,42 @@ impl<Schema: TopologySchemaBinding> Registration<Schema> for TopologyContracts {
                     EditPlanar::reference::<Schema>(),
                     Body::reference::<Schema>(),
                 )
-                .operation_write(EditPlanar::reference::<Schema>(), BodyKey::at("BodyKey"))
                 .operation_write(
                     EditPlanar::reference::<Schema>(),
-                    PositionX::at("PositionX"),
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
                 )
                 .operation_write(
                     EditPlanar::reference::<Schema>(),
-                    PositionY::at("PositionY"),
+                    select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "PositionX",
+                    ),
                 )
-                .operation_write(EditPlanar::reference::<Schema>(), Length::at("Length"))
+                .operation_write(
+                    EditPlanar::reference::<Schema>(),
+                    select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "PositionY",
+                    ),
+                )
+                .operation_write(
+                    EditPlanar::reference::<Schema>(),
+                    select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        Geometry,
+                        "Length",
+                    ),
+                )
                 .operation_link(
                     EditPlanar::reference::<Schema>(),
                     PlanarSuccessor::reference::<Schema>(),

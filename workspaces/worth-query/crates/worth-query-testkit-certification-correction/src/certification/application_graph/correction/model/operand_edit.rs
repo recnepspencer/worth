@@ -4,6 +4,7 @@ use super::{
     edit::{DenialBinding, Edited, MissingValue, ResultBinding},
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::worth_query_mutation_binding;
 use worth_query_host::facade::{
     declaration::{application_operation::*, application_query::*, application_schema::*},
@@ -37,7 +38,7 @@ worth_query_mutation_binding!(
     principal ActorBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope Key,
-    field Key::at("Key"), value key,
+    field select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"), value key,
 );
 
 pub struct Disclosure;
@@ -67,17 +68,30 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(EditOperand::reference(), 8)
-        .operation_read_field(EditOperand::reference(), Key::at("Key"))
-        .operation_read_field(EditOperand::reference(), Ceiling::at("Ceiling"))
-        .operation_read_field(EditOperand::reference(), Operand::at("Operand"))
-        .operation_write(EditOperand::reference(), Operand::at("Operand"))
+        .operation_read_field(
+            EditOperand::reference(),
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+        )
+        .operation_read_field(
+            EditOperand::reference(),
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"),
+        )
+        .operation_read_field(
+            EditOperand::reference(),
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Operand"),
+        )
+        .operation_write(
+            EditOperand::reference(),
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Operand"),
+        )
         .application_mutation_binding::<OperandBinding>()
 }
 
 pub struct Handler;
 impl OperationHandler<NumericSchema, OperandBinding> for Handler {
-    fn declared_durable_capabilities(
-    ) -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> {
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
         Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
     }
 
@@ -85,18 +99,30 @@ impl OperationHandler<NumericSchema, OperandBinding> for Handler {
         &self,
         input: &OperandEdit,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, OperandBinding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Number>, HandlerFailure<MissingValue>> {
-        let root = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
+    ) -> Result<
+        WorthQueryInvariantMutationTarget<NumericSchema, Number>,
+        HandlerFailure<MissingValue>,
+    > {
+        let root = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            input.key.clone(),
+        ) {
             Ok(root) => root,
             Err(error) => return Err(HandlerFailure::Execution(error)),
         };
-        match reader.field(&root, Ceiling::at("Ceiling")) {
+        match reader.field(
+            &root,
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"),
+        ) {
             Ok(Some(_)) => {}
             Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
             Err(error) => return Err(HandlerFailure::Execution(error)),
         }
         // Complete the actual optional read before writing; propagate unavailable reads.
-        if let Err(error) = reader.field(&root, Operand::at("Operand")) {
+        if let Err(error) = reader.field(
+            &root,
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Operand"),
+        ) {
             return Err(HandlerFailure::Execution(error));
         }
         match reader.mutation_target(&root) {
@@ -113,12 +139,20 @@ impl OperationHandler<NumericSchema, OperandBinding> for Handler {
         let target = match writer.projected_entity(&target) {
             Ok(target) => target,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         };
-        match writer.write_optional_field(&target, Operand::at("Operand"), input.value) {
+        match writer.write_optional_field(
+            &target,
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Operand"),
+            input.value,
+        ) {
             Ok(()) => Ok(Edited),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

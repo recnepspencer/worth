@@ -1,4 +1,5 @@
 //! Master parity at the real reconstruction boundary after a commit.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_query::derived_view::*;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::product_publication::publish_relational_mutation;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PublicAccountMembershipQuery;
@@ -33,7 +34,7 @@ fn members_admitted_across_a_commit_are_stale_after_the_same_charged_reads() {
             let roots = ["open", "unrelated"].map(|status| {
                 old.resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     status.into(),
                     &scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -94,7 +95,7 @@ fn members_admitted_across_a_commit_are_stale_after_the_same_charged_reads() {
             let first = WorthQueryDerivedPairReadPlans::new(admit(), admit());
             let graph = (*(*world.application.runtime_for_test()).primary_provider_for_test())
                 .graph_for_test();
-            let label = AccountLabel::at("AccountLabel");
+            let label = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
             let locator = (*graph.layout_for_test())
                 .field_locator_for_test(label.entity(), label.aspect(), label.field())
                 .unwrap()

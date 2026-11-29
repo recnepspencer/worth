@@ -6,6 +6,7 @@ use super::{
     },
     capability,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::worth_query_query_binding;
 use worth_query_host::facade::{
     declaration::{application_query::*, application_schema::*},
@@ -34,7 +35,10 @@ worth_query_structured_value_binding!(pub ResultBinding for Row { identity: "num
 worth_query_application_query!(pub Query for NumericSchema, identity "numeric-correction.causal-output-query.v1",
     parameters ParametersBinding, result ResultBinding, scope Number => "Number", name "causal-output");
 fn output() -> ApplicationQueryResultFieldRef<Query, OutputSlot, NumericSchema, Calculated> {
-    ApplicationQueryResultFieldRef::new("calculated", Calculated::at("Calculated"))
+    ApplicationQueryResultFieldRef::new(
+        "calculated",
+        select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
+    )
 }
 pub fn definition(
 ) -> ApplicationQueryDefinitionBuilder<NumericSchema, Query, Parameters, Row, Number> {
@@ -52,7 +56,7 @@ pub fn definition(
         capability::Inspect::reference(),
     )
     .use_field_by(
-        ReadEnabled::at("ReadEnabled"),
+        select_field::<_, _, _, bool, _, _>(NumericModel, Number, NumberFacts, "ReadEnabled"),
         capability::text("calculation"),
         ApplicationQueryInfluenceContract::permit_all(),
     )
@@ -72,7 +76,10 @@ pub fn definition(
         .lanes(ApplicationQueryLaneEligibility::one_shot())
         .public()
         .parameter(enabled_parameter())
-        .where_equal(ReadEnabled::at("ReadEnabled"), enabled_parameter())
+        .where_equal(
+            select_field::<_, _, _, bool, _, _>(NumericModel, Number, NumberFacts, "ReadEnabled"),
+            enabled_parameter(),
+        )
 }
 impl WorthQueryApplicationProjection<NumericSchema, Query> for Row {
     fn project(
@@ -98,5 +105,5 @@ worth_query_query_binding!(pub Binding for Read, schema NumericSchema, identity 
     input InputBinding, query Query, parameters ParametersBinding => |input: &Read| parameters(input.enabled), result ResultBinding,
     principal ActorBinding, mapping ExternalMapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope Key,
-    field Key::at("Key"), value Read::into_key, limits results 1
+    field select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"), value Read::into_key, limits results 1
 );

@@ -1,10 +1,10 @@
 use bank_domain::model::AccountJournalRevision;
 use bank_domain::proposals::BankSnapshot;
 use bank_domain::schema::*;
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::primary_graph::{
-    WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
-    WorthQueryApplicationRelationSeed, WorthQueryPrimaryGraphBootstrap,
-    WorthQueryPrimaryGraphInstallationDenial,
+    WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed, WorthQueryApplicationRelationSeed,
+    WorthQueryPrimaryGraphBootstrap, WorthQueryPrimaryGraphInstallationDenial,
 };
 
 use crate::{BankBusinessOwnerSeed, BankEmployeeAssignmentSeed};
@@ -13,9 +13,7 @@ mod estate;
 mod journal;
 mod payment;
 mod program_deployment;
-pub(crate) use program_deployment::{
-    bind_program_deployment_grants, bind_program_deployment_scopes,
-};
+pub(crate) use program_deployment::{bind_program_deployment_grants, bind_program_deployment_scopes};
 
 pub(crate) fn bind_bank_world_with_estate(
     graph: &mut WorthQueryPrimaryGraphBootstrap<BankSchema>,
@@ -80,7 +78,12 @@ fn bind_institutions(
                 entity_key(institution_key(institution.get())),
             )
             .field(
-                InstitutionIdentityField::at("InstitutionIdentityField"),
+                select_field::<_, _, _, <InstitutionIdentityField as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    Institution,
+                    InstitutionIdentity,
+                    "InstitutionIdentityField",
+                ),
                 institution,
             ),
         )?;
@@ -94,11 +97,16 @@ fn bind_businesses(
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
     for business in snapshot.businesses() {
         graph.bind_entity(
-            WorthQueryApplicationEntitySeed::new(
-                Business::reference(),
-                entity_key(business_key(business.get())),
-            )
-            .field(BusinessIdentityField::at("BusinessIdentityField"), business),
+            WorthQueryApplicationEntitySeed::new(Business::reference(), entity_key(business_key(business.get())))
+                .field(
+                    select_field::<_, _, _, <BusinessIdentityField as RecordSelection>::Value, _, _>(
+                        AccountRecords,
+                        Business,
+                        BusinessIdentity,
+                        "BusinessIdentityField",
+                    ),
+                    business,
+                ),
         )?;
     }
     Ok(())
@@ -123,18 +131,52 @@ fn bind_accounts(
             ),
         );
         graph.bind_entity(
-            WorthQueryApplicationEntitySeed::new(
-                Account::reference(),
-                entity_key(account_key(account.id())),
-            )
-            .field(AccountIdentity::at("AccountIdentity"), account.id())
-            .field(
-                AccountDisplayName::at("AccountDisplayName"),
-                account.display_name().clone(),
-            )
-            .field(Kind::at("Kind"), account.kind())
-            .field(AccountingRevision::at("AccountingRevision"), revision)
-            .field(Status::at("Status"), account.status()),
+            WorthQueryApplicationEntitySeed::new(Account::reference(), entity_key(account_key(account.id())))
+                .field(
+                    select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                        AccountRecords,
+                        Account,
+                        Identity,
+                        "AccountIdentity",
+                    ),
+                    account.id(),
+                )
+                .field(
+                    select_field::<_, _, _, <AccountDisplayName as RecordSelection>::Value, _, _>(
+                        AccountRecords,
+                        Account,
+                        AccountProfile,
+                        "AccountDisplayName",
+                    ),
+                    account.display_name().clone(),
+                )
+                .field(
+                    select_field::<_, _, _, <Kind as RecordSelection>::Value, _, _>(
+                        AccountRecords,
+                        Account,
+                        AccountProfile,
+                        "Kind",
+                    ),
+                    account.kind(),
+                )
+                .field(
+                    select_field::<_, _, _, <AccountingRevision as RecordSelection>::Value, _, _>(
+                        AccountRecords,
+                        Account,
+                        AccountState,
+                        "AccountingRevision",
+                    ),
+                    revision,
+                )
+                .field(
+                    select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+                        AccountRecords,
+                        Account,
+                        AccountState,
+                        "Status",
+                    ),
+                    account.status(),
+                ),
         )?;
     }
     Ok(())
@@ -151,11 +193,21 @@ fn bind_authorizations(
                 entity_key(authorization_key(authorization.id())),
             )
             .field(
-                AccountAuthorizationIdentity::at("AccountAuthorizationIdentity"),
+                select_field::<_, _, _, <AccountAuthorizationIdentity as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    AccountAuthorization,
+                    AuthorizationIdentity,
+                    "AccountAuthorizationIdentity",
+                ),
                 authorization.id(),
             )
             .field(
-                AuthorizationRole::at("AuthorizationRole"),
+                select_field::<_, _, _, <AuthorizationRole as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    AccountAuthorization,
+                    AuthorizationScope,
+                    "AuthorizationRole",
+                ),
                 authorization.role(),
             ),
         )?;
@@ -174,10 +226,23 @@ fn bind_employees(
                 entity_key(employee_key(employee.id().get())),
             )
             .field(
-                EmployeeAssignmentIdentityField::at("EmployeeAssignmentIdentityField"),
+                select_field::<_, _, _, <EmployeeAssignmentIdentityField as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    EmployeeAssignment,
+                    EmployeeScope,
+                    "EmployeeAssignmentIdentityField",
+                ),
                 employee.id(),
             )
-            .field(AssignmentRole::at("AssignmentRole"), employee.role()),
+            .field(
+                select_field::<_, _, _, <AssignmentRole as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    EmployeeAssignment,
+                    EmployeeScope,
+                    "AssignmentRole",
+                ),
+                employee.role(),
+            ),
         )?;
     }
     Ok(())
@@ -223,11 +288,7 @@ fn bind_ownership_relations(
     for owner in owners {
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             BusinessOwner::reference(),
-            format!(
-                "business-owner:{}:{}",
-                owner.business().get(),
-                owner.principal().get()
-            ),
+            format!("business-owner:{}:{}", owner.business().get(), owner.principal().get()),
             entity_key(business_key(owner.business().get())),
             entity_key(principal_key(owner.principal().get())),
         ))?;
@@ -248,10 +309,7 @@ fn bind_authorization_relations(
         ))?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             AuthorizationAccount::reference(),
-            format!(
-                "authorization-account:{}",
-                authorization.id().canonical_text()
-            ),
+            format!("authorization-account:{}", authorization.id().canonical_text()),
             entity_key(authorization_key(authorization.id())),
             entity_key(account_key(authorization.account())),
         ))?;
@@ -281,8 +339,7 @@ fn bind_employee_relations(
 }
 
 fn entity_key<Schema, Entity>(value: String) -> WorthQueryApplicationEntityKey<Schema, Entity> {
-    WorthQueryApplicationEntityKey::new(value)
-        .expect("bank keys are bounded canonical numeric identities")
+    WorthQueryApplicationEntityKey::new(value).expect("bank keys are bounded canonical numeric identities")
 }
 
 pub(crate) fn principal_key(id: u64) -> String {

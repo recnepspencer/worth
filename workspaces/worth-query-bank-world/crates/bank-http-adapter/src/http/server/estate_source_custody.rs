@@ -1,7 +1,7 @@
 //! Native source-completion owners for the two estate effects; no host phase engine.
 #![allow(
     clippy::result_large_err,
-    reason = "Close refusal returns the complete native owner without a wrapper allocation"
+    reason = "Refusal returns the original native Query owner and proof for retry"
 )]
 use super::super::protocol::{BankHttpDenial, BankHttpMutationOutcome};
 use bank_domain::schema::{BankSchema, DisburseEstate, NotifyEstateDeath};

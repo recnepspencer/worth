@@ -3,6 +3,7 @@
 //! the very birth the producer's primary takes, so the envelope's composed
 //! plan mints one name twice.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 #[derive(Clone, Debug, WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
@@ -14,7 +15,7 @@ pub struct Intent {
 worth_query_structured_value_binding!(pub Input for Intent { identity: "persistent-naming.shape.v1" });
 worth_query_operation!(pub Shape for Schema, input Input; access {
     read_fields: [ModelKey::at("ModelKey"), ModelValue::at("ModelValue")];
-    writes: [ModelValue::at("ModelValue"), MemberKey::at("MemberKey"), MemberValue::at("MemberValue")];
+    writes: [ModelValue::at("ModelValue"), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
     creates: [Member]; links: [ModelMember];
 });
 fn scope(input: &Intent) -> String {
@@ -64,7 +65,8 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Intent,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<edit::Denial>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<edit::Denial>>
+    {
         let result = (|| {
             let model = reader.resolve_entity(ModelKey::at("ModelKey"), input.key.clone())?;
             reader.field(&model, ModelValue::at("ModelValue"))?;
@@ -91,8 +93,21 @@ impl OperationHandler<Schema, Binding> for Handler {
                     Member::reference(),
                     WorthQueryApplicationEntityKey::new(key.clone()).unwrap(),
                 )?;
-                writer.initialize_field(&member, MemberKey::at("MemberKey"), key.clone())?;
-                writer.initialize_field(&member, MemberValue::at("MemberValue"), 1)?;
+                writer.initialize_field(
+                    &member,
+                    select_field::<_, _, _, String, _, _>(
+                        Storage,
+                        Member,
+                        MemberFacts,
+                        "MemberKey",
+                    ),
+                    key.clone(),
+                )?;
+                writer.initialize_field(
+                    &member,
+                    select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),
+                    1,
+                )?;
                 writer.link(
                     ModelMember::reference(),
                     format!("owns:{key}"),
@@ -108,8 +123,21 @@ impl OperationHandler<Schema, Binding> for Handler {
                     Member::reference(),
                     WorthQueryApplicationEntityKey::new(key.clone()).unwrap(),
                 )?;
-                writer.initialize_field(&member, MemberKey::at("MemberKey"), key.clone())?;
-                writer.initialize_field(&member, MemberValue::at("MemberValue"), 1)?;
+                writer.initialize_field(
+                    &member,
+                    select_field::<_, _, _, String, _, _>(
+                        Storage,
+                        Member,
+                        MemberFacts,
+                        "MemberKey",
+                    ),
+                    key.clone(),
+                )?;
+                writer.initialize_field(
+                    &member,
+                    select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),
+                    1,
+                )?;
                 writer.link(
                     ModelMember::reference(),
                     format!("owns:{key}"),
@@ -125,7 +153,9 @@ impl OperationHandler<Schema, Binding> for Handler {
         })();
         match result {
             Ok(()) => Ok(edit::Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

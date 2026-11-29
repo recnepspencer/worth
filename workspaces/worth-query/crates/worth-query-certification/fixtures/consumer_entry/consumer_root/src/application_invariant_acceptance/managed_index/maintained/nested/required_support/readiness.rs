@@ -4,6 +4,7 @@ use super::{
     operation::{Generate, GenerateItem},
     Producer,
 };
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     application_contribution::*,
     declaration::{
@@ -40,7 +41,7 @@ pub(super) fn contract(
 ) -> Result<Contract, WorthQueryOutputReadinessContractDenial> {
     WorthQueryOutputReadinessContractBuilder::for_field(
         declaration,
-        ItemName::at("ItemName"),
+        select_field::<_, _, _, CatalogName, _, _>(CatalogRecords, Item, ItemFacts, "ItemName"),
         domain::WorthQueryDomainOperationIdentity::new("nested-required-support-readiness", 1),
         "nested-required-support-ready",
         canonical_query(),
@@ -50,7 +51,7 @@ pub(super) fn contract(
     )?
     .field_dependency(
         declaration,
-        ItemName::at("ItemName"),
+        select_field::<_, _, _, CatalogName, _, _>(CatalogRecords, Item, ItemFacts, "ItemName"),
         WorthQueryReadinessFieldUse::DeliveryAndEligibility,
     )?
     .build_typed()
@@ -95,7 +96,12 @@ impl WorthQueryApplicationConditionalBinding<Catalog> for Readiness {
             .delivery_ordinal(
                 installation.installed_schema(),
                 node.declaration(),
-                ItemName::at("ItemName"),
+                select_field::<_, _, _, CatalogName, _, _>(
+                    CatalogRecords,
+                    Item,
+                    ItemFacts,
+                    "ItemName",
+                ),
             )
             .unwrap();
         installation.bind_output_readiness::<Producer, _, _, _, _, _, _>(node, ordinal)

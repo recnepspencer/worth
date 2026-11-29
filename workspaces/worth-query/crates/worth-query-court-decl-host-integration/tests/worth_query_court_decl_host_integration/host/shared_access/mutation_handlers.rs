@@ -1,36 +1,28 @@
 //! Operation handlers and application program declaration for the shared-access court.
 
-use worth_query_decl::facade::{
-    application_program::*, authentication::WorthQueryPrincipalMappingStatus,
-};
-use worth_query_host::facade::shared_access::{
-    ScopeGrantAction, ScopeGrantDisclosure, ScopeGrantPurpose,
-};
+use super::schema::{ProjectGrantAspect, ProjectStateAspect, SharedModel};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
+use worth_query_decl::facade::{application_program::*, authentication::WorthQueryPrincipalMappingStatus};
+use worth_query_host::facade::shared_access::{ScopeGrantAction, ScopeGrantDisclosure, ScopeGrantPurpose};
 use worth_query_host::facade::{
-    application_contribution::{
-        WorthQueryApplicationContribution, WorthQueryApplicationContributionSetup,
-    },
+    application_contribution::{WorthQueryApplicationContribution, WorthQueryApplicationContributionSetup},
     primary_graph::{
         CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
-        WorthQueryApplicationEntityKey, WorthQueryInvariantMutationTarget,
-        WorthQueryOperationDurableCapability, WorthQueryPrimaryGraphInstallationDenial,
+        WorthQueryApplicationEntityKey, WorthQueryInvariantMutationTarget, WorthQueryOperationDurableCapability,
+        WorthQueryPrimaryGraphInstallationDenial,
     },
 };
 
-use super::alias_shift_contract::{
-    AliasCompletion, SetProjectAliasBinding, SetProjectAliasHandler,
-};
+use super::alias_shift_contract::{AliasCompletion, SetProjectAliasBinding, SetProjectAliasHandler};
 use super::mutations::{
-    GrantProjectAccessBinding, GrantProjectDecision, GrantProjectInput, RevokeProjectAccessBinding,
-    RevokeProjectInput, WriteProjectInput, WriteProjectVersionBinding, OWNER_PRINCIPAL_ID,
+    GrantProjectAccessBinding, GrantProjectDecision, GrantProjectInput, RevokeProjectAccessBinding, RevokeProjectInput,
+    WriteProjectInput, WriteProjectVersionBinding, OWNER_PRINCIPAL_ID,
 };
 use super::query::{ProjectUpdatedEffect, ProjectUpdatedNotice};
 use super::schema::{
-    ExternalIdentityField, GrantActionField, GrantActiveField, GrantDelegationLimitField,
-    GrantDisclosureField, GrantIdField, GrantModeField, GrantNotAfterField, GrantNotBeforeField,
-    GrantPurposeField, GrantResource, GrantWorkflowField, Grantee, Grantor, MappingStatusField,
-    MappingTarget, PrincipalIdField, Project, ProjectGrant, ProjectKeyField, ProjectVersionField,
-    SharedProjectSchema, SharedProjectSurface,
+    ExternalIdentityField, GrantModeField, GrantResource, Grantee, Grantor, MappingStatusField, MappingTarget,
+    PrincipalIdField, Project, ProjectGrant, SharedProjectSchema, SharedProjectSurface,
 };
 
 pub struct WriteProjectHandler;
@@ -46,13 +38,17 @@ impl OperationHandler<SharedProjectSchema, WriteProjectVersionBinding> for Write
         input: &WriteProjectInput,
         reader: &mut DecisionReader<'_, '_, '_, SharedProjectSchema, WriteProjectVersionBinding>,
     ) -> Result<WorthQueryInvariantMutationTarget<SharedProjectSchema, Project>, HandlerFailure<()>> {
-        let project = match reader
-            .resolve_entity(ProjectKeyField::at("ProjectKey"), input.project_key.clone())
-        {
+        let project = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(SharedModel, Project, ProjectStateAspect, "ProjectKey"),
+            input.project_key.clone(),
+        ) {
             Ok(p) => p,
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
-        if let Err(cause) = reader.field(&project, ProjectVersionField::at("ProjectVersion")) {
+        if let Err(cause) = reader.field(
+            &project,
+            select_field::<_, _, _, u64, _, _>(SharedModel, Project, ProjectStateAspect, "ProjectVersion"),
+        ) {
             return Err(HandlerFailure::Execution(cause));
         }
         match reader.mutation_target(&project) {
@@ -68,13 +64,11 @@ impl OperationHandler<SharedProjectSchema, WriteProjectVersionBinding> for Write
     ) -> Result<u64, HandlerFailure<()>> {
         let entity = match writer.projected_entity(&target) {
             Ok(e) => e,
-            Err(cause) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
-            }
+            Err(cause) => return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         };
         if let Err(cause) = writer.write_field(
             &entity,
-            ProjectVersionField::at("ProjectVersion"),
+            select_field::<_, _, _, u64, _, _>(SharedModel, Project, ProjectStateAspect, "ProjectVersion"),
             input.next_version,
         ) {
             return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)));
@@ -101,16 +95,15 @@ impl OperationHandler<SharedProjectSchema, GrantProjectAccessBinding> for GrantP
         input: &GrantProjectInput,
         reader: &mut DecisionReader<'_, '_, '_, SharedProjectSchema, GrantProjectAccessBinding>,
     ) -> Result<GrantProjectDecision, HandlerFailure<()>> {
-        let owner = match reader
-            .resolve_entity(PrincipalIdField::at("PrincipalIdField"), OWNER_PRINCIPAL_ID)
-        {
+        let owner = match reader.resolve_entity(PrincipalIdField::at("PrincipalIdField"), OWNER_PRINCIPAL_ID) {
             Ok(p) => p,
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         let grantee = resolve_enabled_grantee(reader, input)?;
-        let project = match reader
-            .resolve_entity(ProjectKeyField::at("ProjectKey"), input.project_key.clone())
-        {
+        let project = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(SharedModel, Project, ProjectStateAspect, "ProjectKey"),
+            input.project_key.clone(),
+        ) {
             Ok(p) => p,
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
@@ -120,9 +113,7 @@ impl OperationHandler<SharedProjectSchema, GrantProjectAccessBinding> for GrantP
             reader.mutation_target(&project),
         ) {
             (Ok(o), Ok(g), Ok(p)) => (o, g, p),
-            (Err(c), _, _) | (_, Err(c), _) | (_, _, Err(c)) => {
-                return Err(HandlerFailure::Execution(c))
-            }
+            (Err(c), _, _) | (_, Err(c), _) | (_, _, Err(c)) => return Err(HandlerFailure::Execution(c)),
         };
         Ok(GrantProjectDecision {
             owner,
@@ -222,34 +213,64 @@ fn init_grant_fields(
     >,
     input: &GrantProjectInput,
 ) -> Result<(), worth_query_host::facade::primary_graph::WorthQueryApplicationAttemptDenial> {
-    writer.initialize_field(grant, GrantIdField::at("GrantId"), input.grant_id.clone())?;
     writer.initialize_field(
         grant,
-        GrantActionField::at("GrantAction"),
+        select_field::<_, _, _, String, _, _>(SharedModel, ProjectGrant, ProjectGrantAspect, "GrantId"),
+        input.grant_id.clone(),
+    )?;
+    writer.initialize_field(
+        grant,
+        select_field::<_, _, _, ScopeGrantAction, _, _>(SharedModel, ProjectGrant, ProjectGrantAspect, "GrantAction"),
         ScopeGrantAction::Access,
     )?;
     writer.initialize_field(
         grant,
-        GrantPurposeField::at("GrantPurpose"),
+        select_field::<_, _, _, ScopeGrantPurpose, _, _>(SharedModel, ProjectGrant, ProjectGrantAspect, "GrantPurpose"),
         ScopeGrantPurpose::Shared,
     )?;
     writer.initialize_field(
         grant,
-        GrantDisclosureField::at("GrantDisclosure"),
+        select_field::<_, _, _, ScopeGrantDisclosure, _, _>(
+            SharedModel,
+            ProjectGrant,
+            ProjectGrantAspect,
+            "GrantDisclosure",
+        ),
         ScopeGrantDisclosure::ScopeView,
     )?;
-    writer.initialize_field(grant, GrantModeField::at("GrantMode"), input.mode)?;
-    writer.initialize_field(grant, GrantActiveField::at("GrantActive"), true)?;
     writer.initialize_field(
         grant,
-        GrantWorkflowField::at("GrantWorkflow"),
+        select_field::<_, _, _, <GrantModeField as RecordSelection>::Value, _, _>(
+            SharedModel,
+            ProjectGrant,
+            ProjectGrantAspect,
+            "GrantMode",
+        ),
+        input.mode,
+    )?;
+    writer.initialize_field(
+        grant,
+        select_field::<_, _, _, bool, _, _>(SharedModel, ProjectGrant, ProjectGrantAspect, "GrantActive"),
+        true,
+    )?;
+    writer.initialize_field(
+        grant,
+        select_field::<_, _, _, String, _, _>(SharedModel, ProjectGrant, ProjectGrantAspect, "GrantWorkflow"),
         input.project_key.clone(),
     )?;
-    writer.initialize_field(grant, GrantNotBeforeField::at("GrantNotBefore"), 0_u64)?;
-    writer.initialize_field(grant, GrantNotAfterField::at("GrantNotAfter"), u64::MAX)?;
     writer.initialize_field(
         grant,
-        GrantDelegationLimitField::at("GrantDelegationLimit"),
+        select_field::<_, _, _, u64, _, _>(SharedModel, ProjectGrant, ProjectGrantAspect, "GrantNotBefore"),
+        0_u64,
+    )?;
+    writer.initialize_field(
+        grant,
+        select_field::<_, _, _, u64, _, _>(SharedModel, ProjectGrant, ProjectGrantAspect, "GrantNotAfter"),
+        u64::MAX,
+    )?;
+    writer.initialize_field(
+        grant,
+        select_field::<_, _, _, u64, _, _>(SharedModel, ProjectGrant, ProjectGrantAspect, "GrantDelegationLimit"),
         0_u64,
     )
 }
@@ -263,14 +284,18 @@ impl OperationHandler<SharedProjectSchema, RevokeProjectAccessBinding> for Revok
         &self,
         input: &RevokeProjectInput,
         reader: &mut DecisionReader<'_, '_, '_, SharedProjectSchema, RevokeProjectAccessBinding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<SharedProjectSchema, ProjectGrant>, HandlerFailure<()>>
-    {
-        let grant = match reader.resolve_entity(GrantIdField::at("GrantId"), input.grant_id.clone())
-        {
+    ) -> Result<WorthQueryInvariantMutationTarget<SharedProjectSchema, ProjectGrant>, HandlerFailure<()>> {
+        let grant = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(SharedModel, ProjectGrant, ProjectGrantAspect, "GrantId"),
+            input.grant_id.clone(),
+        ) {
             Ok(g) => g,
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
-        if let Err(cause) = reader.field(&grant, GrantActiveField::at("GrantActive")) {
+        if let Err(cause) = reader.field(
+            &grant,
+            select_field::<_, _, _, bool, _, _>(SharedModel, ProjectGrant, ProjectGrantAspect, "GrantActive"),
+        ) {
             return Err(HandlerFailure::Execution(cause));
         }
         match reader.mutation_target(&grant) {
@@ -288,7 +313,11 @@ impl OperationHandler<SharedProjectSchema, RevokeProjectAccessBinding> for Revok
             Ok(e) => e,
             Err(c) => return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c))),
         };
-        match writer.write_field(&entity, GrantActiveField::at("GrantActive"), false) {
+        match writer.write_field(
+            &entity,
+            select_field::<_, _, _, bool, _, _>(SharedModel, ProjectGrant, ProjectGrantAspect, "GrantActive"),
+            false,
+        ) {
             Ok(()) => Ok(1),
             Err(c) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c))),
         }
@@ -315,9 +344,7 @@ pub struct WriteCompletion;
 pub struct GrantCompletion;
 pub struct RevokeCompletion;
 
-impl ApplicationActionDelivery<SharedProjectSchema, WriteProjectVersionBinding>
-    for WriteCompletion
-{
+impl ApplicationActionDelivery<SharedProjectSchema, WriteProjectVersionBinding> for WriteCompletion {
     type Mode = ApplicationSourceCompletion;
     const IDENTITY: &'static str = "worth.query.court.shared_access.write_completion.v1";
 }
@@ -325,9 +352,7 @@ impl ApplicationActionDelivery<SharedProjectSchema, GrantProjectAccessBinding> f
     type Mode = ApplicationSourceCompletion;
     const IDENTITY: &'static str = "worth.query.court.shared_access.grant_completion.v1";
 }
-impl ApplicationActionDelivery<SharedProjectSchema, RevokeProjectAccessBinding>
-    for RevokeCompletion
-{
+impl ApplicationActionDelivery<SharedProjectSchema, RevokeProjectAccessBinding> for RevokeCompletion {
     type Mode = ApplicationSourceCompletion;
     const IDENTITY: &'static str = "worth.query.court.shared_access.revoke_completion.v1";
 }
@@ -342,17 +367,15 @@ impl ApplicationProgramDefinition<SharedProjectSchema> for SharedProjectProgram 
     const IDENTITY: ApplicationProgramIdentity =
         ApplicationProgramIdentity::new("worth.query.court.shared_access.program.v1");
     fn feature_specs() -> Vec<ApplicationFeatureSpec> {
-        vec![
-            ApplicationFeatureSpec::root::<SharedProjectSchema, SharedFeature>()
-                .action::<WriteProjectVersionBinding, WriteCompletion>()
-                .finish_action()
-                .action::<GrantProjectAccessBinding, GrantCompletion>()
-                .finish_action()
-                .action::<RevokeProjectAccessBinding, RevokeCompletion>()
-                .finish_action()
-                .action::<SetProjectAliasBinding, AliasCompletion>()
-                .finish_action()
-                .finish(),
-        ]
+        vec![ApplicationFeatureSpec::root::<SharedProjectSchema, SharedFeature>()
+            .action::<WriteProjectVersionBinding, WriteCompletion>()
+            .finish_action()
+            .action::<GrantProjectAccessBinding, GrantCompletion>()
+            .finish_action()
+            .action::<RevokeProjectAccessBinding, RevokeCompletion>()
+            .finish_action()
+            .action::<SetProjectAliasBinding, AliasCompletion>()
+            .finish_action()
+            .finish()]
     }
 }

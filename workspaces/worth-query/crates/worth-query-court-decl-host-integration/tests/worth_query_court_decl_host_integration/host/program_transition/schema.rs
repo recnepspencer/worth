@@ -2,6 +2,7 @@
 //! fragment while v3 adds `TaskPriority::Priority` (equality-queryable) via
 //! `Extend<Task, (Option<TaskPriority>,), ()>`.
 
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_schema::{
         fragment::{self, *},
@@ -214,19 +215,19 @@ pub type TaskV2ValueField = FieldSelection<DaymarkCore, Task, TaskCore, String>;
 pub type TaskPriorityField = FieldSelection<DaymarkV3Extensions, Task, TaskPriority, String>;
 
 pub fn project_key_field() -> ProjectKeyField {
-    ProjectKeyField::at("ProjectKey")
+    select_field::<_, _, _, String, _, _>(DaymarkCore, Project, ProjectCore, "ProjectKey")
 }
 pub fn project_title_field() -> ProjectTitleField {
-    ProjectTitleField::at("Title")
+    select_field::<_, _, _, String, _, _>(DaymarkCore, Project, ProjectCore, "Title")
 }
 pub fn task_key_field() -> TaskKeyField {
-    TaskKeyField::at("TaskKey")
+    select_field::<_, _, _, String, _, _>(DaymarkCore, Task, TaskCore, "TaskKey")
 }
 pub fn task_v2_value_field() -> TaskV2ValueField {
-    TaskV2ValueField::at("V2Value")
+    select_field::<_, _, _, String, _, _>(DaymarkCore, Task, TaskCore, "V2Value")
 }
 pub fn task_priority_field() -> TaskPriorityField {
-    TaskPriorityField::at("Priority")
+    select_field::<_, _, _, String, _, _>(DaymarkV3Extensions, Task, TaskPriority, "Priority")
 }
 
 pub struct DaymarkPrincipalBinding<S>(std::marker::PhantomData<S>);

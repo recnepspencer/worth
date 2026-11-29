@@ -23,6 +23,7 @@ use worth_query_declaration::facade::application_query::ApplicationQueryReferenc
 use worth_query_declaration::facade::application_query::ApplicationQueryResultFieldRef;
 use worth_query_declaration::facade::application_query::ApplicationQueryResultShapeBuilder;
 use worth_query_declaration::facade::application_query::ApplicationQueryRootPath;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::ApplicationEncodedScalarValue;
 use worth_query_declaration::facade::application_schema::ApplicationStructuredValueBinding;
 use worth_query_declaration::facade::application_schema::StringApplicationValueBinding;
@@ -142,12 +143,28 @@ impl
 pub fn status_result_field<Query>(
 ) -> ApplicationQueryResultFieldRef<Query, StatusResultSlot, IdentityExecutionSchema, AccountStatus>
 {
-    ApplicationQueryResultFieldRef::new("status", AccountStatus::at("AccountStatus"))
+    ApplicationQueryResultFieldRef::new(
+        "status",
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountStatus",
+        ),
+    )
 }
 
 pub fn label_result_field<Query>(
 ) -> ApplicationQueryResultFieldRef<Query, LabelResultSlot, IdentityExecutionSchema, AccountLabel> {
-    ApplicationQueryResultFieldRef::new("label", AccountLabel::at("AccountLabel"))
+    ApplicationQueryResultFieldRef::new(
+        "label",
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountLabel",
+        ),
+    )
 }
 
 pub fn cross_root_definition(
@@ -179,19 +196,43 @@ pub fn cross_root_definition(
         .requires_ability(ViewAccount::reference())
         .root_path(
             ApplicationQueryRootPath::from(Account::reference())
-                .where_equal(AccountStatus::at("AccountStatus"), encoded_string(status))
+                .where_equal(
+                    select_field::<_, _, _, String, _, _>(
+                        crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                        Account,
+                        crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                        "AccountStatus",
+                    ),
+                    encoded_string(status),
+                )
                 .expect("record field contract")
                 .forward(AccountPrimaryActivity::reference()),
         )
         .root_path(
             ApplicationQueryRootPath::from(Account::reference())
-                .where_equal(AccountStatus::at("AccountStatus"), encoded_string(status))
+                .where_equal(
+                    select_field::<_, _, _, String, _, _>(
+                        crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                        Account,
+                        crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                        "AccountStatus",
+                    ),
+                    encoded_string(status),
+                )
                 .expect("record field contract")
                 .forward(AccountSecondaryActivity::reference()),
         )
         .root_path(
             ApplicationQueryRootPath::from(Account::reference())
-                .where_equal(AccountStatus::at("AccountStatus"), encoded_string(status))
+                .where_equal(
+                    select_field::<_, _, _, String, _, _>(
+                        crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                        Account,
+                        crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                        "AccountStatus",
+                    ),
+                    encoded_string(status),
+                )
                 .expect("record field contract")
                 .forward(AccountAllActivity::reference()),
         )
@@ -271,7 +312,15 @@ where
             .public()
     }
     .parameter(status_parameter())
-    .where_equal(AccountStatus::at("AccountStatus"), status_parameter());
+    .where_equal(
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountStatus",
+        ),
+        status_parameter(),
+    );
     if ordered {
         builder.order_by(
             label_result_field::<Query>(),

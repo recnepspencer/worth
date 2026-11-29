@@ -2,6 +2,8 @@
 use super::super::{bounds::Coordinates, geometry::schema::*};
 use super::*;
 use crate::application_invariant_acceptance::catalog_authorization;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{application_operation::*, *};
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -38,7 +40,7 @@ worth_query_mutation_binding!(
     principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value scope,
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value scope,
 );
 impl ApplicationDeclaredOperation<Catalog> for MoveVertex {
     fn declare_access(
@@ -47,11 +49,43 @@ impl ApplicationDeclaredOperation<Catalog> for MoveVertex {
         let op = Self::reference();
         catalog_authorization::require_editor(schema, op, Directory::reference())
             .operation_projection_work_budget(op, 32)
-            .operation_read_field(op, DirectoryIdentity::at("DirectoryIdentity"))
+            .operation_read_field(
+                op,
+                select_field::<_, _, _, String, _, _>(
+                    CatalogRecords,
+                    Directory,
+                    DirectoryFacts,
+                    "DirectoryIdentity",
+                ),
+            )
             .operation_read_entity(op, Vertex::reference())
-            .operation_read_field(op, VertexIdentity::at("VertexIdentity"))
-            .operation_read_field(op, VertexRegion::at("VertexRegion"))
-            .operation_write(op, VertexRegion::at("VertexRegion"))
+            .operation_read_field(
+                op,
+                select_field::<_, _, _, String, _, _>(
+                    GeometryRecords,
+                    Vertex,
+                    VertexFacts,
+                    "VertexIdentity",
+                ),
+            )
+            .operation_read_field(
+                op,
+                select_field::<_, _, _, <VertexRegion as RecordSelection>::Value, _, _>(
+                    GeometryRecords,
+                    Vertex,
+                    VertexFacts,
+                    "VertexRegion",
+                ),
+            )
+            .operation_write(
+                op,
+                select_field::<_, _, _, <VertexRegion as RecordSelection>::Value, _, _>(
+                    GeometryRecords,
+                    Vertex,
+                    VertexFacts,
+                    "VertexRegion",
+                ),
+            )
     }
 }
 pub struct Handler;
@@ -62,10 +96,25 @@ impl OperationHandler<Catalog, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Catalog, Binding>,
     ) -> Result<WorthQueryInvariantMutationTarget<Catalog, Vertex>, HandlerFailure<Denial>> {
         let result = (|| {
-            let vertex = reader
-                .resolve_entity(VertexIdentity::at("VertexIdentity"), input.vertex.clone())?;
+            let vertex = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    GeometryRecords,
+                    Vertex,
+                    VertexFacts,
+                    "VertexIdentity",
+                ),
+                input.vertex.clone(),
+            )?;
             if reader
-                .field(&vertex, VertexRegion::at("VertexRegion"))?
+                .field(
+                    &vertex,
+                    select_field::<_, _, _, <VertexRegion as RecordSelection>::Value, _, _>(
+                        GeometryRecords,
+                        Vertex,
+                        VertexFacts,
+                        "VertexRegion",
+                    ),
+                )?
                 .is_none()
             {
                 return Ok(None);
@@ -89,7 +138,16 @@ impl OperationHandler<Catalog, Binding> for Handler {
             .map_err(HandlerExecutionDenial::new)
             .and_then(|entity| {
                 writer
-                    .write_field(&entity, VertexRegion::at("VertexRegion"), input.replacement)
+                    .write_field(
+                        &entity,
+                        select_field::<_, _, _, <VertexRegion as RecordSelection>::Value, _, _>(
+                            GeometryRecords,
+                            Vertex,
+                            VertexFacts,
+                            "VertexRegion",
+                        ),
+                        input.replacement,
+                    )
                     .map_err(HandlerExecutionDenial::new)
             });
         match result {

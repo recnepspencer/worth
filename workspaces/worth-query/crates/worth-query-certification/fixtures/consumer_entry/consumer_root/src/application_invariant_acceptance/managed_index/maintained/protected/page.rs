@@ -3,6 +3,7 @@ use super::{
     super::{prefix, query as source, schema::*},
     access,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_query::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 
@@ -26,7 +27,15 @@ pub struct ChildrenSlot;
 worth_query_portable_type!(RootSlot=>"maintained-catalog.protected-page-root.v1");
 worth_query_portable_type!(ChildrenSlot=>"maintained-catalog.protected-page-children.v1");
 fn root<Q>() -> ApplicationQueryResultFieldRef<Q, RootSlot, Catalog, DirectoryIdentity> {
-    ApplicationQueryResultFieldRef::new("directory", DirectoryIdentity::at("DirectoryIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "directory",
+        select_field::<_, _, _, String, _, _>(
+            CatalogRecords,
+            Directory,
+            DirectoryFacts,
+            "DirectoryIdentity",
+        ),
+    )
 }
 fn children<Q>() -> ApplicationQueryResultRelationRef<
     Q,
@@ -58,18 +67,27 @@ fn builder<
         access::ReadBoxes::reference(),
     )
     .use_field_by(
-        DirectoryIdentity::at("DirectoryIdentity"),
+        select_field::<_, _, _, String, _, _>(
+            CatalogRecords,
+            Directory,
+            DirectoryFacts,
+            "DirectoryIdentity",
+        ),
         access::encoded(),
         all.clone(),
     )
     .expect("record field contract")
     .use_field_by(
-        ItemIdentity::at("ItemIdentity"),
+        select_field::<_, _, _, String, _, _>(CatalogRecords, Item, ItemFacts, "ItemIdentity"),
         access::encoded(),
         all.clone(),
     )
     .expect("record field contract")
-    .use_field_by(ItemName::at("ItemName"), access::encoded(), name_influence)
+    .use_field_by(
+        select_field::<_, _, _, CatalogName, _, _>(CatalogRecords, Item, ItemFacts, "ItemName"),
+        access::encoded(),
+        name_influence,
+    )
     .expect("record field contract")
     .disclose_relation_by(children::<Q>(), access::encoded(), all.clone())
     .disclose_field_by(root::<Q>(), access::encoded(), all.clone())
@@ -166,11 +184,11 @@ fn blocked_scope(input: ReadBlockedPage) -> String {
 worth_query_query_binding!(pub Binding for ReadPage,schema Catalog,identity "maintained-catalog.protected-page-binding.v1",input InputBinding,
     query Query,parameters source::ParametersBinding=>|_|ApplicationQueryParameterSet::new(),result ResultBinding,
     principal CatalogPrincipal,mapping ExternalMapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,
-    scope DirectoryIdentity, field DirectoryIdentity::at("DirectoryIdentity"),value scope,limits results 16);
+    scope DirectoryIdentity, field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"),value scope,limits results 16);
 worth_query_query_binding!(pub BlockedBinding for ReadBlockedPage,schema Catalog,identity "maintained-catalog.blocked-page-binding.v1",input BlockedInputBinding,
     query BlockedQuery,parameters source::ParametersBinding=>|_|ApplicationQueryParameterSet::new(),result ResultBinding,
     principal CatalogPrincipal,mapping ExternalMapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,
-    scope DirectoryIdentity, field DirectoryIdentity::at("DirectoryIdentity"),value blocked_scope,limits results 16);
+    scope DirectoryIdentity, field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"),value blocked_scope,limits results 16);
 
 #[cfg(test)]
 #[test]

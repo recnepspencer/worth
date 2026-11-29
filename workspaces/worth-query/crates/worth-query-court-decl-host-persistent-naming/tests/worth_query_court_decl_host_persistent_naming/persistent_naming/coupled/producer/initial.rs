@@ -4,13 +4,14 @@
 //! by the primary, the seam told apart by the primary, both by the primary's
 //! same-commit name.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::application_naming::NameRef;
 
 worth_query_operation!(pub PiecesInitial for Schema, input InputBinding; access {
     read_entities: [Model, Member];
-    read_fields: [ModelKey::at("ModelKey"), ModelValue::at("ModelValue"), MemberKey::at("MemberKey"), MemberValue::at("MemberValue")];
+    read_fields: [ModelKey::at("ModelKey"), ModelValue::at("ModelValue"), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
     read_relations: [ModelMember, Seam];
-    writes: [MemberKey::at("MemberKey"), MemberValue::at("MemberValue")];
+    writes: [select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
     creates: [Member]; links: [ModelMember, Seam];
 });
 pub type Operation = PiecesInitial;
@@ -60,7 +61,7 @@ impl OperationHandler<Schema, Binding> for Handler {
             let source = reader.resolve_entity(model_key(), input.key.clone())?;
             reader.field(&source, ModelValue::at("ModelValue"))?;
             let prior = reader.resolve_optional_entity(
-                MemberKey::at("MemberKey"),
+                select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"),
                 super::primary_key(&input.key),
             )?;
             if prior.is_some() {
@@ -101,8 +102,21 @@ impl OperationHandler<Schema, Binding> for Handler {
                     Member::reference(),
                     WorthQueryApplicationEntityKey::new(key.clone()).unwrap(),
                 )?;
-                writer.initialize_field(&member, MemberKey::at("MemberKey"), key.clone())?;
-                writer.initialize_field(&member, MemberValue::at("MemberValue"), value)?;
+                writer.initialize_field(
+                    &member,
+                    select_field::<_, _, _, String, _, _>(
+                        Storage,
+                        Member,
+                        MemberFacts,
+                        "MemberKey",
+                    ),
+                    key.clone(),
+                )?;
+                writer.initialize_field(
+                    &member,
+                    select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),
+                    value,
+                )?;
                 writer.link(
                     ModelMember::reference(),
                     format!("owns:{key}"),
@@ -152,7 +166,9 @@ impl OperationHandler<Schema, Binding> for Handler {
         })();
         match result {
             Ok(()) => Ok(edit::Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

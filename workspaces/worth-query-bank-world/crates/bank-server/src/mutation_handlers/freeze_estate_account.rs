@@ -1,3 +1,4 @@
+use bank_domain::schema::{Account, AccountRecords, AccountState, Identity};
 use bank_domain::{
     estate::EstateAction,
     schema::{
@@ -5,6 +6,7 @@ use bank_domain::{
         FreezeEstateAccountMutationBinding, Status,
     },
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::primary_graph::{
     CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
 };
@@ -38,7 +40,9 @@ impl OperationHandler<BankSchema, FreezeEstateAccountMutationBinding>
             account,
         ) {
             Ok(()) => Ok(*input),
-            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial))),
+            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                denial,
+            ))),
         }
     }
 
@@ -51,17 +55,35 @@ impl OperationHandler<BankSchema, FreezeEstateAccountMutationBinding>
         let EstateAction::FreezeAccount { estate, account } = decision else {
             return Err(HandlerFailure::Domain(EstateMutationDenial::InputVariant));
         };
-        let account =
-            match candidate.resolve_entity(AccountIdentity::at("AccountIdentity"), account) {
-                Ok(account) => account,
-                Err(denial) => {
-                    return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)))
-                }
-            };
-        if let Err(denial) =
-            candidate.write_field(&account, Status::at("Status"), AccountStatus::Frozen)
-        {
-            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)));
+        let account = match candidate.resolve_entity(
+            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                Identity,
+                "AccountIdentity",
+            ),
+            account,
+        ) {
+            Ok(account) => account,
+            Err(denial) => {
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    denial,
+                )))
+            }
+        };
+        if let Err(denial) = candidate.write_field(
+            &account,
+            select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "Status",
+            ),
+            AccountStatus::Frozen,
+        ) {
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                denial,
+            )));
         }
         Ok(EstateMutationResult { estate })
     }

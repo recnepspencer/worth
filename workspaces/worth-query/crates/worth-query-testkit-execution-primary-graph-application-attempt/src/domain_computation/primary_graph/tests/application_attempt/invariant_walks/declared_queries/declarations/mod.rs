@@ -1,6 +1,7 @@
 //! A fixed schema roster: complete forward, reverse and guarded composed paths.
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::schema::*;
 use worth_query_declaration::facade::application_query::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::*;
 use worth_query_declaration::*;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationProjection;
@@ -24,7 +25,10 @@ worth_query_application_query!(pub Reverse for WalkSchema, identity "WalkClosure
 worth_query_application_query!(pub Composed for WalkSchema, identity "WalkClosureComposed", parameters ParametersBinding, result RowsBinding, scope Node => "Node", name "walk_closure_composed");
 
 pub fn key<Q>() -> ApplicationQueryResultFieldRef<Q, KeySlot, WalkSchema, NodeKey> {
-    ApplicationQueryResultFieldRef::new("key", NodeKey::at("NodeKey"))
+    ApplicationQueryResultFieldRef::new(
+        "key",
+        select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"),
+    )
 }
 impl<Q: ApplicationQueryMarkerIdentity<WalkSchema>> WorthQueryApplicationProjection<WalkSchema, Q>
     for NodeRow
@@ -78,13 +82,23 @@ pub fn declare(
             ApplicationQueryRootPath::from(Node::reference())
                 .forward(Next::reference())
                 .where_equal(
-                    Blocked::at("Blocked"),
+                    select_field::<_, _, _, bool, _, _>(
+                        WalkSchemaRecords,
+                        Node,
+                        NodeData,
+                        "Blocked",
+                    ),
                     ApplicationEncodedScalarValue::try_new(false).unwrap(),
                 )
                 .expect("record field contract")
                 .forward_closure(Next::reference())
                 .where_equal(
-                    Blocked::at("Blocked"),
+                    select_field::<_, _, _, bool, _, _>(
+                        WalkSchemaRecords,
+                        Node,
+                        NodeData,
+                        "Blocked",
+                    ),
                     ApplicationEncodedScalarValue::try_new(false).unwrap(),
                 )
                 .expect("record field contract"),

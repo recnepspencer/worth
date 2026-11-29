@@ -1,6 +1,7 @@
 #[path = "schema/relational_installation.rs"]
 mod relational_installation;
-pub(super) use relational_installation::RelationalContribution;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::application_schema::fragment::{self, *};
 #[path = "schema/records.rs"]
 mod storage_model;
@@ -106,11 +107,21 @@ pub fn actor<S: Scenario>(
         "Actor",
         ApplicationPrincipalBindingRequirements {
             mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                ExternalId::at("ExternalId"),
+                select_field::<OwnershipModel, _, _, <ExternalId as RecordSelection>::Value, _, _>(
+                    OwnershipModel,
+                    Mapping,
+                    MappingFacts,
+                    "ExternalId",
+                ),
             ),
-            mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(Status::at(
-                "Status",
-            )),
+            mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
+                select_field::<OwnershipModel, _, _, <Status as RecordSelection>::Value, _, _>(
+                    OwnershipModel,
+                    Mapping,
+                    MappingFacts,
+                    "Status",
+                ),
+            ),
             target: ApplicationPrincipalTargetRequirement::from_relation(MapsTo::reference()),
             principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
                 schema::id::<S>(),
@@ -146,7 +157,13 @@ impl<S: Scenario> Registration<S> for Contracts {
                     .application_query(query::definition())
                     .application_query_binding::<query::Binding<S>>(),
             ))
-            .declared_operation(lifecycle::CreateOp::reference().definition().no_external_effect().no_aftermath().finish())
+            .declared_operation(
+                lifecycle::CreateOp::reference()
+                    .definition()
+                    .no_external_effect()
+                    .no_aftermath()
+                    .finish(),
+            )
             .application_mutation_binding::<lifecycle::CreateBinding<S>>();
             let schema = if S::MODE == 71 {
                 query_feature::Manual::<S, false>::declare_members(schema)
@@ -174,7 +191,11 @@ impl<S: Scenario> Registration<S> for Contracts {
                 schema
             };
             let schema = schema.declared_operation(
-                lifecycle::RetireOp::reference().definition().no_external_effect().no_aftermath().finish(),
+                lifecycle::RetireOp::reference()
+                    .definition()
+                    .no_external_effect()
+                    .no_aftermath()
+                    .finish(),
             );
             if S::MODE == 64 {
                 schema.application_mutation_binding::<lifecycle::RetireBinding<S>>()

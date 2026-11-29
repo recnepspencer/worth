@@ -1,4 +1,5 @@
 //! Installed metadata lookup followed by real principal/scope admission and execution.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::declared_queries::*;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_declaration::facade::application_query::*;
@@ -117,7 +118,7 @@ where
             let subject = selected
                 .resolve_entity(
                     &phase,
-                    NodeKey::at("NodeKey"),
+                    select_field::<_, _, _, u64, _, _>(OrbitRecords, Node, NodeData, "NodeKey"),
                     root,
                     request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

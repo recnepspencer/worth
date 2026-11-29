@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 pub struct ResultOnlyInput;
 worth_query_structured_value_binding!(pub ResultOnlyInputBinding for ResultOnlyInput {
@@ -16,7 +17,7 @@ worth_query_query_binding!(
     principal IdentityBinding, mapping ExternalMapping, principal_entity Principal,
         principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope PrincipalIdentityField,
-    principal_field PrincipalIdentityField::at("PrincipalIdentityField"),
+    principal_field select_field::<_, _, _, u64, _, _>(IdentitySchema, Principal, PrincipalIdentity, "PrincipalIdentityField"),
     limits results 8
 );
 

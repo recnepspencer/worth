@@ -1,6 +1,7 @@
 //! An installed grant governs the input that recovery retains.
 use super::*;
 use worth_query_decl::facade::application_capability::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::fragment::{self, *};
 pub struct CorrectionGrantRecords;
 impl Fragment for CorrectionGrantRecords {
@@ -235,7 +236,12 @@ impl<Schema: TopologySchemaBinding>
             || ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(1).unwrap();
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                BodyKey::at("BodyKey"),
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
                 ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new(
                     self.scope_key.clone(),
                 )

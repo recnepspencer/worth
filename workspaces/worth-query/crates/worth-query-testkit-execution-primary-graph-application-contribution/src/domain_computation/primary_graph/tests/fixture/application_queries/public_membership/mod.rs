@@ -1,4 +1,5 @@
 use crate::domain_computation::primary_graph::tests::fixture::application_queries::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_relational::facade::identity::EntityId;
 
 pub struct PublicAccountMembershipResult {
@@ -80,5 +81,5 @@ pub fn tag_result_field() -> ApplicationQueryResultFieldRef<
     IdentityExecutionSchema,
     AccountMembershipTag,
 > {
-    ApplicationQueryResultFieldRef::new("tag", AccountMembershipTag::at("AccountMembershipTag"))
+    ApplicationQueryResultFieldRef::new("tag", select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::schema_types::storage_model::ExecutionRecords, Account, crate::domain_computation::primary_graph::tests::fixture::AccountMembership, "AccountMembershipTag"))
 }

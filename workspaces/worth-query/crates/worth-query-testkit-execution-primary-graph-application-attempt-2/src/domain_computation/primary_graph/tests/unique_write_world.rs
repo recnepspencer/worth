@@ -1,10 +1,9 @@
 //! An installed Native world with a unique application field.
 
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::storage_model::{Account, AccountPolicy, AccountPolicyValue, AccountMembership, AccountMembershipValue, AccountAnnotations, AccountAnnotationsValue, AnnotationText, ExecutionRecords, ExecutionRecordsBindings, AccountLabel, AccountStatus, AccountIdentity, AccountMembershipTag, AccountAnnotation};
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::storage_model::{Account, AccountPolicy, AccountPolicyValue, AccountMembership, AccountMembershipValue, AccountAnnotations, AccountAnnotationsValue, AnnotationText, ExecutionRecords, ExecutionRecordsBindings};
 use std::collections::BTreeMap;
 use worth_foundational::facade::AspectFieldLocator;
-use worth_foundational::facade::AspectValue;
-use worth_foundational::facade::InternedString;
 use worth_query_declaration::facade::authentication::WorthQueryPrincipalMappingStatus;
 use worth_relational::facade::history::BranchId;
 use worth_relational::facade::identity::EntityId;
@@ -47,7 +46,16 @@ impl UniqueWriteWorld {
                 .expect("the schema declares the field")
                 .clone()
         };
-        let label = field(AccountLabel::at("AccountLabel").aspect(), "AccountLabel");
+        let label = field(
+            select_field::<_, _, _, String, _, _>(
+                ExecutionRecords,
+                Account,
+                AccountPolicy,
+                "AccountLabel",
+            )
+            .aspect(),
+            "AccountLabel",
+        );
         Self {
             kind: (*label.entity_kind_for_test()),
             index: (*label.equality_index_id_for_test()).expect("the label is equality-indexed"),

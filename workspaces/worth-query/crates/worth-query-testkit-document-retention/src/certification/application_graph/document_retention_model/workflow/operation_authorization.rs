@@ -1,7 +1,8 @@
 //! Conventional writes use the committed owner or grantor of their exact scope.
 
-use super::super::schema::{Document, DocumentRetentionSchema, Principal, PrincipalIdentityField};
+use super::super::schema::{Document, DocumentRetentionSchema, Principal};
 use super::{WorkflowAuthoringGrant, WorkflowDocumentOwner, WorkflowGrantGrantor};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::*;
 
 pub(crate) struct ManageOwnedDocument;
@@ -50,7 +51,12 @@ pub(super) fn declare(
     let document_actor = |identity| {
         ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
             .where_equal(
-                PrincipalIdentityField::at("PrincipalIdentityField"),
+                select_field::<_, _, _, u64, _, _>(
+                    super::super::schema::RetentionModel,
+                    Principal,
+                    super::super::schema::PrincipalFacts,
+                    "PrincipalIdentityField",
+                ),
                 ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(identity)
                     .expect("the native fixture actor identity encodes"),
             )

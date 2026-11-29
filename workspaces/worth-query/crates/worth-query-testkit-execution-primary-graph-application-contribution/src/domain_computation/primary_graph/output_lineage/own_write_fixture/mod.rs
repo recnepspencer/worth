@@ -1,5 +1,6 @@
 //! Genuine Native computations that change their own source inputs at commit.
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::application_query::observed_source::source_identity::membership::tests::TestsWorthQueryObservedSourceSelectionForTest;
 
 use std::sync::Arc;
@@ -18,8 +19,6 @@ use crate::domain_computation::primary_graph::tests::fixture::schema_types::live
 use crate::domain_computation::primary_graph::tests::fixture::own_write_computation::GeneratedAccount;
 use crate::domain_computation::primary_graph::tests::fixture::own_write_computation::OwnWriteComputation;
 use crate::domain_computation::primary_graph::tests::fixture::own_write_computation::OwnWriteOutputs;
-use crate::domain_computation::primary_graph::tests::fixture::AccountLabel;
-use crate::domain_computation::primary_graph::tests::fixture::AccountStatus;
 use crate::domain_computation::primary_graph::tests::fixture::authorization_world_installation::AuthorizationWorld;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitOutcome;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitReceipt;
@@ -120,14 +119,14 @@ pub fn commit_own_write(
             &admitted,
             |reader, projected| {
                 reader
-                    .require_decision_field(projected, AccountLabel::at("AccountLabel"))
+                    .require_decision_field(projected, select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, crate::domain_computation::primary_graph::tests::fixture::Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"))
                     .unwrap();
                 reader.begin_computation_reads_for_test();
                 let x = reader.attributed_for_test(
                     ComputationRead::Partition(PartitionIdentity::new(7)),
                     |reader| {
                         reader
-                            .decision_field(projected, AccountStatus::at("AccountStatus"))
+                            .decision_field(projected, select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, crate::domain_computation::primary_graph::tests::fixture::Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                             .unwrap()
                             .unwrap()
                     },
@@ -166,10 +165,10 @@ pub fn commit_own_write(
         effects
             .bind_output_for_test(OutputRoleUse::fixed_for_test::<GeneratedAccount>(), &output)
             .unwrap();
-        effects.initialize_field(&output, crate::domain_computation::primary_graph::tests::fixture::AccountIdentity::at("AccountIdentity"), "computed-own-write".to_owned()).unwrap();
-        effects.initialize_field(&output, crate::domain_computation::primary_graph::tests::fixture::AccountMembershipTag::at("AccountMembershipTag"), "open".to_owned()).unwrap();
+        effects.initialize_field(&output, select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, crate::domain_computation::primary_graph::tests::fixture::Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"), "computed-own-write".to_owned()).unwrap();
+        effects.initialize_field(&output, select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, crate::domain_computation::primary_graph::tests::fixture::Account, crate::domain_computation::primary_graph::tests::fixture::AccountMembership, "AccountMembershipTag"), "open".to_owned()).unwrap();
         effects
-            .initialize_field(&output, AccountStatus::at("AccountStatus"), "generated".to_owned())
+            .initialize_field(&output, select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, crate::domain_computation::primary_graph::tests::fixture::Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), "generated".to_owned())
             .unwrap();
         output
     } else {
@@ -181,15 +180,15 @@ pub fn commit_own_write(
     };
     if generated {
         effects
-            .initialize_field(&output, AccountLabel::at("AccountLabel"), computed)
+            .initialize_field(&output, select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, crate::domain_computation::primary_graph::tests::fixture::Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"), computed)
             .unwrap();
     } else {
         effects
-            .write_field(&output, AccountLabel::at("AccountLabel"), computed)
+            .write_field(&output, select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, crate::domain_computation::primary_graph::tests::fixture::Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"), computed)
             .unwrap();
     }
     effects
-        .write_field(&source, AccountStatus::at("AccountStatus"), "2".to_owned())
+        .write_field(&source, select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, crate::domain_computation::primary_graph::tests::fixture::Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), "2".to_owned())
         .unwrap();
 
         effects.finish().unwrap().with_output_demand_observation()

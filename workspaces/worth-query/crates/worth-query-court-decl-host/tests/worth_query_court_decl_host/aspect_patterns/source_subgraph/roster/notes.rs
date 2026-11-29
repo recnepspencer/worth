@@ -1,5 +1,6 @@
 //! Notes are a second owned kind: each belongs to one roster and links to nothing else.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::fragment::*;
 pub struct Note;
 impl Entity for Note {
@@ -71,6 +72,11 @@ impl ApplicationAuthoredCorrectionFamily<Schema> for NoteFamily {
     const IDENTITY: &'static str = "source-subgraph.note.v1";
     type Entity = Note;
     fn logical_key() -> ApplicationAuthoredLogicalKey<Schema, Note> {
-        ApplicationAuthoredLogicalKey::from_field(NoteKey::at("NoteKey"))
+        ApplicationAuthoredLogicalKey::from_field(select_field::<_, _, _, String, _, _>(
+            SourceModel,
+            Note,
+            NoteFacts,
+            "NoteKey",
+        ))
     }
 }

@@ -1,3 +1,8 @@
+use crate::schema::{
+    EmergencyAccess, EmergencyAccessRecord, EstateCase, EstateCaseRecord, EstateRecords,
+    MandatoryReview, MandatoryReviewRecord,
+};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder;
 
 use super::super::*;
@@ -20,41 +25,41 @@ fn install_request(
         .operation_projection_work_budget(operation, 32)
         .operation_read_field(
             operation,
-            EstateCaseIdentityField::at("EstateCaseIdentityField"),
+            select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(EstateRecords, EstateCase, EstateCaseRecord, "EstateCaseIdentityField"),
         )
         .operation_create(operation, EmergencyAccess::reference())
         .operation_create(operation, MandatoryReview::reference())
         .operation_write(
             operation,
-            EmergencyAccessIdentityField::at("EmergencyAccessIdentityField"),
+            select_field::<_, _, _, <EmergencyAccessIdentityField as RecordSelection>::Value, _, _>(EstateRecords, EmergencyAccess, EmergencyAccessRecord, "EmergencyAccessIdentityField"),
         )
         .operation_write(
             operation,
-            EmergencyAccessReasonField::at("EmergencyAccessReasonField"),
+            select_field::<_, _, _, <EmergencyAccessReasonField as RecordSelection>::Value, _, _>(EstateRecords, EmergencyAccess, EmergencyAccessRecord, "EmergencyAccessReasonField"),
         )
         .operation_write(
             operation,
-            EmergencyAccessStatusField::at("EmergencyAccessStatusField"),
+            select_field::<_, _, _, <EmergencyAccessStatusField as RecordSelection>::Value, _, _>(EstateRecords, EmergencyAccess, EmergencyAccessRecord, "EmergencyAccessStatusField"),
         )
         .operation_write(
             operation,
-            EmergencyAccessIssuedAtField::at("EmergencyAccessIssuedAtField"),
+            select_field::<_, _, _, <EmergencyAccessIssuedAtField as RecordSelection>::Value, _, _>(EstateRecords, EmergencyAccess, EmergencyAccessRecord, "EmergencyAccessIssuedAtField"),
         )
         .operation_write(
             operation,
-            EmergencyAccessExpiresAtField::at("EmergencyAccessExpiresAtField"),
+            select_field::<_, _, _, <EmergencyAccessExpiresAtField as RecordSelection>::Value, _, _>(EstateRecords, EmergencyAccess, EmergencyAccessRecord, "EmergencyAccessExpiresAtField"),
         )
         .operation_write(
             operation,
-            MandatoryReviewIdentityField::at("MandatoryReviewIdentityField"),
+            select_field::<_, _, _, <MandatoryReviewIdentityField as RecordSelection>::Value, _, _>(EstateRecords, MandatoryReview, MandatoryReviewRecord, "MandatoryReviewIdentityField"),
         )
         .operation_write(
             operation,
-            MandatoryReviewKindField::at("MandatoryReviewKindField"),
+            select_field::<_, _, _, <MandatoryReviewKindField as RecordSelection>::Value, _, _>(EstateRecords, MandatoryReview, MandatoryReviewRecord, "MandatoryReviewKindField"),
         )
         .operation_write(
             operation,
-            MandatoryReviewStatusField::at("MandatoryReviewStatusField"),
+            select_field::<_, _, _, <MandatoryReviewStatusField as RecordSelection>::Value, _, _>(EstateRecords, MandatoryReview, MandatoryReviewRecord, "MandatoryReviewStatusField"),
         )
         .operation_link(operation, EmergencyRequester::reference())
         .operation_link(operation, EmergencyGrant::reference())
@@ -69,7 +74,12 @@ fn install_approval(
     install_lifecycle_reads(schema, operation)
         .operation_write(
             operation,
-            EmergencyAccessStatusField::at("EmergencyAccessStatusField"),
+            select_field::<_, _, _, <EmergencyAccessStatusField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EmergencyAccess,
+                EmergencyAccessRecord,
+                "EmergencyAccessStatusField",
+            ),
         )
         .operation_link(operation, EmergencyApprover::reference())
 }
@@ -81,15 +91,30 @@ fn install_close(
     install_lifecycle_reads(schema, operation)
         .operation_read_field(
             operation,
-            EmergencyAccessClosedAtField::at("EmergencyAccessClosedAtField"),
+            select_field::<_, _, _, <EmergencyAccessClosedAtField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EmergencyAccess,
+                EmergencyAccessRecord,
+                "EmergencyAccessClosedAtField",
+            ),
         )
         .operation_write(
             operation,
-            EmergencyAccessStatusField::at("EmergencyAccessStatusField"),
+            select_field::<_, _, _, <EmergencyAccessStatusField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EmergencyAccess,
+                EmergencyAccessRecord,
+                "EmergencyAccessStatusField",
+            ),
         )
         .operation_write(
             operation,
-            EmergencyAccessClosedAtField::at("EmergencyAccessClosedAtField"),
+            select_field::<_, _, _, <EmergencyAccessClosedAtField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EmergencyAccess,
+                EmergencyAccessRecord,
+                "EmergencyAccessClosedAtField",
+            ),
         )
 }
 
@@ -100,15 +125,15 @@ fn install_review(
     install_lifecycle_reads(schema, operation)
         .operation_read_field(
             operation,
-            MandatoryReviewReviewedAtField::at("MandatoryReviewReviewedAtField"),
+            select_field::<_, _, _, <MandatoryReviewReviewedAtField as RecordSelection>::Value, _, _>(EstateRecords, MandatoryReview, MandatoryReviewRecord, "MandatoryReviewReviewedAtField"),
         )
         .operation_write(
             operation,
-            MandatoryReviewStatusField::at("MandatoryReviewStatusField"),
+            select_field::<_, _, _, <MandatoryReviewStatusField as RecordSelection>::Value, _, _>(EstateRecords, MandatoryReview, MandatoryReviewRecord, "MandatoryReviewStatusField"),
         )
         .operation_write(
             operation,
-            MandatoryReviewReviewedAtField::at("MandatoryReviewReviewedAtField"),
+            select_field::<_, _, _, <MandatoryReviewReviewedAtField as RecordSelection>::Value, _, _>(EstateRecords, MandatoryReview, MandatoryReviewRecord, "MandatoryReviewReviewedAtField"),
         )
         .operation_link(operation, ReviewPrincipal::reference())
 }
@@ -134,35 +159,35 @@ where
         .operation_projection_work_budget(operation, 128)
         .operation_read_field(
             operation,
-            EmergencyAccessIdentityField::at("EmergencyAccessIdentityField"),
+            select_field::<_, _, _, <EmergencyAccessIdentityField as RecordSelection>::Value, _, _>(EstateRecords, EmergencyAccess, EmergencyAccessRecord, "EmergencyAccessIdentityField"),
         )
         .operation_read_field(
             operation,
-            EmergencyAccessReasonField::at("EmergencyAccessReasonField"),
+            select_field::<_, _, _, <EmergencyAccessReasonField as RecordSelection>::Value, _, _>(EstateRecords, EmergencyAccess, EmergencyAccessRecord, "EmergencyAccessReasonField"),
         )
         .operation_read_field(
             operation,
-            EmergencyAccessStatusField::at("EmergencyAccessStatusField"),
+            select_field::<_, _, _, <EmergencyAccessStatusField as RecordSelection>::Value, _, _>(EstateRecords, EmergencyAccess, EmergencyAccessRecord, "EmergencyAccessStatusField"),
         )
         .operation_read_field(
             operation,
-            EmergencyAccessIssuedAtField::at("EmergencyAccessIssuedAtField"),
+            select_field::<_, _, _, <EmergencyAccessIssuedAtField as RecordSelection>::Value, _, _>(EstateRecords, EmergencyAccess, EmergencyAccessRecord, "EmergencyAccessIssuedAtField"),
         )
         .operation_read_field(
             operation,
-            EmergencyAccessExpiresAtField::at("EmergencyAccessExpiresAtField"),
+            select_field::<_, _, _, <EmergencyAccessExpiresAtField as RecordSelection>::Value, _, _>(EstateRecords, EmergencyAccess, EmergencyAccessRecord, "EmergencyAccessExpiresAtField"),
         )
         .operation_read_field(
             operation,
-            MandatoryReviewIdentityField::at("MandatoryReviewIdentityField"),
+            select_field::<_, _, _, <MandatoryReviewIdentityField as RecordSelection>::Value, _, _>(EstateRecords, MandatoryReview, MandatoryReviewRecord, "MandatoryReviewIdentityField"),
         )
         .operation_read_field(
             operation,
-            MandatoryReviewKindField::at("MandatoryReviewKindField"),
+            select_field::<_, _, _, <MandatoryReviewKindField as RecordSelection>::Value, _, _>(EstateRecords, MandatoryReview, MandatoryReviewRecord, "MandatoryReviewKindField"),
         )
         .operation_read_field(
             operation,
-            MandatoryReviewStatusField::at("MandatoryReviewStatusField"),
+            select_field::<_, _, _, <MandatoryReviewStatusField as RecordSelection>::Value, _, _>(EstateRecords, MandatoryReview, MandatoryReviewRecord, "MandatoryReviewStatusField"),
         )
         .operation_read_relation(operation, EmergencyRequester::reference())
         .operation_read_relation(operation, EmergencyApprover::reference())

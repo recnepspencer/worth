@@ -1,5 +1,6 @@
 //! The correction grant has one scope and admits no delegation.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub(in super::super::super) fn declare<Schema: TopologySchemaBinding>(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,
 ) -> ApplicationSchemaDeclarationBuilder<Schema> {
@@ -48,7 +49,7 @@ where
     )
     .target(ApplicationCapabilityTargetDefinition::new(
         ApplicationCapabilityValueBinding::new(
-            CorrectionAction::at("CorrectionAction"),
+            select_field::<_, _, _, u64, _, _>(CorrectionGrantRecords, CorrectionGrant, CorrectionGrantFacts, "CorrectionAction"),
             encoded(action),
         ).unwrap(),
         ApplicationCapabilityRelationBinding::from_reference(
@@ -57,7 +58,7 @@ where
         ApplicationCapabilityRelationDimension::not_applicable(),
         ApplicationCapabilityFieldDimension::not_applicable(),
         ApplicationCapabilityValueBinding::new(
-            CorrectionPurpose::at("CorrectionPurpose"),
+            select_field::<_, _, _, u64, _, _>(CorrectionGrantRecords, CorrectionGrant, CorrectionGrantFacts, "CorrectionPurpose"),
             encoded(purpose),
         ).unwrap(),
     ))
@@ -66,19 +67,19 @@ where
         ApplicationCapabilityCardinalityDimension::One,
         ApplicationCapabilityCurrentnessDefinition::new(
             ApplicationCapabilityValueBinding::new(
-                CorrectionStatus::at("CorrectionStatus"),
+                select_field::<_, _, _, u64, _, _>(CorrectionGrantRecords, CorrectionGrant, CorrectionGrantFacts, "CorrectionStatus"),
                 scalar(),
             ).unwrap(),
             ApplicationCapabilityWorkflowDefinition::new(
-                ApplicationCapabilityFieldBinding::from_reference(CorrectionScopeKey::at("CorrectionScopeKey")).unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(BodyKey::at("BodyKey")).unwrap(),
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, String, _, _>(CorrectionGrantRecords, CorrectionGrant, CorrectionGrantFacts, "CorrectionScopeKey")).unwrap(),
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey")).unwrap(),
             ),
             ApplicationCapabilityValidityDefinition::new(
                 ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
                 ApplicationCapabilityFieldBinding::from_reference(
-                    CorrectionNotBefore::at("CorrectionNotBefore"),
+                    select_field::<_, _, _, u64, _, _>(CorrectionGrantRecords, CorrectionGrant, CorrectionGrantFacts, "CorrectionNotBefore"),
                 ).unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(CorrectionNotAfter::at("CorrectionNotAfter")).unwrap(),
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(CorrectionGrantRecords, CorrectionGrant, CorrectionGrantFacts, "CorrectionNotAfter")).unwrap(),
             ),
         ),
         CorrectionContext::<Schema>::reference(),
@@ -93,7 +94,7 @@ where
         ApplicationCapabilityRelationBinding::from_reference(
             CorrectionGrantee::reference::<Schema>(),
         ),
-        ApplicationCapabilityFieldBinding::from_reference(CorrectionDepth::at("CorrectionDepth")).unwrap(),
+        ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(CorrectionGrantRecords, CorrectionGrant, CorrectionGrantFacts, "CorrectionDepth")).unwrap(),
         CorrectionProvenance::<Schema>::reference(),
     ))
     .composition(ApplicationCapabilityComposition::new(

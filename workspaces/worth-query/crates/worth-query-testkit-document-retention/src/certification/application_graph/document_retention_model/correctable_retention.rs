@@ -1,6 +1,7 @@
 //! A guarded source operation with a separately admitted ordinary inverse.
 use super::workflow::operation_authorization;
 pub use super::{retention_entry::*, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::{application_operation::*, application_schema::*},
     *,
@@ -11,8 +12,8 @@ pub mod correction;
 pub use correction::RegisterReviewedRetention;
 
 worth_query_operation!(pub CorrectableRetention for DocumentRetentionSchema, input SetRetentionInputBinding; access {
- read_fields: [DocumentIdentityField::at("DocumentIdentityField"), DocumentRetentionField::at("DocumentRetentionField")];
- writes: [DocumentRetentionField::at("DocumentRetentionField")];
+ read_fields: [select_field::<_, _, _, String, _, _>(RetentionModel, Document, DocumentFacts, "DocumentIdentityField"), select_field::<_, _, _, u64, _, _>(RetentionModel, Document, DocumentFacts, "DocumentRetentionField")];
+ writes: [select_field::<_, _, _, u64, _, _>(RetentionModel, Document, DocumentFacts, "DocumentRetentionField")];
 });
 
 impl worth_query_decl::facade::application_schema::OperationRequiresAbility<CorrectableRetention>
@@ -49,12 +50,18 @@ impl ApplicationMutationBinding<Schema> for CorrectableRetentionBinding {
     const IDENTITY: &'static str = "document-retention.correctable-reviewed.v1";
     const HANDLER_IDENTITY: &'static str = "document-retention.correctable-reviewed-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "document-retention.correctable-reviewed-command.v1";
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::guarded(|| {
-            Reviewed::WORKFLOW_POSTURE.execution_requirements()
-        });
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        Schema,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::guarded(|| {
+        Reviewed::WORKFLOW_POSTURE.execution_requirements()
+    });
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -91,4 +98,7 @@ pub fn declare(
     schema.operation_projection_work_budget(CorrectableRetention::reference(), 8)
 }
 
-impl worth_query_decl::facade::application_schema::OperationWrites<CorrectableRetention> for DocumentRetentionField {}
+impl worth_query_decl::facade::application_schema::OperationWrites<CorrectableRetention>
+    for DocumentRetentionField
+{
+}

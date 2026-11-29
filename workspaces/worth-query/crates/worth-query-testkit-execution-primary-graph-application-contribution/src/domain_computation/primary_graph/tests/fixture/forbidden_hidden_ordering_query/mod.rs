@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_query::ApplicationQueryInfluenc
 use worth_query_declaration::facade::application_query::ApplicationQueryLaneEligibility;
 use worth_query_declaration::facade::application_query::ApplicationQueryOrderingDirection;
 use worth_query_declaration::facade::application_query::ApplicationQueryResultShapeBuilder;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::ApplicationEncodedScalarValue;
 use worth_query_declaration::worth_query_application_query;
 
@@ -15,7 +16,6 @@ use crate::domain_computation::primary_graph::tests::fixture::application_querie
 use crate::domain_computation::primary_graph::tests::fixture::application_queries::AccountSummaryResult;
 use crate::domain_computation::primary_graph::tests::fixture::capability::declaration::CapabilityDisclosure;
 use crate::domain_computation::primary_graph::tests::fixture::Account;
-use crate::domain_computation::primary_graph::tests::fixture::AccountLabel;
 use crate::domain_computation::primary_graph::tests::fixture::CapabilityDisclosureBinding;
 use crate::domain_computation::primary_graph::tests::fixture::IdentityExecutionSchema;
 use crate::domain_computation::primary_graph::tests::fixture::TouchAccountCapability;
@@ -55,7 +55,12 @@ pub fn forbidden_hidden_ordering_definition() -> ApplicationQueryDefinitionBuild
         TouchAccountCapability::reference(),
     )
     .use_field_by(
-        AccountLabel::at("AccountLabel"),
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountLabel",
+        ),
         encoded_disclosure(CapabilityDisclosure::AccountActivity),
         ApplicationQueryInfluenceContract::forbid_all(),
     )

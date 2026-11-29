@@ -7,10 +7,12 @@ use std::cell::Cell;
 use worth_query_decl::facade::{application_program::*, application_schema::*};
 use worth_query_host::facade::{
     application_installation::WorthQueryApplicationPreparationDenial, primary_graph::*,
-    worth_query_application_contribution,
+    worth_query_application_program,
 };
 
-fn refused_installation(switch: &'static std::thread::LocalKey<Cell<bool>>) -> WorthQueryPrimaryGraphInstallationDenial {
+fn refused_installation(
+    switch: &'static std::thread::LocalKey<Cell<bool>>,
+) -> WorthQueryPrimaryGraphInstallationDenial {
     switch.with(|value| value.set(true));
     let result = install();
     switch.with(|value| value.set(false));
@@ -42,7 +44,7 @@ fn a_body_action_whose_operation_has_no_authored_body_is_refused() {
     );
 }
 
-worth_query_application_contribution! {
+worth_query_application_program! {
     pub feature DuplicateRename<Schema> for TaskFeature => DuplicateRuntime {
         schema: |schema| { schema };
         body_action(RenameBinding, Renamed) {
@@ -62,7 +64,9 @@ fn a_body_action_declared_by_two_features_collides() {
     let declared = TasksDefinition::declare_members(board());
     assert!(declared.clone().build().is_ok());
     assert_eq!(
-        DuplicateRename::declare_members(declared).build().unwrap_err(),
+        DuplicateRename::declare_members(declared)
+            .build()
+            .unwrap_err(),
         ApplicationSchemaDeclarationDenial::DuplicateMember
     );
 }

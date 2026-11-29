@@ -4,11 +4,13 @@ use super::{
     schema::*,
     source_output_model::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::primary_graph::*;
 pub struct IssueHandler;
 impl OperationHandler<NumericSchema, IssueBinding> for IssueHandler {
-    fn declared_durable_capabilities(
-    ) -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> {
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
         Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
     }
 
@@ -17,11 +19,17 @@ impl OperationHandler<NumericSchema, IssueBinding> for IssueHandler {
         input: &Issue,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, IssueBinding>,
     ) -> Result<IssueDecision, HandlerFailure<MissingValue>> {
-        let root = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
+        let root = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            input.key.clone(),
+        ) {
             Ok(root) => root,
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
-        let serial = match reader.field(&root, Secondary::at("Secondary")) {
+        let serial = match reader.field(
+            &root,
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Secondary"),
+        ) {
             Ok(Some(value)) => value,
             Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
@@ -65,7 +73,11 @@ pub fn issue(
         .create_output::<Actual>(&actual)
         .map_err(HandlerExecutionDenial::new)?;
     writer
-        .write_field(&parent, Secondary::at("Secondary"), decision.serial + 1)
+        .write_field(
+            &parent,
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Secondary"),
+            decision.serial + 1,
+        )
         .map_err(HandlerExecutionDenial::new)?;
     Ok(Issued { key, decoy })
 }
@@ -83,22 +95,46 @@ pub fn create(
         )
         .map_err(HandlerExecutionDenial::new)?;
     writer
-        .initialize_field(&entity, Key::at("Key"), key.to_owned())
+        .initialize_field(
+            &entity,
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            key.to_owned(),
+        )
         .map_err(HandlerExecutionDenial::new)?;
     writer
-        .initialize_field(&entity, Primary::at("Primary"), Counter(payload))
+        .initialize_field(
+            &entity,
+            select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"),
+            Counter(payload),
+        )
         .map_err(HandlerExecutionDenial::new)?;
     writer
-        .initialize_field(&entity, Secondary::at("Secondary"), 0)
+        .initialize_field(
+            &entity,
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Secondary"),
+            0,
+        )
         .map_err(HandlerExecutionDenial::new)?;
     writer
-        .initialize_field(&entity, ReadEnabled::at("ReadEnabled"), true)
+        .initialize_field(
+            &entity,
+            select_field::<_, _, _, bool, _, _>(NumericModel, Number, NumberFacts, "ReadEnabled"),
+            true,
+        )
         .map_err(HandlerExecutionDenial::new)?;
     writer
-        .initialize_field(&entity, Ceiling::at("Ceiling"), 1000)
+        .initialize_field(
+            &entity,
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"),
+            1000,
+        )
         .map_err(HandlerExecutionDenial::new)?;
     writer
-        .initialize_field(&entity, Calculated::at("Calculated"), 0)
+        .initialize_field(
+            &entity,
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
+            0,
+        )
         .map_err(HandlerExecutionDenial::new)?;
     Ok(entity)
 }
@@ -108,8 +144,9 @@ pub fn record_contacts() -> usize {
     RECORDS.load(std::sync::atomic::Ordering::Relaxed)
 }
 impl OperationHandler<NumericSchema, RecordBinding> for RecordHandler {
-    fn declared_durable_capabilities(
-    ) -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> {
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
         Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
     }
 
@@ -117,13 +154,22 @@ impl OperationHandler<NumericSchema, RecordBinding> for RecordHandler {
         &self,
         input: &Record,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, RecordBinding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Number>, HandlerFailure<MissingValue>> {
+    ) -> Result<
+        WorthQueryInvariantMutationTarget<NumericSchema, Number>,
+        HandlerFailure<MissingValue>,
+    > {
         RECORDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let entity = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
+        let entity = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            input.key.clone(),
+        ) {
             Ok(e) => e,
             Err(e) => return Err(HandlerFailure::Execution(e)),
         };
-        match reader.field(&entity, Primary::at("Primary")) {
+        match reader.field(
+            &entity,
+            select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"),
+        ) {
             Ok(Some(_)) => {}
             Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
             Err(e) => return Err(HandlerFailure::Execution(e)),
@@ -143,7 +189,11 @@ impl OperationHandler<NumericSchema, RecordBinding> for RecordHandler {
             Ok(e) => e,
             Err(e) => return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(e))),
         };
-        match writer.write_field(&entity, Primary::at("Primary"), Counter(input.payload)) {
+        match writer.write_field(
+            &entity,
+            select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"),
+            Counter(input.payload),
+        ) {
             Ok(()) => Ok(Recorded {
                 original_key: input.original_key.clone(),
                 payload: input.payload,
@@ -154,8 +204,9 @@ impl OperationHandler<NumericSchema, RecordBinding> for RecordHandler {
 }
 pub struct RetireHandler;
 impl OperationHandler<NumericSchema, RetireBinding> for RetireHandler {
-    fn declared_durable_capabilities(
-    ) -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> {
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
         Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
     }
 
@@ -163,8 +214,14 @@ impl OperationHandler<NumericSchema, RetireBinding> for RetireHandler {
         &self,
         input: &Retire,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, RetireBinding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Number>, HandlerFailure<MissingValue>> {
-        let entity = match reader.resolve_entity(Key::at("Key"), input.output_key.clone()) {
+    ) -> Result<
+        WorthQueryInvariantMutationTarget<NumericSchema, Number>,
+        HandlerFailure<MissingValue>,
+    > {
+        let entity = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            input.output_key.clone(),
+        ) {
             Ok(e) => e,
             Err(e) => return Err(HandlerFailure::Execution(e)),
         };

@@ -1,6 +1,8 @@
 //! A native Relational writer that is not Query moves a generated output.
 
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 #[cfg(test)]
 mod serial {
@@ -25,7 +27,12 @@ mod serial {
                 .unwrap()
                 .resolve_entity(
                     phase,
-                    BodyKey::at("BodyKey"),
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
                     ring[1].0.clone(),
                     &scope,
                     primary_graph::WorthQueryPrincipalResolutionMode::Certification,
@@ -37,7 +44,12 @@ mod serial {
             .publish_native_field_write_for_test(
                 branch,
                 record,
-                Length::at("Length"),
+                select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    Geometry,
+                    "Length",
+                ),
                 length(44),
                 &scope,
             )

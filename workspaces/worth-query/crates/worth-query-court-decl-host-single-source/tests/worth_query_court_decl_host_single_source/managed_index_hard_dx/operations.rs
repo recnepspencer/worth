@@ -2,8 +2,8 @@
 use super::schema::*;
 use worth_foundational::facade::WorthValue;
 use worth_query_decl::facade::{
-    application_operation::*, application_schema::*, worth_query_mutation_binding,
-    worth_query_operation, worth_query_structured_value_binding,
+    application_operation::*, application_schema::*, worth_query_mutation_binding, worth_query_operation,
+    worth_query_structured_value_binding,
 };
 use worth_query_host::facade::primary_graph::*;
 
@@ -20,13 +20,7 @@ pub struct AssetSpec {
 }
 
 impl AssetSpec {
-    pub fn i64_only(
-        key: u64,
-        title: impl Into<String>,
-        interval: (i64, i64),
-        min: [i64; 3],
-        max: [i64; 3],
-    ) -> Self {
+    pub fn i64_only(key: u64, title: impl Into<String>, interval: (i64, i64), min: [i64; 3], max: [i64; 3]) -> Self {
         Self {
             key,
             title: title.into(),
@@ -58,22 +52,22 @@ worth_query_structured_value_binding!(pub CreateAssetInput for CreateAsset {
 worth_query_operation!(pub CreateAssetOp for ShopFloorSchema, input CreateAssetInput;
     access {
         read_entities: [Floor];
-        read_fields: [FloorId::at("FloorId")];
+        read_fields: [FloorFactsRow::select_floor_id()];
         writes: [
-            AssetKey::at("AssetKey"),
-            Title::at("Title"),
-            StartMin::at("StartMin"),
-            EndMin::at("EndMin"),
-            MinX::at("MinX"),
-            MinY::at("MinY"),
-            MinZ::at("MinZ"),
-            MaxX::at("MaxX"),
-            MaxY::at("MaxY"),
-            MaxZ::at("MaxZ"),
-            FminX::at("FminX"),
-            FminY::at("FminY"),
-            FmaxX::at("FmaxX"),
-            FmaxY::at("FmaxY")
+            AssetFactsRow::select_asset_key(),
+            AssetFactsRow::select_title(),
+            AssetFactsRow::select_start_min(),
+            AssetFactsRow::select_end_min(),
+            AssetFactsRow::select_min_x(),
+            AssetFactsRow::select_min_y(),
+            AssetFactsRow::select_min_z(),
+            AssetFactsRow::select_max_x(),
+            AssetFactsRow::select_max_y(),
+            AssetFactsRow::select_max_z(),
+            AssetFactsRow::select_fmin_x(),
+            AssetFactsRow::select_fmin_y(),
+            AssetFactsRow::select_fmax_x(),
+            AssetFactsRow::select_fmax_y()
         ];
         creates: [Asset];
         links: [ContainsAsset];
@@ -88,7 +82,7 @@ worth_query_mutation_binding!(pub CreateAssetBinding for CreateAsset, schema Sho
     decision WorthQueryInvariantMutationTarget<ShopFloorSchema, Floor>,
     handler identity "hard_dx.shop.create_handler.v1", program required,
     outputs NoApplicationMutationOutputs,
-    scope FloorId, field FloorId::at("FloorId"), value create_scope,
+    scope FloorId, field FloorFactsRow::select_floor_id(), value create_scope,
 );
 pub struct CreateAssetHandler;
 impl OperationHandler<ShopFloorSchema, CreateAssetBinding> for CreateAssetHandler {
@@ -99,12 +93,10 @@ impl OperationHandler<ShopFloorSchema, CreateAssetBinding> for CreateAssetHandle
         &self,
         input: &CreateAsset,
         reader: &mut DecisionReader<'_, '_, '_, ShopFloorSchema, CreateAssetBinding>,
-    ) -> Result<
-        WorthQueryInvariantMutationTarget<ShopFloorSchema, Floor>,
-        HandlerFailure<WorthQueryOperationBodyDenial>,
-    > {
+    ) -> Result<WorthQueryInvariantMutationTarget<ShopFloorSchema, Floor>, HandlerFailure<WorthQueryOperationBodyDenial>>
+    {
         let result = reader
-            .resolve_entity(FloorId::at("FloorId"), input.floor.clone())
+            .resolve_entity(FloorFactsRow::select_floor_id(), input.floor.clone())
             .and_then(|fl| {
                 reader.entity(&fl, Floor::reference())?;
                 reader.mutation_target(&fl)
@@ -122,24 +114,23 @@ impl OperationHandler<ShopFloorSchema, CreateAssetBinding> for CreateAssetHandle
     ) -> Result<(), HandlerFailure<WorthQueryOperationBodyDenial>> {
         let result = (|| {
             let fl = writer.projected_entity(&fl_target)?;
-            let key =
-                WorthQueryApplicationEntityKey::new(format!("asset-{}", input.spec.key)).unwrap();
+            let key = WorthQueryApplicationEntityKey::new(format!("asset-{}", input.spec.key)).unwrap();
             let asset = writer.create_entity_in_context(&fl, Asset::reference(), key)?;
             let s = &input.spec;
-            writer.initialize_field(&asset, AssetKey::at("AssetKey"), s.key)?;
-            writer.initialize_field(&asset, Title::at("Title"), s.title.clone())?;
-            writer.initialize_field(&asset, StartMin::at("StartMin"), s.start_min)?;
-            writer.initialize_field(&asset, EndMin::at("EndMin"), s.end_min)?;
-            writer.initialize_field(&asset, MinX::at("MinX"), s.min[0])?;
-            writer.initialize_field(&asset, MinY::at("MinY"), s.min[1])?;
-            writer.initialize_field(&asset, MinZ::at("MinZ"), s.min[2])?;
-            writer.initialize_field(&asset, MaxX::at("MaxX"), s.max[0])?;
-            writer.initialize_field(&asset, MaxY::at("MaxY"), s.max[1])?;
-            writer.initialize_field(&asset, MaxZ::at("MaxZ"), s.max[2])?;
-            writer.initialize_field(&asset, FminX::at("FminX"), CanonicalF64(s.fmin_bits[0]))?;
-            writer.initialize_field(&asset, FminY::at("FminY"), CanonicalF64(s.fmin_bits[1]))?;
-            writer.initialize_field(&asset, FmaxX::at("FmaxX"), CanonicalF64(s.fmax_bits[0]))?;
-            writer.initialize_field(&asset, FmaxY::at("FmaxY"), CanonicalF64(s.fmax_bits[1]))?;
+            writer.initialize_field(&asset, AssetFactsRow::select_asset_key(), s.key)?;
+            writer.initialize_field(&asset, AssetFactsRow::select_title(), s.title.clone())?;
+            writer.initialize_field(&asset, AssetFactsRow::select_start_min(), s.start_min)?;
+            writer.initialize_field(&asset, AssetFactsRow::select_end_min(), s.end_min)?;
+            writer.initialize_field(&asset, AssetFactsRow::select_min_x(), s.min[0])?;
+            writer.initialize_field(&asset, AssetFactsRow::select_min_y(), s.min[1])?;
+            writer.initialize_field(&asset, AssetFactsRow::select_min_z(), s.min[2])?;
+            writer.initialize_field(&asset, AssetFactsRow::select_max_x(), s.max[0])?;
+            writer.initialize_field(&asset, AssetFactsRow::select_max_y(), s.max[1])?;
+            writer.initialize_field(&asset, AssetFactsRow::select_max_z(), s.max[2])?;
+            writer.initialize_field(&asset, AssetFactsRow::select_fmin_x(), CanonicalF64(s.fmin_bits[0]))?;
+            writer.initialize_field(&asset, AssetFactsRow::select_fmin_y(), CanonicalF64(s.fmin_bits[1]))?;
+            writer.initialize_field(&asset, AssetFactsRow::select_fmax_x(), CanonicalF64(s.fmax_bits[0]))?;
+            writer.initialize_field(&asset, AssetFactsRow::select_fmax_y(), CanonicalF64(s.fmax_bits[1]))?;
             writer.link(
                 ContainsAsset::reference(),
                 format!("contains-{}", input.spec.key),
@@ -167,35 +158,35 @@ worth_query_operation!(pub UpdateAssetOp for ShopFloorSchema, input UpdateAssetI
     access {
         read_entities: [Asset];
         read_fields: [
-            AssetKey::at("AssetKey"),
-            Title::at("Title"),
-            StartMin::at("StartMin"),
-            EndMin::at("EndMin"),
-            MinX::at("MinX"),
-            MinY::at("MinY"),
-            MinZ::at("MinZ"),
-            MaxX::at("MaxX"),
-            MaxY::at("MaxY"),
-            MaxZ::at("MaxZ"),
-            FminX::at("FminX"),
-            FminY::at("FminY"),
-            FmaxX::at("FmaxX"),
-            FmaxY::at("FmaxY")
+            AssetFactsRow::select_asset_key(),
+            AssetFactsRow::select_title(),
+            AssetFactsRow::select_start_min(),
+            AssetFactsRow::select_end_min(),
+            AssetFactsRow::select_min_x(),
+            AssetFactsRow::select_min_y(),
+            AssetFactsRow::select_min_z(),
+            AssetFactsRow::select_max_x(),
+            AssetFactsRow::select_max_y(),
+            AssetFactsRow::select_max_z(),
+            AssetFactsRow::select_fmin_x(),
+            AssetFactsRow::select_fmin_y(),
+            AssetFactsRow::select_fmax_x(),
+            AssetFactsRow::select_fmax_y()
         ];
         writes: [
-            Title::at("Title"),
-            StartMin::at("StartMin"),
-            EndMin::at("EndMin"),
-            MinX::at("MinX"),
-            MinY::at("MinY"),
-            MinZ::at("MinZ"),
-            MaxX::at("MaxX"),
-            MaxY::at("MaxY"),
-            MaxZ::at("MaxZ"),
-            FminX::at("FminX"),
-            FminY::at("FminY"),
-            FmaxX::at("FmaxX"),
-            FmaxY::at("FmaxY")
+            AssetFactsRow::select_title(),
+            AssetFactsRow::select_start_min(),
+            AssetFactsRow::select_end_min(),
+            AssetFactsRow::select_min_x(),
+            AssetFactsRow::select_min_y(),
+            AssetFactsRow::select_min_z(),
+            AssetFactsRow::select_max_x(),
+            AssetFactsRow::select_max_y(),
+            AssetFactsRow::select_max_z(),
+            AssetFactsRow::select_fmin_x(),
+            AssetFactsRow::select_fmin_y(),
+            AssetFactsRow::select_fmax_x(),
+            AssetFactsRow::select_fmax_y()
         ];
     }
 );
@@ -208,7 +199,7 @@ worth_query_mutation_binding!(pub UpdateAssetBinding for UpdateAsset, schema Sho
     decision WorthQueryInvariantMutationTarget<ShopFloorSchema, Asset>,
     handler identity "hard_dx.shop.update_handler.v1", program required,
     outputs NoApplicationMutationOutputs,
-    scope AssetKey, field AssetKey::at("AssetKey"), value update_scope,
+    scope AssetKey, field AssetFactsRow::select_asset_key(), value update_scope,
 );
 pub struct UpdateAssetHandler;
 
@@ -236,14 +227,12 @@ impl OperationHandler<ShopFloorSchema, UpdateAssetBinding> for UpdateAssetHandle
         &self,
         input: &UpdateAsset,
         reader: &mut DecisionReader<'_, '_, '_, ShopFloorSchema, UpdateAssetBinding>,
-    ) -> Result<
-        WorthQueryInvariantMutationTarget<ShopFloorSchema, Asset>,
-        HandlerFailure<WorthQueryOperationBodyDenial>,
-    > {
+    ) -> Result<WorthQueryInvariantMutationTarget<ShopFloorSchema, Asset>, HandlerFailure<WorthQueryOperationBodyDenial>>
+    {
         // No discarded reads: `write_target` observes the pre-image of every
         // field this operation declares both readable and writable.
         let result = reader
-            .resolve_entity(AssetKey::at("AssetKey"), input.key)
+            .resolve_entity(AssetFactsRow::select_asset_key(), input.key)
             .and_then(|a| {
                 reader.entity(&a, Asset::reference())?;
                 reader.write_target(&a)
@@ -263,19 +252,19 @@ impl OperationHandler<ShopFloorSchema, UpdateAssetBinding> for UpdateAssetHandle
         let result = (|| {
             let asset = writer.projected_entity(&target)?;
             let s = &input.spec;
-            writer.write_field(&asset, Title::at("Title"), s.title.clone())?;
-            writer.write_field(&asset, StartMin::at("StartMin"), s.start_min)?;
-            writer.write_field(&asset, EndMin::at("EndMin"), s.end_min)?;
-            writer.write_field(&asset, MinX::at("MinX"), s.min[0])?;
-            writer.write_field(&asset, MinY::at("MinY"), s.min[1])?;
-            writer.write_field(&asset, MinZ::at("MinZ"), s.min[2])?;
-            writer.write_field(&asset, MaxX::at("MaxX"), s.max[0])?;
-            writer.write_field(&asset, MaxY::at("MaxY"), s.max[1])?;
-            writer.write_field(&asset, MaxZ::at("MaxZ"), s.max[2])?;
-            writer.write_field(&asset, FminX::at("FminX"), CanonicalF64(s.fmin_bits[0]))?;
-            writer.write_field(&asset, FminY::at("FminY"), CanonicalF64(s.fmin_bits[1]))?;
-            writer.write_field(&asset, FmaxX::at("FmaxX"), CanonicalF64(s.fmax_bits[0]))?;
-            writer.write_field(&asset, FmaxY::at("FmaxY"), CanonicalF64(s.fmax_bits[1]))
+            writer.write_field(&asset, AssetFactsRow::select_title(), s.title.clone())?;
+            writer.write_field(&asset, AssetFactsRow::select_start_min(), s.start_min)?;
+            writer.write_field(&asset, AssetFactsRow::select_end_min(), s.end_min)?;
+            writer.write_field(&asset, AssetFactsRow::select_min_x(), s.min[0])?;
+            writer.write_field(&asset, AssetFactsRow::select_min_y(), s.min[1])?;
+            writer.write_field(&asset, AssetFactsRow::select_min_z(), s.min[2])?;
+            writer.write_field(&asset, AssetFactsRow::select_max_x(), s.max[0])?;
+            writer.write_field(&asset, AssetFactsRow::select_max_y(), s.max[1])?;
+            writer.write_field(&asset, AssetFactsRow::select_max_z(), s.max[2])?;
+            writer.write_field(&asset, AssetFactsRow::select_fmin_x(), CanonicalF64(s.fmin_bits[0]))?;
+            writer.write_field(&asset, AssetFactsRow::select_fmin_y(), CanonicalF64(s.fmin_bits[1]))?;
+            writer.write_field(&asset, AssetFactsRow::select_fmax_x(), CanonicalF64(s.fmax_bits[0]))?;
+            writer.write_field(&asset, AssetFactsRow::select_fmax_y(), CanonicalF64(s.fmax_bits[1]))
         })();
         match result {
             Ok(()) => Ok(()),
@@ -296,7 +285,7 @@ worth_query_structured_value_binding!(pub DeleteAssetInput for DeleteAsset {
 worth_query_operation!(pub DeleteAssetOp for ShopFloorSchema, input DeleteAssetInput;
     access {
         read_entities: [Floor, Asset];
-        read_fields: [FloorId::at("FloorId"), AssetKey::at("AssetKey")];
+        read_fields: [FloorFactsRow::select_floor_id(), AssetFactsRow::select_asset_key()];
         read_relations: [ContainsAsset];
         deletes: [Asset];
         unlinks: [ContainsAsset];
@@ -315,7 +304,7 @@ worth_query_mutation_binding!(pub DeleteAssetBinding for DeleteAsset, schema Sho
     decision DeleteDecision,
     handler identity "hard_dx.shop.delete_handler.v1", program required,
     outputs NoApplicationMutationOutputs,
-    scope FloorId, field FloorId::at("FloorId"), value delete_scope,
+    scope FloorId, field FloorFactsRow::select_floor_id(), value delete_scope,
 );
 pub struct DeleteAssetHandler;
 impl OperationHandler<ShopFloorSchema, DeleteAssetBinding> for DeleteAssetHandler {
@@ -328,8 +317,8 @@ impl OperationHandler<ShopFloorSchema, DeleteAssetBinding> for DeleteAssetHandle
         reader: &mut DecisionReader<'_, '_, '_, ShopFloorSchema, DeleteAssetBinding>,
     ) -> Result<DeleteDecision, HandlerFailure<WorthQueryOperationBodyDenial>> {
         let result = (|| {
-            let floor = reader.resolve_entity(FloorId::at("FloorId"), input.floor.clone())?;
-            let asset = reader.resolve_entity(AssetKey::at("AssetKey"), input.key)?;
+            let floor = reader.resolve_entity(FloorFactsRow::select_floor_id(), input.floor.clone())?;
+            let asset = reader.resolve_entity(AssetFactsRow::select_asset_key(), input.key)?;
             reader.entity(&floor, Floor::reference())?;
             reader.entity(&asset, Asset::reference())?;
             reader

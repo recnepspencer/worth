@@ -1,6 +1,7 @@
 //! Only actual sealed adoption custody constructs the ordinary result-recording command.
 use super::super::{application::candidate::adoption::Adopted, schema::*};
 use super::{data::*, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::{application_entry::WorthQuerySourceCompletion, primary_graph::*};
 mod handler;
@@ -81,7 +82,7 @@ worth_query_mutation_binding!(pub Binding for RecordResult,schema Schema,
     workflow_requirements ApplicationWorkflowExecutionRequirements::not_applicable(),outputs NoApplicationMutationOutputs,
     principal PrincipalBinding,mapping ExternalMapping,principal_entity Principal,
     principal_identity u64,identity_binding U64ApplicationValueBinding,
-    scope ModelName, field ModelName::at("ModelName"),value model,
+    scope ModelName, field select_field::<_, _, _, String, _, _>(ProposalRecords, Model, crate::proposal_acceptance::schema::storage_model::ModelFacts, "ModelName"),value model,
 );
 pub fn declare(
     builder: ApplicationSchemaDeclarationBuilder<Schema>,
@@ -90,14 +91,54 @@ pub fn declare(
     builder
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 16)
-        .operation_read_field(op, ModelName::at("ModelName"))
-        .operation_read_field(op, ClaimData::at("ClaimData"))
-        .operation_read_field(op, ResultData::at("ResultData"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                ProposalRecords,
+                Model,
+                crate::proposal_acceptance::schema::storage_model::ModelFacts,
+                "ModelName",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, StoredClaim, _, _>(
+                ProposalRecords,
+                AcceptanceClaim,
+                crate::proposal_acceptance::schema::storage_model::ClaimFacts,
+                "ClaimData",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, StoredResult, _, _>(
+                ProposalRecords,
+                AcceptanceResult,
+                crate::proposal_acceptance::schema::storage_model::ResultFacts,
+                "ResultData",
+            ),
+        )
         .operation_read_relation(op, ModelClaim::reference())
         .operation_read_relation(op, ModelResult::reference())
         .operation_create(op, AcceptanceResult::reference())
-        .operation_write(op, ResultName::at("ResultName"))
-        .operation_write(op, ResultData::at("ResultData"))
+        .operation_write(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                ProposalRecords,
+                AcceptanceResult,
+                crate::proposal_acceptance::schema::storage_model::ResultFacts,
+                "ResultName",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, StoredResult, _, _>(
+                ProposalRecords,
+                AcceptanceResult,
+                crate::proposal_acceptance::schema::storage_model::ResultFacts,
+                "ResultData",
+            ),
+        )
         .operation_link(op, ModelResult::reference())
         .application_mutation_binding::<Binding>()
 }

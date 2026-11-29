@@ -1,8 +1,4 @@
 //! Move-only native cleanup and business evidence; the native issuer decides release.
-#![allow(
-    clippy::result_large_err,
-    reason = "Native cleanup refusal returns the original move-only owner and business evidence without allocation"
-)]
 
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryRequestScope,
@@ -58,11 +54,11 @@ impl BankManagedCleanup {
     pub fn release_in_advancement(
         self,
         phase: &WorthQueryAdvancementPhase<'_>,
-    ) -> Result<BankReleasedManagedCleanup, Self> {
+    ) -> Result<BankReleasedManagedCleanup, Box<Self>> {
         let Self { business, native } = self;
         match native.retry_in_advancement(phase) {
             Ok(receipt) => Ok(BankReleasedManagedCleanup { business, receipt }),
-            Err(native) => Err(Self { business, native }),
+            Err(native) => Err(Box::new(Self { business, native })),
         }
     }
     /// Admission refusal never captures or drops this owner inside an unexecuted callback.
@@ -70,7 +66,7 @@ impl BankManagedCleanup {
         self,
         runtime: &crate::BankIdentityRuntime,
         scope: &WorthQueryRequestScope,
-    ) -> Result<BankReleasedManagedCleanup, (Self, Option<WorthQueryAdvancementDenial>)> {
+    ) -> Result<BankReleasedManagedCleanup, (Box<Self>, Option<WorthQueryAdvancementDenial>)> {
         let mut owner = Some(self);
         match runtime.with_application_advancement(scope, |phase| {
             owner
@@ -80,7 +76,10 @@ impl BankManagedCleanup {
         }) {
             Ok(Ok(receipt)) => Ok(receipt),
             Ok(Err(owner)) => Err((owner, None)),
-            Err(denial) => Err((owner.expect("refusal precedes callback"), Some(denial))),
+            Err(denial) => Err((
+                Box::new(owner.expect("refusal precedes callback")),
+                Some(denial),
+            )),
         }
     }
 }

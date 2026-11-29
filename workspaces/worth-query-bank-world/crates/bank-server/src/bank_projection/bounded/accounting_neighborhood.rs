@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use bank_domain::accounting::{BankJournalEntry, BankPosting};
 use bank_domain::model::JournalEntryId;
@@ -25,8 +26,15 @@ impl BoundedProjectionState {
 
         JournalReversal: OperationReads<Operation>,
     {
-        let journal =
-            reader.resolve_entity(JournalIdentityField::at("JournalIdentityField"), id)?;
+        let journal = reader.resolve_entity(
+            select_field::<_, _, _, <JournalIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                JournalEntry,
+                JournalIdentity,
+                "JournalIdentityField",
+            ),
+            id,
+        )?;
         let mut journals = BTreeSet::from([journal]);
         let incoming = self.projected_relations_to(
             reader,
@@ -67,19 +75,40 @@ impl BoundedProjectionState {
                 self.projected_field(
                     reader,
                     &journal,
-                    JournalIdentityField::at("JournalIdentityField"),
+                    select_field::<_, _, _, <JournalIdentityField as RecordSelection>::Value, _, _>(
+                        PaymentRecords,
+                        JournalEntry,
+                        JournalIdentity,
+                        "JournalIdentityField",
+                    ),
                 )?,
                 "JournalIdentityField",
             )?;
-            let canonical =
-                reader.resolve_entity(JournalIdentityField::at("JournalIdentityField"), id)?;
+            let canonical = reader.resolve_entity(
+                select_field::<_, _, _, <JournalIdentityField as RecordSelection>::Value, _, _>(
+                    PaymentRecords,
+                    JournalEntry,
+                    JournalIdentity,
+                    "JournalIdentityField",
+                ),
+                id,
+            )?;
             if canonical != journal {
                 return Err(BankProjectionDenial::AmbiguousRelation(
                     "JournalIdentityField",
                 ));
             }
             let purpose = required(
-                self.projected_field(reader, &journal, JournalPurpose::at("JournalPurpose"))?,
+                self.projected_field(
+                    reader,
+                    &journal,
+                    select_field::<_, _, _, <JournalPurpose as RecordSelection>::Value, _, _>(
+                        PaymentRecords,
+                        JournalEntry,
+                        JournalState,
+                        "JournalPurpose",
+                    ),
+                )?,
                 "JournalPurpose",
             )?;
             let relations =
@@ -137,19 +166,40 @@ impl BoundedProjectionState {
             self.projected_field(
                 reader,
                 posting,
-                PostingIdentityField::at("PostingIdentityField"),
+                select_field::<_, _, _, <PostingIdentityField as RecordSelection>::Value, _, _>(
+                    PaymentRecords,
+                    Posting,
+                    PostingIdentity,
+                    "PostingIdentityField",
+                ),
             )?,
             "PostingIdentityField",
         )?;
-        let canonical =
-            reader.resolve_entity(PostingIdentityField::at("PostingIdentityField"), id)?;
+        let canonical = reader.resolve_entity(
+            select_field::<_, _, _, <PostingIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                Posting,
+                PostingIdentity,
+                "PostingIdentityField",
+            ),
+            id,
+        )?;
         if &canonical != posting {
             return Err(BankProjectionDenial::AmbiguousRelation(
                 "PostingIdentityField",
             ));
         }
         let purpose = required(
-            self.projected_field(reader, posting, Purpose::at("Purpose"))?,
+            self.projected_field(
+                reader,
+                posting,
+                select_field::<_, _, _, <Purpose as RecordSelection>::Value, _, _>(
+                    PaymentRecords,
+                    Posting,
+                    PostingValue,
+                    "Purpose",
+                ),
+            )?,
             "Purpose",
         )?;
         if purpose != journal_purpose {
@@ -170,11 +220,29 @@ impl BoundedProjectionState {
         Ok(BankPosting::from_projection(
             id,
             required(
-                self.projected_field(reader, account.to(), AccountIdentity::at("AccountIdentity"))?,
+                self.projected_field(
+                    reader,
+                    account.to(),
+                    select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                        AccountRecords,
+                        Account,
+                        Identity,
+                        "AccountIdentity",
+                    ),
+                )?,
                 "AccountIdentity",
             )?,
             required(
-                self.projected_field(reader, posting, PostingAmount::at("PostingAmount"))?,
+                self.projected_field(
+                    reader,
+                    posting,
+                    select_field::<_, _, _, <PostingAmount as RecordSelection>::Value, _, _>(
+                        PaymentRecords,
+                        Posting,
+                        PostingValue,
+                        "PostingAmount",
+                    ),
+                )?,
                 "PostingAmount",
             )?,
         ))
@@ -197,7 +265,12 @@ where
             state.projected_field(
                 reader,
                 reversal.to(),
-                JournalIdentityField::at("JournalIdentityField"),
+                select_field::<_, _, _, <JournalIdentityField as RecordSelection>::Value, _, _>(
+                    PaymentRecords,
+                    JournalEntry,
+                    JournalIdentity,
+                    "JournalIdentityField",
+                ),
             )?,
             "JournalIdentityField",
         )

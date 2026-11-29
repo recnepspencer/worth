@@ -2,6 +2,8 @@
 mod storage_model;
 use super::*;
 pub use storage_model::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::application_schema::fragment::{self, *};
 #[derive(Clone, Copy)]
 pub struct Schema;
@@ -79,16 +81,31 @@ impl Actor {
             "Actor",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalId::at("ExternalId"),
+                    select_field::<_, _, _, <ExternalId as RecordSelection>::Value, _, _>(
+                        SourceModel,
+                        Mapping,
+                        MappingFacts,
+                        "ExternalId",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    Status::at("Status"),
+                    select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+                        SourceModel,
+                        Mapping,
+                        MappingFacts,
+                        "Status",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalId::at("PrincipalId"),
+                    select_field::<_, _, _, u64, _, _>(
+                        SourceModel,
+                        Principal,
+                        PrincipalFacts,
+                        "PrincipalId",
+                    ),
                 ),
             },
         )

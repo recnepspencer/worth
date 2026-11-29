@@ -5,11 +5,13 @@ use super::{
     composite_definition_runtime::{Clock, Conditional, Predicate},
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::primary_graph::*;
 pub struct Handler;
 impl OperationHandler<NumericSchema, Binding> for Handler {
-    fn declared_durable_capabilities(
-    ) -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> {
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
         Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
     }
 
@@ -19,8 +21,19 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
     ) -> Result<Decision, HandlerFailure<Missing>> {
         let result = (|| {
-            let root = reader.resolve_entity(Key::at("Key"), input.key.clone())?;
-            reader.field(&root, Primary::at("Primary"))?;
+            let root = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+                input.key.clone(),
+            )?;
+            reader.field(
+                &root,
+                select_field::<_, _, _, Counter, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "Primary",
+                ),
+            )?;
             reader
                 .reader()
                 .require_decision_field(&root, DefinitionRevision::at("DefinitionRevision"))
@@ -45,7 +58,16 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
     ) -> Result<Changed, HandlerFailure<Missing>> {
         let result = (|| {
             let target = writer.projected_entity(&decision.target)?;
-            writer.write_field(&target, Primary::at("Primary"), Counter(input.value))?;
+            writer.write_field(
+                &target,
+                select_field::<_, _, _, Counter, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "Primary",
+                ),
+                Counter(input.value),
+            )?;
             writer.write_field(
                 &target,
                 DefinitionRevision::at("DefinitionRevision"),
@@ -55,10 +77,15 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         })();
         match result {
             Ok(()) => Ok(Changed),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }
 
 impl worth_query_decl::facade::application_schema::OperationWrites<ChangeDefinition> for Primary {}
-impl worth_query_decl::facade::application_schema::OperationWrites<ChangeDefinition> for DefinitionRevision {}
+impl worth_query_decl::facade::application_schema::OperationWrites<ChangeDefinition>
+    for DefinitionRevision
+{
+}

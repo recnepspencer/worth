@@ -33,13 +33,13 @@ impl BankApprovedPaymentWorkflow<'_, '_, '_> {
             .without_source()
             .idempotency(command_key)
             .prepare_workflow_advance(self.runtime.approved_payment_workflow_runtime(), instance)
-            .map_err(BankApprovedPaymentWorkflowError::Advance)?
+            .map_err(|cause| BankApprovedPaymentWorkflowError::Advance(Box::new(cause)))?
             .condition(required)
             .operand::<PaymentAmountQueryBinding, _>(
                 crate::application_definition::APPROVAL_LIMIT_OPERAND,
                 amount,
             )
             .accept()
-            .map_err(BankApprovedPaymentWorkflowError::ConditionAcceptance)
+            .map_err(|cause| BankApprovedPaymentWorkflowError::ConditionAcceptance(Box::new(cause)))
     }
 }

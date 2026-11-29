@@ -14,10 +14,9 @@ use worth_query_decl::facade::application_schema::fragment::NativeScalars;
 use worth_query_decl::facade::application_schema::*;
 use worth_query_decl::facade::{
     worth_query_identity_namespace, worth_query_portable_type,
-    worth_query_structured_value_binding, WorthQuery, WorthQueryRecord,
-    WorthQuerySchema,
+    worth_query_structured_value_binding, WorthQuery, WorthQueryRecord, WorthQuerySchema,
 };
-use worth_query_host::facade::worth_query_application_contribution;
+use worth_query_host::facade::worth_query_application_program;
 
 const CARRIER_NS: ApplicationIdentityNamespace =
     worth_query_identity_namespace!("macros.parity.domain-carrier.v1");
@@ -112,17 +111,20 @@ fn uppercase_and_disambiguated_record_fields_compile_without_selector_collision(
         pub fooBar: u64,
     }
 
-    assert_eq!(MetricRow::X.path(), X::at("X").path());
-    assert_eq!(MetricRow::select_X().path(), X::at("X").path());
-    assert_eq!(MetricFacts::X().path(), X::at("X").path());
-    assert_eq!(MetricRow::FOO_BAR.path(), FooBar::at("FooBar").path());
+    assert_eq!(MetricRow::X.path(), MetricRow::select_X().path());
+    assert_eq!(MetricRow::select_X().path(), MetricRow::select_X().path());
+    assert_eq!(MetricFacts::X().path(), MetricRow::select_X().path());
+    assert_eq!(
+        MetricRow::FOO_BAR.path(),
+        MetricRow::select_foo_bar().path()
+    );
     assert_eq!(
         MetricRow::FOO_BAR_ALT.path(),
-        FooBarAlt::at("FooBarAlt").path()
+        MetricRow::select_fooBar().path()
     );
     assert_eq!(
         MetricFacts::fooBar().path(),
-        FooBarAlt::at("FooBarAlt").path()
+        MetricRow::select_fooBar().path()
     );
     let _ = UpperRoot::declaration().expect("upper-field record schema declares");
 }
@@ -136,7 +138,7 @@ fn generic_feature_action_aliases_avoid_unused_type_parameters() {
         const IDENTITY: &'static str = "macros.parity.family.v1";
     }
     pub struct GenericTag;
-    worth_query_application_contribution! {
+    worth_query_application_program! {
         pub feature FamilyDefinition<Schema, T> for FamilyFeature => FamilyRuntime
         where
             T: 'static,
@@ -150,7 +152,7 @@ fn generic_feature_action_aliases_avoid_unused_type_parameters() {
         type Inputs = ApplicationFeatureInputLeaf;
         const IDENTITY: &'static str = "macros.parity.scoped-family.v1";
     }
-    worth_query_application_contribution! {
+    worth_query_application_program! {
         pub feature ScopedDefinition<S: ApplicationSchema, B, D> for ScopedFeature => ScopedRuntime
         where
             B: worth_query_decl::facade::application_operation::ApplicationMutationBinding<

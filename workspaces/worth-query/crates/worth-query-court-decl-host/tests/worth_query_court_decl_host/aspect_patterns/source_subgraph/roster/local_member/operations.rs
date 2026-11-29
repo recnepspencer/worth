@@ -1,5 +1,6 @@
 //! Separate lifecycle bindings expose every moved member through zero-minimum output families.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 /// When `operand` is named, the first member is the roster head and links to it.
 /// `revalue` writes a new value on one member that stays. `marks` on a restore
 /// names each returning note that carried a mark.
@@ -33,15 +34,15 @@ pub struct Restore {
 worth_query_structured_value_binding!(pub DeleteInput for Delete { identity: "source-subgraph.member-delete-input.v1" });
 worth_query_structured_value_binding!(pub RestoreInput for Restore { identity: "source-subgraph.member-restore-input.v1" });
 worth_query_operation!(pub DeleteMember for Schema, input DeleteInput; access {
-    read_fields: [SourceKey::at("SourceKey"), SourceValue::at("SourceValue"), MemberKey::at("MemberKey"), Value::at("MemberValue"), NoteKey::at("NoteKey"), NoteValue::at("NoteValue"), Mark::at("Mark")];
+    read_fields: [select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"), select_field::<_, _, _, u64, _, _>(SourceFeature, Source, SourceFacts, "SourceValue"), select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(SourceModel, Member, MemberFacts, "MemberValue"), select_field::<_, _, _, String, _, _>(SourceModel, Note, NoteFacts, "NoteKey"), select_field::<_, _, _, u64, _, _>(SourceModel, Note, NoteFacts, "NoteValue"), select_field::<_, _, _, u64, _, _>(SourceFeature, Note, NoteMark, "Mark")];
     read_entities: [Source, Member, Note]; read_relations: [OwnedBy, Head, Operand, NotedBy];
-    writes: [SourceValue::at("SourceValue"), Value::at("MemberValue")];
+    writes: [select_field::<_, _, _, u64, _, _>(SourceFeature, Source, SourceFacts, "SourceValue"), select_field::<_, _, _, u64, _, _>(SourceModel, Member, MemberFacts, "MemberValue")];
     deletes: [Member, Note]; unlinks: [OwnedBy, Head, Operand, NotedBy];
 });
 worth_query_operation!(pub RestoreMember for Schema, input RestoreInput; access {
-    read_fields: [SourceKey::at("SourceKey"), SourceValue::at("SourceValue"), MemberKey::at("MemberKey"), Value::at("MemberValue")];
+    read_fields: [select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"), select_field::<_, _, _, u64, _, _>(SourceFeature, Source, SourceFacts, "SourceValue"), select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(SourceModel, Member, MemberFacts, "MemberValue")];
     read_entities: [Source, Member]; read_relations: [OwnedBy, Head, Operand, NotedBy];
-    writes: [SourceValue::at("SourceValue"), MemberKey::at("MemberKey"), Value::at("MemberValue"), NoteKey::at("NoteKey"), NoteValue::at("NoteValue"), Mark::at("Mark")];
+    writes: [select_field::<_, _, _, u64, _, _>(SourceFeature, Source, SourceFacts, "SourceValue"), select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(SourceModel, Member, MemberFacts, "MemberValue"), select_field::<_, _, _, String, _, _>(SourceModel, Note, NoteFacts, "NoteKey"), select_field::<_, _, _, u64, _, _>(SourceModel, Note, NoteFacts, "NoteValue"), select_field::<_, _, _, u64, _, _>(SourceFeature, Note, NoteMark, "Mark")];
     creates: [Member, Note]; links: [OwnedBy, Head, Operand, NotedBy];
 });
 pub struct Deleted;
@@ -123,7 +124,7 @@ macro_rules! binding { ($binding:ident, $input:ident, $codec:ident, $operation:i
         result edit::ResultBinding, idempotency String, identity $id, decision $decision, denial edit::DenialBinding,
         handler identity $id, program required, outputs $outputs,
         principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-        scope SourceKey, field SourceKey::at("SourceKey"), value scope,);
+        scope SourceKey, field select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"), value scope,);
 }; }
 mod delete {
     use super::*;

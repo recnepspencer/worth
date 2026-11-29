@@ -1,3 +1,5 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_execution::facade::domain_computation::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::identity::PartitionId;
@@ -116,7 +118,7 @@ pub fn replace_grantor_with_custodian(
         .expect("the selected product branch remains admitted")
         .resolve_entity(
             phase_custody,
-            CapabilityIdentity::at("CapabilityIdentity"),
+            select_field::<_, _, _, <CapabilityIdentity as RecordSelection>::Value, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::GrantRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityFacts, "CapabilityIdentity"),
             "capability-1".into(),
             &request,
             WorthQueryPrincipalResolutionMode::Ordinary,

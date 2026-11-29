@@ -3,6 +3,8 @@ use super::super::super::schema::ItemName;
 use super::*;
 use crate::application_invariant_acceptance::managed_index::prefix_observation;
 use std::{num::NonZeroUsize, time::Duration};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 #[test]
 fn realized_footprint_atomic_pin_rejects_a_native_write_after_target_verification() {
@@ -55,7 +57,12 @@ fn realized_footprint_atomic_pin_rejects_a_native_write_after_target_verificatio
                     .publish_native_field_write_for_test(
                         runtime.current_world(),
                         record,
-                        ItemName::at("ItemName"),
+                        select_field::<_, _, _, <ItemName as RecordSelection>::Value, _, _>(
+                            super::super::super::schema::CatalogRecords,
+                            super::super::super::schema::Item,
+                            super::super::super::schema::ItemFacts,
+                            "ItemName",
+                        ),
                         "shifted".to_owned().into(),
                         &scope,
                     )

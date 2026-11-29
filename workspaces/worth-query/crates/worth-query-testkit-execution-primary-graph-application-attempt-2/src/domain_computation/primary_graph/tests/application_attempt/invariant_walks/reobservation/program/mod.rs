@@ -1,4 +1,5 @@
 //! One actual admitted proposal creates or removes a group member.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::program::authorization::authorize;
 use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::invariant_walks::schema::*;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::world::World;
@@ -75,7 +76,12 @@ pub fn change_node(
                     selected
                         .resolve_entity(
                             &phase,
-                            NodeKey::at("NodeKey"),
+                            select_field::<_, _, _, u64, _, _>(
+                                WalkSchemaRecords,
+                                Node,
+                                NodeData,
+                                "NodeKey",
+                            ),
                             6,
                             request,
                             WorthQueryPrincipalResolutionMode::Ordinary,
@@ -124,10 +130,16 @@ pub fn prepare_scope(
         .require_decision_entity(root, Node::reference())
         .unwrap();
     reader
-        .require_decision_field(root, NodeKey::at("NodeKey"))
+        .require_decision_field(
+            root,
+            select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"),
+        )
         .unwrap();
     let member = reader
-        .resolve_optional_entity(NodeKey::at("NodeKey"), 6)
+        .resolve_optional_entity(
+            select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"),
+            6,
+        )
         .unwrap();
     match change {
         Change::Create => assert!(member.is_none()),
@@ -137,7 +149,15 @@ pub fn prepare_scope(
                 .require_decision_entity(&member, Node::reference())
                 .unwrap();
             reader
-                .require_decision_field(&member, NodeKey::at("NodeKey"))
+                .require_decision_field(
+                    &member,
+                    select_field::<_, _, _, u64, _, _>(
+                        WalkSchemaRecords,
+                        Node,
+                        NodeData,
+                        "NodeKey",
+                    ),
+                )
                 .unwrap();
             reader
                 .require_decision_relation(GroupRoot::reference(), &member, root)
@@ -163,13 +183,25 @@ pub fn create_member(
         )
         .unwrap();
     effects
-        .initialize_field(&member, NodeKey::at("NodeKey"), 6)
+        .initialize_field(
+            &member,
+            select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"),
+            6,
+        )
         .unwrap();
     effects
-        .initialize_field(&member, Active::at("Active"), false)
+        .initialize_field(
+            &member,
+            select_field::<_, _, _, bool, _, _>(WalkSchemaRecords, Node, NodeData, "Active"),
+            false,
+        )
         .unwrap();
     effects
-        .initialize_field(&member, Blocked::at("Blocked"), false)
+        .initialize_field(
+            &member,
+            select_field::<_, _, _, bool, _, _>(WalkSchemaRecords, Node, NodeData, "Blocked"),
+            false,
+        )
         .unwrap();
     effects
         .link(

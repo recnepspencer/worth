@@ -7,6 +7,7 @@ use super::{
     schema::*,
 };
 use std::sync::atomic::{AtomicUsize, Ordering};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::worth_query_mutation_binding;
 use worth_query_host::facade::{
     application_entry::*,
@@ -46,13 +47,14 @@ worth_query_mutation_binding!(
     principal ActorBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope Key,
-    field Key::at("Key"), value Inspect::scope_key,
+    field select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"), value Inspect::scope_key,
 );
 pub static STALE: AtomicUsize = AtomicUsize::new(0);
 pub struct Handler;
 impl OperationHandler<NumericSchema, Binding> for Handler {
-    fn declared_durable_capabilities(
-    ) -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> {
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
         Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
     }
 
@@ -61,7 +63,10 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         input: &Inspect,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
     ) -> Result<Decision, HandlerFailure<MissingValue>> {
-        let parent = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
+        let parent = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            input.key.clone(),
+        ) {
             Ok(entity) => entity,
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
@@ -71,7 +76,9 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         {
             Ok(references) => references,
             Err(cause) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    cause,
+                )))
             }
         };
         if references.is_empty() {
@@ -86,12 +93,18 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             input.original,
             "the live reference must name the full original receipt identity"
         );
-        let value = match reader.field(original.to(), Primary::at("Primary")) {
+        let value = match reader.field(
+            original.to(),
+            select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"),
+        ) {
             Ok(Some(value)) => value,
             Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
-        match reader.field(&parent, Primary::at("Primary")) {
+        match reader.field(
+            &parent,
+            select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"),
+        ) {
             Ok(Some(_)) => (),
             Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
@@ -113,12 +126,20 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         let parent = match writer.projected_entity(&decision.target) {
             Ok(entity) => entity,
             Err(cause) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    cause,
+                )))
             }
         };
-        match writer.write_field(&parent, Primary::at("Primary"), Counter(decision.value)) {
+        match writer.write_field(
+            &parent,
+            select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"),
+            Counter(decision.value),
+        ) {
             Ok(()) => Ok(Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }
@@ -134,10 +155,19 @@ pub fn declare(
                 .finish(),
         )
         .operation_read_entity(Operation::reference(), Number::reference())
-        .operation_read_field(Operation::reference(), Key::at("Key"))
-        .operation_read_field(Operation::reference(), Primary::at("Primary"))
+        .operation_read_field(
+            Operation::reference(),
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+        )
+        .operation_read_field(
+            Operation::reference(),
+            select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"),
+        )
         .operation_read_relation(Operation::reference(), AuthoredReference::reference())
-        .operation_write(Operation::reference(), Primary::at("Primary"))
+        .operation_write(
+            Operation::reference(),
+            select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"),
+        )
         .application_mutation_binding::<Binding>()
 }
 pub struct Feature;

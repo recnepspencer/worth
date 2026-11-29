@@ -1,4 +1,5 @@
 //! The installed orbit world's real Native reads and mutation publications.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::provider::application_attempt_state::commit_preparation::relational_commit::evidence_seal::postcommit_currentness::retirement::structural::tests::*;
 
 pub fn capture(world: &World, key: u64, execution: &ExecutionRequest<'_, '_>) -> Vec<Fact> {
@@ -11,7 +12,15 @@ pub fn capture(world: &World, key: u64, execution: &ExecutionRequest<'_, '_>) ->
                     &phase,
                     |reader| {
                         reader
-                            .resolve_entity(NodeKey::at("NodeKey"), key)
+                            .resolve_entity(
+                                select_field::<OrbitRecords, Node, _, u64, _, _>(
+                                    OrbitRecords,
+                                    Node,
+                                    NodeData,
+                                    "NodeKey",
+                                ),
+                                key,
+                            )
                             .unwrap()
                             .entity_id()
                     },
@@ -36,7 +45,15 @@ pub fn capture(world: &World, key: u64, execution: &ExecutionRequest<'_, '_>) ->
         .primary_graph_for_test()
         .unwrap();
     let kind = (*graph.layout_for_test())
-        .entity_kind_for_test(NodeKey::at("NodeKey").entity())
+        .entity_kind_for_test(
+            select_field::<OrbitRecords, Node, _, u64, _, _>(
+                OrbitRecords,
+                Node,
+                NodeData,
+                "NodeKey",
+            )
+            .entity(),
+        )
         .unwrap();
     let relation = *(*graph.layout_for_test())
         .relation(Next::reference::<OrbitSchema<true>>().name())

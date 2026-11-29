@@ -1,10 +1,5 @@
 //! The Bank approval installer observes the injected runtime clock and request time.
-use std::{
-    future::Future,
-    sync::Arc,
-    task::{Context, Poll, Waker},
-    time::Duration,
-};
+use std::{future::Future, sync::Arc, task::Poll, time::Duration};
 
 use bank_domain::schema::BankSchema;
 use bank_server::{
@@ -160,10 +155,7 @@ impl WorthQueryAuthenticationEventVerifier for PaymentFactor {
 
 fn complete_approval<F: Future>(future: F) -> F::Output {
     let mut future = std::pin::pin!(future);
-    match future
-        .as_mut()
-        .poll(&mut Context::from_waker(Waker::noop()))
-    {
+    match worth_harness::tooling::future_driver::poll_once(future.as_mut()) {
         Poll::Ready(result) => result,
         Poll::Pending => panic!("the installed test factor responds without I/O"),
     }

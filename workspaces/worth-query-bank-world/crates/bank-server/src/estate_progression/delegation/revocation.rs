@@ -1,3 +1,4 @@
+use bank_domain::schema::{CapabilityGrant, CapabilityGrantRecord, EstateRecords};
 use bank_domain::{
     estate::{CapabilityGrantId, CapabilityGrantStatus, EstateAction},
     proposals::BankIdempotencyKey,
@@ -7,6 +8,7 @@ use bank_domain::{
         RevokeEstateCapabilityOperation,
     },
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryRequestScope,
     declaration::application_schema::TypedMutationPreconditions,
@@ -40,7 +42,7 @@ mod tests;
 
 #[derive(Debug)]
 pub enum BankCapabilityRevocationProjectionDenial {
-    EntityResolution(WorthQueryEntityResolutionDenial),
+    EntityResolution(Box<WorthQueryEntityResolutionDenial>),
     MissingGrantIdentity,
     GrantIdentityMismatch,
     MissingGrantStatus,
@@ -176,7 +178,12 @@ fn materialize_capability_revocation(
     let grant = reads
         .resolve_entity(
             phase,
-            CapabilityGrantIdentityField::at("CapabilityGrantIdentityField"),
+            select_field::<_, _, _, <CapabilityGrantIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                CapabilityGrant,
+                CapabilityGrantRecord,
+                "CapabilityGrantIdentityField",
+            ),
             expected_grant,
         )
         .map_err(BankEstateProgressionDenial::from_attempt)?;
@@ -210,13 +217,23 @@ fn project_active_estate_grant(
     expected_grant: CapabilityGrantId,
 ) -> Result<(), BankCapabilityRevocationProjectionDenial> {
     let grant = reader.resolve_entity(
-        CapabilityGrantIdentityField::at("CapabilityGrantIdentityField"),
+        select_field::<_, _, _, <CapabilityGrantIdentityField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            CapabilityGrant,
+            CapabilityGrantRecord,
+            "CapabilityGrantIdentityField",
+        ),
         expected_grant,
     )?;
     let observed_grant = reader
         .decision_field(
             &grant,
-            CapabilityGrantIdentityField::at("CapabilityGrantIdentityField"),
+            select_field::<_, _, _, <CapabilityGrantIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                CapabilityGrant,
+                CapabilityGrantRecord,
+                "CapabilityGrantIdentityField",
+            ),
         )?
         .ok_or(BankCapabilityRevocationProjectionDenial::MissingGrantIdentity)?;
     if observed_grant != expected_grant {
@@ -226,7 +243,12 @@ fn project_active_estate_grant(
     let status = reader
         .decision_field(
             &grant,
-            CapabilityGrantStatusField::at("CapabilityGrantStatusField"),
+            select_field::<_, _, _, <CapabilityGrantStatusField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                CapabilityGrant,
+                CapabilityGrantRecord,
+                "CapabilityGrantStatusField",
+            ),
         )?
         .ok_or(BankCapabilityRevocationProjectionDenial::MissingGrantStatus)?;
     if status != CapabilityGrantStatus::Active {
@@ -237,13 +259,12 @@ fn project_active_estate_grant(
 
 impl From<WorthQueryEntityResolutionDenial> for BankCapabilityRevocationProjectionDenial {
     fn from(denial: WorthQueryEntityResolutionDenial) -> Self {
-        Self::EntityResolution(denial)
+        Self::EntityResolution(Box::new(denial))
     }
 }
 
 crate::bank_projection::projection_sources!(
     BankCapabilityRevocationProjectionDenial,
     InvalidInput,
-    worth_query_host::facade::Disposition::CorrectInput,
-    EntityResolution
+    worth_query_host::facade::Disposition::CorrectInput; EntityResolution
 );

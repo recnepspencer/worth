@@ -3,6 +3,8 @@
 mod storage_model;
 use crate::{Count, Parameter};
 pub use storage_model::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::application_schema::*;
 use worth_query_decl::facade::authentication::*;
 use worth_query_decl::facade::*;
@@ -81,9 +83,33 @@ impl Registration<LeaseSchema> for Contracts {
             .operation_projection_work_budget(SetCount::reference(), 32)
             .operation_requires_ability(SetCount::reference(), EditParameter::reference())
             .operation_read_entity(SetCount::reference(), Parameter::reference())
-            .operation_read_field(SetCount::reference(), Count::at("value"))
-            .operation_expected_fact(SetCount::reference(), Count::at("value"))
-            .operation_write(SetCount::reference(), Count::at("value")))
+            .operation_read_field(
+                SetCount::reference(),
+                select_field::<_, _, _, <Count as RecordSelection>::Value, _, _>(
+                    crate::ParameterModel,
+                    Parameter,
+                    crate::ParameterValue,
+                    "value",
+                ),
+            )
+            .operation_expected_fact(
+                SetCount::reference(),
+                select_field::<_, _, _, <Count as RecordSelection>::Value, _, _>(
+                    crate::ParameterModel,
+                    Parameter,
+                    crate::ParameterValue,
+                    "value",
+                ),
+            )
+            .operation_write(
+                SetCount::reference(),
+                select_field::<_, _, _, <Count as RecordSelection>::Value, _, _>(
+                    crate::ParameterModel,
+                    Parameter,
+                    crate::ParameterValue,
+                    "value",
+                ),
+            ))
     }
 }
 
@@ -101,16 +127,31 @@ impl IdentityBinding {
             "IdentityBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+                        LeaseRecords,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatusField::at("MappingStatusField"),
+                    select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                        LeaseRecords,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatusField",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentityField::at("PrincipalIdentityField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        LeaseRecords,
+                        Principal,
+                        PrincipalIdentity,
+                        "PrincipalIdentityField",
+                    ),
                 ),
             },
         )

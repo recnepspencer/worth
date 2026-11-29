@@ -2,6 +2,7 @@
 mod storage_model;
 use std::collections::BTreeSet;
 use storage_model::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 use worth_foundational::facade::{
     aspects, canonical_basis_sequence_material, prepare_aspect_contract_for_canonical_basis,
@@ -64,7 +65,16 @@ fn catalog_contract_equals_an_independently_authored_foundational_contract() {
     let schema = index.bind_application_schema(declaration).unwrap();
     let installed = schema
         .native_contracts()
-        .aspect("ExactEntity", RequiredCount::at("RequiredCount").aspect())
+        .aspect(
+            "ExactEntity",
+            select_field::<_, _, _, u64, _, _>(
+                ExactRecords,
+                ExactEntity,
+                ExactAspect,
+                "RequiredCount",
+            )
+            .aspect(),
+        )
         .unwrap();
 
     assert_eq!(installed.contract(), &expected);
@@ -102,7 +112,18 @@ fn expected_contract() -> worth_foundational::facade::AspectContract {
         .unwrap();
     aspects()
         .contract()
-        .for_key(AspectKey::new(RequiredCount::at("RequiredCount").aspect()).unwrap())
+        .for_key(
+            AspectKey::new(
+                select_field::<_, _, _, u64, _, _>(
+                    ExactRecords,
+                    ExactEntity,
+                    ExactAspect,
+                    "RequiredCount",
+                )
+                .aspect(),
+            )
+            .unwrap(),
+        )
         .identified_by(AspectIdentity(super::name_identity(
             "exact_records.ExactEntity.ExactAspect",
         )))

@@ -1,4 +1,5 @@
 //! Real package installation and bootstrap, with a matching static schema type.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::*;
 use worth_query_execution::facade::domain_computation::WorthQueryExecutionRuntimeInstaller;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationEntityKey;
@@ -157,8 +158,24 @@ pub fn install_with_visibility<const O: bool>(
             bootstrap
                 .bind_entity(
                     WorthQueryApplicationEntitySeed::new(Node::reference(), node_key::<O>(key))
-                        .field(NodeKey::at("NodeKey"), key)
-                        .field(Marked::at("Marked"), false),
+                        .field(
+                            select_field::<_, _, _, u64, _, _>(
+                                OrbitRecords,
+                                Node,
+                                NodeData,
+                                "NodeKey",
+                            ),
+                            key,
+                        )
+                        .field(
+                            select_field::<_, _, _, bool, _, _>(
+                                OrbitRecords,
+                                Node,
+                                NodeData,
+                                "Marked",
+                            ),
+                            false,
+                        ),
                 )
                 .unwrap();
             bootstrap
@@ -246,11 +263,29 @@ impl<const O: bool> World<O> {
                     .map(|edge| {
                         (
                             snapshot
-                                .field(&execution, edge.from(), NodeKey::at("NodeKey"))
+                                .field(
+                                    &execution,
+                                    edge.from(),
+                                    select_field::<_, _, _, u64, _, _>(
+                                        OrbitRecords,
+                                        Node,
+                                        NodeData,
+                                        "NodeKey",
+                                    ),
+                                )
                                 .unwrap()
                                 .unwrap(),
                             snapshot
-                                .field(&execution, edge.to(), NodeKey::at("NodeKey"))
+                                .field(
+                                    &execution,
+                                    edge.to(),
+                                    select_field::<_, _, _, u64, _, _>(
+                                        OrbitRecords,
+                                        Node,
+                                        NodeData,
+                                        "NodeKey",
+                                    ),
+                                )
                                 .unwrap()
                                 .unwrap(),
                         )

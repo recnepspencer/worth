@@ -2,6 +2,7 @@
 //! the schema declaration boundary.
 use super::queries::*;
 use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_query::*, application_schema::*};
 
 fn refused(source: &str) -> ApplicationQueryWhereFilterDenial {
@@ -239,9 +240,12 @@ fn literal_type_mismatch_and_unit_bearing_literal_refuse_at_filter_admission() {
     {
         fn register(
             builder: ApplicationSchemaDeclarationBuilder<UnitSchema>,
-        ) -> Result<ApplicationSchemaDeclarationBuilder<UnitSchema>, ApplicationSchemaDeclarationDenial>
-        {
-            let beam = worth_query_decl::facade::application_schema::fragment::entity(UnitModel, Beam);
+        ) -> Result<
+            ApplicationSchemaDeclarationBuilder<UnitSchema>,
+            ApplicationSchemaDeclarationDenial,
+        > {
+            let beam =
+                worth_query_decl::facade::application_schema::fragment::entity(UnitModel, Beam);
             let ten_meters =
                 ApplicationEncodedScalarValue::<MeterBinding>::try_new(Meter(10)).unwrap();
             let shape = ApplicationQueryResultShapeBuilder::<
@@ -256,7 +260,10 @@ fn literal_type_mismatch_and_unit_bearing_literal_refuse_at_filter_admission() {
                 SpanSlot,
                 UnitSchema,
                 SpanField,
-            >::new("span", SpanField::at("Span")))
+            >::new(
+                "span",
+                select_field::<_, _, _, Meter, _, _>(UnitModel, Beam, BeamFacts, "Span"),
+            ))
             .build();
             Ok(builder.application_query(
                 ApplicationQueryDefinitionBuilder::declare(UnitLiteralQuery::reference())
@@ -268,7 +275,10 @@ fn literal_type_mismatch_and_unit_bearing_literal_refuse_at_filter_admission() {
                     .basis_support(ApplicationQueryBasisSupport::current_and_pinned())
                     .lanes(ApplicationQueryLaneEligibility::one_shot())
                     .public()
-                    .where_equal_value(SpanField::at("Span"), ten_meters),
+                    .where_equal_value(
+                        select_field::<_, _, _, Meter, _, _>(UnitModel, Beam, BeamFacts, "Span"),
+                        ten_meters,
+                    ),
             ))
         }
     }
@@ -286,14 +296,21 @@ fn literal_type_mismatch_and_unit_bearing_literal_refuse_at_filter_admission() {
         const OWNER: &'static str = "worth.query.where-filter";
         const NAME: &'static str = "unit_schema";
         fn declaration(
-        ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
+        ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial>
+        {
             worth_query_decl::facade::application_schema::fragment::declare(Self)
         }
     }
     match UnitSchema::declaration() {
         Err(ApplicationSchemaDeclarationDenial::InvalidQueryDefinition { cause, .. }) => {
-            assert_eq!(cause, ApplicationQueryDefinitionDenial::InvalidPredicateValue);
+            assert_eq!(
+                cause,
+                ApplicationQueryDefinitionDenial::InvalidPredicateValue
+            );
         }
-        other => panic!("unit-bearing where_equal_value must refuse: {:?}", other.err()),
+        other => panic!(
+            "unit-bearing where_equal_value must refuse: {:?}",
+            other.err()
+        ),
     }
 }

@@ -1,6 +1,8 @@
 //! Indexed decision membership remains evidence when an upstream republishes equally.
 use super::*;
 use worth_query_consumer_values::{PlanarAdjustment, PlanarOperation};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 fn journey(add_match: bool, leave_dirty: bool) {
     let _guard = checkpoint_recovery_test_guard();
@@ -189,16 +191,70 @@ pub(super) fn declare_edit(
         )
         .operation_projection_work_budget(operation, 8192)
         .operation_read_entity(operation, Body::reference())
-        .operation_read_field(operation, BodyKey::at("BodyKey"))
-        .operation_read_field(operation, PositionX::at("PositionX"))
-        .operation_read_field(operation, PositionY::at("PositionY"))
-        .operation_read_field(operation, Length::at("Length"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                PlanarPosition,
+                "PositionX",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                PlanarPosition,
+                "PositionY",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                Geometry,
+                "Length",
+            ),
+        )
         .operation_read_relation(operation, PlanarSuccessor::reference())
         .operation_create(operation, Body::reference())
-        .operation_write(operation, BodyKey::at("BodyKey"))
-        .operation_write(operation, PositionX::at("PositionX"))
-        .operation_write(operation, PositionY::at("PositionY"))
-        .operation_write(operation, Length::at("Length"))
+        .operation_write(
+            operation,
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                PlanarPosition,
+                "PositionX",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                PlanarPosition,
+                "PositionY",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                Geometry,
+                "Length",
+            ),
+        )
         .operation_link(operation, PlanarSuccessor::reference())
         .operation_unlink(operation, PlanarSuccessor::reference())
         .application_mutation_binding::<PlanarEditBinding<Schema>>()

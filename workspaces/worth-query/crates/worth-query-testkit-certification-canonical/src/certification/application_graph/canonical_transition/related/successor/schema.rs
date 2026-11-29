@@ -7,6 +7,8 @@ pub use declaration::authentication::*;
 pub use storage_model::*;
 pub use worth_query_host::facade::{declaration, *};
 
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::application_schema::{
     fragment::{self, *},
     *,
@@ -23,8 +25,7 @@ impl ApplicationSchema for CanonicalSchema {
     const NAME: &'static str = <Self as Fragment>::NAME;
     const MAJOR: u32 = 1;
     const MINOR: u32 = 0;
-    fn declaration(
-    ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
+    fn declaration() -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
         fragment::declare(Self)
     }
     fn visit_compensating_action<
@@ -37,8 +38,7 @@ impl ApplicationSchema for CanonicalSchema {
     }
 }
 impl CanonicalSchema {
-    pub fn declaration(
-    ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
+    pub fn declaration() -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
         <Self as ApplicationSchema>::declaration()
     }
 }
@@ -65,10 +65,7 @@ pub struct Contracts;
 impl Registration<CanonicalSchema> for Contracts {
     fn register(
         schema: ApplicationSchemaDeclarationBuilder<CanonicalSchema>,
-    ) -> Result<
-        ApplicationSchemaDeclarationBuilder<CanonicalSchema>,
-        ApplicationSchemaDeclarationDenial,
-    > {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<CanonicalSchema>, ApplicationSchemaDeclarationDenial> {
         Ok(schema
             .principal_binding(DocumentPrincipalBinding::reference())
             .application_query_binding::<query::ReadBinding>()
@@ -85,20 +82,30 @@ impl Registration<CanonicalSchema> for Contracts {
             .operation_projection_work_budget(producer::Produce::reference(), 16)
             .operation_read_field(
                 producer::Produce::reference(),
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(StorageModel, Document, DocumentFacts, "DocumentIdentityField"),
             )
             .operation_read_field(
                 producer::Produce::reference(),
-                DocumentValueField::at("DocumentValueField"),
+                select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(
+                    StorageModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentValueField",
+                ),
             )
             .operation_create(producer::Produce::reference(), Derived::reference())
             .operation_write(
                 producer::Produce::reference(),
-                DerivedIdentityField::at("DerivedIdentityField"),
+                select_field::<_, _, _, String, _, _>(StorageModel, Derived, DerivedFacts, "DerivedIdentityField"),
             )
             .operation_write(
                 producer::Produce::reference(),
-                DerivedValueField::at("DerivedValueField"),
+                select_field::<_, _, _, <DerivedValueField as RecordSelection>::Value, _, _>(
+                    StorageModel,
+                    Derived,
+                    DerivedFacts,
+                    "DerivedValueField",
+                ),
             )
             .operation_link(producer::Produce::reference(), DerivedChildren::reference())
             .application_mutation_binding::<producer::ProduceBinding>()
@@ -112,23 +119,35 @@ impl Registration<CanonicalSchema> for Contracts {
             .operation_projection_work_budget(producer::preserve::Preserve::reference(), 32)
             .operation_read_field(
                 producer::preserve::Preserve::reference(),
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(StorageModel, Document, DocumentFacts, "DocumentIdentityField"),
             )
             .operation_read_field(
                 producer::preserve::Preserve::reference(),
-                DocumentValueField::at("DocumentValueField"),
+                select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(
+                    StorageModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentValueField",
+                ),
             )
-            .operation_read_entity(
-                producer::preserve::Preserve::reference(),
-                Derived::reference(),
-            )
+            .operation_read_entity(producer::preserve::Preserve::reference(), Derived::reference())
             .operation_read_field(
                 producer::preserve::Preserve::reference(),
-                DerivedValueField::at("DerivedValueField"),
+                select_field::<_, _, _, <DerivedValueField as RecordSelection>::Value, _, _>(
+                    StorageModel,
+                    Derived,
+                    DerivedFacts,
+                    "DerivedValueField",
+                ),
             )
             .operation_write(
                 producer::preserve::Preserve::reference(),
-                DerivedValueField::at("DerivedValueField"),
+                select_field::<_, _, _, <DerivedValueField as RecordSelection>::Value, _, _>(
+                    StorageModel,
+                    Derived,
+                    DerivedFacts,
+                    "DerivedValueField",
+                ),
             )
             .application_mutation_binding::<producer::preserve::Binding>()
             .operation(
@@ -141,15 +160,25 @@ impl Registration<CanonicalSchema> for Contracts {
             .operation_projection_work_budget(edit::Edit::reference(), 16)
             .operation_read_field(
                 edit::Edit::reference(),
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(StorageModel, Document, DocumentFacts, "DocumentIdentityField"),
             )
             .operation_read_field(
                 edit::Edit::reference(),
-                DocumentValueField::at("DocumentValueField"),
+                select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(
+                    StorageModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentValueField",
+                ),
             )
             .operation_write(
                 edit::Edit::reference(),
-                DocumentValueField::at("DocumentValueField"),
+                select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(
+                    StorageModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentValueField",
+                ),
             )
             .application_mutation_binding::<edit::EditBinding>()
             .application_query_binding::<super::page_query::PageBinding>()
@@ -185,16 +214,15 @@ impl Registration<CanonicalSchema> for Contracts {
             .operation_read_entity(super::retire::Retire::reference(), Derived::reference())
             .operation_read_field(
                 super::retire::Retire::reference(),
-                DerivedValueField::at("DerivedValueField"),
+                select_field::<_, _, _, <DerivedValueField as RecordSelection>::Value, _, _>(
+                    StorageModel,
+                    Derived,
+                    DerivedFacts,
+                    "DerivedValueField",
+                ),
             )
-            .operation_read_relation(
-                super::retire::Retire::reference(),
-                DerivedChildren::reference(),
-            )
-            .operation_unlink(
-                super::retire::Retire::reference(),
-                DerivedChildren::reference(),
-            )
+            .operation_read_relation(super::retire::Retire::reference(), DerivedChildren::reference())
+            .operation_unlink(super::retire::Retire::reference(), DerivedChildren::reference())
             .operation_delete(super::retire::Retire::reference(), Derived::reference())
             .application_mutation_binding::<super::retire::Binding>()
             .invariant(super::companion::rule::definition())
@@ -210,21 +238,31 @@ impl Registration<CanonicalSchema> for Contracts {
             .operation_projection_work_budget(cp::CreateCompanion::reference(), 32)
             .operation_read_field(
                 cp::CreateCompanion::reference(),
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(StorageModel, Document, DocumentFacts, "DocumentIdentityField"),
             )
             .operation_read_field(
                 cp::CreateCompanion::reference(),
-                DocumentValueField::at("DocumentValueField"),
+                select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(
+                    StorageModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentValueField",
+                ),
             )
             .operation_create(cp::CreateCompanion::reference(), Companion::reference())
             .operation_create(cp::CreateCompanion::reference(), Derived::reference())
             .operation_write(
                 cp::CreateCompanion::reference(),
-                DerivedIdentityField::at("DerivedIdentityField"),
+                select_field::<_, _, _, String, _, _>(StorageModel, Derived, DerivedFacts, "DerivedIdentityField"),
             )
             .operation_write(
                 cp::CreateCompanion::reference(),
-                DerivedValueField::at("DerivedValueField"),
+                select_field::<_, _, _, <DerivedValueField as RecordSelection>::Value, _, _>(
+                    StorageModel,
+                    Derived,
+                    DerivedFacts,
+                    "DerivedValueField",
+                ),
             )
             .operation_write(
                 cp::CreateCompanion::reference(),
@@ -246,16 +284,18 @@ impl Registration<CanonicalSchema> for Contracts {
             .operation_projection_work_budget(cp::preserve::PreserveCompanion::reference(), 32)
             .operation_read_field(
                 cp::preserve::PreserveCompanion::reference(),
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(StorageModel, Document, DocumentFacts, "DocumentIdentityField"),
             )
             .operation_read_field(
                 cp::preserve::PreserveCompanion::reference(),
-                DocumentValueField::at("DocumentValueField"),
+                select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(
+                    StorageModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentValueField",
+                ),
             )
-            .operation_read_entity(
-                cp::preserve::PreserveCompanion::reference(),
-                Companion::reference(),
-            )
+            .operation_read_entity(cp::preserve::PreserveCompanion::reference(), Companion::reference())
             .operation_read_field(
                 cp::preserve::PreserveCompanion::reference(),
                 CompanionValueField::at("CompanionValueField"),
@@ -281,18 +321,46 @@ impl DocumentPrincipalBinding {
         ApplicationPrincipalBindingRef::from_requirements(
             "DocumentPrincipalBinding",
             ApplicationPrincipalBindingRequirements {
-                mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
-                ),
-                mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatusField::at("MappingStatusField"),
-                ),
-                target: ApplicationPrincipalTargetRequirement::from_relation(
-                    MappingTarget::reference(),
-                ),
-                principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentityField::at("PrincipalIdentityField"),
-                ),
+                mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(select_field::<
+                    _,
+                    _,
+                    _,
+                    <ExternalIdentityField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    StorageModel,
+                    ExternalMapping,
+                    ExternalIdentity,
+                    "ExternalIdentityField",
+                )),
+                mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(select_field::<
+                    _,
+                    _,
+                    _,
+                    <MappingStatusField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    StorageModel,
+                    ExternalMapping,
+                    ExternalIdentity,
+                    "MappingStatusField",
+                )),
+                target: ApplicationPrincipalTargetRequirement::from_relation(MappingTarget::reference()),
+                principal_identity: ApplicationPrincipalIdentityRequirement::from_field(select_field::<
+                    _,
+                    _,
+                    _,
+                    u64,
+                    _,
+                    _,
+                >(
+                    StorageModel,
+                    Principal,
+                    PrincipalFacts,
+                    "PrincipalIdentityField",
+                )),
             },
         )
     }

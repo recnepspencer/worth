@@ -1,6 +1,8 @@
 use crate::domain_computation::primary_graph::tests::fixture::capability::*;
 use crate::domain_computation::primary_graph::tests::fixture::IdentityExecutionSchema;
 use crate::domain_computation::primary_graph::tests::fixture::Principal;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationEntityKey;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationEntitySeed;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationRelationSeed;
@@ -233,37 +235,93 @@ pub fn bind_grant_entity_with_action(
                 WorthQueryApplicationEntityKey::new(key).unwrap(),
             )
             .field(
-                CapabilityIdentity::at("CapabilityIdentity"),
+                select_field::<_, _, _, <CapabilityIdentity as RecordSelection>::Value, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+                    CapabilityGrant,
+                    crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
+                    "CapabilityIdentity",
+                ),
                 key.to_owned().into(),
             )
-            .field(CapabilityActionField::at("CapabilityActionField"), action)
             .field(
-                CapabilityPurposeField::at("CapabilityPurposeField"),
+                select_field::<_, _, _, CapabilityAction, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+                    CapabilityGrant,
+                    crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
+                    "CapabilityActionField",
+                ),
+                action,
+            )
+            .field(
+                select_field::<_, _, _, CapabilityPurpose, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+                    CapabilityGrant,
+                    crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
+                    "CapabilityPurposeField",
+                ),
                 CapabilityPurpose::AccountMaintenance,
             )
             .field(
-                CapabilityDisclosureField::at("CapabilityDisclosureField"),
+                select_field::<_, _, _, CapabilityDisclosure, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+                    CapabilityGrant,
+                    crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
+                    "CapabilityDisclosureField",
+                ),
                 CapabilityDisclosure::AccountActivity,
             )
             .field(
-                CapabilityStatusField::at("CapabilityStatusField"),
+                select_field::<_, _, _, CapabilityStatus, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+                    CapabilityGrant,
+                    crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
+                    "CapabilityStatusField",
+                ),
                 CapabilityStatus::Active,
             )
             .field(
-                CapabilityWorkflowField::at("CapabilityWorkflowField"),
+                select_field::<_, _, _, String, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+                    CapabilityGrant,
+                    crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
+                    "CapabilityWorkflowField",
+                ),
                 "open".to_owned(),
             )
             .field(
-                CapabilityNotBeforeField::at("CapabilityNotBeforeField"),
+                select_field::<_, _, _, u64, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+                    CapabilityGrant,
+                    crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
+                    "CapabilityNotBeforeField",
+                ),
                 not_before,
             )
             .field(
-                CapabilityNotAfterField::at("CapabilityNotAfterField"),
+                select_field::<_, _, _, u64, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+                    CapabilityGrant,
+                    crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
+                    "CapabilityNotAfterField",
+                ),
                 not_after,
             )
-            .field(CapabilityAmountField::at("CapabilityAmountField"), amount)
             .field(
-                CapabilityDelegationLimitField::at("CapabilityDelegationLimitField"),
+                select_field::<_, _, _, u64, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+                    CapabilityGrant,
+                    crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
+                    "CapabilityAmountField",
+                ),
+                amount,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+                    CapabilityGrant,
+                    crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
+                    "CapabilityDelegationLimitField",
+                ),
                 delegation_limit,
             ),
         )

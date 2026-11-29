@@ -1,5 +1,6 @@
 //! The current source program selects the exact deployment resource.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 use worth_query_decl::facade::{
     application_capability::*, application_program::*, worth_query_capability,
@@ -62,7 +63,12 @@ impl ApplicationCapabilityRequest<ConsumerSchema, DeployConsumerProgram>
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                ProgramDeploymentSourceRevision::at("ProgramDeploymentSourceRevision"),
+                select_field::<_, _, _, String, _, _>(
+                    DeploymentRecords,
+                    ProgramDeploymentScope,
+                    ProgramDeploymentScopeFacts,
+                    "ProgramDeploymentSourceRevision",
+                ),
                 encoded(self.source.clone()),
             )
             .unwrap(),

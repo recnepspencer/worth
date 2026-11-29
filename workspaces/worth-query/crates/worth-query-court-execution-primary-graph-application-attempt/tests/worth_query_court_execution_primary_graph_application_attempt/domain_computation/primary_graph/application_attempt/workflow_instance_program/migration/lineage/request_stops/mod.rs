@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::workflow_instance_program::migration::lineage::successor_identity;
     use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 #[test]
@@ -16,7 +17,7 @@ fn successor_read_keeps_cancellation_at_the_native_frontier() {
             let request = worth_execution::CancellationSource::new();
             let serial = worth_execution::SerialRequest::from_memory(worth_execution::SerialMemoryBudget::new(None), request.token(), None);
             let cancelled = worth_execution::ExecutionRequest::serial(&serial);
-            let anchor = selected.resolve_entity(&phase, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountStatus::at("AccountStatus"), "open".to_owned(), &worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope(), worth_query_execution::facade::domain_computation::WorthQueryPrincipalResolutionMode::Ordinary).unwrap().entity_id_for_test();
+            let anchor = selected.resolve_entity(&phase, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), "open".to_owned(), &worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope(), worth_query_execution::facade::domain_computation::WorthQueryPrincipalResolutionMode::Ordinary).unwrap().entity_id_for_test();
             graph.integration_handle_for_test().with_runtime(&execution, |runtime| {
                 let snapshot = selected.application_basis_for_test().snapshot_handle();
                 let _probe = worth_execution::ExecutionCheckpointObservationForTest::install_on_this_thread_for_test(move || request.cancel());

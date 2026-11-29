@@ -50,7 +50,7 @@ pub enum BankApplicationQueryDenial {
     Installation(WorthQueryApplicationQueryInstallationDenialKind),
     CapabilityInstallation(WorthQueryApplicationCapabilityInstallationDenialKind),
     CapabilityAdmission(BankAuthorizationDenial),
-    ScopeResolution(WorthQueryEntityResolutionDenial),
+    ScopeResolution(Box<WorthQueryEntityResolutionDenial>),
     PrincipalResolution(WorthQueryPrincipalResolutionDenialKind),
     Limit(WorthQueryApplicationQueryLimitDenial),
     ProductSelection(WorthQueryProductBranchAdmissionDenial),
@@ -60,8 +60,8 @@ pub enum BankApplicationQueryDenial {
     Execution(WorthQueryApplicationOneShotDenial),
     OutputSettlement(WorthQueryOutputDemandDenialKind),
     ManagedIndex(Box<worth_query_host::facade::primary_graph::WorthQueryManagedIndexDenial>),
-    ContinuationExecution(WorthQueryApplicationContinuationDenial),
-    LiveOpen(WorthQueryApplicationLiveOpenDenial),
+    ContinuationExecution(Box<WorthQueryApplicationContinuationDenial>),
+    LiveOpen(Box<WorthQueryApplicationLiveOpenDenial>),
 }
 
 impl BankApplicationQueryDenial {
@@ -187,7 +187,7 @@ impl BankApplicationQueryDenial {
     }
 
     pub(crate) fn from_scope_resolution(denial: WorthQueryEntityResolutionDenial) -> Self {
-        Self::ScopeResolution(denial)
+        Self::ScopeResolution(Box::new(denial))
     }
 
     pub(crate) fn from_product_selection(denial: WorthQueryProductBranchAdmissionDenial) -> Self {
@@ -209,11 +209,11 @@ impl BankApplicationQueryDenial {
     pub(crate) fn from_continuation_execution(
         denial: WorthQueryApplicationContinuationDenial,
     ) -> Self {
-        Self::ContinuationExecution(denial)
+        Self::ContinuationExecution(Box::new(denial))
     }
 
     /// Adapt the original owned live admission refusal through the Bank cause mapping.
     pub fn from_live_open(denial: WorthQueryApplicationLiveOpenDenial) -> Self {
-        Self::LiveOpen(denial)
+        Self::LiveOpen(Box::new(denial))
     }
 }

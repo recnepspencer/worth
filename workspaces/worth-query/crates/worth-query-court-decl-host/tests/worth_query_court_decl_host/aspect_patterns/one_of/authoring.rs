@@ -1,5 +1,6 @@
 //! Directional First-to-Second transition and hostile final-candidate cases.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 #[derive(Clone, Debug, WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
 pub enum Change {
@@ -43,7 +44,7 @@ worth_query_mutation_binding!(pub Binding for Edit, schema Schema,
     principal Actor, mapping Mapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope Key,
-    field Key::at("Key"), value key,
+    field select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"), value key,
 );
 pub struct Decision {
     target: WorthQueryInvariantMutationTarget<Schema, Record>,
@@ -56,21 +57,42 @@ impl ApplicationDeclaredOperation<Schema> for Transition {
     ) -> ApplicationSchemaDeclarationBuilder<Schema> {
         schema
             .operation_projection_work_budget(Transition::reference(), 32)
-            .operation_read_field(Transition::reference(), Key::at("Key"))
-            .operation_read_field(Transition::reference(), FirstValue::at("FirstValue"))
-            .operation_read_field(Transition::reference(), SecondValue::at("SecondValue"))
             .operation_read_field(
                 Transition::reference(),
-                SecondRequired::at("SecondRequired"),
+                select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
             )
-            .operation_read_field(Transition::reference(), ThirdValue::at("ThirdValue"))
-            .operation_write(Transition::reference(), FirstValue::at("FirstValue"))
-            .operation_write(Transition::reference(), SecondValue::at("SecondValue"))
+            .operation_read_field(
+                Transition::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, First, "FirstValue"),
+            )
+            .operation_read_field(
+                Transition::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondValue"),
+            )
+            .operation_read_field(
+                Transition::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondRequired"),
+            )
+            .operation_read_field(
+                Transition::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Third, "ThirdValue"),
+            )
             .operation_write(
                 Transition::reference(),
-                SecondRequired::at("SecondRequired"),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, First, "FirstValue"),
             )
-            .operation_write(Transition::reference(), ThirdValue::at("ThirdValue"))
+            .operation_write(
+                Transition::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondValue"),
+            )
+            .operation_write(
+                Transition::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondRequired"),
+            )
+            .operation_write(
+                Transition::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Third, "ThirdValue"),
+            )
             .operation_remove_aspect(Transition::reference(), First::reference())
             .operation_remove_aspect(Transition::reference(), Second::reference())
             .operation_remove_aspect(Transition::reference(), Third::reference())
@@ -92,16 +114,24 @@ impl OperationHandler<Schema, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
     ) -> Result<Decision, HandlerFailure<Denial>> {
         let decision = (|| {
-            let root = reader.resolve_entity(Key::at("Key"), input.key.clone())?;
+            let root = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+                input.key.clone(),
+            )?;
             let (class, selected) = {
                 let mut view = reader
                     .fragment(PatternModel)
                     .map_err(HandlerExecutionDenial::new)?;
                 let item = view
                     .resolve(
-                        Key::at("Key")
-                            .resolve()
-                            .map_err(HandlerExecutionDenial::new)?,
+                        select_field::<_, _, _, String, _, _>(
+                            PatternModel,
+                            Record,
+                            Identity,
+                            "Key",
+                        )
+                        .resolve()
+                        .map_err(HandlerExecutionDenial::new)?,
                         input.key.clone(),
                     )
                     .map_err(HandlerExecutionDenial::new)?;
@@ -114,10 +144,24 @@ impl OperationHandler<Schema, Binding> for Handler {
                     view.target(&item).map_err(HandlerExecutionDenial::new)?,
                 )
             };
-            let first = reader.field(&root, FirstValue::at("FirstValue"))?.is_some();
-            reader.field(&root, SecondValue::at("SecondValue"))?;
-            reader.field(&root, SecondRequired::at("SecondRequired"))?;
-            reader.field(&root, ThirdValue::at("ThirdValue"))?;
+            let first = reader
+                .field(
+                    &root,
+                    select_field::<_, _, _, u64, _, _>(PatternModel, Record, First, "FirstValue"),
+                )?
+                .is_some();
+            reader.field(
+                &root,
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondValue"),
+            )?;
+            reader.field(
+                &root,
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondRequired"),
+            )?;
+            reader.field(
+                &root,
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Third, "ThirdValue"),
+            )?;
             Ok((
                 class,
                 Decision {
@@ -161,7 +205,9 @@ impl OperationHandler<Schema, Binding> for Handler {
                     }
                     Ok(Edited)
                 }
-                Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+                Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                ))),
             };
         }
         // Exercise the raw authoring surfaces as well as the atomic case write.
@@ -169,22 +215,67 @@ impl OperationHandler<Schema, Binding> for Handler {
             let target = writer.projected_entity(&decision.target)?;
             match input.change {
                 Change::OverCapacity => {
-                    return writer.write_field(&target, FirstValue::at("FirstValue"), 256)
+                    return writer.write_field(
+                        &target,
+                        select_field::<_, _, _, u64, _, _>(
+                            PatternModel,
+                            Record,
+                            First,
+                            "FirstValue",
+                        ),
+                        256,
+                    )
                 }
                 Change::RemoveThenWriteFirst => {
                     writer.remove_aspect(&target, First::reference())?;
-                    return writer.write_field(&target, FirstValue::at("FirstValue"), 99);
+                    return writer.write_field(
+                        &target,
+                        select_field::<_, _, _, u64, _, _>(
+                            PatternModel,
+                            Record,
+                            First,
+                            "FirstValue",
+                        ),
+                        99,
+                    );
                 }
                 Change::WriteFirstThenRemove => {
-                    writer.write_field(&target, FirstValue::at("FirstValue"), 99)?;
+                    writer.write_field(
+                        &target,
+                        select_field::<_, _, _, u64, _, _>(
+                            PatternModel,
+                            Record,
+                            First,
+                            "FirstValue",
+                        ),
+                        99,
+                    )?;
                     return writer.remove_aspect(&target, First::reference());
                 }
                 Change::RemoveNamedOnly => {
                     return writer.remove_aspect(&target, First::reference())
                 }
                 Change::AddSecondOnly => {
-                    writer.write_field(&target, SecondValue::at("SecondValue"), 22)?;
-                    return writer.write_field(&target, SecondRequired::at("SecondRequired"), 220);
+                    writer.write_field(
+                        &target,
+                        select_field::<_, _, _, u64, _, _>(
+                            PatternModel,
+                            Record,
+                            Second,
+                            "SecondValue",
+                        ),
+                        22,
+                    )?;
+                    return writer.write_field(
+                        &target,
+                        select_field::<_, _, _, u64, _, _>(
+                            PatternModel,
+                            Record,
+                            Second,
+                            "SecondRequired",
+                        ),
+                        220,
+                    );
                 }
                 Change::Second => unreachable!("case write handled above"),
             }
@@ -196,7 +287,9 @@ impl OperationHandler<Schema, Binding> for Handler {
                 }
                 Ok(Edited)
             }
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

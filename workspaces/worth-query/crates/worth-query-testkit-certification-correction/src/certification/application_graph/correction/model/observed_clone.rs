@@ -8,6 +8,7 @@ use super::{
     query,
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::worth_query_mutation_binding;
 use worth_query_host::facade::{
     declaration::{
@@ -48,7 +49,7 @@ worth_query_mutation_binding!(
     principal ActorBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope Key,
-    field Key::at("Key"), value CloneNumber::scope_key,
+    field select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"), value CloneNumber::scope_key,
 );
 impl ApplicationDeclaredOperation<NumericSchema> for CloneOperation {
     fn declare_access(
@@ -57,18 +58,74 @@ impl ApplicationDeclaredOperation<NumericSchema> for CloneOperation {
         schema
             .operation_projection_work_budget(Self::reference(), 16)
             .operation_read_entity(Self::reference(), Number::reference())
-            .operation_read_field(Self::reference(), Key::at("Key"))
-            .operation_read_field(Self::reference(), Primary::at("Primary"))
-            .operation_read_field(Self::reference(), Secondary::at("Secondary"))
-            .operation_read_field(Self::reference(), ReadEnabled::at("ReadEnabled"))
-            .operation_read_field(Self::reference(), Ceiling::at("Ceiling"))
-            .operation_read_field(Self::reference(), Calculated::at("Calculated"))
-            .operation_write(Self::reference(), Key::at("Key"))
-            .operation_write(Self::reference(), Primary::at("Primary"))
-            .operation_write(Self::reference(), Secondary::at("Secondary"))
-            .operation_write(Self::reference(), ReadEnabled::at("ReadEnabled"))
-            .operation_write(Self::reference(), Ceiling::at("Ceiling"))
-            .operation_write(Self::reference(), Calculated::at("Calculated"))
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, Counter, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "Primary",
+                ),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Secondary"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, bool, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "ReadEnabled",
+                ),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, Counter, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "Primary",
+                ),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Secondary"),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, bool, _, _>(
+                    NumericModel,
+                    Number,
+                    NumberFacts,
+                    "ReadEnabled",
+                ),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
+            )
             .operation_create(Self::reference(), Number::reference())
     }
 }
@@ -78,18 +135,24 @@ impl ApplicationActionDelivery<NumericSchema, Binding> for Completion {
 }
 
 pub struct RegisterClone;
-impl worth_query_decl::facade::application_schema::fragment::Registration<NumericSchema> for RegisterClone {
+impl worth_query_decl::facade::application_schema::fragment::Registration<NumericSchema>
+    for RegisterClone
+{
     fn register(
-        schema: worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder<NumericSchema>,
+        schema: worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder<
+            NumericSchema,
+        >,
     ) -> Result<
-        worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder<NumericSchema>,
+        worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder<
+            NumericSchema,
+        >,
         worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationDenial,
     > {
         Ok(schema
             .declared_operation(
                 CloneOperation::reference()
-            .definition()
-            .no_external_effect()
+                    .definition()
+                    .no_external_effect()
                     .no_aftermath()
                     .finish(),
             )

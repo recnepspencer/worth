@@ -1,4 +1,5 @@
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::contract::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 pub fn propagation() -> ApplicationCapabilityPropagationComposition {
     ApplicationCapabilityPropagationComposition::new(
@@ -7,7 +8,12 @@ pub fn propagation() -> ApplicationCapabilityPropagationComposition {
         ),
         ApplicationCapabilityDisclosureRule::permit([ApplicationCapabilityScopeGuard::requiring(
             [ApplicationCapabilityAcceptedValues::one_of(
-                CapabilityDisclosureField::at("CapabilityDisclosureField"),
+                select_field::<_, _, _, CapabilityDisclosure, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+                    CapabilityGrant,
+                    crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
+                    "CapabilityDisclosureField",
+                ),
                 [
                     ApplicationEncodedScalarValue::<CapabilityDisclosureBinding>::try_new(
                         CapabilityDisclosure::AccountActivity,

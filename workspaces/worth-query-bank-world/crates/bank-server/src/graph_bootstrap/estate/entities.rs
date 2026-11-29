@@ -1,4 +1,10 @@
+use bank_domain::schema::{
+    Branch, BranchIdentity, CapabilityGrant, CapabilityGrantRecord, DeathNotice, DeathNoticeRecord,
+    EmergencyAccess, EmergencyAccessRecord, EstateCase, EstateCaseRecord, EstateRecords,
+    LegalAuthority, LegalAuthorityRecord, MandatoryReview, MandatoryReviewRecord,
+};
 use bank_domain::{estate::BankEstateWorld, schema::*};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationEntitySeed, WorthQueryPrimaryGraphBootstrap,
     WorthQueryPrimaryGraphInstallationDenial,
@@ -29,7 +35,15 @@ fn bind_core(
                 Branch::reference(),
                 entity_key(branch(value.id.get())),
             )
-            .field(BranchIdentityField::at("BranchIdentityField"), value.id),
+            .field(
+                select_field::<_, _, _, <BranchIdentityField as RecordSelection>::Value, _, _>(
+                    EstateRecords,
+                    Branch,
+                    BranchIdentity,
+                    "BranchIdentityField",
+                ),
+                value.id,
+            ),
         )?;
     }
     for value in world.death_notices() {
@@ -39,11 +53,21 @@ fn bind_core(
                 entity_key(notice(value.id.get())),
             )
             .field(
-                DeathNoticeIdentityField::at("DeathNoticeIdentityField"),
+                select_field::<_, _, _, <DeathNoticeIdentityField as RecordSelection>::Value, _, _>(
+                    EstateRecords,
+                    DeathNotice,
+                    DeathNoticeRecord,
+                    "DeathNoticeIdentityField",
+                ),
                 value.id,
             )
             .field(
-                DeathNoticeStatusField::at("DeathNoticeStatusField"),
+                select_field::<_, _, _, <DeathNoticeStatusField as RecordSelection>::Value, _, _>(
+                    EstateRecords,
+                    DeathNotice,
+                    DeathNoticeRecord,
+                    "DeathNoticeStatusField",
+                ),
                 value.status,
             ),
         )?;
@@ -55,15 +79,30 @@ fn bind_core(
                 entity_key(estate(value.id.get())),
             )
             .field(
-                EstateCaseIdentityField::at("EstateCaseIdentityField"),
+                select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(
+                    EstateRecords,
+                    EstateCase,
+                    EstateCaseRecord,
+                    "EstateCaseIdentityField",
+                ),
                 value.id,
             )
             .field(
-                EstateWorkflowStageField::at("EstateWorkflowStageField"),
+                select_field::<_, _, _, <EstateWorkflowStageField as RecordSelection>::Value, _, _>(
+                    EstateRecords,
+                    EstateCase,
+                    EstateCaseRecord,
+                    "EstateWorkflowStageField",
+                ),
                 value.stage,
             )
             .field(
-                EstateCaseStatusField::at("EstateCaseStatusField"),
+                select_field::<_, _, _, <EstateCaseStatusField as RecordSelection>::Value, _, _>(
+                    EstateRecords,
+                    EstateCase,
+                    EstateCaseRecord,
+                    "EstateCaseStatusField",
+                ),
                 value.status,
             ),
         )?;
@@ -75,15 +114,44 @@ fn bind_core(
                 entity_key(authority(value.id.get())),
             )
             .field(
-                LegalAuthorityIdentityField::at("LegalAuthorityIdentityField"),
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <LegalAuthorityIdentityField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    EstateRecords,
+                    LegalAuthority,
+                    LegalAuthorityRecord,
+                    "LegalAuthorityIdentityField",
+                ),
                 value.id,
             )
             .field(
-                LegalAuthorityKindField::at("LegalAuthorityKindField"),
+                select_field::<_, _, _, <LegalAuthorityKindField as RecordSelection>::Value, _, _>(
+                    EstateRecords,
+                    LegalAuthority,
+                    LegalAuthorityRecord,
+                    "LegalAuthorityKindField",
+                ),
                 value.kind,
             )
             .field(
-                LegalAuthorityRecognizedField::at("LegalAuthorityRecognizedField"),
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <LegalAuthorityRecognizedField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    EstateRecords,
+                    LegalAuthority,
+                    LegalAuthorityRecord,
+                    "LegalAuthorityRecognizedField",
+                ),
                 value.recognized,
             ),
         )?;
@@ -101,46 +169,71 @@ fn bind_capabilities(
             entity_key(grant(value.id.get())),
         )
         .field(
-            CapabilityGrantIdentityField::at("CapabilityGrantIdentityField"),
+            select_field::<_, _, _, <CapabilityGrantIdentityField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityGrantIdentityField"),
             value.id,
         )
         .field(
-            CapabilityOperationField::at("CapabilityOperationField"),
+            select_field::<_, _, _, <CapabilityOperationField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityOperationField"),
             value.scope.operation,
         )
         .field(
-            CapabilityPurposeField::at("CapabilityPurposeField"),
+            select_field::<_, _, _, <CapabilityPurposeField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityPurposeField"),
             value.scope.purpose,
         )
         .field(
-            CapabilityValidFromField::at("CapabilityValidFromField"),
+            select_field::<_, _, _, <CapabilityValidFromField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityValidFromField"),
             value.scope.validity.not_before(),
         )
         .field(
-            CapabilityValidThroughField::at("CapabilityValidThroughField"),
+            select_field::<_, _, _, <CapabilityValidThroughField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityValidThroughField"),
             value.scope.validity.not_after(),
         )
         .field(
-            CapabilityDelegationLimitField::at("CapabilityDelegationLimitField"),
+            select_field::<_, _, _, <CapabilityDelegationLimitField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityDelegationLimitField"),
             value.scope.delegation,
         )
         .field(
-            CapabilityWorkflowStageField::at("CapabilityWorkflowStageField"),
+            select_field::<_, _, _, <CapabilityWorkflowStageField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityWorkflowStageField"),
             value.scope.workflow_stage,
         )
         .field(
-            CapabilityGrantStatusField::at("CapabilityGrantStatusField"),
+            select_field::<_, _, _, <CapabilityGrantStatusField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityGrantStatusField"),
             value.status,
         );
         if let Some(field) = value.scope.field {
-            seed = seed.field(
-                CapabilityDisclosureField::at("CapabilityDisclosureField"),
-                field,
-            );
+            seed =
+                seed.field(
+                    select_field::<
+                        _,
+                        _,
+                        _,
+                        <CapabilityDisclosureField as RecordSelection>::Value,
+                        _,
+                        _,
+                    >(
+                        EstateRecords,
+                        CapabilityGrant,
+                        CapabilityGrantRecord,
+                        "CapabilityDisclosureField",
+                    ),
+                    field,
+                );
         }
         if let Some(amount) = value.scope.amount_ceiling {
             seed = seed.field(
-                CapabilityAmountCeilingField::at("CapabilityAmountCeilingField"),
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <CapabilityAmountCeilingField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    EstateRecords,
+                    CapabilityGrant,
+                    CapabilityGrantRecord,
+                    "CapabilityAmountCeilingField",
+                ),
                 amount,
             );
         }
@@ -160,23 +253,23 @@ fn bind_emergency_access(
                 entity_key(emergency(value.id.get())),
             )
             .field(
-                EmergencyAccessIdentityField::at("EmergencyAccessIdentityField"),
+                select_field::<_, _, _, <EmergencyAccessIdentityField as RecordSelection>::Value, _, _>(EstateRecords, EmergencyAccess, EmergencyAccessRecord, "EmergencyAccessIdentityField"),
                 value.id,
             )
             .field(
-                EmergencyAccessReasonField::at("EmergencyAccessReasonField"),
+                select_field::<_, _, _, <EmergencyAccessReasonField as RecordSelection>::Value, _, _>(EstateRecords, EmergencyAccess, EmergencyAccessRecord, "EmergencyAccessReasonField"),
                 value.reason,
             )
             .field(
-                EmergencyAccessStatusField::at("EmergencyAccessStatusField"),
+                select_field::<_, _, _, <EmergencyAccessStatusField as RecordSelection>::Value, _, _>(EstateRecords, EmergencyAccess, EmergencyAccessRecord, "EmergencyAccessStatusField"),
                 value.status,
             )
             .field(
-                EmergencyAccessIssuedAtField::at("EmergencyAccessIssuedAtField"),
+                select_field::<_, _, _, <EmergencyAccessIssuedAtField as RecordSelection>::Value, _, _>(EstateRecords, EmergencyAccess, EmergencyAccessRecord, "EmergencyAccessIssuedAtField"),
                 value.issued_at,
             )
             .field(
-                EmergencyAccessExpiresAtField::at("EmergencyAccessExpiresAtField"),
+                select_field::<_, _, _, <EmergencyAccessExpiresAtField as RecordSelection>::Value, _, _>(EstateRecords, EmergencyAccess, EmergencyAccessRecord, "EmergencyAccessExpiresAtField"),
                 value.expires_at,
             ),
         )?;
@@ -195,15 +288,15 @@ fn bind_reviews(
                 entity_key(review(value.id.get())),
             )
             .field(
-                MandatoryReviewIdentityField::at("MandatoryReviewIdentityField"),
+                select_field::<_, _, _, <MandatoryReviewIdentityField as RecordSelection>::Value, _, _>(EstateRecords, MandatoryReview, MandatoryReviewRecord, "MandatoryReviewIdentityField"),
                 value.id,
             )
             .field(
-                MandatoryReviewKindField::at("MandatoryReviewKindField"),
+                select_field::<_, _, _, <MandatoryReviewKindField as RecordSelection>::Value, _, _>(EstateRecords, MandatoryReview, MandatoryReviewRecord, "MandatoryReviewKindField"),
                 value.kind,
             )
             .field(
-                MandatoryReviewStatusField::at("MandatoryReviewStatusField"),
+                select_field::<_, _, _, <MandatoryReviewStatusField as RecordSelection>::Value, _, _>(EstateRecords, MandatoryReview, MandatoryReviewRecord, "MandatoryReviewStatusField"),
                 value.status,
             ),
         )?;

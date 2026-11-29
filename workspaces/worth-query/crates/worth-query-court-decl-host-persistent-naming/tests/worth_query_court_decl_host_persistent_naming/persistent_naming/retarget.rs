@@ -15,6 +15,7 @@ use worth_query_decl::facade::application_identity::ApplicationIdentityNamespace
 use worth_query_decl::facade::application_naming::{
     NameSelection, NamedTarget, ResolvedName, WorthQueryName,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{worth_query_identity_namespace, WorthQueryAction};
 use worth_query_host::facade::runtime::ExecutionAllocationPolicy;
 
@@ -51,7 +52,7 @@ const RETARGET: ApplicationIdentityNamespace =
     result = edit::ResultBinding, decision = Decision,
     access(read_entities: [Model, Member];
         read_fields: [ModelKey::at("ModelKey"), HeldTarget::at("HeldTarget"),
-            HeldAnchor::at("HeldAnchor"), MemberKey::at("MemberKey")];
+            HeldAnchor::at("HeldAnchor"), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey")];
         read_relations: [ModelMember];
         writes: [HeldTarget::at("HeldTarget"), HeldAnchor::at("HeldAnchor")];))]
 pub struct Retarget {
@@ -134,7 +135,9 @@ impl OperationHandler<Schema, Binding> for Handler {
         });
         match result {
             Ok(()) => Ok(edit::Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

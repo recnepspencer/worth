@@ -3,22 +3,33 @@
 use worth_query_declaration::facade::application_aftermath::{
     DeclaredApplicationAftermathContract, DeclaredReconciliationProcedure,
 };
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
-use super::super::{
-    PublishedAftermathPosture,
-    WorthQueryAftermathInstallationDenialKind,
-};
+use super::super::{PublishedAftermathPosture, WorthQueryAftermathInstallationDenialKind};
 use super::{binding, compensation, digest, recorded_inverse, AftermathInstall, Balance};
 
 #[test]
 fn recorded_inverse_cannot_install_even_with_complete_declared_reads() {
     let refusal = AftermathInstall::new(binding(digest(1), digest(2), 1), "freeze-account")
-        .reads(Balance::at("balance"))
+        .reads(select_field::<_, _, _, u64, _, _>(
+            super::AftermathFields,
+            super::Account,
+            super::State,
+            "balance",
+        ))
         .install(DeclaredApplicationAftermathContract::runtime_alone(
-            recorded_inverse(Balance::at("balance")),
+            recorded_inverse(select_field::<_, _, _, u64, _, _>(
+                super::AftermathFields,
+                super::Account,
+                super::State,
+                "balance",
+            )),
         ))
         .expect_err("installation must refuse inverse undo");
-    assert_eq!(refusal.kind(), WorthQueryAftermathInstallationDenialKind::InverseUndoUnsupported);
+    assert_eq!(
+        refusal.kind(),
+        WorthQueryAftermathInstallationDenialKind::InverseUndoUnsupported
+    );
     assert_eq!(refusal.subject(), "freeze-account");
 }
 

@@ -26,16 +26,14 @@ use worth_query_declaration::facade::application_capability::ApplicationCapabili
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityValidityTimeline;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityValueBinding;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityWorkflowDefinition;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::ApplicationAuthorizationPathBuilder;
 use worth_query_declaration::facade::application_schema::ApplicationEncodedScalarValue;
 use worth_query_declaration::facade::application_schema::ApplicationSchemaDeclarationBuilder;
 
 use crate::domain_computation::primary_graph::tests::fixture::capability::declaration::*;
 use crate::domain_computation::primary_graph::tests::fixture::Account;
-use crate::domain_computation::primary_graph::tests::fixture::AccountIdentity;
-use crate::domain_computation::primary_graph::tests::fixture::AccountLabel;
 use crate::domain_computation::primary_graph::tests::fixture::AccountOwner;
-use crate::domain_computation::primary_graph::tests::fixture::AccountStatus;
 use crate::domain_computation::primary_graph::tests::fixture::IdentityExecutionSchema;
 use crate::domain_computation::primary_graph::tests::fixture::Principal;
 
@@ -65,15 +63,15 @@ pub fn install_capability_operations(
         .operation_projection_work_budget(CapabilityTouchOperation::reference(), 32)
         .operation_read_field(
             CapabilityTouchOperation::reference(),
-            AccountIdentity::at("AccountIdentity"),
+            select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"),
         )
         .operation_read_field(
             CapabilityTouchOperation::reference(),
-            AccountLabel::at("AccountLabel"),
+            select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"),
         )
         .operation_write(
             CapabilityTouchOperation::reference(),
-            AccountLabel::at("AccountLabel"),
+            select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"),
         )
         .operation(
             ComposedCapabilityTouchOperation::reference()
@@ -85,19 +83,19 @@ pub fn install_capability_operations(
         .operation_projection_work_budget(ComposedCapabilityTouchOperation::reference(), 32)
         .operation_read_field(
             ComposedCapabilityTouchOperation::reference(),
-            AccountIdentity::at("AccountIdentity"),
+            select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"),
         )
         .operation_read_field(
             ComposedCapabilityTouchOperation::reference(),
-            CapabilityActionRecordIdentity::at("CapabilityActionRecordIdentity"),
+            select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, CapabilityActionRecord, crate::domain_computation::primary_graph::tests::fixture::CapabilityActionRecordFacts, "CapabilityActionRecordIdentity"),
         )
         .operation_read_field(
             ComposedCapabilityTouchOperation::reference(),
-            AccountLabel::at("AccountLabel"),
+            select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"),
         )
         .operation_write(
             ComposedCapabilityTouchOperation::reference(),
-            AccountLabel::at("AccountLabel"),
+            select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"),
         )
         .capability(capability_contract())
         .capability(composed_capability_contract())
@@ -144,7 +142,12 @@ pub fn composed_capability_contract() -> ApplicationCapabilityContract<
 pub fn capability_target() -> ApplicationCapabilityTargetDefinition {
     ApplicationCapabilityTargetDefinition::new(
         ApplicationCapabilityValueBinding::new(
-            CapabilityActionField::at("CapabilityActionField"),
+            select_field::<_, _, _, CapabilityAction, _, _>(
+                crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+                CapabilityGrant,
+                crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
+                "CapabilityActionField",
+            ),
             ApplicationEncodedScalarValue::<CapabilityActionBinding>::try_new(
                 CapabilityAction::Touch,
             )
@@ -153,12 +156,27 @@ pub fn capability_target() -> ApplicationCapabilityTargetDefinition {
         .unwrap(),
         ApplicationCapabilityRelationBinding::from_reference(CapabilityResource::reference()),
         ApplicationCapabilityRelationDimension::bound(CapabilityRelated::reference()),
-        ApplicationCapabilityFieldDimension::bound(CapabilityDisclosureField::at(
+        ApplicationCapabilityFieldDimension::bound(select_field::<
+            _,
+            _,
+            _,
+            CapabilityDisclosure,
+            _,
+            _,
+        >(
+            crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+            CapabilityGrant,
+            crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
             "CapabilityDisclosureField",
         ))
         .unwrap(),
         ApplicationCapabilityValueBinding::new(
-            CapabilityPurposeField::at("CapabilityPurposeField"),
+            select_field::<_, _, _, CapabilityPurpose, _, _>(
+                crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+                CapabilityGrant,
+                crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
+                "CapabilityPurposeField",
+            ),
             ApplicationEncodedScalarValue::<CapabilityPurposeBinding>::try_new(
                 CapabilityPurpose::AccountMaintenance,
             )
@@ -170,14 +188,22 @@ pub fn capability_target() -> ApplicationCapabilityTargetDefinition {
 
 pub fn capability_constraints() -> ApplicationCapabilityConstraintDefinition {
     ApplicationCapabilityConstraintDefinition::new(
-        ApplicationCapabilityMagnitudeDimension::bound(CapabilityAmountField::at(
+        ApplicationCapabilityMagnitudeDimension::bound(select_field::<_, _, _, u64, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+            CapabilityGrant,
+            crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
             "CapabilityAmountField",
         ))
         .expect("record field contract"),
         ApplicationCapabilityCardinalityDimension::One,
         ApplicationCapabilityCurrentnessDefinition::new(
             ApplicationCapabilityValueBinding::new(
-                CapabilityStatusField::at("CapabilityStatusField"),
+                select_field::<_, _, _, CapabilityStatus, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+                    CapabilityGrant,
+                    crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
+                    "CapabilityStatusField",
+                ),
                 ApplicationEncodedScalarValue::<CapabilityStatusBinding>::try_new(
                     CapabilityStatus::Active,
                 )
@@ -185,24 +211,54 @@ pub fn capability_constraints() -> ApplicationCapabilityConstraintDefinition {
             )
             .unwrap(),
             ApplicationCapabilityWorkflowDefinition::new(
-                ApplicationCapabilityFieldBinding::from_reference(CapabilityWorkflowField::at(
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    _,
+                    _,
+                    _,
+                    String,
+                    _,
+                    _,
+                >(
+                    crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+                    CapabilityGrant,
+                    crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
                     "CapabilityWorkflowField",
                 ))
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(AccountStatus::at(
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    _,
+                    _,
+                    _,
+                    String,
+                    _,
+                    _,
+                >(
+                    crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                    Account,
+                    crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
                     "AccountStatus",
                 ))
                 .unwrap(),
             ),
             ApplicationCapabilityValidityDefinition::new(
                 ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                ApplicationCapabilityFieldBinding::from_reference(CapabilityNotBeforeField::at(
-                    "CapabilityNotBeforeField",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(
+                    select_field::<_, _, _, u64, _, _>(
+                        crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+                        CapabilityGrant,
+                        crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
+                        "CapabilityNotBeforeField",
+                    ),
+                )
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(CapabilityNotAfterField::at(
-                    "CapabilityNotAfterField",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(
+                    select_field::<_, _, _, u64, _, _>(
+                        crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+                        CapabilityGrant,
+                        crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
+                        "CapabilityNotAfterField",
+                    ),
+                )
                 .unwrap(),
             ),
         ),
@@ -215,7 +271,10 @@ pub fn capability_delegation() -> ApplicationCapabilityDelegationDefinition {
         ApplicationCapabilityRelationBinding::from_reference(CapabilityParent::reference()),
         ApplicationCapabilityRelationBinding::from_reference(CapabilityGrantor::reference()),
         ApplicationCapabilityRelationBinding::from_reference(CapabilityGrantee::reference()),
-        ApplicationCapabilityFieldBinding::from_reference(CapabilityDelegationLimitField::at(
+        ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::GrantRecords,
+            CapabilityGrant,
+            crate::domain_computation::primary_graph::tests::fixture::CapabilityFacts,
             "CapabilityDelegationLimitField",
         ))
         .unwrap(),

@@ -1,5 +1,6 @@
 //! Repeated genuine actions quote shared delivery meaning once.
 use super::*;
+use crate::facade::application_schema::fragment::select_field;
 use std::marker::PhantomData;
 mod graph;
 mod projection;
@@ -15,7 +16,7 @@ crate::worth_query_mutation_binding!(@binding
     principal_identity u64, identity_binding crate::application_schema::U64ApplicationValueBinding,
     scope_binding crate::application_operation::ApplicationMutationFieldScope<AccountIdField>,
     scope_field_type AccountIdField,
-    scope_field AccountIdField::at("AccountIdField"),
+    scope_field select_field::<_, _, _, u64, _, _>(MutationModel, Account, AccountIdentity, "AccountIdField"),
 );
 
 struct Fixed<const DIFFERENT: bool>;

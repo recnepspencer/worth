@@ -1,5 +1,6 @@
 //! Ordinary typed observations and output authoring supply actual manifest custody.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub struct Handler;
 impl<B> OperationHandler<Catalog, B> for Handler
 where
@@ -19,8 +20,15 @@ where
         reader: &mut DecisionReader<'_, '_, '_, Catalog, B>,
     ) -> Result<Decision, HandlerFailure<Denial>> {
         (|| {
-            let a = reader
-                .resolve_entity(DirectoryIdentity::at("DirectoryIdentity"), "D".to_owned())?;
+            let a = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    CatalogRecords,
+                    Directory,
+                    DirectoryFacts,
+                    "DirectoryIdentity",
+                ),
+                "D".to_owned(),
+            )?;
             Ok(Decision {
                 a: reader.mutation_target(&a)?,
             })
@@ -46,15 +54,38 @@ where
             writer
                 .initialize_field(
                     &item,
-                    ItemIdentity::at("ItemIdentity"),
+                    select_field::<_, _, _, String, _, _>(
+                        CatalogRecords,
+                        Item,
+                        ItemFacts,
+                        "ItemIdentity",
+                    ),
                     input.identity.clone(),
                 )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&item, ItemName::at("ItemName"), input.name.clone().into())
+                .initialize_field(
+                    &item,
+                    select_field::<_, _, _, CatalogName, _, _>(
+                        CatalogRecords,
+                        Item,
+                        ItemFacts,
+                        "ItemName",
+                    ),
+                    input.name.clone().into(),
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&item, ItemEnabled::at("ItemEnabled"), true)
+                .initialize_field(
+                    &item,
+                    select_field::<_, _, _, bool, _, _>(
+                        CatalogRecords,
+                        Item,
+                        ItemFacts,
+                        "ItemEnabled",
+                    ),
+                    true,
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
                 .link(

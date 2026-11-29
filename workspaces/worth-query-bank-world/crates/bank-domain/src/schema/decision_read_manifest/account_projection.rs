@@ -1,3 +1,9 @@
+use crate::schema::{
+    Account, AccountProfile, AccountRecords, AccountState, Business, BusinessIdentity, Identity,
+    Institution, InstitutionIdentity, JournalEntry, JournalIdentity, JournalState, PaymentRecords,
+    Posting, PostingIdentity, PostingValue, Principal, PrincipalIdentity,
+};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::application_schema::{
     ApplicationOperationRef, ApplicationSchemaDeclarationBuilder, OperationReads,
 };
@@ -24,23 +30,78 @@ where
     BusinessAccount: OperationReads<Operation>,
 {
     schema
-        .operation_read_field(operation, AccountIdentity::at("AccountIdentity"))
-        .operation_read_field(operation, AccountingRevision::at("AccountingRevision"))
         .operation_read_field(
             operation,
-            InstitutionIdentityField::at("InstitutionIdentityField"),
-        )
-        .operation_read_field(operation, Kind::at("Kind"))
-        .operation_read_field(
-            operation,
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                Identity,
+                "AccountIdentity",
+            ),
         )
         .operation_read_field(
             operation,
-            BusinessIdentityField::at("BusinessIdentityField"),
+            select_field::<_, _, _, <AccountingRevision as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "AccountingRevision",
+            ),
         )
-        .operation_read_field(operation, Status::at("Status"))
-        .operation_read_field(operation, AccountDisplayName::at("AccountDisplayName"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <InstitutionIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Institution,
+                InstitutionIdentity,
+                "InstitutionIdentityField",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <Kind as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountProfile,
+                "Kind",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Principal,
+                PrincipalIdentity,
+                "PrincipalIdentityField",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <BusinessIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Business,
+                BusinessIdentity,
+                "BusinessIdentityField",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "Status",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <AccountDisplayName as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountProfile,
+                "AccountDisplayName",
+            ),
+        )
         .operation_read_relation(operation, InstitutionAccount::reference())
         .operation_read_relation(operation, PersonalOwner::reference())
         .operation_read_relation(operation, BusinessAccount::reference())
@@ -59,11 +120,51 @@ where
     JournalReversal: OperationReads<Operation>,
 {
     install_account_projection_reads(schema, operation)
-        .operation_read_field(operation, JournalIdentityField::at("JournalIdentityField"))
-        .operation_read_field(operation, JournalPurpose::at("JournalPurpose"))
-        .operation_read_field(operation, PostingIdentityField::at("PostingIdentityField"))
-        .operation_read_field(operation, Purpose::at("Purpose"))
-        .operation_read_field(operation, PostingAmount::at("PostingAmount"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <JournalIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                JournalEntry,
+                JournalIdentity,
+                "JournalIdentityField",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <JournalPurpose as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                JournalEntry,
+                JournalState,
+                "JournalPurpose",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <PostingIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                Posting,
+                PostingIdentity,
+                "PostingIdentityField",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <Purpose as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                Posting,
+                PostingValue,
+                "Purpose",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <PostingAmount as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                Posting,
+                PostingValue,
+                "PostingAmount",
+            ),
+        )
         .operation_read_relation(operation, PostingAccount::reference())
         .operation_read_relation(operation, JournalPosting::reference())
         .operation_read_relation(operation, JournalReversal::reference())

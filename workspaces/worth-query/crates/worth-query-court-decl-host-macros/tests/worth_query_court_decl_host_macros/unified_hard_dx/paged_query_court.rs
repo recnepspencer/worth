@@ -2,9 +2,9 @@
 //! refuses a plain `query`, but pages to exhaustion through `query_page`: one
 //! snapshot walks every row exactly once in the declared order while another
 //! session commits, including across runs of equal ordering keys.
-use worth_query_host::facade::WorthQueryHomeRetirement;
 use std::num::NonZeroUsize;
 use std::path::Path;
+use worth_query_host::facade::WorthQueryHomeRetirement;
 
 use worth_foundational::facade::CanonicalDate;
 use worth_query_host::facade::{
@@ -51,11 +51,11 @@ fn seed_backlog(
         let task_key = || WorthQueryApplicationEntityKey::new(format!("task-{task}")).unwrap();
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Task::reference(), task_key())
-                .field(TaskKey::at("TaskKey"), task)
-                .field(Title::at("Title"), format!("Backlog {task}"))
-                .field(State::at("State"), "OPEN".to_owned())
-                .field(Priority::at("Priority"), task % 3)
-                .field(DueDate::at("DueDate"), due),
+                .field(TaskFactsValue::select_task_key(), task)
+                .field(TaskFactsValue::select_title(), format!("Backlog {task}"))
+                .field(TaskFactsValue::select_state(), "OPEN".to_owned())
+                .field(TaskFactsValue::select_priority(), task % 3)
+                .field(TaskFactsValue::select_due_date(), due),
         )?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             Contains::reference(),

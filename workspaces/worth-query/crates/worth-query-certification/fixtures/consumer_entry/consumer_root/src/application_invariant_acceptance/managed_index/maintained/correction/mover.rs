@@ -1,6 +1,7 @@
 //! A plain recorded ItemName writer supplies authentic source/reverse occurrences.
 use super::*;
 use crate::application_invariant_acceptance::catalog_authorization;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_operation::*, *};
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -37,7 +38,7 @@ worth_query_mutation_binding!(
     principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value scope,
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value scope,
 );
 impl ApplicationDeclaredOperation<Catalog> for MoveName {
     fn declare_access(
@@ -46,11 +47,43 @@ impl ApplicationDeclaredOperation<Catalog> for MoveName {
         let op = Self::reference();
         catalog_authorization::require_editor(schema, op, Directory::reference())
             .operation_projection_work_budget(op, 32)
-            .operation_read_field(op, DirectoryIdentity::at("DirectoryIdentity"))
+            .operation_read_field(
+                op,
+                select_field::<_, _, _, String, _, _>(
+                    CatalogRecords,
+                    Directory,
+                    DirectoryFacts,
+                    "DirectoryIdentity",
+                ),
+            )
             .operation_read_entity(op, Item::reference())
-            .operation_read_field(op, ItemIdentity::at("ItemIdentity"))
-            .operation_read_field(op, ItemName::at("ItemName"))
-            .operation_write(op, ItemName::at("ItemName"))
+            .operation_read_field(
+                op,
+                select_field::<_, _, _, String, _, _>(
+                    CatalogRecords,
+                    Item,
+                    ItemFacts,
+                    "ItemIdentity",
+                ),
+            )
+            .operation_read_field(
+                op,
+                select_field::<_, _, _, CatalogName, _, _>(
+                    CatalogRecords,
+                    Item,
+                    ItemFacts,
+                    "ItemName",
+                ),
+            )
+            .operation_write(
+                op,
+                select_field::<_, _, _, CatalogName, _, _>(
+                    CatalogRecords,
+                    Item,
+                    ItemFacts,
+                    "ItemName",
+                ),
+            )
     }
 }
 pub struct Handler;
@@ -61,9 +94,27 @@ impl OperationHandler<Catalog, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Catalog, Binding>,
     ) -> Result<WorthQueryInvariantMutationTarget<Catalog, Item>, HandlerFailure<Denial>> {
         let result = (|| {
-            let item =
-                reader.resolve_entity(ItemIdentity::at("ItemIdentity"), input.item.clone())?;
-            if reader.field(&item, ItemName::at("ItemName"))?.is_none() {
+            let item = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    CatalogRecords,
+                    Item,
+                    ItemFacts,
+                    "ItemIdentity",
+                ),
+                input.item.clone(),
+            )?;
+            if reader
+                .field(
+                    &item,
+                    select_field::<_, _, _, CatalogName, _, _>(
+                        CatalogRecords,
+                        Item,
+                        ItemFacts,
+                        "ItemName",
+                    ),
+                )?
+                .is_none()
+            {
                 return Ok(None);
             }
             reader.mutation_target(&item).map(Some)
@@ -87,7 +138,12 @@ impl OperationHandler<Catalog, Binding> for Handler {
                 writer
                     .write_field(
                         &entity,
-                        ItemName::at("ItemName"),
+                        select_field::<_, _, _, CatalogName, _, _>(
+                            CatalogRecords,
+                            Item,
+                            ItemFacts,
+                            "ItemName",
+                        ),
                         input.replacement.clone().into(),
                     )
                     .map_err(HandlerExecutionDenial::new)

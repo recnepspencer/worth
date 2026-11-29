@@ -3,6 +3,7 @@ use super::{
     independent_generator_courts::settle_independent, producers::independent_parent,
     realization::*, *,
 };
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 #[test]
 fn independent_payload_and_its_retained_source_relation_rematerialize_with_owned_storage_installed()
 {
@@ -61,12 +62,26 @@ fn independent_payload_and_its_retained_source_relation_rematerialize_with_owned
     reconstruction
         .field(
             &output,
-            RealizationKey::at("RealizationKey"),
+            select_field::<_, Realization, _, String, _, _>(
+                crate::producer_succession::schema::storage_model::DispatchModel,
+                Realization,
+                crate::producer_succession::schema::storage_model::RealizationFacts,
+                "RealizationKey",
+            ),
             original.key.clone(),
         )
         .unwrap();
     reconstruction
-        .field(&output, RealizedValue::at("RealizedValue"), original.value)
+        .field(
+            &output,
+            select_field::<_, Realization, _, u64, _, _>(
+                crate::producer_succession::schema::storage_model::DispatchModel,
+                Realization,
+                crate::producer_succession::schema::storage_model::RealizationFacts,
+                "RealizedValue",
+            ),
+            original.value,
+        )
         .unwrap();
     let retained = reconstruction
         .retained_relation_target(Realizes::reference(), &output, Node::reference())

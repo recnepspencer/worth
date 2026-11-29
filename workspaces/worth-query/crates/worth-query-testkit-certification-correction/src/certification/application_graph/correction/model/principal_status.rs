@@ -4,6 +4,8 @@ use super::{
     edit::{DenialBinding, Edited, MissingValue, ResultBinding},
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::worth_query_mutation_binding;
 use worth_query_host::facade::{
     declaration::{application_operation::*, application_schema::*, authentication::*},
@@ -37,12 +39,13 @@ worth_query_mutation_binding!(
     principal ActorBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope ExternalIdentityField,
-    field ExternalIdentityField::at("ExternalIdentityField"), value identity,
+    field select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(NumericModel, ExternalMapping, ExternalIdentity, "ExternalIdentityField"), value identity,
 );
 pub struct Handler;
 impl OperationHandler<NumericSchema, Binding> for Handler {
-    fn declared_durable_capabilities(
-    ) -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> {
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
         Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
     }
 
@@ -55,13 +58,26 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         HandlerFailure<MissingValue>,
     > {
         let mapping = match reader.resolve_entity(
-            ExternalIdentityField::at("ExternalIdentityField"),
+            select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+                NumericModel,
+                ExternalMapping,
+                ExternalIdentity,
+                "ExternalIdentityField",
+            ),
             identity(input),
         ) {
             Ok(mapping) => mapping,
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
-        match reader.field(&mapping, MappingStatusField::at("MappingStatusField")) {
+        match reader.field(
+            &mapping,
+            select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                NumericModel,
+                ExternalMapping,
+                ExternalIdentity,
+                "MappingStatusField",
+            ),
+        ) {
             Ok(Some(WorthQueryPrincipalMappingStatus::Enabled)) => {}
             Ok(_) => return Err(HandlerFailure::Domain(MissingValue)),
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
@@ -80,16 +96,25 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         let target = match writer.projected_entity(&target) {
             Ok(target) => target,
             Err(cause) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    cause,
+                )))
             }
         };
         match writer.write_field(
             &target,
-            MappingStatusField::at("MappingStatusField"),
+            select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                NumericModel,
+                ExternalMapping,
+                ExternalIdentity,
+                "MappingStatusField",
+            ),
             WorthQueryPrincipalMappingStatus::Disabled,
         ) {
             Ok(()) => Ok(Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

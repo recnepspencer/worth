@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::ApplicationEncodedScalarValue;
 use worth_query_declaration::facade::application_schema::StringApplicationValueBinding;
 use worth_query_declaration::facade::application_schema::TypedMutationPreconditions;
@@ -96,7 +97,7 @@ pub fn admitted_program_required_program(
             &admission,
             |reader, projected| {
                 reader
-                    .require_decision_field(projected, AccountStatus::at("AccountStatus"))
+                    .require_decision_field(projected, select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, crate::domain_computation::primary_graph::tests::fixture::Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                     .unwrap();
             },
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -123,7 +124,12 @@ pub fn admitted_program_required_program(
     effects
         .write_field(
             &account,
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(
+                crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                crate::domain_computation::primary_graph::tests::fixture::Account,
+                crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                "AccountStatus",
+            ),
             replacement.to_owned(),
         )
         .unwrap();
@@ -274,7 +280,12 @@ pub fn admitted_program_with_expected_status(
             emissions: Vec::new(),
             preconditions: Preconditions::new()
                 .expect_fact(
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(
+                        crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                        crate::domain_computation::primary_graph::tests::fixture::Account,
+                        crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                        "AccountStatus",
+                    ),
                     ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new(
                         status_and_replacement.0.to_owned(),
                     )

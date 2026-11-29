@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::application_query::derived_view::registration::collection::pair::reconstruct_parallel::read_ceiling_tests::*;
 #[test]
 fn map_read_preserves_its_callers_work_stop_and_releases_transient_memory() {
@@ -18,14 +19,14 @@ fn map_read_preserves_its_callers_work_stop_and_releases_transient_memory() {
             let unrelated = old
                 .resolve_entity(
                     &host_custody.phase_for_application_for_test(&world.application),
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus"),
                     "unrelated".to_owned(),
                     &scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,
                 )
                 .unwrap();
             let graph = (*world.application.runtime_for_test()).primary_graph_for_test().unwrap();
-            let field = AccountStatus::at("AccountStatus");
+            let field = select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus");
             let locator = (*graph
                 .layout_for_test())
                 .field_locator_for_test(field.entity(), field.aspect(), field.field())
@@ -62,7 +63,7 @@ fn map_read_preserves_its_callers_work_stop_and_releases_transient_memory() {
             let root = selected
                 .resolve_entity(
                     &host_custody.phase_for_application_for_test(&world.application),
-                    AccountLabel::at("AccountLabel"),
+                    select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountLabel"),
                     "primary".to_owned(),
                     &scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,

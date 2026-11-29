@@ -2,6 +2,8 @@
 use super::super::{provider, query, rule};
 use super::*;
 use std::sync::Arc;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 type Reader<'borrow, 'reader, 'runtime> =
     DecisionReader<'borrow, 'reader, 'runtime, Catalog, Binding>;
 mod candidate;
@@ -105,8 +107,15 @@ fn directory_target(
     reader: &mut Reader<'_, '_, '_>,
     key: &str,
 ) -> Result<Target<Directory>, HandlerExecutionDenial> {
-    let entity =
-        reader.resolve_entity(DirectoryIdentity::at("DirectoryIdentity"), key.to_owned())?;
+    let entity = reader.resolve_entity(
+        select_field::<_, _, _, String, _, _>(
+            CatalogRecords,
+            Directory,
+            DirectoryFacts,
+            "DirectoryIdentity",
+        ),
+        key.to_owned(),
+    )?;
     reader
         .reader()
         .require_decision_entity(&entity, Directory::reference())
@@ -117,19 +126,38 @@ fn vertex_target(
     reader: &mut Reader<'_, '_, '_>,
     key: &str,
 ) -> Result<Target<Vertex>, HandlerExecutionDenial> {
-    let entity = reader.resolve_entity(VertexIdentity::at("VertexIdentity"), key.to_owned())?;
+    let entity = reader.resolve_entity(
+        select_field::<_, _, _, String, _, _>(
+            GeometryRecords,
+            Vertex,
+            VertexFacts,
+            "VertexIdentity",
+        ),
+        key.to_owned(),
+    )?;
     reader
         .reader()
         .require_decision_entity(&entity, Vertex::reference())
         .map_err(HandlerExecutionDenial::new)?;
-    reader.field(&entity, VertexRegion::at("VertexRegion"))?;
+    reader.field(
+        &entity,
+        select_field::<_, _, _, <VertexRegion as RecordSelection>::Value, _, _>(
+            GeometryRecords,
+            Vertex,
+            VertexFacts,
+            "VertexRegion",
+        ),
+    )?;
     reader.mutation_target(&entity)
 }
 fn edge_identity(
     reader: &mut Reader<'_, '_, '_>,
     key: &str,
 ) -> Result<WorthQueryInvariantEntityIdentity<Catalog, Edge>, HandlerExecutionDenial> {
-    let entity = reader.resolve_entity(EdgeIdentity::at("EdgeIdentity"), key.to_owned())?;
+    let entity = reader.resolve_entity(
+        select_field::<_, _, _, String, _, _>(GeometryRecords, Edge, EdgeFacts, "EdgeIdentity"),
+        key.to_owned(),
+    )?;
     reader
         .reader()
         .require_decision_entity(&entity, Edge::reference())

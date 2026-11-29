@@ -1,4 +1,9 @@
+use bank_domain::schema::{
+    AccountRecords, AccountState, Identity, JournalIdentity, JournalState, PaymentRecords,
+    PostingIdentity, PostingValue,
+};
 use std::collections::BTreeMap;
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use bank_domain::accounting::BankJournalEntry;
 use bank_domain::model::{AccountId, AccountJournalRevision};
@@ -27,7 +32,9 @@ pub(super) fn author_journal<Binding>(
 ) -> Result<WorthQueryApplicationEffectEntity<BankSchema, JournalEntry>, HandlerExecutionDenial>
 where
     Binding: ApplicationMutationBinding<BankSchema>,
-    AccountingRevision: worth_query_host::facade::declaration::application_schema::OperationWrites<Binding::Operation>,
+    AccountingRevision: worth_query_host::facade::declaration::application_schema::OperationWrites<
+        Binding::Operation,
+    >,
 
     JournalEntry: OperationCreates<Binding::Operation>,
     Posting: OperationCreates<Binding::Operation>,
@@ -58,21 +65,36 @@ where
     candidate
         .initialize_field(
             &journal_entity,
-            JournalIdentityField::at("JournalIdentityField"),
+            select_field::<_, _, _, <JournalIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                JournalEntry,
+                JournalIdentity,
+                "JournalIdentityField",
+            ),
             journal.id(),
         )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
         .initialize_field(
             &journal_entity,
-            JournalInstitutionContext::at("JournalInstitutionContext"),
+            select_field::<_, _, _, <JournalInstitutionContext as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                JournalEntry,
+                JournalIdentity,
+                "JournalInstitutionContext",
+            ),
             institution,
         )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
         .initialize_field(
             &journal_entity,
-            JournalPurpose::at("JournalPurpose"),
+            select_field::<_, _, _, <JournalPurpose as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                JournalEntry,
+                JournalState,
+                "JournalPurpose",
+            ),
             journal.purpose(),
         )
         .map_err(HandlerExecutionDenial::new)?;
@@ -94,7 +116,12 @@ where
         candidate
             .write_field(
                 &account,
-                AccountingRevision::at("AccountingRevision"),
+                select_field::<_, _, _, <AccountingRevision as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    Account,
+                    AccountState,
+                    "AccountingRevision",
+                ),
                 sequence.final_revision,
             )
             .map_err(HandlerExecutionDenial::new)?;
@@ -130,14 +157,24 @@ where
     candidate
         .initialize_field(
             &posting_entity,
-            PostingIdentityField::at("PostingIdentityField"),
+            select_field::<_, _, _, <PostingIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                Posting,
+                PostingIdentity,
+                "PostingIdentityField",
+            ),
             posting.id(),
         )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
         .initialize_field(
             &posting_entity,
-            PostingAmount::at("PostingAmount"),
+            select_field::<_, _, _, <PostingAmount as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                Posting,
+                PostingValue,
+                "PostingAmount",
+            ),
             posting.amount(),
         )
         .map_err(HandlerExecutionDenial::new)?;
@@ -158,12 +195,26 @@ where
     candidate
         .initialize_field(
             &posting_entity,
-            PostingAccountSequence::at("PostingAccountSequence"),
+            select_field::<_, _, _, <PostingAccountSequence as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                Posting,
+                PostingValue,
+                "PostingAccountSequence",
+            ),
             account_sequence,
         )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
-        .initialize_field(&posting_entity, Purpose::at("Purpose"), journal.purpose())
+        .initialize_field(
+            &posting_entity,
+            select_field::<_, _, _, <Purpose as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                Posting,
+                PostingValue,
+                "Purpose",
+            ),
+            journal.purpose(),
+        )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
         .link(
@@ -240,7 +291,15 @@ where
     Binding: ApplicationMutationBinding<BankSchema>,
 {
     candidate
-        .resolve_entity(AccountIdentity::at("AccountIdentity"), account)
+        .resolve_entity(
+            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                Identity,
+                "AccountIdentity",
+            ),
+            account,
+        )
         .map_err(HandlerExecutionDenial::new)
 }
 

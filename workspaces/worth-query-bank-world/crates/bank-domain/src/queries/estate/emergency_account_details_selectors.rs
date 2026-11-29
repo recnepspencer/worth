@@ -1,7 +1,9 @@
+use crate::schema::{AccountProfile, AccountRecords, AccountState, Identity};
 use worth_query_decl::facade::application_query::{
     ApplicationQueryResultFieldRef, ApplicationQueryResultRelationRef, ExactlyOneResult,
     ForwardResultTraversal,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use crate::schema::{
     Account, AccountDisplayName, AccountIdentity, BankSchema, EstateAccount, EstateCase, Status,
@@ -37,7 +39,15 @@ pub(super) fn account_identity() -> ApplicationQueryResultFieldRef<
     BankSchema,
     AccountIdentity,
 > {
-    ApplicationQueryResultFieldRef::new("account", AccountIdentity::at("AccountIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "account",
+        select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            Identity,
+            "AccountIdentity",
+        ),
+    )
 }
 
 pub(super) fn account_name() -> ApplicationQueryResultFieldRef<
@@ -48,7 +58,12 @@ pub(super) fn account_name() -> ApplicationQueryResultFieldRef<
 > {
     ApplicationQueryResultFieldRef::new(
         "display_name",
-        AccountDisplayName::at("AccountDisplayName"),
+        select_field::<_, _, _, <AccountDisplayName as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            AccountProfile,
+            "AccountDisplayName",
+        ),
     )
 }
 
@@ -58,5 +73,13 @@ pub(super) fn account_status() -> ApplicationQueryResultFieldRef<
     BankSchema,
     Status,
 > {
-    ApplicationQueryResultFieldRef::new("status", Status::at("Status"))
+    ApplicationQueryResultFieldRef::new(
+        "status",
+        select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            AccountState,
+            "Status",
+        ),
+    )
 }

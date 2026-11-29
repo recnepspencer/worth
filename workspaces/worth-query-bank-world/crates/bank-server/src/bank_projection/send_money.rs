@@ -1,5 +1,6 @@
 use bank_domain::proposals::BankDecisionSnapshot;
 use bank_domain::schema::*;
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use super::bounded::{AccountEntity, BoundedProjectionState, ProjectionReader};
 use super::{account_balance::validated_account_balance, missing_field, BankProjectionDenial};
@@ -10,7 +11,12 @@ pub(crate) fn project_send_money_decision<const MUTABLE: bool>(
     input: &SendMoney,
 ) -> Result<BankDecisionSnapshot, BankProjectionDenial> {
     let recipient = reader.resolve_entity(
-        PrincipalIdentityField::at("PrincipalIdentityField"),
+        select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Principal,
+            PrincipalIdentity,
+            "PrincipalIdentityField",
+        ),
         input.recipient,
     )?;
     let destinations = reader.relations_from(PersonalOwner::reference(), &recipient)?;
@@ -23,7 +29,15 @@ pub(crate) fn project_send_money_decision<const MUTABLE: bool>(
     };
     let destination = destination_relation.to().clone();
     let destination_id = missing_field(
-        reader.decision_field(&destination, AccountIdentity::at("AccountIdentity"))?,
+        reader.decision_field(
+            &destination,
+            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                Identity,
+                "AccountIdentity",
+            ),
+        )?,
         "AccountIdentity",
     )?;
 
@@ -35,7 +49,12 @@ pub(crate) fn project_send_money_decision<const MUTABLE: bool>(
         source_revision,
         reader.summarize_exclusive_incoming(
             PostingAccount::reference(),
-            PostingAmount::at("PostingAmount"),
+            select_field::<_, _, _, <PostingAmount as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                Posting,
+                PostingValue,
+                "PostingAmount",
+            ),
             source,
         )?,
     )?;
@@ -44,21 +63,79 @@ pub(crate) fn project_send_money_decision<const MUTABLE: bool>(
         destination_revision,
         reader.summarize_exclusive_incoming(
             PostingAccount::reference(),
-            PostingAmount::at("PostingAmount"),
+            select_field::<_, _, _, <PostingAmount as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                Posting,
+                PostingValue,
+                "PostingAmount",
+            ),
             &destination,
         )?,
     )?;
-    reader.require_decision_field(source, AccountIdentity::at("AccountIdentity"))?;
-    reader.require_decision_field(&destination, AccountIdentity::at("AccountIdentity"))?;
+    reader.require_decision_field(
+        source,
+        select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            Identity,
+            "AccountIdentity",
+        ),
+    )?;
+    reader.require_decision_field(
+        &destination,
+        select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            Identity,
+            "AccountIdentity",
+        ),
+    )?;
     reader.require_decision_field(
         &recipient,
-        PrincipalIdentityField::at("PrincipalIdentityField"),
+        select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Principal,
+            PrincipalIdentity,
+            "PrincipalIdentityField",
+        ),
     )?;
     reader.require_decision_relation(PersonalOwner::reference(), &recipient, &destination)?;
-    reader.require_decision_field(source, AccountingRevision::at("AccountingRevision"))?;
-    reader.require_decision_field(&destination, AccountingRevision::at("AccountingRevision"))?;
-    reader.require_decision_field(source, Status::at("Status"))?;
-    reader.require_decision_field(&destination, Status::at("Status"))?;
+    reader.require_decision_field(
+        source,
+        select_field::<_, _, _, <AccountingRevision as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            AccountState,
+            "AccountingRevision",
+        ),
+    )?;
+    reader.require_decision_field(
+        &destination,
+        select_field::<_, _, _, <AccountingRevision as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            AccountState,
+            "AccountingRevision",
+        ),
+    )?;
+    reader.require_decision_field(
+        source,
+        select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            AccountState,
+            "Status",
+        ),
+    )?;
+    reader.require_decision_field(
+        &destination,
+        select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            AccountState,
+            "Status",
+        ),
+    )?;
     state
         .finish()
         .build_decision_projection_with_balances(

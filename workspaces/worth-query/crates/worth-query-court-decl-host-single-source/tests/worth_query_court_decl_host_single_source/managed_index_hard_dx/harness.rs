@@ -173,7 +173,7 @@ pub(super) fn seed_floor(
             Floor::reference(),
             WorthQueryApplicationEntityKey::new("floor-1").unwrap(),
         )
-        .field(FloorId::at("FloorId"), "floor-1".to_owned()),
+        .field(FloorFactsRow::select_floor_id(), "floor-1".to_owned()),
     )?;
     for s in initial {
         let id = format!("asset-{}", s.key);
@@ -182,20 +182,20 @@ pub(super) fn seed_floor(
                 Asset::reference(),
                 WorthQueryApplicationEntityKey::new(id.clone()).unwrap(),
             )
-            .field(AssetKey::at("AssetKey"), s.key)
-            .field(Title::at("Title"), s.title.clone())
-            .field(StartMin::at("StartMin"), s.start_min)
-            .field(EndMin::at("EndMin"), s.end_min)
-            .field(MinX::at("MinX"), s.min[0])
-            .field(MinY::at("MinY"), s.min[1])
-            .field(MinZ::at("MinZ"), s.min[2])
-            .field(MaxX::at("MaxX"), s.max[0])
-            .field(MaxY::at("MaxY"), s.max[1])
-            .field(MaxZ::at("MaxZ"), s.max[2])
-            .field(FminX::at("FminX"), CanonicalF64(s.fmin_bits[0]))
-            .field(FminY::at("FminY"), CanonicalF64(s.fmin_bits[1]))
-            .field(FmaxX::at("FmaxX"), CanonicalF64(s.fmax_bits[0]))
-            .field(FmaxY::at("FmaxY"), CanonicalF64(s.fmax_bits[1])),
+            .field(AssetFactsRow::select_asset_key(), s.key)
+            .field(AssetFactsRow::select_title(), s.title.clone())
+            .field(AssetFactsRow::select_start_min(), s.start_min)
+            .field(AssetFactsRow::select_end_min(), s.end_min)
+            .field(AssetFactsRow::select_min_x(), s.min[0])
+            .field(AssetFactsRow::select_min_y(), s.min[1])
+            .field(AssetFactsRow::select_min_z(), s.min[2])
+            .field(AssetFactsRow::select_max_x(), s.max[0])
+            .field(AssetFactsRow::select_max_y(), s.max[1])
+            .field(AssetFactsRow::select_max_z(), s.max[2])
+            .field(AssetFactsRow::select_fmin_x(), CanonicalF64(s.fmin_bits[0]))
+            .field(AssetFactsRow::select_fmin_y(), CanonicalF64(s.fmin_bits[1]))
+            .field(AssetFactsRow::select_fmax_x(), CanonicalF64(s.fmax_bits[0]))
+            .field(AssetFactsRow::select_fmax_y(), CanonicalF64(s.fmax_bits[1])),
         )?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             ContainsAsset::reference(),

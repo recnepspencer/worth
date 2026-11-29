@@ -1,4 +1,5 @@
 pub use worth_query_execution::facade::primary_graph::HandlerFailure;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::*;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::fixture_values::outcome::PlanarAdjustmentResult;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::fixture_values::PlanarMutationDenial;
@@ -114,10 +115,21 @@ impl<Schema: BirthSchema> OperationHandler<Schema, Binding<Schema, true>> for Ha
         let result = (|| {
             crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::tracked_reads::preserve(reader, &input.scope_key)?;
             let node = reader.prior_output::<Binding<Schema, false>, BornNode<Schema>>()?;
-            let _note = reader.field(&node, Note::at("Note"))?;
+            let _note = reader.field(
+                &node,
+                select_field::<_, _, _, String, _, _>(NodeRecords, OutputNode, NodeFacts, "Note"),
+            )?;
             let present = reader.prior_output::<Binding<Schema, false>, BornPresent<Schema>>()?;
             let source = if Schema::RENEW_OUTPUT {
-                let value = reader.field(&present, Value::at("Value"))?;
+                let value = reader.field(
+                    &present,
+                    select_field::<NodeRecords, PresentNode, PresentFacts, String, _, _>(
+                        NodeRecords,
+                        PresentNode,
+                        PresentFacts,
+                        "Value",
+                    ),
+                )?;
                 assert!(matches!(
                     value.as_deref(),
                     Some("native-present" | "native-changed")
@@ -174,7 +186,16 @@ impl<Schema: BirthSchema> OperationHandler<Schema, Binding<Schema, true>> for Ha
                     .projected_entity(decision.present.as_ref().unwrap())
                     .map_err(HandlerExecutionDenial::new)?;
                 writer
-                    .write_field(&target, Value::at("Value"), "native-changed".to_owned())
+                    .write_field(
+                        &target,
+                        select_field::<_, _, _, String, _, _>(
+                            NodeRecords,
+                            PresentNode,
+                            PresentFacts,
+                            "Value",
+                        ),
+                        "native-changed".to_owned(),
+                    )
                     .map_err(HandlerExecutionDenial::new)?;
                 // This is an actual PlanarQuery input. Unlike a handler-only
                 // field, its original SourceFieldRevision cannot be rebased
@@ -251,8 +272,24 @@ pub fn declare<Schema: BirthSchema>(
                 .operation_create(op, PresentNode::reference())
                 .operation_create(op, FieldlessNode::reference())
                 .operation_create(op, StrictNode::reference())
-                .operation_write(op, Value::at("Value"))
-                .operation_write(op, Extra::at("Extra"))
+                .operation_write(
+                    op,
+                    select_field::<NodeRecords, PresentNode, PresentFacts, String, _, _>(
+                        NodeRecords,
+                        PresentNode,
+                        PresentFacts,
+                        "Value",
+                    ),
+                )
+                .operation_write(
+                    op,
+                    select_field::<NodeRecords, StrictNode, StrictFacts, String, _, _>(
+                        NodeRecords,
+                        StrictNode,
+                        StrictFacts,
+                        "Extra",
+                    ),
+                )
                 .operation_link(op, Incidence::reference())
                 .application_mutation_binding::<$binding>()
         }};
@@ -262,12 +299,20 @@ pub fn declare<Schema: BirthSchema>(
         KeepProduce,
         Binding<Schema, true>
     )
-    .operation_read_field(KeepProduce::reference(), Note::at("Note"))
+    .operation_read_field(KeepProduce::reference(), select_field::<NodeRecords, OutputNode, NodeFacts, String, _, _>(NodeRecords, OutputNode, NodeFacts, "Note"))
     .operation_write(Produce::reference(), SourceContent::at("SourceContent"))
     .operation_write(Produce::reference(), SourceSelection::at("SourceSelection"));
     if Schema::RENEW_OUTPUT {
         schema
-            .operation_read_field(KeepProduce::reference(), Value::at("Value"))
+            .operation_read_field(
+                KeepProduce::reference(),
+                select_field::<NodeRecords, PresentNode, PresentFacts, String, _, _>(
+                    NodeRecords,
+                    PresentNode,
+                    PresentFacts,
+                    "Value",
+                ),
+            )
             .operation_read_field(KeepProduce::reference(), PositionY::at("PositionY"))
             .operation_write(KeepProduce::reference(), PositionY::at("PositionY"))
     } else {

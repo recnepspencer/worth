@@ -1,5 +1,6 @@
 //! Native capability declaration for adopting the numeric model's program.
 use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     worth_query_capability, worth_query_capability_context, worth_query_capability_provenance,
     worth_query_operation_reads,
@@ -63,7 +64,11 @@ impl ApplicationCapabilityRequest<NumericSchema, AdoptCapability> for AdoptInput
         ApplicationCapabilityRequestProjectionDenial,
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
-            ApplicationCapabilityEntitySelector::new(Key::at("Key"), encoded("numeric")).unwrap(),
+            ApplicationCapabilityEntitySelector::new(
+                select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+                encoded("numeric"),
+            )
+            .unwrap(),
             encoded("adopt-program"),
             encoded("numeric-administration"),
             ApplicationCapabilityRequestContext::new(AdoptContext::reference()),
@@ -87,7 +92,10 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(AdoptOperation::reference(), 512)
-        .operation_read_field(AdoptOperation::reference(), Key::at("Key"))
+        .operation_read_field(
+            AdoptOperation::reference(),
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+        )
         .capability(contract::contract())
 }
 

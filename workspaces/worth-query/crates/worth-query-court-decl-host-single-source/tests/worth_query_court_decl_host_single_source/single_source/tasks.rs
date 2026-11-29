@@ -5,11 +5,11 @@ use super::schema::*;
 use worth_foundational::facade::WorthValue;
 use worth_query_decl::facade::application_identity::ApplicationIdentityNamespace;
 use worth_query_decl::facade::{
-    application_operation::*, application_program::*, application_schema::*,
-    worth_query_identity, worth_query_identity_namespace, worth_query_mutation_binding,
-    worth_query_operation, worth_query_structured_value_binding,
+    application_operation::*, application_program::*, application_schema::*, worth_query_identity,
+    worth_query_identity_namespace, worth_query_mutation_binding, worth_query_operation,
+    worth_query_structured_value_binding,
 };
-use worth_query_host::facade::{primary_graph::*, worth_query_application_contribution};
+use worth_query_host::facade::{primary_graph::*, worth_query_application_program};
 
 pub const RENAME: ApplicationIdentityNamespace =
     worth_query_identity_namespace!("single-source.tasks.rename.v1");
@@ -79,7 +79,7 @@ impl ApplicationFeature<Schema> for TaskFeature {
     const IDENTITY: &'static str = "single-source.tasks.feature.v1";
 }
 
-worth_query_application_contribution! {
+worth_query_application_program! {
     pub feature TasksDefinition<Schema> for TaskFeature => TasksRuntime {
         schema: |schema| {
             schema

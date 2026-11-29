@@ -3,6 +3,9 @@ use bank_domain::proposals::{
     BankInvariantApprovedProposal, BankProposalDenial, BankProposalEngine, BankProposedEffect,
 };
 use bank_domain::schema::{
+    AccountRecords, PaymentIdentity, PaymentRecords, PaymentState, Principal, PrincipalIdentity,
+};
+use bank_domain::schema::{
     Approval, ApprovalPrincipal, ApprovePayment, ApprovePaymentMutationBinding,
     ApprovedPaymentSettlementEffect, ApprovedPaymentSettlementRequest, BankSchema,
     DecidedPaymentOutput, PaymentApproval, PaymentDecisionResult, PaymentIdentityField,
@@ -11,6 +14,7 @@ use bank_domain::schema::{
     RejectedPaymentAssessmentReadiness, RejectedPaymentAssessmentReadyNode,
     RejectedPaymentDecision,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::declaration::application_operation::ApplicationMutationBinding;
 use worth_query_host::facade::domain::{OperationCreates, OperationLinks};
 use worth_query_host::facade::primary_graph::{
@@ -209,7 +213,12 @@ where
 {
     let payment = candidate
         .resolve_entity(
-            PaymentIdentityField::at("PaymentIdentityField"),
+            select_field::<_, _, _, <PaymentIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentIdentity,
+                "PaymentIdentityField",
+            ),
             replacement.id(),
         )
         .map_err(HandlerExecutionDenial::new)?;
@@ -218,7 +227,12 @@ where
         .ok_or_else(|| HandlerExecutionDenial::new(InvalidPaymentDecisionCandidate))?;
     let decider = candidate
         .resolve_entity(
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Principal,
+                PrincipalIdentity,
+                "PrincipalIdentityField",
+            ),
             decider,
         )
         .map_err(HandlerExecutionDenial::new)?;
@@ -233,7 +247,12 @@ where
     candidate
         .write_field(
             &payment,
-            PaymentStatusField::at("PaymentStatusField"),
+            select_field::<_, _, _, <PaymentStatusField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentState,
+                "PaymentStatusField",
+            ),
             replacement.status(),
         )
         .map_err(HandlerExecutionDenial::new)?;

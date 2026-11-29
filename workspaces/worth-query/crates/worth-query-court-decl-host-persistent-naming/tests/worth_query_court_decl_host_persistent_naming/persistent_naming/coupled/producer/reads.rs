@@ -11,6 +11,7 @@ use std::sync::Mutex;
 use worth_query_decl::facade::application_naming::{
     NameResolutionDenial, NameSelection, ResolvedName,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::application_naming::ExecutionNameResolveDenial;
 
 /// What the Initial for one model reads: `member`, owned by model `owner`
@@ -92,7 +93,8 @@ fn read(
     reader: &mut DecisionReader<'_, '_, '_, Schema, initial::Binding>,
     plan: &ReadPlan,
 ) -> Result<Observed, HandlerExecutionDenial> {
-    let member_key = || MemberKey::at("MemberKey");
+    let member_key =
+        || select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey");
     let model_key = || ModelKey::at("ModelKey");
     let member = reader.resolve_entity(member_key(), plan.member.clone())?;
     let owner = reader.resolve_entity(model_key(), plan.owner.clone())?;

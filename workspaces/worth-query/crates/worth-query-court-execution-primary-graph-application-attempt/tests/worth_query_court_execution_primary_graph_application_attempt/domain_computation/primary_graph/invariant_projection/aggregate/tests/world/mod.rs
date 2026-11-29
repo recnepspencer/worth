@@ -5,6 +5,8 @@ mod storage_model;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 pub use storage_model::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 
 use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity;
@@ -43,18 +45,46 @@ impl AggregateIdentityBinding {
         ApplicationPrincipalBindingRef::from_requirements(
             "AggregateIdentityBinding",
             ApplicationPrincipalBindingRequirements {
-                mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    AggregateExternalIdentityField::at("AggregateExternalIdentityField"),
-                ),
-                mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    AggregateMappingStatusField::at("AggregateMappingStatusField"),
-                ),
-                target: ApplicationPrincipalTargetRequirement::from_relation(
-                    AggregateMappingTarget::reference(),
-                ),
-                principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    AggregatePrincipalIdentityField::at("AggregatePrincipalIdentityField"),
-                ),
+                mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(select_field::<
+                    _,
+                    _,
+                    _,
+                    <AggregateExternalIdentityField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    AggregateSchemaRecords,
+                    AggregateExternalMapping,
+                    AggregateExternalIdentity,
+                    "AggregateExternalIdentityField",
+                )),
+                mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(select_field::<
+                    _,
+                    _,
+                    _,
+                    <AggregateMappingStatusField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    AggregateSchemaRecords,
+                    AggregateExternalMapping,
+                    AggregateExternalIdentity,
+                    "AggregateMappingStatusField",
+                )),
+                target: ApplicationPrincipalTargetRequirement::from_relation(AggregateMappingTarget::reference()),
+                principal_identity: ApplicationPrincipalIdentityRequirement::from_field(select_field::<
+                    _,
+                    _,
+                    _,
+                    u64,
+                    _,
+                    _,
+                >(
+                    AggregateSchemaRecords,
+                    AggregatePrincipal,
+                    AggregatePrincipalIdentity,
+                    "AggregatePrincipalIdentityField",
+                )),
             },
         )
     }
@@ -76,14 +106,12 @@ impl ApplicationSchema for AggregateSchema {
     const NAME: &'static str = <Self as Fragment>::NAME;
     const MAJOR: u32 = 1;
     const MINOR: u32 = 0;
-    fn declaration(
-    ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
+    fn declaration() -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
         fragment::declare(Self)
     }
 }
 impl AggregateSchema {
-    pub fn declaration(
-    ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
+    pub fn declaration() -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
         <Self as ApplicationSchema>::declaration()
     }
 }
@@ -91,18 +119,16 @@ pub struct Contracts;
 impl Registration<AggregateSchema> for Contracts {
     fn register(
         schema: ApplicationSchemaDeclarationBuilder<AggregateSchema>,
-    ) -> Result<
-        ApplicationSchemaDeclarationBuilder<AggregateSchema>,
-        ApplicationSchemaDeclarationDenial,
-    > {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<AggregateSchema>, ApplicationSchemaDeclarationDenial> {
         Ok(schema.principal_binding(AggregateIdentityBinding::reference()))
     }
 }
 
 pub struct AggregateWorld {
     pub _runtime: WorthQueryPrimaryGraphApplicationRuntime<AggregateSchema>,
-    pub authority:
-        worth_query_execution::facade::domain_computation::WorthQueryApplicationInvariantProjectionAuthority<AggregateSchema>,
+    pub authority: worth_query_execution::facade::domain_computation::WorthQueryApplicationInvariantProjectionAuthority<
+        AggregateSchema,
+    >,
     pub target: WorthQueryInvariantEntityIdentity<AggregateSchema, AggregateTarget>,
 }
 
@@ -121,22 +147,16 @@ impl AggregateWorld {
     pub fn with_host_advancement<R>(
         &self,
         body: impl for<'scope> FnOnce(
-            worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<
-                'scope,
-            >,
+            worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<'scope>,
         ) -> R,
-    ) -> Result<
-        R,
-        worth_query_execution::facade::application_contribution::WorthQueryAdvancementDenial,
-    > {
+    ) -> Result<R, worth_query_execution::facade::application_contribution::WorthQueryAdvancementDenial> {
         self._runtime.with_host_advancement(body)
     }
 
     pub fn fixture_phase<'scope>(
         &self,
         host: &worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::test_host_policy::TestHostRequest<'scope>,
-    ) -> worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<'scope>
-    {
+    ) -> worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<'scope> {
         host.phase_for_application_for_test(&self._runtime)
     }
 
@@ -163,7 +183,12 @@ impl AggregateWorld {
                 |reader| {
                     reader.summarize_exclusive_incoming(
                         AggregateContribution::reference(),
-                        SourceAmount::at("SourceAmount"),
+                        select_field::<_, _, _, i64, _, _>(
+                            AggregateSchemaRecords,
+                            AggregateSource,
+                            SourceFacts,
+                            "SourceAmount",
+                        ),
                         &self.target,
                     )
                 },
@@ -187,24 +212,22 @@ impl AggregateWorld {
         let work = Cell::new(WorthQueryInvariantProjectionWork::default());
         let selected = self
             ._runtime
-            .select_product_branch_for_test(
-                execution,
-                self._runtime.product_runtime().default_branch_for_test(),
-            )
+            .select_product_branch_for_test(execution, self._runtime.product_runtime().default_branch_for_test())
             .expect("aggregate product basis");
         let product = selected.product().publication_binding_for_test();
         let completed = self.authority.project_with_work_limit_for_test(
             execution,
             Some(maximum_work),
-            product
-                .observation_for_test()
-                .basis()
-                .relational_basis()
-                .clone(),
+            product.observation_for_test().basis().relational_basis().clone(),
             |reader| {
                 let result = reader.summarize_exclusive_incoming(
                     AggregateContribution::reference(),
-                    SourceAmount::at("SourceAmount"),
+                    select_field::<_, _, _, i64, _, _>(
+                        AggregateSchemaRecords,
+                        AggregateSource,
+                        SourceFacts,
+                        "SourceAmount",
+                    ),
                     &self.target,
                 );
                 denial.set(result.as_ref().err().map(|error| error.kind()));
@@ -247,19 +270,22 @@ impl AggregateWorld {
         let locator = (*self.authority.layout_for_test())
             .field_locator_for_test(
                 "AggregateSource",
-                SourceAmount::at("SourceAmount").aspect(),
+                select_field::<_, _, _, i64, _, _>(
+                    AggregateSchemaRecords,
+                    AggregateSource,
+                    SourceFacts,
+                    "SourceAmount",
+                )
+                .aspect(),
                 "SourceAmount",
             )
             .expect("amount field is installed")
             .clone();
-        let fields =
-            AspectFieldPatch::from(BTreeMap::from([(locator, AspectValue::Int64(amount))]));
-        let intent = MutationIntent::Entity(EntityMutationIntent::UpdateFields(
-            UpdateEntityFieldsIntent {
-                entity_id: source,
-                fields: fields.into(),
-            },
-        ));
+        let fields = AspectFieldPatch::from(BTreeMap::from([(locator, AspectValue::Int64(amount))]));
+        let intent = MutationIntent::Entity(EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
+            entity_id: source,
+            fields: fields.into(),
+        }));
         self.commit_on(phase_custody, branch, "aggregate-stale-generation", intent);
     }
 
@@ -272,12 +298,9 @@ impl AggregateWorld {
         .application_schema(AggregateSchema::declaration().expect("aggregate schema declares"))
         .validate()
         .expect("aggregate package validates");
-        let admitted = WorthQueryInstallationAdmissionProfile::new(
-            "aggregate_execution_test",
-            "aggregate-owner-proof",
-        )
-        .admit(package)
-        .expect("aggregate package admits");
+        let admitted = WorthQueryInstallationAdmissionProfile::new("aggregate_execution_test", "aggregate-owner-proof")
+            .admit(package)
+            .expect("aggregate package admits");
         let installation = WorthQueryExecutionRuntimeInstaller::new()
             .install(WorthQueryInstallationGeneration::initial(), [admitted])
             .expect("aggregate package installs");
@@ -336,7 +359,7 @@ impl AggregateWorld {
                     &active_phase.phase_for_application_for_test(&runtime),
                     |reader| {
                         reader.resolve_entity(
-                            TargetIdentity::at("TargetIdentity"),
+                            select_field::<_, _, _, String, _, _>(AggregateSchemaRecords, AggregateTarget, TargetFacts, "TargetIdentity"),
                             "target".to_owned(),
                         )
                     },

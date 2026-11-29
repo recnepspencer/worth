@@ -4,12 +4,14 @@
 //! `own_write` module arms: an entry fact the decision's own run gathered.
 
 use std::marker::PhantomData;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 use super::fixture_values::{PlanarAdjustmentResult, PlanarMutationDenial, PositiveLength};
 use super::runtime_api::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, HandlerResult, OperationHandler,
-    WorthQueryDecisionPlan, WorthQueryInvariantEntityIdentity, WorthQueryInvariantMutationTarget,
-    WorthQueryOperationDurableCapability,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, HandlerResult,
+    OperationHandler, WorthQueryDecisionPlan, WorthQueryInvariantEntityIdentity,
+    WorthQueryInvariantMutationTarget, WorthQueryOperationDurableCapability,
 };
 use worth_query_decl::facade::{
     application_operation::*, application_schema::*, worth_query_operation,
@@ -61,7 +63,10 @@ impl<Schema: TopologyModelBinding> ApplicationMutationIntent<Schema> for RegionO
     }
 
     fn scope_binding(&self) -> PlanarMutationScope {
-        PlanarMutationScope::new(BodyKey::at("BodyKey"), self.scope_key.clone())
+        PlanarMutationScope::new(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.scope_key.clone(),
+        )
     }
 }
 
@@ -76,7 +81,6 @@ pub(super) struct RegionOutputDecision<Schema> {
 impl<Schema: TopologyModelBinding> ApplicationMutationBinding<Schema>
     for RegionOutputBinding<Schema>
 {
-
     type Input = RegionOutputInput;
     type InputBinding = RegionOutputInputBinding;
     type Result = PlanarAdjustmentResult;
@@ -100,7 +104,7 @@ impl<Schema: TopologyModelBinding> ApplicationMutationBinding<Schema>
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.certification.region-output-command.v1";
 
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey")
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -173,13 +177,30 @@ impl<Schema: TopologyModelBinding> OperationHandler<Schema, RegionOutputBinding<
         reader: &mut Decision<'_, '_, '_, Schema>,
     ) -> Result<RegionOutputDecision<Schema>, HandlerFailure<PlanarMutationDenial>> {
         let decided = (|| {
-            let scope = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
+            let scope = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
+                input.scope_key.clone(),
+            )?;
             // A preserved artifact needs no prior-output input. Reading its
             // own Length would instead build an irrelevant self-consumption chain.
             let length = if self.preserved {
                 None
             } else {
-                let Some(length) = reader.field(&scope, Length::at("Length"))? else {
+                let Some(length) = reader.field(
+                    &scope,
+                    select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        Geometry,
+                        "Length",
+                    ),
+                )?
+                else {
                     return Ok(None);
                 };
                 Some(length)
@@ -194,7 +215,9 @@ impl<Schema: TopologyModelBinding> OperationHandler<Schema, RegionOutputBinding<
         })();
         match decided {
             Ok(Some(decision)) => Ok(decision),
-            Ok(None) => Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate)),
+            Ok(None) => Err(HandlerFailure::Domain(
+                PlanarMutationDenial::MissingCoordinate,
+            )),
             Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
@@ -238,14 +261,31 @@ impl<Schema: TopologyModelBinding> OperationHandler<Schema, RegionOutputBinding<
     ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let written = (|| {
             let scope = writer
-                .resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())
+                .resolve_entity(
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
+                    input.scope_key.clone(),
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
                 .preserve_output::<PlanarAnchorOutput<Schema>>(&scope)
                 .map_err(HandlerExecutionDenial::new)?;
             if let Some(length) = decision.length {
                 writer
-                    .write_field(&scope, Length::at("Length"), length)
+                    .write_field(
+                        &scope,
+                        select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                            TopologyRecords,
+                            Body,
+                            Geometry,
+                            "Length",
+                        ),
+                        length,
+                    )
                     .map_err(HandlerExecutionDenial::new)?;
             }
             if let Some(value) = decision.generated_value.filter(|_| self.generated) {
@@ -291,8 +331,19 @@ pub(super) fn declare<Schema: TopologyModelBinding>(
         )
         .operation_projection_work_budget(operation, PROJECTION_WORK_PER_ENTRY * LARGEST_SET)
         .operation_read_entity(operation, Body::reference())
-        .operation_read_field(operation, BodyKey::at("BodyKey"))
-        .operation_read_field(operation, Length::at("Length"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                Geometry,
+                "Length",
+            ),
+        )
         .operation_read_entity(operation, EntrySet::reference())
         .operation_read_field(operation, EntrySetKey::at("EntrySetKey"))
         .operation_read_field(operation, EntrySetWeight::at("EntrySetWeight"))
@@ -303,12 +354,39 @@ pub(super) fn declare<Schema: TopologyModelBinding>(
         .operation_read_field(operation, EntryValueBits::at("EntryValueBits"))
         .operation_read_field(operation, EntryWork::at("EntryWork"))
         .operation_read_field(operation, EntryFault::at("EntryFault"))
-        .operation_write(operation, Length::at("Length"))
+        .operation_write(
+            operation,
+            select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                Geometry,
+                "Length",
+            ),
+        )
         .operation_write(operation, EntryValueBits::at("EntryValueBits"))
         .operation_create(operation, Body::reference())
         .operation_link(operation, PlanarSuccessor::reference())
-        .operation_write(operation, BodyKey::at("BodyKey"))
-        .operation_write(operation, PositionX::at("PositionX"))
-        .operation_write(operation, PositionY::at("PositionY"))
+        .operation_write(
+            operation,
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                PlanarPosition,
+                "PositionX",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                PlanarPosition,
+                "PositionY",
+            ),
+        )
         .application_mutation_binding::<RegionOutputBinding<Schema>>()
 }

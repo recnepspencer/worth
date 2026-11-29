@@ -1,5 +1,6 @@
 //! One create/retire family with member output families, using the stable source scope.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 #[derive(Clone, Debug, WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
 pub struct Create(pub Image);
@@ -20,20 +21,20 @@ worth_query_structured_value_binding!(pub CreateInput for Create { identity: "so
 worth_query_structured_value_binding!(pub RestoreInput for Restore { identity: "source-subgraph.roster-restore-input.v1" });
 worth_query_structured_value_binding!(pub RetireInput for Retire { identity: "source-subgraph.roster-retire-input.v1" });
 worth_query_operation!(pub CreateGraph for Schema, input CreateInput; access {
-    read_fields: [SourceKey::at("SourceKey")];
-    writes: [SourceKey::at("SourceKey"), SourceValue::at("SourceValue"), MemberKey::at("MemberKey"), Value::at("MemberValue")];
+    read_fields: [select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey")];
+    writes: [select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"), select_field::<_, _, _, u64, _, _>(SourceFeature, Source, SourceFacts, "SourceValue"), select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(SourceModel, Member, MemberFacts, "MemberValue")];
     creates: [Source, Member]; links: [OwnedBy, Next, Head, Operand];
 });
 worth_query_operation!(pub RestoreGraph for Schema, input RestoreInput; access {
-    read_fields: [SourceKey::at("SourceKey"), SourceValue::at("SourceValue"), MemberKey::at("MemberKey"), Value::at("MemberValue")];
+    read_fields: [select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"), select_field::<_, _, _, u64, _, _>(SourceFeature, Source, SourceFacts, "SourceValue"), select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(SourceModel, Member, MemberFacts, "MemberValue")];
     read_entities: [Source, Member]; read_relations: [OwnedBy, Next, Head, Operand];
-    writes: [SourceKey::at("SourceKey"), SourceValue::at("SourceValue"), MemberKey::at("MemberKey"), Value::at("MemberValue")];
+    writes: [select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"), select_field::<_, _, _, u64, _, _>(SourceFeature, Source, SourceFacts, "SourceValue"), select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(SourceModel, Member, MemberFacts, "MemberValue")];
     creates: [Source, Member]; links: [OwnedBy, Next, Head, Operand]; deletes: [Source, Member]; unlinks: [OwnedBy, Next, Head, Operand];
 });
 worth_query_operation!(pub RetireGraph for Schema, input RetireInput; access {
-    read_fields: [SourceKey::at("SourceKey"), SourceValue::at("SourceValue"), MemberKey::at("MemberKey"), Value::at("MemberValue")];
+    read_fields: [select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"), select_field::<_, _, _, u64, _, _>(SourceFeature, Source, SourceFacts, "SourceValue"), select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(SourceModel, Member, MemberFacts, "MemberValue")];
     read_entities: [Source, Member]; read_relations: [OwnedBy, Next, Head, Operand];
-    writes: [SourceKey::at("SourceKey"), SourceValue::at("SourceValue"), MemberKey::at("MemberKey"), Value::at("MemberValue")];
+    writes: [select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"), select_field::<_, _, _, u64, _, _>(SourceFeature, Source, SourceFacts, "SourceValue"), select_field::<_, _, _, String, _, _>(SourceModel, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(SourceModel, Member, MemberFacts, "MemberValue")];
     creates: [Source, Member]; links: [OwnedBy, Next, Head, Operand]; deletes: [Source, Member]; unlinks: [OwnedBy, Next, Head, Operand];
 });
 pub struct CreatedOutputs;
@@ -106,7 +107,7 @@ macro_rules! binding { ($binding:ident, $input:ident, $codec:ident, $operation:i
         result edit::ResultBinding, idempotency String, identity $id, decision $decision, denial edit::DenialBinding,
         handler identity $id, program required, outputs $outputs,
         principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-        scope SourceKey, field SourceKey::at("SourceKey"), value scope,);
+        scope SourceKey, field select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"), value scope,);
 }; }
 mod create {
     use super::*;

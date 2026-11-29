@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 #[derive(Clone, Debug, WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
 pub struct Input(pub GraphRow);
@@ -6,8 +7,8 @@ worth_query_structured_value_binding!(pub InputBinding for Input { identity: "so
 // Existing generated entities cannot be acquired: only Source is readable.
 // Generated links can be authored only between this candidate's created handles.
 worth_query_operation!(pub Generate for Schema, input InputBinding; access {
-    read_fields: [SourceKey::at("SourceKey"), SourceValue::at("SourceValue")]; read_relations: [SourceMember];
-    writes: [GeneratedKey::at("GeneratedKey"), GeneratedValue::at("GeneratedValue")]; creates: [Generated]; links: [GeneratedMember];
+    read_fields: [select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"), select_field::<_, _, _, u64, _, _>(SourceFeature, Source, SourceFacts, "SourceValue")]; read_relations: [SourceMember];
+    writes: [select_field::<_, _, _, String, _, _>(SourceModel, Generated, GeneratedFacts, "GeneratedKey"), select_field::<_, _, _, u64, _, _>(SourceModel, Generated, GeneratedFacts, "GeneratedValue")]; creates: [Generated]; links: [GeneratedMember];
 });
 pub struct Outputs;
 macro_rules! role {
@@ -54,7 +55,7 @@ impl ApplicationMutationBinding<Schema> for Binding {
     const HANDLER_IDENTITY: &'static str = "source-subgraph.generate-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "source-subgraph.generate-command.v1";
     fn scope_field() -> SourceKey {
-        SourceKey::at("SourceKey")
+        select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -73,7 +74,10 @@ impl ApplicationMutationIntent<Schema> for Input {
         self
     }
     fn scope_binding(&self) -> Scope {
-        Scope::new(SourceKey::at("SourceKey"), self.0.key.clone())
+        Scope::new(
+            select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"),
+            self.0.key.clone(),
+        )
     }
 }
 pub struct Decision {
@@ -90,8 +94,25 @@ impl OperationHandler<Schema, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
     ) -> Result<Decision, HandlerFailure<edit::Denial>> {
         let result = (|| {
-            let source = reader.resolve_entity(SourceKey::at("SourceKey"), input.0.key.clone())?;
-            let Some(value) = reader.field(&source, SourceValue::at("SourceValue"))? else {
+            let source = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    SourceFeature,
+                    Source,
+                    SourceFacts,
+                    "SourceKey",
+                ),
+                input.0.key.clone(),
+            )?;
+            let Some(value) = reader.field(
+                &source,
+                select_field::<_, _, _, u64, _, _>(
+                    SourceFeature,
+                    Source,
+                    SourceFacts,
+                    "SourceValue",
+                ),
+            )?
+            else {
                 return Ok(Err(edit::Denial::InvalidSourceGraph));
             };
             let edges = reader
@@ -103,10 +124,28 @@ impl OperationHandler<Schema, Binding> for Handler {
             let mut members = Vec::with_capacity(2);
             for edge in edges {
                 let child = edge.to();
-                let Some(key) = reader.field(child, SourceKey::at("SourceKey"))? else {
+                let Some(key) = reader.field(
+                    child,
+                    select_field::<_, _, _, String, _, _>(
+                        SourceFeature,
+                        Source,
+                        SourceFacts,
+                        "SourceKey",
+                    ),
+                )?
+                else {
                     return Ok(Err(edit::Denial::InvalidSourceGraph));
                 };
-                let Some(value) = reader.field(child, SourceValue::at("SourceValue"))? else {
+                let Some(value) = reader.field(
+                    child,
+                    select_field::<_, _, _, u64, _, _>(
+                        SourceFeature,
+                        Source,
+                        SourceFacts,
+                        "SourceValue",
+                    ),
+                )?
+                else {
                     return Ok(Err(edit::Denial::InvalidSourceGraph));
                 };
                 // This small fixture is a star, not an arbitrary reachability walk.
@@ -166,10 +205,24 @@ impl OperationHandler<Schema, Binding> for Handler {
                 )?;
                 writer.initialize_field(
                     &entity,
-                    GeneratedKey::at("GeneratedKey"),
+                    select_field::<_, _, _, String, _, _>(
+                        SourceModel,
+                        Generated,
+                        GeneratedFacts,
+                        "GeneratedKey",
+                    ),
                     key.to_owned(),
                 )?;
-                writer.initialize_field(&entity, GeneratedValue::at("GeneratedValue"), value)?;
+                writer.initialize_field(
+                    &entity,
+                    select_field::<_, _, _, u64, _, _>(
+                        SourceModel,
+                        Generated,
+                        GeneratedFacts,
+                        "GeneratedValue",
+                    ),
+                    value,
+                )?;
                 nodes.push(entity);
             }
             writer.link(
@@ -194,7 +247,9 @@ impl OperationHandler<Schema, Binding> for Handler {
         })();
         match result {
             Ok(()) => Ok(edit::Edited),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

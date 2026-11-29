@@ -10,6 +10,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     application_entry::{
         WorthQueryApplicationMutationOutcome, WorthQueryApplicationOutputDemandProgress,
@@ -192,10 +193,10 @@ fn reopened_projection_reads_directory_home_without_authoring_initial_state() {
                         &phase,
                         |reader| {
                             let anchor = reader
-                                .resolve_entity(AnchorKey::at("AnchorKey"), "anchor-a".to_owned())
+                                .resolve_entity(select_field::<_, _, _, String, _, _>(Records, Anchor, AnchorFacts, "AnchorKey"), "anchor-a".to_owned())
                                 .expect("reopened Directory Home resolves Anchor through retained projection");
                             assert_eq!(
-                                reader.field(&anchor, AnchorKey::at("AnchorKey")),
+                                reader.field(&anchor, select_field::<_, _, _, String, _, _>(Records, Anchor, AnchorFacts, "AnchorKey")),
                                 Some("anchor-a".to_owned())
                             );
                             anchor
@@ -210,9 +211,9 @@ fn reopened_projection_reads_directory_home_without_authoring_initial_state() {
                         &phase,
                         |reader| {
                             let anchor = reader
-                                .resolve_entity(AnchorKey::at("AnchorKey"), "anchor-a".to_owned())
+                                .resolve_entity(select_field::<_, _, _, String, _, _>(Records, Anchor, AnchorFacts, "AnchorKey"), "anchor-a".to_owned())
                                 .expect("second retained projection resolves the same Anchor");
-                            let foreign = reader.field(&selector_a, AnchorKey::at("AnchorKey"));
+                            let foreign = reader.field(&selector_a, select_field::<_, _, _, String, _, _>(Records, Anchor, AnchorFacts, "AnchorKey"));
                             (anchor, foreign)
                         },
                         ExecutionAllocationPolicy::SystemAllocation,

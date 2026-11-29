@@ -5,6 +5,7 @@ use super::super::{
     schema::*,
 };
 use super::{ScalarFacts, Value};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::worth_query_query_binding;
 use worth_query_host::facade::{
     declaration::{application_query::*, application_schema::*},
@@ -29,7 +30,7 @@ macro_rules! query {
             worth_query_application_query!(pub Query for NumericSchema, identity $identity,
                 parameters ParametersBinding, result ResultBinding, scope Number => "Number", name $name);
             fn primary() -> ApplicationQueryResultFieldRef<Query, PrimarySlot, NumericSchema, Primary> {
-                ApplicationQueryResultFieldRef::new("input", Primary::at("Primary"))
+                ApplicationQueryResultFieldRef::new("input", select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"))
             }
             fn scalar() -> ApplicationQueryOptionalAspectFieldRef<Query, ScalarSlot, NumericSchema, Value> {
                 ApplicationQueryOptionalAspectFieldRef::new("scalar", Value::at("Value"))
@@ -56,7 +57,7 @@ macro_rules! query {
                 input InputBinding, query Query, parameters ParametersBinding => |_| ApplicationQueryParameterSet::new(), result ResultBinding,
                 principal ActorBinding, mapping ExternalMapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
                 scope Key,
-                field Key::at("Key"), value Read::into_key, limits results 1);
+                field select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"), value Read::into_key, limits results 1);
         }
     };
     (@disclosure ordinary, $primary:expr, $scalar:expr) => { ApplicationQueryDisclosureContract::public() };

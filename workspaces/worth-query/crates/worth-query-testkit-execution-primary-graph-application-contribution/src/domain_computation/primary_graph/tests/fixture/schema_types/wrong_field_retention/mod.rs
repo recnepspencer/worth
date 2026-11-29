@@ -5,6 +5,7 @@ use worth_query_declaration::facade::application_aftermath::DeclaredLoweringCorr
 use worth_query_declaration::facade::application_aftermath::DeclaredPreImageDemand;
 use worth_query_declaration::facade::application_aftermath::DeclaredPreImageLocus;
 use worth_query_declaration::facade::application_aftermath::DeclaredRecordedInverse;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 pub fn aftermath() -> DeclaredApplicationAftermathContract<
     crate::domain_computation::primary_graph::tests::fixture::schema_types::IdentityExecutionSchema,
@@ -26,7 +27,7 @@ pub fn recorded_inverse(
                 DeclaredAftermathPostcondition::ExactPriorTruth,
                 DeclaredPreImageDemand::new(
                     [DeclaredPreImageLocus::from_field(
-                        crate::domain_computation::primary_graph::tests::fixture::schema_types::AccountStatus::at("AccountStatus"),
+                        select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::schema_types::ExecutionRecords, crate::domain_computation::primary_graph::tests::fixture::schema_types::Account, crate::domain_computation::primary_graph::tests::fixture::schema_types::AccountPolicy, "AccountStatus"),
                     )],
                     256,
                 ),

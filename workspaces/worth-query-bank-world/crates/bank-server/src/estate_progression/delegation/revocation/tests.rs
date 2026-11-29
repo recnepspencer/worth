@@ -1,4 +1,10 @@
+#![allow(
+    clippy::result_large_err,
+    reason = "The court observes native Query projection and attempt refusals directly"
+)]
 use bank_domain::proposals::BankIdempotencyKey;
+use bank_domain::schema::{CapabilityGrant, CapabilityGrantRecord, EstateRecords};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationCommitDenialKind, WorthQueryApplicationCommitDenialStage,
     WorthQueryApplicationCommitOutcome, WorthQueryApplicationEffectProgram,
@@ -160,7 +166,19 @@ fn generic_empty_program(
         reads
             .resolve_entity(
                 phase,
-                CapabilityGrantIdentityField::at("CapabilityGrantIdentityField"),
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <CapabilityGrantIdentityField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    EstateRecords,
+                    CapabilityGrant,
+                    CapabilityGrantRecord,
+                    "CapabilityGrantIdentityField",
+                ),
                 grant,
             )
             .unwrap();

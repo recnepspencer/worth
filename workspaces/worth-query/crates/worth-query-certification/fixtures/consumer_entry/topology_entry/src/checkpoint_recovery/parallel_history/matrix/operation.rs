@@ -4,6 +4,7 @@ use super::{application::*, computation, control::Control};
 use crate::principal::*;
 use std::marker::PhantomData;
 use std::sync::Arc;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 use worth_query_decl::facade::{
     application_operation::*, application_schema::*, worth_query_operation,
@@ -42,7 +43,6 @@ pub struct Decision<S> {
     computation_work: u64,
 }
 impl<S: SchemaBinding> ApplicationMutationBinding<S> for Binding<S> {
-
     type Input = Input;
     type InputBinding = InputBinding;
     type Result = Outcome;
@@ -65,7 +65,7 @@ impl<S: SchemaBinding> ApplicationMutationBinding<S> for Binding<S> {
     const IDEMPOTENCY_IDENTITY: &'static str = "matrix.apply.command";
 
     fn scope_field() -> NodeKey {
-        NodeKey::at("NodeKey")
+        select_field::<_, _, _, String, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         S,
@@ -84,7 +84,10 @@ impl<S: SchemaBinding> ApplicationMutationIntent<S> for Input {
         self
     }
     fn scope_binding(&self) -> Scope {
-        Scope::new(NodeKey::at("NodeKey"), format!("member-{:03}", self.key))
+        Scope::new(
+            select_field::<_, _, _, String, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey"),
+            format!("member-{:03}", self.key),
+        )
     }
 }
 
@@ -124,7 +127,10 @@ impl OperationHandler<Schema, Binding<Schema>> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding<Schema>>,
     ) -> Result<Decision<Schema>, HandlerFailure<Denied>> {
         let node = reader
-            .resolve_entity(NodeKey::at("NodeKey"), format!("member-{:03}", input.key))
+            .resolve_entity(
+                select_field::<_, _, _, String, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey"),
+                format!("member-{:03}", input.key),
+            )
             .unwrap();
         let _current = reader.field(&node, Value::at("Value")).unwrap();
         Ok(Decision {
@@ -153,7 +159,15 @@ impl OperationHandler<Schema, Binding<Schema>> for Handler {
         for key in &input.upstream {
             self.control.declare_edge(input.key, *key);
             let node = reader
-                .resolve_entity(NodeKey::at("NodeKey"), format!("member-{:03}", key))
+                .resolve_entity(
+                    select_field::<_, _, _, String, _, _>(
+                        HistoryRecords,
+                        Node,
+                        NodeFacts,
+                        "NodeKey",
+                    ),
+                    format!("member-{:03}", key),
+                )
                 .unwrap();
             match reader.current_output::<super::producer::Family, Node>(&node) {
                 Ok(WorthQueryCurrentOutputSelection::Unique(output)) => {
@@ -300,8 +314,14 @@ pub fn declare<S: SchemaBinding>(
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 4096)
         .operation_read_entity(op, Node::reference())
-        .operation_read_field(op, NodeKey::at("NodeKey"))
-        .operation_read_field(op, Revision::at("Revision"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey"),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Revision"),
+        )
         .operation_read_field(op, Value::at("Value"))
         .operation_write(op, Value::at("Value"))
         .application_mutation_binding::<Binding<S>>()

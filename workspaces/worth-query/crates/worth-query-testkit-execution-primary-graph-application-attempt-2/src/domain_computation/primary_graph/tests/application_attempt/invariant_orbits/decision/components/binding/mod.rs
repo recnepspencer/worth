@@ -1,4 +1,5 @@
 //! Fresh installed operation scopes, distinct from relation/entity read markers.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::*;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::decision::binding::*;
 use worth_query_declaration::facade::application_operation::*;
@@ -53,7 +54,7 @@ worth_query_mutation_binding!(pub CheckComponentsBinding for CheckComponentsInpu
     principal binding IdentityBinding::reference(),binding_type IdentityBinding,
     mapping ExternalMapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,
     scope NodeKey,
-    field NodeKey::at("NodeKey"),value_field root,
+    field select_field::<_, _, _, u64, _, _>(OrbitRecords, Node, NodeData, "NodeKey"),value_field root,
 );
 pub fn declare<S: OrbitModel>(
     schema: ApplicationSchemaDeclarationBuilder<S>,
@@ -79,7 +80,15 @@ pub fn declare<S: OrbitModel>(
                 .finish(),
         )
         .operation_read_entity(CheckComponents::reference(), Node::reference())
-        .operation_read_field(CheckComponents::reference(), NodeKey::at("NodeKey"))
+        .operation_read_field(
+            CheckComponents::reference(),
+            select_field::<OrbitRecords, Node, NodeData, u64, _, _>(
+                OrbitRecords,
+                Node,
+                NodeData,
+                "NodeKey",
+            ),
+        )
         .operation_component_read(ApplicationOperationComponentReadDefinition::new(
             CheckComponents::reference(),
             Shells::reference(),
@@ -96,7 +105,7 @@ pub fn declare<S: OrbitModel>(
             ApplicationQueryRootPath::from(Node::reference())
                 .forward_closure(Visible::reference())
                 .where_equal(
-                    Marked::at("Marked"),
+                    select_field::<_, _, _, bool, _, _>(OrbitRecords, Node, NodeData, "Marked"),
                     ApplicationEncodedScalarValue::<BoolApplicationValueBinding>::try_new(true)
                         .unwrap(),
                 )

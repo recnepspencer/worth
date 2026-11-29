@@ -1,6 +1,8 @@
 //! Ordinary no-source input with a real one-field candidate and discovered tree.
 
 use worth_query_consumer_values::PositiveLength;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{
     application_operation::*, application_schema::*, worth_query_mutation_binding,
     worth_query_operation, worth_query_operation_reads, worth_query_structured_value_binding,
@@ -46,7 +48,7 @@ worth_query_mutation_binding! {
         principal_entity Principal, principal_identity u64,
         identity_binding U64ApplicationValueBinding,
     scope BodyKey,
-    field BodyKey::at("BodyKey"), value_field scope_key,
+    field select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"), value_field scope_key,
 }
 
 pub(crate) fn declare_initial_adjustment<Schema: TopologySchemaBinding>(
@@ -63,8 +65,27 @@ pub(crate) fn declare_initial_adjustment<Schema: TopologySchemaBinding>(
         )
         .operation_projection_work_budget(operation, 16)
         .operation_read_entity(operation, Body::reference())
-        .operation_read_field(operation, BodyKey::at("BodyKey"))
-        .operation_read_field(operation, PositionY::at("PositionY"))
-        .operation_write(operation, PositionY::at("PositionY"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                PlanarPosition,
+                "PositionY",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                PlanarPosition,
+                "PositionY",
+            ),
+        )
         .application_mutation_binding::<PlanarInitialAdjustmentBinding<Schema>>()
 }

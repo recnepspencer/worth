@@ -1,5 +1,6 @@
 use super::members::QuantitySnapshot;
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::declaration::{
     authoring::{
         AspectFieldSelector, AuthoredQueryBundleRequest, AuthoredResultShapeField,
@@ -117,7 +118,12 @@ pub(super) fn operation_contract(
 > {
     application_contribution::WorthQueryOutputReadinessContractBuilder::for_field(
         declaration,
-        QuantitySnapshot::at("QuantitySnapshot"),
+        select_field::<_, _, _, Snapshot, _, _>(
+            super::members::AvailabilityRecords,
+            super::members::Quantity,
+            super::members::QuantityFacts,
+            "QuantitySnapshot",
+        ),
         domain::WorthQueryDomainOperationIdentity::new("availability-output-readiness", 1),
         "availability-output-ready",
         canonical_query(),
@@ -127,7 +133,12 @@ pub(super) fn operation_contract(
     )?
     .field_dependency(
         declaration,
-        QuantitySnapshot::at("QuantitySnapshot"),
+        select_field::<_, _, _, Snapshot, _, _>(
+            super::members::AvailabilityRecords,
+            super::members::Quantity,
+            super::members::QuantityFacts,
+            "QuantitySnapshot",
+        ),
         application_contribution::WorthQueryReadinessFieldUse::DeliveryAndEligibility,
     )?
     .build_typed()
@@ -136,12 +147,33 @@ pub(super) fn operation_contract(
 pub(super) fn canonical_query(
 ) -> worth_query_host::facade::declaration::canonicalization::CanonicalQueryBundle {
     let query = DetailQueryBuilder::new(
-        RootEntityKey::new(QuantitySnapshot::at("QuantitySnapshot").entity()).unwrap(),
+        RootEntityKey::new(
+            select_field::<_, _, _, Snapshot, _, _>(
+                super::members::AvailabilityRecords,
+                super::members::Quantity,
+                super::members::QuantityFacts,
+                "QuantitySnapshot",
+            )
+            .entity(),
+        )
+        .unwrap(),
     )
     .project(
         AspectFieldSelector::new(
-            QuantitySnapshot::at("QuantitySnapshot").aspect(),
-            QuantitySnapshot::at("QuantitySnapshot").field(),
+            select_field::<_, _, _, Snapshot, _, _>(
+                super::members::AvailabilityRecords,
+                super::members::Quantity,
+                super::members::QuantityFacts,
+                "QuantitySnapshot",
+            )
+            .aspect(),
+            select_field::<_, _, _, Snapshot, _, _>(
+                super::members::AvailabilityRecords,
+                super::members::Quantity,
+                super::members::QuantityFacts,
+                "QuantitySnapshot",
+            )
+            .field(),
         )
         .unwrap(),
     )
@@ -151,8 +183,20 @@ pub(super) fn canonical_query(
     let shape = DetailResultShapeBuilder::new()
         .field(
             AuthoredResultShapeField::new(
-                QuantitySnapshot::at("QuantitySnapshot").aspect(),
-                QuantitySnapshot::at("QuantitySnapshot").field(),
+                select_field::<_, _, _, Snapshot, _, _>(
+                    super::members::AvailabilityRecords,
+                    super::members::Quantity,
+                    super::members::QuantityFacts,
+                    "QuantitySnapshot",
+                )
+                .aspect(),
+                select_field::<_, _, _, Snapshot, _, _>(
+                    super::members::AvailabilityRecords,
+                    super::members::Quantity,
+                    super::members::QuantityFacts,
+                    "QuantitySnapshot",
+                )
+                .field(),
                 "snapshot",
             )
             .unwrap(),

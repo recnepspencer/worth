@@ -1,7 +1,7 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantError;
 use crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::schema::Account;
 use crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::schema::AccountOwner;
-use crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::schema::AccountStatus;
 use crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::schema::Principal;
 use crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::schema::RefusalSchema;
 use worth_relational::facade::runtime::CustomInvariantLeaseBudget;
@@ -116,7 +116,7 @@ impl Rule {
                 .typed_relation(AccountOwner::reference())
                 .ok_or("owner missing")?,
             status: resolver
-                .typed_field(AccountStatus::at("AccountStatus"))
+                .typed_field(select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::schema::RefusalSchemaRecords, Account, crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::schema::AccountPolicy, "AccountStatus"))
                 .ok_or("status missing")?,
         })
     }

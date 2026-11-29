@@ -1,4 +1,6 @@
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 #[path = "compilation_tests/catalog_sharing.rs"]
 mod catalog_sharing;
 use super::*;
@@ -98,12 +100,32 @@ fn canonical_admission_dispatch_is_the_exact_installed_binding_and_shared_catalo
     let catalogue = schema.value_bindings();
     let retained = catalogue.clone();
     let binding = catalogue
-        .field("Entity", Field::at("Field").aspect(), "Field")
+        .field(
+            "Entity",
+            select_field::<_, _, _, <Field as RecordSelection>::Value, _, _>(
+                NestedSchema,
+                Entity,
+                Aspect,
+                "Field",
+            )
+            .aspect(),
+            "Field",
+        )
         .unwrap();
     assert!(std::ptr::eq(
         binding,
         retained
-            .field("Entity", Field::at("Field").aspect(), "Field")
+            .field(
+                "Entity",
+                select_field::<_, _, _, <Field as RecordSelection>::Value, _, _>(
+                    NestedSchema,
+                    Entity,
+                    Aspect,
+                    "Field"
+                )
+                .aspect(),
+                "Field"
+            )
             .unwrap()
     ));
     catalog_sharing::check(catalogue, &retained);
@@ -181,7 +203,16 @@ fn installed_value_meaning_is_consumed_from_exact_native_and_executable_catalogu
     let meaning = &meanings[0];
     let native = schema
         .native_contracts()
-        .aspect("Entity", Field::at("Field").aspect())
+        .aspect(
+            "Entity",
+            select_field::<_, _, _, <Field as RecordSelection>::Value, _, _>(
+                NestedSchema,
+                Entity,
+                Aspect,
+                "Field",
+            )
+            .aspect(),
+        )
         .unwrap();
     assert_eq!(meaning.identity(), native.contract().identity());
     assert_eq!(meaning.revision(), native.contract().revision());
@@ -204,7 +235,17 @@ fn installed_value_meaning_is_consumed_from_exact_native_and_executable_catalogu
         canonical.as_ref(),
         schema
             .value_bindings()
-            .field("Entity", Field::at("Field").aspect(), "Field")
+            .field(
+                "Entity",
+                select_field::<_, _, _, <Field as RecordSelection>::Value, _, _>(
+                    NestedSchema,
+                    Entity,
+                    Aspect,
+                    "Field"
+                )
+                .aspect(),
+                "Field"
+            )
             .unwrap()
             .canonical_contract()
     );

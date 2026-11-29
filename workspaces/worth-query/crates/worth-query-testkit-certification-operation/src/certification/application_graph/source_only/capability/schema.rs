@@ -14,6 +14,8 @@ pub use declaration::application_schema::*;
 
 pub use worth_query_host::facade::{declaration, *};
 
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::application_schema::{
     fragment::{self, *},
     *,
@@ -89,19 +91,39 @@ impl Registration<CapabilitySchema> for Contracts {
             .operation_projection_work_budget(SetRetention::reference(), 8)
             .operation_read_field(
                 SetRetention::reference(),
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(
+                    CapabilityModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentIdentityField",
+                ),
             )
             .operation_read_field(
                 SetRetention::reference(),
-                DocumentRetentionField::at("DocumentRetentionField"),
+                select_field::<_, _, _, u64, _, _>(
+                    CapabilityModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentRetentionField",
+                ),
             )
             .operation_write(
                 SetRetention::reference(),
-                DocumentRetentionField::at("DocumentRetentionField"),
+                select_field::<_, _, _, u64, _, _>(
+                    CapabilityModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentRetentionField",
+                ),
             )
             .operation_expected_fact(
                 SetRetention::reference(),
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(
+                    CapabilityModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentIdentityField",
+                ),
             )
             .application_mutation_binding::<SetRetentionBinding>()
             .application_mutation_binding::<super::workflow::bindings::GuardedBinding>()
@@ -141,16 +163,31 @@ impl DocumentPrincipalBinding {
             "DocumentPrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+                        CapabilityModel,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatusField::at("MappingStatusField"),
+                    select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                        CapabilityModel,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatusField",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentityField::at("PrincipalIdentityField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        CapabilityModel,
+                        storage_model::Principal,
+                        PrincipalFacts,
+                        "PrincipalIdentityField",
+                    ),
                 ),
             },
         )
@@ -164,7 +201,6 @@ impl OperationExpectsFact<SetRetention> for DocumentIdentityField {}
 pub struct SetRetentionBinding;
 pub type Scope = ApplicationMutationFieldScope<DocumentIdentityField>;
 impl ApplicationMutationBinding<CapabilitySchema> for SetRetentionBinding {
-
     type Input = SetRetentionInput;
     type InputBinding = SetRetentionInputBinding;
     type Result = DocumentRetentionWritten;
@@ -187,7 +223,12 @@ impl ApplicationMutationBinding<CapabilitySchema> for SetRetentionBinding {
     const IDEMPOTENCY_IDENTITY: &'static str = "capability-retention.key.v1";
 
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            CapabilityModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         CapabilitySchema,

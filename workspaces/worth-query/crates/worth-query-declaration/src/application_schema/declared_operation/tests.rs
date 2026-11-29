@@ -1,5 +1,6 @@
 //! The same typed facts grant capabilities and populate the ordinary schema.
 use crate::application_schema::*;
+use crate::facade::application_schema::fragment::select_field;
 mod fragments;
 mod generic;
 
@@ -120,11 +121,11 @@ crate::worth_query_structured_value_binding!(Input for () {
 crate::worth_query_operation!(Edit for Schema, input Input;
     access {
         read_entities: [Record];
-        read_fields: [Value::at("Value")];
+        read_fields: [select_field::<_, _, _, u64, _, _>(AccessModel, Record, Facts, "Value")];
         read_relations: [Children];
-        writes: [Value::at("Value")];
-        expects_version: [Value::at("Value")];
-        expects_fact: [Value::at("Value")];
+        writes: [select_field::<_, _, _, u64, _, _>(AccessModel, Record, Facts, "Value")];
+        expects_version: [select_field::<_, _, _, u64, _, _>(AccessModel, Record, Facts, "Value")];
+        expects_fact: [select_field::<_, _, _, u64, _, _>(AccessModel, Record, Facts, "Value")];
         creates: [Record];
         deletes: [Record];
         links: [Children];
@@ -139,7 +140,12 @@ fn declared_access_supplies_capabilities_and_schema_without_an_invoice() {
     }
     fn accepts_relation<T: OperationReads<Edit> + OperationLinks<Edit> + OperationUnlinks<Edit>>() {
     }
-    accepts_field(Value::at("Value"));
+    accepts_field(select_field::<_, _, _, u64, _, _>(
+        AccessModel,
+        Record,
+        Facts,
+        "Value",
+    ));
     accepts_entity::<Record>();
     accepts_relation::<Children>();
 

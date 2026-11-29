@@ -1,5 +1,6 @@
 //! Optional generated support has its own payload lifecycle, outside the planar ring.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::*;
 use worth_query_host::facade::primary_graph::WorthQueryApplicationEffectEntity;
 
@@ -91,11 +92,43 @@ pub(super) fn declare<Schema: TopologySchemaBinding>(
     let operation = TotalRegionOutput::reference();
     schema
         .operation_read_entity(operation, GeneratedSupport::reference())
-        .operation_read_field(operation, SupportKey::at("SupportKey"))
-        .operation_read_field(operation, SupportValue::at("SupportValue"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(
+                SupportRecords,
+                GeneratedSupport,
+                SupportPayload,
+                "SupportKey",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(
+                SupportRecords,
+                GeneratedSupport,
+                SupportPayload,
+                "SupportValue",
+            ),
+        )
         .operation_read_relation(operation, TotalSupport::reference())
-        .operation_write(operation, SupportKey::at("SupportKey"))
-        .operation_write(operation, SupportValue::at("SupportValue"))
+        .operation_write(
+            operation,
+            select_field::<_, _, _, String, _, _>(
+                SupportRecords,
+                GeneratedSupport,
+                SupportPayload,
+                "SupportKey",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, u64, _, _>(
+                SupportRecords,
+                GeneratedSupport,
+                SupportPayload,
+                "SupportValue",
+            ),
+        )
         .operation_create(operation, GeneratedSupport::reference())
         .operation_delete(operation, GeneratedSupport::reference())
         .operation_link(operation, TotalSupport::reference())
@@ -113,18 +146,45 @@ pub(super) fn observe<Schema: TopologySchemaBinding>(
     input: &RegionOutputInput,
     reader: &mut DecisionReader<'_, '_, '_, Schema, PreserveBinding<Schema>>,
 ) -> Result<bool, HandlerExecutionDenial> {
-    let total = reader.resolve_entity(BodyKey::at("BodyKey"), output_key(&input.scope_key))?;
+    let total = reader.resolve_entity(
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+        output_key(&input.scope_key),
+    )?;
     let members = reader
         .relations_from(TotalSupport::reference(), &total)
         .map_err(HandlerExecutionDenial::new)?;
     for member in &members {
         let entity = member.to();
         reader.entity(entity, GeneratedSupport::reference())?;
-        if let Some(key) = reader.field(entity, SupportKey::at("SupportKey"))? {
-            let selected = reader.resolve_entity(SupportKey::at("SupportKey"), key)?;
+        if let Some(key) = reader.field(
+            entity,
+            select_field::<_, _, _, String, _, _>(
+                SupportRecords,
+                GeneratedSupport,
+                SupportPayload,
+                "SupportKey",
+            ),
+        )? {
+            let selected = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    SupportRecords,
+                    GeneratedSupport,
+                    SupportPayload,
+                    "SupportKey",
+                ),
+                key,
+            )?;
             assert_eq!(selected.entity_id(), entity.entity_id());
         }
-        reader.field(entity, SupportValue::at("SupportValue"))?;
+        reader.field(
+            entity,
+            select_field::<_, _, _, u64, _, _>(
+                SupportRecords,
+                GeneratedSupport,
+                SupportPayload,
+                "SupportValue",
+            ),
+        )?;
     }
     assert!(
         members.len() <= 1,
@@ -174,10 +234,28 @@ where
 {
     let key = key(total_key);
     writer
-        .initialize_field(extra, SupportKey::at("SupportKey"), key.clone())
+        .initialize_field(
+            extra,
+            select_field::<_, _, _, String, _, _>(
+                SupportRecords,
+                GeneratedSupport,
+                SupportPayload,
+                "SupportKey",
+            ),
+            key.clone(),
+        )
         .map_err(HandlerExecutionDenial::new)?;
     writer
-        .initialize_field(extra, SupportValue::at("SupportValue"), value)
+        .initialize_field(
+            extra,
+            select_field::<_, _, _, u64, _, _>(
+                SupportRecords,
+                GeneratedSupport,
+                SupportPayload,
+                "SupportValue",
+            ),
+            value,
+        )
         .map_err(HandlerExecutionDenial::new)?;
     writer
         .link(
@@ -200,7 +278,10 @@ pub(super) fn preserve<Schema: TopologySchemaBinding>(
     command: u64,
 ) -> Result<(), HandlerExecutionDenial> {
     let total = writer
-        .resolve_entity(BodyKey::at("BodyKey"), total_key.to_owned())
+        .resolve_entity(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            total_key.to_owned(),
+        )
         .map_err(HandlerExecutionDenial::new)?;
     if !present {
         if required(value) {
@@ -222,11 +303,28 @@ pub(super) fn preserve<Schema: TopologySchemaBinding>(
         return Ok(());
     }
     let extra = writer
-        .resolve_entity(SupportKey::at("SupportKey"), key(total_key))
+        .resolve_entity(
+            select_field::<_, _, _, String, _, _>(
+                SupportRecords,
+                GeneratedSupport,
+                SupportPayload,
+                "SupportKey",
+            ),
+            key(total_key),
+        )
         .map_err(HandlerExecutionDenial::new)?;
     if required(value) {
         writer
-            .write_field(&extra, SupportValue::at("SupportValue"), value)
+            .write_field(
+                &extra,
+                select_field::<_, _, _, u64, _, _>(
+                    SupportRecords,
+                    GeneratedSupport,
+                    SupportPayload,
+                    "SupportValue",
+                ),
+                value,
+            )
             .map_err(HandlerExecutionDenial::new)?;
         writer
             .preserve_member::<binding::PreservedExtra<Schema>>("extra", &extra)
@@ -244,4 +342,7 @@ pub(super) fn preserve<Schema: TopologySchemaBinding>(
     }
 }
 
-impl worth_query_decl::facade::application_schema::OperationWrites<TotalRegionOutput> for SupportValue {}
+impl worth_query_decl::facade::application_schema::OperationWrites<TotalRegionOutput>
+    for SupportValue
+{
+}

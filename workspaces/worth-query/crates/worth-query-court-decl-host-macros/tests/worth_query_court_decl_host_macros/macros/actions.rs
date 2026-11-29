@@ -56,7 +56,7 @@ pub fn retitle_first_definition(
 #[worth_query(schema = Schema, context = BoardContext, namespace = RENAME,
     input = RenameInput, operation = RenameTask, binding = RenameBinding, delivery = Renamed,
     result = BodyResultBinding, decision = WorthQueryOperationBodyDecision<Schema, Task>,
-    body, program, access(read_fields: [TaskKey::at("TaskKey")];), reads(Task),
+    body, program, access(read_fields: [TaskFactsValue::select_key()];), reads(Task),
     validate = titled)]
 pub struct Rename {
     #[worth_query(scope = TaskKey)]
@@ -96,7 +96,7 @@ worth_query_structured_value_binding!(pub CompleteInput for Complete {
     fields: [required("done", done: bool)]
 });
 worth_query_operation!(pub CompleteTask for Schema, input CompleteInput;
-    access { read_fields: [TaskKey::at("TaskKey")]; };
+    access { read_fields: [TaskFactsValue::select_key()]; };
     reads [Task]
 );
 fn complete_scope(input: &Complete) -> u64 {
@@ -108,7 +108,7 @@ worth_query_mutation_binding!(pub CompleteBinding for Complete, schema Schema,
     decision WorthQueryOperationBodyDecision<Schema, Task>,
     handler identity worth_query_identity!(COMPLETE, body), program required,
     outputs NoApplicationMutationOutputs,
-    scope TaskKey, field TaskKey::at("TaskKey"), value complete_scope,
+    scope TaskKey, field TaskFactsValue::select_key(), value complete_scope,
 );
 pub struct Completed;
 impl ApplicationActionDelivery<Schema, CompleteBinding> for Completed {
@@ -137,7 +137,13 @@ pub fn complete_definition() -> ApplicationOperationDefinition<Schema, CompleteT
     let operation = CompleteTask::reference();
     let body = operation
         .body()
-        .assign_input(Done::at("Done"), worth_query_host::facade::declaration::application_schema::InputMember::required("done", |input: &Complete| &input.done))
+        .assign_input(
+            TaskFactsValue::select_done(),
+            worth_query_host::facade::declaration::application_schema::InputMember::required(
+                "done",
+                |input: &Complete| &input.done,
+            ),
+        )
         .expect("the column is writable")
         .finish()
         .expect("the complete body is complete");

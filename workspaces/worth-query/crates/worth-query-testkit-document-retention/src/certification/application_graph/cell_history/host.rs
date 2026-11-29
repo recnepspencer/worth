@@ -4,6 +4,7 @@ use crate::facade::{
     document_retention_model::operator_identity::operator_identity,
     document_world_resources::world_resources,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_program::*, authentication::*};
 use worth_query_host::facade::runtime::WorthQueryApplicationQueryResourceProfile;
 use worth_query_host::facade::{
@@ -82,7 +83,10 @@ pub(super) fn seed_cells(
                 Feature::reference(),
                 WorthQueryApplicationEntityKey::new(format!("feature-{feature}")).unwrap(),
             )
-            .field(FeatureKey::at("FeatureKey"), feature),
+            .field(
+                select_field::<_, _, _, u64, _, _>(CellModel, Feature, FeatureFacts, "FeatureKey"),
+                feature,
+            ),
         )?;
     }
     for &(cell, feature, value) in cells {
@@ -92,8 +96,14 @@ pub(super) fn seed_cells(
                 Cell::reference(),
                 WorthQueryApplicationEntityKey::new(format!("cell-{cell}")).unwrap(),
             )
-            .field(CellKey::at("CellKey"), cell)
-            .field(CellValue::at("CellValue"), value),
+            .field(
+                select_field::<_, _, _, u64, _, _>(CellModel, Cell, CellFacts, "CellKey"),
+                cell,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(CellModel, Cell, CellFacts, "CellValue"),
+                value,
+            ),
         )?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             OwnsCell::reference(),

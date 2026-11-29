@@ -1,6 +1,7 @@
 use super::*;
 use crate::{ConsumerPrincipalBinding, ExternalPrincipalMapping, PlanarMutationScope, Principal};
 use std::marker::PhantomData;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 use worth_query_decl::facade::{application_operation::*, application_schema::*};
 
@@ -9,7 +10,6 @@ pub struct VertexReplacementBinding<Schema>(PhantomData<fn() -> Schema>);
 impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
     for VertexReplacementBinding<Schema>
 {
-
     type Input = VertexReplacement;
     type InputBinding = VertexReplacementInputBinding;
     type Result = PlanarVertexReplacementResult;
@@ -35,7 +35,12 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
         "worth.query.certification.vertex-replacement-command.v1";
 
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(
+            crate::TopologyRecords,
+            Body,
+            crate::PlanarPosition,
+            "BodyKey",
+        )
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -56,7 +61,15 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationIntent<Schema> for Vertex
         self
     }
     fn scope_binding(&self) -> PlanarMutationScope {
-        PlanarMutationScope::new(BodyKey::at("BodyKey"), self.scope_key.clone())
+        PlanarMutationScope::new(
+            select_field::<_, _, _, String, _, _>(
+                crate::TopologyRecords,
+                Body,
+                crate::PlanarPosition,
+                "BodyKey",
+            ),
+            self.scope_key.clone(),
+        )
     }
 }
 
