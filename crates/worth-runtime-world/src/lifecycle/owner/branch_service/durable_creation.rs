@@ -9,7 +9,7 @@ use super::*;
 use crate::lifecycle::{RuntimeWorldHomeBranchCreationRequest, RuntimeWorldPreparationService};
 use crate::publication::{ActiveAttemptCustody, RuntimeWorldCancellationToken};
 use crate::recovery::ProductUnpublishedCause;
-use state::CreationPhase;
+use state::{CreationPhase, DurableCreationNativeSource};
 pub(crate) use state::WorldDurableCreationCustody;
 impl<D, I, E, Ctx, T> RuntimeWorldOwnerRoot<D, I, E, Ctx, T>
 where

@@ -61,6 +61,7 @@ impl RelationalDurableMedium for Attachment {
     fn publish_transition(
         &self,
         artifact: &RelationalBranchTransitionArtifact,
+        _request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> DurablePublicationFate<String> {
         store(
             &self.0.transitions,

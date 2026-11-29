@@ -82,6 +82,8 @@ impl RuntimeWorldBranchCreationNoEffect {
 #[derive(Debug)]
 pub struct RuntimeWorldHomeBranchCreationRequest {
     pub(crate) source: ProductBranchObservation,
+    pub(crate) retained_native:
+        Option<worth_relational::facade::branch::AdmittedRelationalRetainedForkSource>,
     pub(crate) program_source: worth_proof::AdmittedBranchProgramSource,
     pub(crate) intent: ProductBranchCreationIntent,
     pub(crate) completion: Option<Box<dyn RuntimeWorldBranchCreationCompletion>>,
@@ -101,10 +103,23 @@ impl RuntimeWorldHomeBranchCreationRequest {
     ) -> Self {
         Self {
             source,
+            retained_native: None,
             program_source,
             intent,
             completion: None,
         }
+    }
+
+    /// Create a Home branch from an owner-admitted retained source and its
+    /// installed programme. Both component plans must request exact forks.
+    pub fn from_retained_source(
+        source: crate::branch::RetainedProductBranchCreationSource,
+        program_source: worth_proof::AdmittedBranchProgramSource,
+        intent: ProductBranchCreationIntent,
+    ) -> Self {
+        let mut request = Self::new(source.observation, program_source, intent);
+        request.retained_native = Some(source.native);
+        request
     }
 }
 

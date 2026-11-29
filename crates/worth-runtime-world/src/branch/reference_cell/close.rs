@@ -21,12 +21,16 @@ impl ProductBranchReferenceCell {
             .current
             .try_write()
             .map_err(|_| crate::lifecycle::RuntimeWorldCloseDenial::Busy)?;
+        if image.checkouts != 0 {
+            return Err(crate::lifecycle::RuntimeWorldCloseDenial::Busy);
+        }
         match &image.movement {
             super::ProductMovementPhase::CreationInFlight(original)
             | super::ProductMovementPhase::CreationRecoveryRequired(original) => {
                 return Err(original.close_denial())
             }
             super::ProductMovementPhase::Idle
+            | super::ProductMovementPhase::Archived
             | super::ProductMovementPhase::MovementInFlight { .. }
             | super::ProductMovementPhase::RecoveryRequired { .. }
             | super::ProductMovementPhase::RetirementInFlight

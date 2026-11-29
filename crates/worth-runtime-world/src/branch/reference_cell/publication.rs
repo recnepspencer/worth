@@ -137,12 +137,14 @@ impl ProductBranchReferenceCell {
         let successor = successor_slot
             .take()
             .expect("validated successor custody moves only at the cell swap");
+        let checkouts = current.checkouts;
         let old_image = std::mem::replace(
             &mut *current,
             ProductBranchReferenceImage {
                 movement: ProductMovementPhase::Idle,
                 snapshot: successor_snapshot,
                 protection: Some(successor),
+                checkouts,
             },
         );
         if let Some(publication) = publication {

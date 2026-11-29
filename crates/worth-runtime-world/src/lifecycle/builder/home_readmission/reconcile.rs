@@ -10,7 +10,9 @@ use worth_foundational::facade::{
     DurableProductBranchIncarnation, DurableProductReferenceGeneration,
 };
 use worth_relational::facade::durability::RecoveredRelationalRuntimeAuthority;
+mod branch_closure;
 mod creation;
+use branch_closure::reconcile_branch_closure;
 mod root_selection;
 use root_selection::install_adopted_root;
 mod horizon;
@@ -276,7 +278,7 @@ where
                 | WorldRecord::PlannedSignalLeg(_)
                 | WorldRecord::CreationIntent(_)
                 | WorldRecord::CreationReleased { .. }
-                | WorldRecord::BranchRetired { .. }
+                | WorldRecord::BranchClosed { .. }
                 | WorldRecord::RootAdopted { .. }
                 | WorldRecord::HistoryRetired { .. } => return Err(Denial::BranchLineage),
             };
@@ -291,13 +293,7 @@ where
             if let Some(retired) = recovered.retired_branches.get(&key.0)
                 && retired.head().generation == key.1
             {
-                let (cell, retirement) = root
-                    .state
-                    .branches
-                    .retire_readmitted_by_lifecycle(observation.lifecycle_incarnation())
-                    .map_err(|_| Denial::BranchLineage)?;
-                drop(cell);
-                drop(retirement);
+                reconcile_branch_closure(root, &observation, retired.is_archived())?;
             }
         }
         install_adopted_root(root, recovered)?;

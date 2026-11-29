@@ -51,8 +51,9 @@ impl RelationalDurableMedium for InitialStep {
     fn publish_transition(
         &self,
         artifact: &RelationalBranchTransitionArtifact,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> DurablePublicationFate<String> {
-        self.actual.publish_transition(artifact)
+        self.actual.publish_transition(artifact, request)
     }
 }
 

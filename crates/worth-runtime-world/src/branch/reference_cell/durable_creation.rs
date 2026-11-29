@@ -77,6 +77,7 @@ impl ProductBranchReferenceCell {
         expected: &ProductBranchObservation,
         subject: WorldDurableArtifact,
         request: &worth_execution::ExecutionRequest<'_, '_>,
+        source_kind: crate::branch::BranchCreationSourceKind,
     ) -> Result<WorldProductCreationPermit, WorldCreationPermitDenial> {
         let funding = request
             .reserve_retained_memory(std::mem::size_of::<WorldCreationCellCustody>() as u64)
@@ -94,9 +95,13 @@ impl ProductBranchReferenceCell {
         let mut current = self.state.write();
         let denial = if !matches_original_source(&subject, expected) {
             Some(ProductBranchReferenceCellDenial::DurableSubjectMismatch)
-        } else if current.protection.is_none() {
+        } else if current.protection.is_none()
+            || current.snapshot.lifecycle() != expected.lifecycle_incarnation()
+        {
             Some(ProductBranchReferenceCellDenial::Retired)
-        } else if let Some(mismatch) = expected.mismatch_against_snapshot(&current.snapshot) {
+        } else if source_kind == crate::branch::BranchCreationSourceKind::Current
+            && let Some(mismatch) = expected.mismatch_against_snapshot(&current.snapshot)
+        {
             Some(ProductBranchReferenceCellDenial::ExpectedHeadMismatch(
                 mismatch,
             ))
@@ -304,6 +309,7 @@ impl Drop for WorldProductCreationPermit {
             | ProductMovementPhase::CreationInFlight(_)
             | ProductMovementPhase::CreationRecoveryRequired(_)
             | ProductMovementPhase::RetirementInFlight
+            | ProductMovementPhase::Archived
             | ProductMovementPhase::RetirementRecoveryRequired) => original,
         };
     }

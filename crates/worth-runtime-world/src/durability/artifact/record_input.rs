@@ -136,9 +136,10 @@ pub(crate) enum WorldArtifactInput<'a> {
         selected: WorldHeadInput<'a>,
         publishing_incarnation: HomeIncarnation,
     },
-    BranchRetired {
+    BranchClosed {
         head: WorldHeadInput<'a>,
         retiring_incarnation: HomeIncarnation,
+        closure: super::WorldBranchClosure,
     },
     HistoryRetired {
         owner: DurableWorldOwnerIdentity,
@@ -154,7 +155,7 @@ pub(crate) enum WorldArtifactInput<'a> {
 impl WorldArtifactInput<'_> {
     pub(super) fn name_bytes(&self) -> Result<usize, Denial> {
         match self {
-            Self::Branch { head, .. } | Self::BranchRetired { head, .. } => Ok(head.name.len()),
+            Self::Branch { head, .. } | Self::BranchClosed { head, .. } => Ok(head.name.len()),
             Self::RootAdopted {
                 expected, selected, ..
             } => expected
@@ -238,12 +239,14 @@ impl WorldArtifactInput<'_> {
                 selected: selected.materialize()?,
                 publishing_incarnation,
             },
-            Self::BranchRetired {
+            Self::BranchClosed {
                 head,
                 retiring_incarnation,
-            } => WorldRecord::BranchRetired {
+                closure,
+            } => WorldRecord::BranchClosed {
                 head: head.materialize()?,
                 retiring_incarnation,
+                closure,
             },
             Self::HistoryRetired {
                 owner,

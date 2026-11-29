@@ -14,7 +14,7 @@ pub mod publication_pause_for_test;
 /// only.
 pub struct LiveBranchTransitionStep<'request, 'authority> {
     medium: Option<Arc<RelationalDurableMediumBinding>>,
-    policy: worth_execution::ExecutionAllocationPolicy<'request, 'authority>,
+    execution: worth_execution::ExecutionRequest<'request, 'authority>,
     association: Option<worth_relational_branch::internal_port::history::data::caller_association::RelationalCallerAssociation>,
 }
 
@@ -25,7 +25,7 @@ impl<'request, 'authority> LiveBranchTransitionStep<'request, 'authority> {
     ) -> Self {
         Self {
             medium,
-            policy: execution.allocation_policy(),
+            execution: *execution,
             association: None,
         }
     }
@@ -66,7 +66,7 @@ impl RelationalBranchTransitionDurableStep for LiveBranchTransitionStep<'_, '_> 
     ) -> Result<RelationalTransitionPublication, Self::Stop> {
         match &self.medium {
             Some(medium) => medium
-                .publish_transition(positioned, self.policy)
+                .publish_transition(positioned, &self.execution)
                 .map(RelationalTransitionPublication::durable),
             None => Ok(RelationalTransitionPublication::memory(positioned)),
         }

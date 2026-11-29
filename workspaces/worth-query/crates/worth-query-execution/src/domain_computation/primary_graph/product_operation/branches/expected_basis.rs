@@ -61,6 +61,31 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'
                     .readmit_product_reference(description.world())
             })
             .map_err(Denial::Admission)?;
+        if description.world().home_owner.is_some() {
+            let native = product.relational_basis();
+            if !native
+                .descriptor()
+                .matches_recorded_basis(description.native())
+            {
+                return Err(Denial::ComponentMismatch);
+            }
+            application
+                .inner
+                .runtime
+                .primary_provider_ref()
+                .graph_ref()
+                .with_runtime(&execution, |runtime| {
+                    runtime
+                        .owner_component_services()
+                        .basis_port()
+                        .compare_current_exact(native)
+                })
+                .map_err(Denial::NativeCurrentness)?;
+            check_live(&execution)?;
+            return application
+                .on_product(&execution, product)
+                .map_err(Denial::Admission);
+        }
         // Native readmission also admits retained history. Currentness must
         // therefore be checked by that same owner before composing the selection.
         let (native, currentness) = application

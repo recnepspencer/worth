@@ -3,6 +3,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use worth_relational_publication::internal_port::mvcc::publication::candidate::PreparedRelationalCommitCandidateFixturePort as _;
 
+use crate::durability::published_medium::RelationalDurableMedium as DurableMedium;
+use crate::durability::medium::DurablePublicationFate as Fate;
+use crate::durability::canonical_commit_artifact::RelationalCanonicalCommitArtifact as CanonicalArtifact;
 use super::slow_publication::{PublicationGate, SlowFirstPublication};
 use crate::durability::published_medium::live_transition::LiveBranchTransitionStep;
 use crate::facade::history::BranchId;
@@ -199,4 +202,38 @@ fn memory_commit_waits_behind_a_transition_without_consuming_its_candidate() {
         assert_eq!(commit.join().unwrap().patch_position().0, 2);
     });
     assert_eq!(runtime.patch_position_reservation_counters().deferrals, 0);
+}
+
+impl DurableMedium for SlowFirstPublication {
+    fn cold_source(
+        &self,
+    ) -> std::sync::Arc<dyn crate::durability::medium::RelationalDurableColdSource> {
+        self.contents.cold_source()
+    }
+    fn read_transition(
+        &self,
+        sequence: crate::branch::RelationalBranchTransitionSequence,
+    ) -> Result<
+        crate::durability::branch_transition_artifact::RelationalBranchTransitionArtifact,
+        crate::durability::medium::RelationalDurableTransitionReadFailure,
+    > {
+        self.contents.read_transition(sequence)
+    }
+
+    fn publish(
+        &self,
+        artifact: &CanonicalArtifact,
+    ) -> Fate<String> {
+        self.gate.pass();
+        self.contents.publish(artifact)
+    }
+
+    fn publish_transition(
+        &self,
+        artifact: &crate::durability::branch_transition_artifact::RelationalBranchTransitionArtifact,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Fate<String> {
+        self.gate.pass();
+        self.contents.publish_transition(artifact, request)
+    }
 }

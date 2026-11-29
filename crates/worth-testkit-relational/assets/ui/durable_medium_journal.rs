@@ -21,6 +21,7 @@ impl RelationalDurableMedium for Journal {
     fn publish_transition(
         &self,
         _: &RelationalBranchTransitionArtifact,
+        _request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> DurablePublicationFate<String> {
         DurablePublicationFate::Committed
     }

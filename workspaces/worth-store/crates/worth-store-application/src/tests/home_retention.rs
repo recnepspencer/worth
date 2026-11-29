@@ -98,6 +98,56 @@ fn frontier_pin_binds_every_component_and_survives_commits_and_reopen() {
 }
 
 #[test]
+fn funded_frontier_pin_refuses_exhaustion_and_cancelled_release() {
+    use crate::facade::ApplicationFrontierRetentionDenial as Denial;
+    use worth_execution::{MapKernelStop, WorkCeilingDenial};
+    use worth_store::physical_runtime::stability::durable_pins::PhysicalRootPinRequestDenial;
+
+    let directory = tempfile::tempdir().unwrap();
+    let request = SerialRequest::from_memory(
+        SerialMemoryBudget::new(None), CancellationSource::new().token(), None,
+    );
+    let execution = ExecutionRequest::serial(&request);
+    let home = open(directory.path(), &execution);
+    let retention = home.storage().frontier_retention();
+    let unfunded = SerialRequest::from_memory(
+        SerialMemoryBudget::new(Some(1)), CancellationSource::new().token(), None,
+    );
+    assert!(matches!(
+        retention.capture_and_pin_frontier_in(&ExecutionRequest::serial(&unfunded), spec(1, None)),
+        Err(Denial::Pin(PhysicalRootPinRequestDenial::Request(WorkCeilingDenial::Admission(_))))
+    ));
+    assert_eq!(home.context.serving.root_pins().unwrap().live_pins(), 0);
+    let (pin, manifest) = retention.capture_and_pin_frontier_in(&execution, spec(1, None)).unwrap();
+    assert_eq!(retention.pinned_manifest(pin), Ok(manifest.clone()));
+    drop(retention);
+    closed(home, &execution);
+
+    let home = open(directory.path(), &execution);
+    let storage = home.storage();
+    assert!(storage.blobs().is_ok());
+    let retention = storage.frontier_retention();
+    assert_eq!(retention.pinned_manifest(pin), Ok(manifest));
+    let cancellation = CancellationSource::new();
+    let stopped = request.clone().with_cancellation(cancellation.token());
+    cancellation.cancel();
+    let stopped = ExecutionRequest::serial(&stopped);
+    assert!(matches!(
+        retention.expire_lease_in(&stopped, pin),
+        Err(Denial::Pin(PhysicalRootPinRequestDenial::Request(WorkCeilingDenial::Stopped(MapKernelStop::Cancelled))))
+    ));
+    let interrupted = storage.reclaim_within_budget(
+        &stopped, worth_store::physical_runtime::PhysicalReclaimBudget::new(1, 4096),
+    ).unwrap_err();
+    assert_eq!((interrupted.retired_artifacts, interrupted.retired_bytes), (0, 0));
+    assert_eq!(interrupted.cause, WorkCeilingDenial::Stopped(MapKernelStop::Cancelled));
+    assert_eq!(retention.lease_state(pin), Some(LeaseState::Active));
+    assert_eq!(retention.expire_lease_in(&execution, pin).unwrap().state(), LeaseState::Expired);
+    drop(retention);
+    closed(home, &execution);
+}
+
+#[test]
 fn memory_home_retention_runs_the_same_nested_lease_law() {
     let frontier = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1));
     let source = std::sync::Arc::clone(&frontier);

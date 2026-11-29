@@ -38,6 +38,7 @@ impl RelationalDurableMedium for Attachment {
     fn publish_transition(
         &self,
         _: &RelationalBranchTransitionArtifact,
+        _request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> DurablePublicationFate<String> {
         self.0 .0.fetch_add(1, Ordering::SeqCst);
         DurablePublicationFate::ProvenNoEffect {

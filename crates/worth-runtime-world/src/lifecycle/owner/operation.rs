@@ -204,6 +204,12 @@ where
         &self,
         initial_state: RuntimeWorldOperationState,
     ) -> Result<RuntimeWorldOperationReservation, ()> {
+        let _calls = self
+            .state
+            .operation
+            .call_exclusion
+            .try_read()
+            .map_err(|_| ())?;
         if !matches!(
             initial_state,
             RuntimeWorldOperationState::Preparing | RuntimeWorldOperationState::Recovering

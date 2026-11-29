@@ -4,7 +4,7 @@ use worth_relational::facade::branch::AdmittedRelationalRetainedForkSource;
 
 /// Move-only source admitted by this World's branch service. Both components
 /// must be independently forked; Signal still uses its exact current receiver.
-/// Attached Native durability is unsupported before any destination effects.
+/// A Directory Home also requires its installed programme proof.
 /// The ordinary receiver requires a current observation:
 /// ```compile_fail,E0308
 /// use worth_runtime_world::facade::*;

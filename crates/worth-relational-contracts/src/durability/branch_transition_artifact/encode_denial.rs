@@ -5,6 +5,7 @@ use worth_execution::ExecutionAllocationDenial;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RelationalBranchTransitionArtifactEncodeDenial {
+    Request(worth_execution::WorkCeilingDenial),
     /// The caller's allocation policy refused, was cancelled or expired.
     Allocation(ExecutionAllocationDenial),
     /// The transition failed to serialize.
@@ -24,6 +25,7 @@ impl From<ExecutionAllocationDenial> for RelationalBranchTransitionArtifactEncod
 impl std::fmt::Display for RelationalBranchTransitionArtifactEncodeDenial {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Request(cause) => write!(formatter, "branch transition artifact request: {cause}"),
             Self::Allocation(denial) => {
                 write!(formatter, "branch transition artifact allocation: {denial}")
             }
@@ -47,6 +49,7 @@ impl std::fmt::Display for RelationalBranchTransitionArtifactEncodeDenial {
 impl std::error::Error for RelationalBranchTransitionArtifactEncodeDenial {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
+            Self::Request(cause) => Some(cause),
             Self::Allocation(denial) => Some(denial),
             _ => None,
         }

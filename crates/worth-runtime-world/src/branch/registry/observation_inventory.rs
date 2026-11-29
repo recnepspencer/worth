@@ -50,14 +50,14 @@ impl ProductBranchRegistry {
             .map_err(|_| Denial::AllocationRefused)?;
         for cell in cells {
             execution.consult().map_err(Denial::Request)?;
-            if cell.is_retired_or_retiring() {
+            let Some((snapshot, archived)) = cell.inventory_head() else {
                 continue;
-            }
-            let snapshot = cell.atomic_snapshot();
+            };
             branches.push(InstalledProductBranchMetadata {
                 branch: snapshot.branch_identity().clone(),
                 incarnation: snapshot.lifecycle_incarnation(),
                 head_commit: snapshot.selected_commit().clone(),
+                archived,
             });
         }
         Ok(InstalledProductBranches {
@@ -114,6 +114,9 @@ impl ProductBranchRegistry {
             .map_err(|_| Denial::AllocationRefused)?;
         for cell in cells {
             execution.consult().map_err(Denial::Request)?;
+            if cell.is_archived() {
+                continue;
+            }
             branches.push(observe(cell).map_err(Denial::Branch)?);
         }
         Ok(ObservedProductBranches {

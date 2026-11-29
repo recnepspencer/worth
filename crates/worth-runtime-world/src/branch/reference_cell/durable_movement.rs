@@ -16,6 +16,7 @@ pub(super) enum ProductMovementPhase {
     CreationRecoveryRequired(Box<super::durable_creation::WorldCreationCellCustody>),
     RetirementInFlight,
     RetirementRecoveryRequired,
+    Archived,
     RecoveryRequired {
         _subject: WorldDurableArtifact,
         _committed: Option<DurablyCommitted<ActualWorldPublication>>,
@@ -25,6 +26,7 @@ impl ProductMovementPhase {
     pub(super) fn denial(&self) -> Option<ProductBranchReferenceCellDenial> {
         match self {
             Self::Idle => None,
+            Self::Archived => Some(ProductBranchReferenceCellDenial::Retired),
             Self::MovementInFlight { .. }
             | Self::CreationInFlight(_)
             | Self::RetirementInFlight => Some(ProductBranchReferenceCellDenial::MovementInFlight),
@@ -39,7 +41,7 @@ impl ProductMovementPhase {
     pub(super) fn blocks_live_observation(&self) -> bool {
         matches!(
             self,
-            Self::RetirementInFlight | Self::RetirementRecoveryRequired
+            Self::RetirementInFlight | Self::RetirementRecoveryRequired | Self::Archived
         )
     }
 }
@@ -270,6 +272,7 @@ impl Drop for WorldProductMovementPermit {
                 }
             }
             phase @ (ProductMovementPhase::Idle
+            | ProductMovementPhase::Archived
             | ProductMovementPhase::MovementInFlight { .. }
             | ProductMovementPhase::RecoveryRequired { .. }
             | ProductMovementPhase::CreationInFlight(_)

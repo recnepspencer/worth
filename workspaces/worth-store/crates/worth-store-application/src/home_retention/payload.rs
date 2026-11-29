@@ -13,11 +13,11 @@ pub(super) fn encode(
     incarnation: HomeIncarnation,
     program_digest: [u8; 32],
     scope: PinScope,
-) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(ENCODED_BYTES);
-    bytes.extend_from_slice(&incarnation.get().to_le_bytes());
-    bytes.extend_from_slice(&program_digest);
-    bytes.extend_from_slice(&scope.get().to_le_bytes());
+) -> [u8; ENCODED_BYTES] {
+    let mut bytes = [0; ENCODED_BYTES];
+    bytes[..8].copy_from_slice(&incarnation.get().to_le_bytes());
+    bytes[8..40].copy_from_slice(&program_digest);
+    bytes[40..].copy_from_slice(&scope.get().to_le_bytes());
     bytes
 }
 

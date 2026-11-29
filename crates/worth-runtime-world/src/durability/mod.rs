@@ -1,5 +1,6 @@
 //! World owns artifact meaning and readmission; the Home owns physical media.
 mod artifact;
+pub(crate) use artifact::WorldBranchClosure;
 mod association;
 mod binding;
 mod checkpoint;

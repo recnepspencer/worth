@@ -70,7 +70,7 @@ pub(in crate::durability) fn prepare(
             | WorldRecord::PlannedSignalLeg(_)
             | WorldRecord::CreationIntent(_)
             | WorldRecord::CreationReleased { .. }
-            | WorldRecord::BranchRetired { .. }
+            | WorldRecord::BranchClosed { .. }
             | WorldRecord::RootAdopted { .. }
             | WorldRecord::HistoryRetired { .. } => return Err(Denial::BranchLineage),
         };

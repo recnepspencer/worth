@@ -129,6 +129,12 @@ impl HomeContext {
 }
 
 impl ReadmittedApplicationHome {
+    pub fn storage(&self) -> crate::ApplicationHomeStorage<'_> {
+        crate::ApplicationHomeStorage {
+            context: &self.context,
+        }
+    }
+
     pub fn home_identity(&self) -> worth_foundational::facade::HomeIdentity {
         self.context.descriptor.identity
     }

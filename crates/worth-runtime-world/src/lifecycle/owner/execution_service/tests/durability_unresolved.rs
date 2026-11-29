@@ -61,6 +61,7 @@ impl RelationalDurableMedium for UnresolvingMedium {
     fn publish_transition(
         &self,
         artifact: &RelationalBranchTransitionArtifact,
+        _request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> DurablePublicationFate<String> {
         self.journal
             .transitions

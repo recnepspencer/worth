@@ -66,20 +66,26 @@ where
         if let (Some(target), Some(source)) = (body.native_target.take(), body.native_source.take())
         {
             body.phase = CreationPhase::ReopenRequired;
-            let actual = self
-                .state
-                .relational_services()
-                .fork_port()
-                .fork_reserved_associated_with_basis(
+            let Some(association) = body.native_caller.take() else {
+                return Err(Denial::OwnerUnavailable.into());
+            };
+            let port = self.state.relational_services().fork_port();
+            use super::state::DurableCreationNativeSource as Source;
+            let actual = match source {
+                Source::Current(source) => {
+                    port.fork_reserved_associated_with_basis(execution, target, source, association)
+                }
+                Source::Retained(source) => port.fork_reserved_associated_retained_with_basis(
                     execution,
                     target,
                     source,
-                    body.native_caller.take().expect("original association"),
-                );
+                    association,
+                ),
+            };
             match actual {
                 Ok(actual) => {
                     let (outcome, basis, proof) = actual.into_parts();
-                    let target = match body.plan.relational() { crate::branch::RelationalBranchCreationPlan::ForkExact { target } => target.clone(), crate::branch::RelationalBranchCreationPlan::ReuseExact => unreachable!("actual fork target") };
+                    let target = outcome.target_identity().branch_id().clone();
                     let identity = outcome.target_identity().clone();
                     body.native_original = Some(proof.consume(|actual| actual));
                     body.phase = CreationPhase::Owners;

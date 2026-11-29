@@ -58,6 +58,10 @@ pub(crate) trait RuntimeWorldRecoveryService:
         &self,
         handle: &crate::recovery::ProductUnpublishedRecoveryHandle,
     ) -> Result<ProductUnpublishedOwnerEffects, crate::recovery::RuntimeWorldRecoveryDenial>;
+    fn reclaim_expected(
+        &self,
+        handle: &crate::recovery::ProductUnpublishedRecoveryHandle,
+    ) -> Result<crate::branch::ProductBranchObservation, crate::recovery::RuntimeWorldRecoveryDenial>;
     fn release_effects(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

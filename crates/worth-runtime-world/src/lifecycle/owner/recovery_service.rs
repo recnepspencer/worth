@@ -1,4 +1,4 @@
-use crate::branch::OwnerRetirementWork;
+use crate::branch::{OwnerRetirementWork, ProductBranchObservation};
 use crate::history::{HistoryReclamationDenial, RetiredBranchHistoryRelease};
 use crate::identity::CompositeCommitIdentity;
 use crate::lifecycle::close::history_reclamation::HistoryRetirementSelection;
@@ -9,6 +9,8 @@ use crate::recovery::{
 };
 
 use super::RuntimeWorldOwnerRoot;
+#[cfg(test)]
+mod inspection;
 mod memory_release;
 mod recovered_continuation;
 mod recovered_publication;
@@ -34,36 +36,6 @@ where
     I: Copy + Ord + Send + Sync + 'static,
     T: Copy + Ord + Send + Sync + 'static,
 {
-    /// Enumerate owner-issued recovery handles. A handle is only an
-    /// attempt-affine inspection key; it cannot publish a product branch or
-    /// mint a component-owner capability.
-    #[cfg(test)]
-    pub fn recovery_handles(&self) -> Vec<ProductUnpublishedRecoveryHandle> {
-        let affinity = self.state.recovery.affinity();
-        self.state
-            .recovery
-            .identities()
-            .into_iter()
-            .map(|identity| ProductUnpublishedRecoveryHandle::new(identity, affinity))
-            .collect()
-    }
-
-    #[cfg(test)]
-    pub fn recovery_record_count(&self) -> usize {
-        self.state.recovery.installed_slots()
-    }
-
-    #[cfg(test)]
-    pub fn inspect_recovery(
-        &self,
-        handle: &ProductUnpublishedRecoveryHandle,
-    ) -> Option<ProductUnpublishedOwnerEffects> {
-        self.state
-            .recovery
-            .lookup_record(handle)
-            .map(ProductUnpublishedOwnerEffects::from_catalog_record)
-    }
-
     /// Consume a caller capability and explicitly release its record. The
     /// capability is dropped first so that it cannot be the inspection that
     /// keeps the record retained; the release itself is
@@ -273,6 +245,15 @@ where
             .recovery
             .inspect_record(handle)
             .map(ProductUnpublishedOwnerEffects::from_catalog_record)
+    }
+    fn reclaim_expected(
+        &self,
+        handle: &crate::recovery::ProductUnpublishedRecoveryHandle,
+    ) -> Result<ProductBranchObservation, crate::recovery::RuntimeWorldRecoveryDenial> {
+        let _operation = self
+            .reserve_recovery_operation_if_open_and_bootstrapped()
+            .map_err(|_| super::super::RuntimeWorldOwnerUnavailable::new())?;
+        self.state.recovery.reclaim_expected(handle)
     }
     fn release_effects(
         &self,

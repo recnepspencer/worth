@@ -141,7 +141,7 @@ impl WorldProgramActivationHistory {
                 | WorldRecord::CreationReleased { .. }
                 | WorldRecord::Continued { .. }
                 | WorldRecord::PlannedSignalLeg(_)
-                | WorldRecord::BranchRetired { .. }
+                | WorldRecord::BranchClosed { .. }
                 | WorldRecord::RootAdopted { .. }
                 | WorldRecord::HistoryRetired { .. } => {
                     unreachable!("validated history stores only origins and original opens")

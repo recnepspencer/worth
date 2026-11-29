@@ -98,6 +98,7 @@ impl RelationalDurableMedium for LostForkAnswer {
     fn publish_transition(
         &self,
         artifact: &RelationalBranchTransitionArtifact,
+        _request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> DurablePublicationFate<String> {
         self.0.lock().unwrap().transitions.push(artifact.clone());
         DurablePublicationFate::Indeterminate {

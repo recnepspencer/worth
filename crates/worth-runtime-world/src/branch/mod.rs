@@ -1,4 +1,6 @@
+mod archive;
 mod bootstrap;
+pub use archive::RuntimeWorldBranchArchiveDenial;
 mod durable_bootstrap;
 pub use durable_bootstrap::{WorldDurableBootstrapOutcome, WorldDurableBootstrapRefusal};
 mod creation;
@@ -13,6 +15,7 @@ pub use inventory::{
 mod name;
 pub(crate) mod observation;
 mod reference_cell;
+pub use reference_cell::{ProductBranchCheckout, ProductBranchCheckoutDenial};
 pub(crate) use reference_cell::{
     ActualWorldCreationRelease, ProductBranchReferenceCellDenial, WorldCreationCellRetirement,
     WorldCreationPermitDenial, WorldProductCreationPermit, WorldProductMovementPermit,
