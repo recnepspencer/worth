@@ -147,6 +147,7 @@ pub(crate) fn relation(
     let unique = laws.unique.as_ref().map(|value| {
         quote!(const UNIQUE: ::core::option::Option<#schema::ApplicationRelationUniquenessScope> = ::core::option::Option::Some(#value);)
     });
+    let owned = owned(&schema, laws);
     let deletion = laws
         .deletion
         .as_ref()
@@ -172,6 +173,11 @@ pub(crate) fn relation(
     let reaches_at_least = laws.reaches_at_least.as_ref().map(|value| {
         quote!(const REACHES_AT_LEAST: ::core::option::Option<#schema::ApplicationRelationMinimumReachability> = ::core::option::Option::Some(#value);)
     });
+    let owned_relation = laws
+        .owned
+        .as_ref()
+        .and(reference)
+        .map(|(from, reference)| owned_relation(&header, from, to, reference));
     let reference = reference.map(|(from, Reference { schema, fragment })| {
         quote! {
             impl #parameters #ident #arguments #constraints {
@@ -196,7 +202,52 @@ pub(crate) fn relation(
             #orbit
             #same_partition
             #reaches_at_least
+            #owned
         }
+        #owned_relation
         #reference
     }
+}
+
+/// The typed keyed-child contract of an owned relation with a reference.
+fn owned_relation(
+    header: &Header<'_>,
+    from: &syn::Path,
+    to: &Type,
+    Reference { schema, fragment }: &Reference,
+) -> TokenStream {
+    let (parameters, arguments, constraints) = header.split();
+    let (decl, frag, ident) = (declaration(), self::fragment(), header.ident);
+    quote! {
+        impl #parameters #frag::OwnedRelation<#schema> for #ident #arguments #constraints {
+            type Child = #from;
+            type Fragment = #fragment;
+
+            fn owned_reference(
+            ) -> #decl::application_schema::ApplicationRelationRef<#schema, Self, #from, #to> {
+                #frag::relation_type::<#schema, #fragment, #from, Self, _, _>()
+            }
+        }
+    }
+}
+
+/// The owned-key constant, refused at compile time without a single owner,
+/// and the deletion law `cascade_delete` decides.
+fn owned(schema: &TokenStream, laws: &RelationLaws) -> Option<TokenStream> {
+    let owned = laws.owned.as_ref()?;
+    let frag = fragment();
+    let (key, cascade_delete) = (&owned.key, &owned.cascade_delete);
+    let deletion = cascade_delete.value.then(|| {
+        quote!(const DELETION: #schema::ApplicationRelationDeletionPolicy =
+            #schema::ApplicationRelationDeletionPolicy::CascadeDeleteEntities;)
+    });
+    Some(quote! {
+        const OWNED: ::core::option::Option<#schema::ApplicationRelationOwnership> =
+            ::core::option::Option::Some(#schema::ApplicationRelationOwnership::new(
+                (#key).owned_child_key(),
+                #cascade_delete,
+                <Self as #frag::Relation>::CARDINALITY,
+            ));
+        #deletion
+    })
 }

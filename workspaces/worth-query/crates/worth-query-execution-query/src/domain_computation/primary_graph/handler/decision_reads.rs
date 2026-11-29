@@ -27,6 +27,7 @@ use super::invariant::DecisionReader;
 
 mod indexed_selection;
 mod output_availability;
+mod owned_children;
 pub use indexed_selection::resolution_denial;
 mod derived_relation;
 mod prepared_selection;

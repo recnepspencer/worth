@@ -113,6 +113,8 @@ report!(ConflictClass, cause => {
             => (Defect, Escalate, "relational.conflict.state"),
         Cause::InvariantViolation { .. } | Cause::RecordAspectPatchDenied { .. } | Cause::HistoricalReinterpretationViolation { .. }
         | Cause::AspectDeltaFailure { .. } => (Invariant, CorrectInput, "relational.conflict.invariant"),
+        Cause::OwnedKeyCollision { .. } => (RelationLaw, CorrectInput, "relational.conflict.owned_key_collision"),
+        Cause::DeletionRestricted { .. } => (RelationLaw, CorrectInput, "relational.conflict.deletion_restricted"),
         Cause::InvalidRelationEndpoint { .. } => (RelationLaw, CorrectInput, "relational.conflict.relation_endpoint"),
         Cause::KindSchemaMismatch { .. } | Cause::InvalidSavepoint { .. }
         | Cause::InvalidMergeParent { .. } | Cause::MissingMergeBase { .. } | Cause::MaterializationModeMismatch

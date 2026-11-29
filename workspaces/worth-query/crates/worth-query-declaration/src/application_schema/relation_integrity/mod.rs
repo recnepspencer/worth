@@ -5,9 +5,14 @@ pub(crate) use graph::ApplicationRelationGraphLawRef;
 pub use graph::ApplicationRelationGraphLaws;
 mod law_meaning;
 mod minimum;
+mod ownership;
 mod record;
 pub(crate) use law_meaning::{ApplicationRelationLawMeaning, ApplicationRelationLawValue};
 pub use minimum::ApplicationRelationMinimumReachability;
+pub use ownership::{
+    ApplicationOwnedChildKey, ApplicationRelationOwnership, ApplicationRelationOwnershipDenial,
+    ApplicationRelationOwnershipRecord,
+};
 pub use record::{
     ApplicationRelationIntegrityRecord, ApplicationRelationMinimumReachabilityRecord,
 };
@@ -35,6 +40,8 @@ pub struct ApplicationRelationIntegrity {
     pub same_partition_endpoints: bool,
     /// Every source must reach this many distinct targets of the selected entity kinds.
     pub reaches_at_least: Option<ApplicationRelationMinimumReachability>,
+    /// Sources are children keyed under their one target owner.
+    pub owned: Option<ApplicationRelationOwnership>,
 }
 
 impl ApplicationRelationIntegrity {
@@ -53,6 +60,7 @@ impl ApplicationRelationIntegrity {
             unique: None,
             same_partition_endpoints: false,
             reaches_at_least: None,
+            owned: None,
         }
     }
 
@@ -130,6 +138,9 @@ pub(super) fn validate_relation_integrity(
     }) {
         Err(ApplicationSchemaDeclarationDenial::InvalidRelationIntegrity)
     } else {
+        ownership::validate(members).map_err(|(relation, cause)| {
+            ApplicationSchemaDeclarationDenial::InvalidRelationOwnership { relation, cause }
+        })?;
         minimum::validate_minimum_kinds(members)
     }
 }

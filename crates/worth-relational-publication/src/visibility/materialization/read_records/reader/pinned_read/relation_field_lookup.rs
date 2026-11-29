@@ -353,7 +353,7 @@ impl RelationalRelationFieldMatches {
     }
 }
 
-fn borrowed(denial: RelationalBorrowedRecordReadDenial) -> Cause {
+pub(super) fn borrowed(denial: RelationalBorrowedRecordReadDenial) -> Cause {
     match denial {
         RelationalBorrowedRecordReadDenial::Execution(cause) => cause,
         RelationalBorrowedRecordReadDenial::ExactBasisRequired => {
@@ -362,6 +362,6 @@ fn borrowed(denial: RelationalBorrowedRecordReadDenial) -> Cause {
     }
 }
 
-fn memory_denial(error: worth_execution::MemoryLimitDenial) -> Cause {
+pub(super) fn memory_denial(error: worth_execution::MemoryLimitDenial) -> Cause {
     contracts::execution::denial::lease_denial(worth_execution::LeaseDenial::MemoryExhausted(error))
 }

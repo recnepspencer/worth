@@ -122,6 +122,7 @@ pub(super) fn endpoint_deletion_integrity_mode_tag(value: EndpointDeletionIntegr
         EndpointDeletionIntegrityMode::RejectDeleteWithLiveRelations => 1,
         EndpointDeletionIntegrityMode::RequireRelationDeletionInSameCommit => 2,
         EndpointDeletionIntegrityMode::RequireRelationRetirement => 3,
+        EndpointDeletionIntegrityMode::CascadeDeleteEntities => 4,
     }
 }
 

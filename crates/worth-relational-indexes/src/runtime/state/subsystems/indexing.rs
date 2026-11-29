@@ -348,4 +348,5 @@ impl IndexingSubsystem {
     }
 }
 
+pub mod owned_key_probe;
 mod unique_field_probe;

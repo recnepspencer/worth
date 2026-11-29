@@ -29,6 +29,10 @@ pub(super) fn classify(
             (contract.cascade_delete_policy != CascadeDeletePolicy::RetainDanglingForAudit)
                 .then_some(EndpointDeletionRefusal::RelationRetirementRequired)
         }
+        // A complete cascade plan removes the owner's whole incidence.
+        EndpointDeletionIntegrityMode::CascadeDeleteEntities => {
+            Some(EndpointDeletionRefusal::LiveIncidence)
+        }
         _ => unreachable!("unhandled Relational contract variant"),
     }
 }
@@ -90,11 +94,17 @@ pub(in crate::internal_port::validation::engine::evaluator) fn evaluate_endpoint
         let endpoint_key = crate::validation::engine::request::PreparedRelationEndpointKey {
             entity_id: EntityReference::Existing(*entity_id),
         };
-        let live_relations = scope
-            .source_counts
-            .get(&endpoint_key)
-            .copied()
-            .unwrap_or_default()
+        // Only the owner, the cascade's target, cascades; a child's own
+        // deletion retires its edge through the relation's ordinary policy.
+        let source_relations = match contract.mode {
+            EndpointDeletionIntegrityMode::CascadeDeleteEntities => 0,
+            _ => scope
+                .source_counts
+                .get(&endpoint_key)
+                .copied()
+                .unwrap_or_default(),
+        };
+        let live_relations = source_relations
             + scope
                 .target_counts
                 .get(&endpoint_key)

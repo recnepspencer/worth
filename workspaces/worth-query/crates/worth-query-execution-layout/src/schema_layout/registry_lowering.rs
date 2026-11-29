@@ -258,7 +258,8 @@ fn register_relation_to_kinds_with_contracts(
 
 fn lower_cascade_delete(value: ApplicationRelationDeletionPolicy) -> CascadeDeletePolicy {
     match value {
-        ApplicationRelationDeletionPolicy::CascadeDeleteRelations => {
+        ApplicationRelationDeletionPolicy::CascadeDeleteRelations
+        | ApplicationRelationDeletionPolicy::CascadeDeleteEntities => {
             CascadeDeletePolicy::CascadeDeleteRelations
         }
         _ => CascadeDeletePolicy::RetainDanglingForAudit,

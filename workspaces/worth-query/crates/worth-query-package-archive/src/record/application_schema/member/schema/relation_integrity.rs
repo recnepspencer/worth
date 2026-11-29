@@ -9,22 +9,31 @@ use crate::{
     },
     record::decode_budget::RecordDecodeAttempt,
 };
+mod ownership;
 use worth_query_declaration::facade::application_schema::{
     ApplicationRelationDeletionPolicy, ApplicationRelationIntegrityRecord,
     ApplicationRelationUniquenessScope,
 };
+
+/// Set in the deletion word of a relation whose record ends in an owned key.
+const OWNED_KEY_FOLLOWS: u16 = 0x0100;
 
 pub(super) fn write(
     output: &mut dyn BinaryEncodingSink,
     record: &ApplicationRelationIntegrityRecord,
 ) -> Result<(), Denial> {
     super::super::relation_graph::write_prefix(output, record.endpoints, record.cardinality)?;
-    output.u16(match record.deletion {
+    let deletion = match record.deletion {
         ApplicationRelationDeletionPolicy::RetainDanglingForAudit => 1,
         ApplicationRelationDeletionPolicy::CascadeDeleteRelations => 2,
         ApplicationRelationDeletionPolicy::RejectDeleteWithLiveRelations => 3,
         ApplicationRelationDeletionPolicy::RequireRelationDeletionInSameCommit => 4,
         ApplicationRelationDeletionPolicy::RequireRelationRetirement => 5,
+        ApplicationRelationDeletionPolicy::CascadeDeleteEntities => 6,
+    };
+    output.u16(match record.owned {
+        Some(_) => deletion | OWNED_KEY_FOLLOWS,
+        None => deletion,
     })?;
     write_bool(output, record.acyclic)?;
     write_bool(output, record.symmetric)?;
@@ -40,7 +49,11 @@ pub(super) fn write(
         output,
         record.reaches_at_least.as_ref(),
         super::super::relation_graph::write_minimum,
-    )
+    )?;
+    match &record.owned {
+        Some(owned) => ownership::write(output, owned),
+        None => Ok(()),
+    }
 }
 
 pub(super) fn decode(
@@ -48,12 +61,15 @@ pub(super) fn decode(
     budget: &mut RecordDecodeAttempt,
 ) -> Result<ApplicationRelationIntegrityRecord, Denial> {
     let (endpoints, cardinality) = super::super::relation_graph::decode_prefix(input)?;
-    let deletion = match input.u16()? {
+    let deletion = input.u16()?;
+    let owned_key_follows = deletion & OWNED_KEY_FOLLOWS != 0;
+    let deletion = match deletion & !OWNED_KEY_FOLLOWS {
         1 => ApplicationRelationDeletionPolicy::RetainDanglingForAudit,
         2 => ApplicationRelationDeletionPolicy::CascadeDeleteRelations,
         3 => ApplicationRelationDeletionPolicy::RejectDeleteWithLiveRelations,
         4 => ApplicationRelationDeletionPolicy::RequireRelationDeletionInSameCommit,
         5 => ApplicationRelationDeletionPolicy::RequireRelationRetirement,
+        6 => ApplicationRelationDeletionPolicy::CascadeDeleteEntities,
         _ => return Err(Denial::new(Kind::UnsupportedRecordVariant)),
     };
     let acyclic = decode_bool(input)?;
@@ -64,6 +80,10 @@ pub(super) fn decode(
     let reaches_at_least = decode_optional(input, |input| {
         super::super::relation_graph::decode_minimum(input, budget)
     })?;
+    let owned = match owned_key_follows {
+        true => Some(ownership::decode(input)?),
+        false => None,
+    };
     Ok(ApplicationRelationIntegrityRecord {
         endpoints,
         cardinality,
@@ -74,6 +94,7 @@ pub(super) fn decode(
         unique,
         same_partition_endpoints,
         reaches_at_least,
+        owned,
     })
 }
 

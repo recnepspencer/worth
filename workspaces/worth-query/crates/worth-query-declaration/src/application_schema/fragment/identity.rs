@@ -76,7 +76,7 @@ impl<E: super::Entity, A: super::Aspect> NativeAspectName<E, A> {
         Err(_) => panic!("the SDK key alphabet is ASCII"),
     };
 }
-pub(super) fn native_aspect_key<E: super::Entity, A: super::Aspect>() -> &'static str {
+pub(super) const fn native_aspect_key<E: super::Entity, A: super::Aspect>() -> &'static str {
     NativeAspectName::<E, A>::TEXT
 }
 

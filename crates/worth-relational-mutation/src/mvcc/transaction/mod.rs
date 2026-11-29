@@ -10,6 +10,7 @@ pub mod normalized_plan;
 pub mod overlay;
 pub mod overlay_indexing;
 pub mod overlay_normalization;
+pub mod owned_cascade;
 pub mod read_projection;
 pub mod relation_value;
 pub mod staged_mutations;

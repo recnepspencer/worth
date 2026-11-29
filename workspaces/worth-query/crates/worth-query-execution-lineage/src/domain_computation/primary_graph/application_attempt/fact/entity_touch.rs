@@ -26,6 +26,9 @@ pub fn evaluate(fact: &WorthQueryApplicationObservedFact, candidate: EntityId) -
                     found.relation.source == candidate || found.relation.target == candidate
                 })
         }
+        WorthQueryApplicationObservedFact::OwnedChild { observation } => {
+            observation.point().owner == candidate || observation.child() == Some(candidate)
+        }
         WorthQueryApplicationObservedFact::StructuralWalk { observation } => observation
             .native()
             .visits()

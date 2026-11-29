@@ -89,6 +89,7 @@ pub fn decode(
             kind: KindId(cursor.next_u32()?),
         },
         7 => indexed_selection::decode(cursor)?,
+        12 => owned_child::decode(cursor)?,
         tag @ 8..=10 => {
             let entity_id = cursor.next_entity()?;
             let kind = KindId(cursor.next_u32()?);

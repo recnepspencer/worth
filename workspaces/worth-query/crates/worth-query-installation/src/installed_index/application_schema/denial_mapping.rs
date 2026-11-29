@@ -23,6 +23,9 @@ pub(super) fn map_compilation_denial(
         _ => None,
     };
     let (kind, subject) = match denial {
+        ApplicationSchemaCompilationDenial::CascadeAuthority(gap) => {
+            return WorthQueryInstalledApplicationSchemaDenial::missing_cascade_authority(gap);
+        }
         ApplicationSchemaCompilationDenial::DerivedSourceUnavailable(subject) => (
             WorthQueryInstalledApplicationSchemaDenialKind::DerivedSourceUnavailable,
             subject,

@@ -173,6 +173,7 @@ pub fn select(
             Fact::Adjacency { .. } => return Err(unsupported("Adjacency", fact)),
             Fact::DerivedSource { .. } => return Err(unsupported("DerivedSource", fact)),
             Fact::StructuralWalk { .. } => return Err(unsupported("StructuralWalk", fact)),
+            Fact::OwnedChild { .. } => return Err(unsupported("OwnedChild", fact)),
             Fact::IndexedRelationSelection { .. } => {
                 return Err(unsupported("IndexedRelationSelection", fact));
             }

@@ -221,7 +221,10 @@ fn optional_absence_is_exact_and_an_older_wire_version_is_never_read() {
 }
 
 #[test]
-fn indexed_selection_wire_preserves_semantic_definition_and_signed_zero() {
+fn indexed_point_wire_preserves_definition_absence_and_signed_zero() {
+    use crate::domain_computation::primary_graph::application_attempt::fact::owned_child::{
+        OwnedChildObservation, OwnedChildPoint,
+    };
     use worth_foundational::facade::{AspectValue, CanonicalF64};
     use worth_relational::facade::indexes::{
         DerivedIndexDefinition, DerivedIndexId, DerivedIndexKind,
@@ -247,12 +250,25 @@ fn indexed_selection_wire_preserves_semantic_definition_and_signed_zero() {
             },
         ),
         entity_kind: KindId(3),
-        locator,
+        locator: locator.clone(),
         value: AspectValue::Float64(CanonicalF64::from_f64(-0.0)),
         candidate_limit: 4,
         candidates: vec![entity],
     };
-    let bytes = encode(std::slice::from_ref(&fact)).expect("bounded native index fact encodes");
+    let owned = |child| {
+        let point = OwnedChildPoint {
+            index: DerivedIndexId(9),
+            key_index: DerivedIndexId(8),
+            relation_kind: KindId(4),
+            child_kind: KindId(3),
+            locator: locator.clone(),
+            owner: entity,
+            key: AspectValue::Float64(CanonicalF64::from_f64(-0.0)),
+        };
+        OwnedChildObservation::fact(point, child)
+    };
+    let facts = [fact, owned(Some(entity)), owned(None)];
+    let bytes = encode(&facts).expect("bounded native index facts encode");
     assert_eq!(
         decode_for_wire_version(
             &bytes,
@@ -264,6 +280,6 @@ fn indexed_selection_wire_preserves_semantic_definition_and_signed_zero() {
         .iter()
         .cloned()
         .collect::<Vec<_>>(),
-        &[fact]
+        &facts
     );
 }

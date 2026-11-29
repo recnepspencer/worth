@@ -17,6 +17,7 @@ mod membership;
 mod native_scalars;
 mod one_of;
 mod optional_record_edit;
+mod owned_relation;
 pub(crate) mod provenance;
 mod record;
 mod record_fields;
@@ -65,6 +66,7 @@ pub use one_of::{CaseRows, CaseWitness, GroupWitness, OptionalCaseWitness, Optio
 pub use one_of::{Exclusive, JoinCases, OneOf};
 #[doc(hidden)]
 pub use optional_record_edit::OptionalRecordEdit;
+pub use owned_relation::OwnedRelation;
 pub use provenance::RecordBinding;
 pub use record::{field, no_fields, BindingSet, Record, Scalar, Shape};
 pub use record_fields::Then;

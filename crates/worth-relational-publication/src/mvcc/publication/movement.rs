@@ -140,7 +140,7 @@ impl BranchMovementCutover<'_, '_> {
         }
         super::unique_field_admission::admit(
             execution, self.indexes, observed.branch_id(), &observed_root,
-            self.unique_fields.claims(),
+            self.unique_fields,
         ).map_err(|denial| Some(denial.into_outcome()))?;
         if observed != *self.expected {
             return Err(Some(RelationalPublicationOutcome::stale(

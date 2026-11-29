@@ -1,4 +1,5 @@
 use std::sync::Arc;
+pub(crate) mod cascade_authority;
 mod derived_sources;
 
 use worth_foundational::facade::{CanonicalDigestDerivationDenial, CanonicalDigestId};
@@ -40,6 +41,7 @@ pub(crate) enum ApplicationSchemaCompilationDenial {
     ValueBinding(WorthQueryApplicationValueBindingInstallationDenial),
     Naming(worth_query_declaration::facade::application_naming::ApplicationGroupSchemeDenial),
     DerivedSourceUnavailable(String),
+    CascadeAuthority(cascade_authority::WorthQueryCascadeAuthorityGap),
 }
 
 pub(crate) struct ApplicationSchemaCompilationInput<'a, Schema> {
@@ -86,6 +88,8 @@ where
         .map_err(ApplicationSchemaCompilationDenial::Contribution)?;
     derived_sources::validate(input.declaration.erased().members())
         .map_err(ApplicationSchemaCompilationDenial::DerivedSourceUnavailable)?;
+    cascade_authority::validate(input.declaration.erased().members())
+        .map_err(ApplicationSchemaCompilationDenial::CascadeAuthority)?;
     let name_scheme_catalog =
         crate::naming::compile_name_scheme_catalog(input.declaration.erased())
             .map_err(ApplicationSchemaCompilationDenial::Naming)?;

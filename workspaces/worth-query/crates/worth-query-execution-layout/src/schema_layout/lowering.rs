@@ -309,6 +309,8 @@ impl WorthQueryPrimaryGraphLayout {
         )?;
         let continuation_orderings =
             lower_continuation_orderings(schema, &entity_kinds, &relation_layouts)?;
+        let owned_children =
+            super::owned_children::lower_owned_children(schema, &relation_layouts)?;
         let capability_grant_joins =
             lower_capability_grant_joins(schema, &entity_kinds, &relation_layouts)?;
         let forbidden_self_grant_relations =
@@ -357,6 +359,7 @@ impl WorthQueryPrimaryGraphLayout {
                 aspect_contracts,
                 field_capabilities,
                 continuation_orderings,
+                owned_children,
                 capability_grant_joins,
                 forbidden_self_grant_relations,
                 provider_idempotency: platform_entities.provider_idempotency,

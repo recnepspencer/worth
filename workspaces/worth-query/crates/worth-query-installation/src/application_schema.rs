@@ -11,6 +11,9 @@ mod native_contract;
 mod principal_binding_match;
 mod value_binding;
 
+pub use compilation::cascade_authority::{
+    WorthQueryCascadeAuthority, WorthQueryCascadeAuthorityGap,
+};
 pub use contribution::{
     WorthQueryInstalledApplicationContribution, WorthQueryInstalledApplicationContributionCatalog,
 };

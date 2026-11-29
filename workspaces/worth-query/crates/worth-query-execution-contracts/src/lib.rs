@@ -25,6 +25,7 @@ mod managed_index_denial;
 mod operation_admission_identity;
 mod operation_home_retirement;
 mod output_projection_denial;
+mod owned_relation_refusal;
 mod partitioned_tree_observation;
 mod preimage_denial;
 mod product_activation_denial;

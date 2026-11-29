@@ -56,6 +56,16 @@ pub fn fact_keys(fact: &Fact) -> Option<Vec<FactTouchKey>> {
         // A walk reads which records of its entity kind are live and the
         // edges of its relation kind. A deletion marks it like every fact.
         Fact::IndexedRelationSelection { observation } => vec![Relation(observation.kind())],
+        Fact::OwnedChild { observation } => {
+            let point = observation.point();
+            vec![
+                Relation(point.relation_kind),
+                Aspect(
+                    point.child_kind,
+                    point.locator.aspect().aspect_key().clone(),
+                ),
+            ]
+        }
         Fact::StructuralWalk { observation } => vec![
             Kind(observation.key().entity_kind()),
             Relation(observation.key().relation_kind()),

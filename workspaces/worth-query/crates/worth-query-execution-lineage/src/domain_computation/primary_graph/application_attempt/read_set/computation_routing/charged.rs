@@ -90,6 +90,7 @@ impl ChargedBytes for WorthQueryApplicationObservedFact {
             } => bytes(locator.owned_allocation_capacity_bytes())
                 .saturating_add(bytes(value.owned_allocation_capacity_bytes()))
                 .saturating_add(list(candidates)),
+            Self::OwnedChild { observation } => observation.charged_bytes(),
             Self::WorkflowInstanceCapacity { instances, .. } => list(instances),
             Self::ComponentSelection { .. }
             | Self::ManagedIndexSource { .. }

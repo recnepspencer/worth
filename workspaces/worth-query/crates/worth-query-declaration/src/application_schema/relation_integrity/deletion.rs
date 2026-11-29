@@ -5,4 +5,7 @@ pub enum ApplicationRelationDeletionPolicy {
     RejectDeleteWithLiveRelations,
     RequireRelationDeletionInSameCommit,
     RequireRelationRetirement,
+    /// Deleting the owner deletes every owned child in the same commit.
+    /// Declared by `owned(key = .., cascade_delete = true)`, never alone.
+    CascadeDeleteEntities,
 }

@@ -53,6 +53,9 @@ pub(super) fn prepare(
 ) -> Result<CommitPhaseBacking<PreparedProposalCandidate>, MutationApplyDenial> {
     let storage = CommitPhaseReservation::prepare(execution)?;
     transaction.ensure_current_basis(owner)?;
+    if matches!(source, RelationalProposalSource::Transaction) {
+        transaction.stage_owned_cascade(execution, &selected)?;
+    }
     if let Some(prior) = &transaction.pending_symbols {
         symbols.adopt(prior)?;
     }

@@ -116,7 +116,7 @@ fn sibling_field_revision_does_not_match_an_unmodified_field() {
 }
 
 #[test]
-fn indexed_selection_matches_old_key_and_definition_touches() {
+fn indexed_points_match_exact_key_and_definition_touches() {
     let index = DerivedIndexId(9);
     let kind = KindId(3);
     let locator = locator();
@@ -162,6 +162,69 @@ fn indexed_selection_matches_old_key_and_definition_touches() {
     .unwrap();
     assert!(touched.iter().any(|key| fact_keys.contains(key)));
     assert!(fact_keys.contains(&Key::IndexDefinition(index)));
+    assert_owned_point_postings();
+}
+
+fn posting_keys(fact: &Fact) -> Vec<Key> {
+    let mut keys = Vec::new();
+    visit(fact, |key| {
+        keys.push(key);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    keys
+}
+
+fn touched_keys(touch: &RelationalDescriptiveTouch) -> Vec<Key> {
+    let mut keys = Vec::new();
+    super::super::touch_keys::visit(touch, |key| {
+        keys.push(key);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    keys
+}
+
+/// An absent owned point wakes for a child entering its owner or its key, and
+/// for nothing that only names a sibling key or another owner.
+fn assert_owned_point_postings() {
+    use crate::domain_computation::primary_graph::application_attempt::fact::owned_child::{
+        OwnedChildObservation, OwnedChildPoint,
+    };
+    let owner = EntityId::new(PartitionId::main(), 1, 1);
+    let key = |text: &str| AspectValue::String(text.to_owned().into());
+    let point = OwnedChildPoint {
+        index: DerivedIndexId(12),
+        key_index: DerivedIndexId(9),
+        relation_kind: KindId(5),
+        child_kind: KindId(3),
+        locator: locator(),
+        owner,
+        key: key("p9"),
+    };
+    let absent = posting_keys(&OwnedChildObservation::fact(point, None));
+    let entering = |anchor| RelationalDescriptiveTouch::AdjacencyRevision {
+        kind: KindId(5),
+        anchor,
+        direction: worth_relational::facade::history::RelationalTouchAdjacencyDirection::Incoming,
+    };
+    let renamed = |text: &str| RelationalDescriptiveTouch::IndexMembership {
+        index: DerivedIndexId(9),
+        kind: KindId(3),
+        aspect: locator().aspect().aspect_key().clone(),
+        path: locator().field_path().clone(),
+        old_key: None,
+        new_key: Some(AuthoritativeFieldComparisonKey::from_aspect_value(&key(
+            text,
+        ))),
+    };
+    let wakes = |touch: &RelationalDescriptiveTouch| {
+        touched_keys(touch).iter().any(|key| absent.contains(key))
+    };
+    assert!(wakes(&entering(owner)));
+    assert!(wakes(&renamed("p9")));
+    assert!(!wakes(&renamed("p10")));
+    assert!(!wakes(&entering(EntityId::new(PartitionId::main(), 2, 1))));
 }
 
 #[test]

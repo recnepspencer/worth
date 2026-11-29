@@ -106,6 +106,15 @@ impl WorthQueryApplicationObservedFact {
                     None => observation.remains_equal(runtime, execution, snapshot),
                 })
             }
+            Self::OwnedChild { observation } => {
+                support!(pair =>
+                    observation.support_equal(pair.after_own, pair.complete, execution).map_err(source_stop)
+                );
+                observed(match applied {
+                    Some(pin) => observation.equal_on_pin(pin, execution),
+                    None => observation.remains_equal(runtime, execution, snapshot),
+                })
+            }
             Self::SourcePublication { observation } => {
                 support!(pair => paired_publication(observation, execution, runtime, snapshot, pair));
                 observed(compare_publication(observation, image, execution))

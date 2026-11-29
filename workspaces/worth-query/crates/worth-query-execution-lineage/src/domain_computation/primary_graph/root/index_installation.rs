@@ -139,6 +139,9 @@ fn install_primary_graph_base_indexes(
     layout.register_continuation_orderings(|definition| {
         install(definition).map(|installed| installed.index_id)
     })?;
+    layout.register_owned_children(|definition| {
+        install(definition).map(|installed| installed.index_id)
+    })?;
     layout.register_capability_grant_joins(|definition| {
         install(definition).map(|installed| installed.index_id)
     })?;
@@ -220,6 +223,7 @@ pub fn primary_index_inventory(
         .chain(layout.relation_equality_index_ids())
         .chain(layout.incoming_sum_index_ids())
         .chain(layout.continuation_ordering_index_ids())
+        .chain(layout.owned_children_index_ids())
         .chain(layout.capability_grant_join_index_ids())
         .chain(
             layout

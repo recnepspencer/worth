@@ -218,7 +218,7 @@ pub fn collect(
     }))
 }
 
-fn map_search_work(entries: usize) -> u64 {
+pub(super) fn map_search_work(entries: usize) -> u64 {
     u64::from(usize::BITS - entries.leading_zeros()) * 11 + 1
 }
 
@@ -294,6 +294,7 @@ pub fn charge(execution: &ExecutionRequest<'_, '_>, units: u64) -> Result<(), Wo
 #[derive(Debug, Default)]
 pub struct UniqueFieldProbeBatch {
     claims: Vec<UniqueFieldProbeClaims>,
+    owned: Vec<super::owned_key_probes::OwnedKeyProbeClaims>,
     definition_frontier: Option<u64>,
     _memory: Option<ExecutionMemoryReservation>,
 }
@@ -312,6 +313,7 @@ impl UniqueFieldProbeBatch {
         let memory = execution.reserve_retained_memory(bytes as u64)?;
         Ok(Self {
             claims: Vec::with_capacity(count),
+            owned: Vec::new(),
             definition_frontier: Some(definition_frontier),
             _memory: memory,
         })
@@ -324,6 +326,22 @@ impl UniqueFieldProbeBatch {
 
     pub fn claims(&self) -> &[UniqueFieldProbeClaims] {
         &self.claims
+    }
+
+    /// Owner-scoped claims share this batch's custody and definition frontier.
+    pub fn push_owned(
+        &mut self,
+        claims: super::owned_key_probes::OwnedKeyProbeClaims,
+    ) {
+        self.owned.push(claims);
+    }
+
+    pub fn owned_claims(&self) -> &[super::owned_key_probes::OwnedKeyProbeClaims] {
+        &self.owned
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.claims.is_empty() && self.owned.is_empty()
     }
 
     pub fn definition_frontier(&self) -> Option<u64> {

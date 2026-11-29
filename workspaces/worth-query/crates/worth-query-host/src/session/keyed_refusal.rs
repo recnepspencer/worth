@@ -1,5 +1,7 @@
-//! The missing or already-held entity key behind a refused session run.
-use worth_query_execution::facade::primary_graph::WorthQueryKeyedEntityRefusal;
+//! The entity key or owned-relation law behind a refused session run.
+use worth_query_execution::facade::primary_graph::{
+    WorthQueryKeyedEntityRefusal, WorthQueryOwnedRelationRefusal,
+};
 use worth_query_publication::facade::application_entry::WorthQueryApplicationRequestMutationDenial as Request;
 
 use super::WorthQuerySessionRunDenial;
@@ -29,6 +31,20 @@ impl<DomainDenial> WorthQuerySessionRunDenial<DomainDenial> {
                     denial,
                 ),
             ) => denial.keyed_entity(),
+            _ => None,
+        }
+    }
+
+    /// The owned-relation law the commit broke: a second child under one owner
+    /// and key, or a cascade an outside relation restricts. `None` for every
+    /// other refusal.
+    pub fn owned_relation(&self) -> Option<WorthQueryOwnedRelationRefusal> {
+        match self {
+            Self::Uncommitted(
+                worth_query_execution::facade::primary_graph::WorthQueryApplicationUncommitted::Denied(
+                    denial,
+                ),
+            ) => denial.owned_relation(),
             _ => None,
         }
     }

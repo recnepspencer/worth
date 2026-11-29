@@ -1,5 +1,6 @@
 //! The schema marker's role keys and the keys each role admits.
 use super::DERIVE;
+mod owned;
 use crate::grammar::{flag, type_list, unknown_key, value, visit_keys, Once};
 use syn::meta::ParseNestedMeta;
 use syn::{DeriveInput, Expr, LitBool, LitStr, Path, Token, Type};
@@ -28,6 +29,7 @@ const KEYS: &[&str] = &[
     "orbit",
     "same_partition_endpoints",
     "reaches_at_least",
+    "owned",
 ];
 
 pub(super) struct SchemaMarker {
@@ -70,6 +72,14 @@ pub(crate) struct RelationLaws {
     pub(crate) orbit: bool,
     pub(crate) same_partition_endpoints: bool,
     pub(crate) reaches_at_least: Option<Expr>,
+    pub(crate) owned: Option<Owned>,
+}
+
+/// `owned(key = Row::COL.key, cascade_delete = true)`: sources are children
+/// keyed under their one target owner.
+pub(crate) struct Owned {
+    pub(crate) key: Expr,
+    pub(crate) cascade_delete: LitBool,
 }
 
 /// `reference(Schema, Fragment)`: where the generated `reference()` points.
@@ -91,6 +101,7 @@ pub(crate) struct RelationLawKeys {
     orbit: Once<()>,
     same_partition_endpoints: Once<()>,
     reaches_at_least: Once<Expr>,
+    owned: Once<Owned>,
 }
 
 impl RelationLawKeys {
@@ -106,6 +117,7 @@ impl RelationLawKeys {
             orbit: Once::new("orbit"),
             same_partition_endpoints: Once::new("same_partition_endpoints"),
             reaches_at_least: Once::new("reaches_at_least"),
+            owned: Once::new("owned"),
         }
     }
 
@@ -133,6 +145,7 @@ impl RelationLawKeys {
                 self.same_partition_endpoints.set(meta, ())?;
             }
             "reaches_at_least" => self.reaches_at_least.set(meta, value(meta)?)?,
+            "owned" => self.owned.set(meta, owned::parse(meta)?)?,
             _ => return Ok(false),
         }
         Ok(true)
@@ -150,11 +163,13 @@ impl RelationLawKeys {
         self.same_partition_endpoints
             .refuse_unless(allowed, label)?;
         self.reaches_at_least.refuse_unless(allowed, label)?;
+        self.owned.refuse_unless(allowed, label)?;
         Ok(())
     }
 
-    pub(crate) fn finish(self) -> RelationLaws {
-        RelationLaws {
+    pub(crate) fn finish(self) -> syn::Result<RelationLaws> {
+        owned::coherent(&self.owned, &self.cardinality, &self.deletion)?;
+        Ok(RelationLaws {
             cardinality: self.cardinality.optional(),
             acyclic: self.acyclic.is_set(),
             self_edges: self.self_edges.optional(),
@@ -165,7 +180,8 @@ impl RelationLawKeys {
             orbit: self.orbit.is_set(),
             same_partition_endpoints: self.same_partition_endpoints.is_set(),
             reaches_at_least: self.reaches_at_least.optional(),
-        }
+            owned: self.owned.optional(),
+        })
     }
 }
 
@@ -306,7 +322,7 @@ impl Keys {
                 Role::Relation {
                     to,
                     reference,
-                    laws: self.laws.finish(),
+                    laws: self.laws.finish()?,
                 }
             }
         })

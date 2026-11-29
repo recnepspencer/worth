@@ -6,6 +6,8 @@
 //! native relation integrity keys (`cardinality`, `acyclic`, `self_edges`,
 //! `unique`, `deletion`, `cross_context`, `symmetric`, `orbit`,
 //! `same_partition_endpoints`, `reaches_at_least`).
+//! `owned(key = Row::COL.key, cascade_delete = ..)` makes sources children of
+//! their one target owner, keyed uniquely under it.
 use proc_macro2::TokenStream;
 use syn::DeriveInput;
 

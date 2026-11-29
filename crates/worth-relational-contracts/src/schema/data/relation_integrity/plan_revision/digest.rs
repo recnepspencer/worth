@@ -120,6 +120,7 @@ impl<'request, 'authority> RelationIntegrityRevisionDigest<'request, 'authority>
                 EndpointDeletionIntegrityMode::RequireRelationRetirement => {
                     b"require_relation_retirement"
                 }
+                EndpointDeletionIntegrityMode::CascadeDeleteEntities => b"cascade_delete_entities",
             })?;
         }
         Ok(())

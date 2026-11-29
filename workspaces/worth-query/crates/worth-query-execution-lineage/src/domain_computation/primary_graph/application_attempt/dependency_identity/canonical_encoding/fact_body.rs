@@ -114,6 +114,15 @@ pub fn append_fact(
                 CanonicalBasisValue::BytesDigest(CanonicalDigestId::new(observation.commitment())),
             );
         }
+        WorthQueryApplicationObservedFact::OwnedChild { observation } => {
+            kind(entries, prefix, "owned-child");
+            push(
+                entries,
+                format!("{prefix}.content"),
+                CanonicalBasisEntryKind::Value,
+                CanonicalBasisValue::BytesDigest(CanonicalDigestId::new(observation.commitment())),
+            );
+        }
         WorthQueryApplicationObservedFact::StructuralWalk { observation } => {
             structural_walk::append_values(entries, prefix, observation)
         }

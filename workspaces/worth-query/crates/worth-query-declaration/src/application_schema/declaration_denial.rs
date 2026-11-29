@@ -118,6 +118,11 @@ pub enum ApplicationSchemaDeclarationDenial {
     MissingUnit,
     UniqueFieldWithoutEqualityIndex,
     InvalidRelationIntegrity,
+    /// An `owned(..)` relation declares no coherent single-owner key.
+    InvalidRelationOwnership {
+        relation: String,
+        cause: super::ApplicationRelationOwnershipDenial,
+    },
     InvalidComponentSet,
     InvalidManagedIndex {
         index: String,

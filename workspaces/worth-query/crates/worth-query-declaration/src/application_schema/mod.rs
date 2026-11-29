@@ -313,10 +313,12 @@ pub use references::{
     ApplicationPolicyRef, ApplicationRelationRef, ApplicationUnitRef,
 };
 pub use relation_integrity::{
-    ApplicationRelationCardinality, ApplicationRelationCrossContextPolicy,
-    ApplicationRelationDeletionPolicy, ApplicationRelationEndpoints, ApplicationRelationIntegrity,
-    ApplicationRelationIntegrityRecord, ApplicationRelationMinimumReachability,
-    ApplicationRelationMinimumReachabilityRecord, ApplicationRelationUniquenessScope,
+    ApplicationOwnedChildKey, ApplicationRelationCardinality,
+    ApplicationRelationCrossContextPolicy, ApplicationRelationDeletionPolicy,
+    ApplicationRelationEndpoints, ApplicationRelationIntegrity, ApplicationRelationIntegrityRecord,
+    ApplicationRelationMinimumReachability, ApplicationRelationMinimumReachabilityRecord,
+    ApplicationRelationOwnership, ApplicationRelationOwnershipDenial,
+    ApplicationRelationOwnershipRecord, ApplicationRelationUniquenessScope,
 };
 pub use schema_identity::ApplicationSchemaIdentity;
 pub use schema_member::{

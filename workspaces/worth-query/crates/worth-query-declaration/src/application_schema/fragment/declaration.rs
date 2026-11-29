@@ -43,6 +43,7 @@ pub trait Relation: 'static {
     const UNIQUE: Option<super::super::ApplicationRelationUniquenessScope> = None;
     const SAME_PARTITION_ENDPOINTS: bool = false;
     const REACHES_AT_LEAST: Option<super::super::ApplicationRelationMinimumReachability> = None;
+    const OWNED: Option<super::super::ApplicationRelationOwnership> = None;
 }
 
 /// Derives descriptive integrity from the relation declaration.
@@ -57,6 +58,7 @@ pub const fn relation_integrity<R: Relation>() -> ApplicationRelationIntegrity {
         unique: R::UNIQUE,
         same_partition_endpoints: R::SAME_PARTITION_ENDPOINTS,
         reaches_at_least: R::REACHES_AT_LEAST,
+        owned: R::OWNED,
     }
 }
 

@@ -4,6 +4,7 @@ pub mod custom_rule;
 pub mod engine;
 pub mod execution;
 pub mod invariant_authority;
+pub mod owned_key_probes;
 pub mod proposed_state;
 pub mod reduction;
 pub mod unique_field_probes;

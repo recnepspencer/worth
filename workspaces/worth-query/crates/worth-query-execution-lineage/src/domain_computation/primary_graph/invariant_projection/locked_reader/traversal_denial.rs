@@ -54,6 +54,12 @@ pub enum WorthQueryInvariantProjectionTraversalDenialKind {
     /// The target has more than one source, although the relation declares exactly
     /// one.
     MultipleSources,
+    /// The relation declares no `owned(key = ..)` child key.
+    OwnedKeyNotDeclared,
+    /// The supplied key is not a value of the declared key column.
+    OwnedKeyRejected,
+    /// The composite owned-key index cannot answer at this exact snapshot.
+    OwnedKeyIndexUnavailable,
     /// The traversal exceeded the projection's work budget.
     WorkBudgetExceeded,
     /// The caller's depth or distinct-node bound prevented a complete walk.
@@ -157,9 +163,10 @@ worth_query_admission::query_denial_report!(WorthQueryInvariantProjectionTravers
         Self::ExecutionRequest(cause) => return describe!("query.invariant_traversal", from cause, "Invariant projection traversal was refused."),
         Self::WorkBudgetExceeded | Self::WalkBoundExhausted(_) => (worth_execution::report::DenialClass::Exhausted, Disposition::Final),
         Self::RelationNotInstalled | Self::ComponentSetNotInstalled | Self::AggregateDefinitionUnavailable | Self::AggregateIdentityUnavailable => (worth_execution::report::DenialClass::NotFound, Disposition::Final),
-        Self::AggregatePublicationRequired | Self::MutationTargetUnavailable | Self::EndpointUnavailable => (worth_execution::report::DenialClass::Unavailable, Disposition::Final),
+        Self::AggregatePublicationRequired | Self::MutationTargetUnavailable | Self::EndpointUnavailable | Self::OwnedKeyIndexUnavailable => (worth_execution::report::DenialClass::Unavailable, Disposition::Final),
         Self::ComponentOutsideScope | Self::UndeclaredDecisionTarget | Self::ForeignIdentity => (worth_execution::report::DenialClass::Authorization, Disposition::Reauthorize),
-        Self::NotOrbitRelation | Self::CardinalityContractMismatch | Self::MissingTarget | Self::MultipleTargets | Self::MissingSource | Self::MultipleSources => (worth_execution::report::DenialClass::RelationLaw, Disposition::Final),
+        Self::OwnedKeyRejected => (worth_execution::report::DenialClass::InvalidInput, Disposition::CorrectInput),
+        Self::OwnedKeyNotDeclared | Self::NotOrbitRelation | Self::CardinalityContractMismatch | Self::MissingTarget | Self::MultipleTargets | Self::MissingSource | Self::MultipleSources => (worth_execution::report::DenialClass::RelationLaw, Disposition::Final),
         Self::InvalidComponent | Self::InvalidOrbit | Self::InvalidAggregateLineage => (worth_execution::report::DenialClass::Defect, Disposition::Escalate),
     };
     worth_query_admission::integration::denial_report::DenialDescription::new(

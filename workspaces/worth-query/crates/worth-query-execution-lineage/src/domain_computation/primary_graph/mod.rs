@@ -34,7 +34,7 @@ pub mod entity_resolution_denial {
     pub use worth_query_execution_contracts::facade::{
         WorthQueryEntityResolutionDenial, WorthQueryEntityResolutionDenialKind,
         WorthQueryEntityResolutionRefusalKind, WorthQueryKeyedEntityOutcome,
-        WorthQueryKeyedEntityRefusal,
+        WorthQueryKeyedEntityRefusal, WorthQueryOwnedRelationRefusal,
     };
 }
 pub mod fact_verification_observation;
