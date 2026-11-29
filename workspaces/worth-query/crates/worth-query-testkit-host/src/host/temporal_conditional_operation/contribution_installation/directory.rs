@@ -77,6 +77,7 @@ fn request_at(
 ) -> WorthQueryApplicationHomeRequest<'static, TemporalHostSchema, TemporalInstallationProgram> {
     let mut config = publication_limit::configuration();
     config.multi_intent_targets = colliding_intents;
+    let event_reset = temporal_condition.is_some();
     config.temporal_condition = temporal_condition;
     WorthQueryApplicationHomeRequest::new(
         location,
@@ -103,10 +104,18 @@ fn request_at(
             if colliding_intents {
                 seed_colliding_intents(graph, &principal);
             } else {
-                seed_graph(graph, &principal, "ready", 0, 1, true);
+                let intent_count = if event_reset { 2 } else { 1 };
+                seed_graph(graph, &principal, "ready", 0, intent_count, true);
             }
             if writeback_grant {
                 super::super::writeback_grant::seed(graph);
+                if event_reset {
+                    super::super::writeback_grant::grant_summary_scope(
+                        graph,
+                        "summary-scope-secondary",
+                        "intent-row-2",
+                    );
+                }
             }
             Ok(())
         },

@@ -250,7 +250,9 @@ impl OperationHandler<TemporalHostSchema, SummaryBinding> for SummaryHandler {
         };
         match result {
             Ok(()) => Ok(SummaryWritten),
-            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial))),
+            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                denial,
+            ))),
         }
     }
 }
@@ -299,16 +301,30 @@ pub(super) fn seed(graph: &mut WorthQueryPrimaryGraphBootstrap<TemporalHostSchem
             key(GRANT),
         ))
         .unwrap();
+    grant_summary_scope(graph, "summary-scope", "intent-row-1");
+}
+
+pub(super) fn grant_summary_scope(
+    graph: &mut WorthQueryPrimaryGraphBootstrap<TemporalHostSchema>,
+    grant: &str,
+    row: &str,
+) {
     graph
         .bind_relation(WorthQueryApplicationRelationSeed::new(
             GrantIntent::reference(),
-            "summary-scope",
-            key(GRANT),
-            WorthQueryApplicationEntityKey::new("intent-row-1").unwrap(),
+            grant,
+            WorthQueryApplicationEntityKey::new(GRANT).unwrap(),
+            WorthQueryApplicationEntityKey::new(row).unwrap(),
         ))
         .unwrap();
 }
 
-impl worth_query_decl::facade::application_schema::OperationWrites<SetSummary> for IntentInputField {}
-impl worth_query_decl::facade::application_schema::OperationWrites<SetSummary> for IntentRevisionField {}
+impl worth_query_decl::facade::application_schema::OperationWrites<SetSummary>
+    for IntentInputField
+{
+}
+impl worth_query_decl::facade::application_schema::OperationWrites<SetSummary>
+    for IntentRevisionField
+{
+}
 impl worth_query_decl::facade::application_schema::OperationWrites<SetSummary> for GrantField {}

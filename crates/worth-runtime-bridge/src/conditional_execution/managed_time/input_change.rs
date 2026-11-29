@@ -1,7 +1,7 @@
 //! Reset the event-driven wakes of the installed clock lane.
 use worth_execution::{ExecutionRequest, MapKernelContext};
 use worth_relational::facade::publication::PatchStreamPosition;
-use worth_signal::facade::{ClockTick, TemporalCondition};
+use worth_signal::facade::{ClockTick, TemporalCondition, TemporalWakeRetirementReason};
 
 use super::clock_lane::BridgeManagedTemporalIntentRecord;
 use super::{
@@ -60,9 +60,12 @@ impl BridgeConditionalExecutionView<'_> {
                         break;
                     }
                 }
-                lane.notify_input_change(control, observation.observed_coordinate, position, |record| {
-                    (fixed_input_changed || touches(record)) && may_rearm(record)
-                })
+                lane.notify_input_change(
+                    control,
+                    observation.observed_coordinate,
+                    position,
+                    |record| (fixed_input_changed || touches(record)) && may_rearm(record),
+                )
             })
             .map_err(BridgeManagedTemporalDenial::execution_denied)?;
         result
@@ -85,7 +88,7 @@ impl BridgeConditionalExecutionView<'_> {
                     .is_some_and(|intent| {
                         intent.event_observed
                             && intent.revision == wake.revision()
-                            && intent.wake_id != wake.signal_wake_id
+                            && intent.wake_id != Some(wake.signal_wake_id)
                     }))
             })
             .unwrap_or(false)
@@ -169,11 +172,14 @@ impl BridgeManagedClockLane {
             {
                 continue;
             }
-            self.rearm_event_wake(identity, ClockTick::new(previous.due_coordinate))?;
+            if previous.wake_promoted {
+                self.inherit_promoted_wake(identity, previous.due_coordinate)?;
+            } else {
+                self.rearm_event_wake(identity, ClockTick::new(previous.due_coordinate))?;
+            }
             let current = self.intents.get_mut(identity).ok_or_else(missing_intent)?;
             current.event_observed = true;
             current.event_position = previous.event_position;
-            current.wake_promoted = previous.wake_promoted;
         }
         Ok(())
     }
@@ -235,26 +241,50 @@ impl BridgeManagedClockLane {
         due: ClockTick,
     ) -> Result<bool, BridgeManagedTemporalDenial> {
         let intent = self.intents.get(identity).ok_or_else(missing_intent)?;
-        if due.get() == intent.due_coordinate {
+        if due.get() == intent.due_coordinate && !intent.wake_promoted {
             return Ok(false);
         }
         let old_wake = intent.wake_id;
         let condition = intent.schedule.condition().clone();
         self.begin_effect()?;
-        let replacement = self
-            .signal
-            .supersede_temporal_wake(old_wake, condition, due);
-        let replacement = self.admit_signal_result(replacement)?;
+        let wake = self.replace_signal_wake(old_wake, condition, due)?;
         self.after_signal_before_publication()?;
-        let wake = replacement.scheduled().id();
-        self.wake_to_intent.remove(&old_wake);
+        if let Some(old_wake) = old_wake {
+            self.wake_to_intent.remove(&old_wake);
+        }
         self.wake_to_intent.insert(wake, identity.clone());
         let intent = self.intents.get_mut(identity).ok_or_else(missing_intent)?;
-        intent.wake_id = wake;
+        intent.wake_id = Some(wake);
         intent.due_coordinate = due.get();
         intent.wake_promoted = false;
         self.finish_effect();
         Ok(true)
+    }
+
+    fn inherit_promoted_wake(
+        &mut self,
+        identity: &super::BridgeManagedTemporalIntentIdentity,
+        due: u64,
+    ) -> Result<(), BridgeManagedTemporalDenial> {
+        let wake = self
+            .intents
+            .get(identity)
+            .ok_or_else(missing_intent)?
+            .wake_id;
+        if let Some(wake) = wake {
+            self.begin_effect()?;
+            self.retire_signal_wake(wake, TemporalWakeRetirementReason::Cancelled)?;
+            self.after_signal_before_publication()?;
+            self.wake_to_intent.remove(&wake);
+        }
+        let intent = self.intents.get_mut(identity).ok_or_else(missing_intent)?;
+        intent.wake_id = None;
+        intent.due_coordinate = due;
+        intent.wake_promoted = true;
+        if wake.is_some() {
+            self.finish_effect();
+        }
+        Ok(())
     }
 }
 

@@ -7,10 +7,11 @@
 //! }, primary_graph::WorthQueryPrimaryGraphInstallationDenial};
 //! use worth_query_decl::facade::{application_schema::ApplicationSchema,
 //!     application_program::{ApplicationFeature, ApplicationDerivedCollection,
-//!         ApplicationCollectionCompleteness}};
+//!         ApplicationCollectionCompleteness, ApplicationManagedComputation, PartitionedComputation}};
 //! fn install<S, F, C, O>(setup: &mut WorthQueryApplicationContributionSetup<'_, S>, owner: O)
 //!     -> Result<WorthQueryInstalledPartitionedComputation<S, F, C::Computation, O>, WorthQueryPrimaryGraphInstallationDenial>
 //! where S: ApplicationSchema, F: ApplicationFeature<S>, C: ApplicationDerivedCollection<S, F>,
+//!       C::Computation: ApplicationManagedComputation<S, F, Execution = PartitionedComputation>,
 //!       O: WorthQueryPartitionedComputationOwner<S, F, C::Computation,
 //!           Output = <C::Completeness as ApplicationCollectionCompleteness>::Value,
 //!           Stopped = <C::Completeness as ApplicationCollectionCompleteness>::Stopped>,
@@ -27,9 +28,10 @@
 //! };
 //! use worth_query_decl::facade::{application_schema::ApplicationSchema,
 //!     application_program::{ApplicationFeature, ApplicationDerivedCollection,
-//!         ApplicationCollectionCompleteness}};
+//!         ApplicationCollectionCompleteness, ApplicationManagedComputation, PartitionedComputation}};
 //! fn mismatched<S, F, C, O>(setup: &mut WorthQueryApplicationContributionSetup<'_, S>, owner: O)
 //! where S: ApplicationSchema, F: ApplicationFeature<S>, C: ApplicationDerivedCollection<S, F>,
+//!       C::Computation: ApplicationManagedComputation<S, F, Execution = PartitionedComputation>,
 //!       C::Completeness: ApplicationCollectionCompleteness<Value = String, Stopped = u32>,
 //!       O: WorthQueryPartitionedComputationOwner<S, F, C::Computation, Output = u64, Stopped = u32>,
 //! {

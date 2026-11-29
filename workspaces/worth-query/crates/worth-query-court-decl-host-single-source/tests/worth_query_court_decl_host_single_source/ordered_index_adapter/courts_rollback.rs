@@ -223,12 +223,15 @@ fn mid_edit_warm_treap_work_exhaustion_rolls_back_atomically_on_same_host() {
     let host = in_memory_program(
         program,
         declaration,
-        (Some(TitlePassObserver {
-            armed: Arc::clone(&armed),
-            observed_pass2_long_title: Arc::clone(&observed_pass2),
-            pass2_compare_count: Arc::clone(&pass2_compares),
-            pass2_stopped_on_work_ceiling: Arc::clone(&pass2_stopped_on_work_ceiling),
-        }),),
+        (super::Configuration {
+            title_observer: Some(TitlePassObserver {
+                armed: Arc::clone(&armed),
+                observed_pass2_long_title: Arc::clone(&observed_pass2),
+                pass2_compare_count: Arc::clone(&pass2_compares),
+                pass2_stopped_on_work_ceiling: Arc::clone(&pass2_stopped_on_work_ceiling),
+            }),
+            ..Default::default()
+        },),
         ApplicationBuildIdentity::parse("7b7b7b7b-7b7b-7b7b-7b7b-7b7b7b7b7b7b").unwrap(),
         limits(None, None),
         |_, graph, installed| seed_workspace(graph, installed, &[]),
@@ -255,8 +258,6 @@ fn mid_edit_warm_treap_work_exhaustion_rolls_back_atomically_on_same_host() {
         .rebuild_index(&focus_idx)
         .unwrap();
 
-    // Seed 6 short tasks first (well below 900_000 work per commit), then promote peers
-    // 2..=6 to shared 45 KiB prefixes so the candidate enters the established tree.
     for (idem, key, title, start, end) in [
         (1_u64, 1_u64, "Alpha", 10_i64, 30_i64),
         (2, 2, "Beta", 40, 60),
@@ -357,7 +358,6 @@ fn mid_edit_warm_treap_work_exhaustion_rolls_back_atomically_on_same_host() {
         pass2_stopped_on_work_ceiling.load(AtomicOrdering::SeqCst),
     );
 
-    // Same host retains exact pre-state rows, BOTH indexes, and unwoken watches.
     assert_eq!(read_all(), pre_rows, "authoritative rows must be unchanged");
     assert_eq!(
         keys(request.query(prefix_q("al")).execute().unwrap().rows()),

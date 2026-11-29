@@ -130,16 +130,32 @@ pub(super) fn deliver_authoritative_commits(
                 || routes.first_touch(record).is_some()
         };
         let lowering = signal_basis.installed_lowering_ref();
-        let shared_input_changed = lowering.fixed_input_records().any(touched_record);
-        let shared_receipt = lowering.fixed_input_records().find_map(|record| routes.first_touch(record));
+        let watches_managed_source = lowering.semantic_dependencies().any(|dependency| {
+            matches!(
+                dependency.locality(),
+                worth_runtime_bridge::facade::BridgeSemanticLocality::ManagedSourceRecord
+            )
+        });
+        let shared_input_changed =
+            routes.shared_input().is_some() || lowering.fixed_input_records().any(touched_record);
+        let shared_receipt = routes.shared_input().or_else(|| {
+            lowering
+                .fixed_input_records()
+                .find_map(|record| routes.first_touch(record))
+        });
+        let input_changed =
+            |record| shared_input_changed || (watches_managed_source && touched_record(record));
         let reset = bridge.notify_managed_input_change(
             execution,
             clock,
             Some(touched.position),
-            touched_record,
-            |record| !wakes.iter().any(|wake| {
-                wake.continuation_identity.is_some() && wake.due.source_record_identity() == record
-            }),
+            input_changed,
+            |record| {
+                !wakes.iter().any(|wake| {
+                    wake.continuation_identity.is_some()
+                        && wake.due.source_record_identity() == record
+                })
+            },
         );
         if let Err(cause) = reset {
             for delivery in &delivered {
@@ -151,7 +167,7 @@ pub(super) fn deliver_authoritative_commits(
         }
         for wake in wakes.iter_mut().filter(|wake| {
             !bridge.managed_due_wake_was_rearmed(clock.binding, &wake.due)
-                && (shared_input_changed || touched_record(wake.due.source_record_identity()))
+                && input_changed(wake.due.source_record_identity())
         }) {
             let record = wake.due.source_record_identity();
             let triggering_correspondence = routes.first_touch(record).or(shared_receipt);

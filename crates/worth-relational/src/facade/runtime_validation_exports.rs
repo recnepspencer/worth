@@ -46,7 +46,7 @@ pub use crate::validation::candidate_source::{
     ManagedIndexSourceProgram, ManagedIndexSourceProjection,
     ManagedIndexSourceProjectionOccurrence, ManagedIndexSourceProjectionRoute,
     ManagedIndexSourceProviderFailure, ManagedIndexSourcePublication,
-    CandidateAppliedFoldLoan, ManagedIndexSourcePublicationRoot, ManagedIndexSourceRead, ManagedIndexSourceRows,
+    ManagedIndexSourcePublicationRoot, ManagedIndexSourceRead, ManagedIndexSourceRows,
     ManagedIndexSourceScope, NativeSourceInterpretationIdentity,
     PreparedManagedIndexProjectionRead, PreparedManagedIndexRelationRead,
     PreparedManagedIndexSourceOccurrence, PreparedManagedIndexSourceRead,

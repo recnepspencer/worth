@@ -49,6 +49,24 @@ pub fn operation_definition() -> domain::WorthQueryDomainOperationDefinition<
     TemporalDomainOperation,
     TemporalDomainFamily,
 > {
+    operation_with_gate_locality(domain::WorthQuerySemanticLocality::SourceRecord)
+}
+
+pub(super) fn installed_gate_operation() -> domain::WorthQueryDomainOperationDefinition<
+    TemporalDomain,
+    TemporalDomainOperation,
+    TemporalDomainFamily,
+> {
+    operation_with_gate_locality(domain::WorthQuerySemanticLocality::WholeLogicalGraph)
+}
+
+fn operation_with_gate_locality(
+    locality: domain::WorthQuerySemanticLocality,
+) -> domain::WorthQueryDomainOperationDefinition<
+    TemporalDomain,
+    TemporalDomainOperation,
+    TemporalDomainFamily,
+> {
     domain::WorthQueryDomainOperationDefinition::new(
         domain::WorthQueryDomainOperationIdentity::new("temporal-operation", 1),
         domain::WorthQueryDomainOperationSemanticClosure {
@@ -60,7 +78,7 @@ pub fn operation_definition() -> domain::WorthQueryDomainOperationDefinition<
             required_domains: Vec::new(),
             workflow: domain::WorthQueryOperationWorkflowContract::NotRequired,
             evidence: domain::WorthQueryDomainEvidenceContract::not_required(),
-            conditional_nodes: vec![temporal_node()],
+            conditional_nodes: vec![node_with_gate_locality(locality)],
             graph_reads: domain::WorthQueryOperationGraphReadContract::DeclaredDomain {
                 roles: vec![domain::WorthQueryDomainOperationGraphReadRole {
                     role: "primary".into(),
@@ -104,6 +122,12 @@ pub fn operation_definition() -> domain::WorthQueryDomainOperationDefinition<
 }
 
 pub fn temporal_node() -> domain::WorthQueryPortableConditionalNodeDeclaration {
+    node_with_gate_locality(domain::WorthQuerySemanticLocality::SourceRecord)
+}
+
+fn node_with_gate_locality(
+    locality: domain::WorthQuerySemanticLocality,
+) -> domain::WorthQueryPortableConditionalNodeDeclaration {
     let dependency = domain::WorthQuerySemanticTruthDependency::new(
         domain::WorthQueryConditionalGraphReadRole::new("primary").unwrap(),
         gate_contract(),
@@ -112,7 +136,7 @@ pub fn temporal_node() -> domain::WorthQueryPortableConditionalNodeDeclaration {
             field: FieldKey::new(super::schema::IntentGateField::at("IntentGateField").aspect())
                 .unwrap(),
         },
-        domain::WorthQuerySemanticLocality::SourceRecord,
+        locality,
         [AuthoritativeAspectChangeKind::FieldSet],
     )
     .unwrap();

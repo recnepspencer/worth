@@ -69,7 +69,7 @@ pub(super) fn open_directory_home_with_limits(
         program,
         WorthQueryApplicationProgramRoster::new(),
         declaration,
-        (None,),
+        (super::Configuration::default(),),
         ApplicationBuildIdentity::parse("7b7b7b7b-7b7b-7b7b-7b7b-7b7b7b7b7b7b").unwrap(),
         app_limits,
         move |_, graph, installed| {

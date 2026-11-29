@@ -1,6 +1,8 @@
 use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc};
 
-use worth_signal::facade::{TemporalWakeId, TemporalWakeRetirementReason};
+use worth_signal::facade::{
+    ClockTick, TemporalCondition, TemporalWakeId, TemporalWakeRetirementReason,
+};
 
 use super::contract::{
     BridgeManagedClockLease, BridgeManagedDueWake, BridgeManagedTemporalDenial,
@@ -21,7 +23,8 @@ pub(super) struct BridgeManagedTemporalIntentRecord {
     pub(super) idempotency_identity: Arc<str>,
     pub(super) source_record_identity:
         crate::relational_source::identity_parts::RelationalBridgeRecordIdentityParts,
-    pub(super) wake_id: TemporalWakeId,
+    // An inherited promotion retains the deadline but has no wake in this lane.
+    pub(super) wake_id: Option<TemporalWakeId>,
     pub(super) observation_baselines:
         Arc<super::super::observation_retention::BridgeObservationBaselines>,
 }
@@ -37,7 +40,8 @@ pub(in crate::conditional_execution) struct BridgeManagedClockLane {
     #[cfg(test)]
     pub(super) fault: Option<super::quarantine::Fault>,
     pub(super) retention: Arc<super::super::retention::BridgeRetentionLedger>,
-    pub(in crate::conditional_execution) signal: worth_signal::facade::branch::SignalConditionalTemporalPartition<(), (), ()>,
+    pub(in crate::conditional_execution) signal:
+        worth_signal::facade::branch::SignalConditionalTemporalPartition<(), (), ()>,
     pub(super) intents:
         BTreeMap<BridgeManagedTemporalIntentIdentity, BridgeManagedTemporalIntentRecord>,
     pub(super) wake_to_intent: BTreeMap<TemporalWakeId, BridgeManagedTemporalIntentIdentity>,
@@ -88,7 +92,7 @@ impl BridgeManagedClockLane {
             return false;
         };
         identity == &wake.intent_identity
-            && intent.wake_id == wake.signal_wake_id
+            && intent.wake_id == Some(wake.signal_wake_id)
             && Arc::ptr_eq(&intent.observation_baselines, &wake.observation_baselines)
             && intent.revision == wake.revision
             && intent.authored_due_coordinate == wake.authored_due_coordinate
@@ -148,16 +152,15 @@ impl BridgeManagedClockLane {
                 )
             })?;
         let old_wake = existing.wake_id;
-        let due = schedule.registration_due(self.last_observation.map(|(_, coordinate)| coordinate))?;
+        let due =
+            schedule.registration_due(self.last_observation.map(|(_, coordinate)| coordinate))?;
         self.begin_effect()?;
-        let replacement =
-            self.signal
-                .supersede_temporal_wake(old_wake, schedule.condition().clone(), due);
-        let replacement = self.admit_signal_result(replacement)?;
+        let wake = self.replace_signal_wake(old_wake, schedule.condition().clone(), due)?;
         self.after_signal_before_publication()?;
-        self.wake_to_intent.remove(&old_wake);
-        self.wake_to_intent
-            .insert(replacement.scheduled().id(), identity.clone());
+        if let Some(old_wake) = old_wake {
+            self.wake_to_intent.remove(&old_wake);
+        }
+        self.wake_to_intent.insert(wake, identity.clone());
         self.intents.insert(
             identity,
             BridgeManagedTemporalIntentRecord {
@@ -170,7 +173,7 @@ impl BridgeManagedClockLane {
                 schedule,
                 idempotency_identity,
                 source_record_identity,
-                wake_id: replacement.scheduled().id(),
+                wake_id: Some(wake),
                 observation_baselines,
             },
         );
@@ -200,7 +203,8 @@ impl BridgeManagedClockLane {
                     denial.detail(),
                 )
             })?;
-        let due = schedule.registration_due(self.last_observation.map(|(_, coordinate)| coordinate))?;
+        let due =
+            schedule.registration_due(self.last_observation.map(|(_, coordinate)| coordinate))?;
         self.begin_effect()?;
         let wake = self
             .signal
@@ -220,7 +224,7 @@ impl BridgeManagedClockLane {
                 schedule,
                 idempotency_identity,
                 source_record_identity,
-                wake_id: wake.id(),
+                wake_id: Some(wake.id()),
                 observation_baselines,
             },
         );
@@ -261,14 +265,43 @@ impl BridgeManagedClockLane {
             }
         };
         let wake_id = existing.wake_id;
-        self.begin_effect()?;
-        let retirement = self.signal.retire_temporal_wake(wake_id, reason);
-        self.admit_signal_result(retirement)?;
-        self.after_signal_before_publication()?;
+        if let Some(wake_id) = wake_id {
+            self.begin_effect()?;
+            self.retire_signal_wake(wake_id, reason)?;
+            self.after_signal_before_publication()?;
+            self.wake_to_intent.remove(&wake_id);
+            self.finish_effect();
+        }
         self.intents.remove(identity);
-        self.wake_to_intent.remove(&wake_id);
-        self.finish_effect();
         Ok(BridgeManagedTemporalIntentReconciliation::Retired)
+    }
+
+    pub(super) fn replace_signal_wake(
+        &mut self,
+        current: Option<TemporalWakeId>,
+        condition: TemporalCondition,
+        due: ClockTick,
+    ) -> Result<TemporalWakeId, BridgeManagedTemporalDenial> {
+        let replacement = match current {
+            Some(wake) => self
+                .signal
+                .supersede_temporal_wake(wake, condition, due)
+                .map(|replacement| replacement.scheduled().id()),
+            None => self
+                .signal
+                .schedule_temporal_wake(condition, due)
+                .map(|wake| wake.id()),
+        };
+        self.admit_signal_result(replacement)
+    }
+
+    pub(super) fn retire_signal_wake(
+        &mut self,
+        wake: TemporalWakeId,
+        reason: TemporalWakeRetirementReason,
+    ) -> Result<(), BridgeManagedTemporalDenial> {
+        let retirement = self.signal.retire_temporal_wake(wake, reason);
+        self.admit_signal_result(retirement).map(|_| ())
     }
 
     pub(in crate::conditional_execution) fn revoke_liveness(&self) {

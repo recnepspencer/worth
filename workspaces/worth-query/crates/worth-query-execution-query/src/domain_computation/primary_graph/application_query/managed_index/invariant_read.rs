@@ -13,8 +13,24 @@ use worth_query_declaration::facade::{
     application_schema::{ApplicationScalarValueBinding, ApplicationSchema},
 };
 use worth_relational::facade::runtime::{
-    ManagedIndexSourcePreparationDenial as NativeDenial, ManagedIndexSourceRead,
+    CustomInvariantReadBudget, ManagedIndexSourcePreparationDenial as NativeDenial,
+    ManagedIndexSourceRead,
 };
+
+/// The prepared fold root and budget from the same applied invariant invocation.
+struct CandidateAppliedFoldLoan<'a> {
+    root: &'a (dyn std::any::Any + Send + Sync),
+    budget: CustomInvariantReadBudget<'a>,
+}
+
+impl<'a> CandidateAppliedFoldLoan<'a> {
+    fn borrow(source: &'a ManagedIndexSourceRead<'_>) -> Result<Self, NativeDenial> {
+        Ok(Self {
+            root: source.proposed_root()?,
+            budget: source.read_budget(),
+        })
+    }
+}
 
 pub use worth_query_execution_lineage::facade::primary_graph::application_query::managed_index::invariant_read::{
     ManagedSourceValue, ReadPosture, WorthQueryManagedIndexInvariantDenial,
@@ -56,8 +72,8 @@ where
             (source.committed_root()?, &committed_budget)
         }
         ReadPosture::Proposed => {
-            candidate = source.candidate_fold_loan()?;
-            (candidate.root(), candidate.budget())
+            candidate = CandidateAppliedFoldLoan::borrow(source)?;
+            (candidate.root, &candidate.budget)
         }
     };
     let root = payload
@@ -67,9 +83,9 @@ where
     root.adapter
         .fold(execution, root.nodes.as_ref(), Some(budget), &mut summary)
         .map_err(Denial::Provider)?;
-    let summary = summary.ok_or(Denial::Provider(WorthQueryManagedIndexWorkDenial::Controlled(
-        Stop::SummaryUnavailable,
-    )))?;
+    let summary = summary.ok_or(Denial::Provider(
+        WorthQueryManagedIndexWorkDenial::Controlled(Stop::SummaryUnavailable),
+    ))?;
     Ok(AdmittedOrderedIndexFold { summary })
 }
 

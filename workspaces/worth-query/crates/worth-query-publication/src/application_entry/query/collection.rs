@@ -31,7 +31,8 @@ impl std::error::Error for WorthQueryCollectionShapingDenial {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Query(cause) => Some(cause),
-            Self::Execution(_) | Self::Storage(_) | Self::OrderedStorage(_) => None,
+            Self::Execution(cause) => Some(cause),
+            Self::Storage(_) | Self::OrderedStorage(_) => None,
         }
     }
 }

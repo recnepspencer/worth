@@ -31,9 +31,7 @@ pub mod staged;
 pub(crate) use observation::{
     prepare as prepare_observed_root, read as read_observed_root, scopes as observed_scopes,
 };
-pub use observation::{
-    CandidateAppliedFoldLoan, ManagedIndexSourceRead, PreparedManagedIndexSourceRead,
-};
+pub use observation::{ManagedIndexSourceRead, PreparedManagedIndexSourceRead};
 pub use preparation::SourceViews;
 pub mod applied;
 pub mod applied_affinity;
