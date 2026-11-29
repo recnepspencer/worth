@@ -9,6 +9,7 @@ mod handler;
 mod handler_court;
 mod invariant;
 mod invariant_court;
+mod optional_record;
 mod program;
 mod schema;
 

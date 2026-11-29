@@ -1,13 +1,6 @@
 #[doc = concat!("```rust\n", include_str!("gate_zero/todo_app.rs"), "\n```")]
 mod task_board {}
 
-#[doc = concat!(
-    "```rust\n",
-    include_str!("../../worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/gate_zero_cad_feature.rs"),
-    "\n```"
-)]
-mod cad_feature {}
-
 /// Invariant applicability must be explicit even when the closure is available.
 ///
 /// ```compile_fail

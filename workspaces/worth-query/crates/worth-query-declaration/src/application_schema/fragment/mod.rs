@@ -36,7 +36,7 @@ pub use catalog::{
     AspectDefinition, FragmentCatalog, FragmentDefinition, RecordFieldDefinition,
     RelationDefinition,
 };
-pub use column::{Column, ColumnKey, OptionalRecordColumn};
+pub use column::{Column, ColumnKey, ColumnMemberByte, OptionalRecordColumn, RecordColumnMember};
 #[doc(hidden)]
 pub use column_identity::ColumnIdentity;
 pub use column_posture::ColumnPosture;

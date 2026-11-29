@@ -74,4 +74,10 @@ fn a_member_narrows_every_identity_to_its_segment() {
     assert!(derived.contains("worth_query_identity_member ! (NS , \"read_shared\")"));
     assert!(explicit.contains("worth_query_identity_member ! (NS , \"read\")"));
     assert!(!derived.contains("worth_query_identity ! (NS , query)"));
+    for (clause, name) in [("member", "History"), ("member = \"history\"", "Read")] {
+        let source = format!("#[worth_query({clause})] {HEADER} struct {name} {FIELD}");
+        assert!(expansion(&source)
+            .unwrap_err()
+            .contains("namespace member `history` is reserved"));
+    }
 }

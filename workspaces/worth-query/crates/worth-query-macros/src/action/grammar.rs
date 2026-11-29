@@ -213,7 +213,7 @@ impl ActionDeclaration {
                 keys.namespace.required(missing, DERIVE)?,
                 keys.member.optional(),
                 &input.ident,
-            ),
+            )?,
             input: keys.input.required(missing, DERIVE)?,
             operation: keys.operation.required(missing, DERIVE)?,
             identities: keys.identities.finish(),

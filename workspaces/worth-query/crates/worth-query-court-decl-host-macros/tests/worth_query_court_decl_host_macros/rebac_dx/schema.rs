@@ -243,7 +243,7 @@ pub struct AnnotateCase {
 #[worth_query(
     schema = RebacSchema, context = Desktop, namespace = REBAC, member,
     input = CloseCaseInput, operation = CloseCaseOp, binding = CloseCaseBinding,
-    delivery = CaseClosed, body, program, reads(Case)
+    delivery = CaseClosed, body, program, reads(Case), authorize(case_ability::Close)
 )]
 pub struct CloseCase {
     #[worth_query(scope = CaseId)]
@@ -252,7 +252,6 @@ pub struct CloseCase {
 }
 
 worth_query_operation_requires!(AnnotateCaseOp => [case_ability::Annotate]);
-worth_query_operation_requires!(CloseCaseOp => [case_ability::Close]);
 
 pub fn annotate_operation(
 ) -> ApplicationOperationDefinition<RebacSchema, AnnotateCaseOp, AnnotateCase> {

@@ -116,6 +116,10 @@ macro_rules! __worth_query_operation_access {
     (@register writes $schema:ident $operation:ident [$($Member:expr),* $(,)?]) => {
         $schema$(.operation_write($operation, $Member))*
     };
+    (@capabilities writes_optional_records $Operation:tt [$($Member:expr),* $(,)?]) => {};
+    (@register writes_optional_records $schema:ident $operation:ident [$($Member:expr),* $(,)?]) => {
+        $schema$(.operation_write_optional_record($operation, $Member))*
+    };
     (@capabilities expects_version $Operation:tt [$($Member:expr),* $(,)?]) => {};
     (@register expects_version $schema:ident $operation:ident [$($Member:expr),* $(,)?]) => {
         $schema$(.operation_expected_version($operation, $Member))*

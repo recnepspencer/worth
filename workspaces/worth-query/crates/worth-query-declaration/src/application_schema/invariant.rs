@@ -51,6 +51,28 @@ pub enum ApplicationInvariantScopeTarget {
     Relation(String),
 }
 
+impl ApplicationInvariantScopeTarget {
+    pub fn entity<E: super::fragment::Entity>() -> Self {
+        Self::Entity(E::NAME.to_owned())
+    }
+
+    pub fn relation<R: super::fragment::Relation>() -> Self {
+        Self::Relation(R::NAME.to_owned())
+    }
+
+    pub fn column(selection: impl super::fragment::RecordSelection) -> Self {
+        let column = selection.identity();
+        match column.owner() {
+            super::ApplicationFieldBindingOwnerKind::Entity => {
+                Self::Entity(column.entity().to_owned())
+            }
+            super::ApplicationFieldBindingOwnerKind::Relation => {
+                Self::Relation(column.entity().to_owned())
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ApplicationInvariantOperationalContract {
     enforcement: ApplicationInvariantEnforcement,

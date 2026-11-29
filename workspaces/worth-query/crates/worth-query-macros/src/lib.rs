@@ -48,6 +48,8 @@ mod component_set;
 mod context;
 mod derived;
 mod derived_relation;
+#[cfg(test)]
+mod derive_contract_tests;
 mod edit;
 mod facade_paths;
 mod feature;

@@ -10,7 +10,7 @@ use crate::domain_computation::primary_graph::{
     WorthQueryAdvancementPhase, WorthQueryApplicationProductBranchCloseDenial,
     WorthQuerySelectedProductOperation,
 };
-use worth_query_declaration::facade::branch::WorthQueryProductBranchComponents;
+use worth_query_declaration::facade::branch::WorthQueryProductBranchOwners;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
@@ -104,7 +104,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'
 impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranchFork<'runtime, Schema> {
     pub fn components(
         mut self,
-        choose: impl FnOnce(WorthQueryProductBranchComponents) -> WorthQueryProductBranchComponents,
+        choose: impl FnOnce(WorthQueryProductBranchOwners) -> WorthQueryProductBranchOwners,
     ) -> Self {
         self.fork = self.fork.components(choose);
         self

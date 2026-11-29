@@ -1,8 +1,8 @@
 use crate::basis::WorthQueryProductBranchAdmissionRefusalKind as AdmissionRefusal;
 use worth_query_declaration::facade::application_program::ApplicationProgramRevision;
 use worth_query_declaration::facade::branch::{
-    WorthQueryProductBranchComponentPosture, WorthQueryProductBranchComponents,
-    WorthQueryProductBranchForkIntent,
+    WorthQueryProductBranchComponentPosture, WorthQueryProductBranchForkIntent,
+    WorthQueryProductBranchOwners,
 };
 use worth_runtime_world::facade::{
     ProductBranchCreationIntent, ProductBranchCreationPlans, RelationalBranchCreationPlan,
@@ -101,10 +101,10 @@ impl<'runtime> WorthQueryProductBranchFork<'runtime> {
 
     pub fn components(
         mut self,
-        choose: impl FnOnce(WorthQueryProductBranchComponents) -> WorthQueryProductBranchComponents,
+        choose: impl FnOnce(WorthQueryProductBranchOwners) -> WorthQueryProductBranchOwners,
     ) -> Self {
         self.intent = Some(WorthQueryProductBranchForkIntent::new(choose(
-            WorthQueryProductBranchComponents::new(),
+            WorthQueryProductBranchOwners::new(),
         )));
         self
     }

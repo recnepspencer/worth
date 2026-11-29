@@ -6,6 +6,7 @@ use quote::quote;
 use syn::{meta::ParseNestedMeta, DeriveInput, Expr, Ident, LitInt, LitStr, Token, Type};
 
 const DERIVE: &str = "WorthQueryInvariant";
+mod typed_reads;
 const KEYS: &[&str] = &[
     "schema",
     "id",
@@ -15,6 +16,7 @@ const KEYS: &[&str] = &[
     "cost",
     "provider",
     "reads",
+    "reads_typed",
     "applies",
     "major",
     "minor",
@@ -34,7 +36,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let mut groups = Once::<Vec<Ident>>::new("groups");
     let mut cost = Once::<Expr>::new("cost");
     let mut provider = Once::<LitStr>::new("provider");
-    let mut reads = Once::<Vec<Expr>>::new("reads");
+    let mut reads = Once::<Vec<TokenStream>>::new("reads");
     let mut applies = Once::<Applicability>::new("applies");
     let mut major = Once::<LitInt>::new("major");
     let mut minor = Once::<LitInt>::new("minor");
@@ -55,7 +57,14 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         }
         "cost" => cost.set(meta, value(meta)?),
         "provider" => provider.set(meta, value(meta)?),
-        "reads" => reads.set(meta, scopes(meta)?),
+        "reads" => reads.set(
+            meta,
+            scopes(meta)?
+                .into_iter()
+                .map(|scope| quote!(#scope))
+                .collect(),
+        ),
+        "reads_typed" => reads.set(meta, typed_reads::parse(meta)?),
         "applies" => applies.set(meta, applicability(meta)?),
         "major" => major.set(meta, value(meta)?),
         "minor" => minor.set(meta, value(meta)?),
@@ -98,9 +107,14 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let minor = minor.optional().unwrap_or_else(|| syn::parse_quote!(0));
     let decl = declaration();
     let model = quote!(#decl::application_schema);
-    let observed = observed
-        .optional()
-        .map(|rows| observed_method(rows, &header, &schema));
+    let observed = observed.optional();
+    let source = observed.as_ref().map(|rows| {
+        let index = &rows.index;
+        quote!(.managed_index_source(
+            <#index as #decl::application_query::ApplicationManagedIndexBinding<#schema>>::reference()
+        ))
+    });
+    let observed = observed.map(|rows| observed_method(rows, &header, &schema));
     Ok(quote! {
         impl #parameters #model::ApplicationInvariantMarkerIdentity<#schema>
             for #name #arguments #constraints
@@ -126,7 +140,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
                         #provider,
                         #cost,
                     ),
-                )
+                ) #source
             }
         }
     })

@@ -2,9 +2,8 @@
 use super::grammar::{QueryParam, QueryScope, StructScope};
 use super::DERIVE;
 use crate::case::pascal_case;
-use crate::grammar::{
-    flag, member_name, option_inner, selection_column, unknown_key, value, visit_keys, Once,
-};
+use crate::grammar::field_selector::FieldSelector;
+use crate::grammar::{flag, member_name, option_inner, unknown_key, value, visit_keys, Once};
 use std::collections::BTreeSet;
 use syn::meta::ParseNestedMeta;
 use syn::{DeriveInput, Field, FieldsNamed, Ident, LitStr, Token, Type};
@@ -15,7 +14,7 @@ const FIELD_KEYS: &[&str] = &[
 const RESERVED_SELECTORS: &[&str] = &["reference", "definition", "definition_with"];
 
 struct FieldKeys {
-    selection: Once<Option<Type>>,
+    selection: Once<Option<FieldSelector>>,
     column: Once<LitStr>,
     param: Once<bool>,
     probe: Once<bool>,
@@ -77,7 +76,7 @@ impl FieldKeys {
 
 struct ScopeAccumulator {
     resolved: Option<QueryScope>,
-    struct_selection: Option<(Type, LitStr, proc_macro2::Span)>,
+    struct_selection: Option<(FieldSelector, Option<LitStr>, proc_macro2::Span)>,
 }
 
 impl ScopeAccumulator {
@@ -178,16 +177,9 @@ fn parse_field(
             (Some(_), Some(_)) => {
                 return Err(syn::Error::new(span, "a query has exactly one scope"));
             }
-            (Some(selection), None) => {
-                let column = selection_column(&selection, keys.column.optional(), member.span())?;
-                (selection, column)
-            }
+            (Some(selection), None) => selection.resolve(keys.column.optional(), member.span())?,
             (None, Some((selection, struct_column, _))) => {
-                let column = match keys.column.optional() {
-                    Some(explicit) => explicit,
-                    None => struct_column,
-                };
-                (selection, column)
+                selection.resolve(keys.column.optional().or(struct_column), member.span())?
             }
             (None, None) => {
                 return Err(syn::Error::new(

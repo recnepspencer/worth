@@ -15,6 +15,16 @@ pub trait ColumnKey: 'static {
     const PATH: &'static str;
 }
 
+/// Resolves the type of a generated row column after the row is imported or renamed.
+#[doc(hidden)]
+pub trait RecordColumnMember<Name> {
+    type Selector;
+}
+
+/// One byte of a Rust field name, followed by its remaining bytes.
+#[doc(hidden)]
+pub struct ColumnMemberByte<const BYTE: u8, Tail>(PhantomData<fn() -> Tail>);
+
 /// A zero-sized, nominal selector suitable for a row's associated constants.
 pub struct Column<Key>(PhantomData<fn() -> Key>);
 

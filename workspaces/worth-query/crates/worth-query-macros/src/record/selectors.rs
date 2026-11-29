@@ -1,5 +1,6 @@
 //! Row-scoped nominal keys keep wire names independent of Rust type names.
 use super::grammar::RecordDeclaration;
+use crate::grammar::field_selector::{column_key, column_member};
 use crate::{facade_paths::fragment, grammar::Header};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -23,12 +24,10 @@ pub(super) fn columns(header: &Header<'_>, record: &RecordDeclaration) -> TokenS
         &mut used_names,
     );
     let columns = record.columns.iter().map(|column| {
-        let key = format_ident!(
-            "__Worth{}Column_{}",
-            row,
-            crate::grammar::member_name(&column.member)
-        );
+        let key = column_key(row, &column.member);
         let (value, path) = (&column.stored, &column.column);
+        let member = column_member(&column.member);
+        let selector = selector_kind(column.optional_record);
         let marker = quote!(::core::marker::PhantomData<fn() -> #row #arguments>);
         quote! {
             #[allow(non_camel_case_types)]
@@ -41,29 +40,20 @@ pub(super) fn columns(header: &Header<'_>, record: &RecordDeclaration) -> TokenS
                 type Value = #value;
                 const PATH: &'static str = #path;
             }
+            impl #parameters #frag::RecordColumnMember<#member> for #row #arguments #constraints {
+                type Selector = #frag::#selector<#key #arguments>;
+            }
         }
     });
     let fields = record.columns.iter().map(|column| {
         let member = &column.member;
-        let key = format_ident!(
-            "__Worth{}Column_{}",
-            row,
-            crate::grammar::member_name(member)
-        );
-        let selector = if column.optional_record {
-            quote!(OptionalRecordColumn)
-        } else {
-            quote!(Column)
-        };
+        let key = column_key(row, member);
+        let selector = selector_kind(column.optional_record);
         quote!(pub #member: #frag::#selector<#key #arguments>)
     });
     let members = record.columns.iter().map(|column| {
         let member = &column.member;
-        let selector = if column.optional_record {
-            quote!(OptionalRecordColumn)
-        } else {
-            quote!(Column)
-        };
+        let selector = selector_kind(column.optional_record);
         quote!(#member: #frag::#selector::new())
     });
     // The final private field keeps the generic header even on an empty record.
@@ -83,5 +73,13 @@ pub(super) fn columns(header: &Header<'_>, record: &RecordDeclaration) -> TokenS
                 #marker_field: ::core::marker::PhantomData,
             };
         }
+    }
+}
+
+fn selector_kind(optional: bool) -> TokenStream {
+    if optional {
+        quote!(OptionalRecordColumn)
+    } else {
+        quote!(Column)
     }
 }

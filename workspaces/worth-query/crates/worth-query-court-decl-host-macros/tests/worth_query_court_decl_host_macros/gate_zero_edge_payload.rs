@@ -2,8 +2,8 @@
 use worth_query_decl::facade::{
     application_identity::ApplicationIdentityNamespace,
     application_query::{
-        ApplicationHistoryQueryDefinition, ApplicationManagedIndexDefinition,
-        ApplicationQueryDisclosureContract,
+        ApplicationHistoryQueryDefinition, ApplicationManagedIndexBinding,
+        ApplicationManagedIndexDefinition, ApplicationQueryDisclosureContract,
     },
     application_schema::{fragment::*, *},
     authentication::*,
@@ -122,19 +122,26 @@ struct ByWeight;
 #[worth_query(
     schema = Graph, id = "check_weights", point = CommitBoundary, enforce = BlockCommit,
     provider = "CheckWeightsProvider", groups(RelationIntegrity), cost = ApplicationInvariantCostPosture::Touched,
-    reads(ApplicationInvariantScopeTarget::Entity("Item".into())), applies = reads,
+    reads_typed(entity(Item), column(Weight::at("Weight"))), applies = reads,
     observed_rows(index = ByWeight, entity = Item),
 )]
 struct CheckWeights;
 
-#[test]
-fn edge_payload_keeps_its_relation_owner() {
+#[derive(WorthQueryInvariant)]
+#[worth_query(
+    schema = Graph, id = "incomplete_weights", point = CommitBoundary, enforce = BlockCommit,
+    provider = "CheckWeightsProvider", groups(RelationIntegrity), cost = ApplicationInvariantCostPosture::Touched,
+    reads(ApplicationInvariantScopeTarget::entity::<Item>()), applies = reads,
+    observed_rows(index = ByWeight, entity = Item),
+)]
+struct IncompleteWeights;
+
+fn edge_declaration() -> ApplicationSchemaDeclarationBuilder<Graph> {
     let builder = declaration_builder(Graph)
         .unwrap()
         .principal_binding(EdgePrincipal::reference())
         .query::<ReadItemQuery>()
-        .managed_index(ApplicationManagedIndexDefinition::<Graph, ByWeight>::new())
-        .invariant(CheckWeights::definition());
+        .managed_index(ApplicationManagedIndexDefinition::<Graph, ByWeight>::new());
     let history = ApplicationHistoryQueryDefinition::<Graph, ReadItemQueryHistory>::entity(
         Item::reference(),
         ApplicationQueryDisclosureContract::public(),
@@ -143,10 +150,33 @@ fn edge_payload_keeps_its_relation_owner() {
     .unwrap()
     .finish()
     .unwrap();
-    builder
-        .application_history_query(history)
+    builder.application_history_query(history)
+}
+
+#[test]
+fn observed_rows_refuse_an_invariant_missing_the_edge_audience() {
+    let denied = edge_declaration()
+        .invariant(IncompleteWeights::definition())
+        .build()
+        .unwrap_err();
+    assert!(matches!(
+        denied,
+        ApplicationSchemaDeclarationDenial::UnsupportedInvariantSource { invariant, index }
+            if invariant == "incomplete_weights" && index == ByWeight::NAME
+    ));
+}
+
+#[test]
+fn edge_payload_keeps_its_relation_owner() {
+    let declaration = edge_declaration()
+        .invariant(CheckWeights::definition())
         .build()
         .expect("the edge query, history companion, index and invariant share one schema");
+    assert!(declaration.erased().members().iter().any(|member| matches!(
+        member,
+        ApplicationSchemaMember::InvariantManagedIndexSource { invariant, requirement, .. }
+            if invariant == "check_weights" && requirement.index() == ByWeight::NAME
+    )));
     let selector = LinkedItem::weight::<ReadItemQuery>();
     assert_eq!(selector.field(), "Weight");
     assert_eq!(selector.entity(), "LinksTo");

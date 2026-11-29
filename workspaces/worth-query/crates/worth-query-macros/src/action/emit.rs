@@ -104,8 +104,8 @@ fn operation(input: &DeriveInput, action: &ActionDeclaration) -> TokenStream {
         .map(|name| quote!(, name #name));
     let access = action.access.clone().or_else(|| {
         action.body.then(|| {
-            let (selection, column) = action.scope.selected_column();
-            quote!(read_fields: [<#selection>::at(#column)];)
+            let (_, column) = action.scope.selected_column();
+            quote!(read_fields: [#column];)
         })
     });
     let abilities = &action.abilities;
@@ -192,22 +192,22 @@ fn mutation_binding(input: &DeriveInput, action: &ActionDeclaration) -> TokenStr
         Scope::Field {
             selection, column, ..
         } => quote! {
-            scope #selection, field <#selection>::at(#column), value #intent::worth_query_scope,
+            scope #selection, field #column, value #intent::worth_query_scope,
         },
         Scope::Principal { selection, column } => quote! {
-            scope #selection, principal_field <#selection>::at(#column),
+            scope #selection, principal_field #column,
         },
         Scope::Value {
             selection,
             column,
             function,
         } => quote! {
-            scope #selection, field <#selection>::at(#column), value #function,
+            scope #selection, field #column, value #function,
         },
         Scope::Const {
             selection, column, ..
         } => quote! {
-            scope #selection, field <#selection>::at(#column), value #intent::worth_query_scope,
+            scope #selection, field #column, value #intent::worth_query_scope,
         },
     };
     quote! {

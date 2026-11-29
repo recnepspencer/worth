@@ -23,6 +23,7 @@ pub(super) fn query(input: &DeriveInput, decl_spec: &QueryDeclaration) -> TokenS
     let managed_index_intent = managed_index_intent_impl(input, decl_spec);
     let live_cause = live_cause_items(input, decl_spec, &names);
     let audit_history = super::audit_history::marker(input, decl_spec);
+    let collection = super::collection::emit(input, decl_spec);
     quote! {
         #marker
         #request_binding
@@ -33,6 +34,7 @@ pub(super) fn query(input: &DeriveInput, decl_spec: &QueryDeclaration) -> TokenS
         #managed_index_intent
         #live_cause
         #audit_history
+        #collection
     }
 }
 
