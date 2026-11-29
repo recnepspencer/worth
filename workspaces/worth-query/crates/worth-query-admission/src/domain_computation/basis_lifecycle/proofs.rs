@@ -129,6 +129,6 @@ crate::query_denial_report!(BasisIntentDenial, _denial => crate::query_denial_de
 
 impl std::error::Error for BasisIntentDenial {}
 
-crate::query_denial_report!(DeniedBasisCapability, _denial => crate::query_denial_description!("query.admission.denied_basis_capability", Authorization, "Denied basis capability denied."));
+crate::query_denial_report!(DeniedBasisCapability, _denial => crate::query_denial_description!("query.admission.denied_basis_capability", Authorization, "The requested basis capability was denied."));
 
 impl std::error::Error for DeniedBasisCapability {}

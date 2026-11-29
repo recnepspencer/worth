@@ -2,7 +2,9 @@ use crate::authentication_event::{
     WorthQueryAuthenticationEventDenial as Denial,
     WorthQueryAuthenticationEventVerifierFailure as Verifier,
 };
+use std::error::Error;
 use worth_execution::report::{DenialClass, DiagnosticDetail, ReportDetail, Reportable};
+use worth_execution::ReportProjection;
 
 #[test]
 fn authentication_report_retains_verifier_failure() {
@@ -69,3 +71,62 @@ const _: fn() = || {
     assert_contract::<WorthQueryRequestInterruption>();
     assert_contract::<WorthQueryValidatedExternalPrincipalDenial>();
 };
+
+#[test]
+fn verifier_outages_and_defects_keep_their_operator_disposition() {
+    use worth_execution::report::Disposition;
+
+    for (cause, class, disposition) in [
+        (
+            Verifier::DependencyUnavailable,
+            DenialClass::Unavailable,
+            Disposition::Final,
+        ),
+        (
+            Verifier::ProtocolViolation,
+            DenialClass::Defect,
+            Disposition::Escalate,
+        ),
+    ] {
+        let denial = Denial::VerifierFailed(cause);
+        let report = denial.to_operator_report(DiagnosticDetail::Redacted);
+        assert_eq!(report.denial_class(), class);
+        assert_eq!(report.disposition(), disposition);
+        assert_eq!(
+            denial.source().unwrap().downcast_ref::<Verifier>(),
+            Some(&cause)
+        );
+    }
+}
+
+#[test]
+fn authentication_adapter_reports_request_stops() {
+    use crate::facade::authenticated_principal::{
+        WorthQueryAuthenticationAdapterFailure as Failure,
+        WorthQueryAuthenticationAdapterFailureKind as Kind,
+    };
+    use worth_execution::report::Disposition;
+
+    for (kind, class) in [
+        (Kind::Cancelled, DenialClass::Cancelled),
+        (Kind::DeadlineExceeded, DenialClass::DeadlineElapsed),
+    ] {
+        let report = Failure::new(kind).to_operator_report(DiagnosticDetail::Redacted);
+        assert_eq!(report.denial_class(), class);
+        assert_eq!(report.disposition(), Disposition::Final);
+    }
+}
+
+#[test]
+fn graph_work_admission_reports_a_missing_persistent_index() {
+    use crate::facade::graph_obligation::WorthQueryGraphWorkAdmissionDenial;
+    use crate::facade::graph_read_access::WorthQueryGraphReadPlanReviewDenialKind as Kind;
+    use worth_execution::report::Disposition;
+
+    let kind = Kind::RequiredPersistentIndex;
+    let denial = WorthQueryGraphWorkAdmissionDenial::GraphReadPlan(kind);
+    let report = denial.to_operator_report(DiagnosticDetail::Redacted);
+    assert_eq!(report.denial_class(), DenialClass::Unavailable);
+    assert_eq!(report.disposition(), Disposition::Final);
+    assert_eq!(denial.source().unwrap().downcast_ref::<Kind>(), Some(&kind));
+}

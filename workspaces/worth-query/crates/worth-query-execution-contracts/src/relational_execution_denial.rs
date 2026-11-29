@@ -61,3 +61,21 @@ pub fn relational_execution_kind(
     };
     Ok(kind)
 }
+
+/// Reports the native execution refusal with the calling boundary's code and summary.
+pub fn relational_execution_report(
+    cause: Cause,
+    code: worth_execution::report::ReportCode,
+    summary: &'static str,
+) -> worth_query_admission::integration::denial_report::DenialDescription {
+    use worth_query_admission::integration::denial_report::DenialDescription;
+
+    if let Some(request) = cause.as_request_denial() {
+        return DenialDescription::from_cause(code, summary, &request);
+    }
+
+    match relational_execution_kind(cause, None) {
+        Ok(kind) => DenialDescription::from_cause(code, summary, &kind),
+        Err(stop) => DenialDescription::from_cause(code, summary, &stop),
+    }
+}

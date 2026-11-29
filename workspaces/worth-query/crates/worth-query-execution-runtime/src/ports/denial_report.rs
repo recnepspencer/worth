@@ -33,9 +33,9 @@ worth_query_admission::query_denial_report!(RuntimeHomeRetirementDenial, denial 
             InvalidInput,
             "Runtime home retirement: canonical subscription.",
         ),
-        Self::Bridge(..) => description!(
+        Self::Bridge(cause) => description!(
             "query.runtime.runtime_home_retirement.bridge",
-            InvalidInput,
+            from cause,
             "Runtime home retirement: bridge.",
         ),
         Self::Publication(..) => description!(
@@ -43,9 +43,9 @@ worth_query_admission::query_denial_report!(RuntimeHomeRetirementDenial, denial 
             InvalidInput,
             "Runtime home retirement: publication.",
         ),
-        Self::Execution(..) => description!(
+        Self::Execution(cause) => description!(
             "query.runtime.runtime_home_retirement.execution",
-            InvalidInput,
+            from cause,
             "Runtime home retirement: execution.",
         ),
     }

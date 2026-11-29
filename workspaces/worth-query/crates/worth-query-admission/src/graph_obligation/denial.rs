@@ -97,9 +97,9 @@ impl std::error::Error for WorthQueryGraphObligationSelectionDenial {}
 crate::query_denial_report!(WorthQueryGraphWorkAdmissionDenial, denial => {
     use crate::query_denial_description as description;
     match denial {
-        Self::Selection(..) => description!(
+        Self::Selection(cause) => description!(
             "query.admission.graph_work_admission.selection",
-            InvalidInput,
+            from cause,
             "Graph work admission: selection.",
         ),
         Self::IntentMismatch => description!(
@@ -117,14 +117,14 @@ crate::query_denial_report!(WorthQueryGraphWorkAdmissionDenial, denial => {
             Conflict,
             "Graph work admission: graph read requirement mismatch.",
         ),
-        Self::GraphReadPlan(..) => description!(
+        Self::GraphReadPlan(cause) => description!(
             "query.admission.graph_work_admission.graph_read_plan",
-            InvalidInput,
+            from cause,
             "Graph work admission: graph read plan.",
         ),
-        Self::ExecutionResource(..) => description!(
+        Self::ExecutionResource(cause) => description!(
             "query.admission.graph_work_admission.execution_resource",
-            InvalidInput,
+            from cause,
             "Graph work admission: execution resource.",
         ),
         Self::ProviderSupportUnavailable => description!(
@@ -175,10 +175,10 @@ impl std::error::Error for WorthQueryGraphWorkAdmissionDenial {
         match self {
             Self::Selection(cause) => Some(cause),
             Self::ExecutionResource(cause) => Some(cause),
+            Self::GraphReadPlan(cause) => Some(cause),
             Self::IntentMismatch
             | Self::UnsupportedOwner
             | Self::GraphReadRequirementMismatch
-            | Self::GraphReadPlan(..)
             | Self::ProviderSupportUnavailable
             | Self::OperationAuthorityMismatch
             | Self::ResourceAuthorityMismatch

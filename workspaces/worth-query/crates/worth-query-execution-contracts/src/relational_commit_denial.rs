@@ -4,12 +4,12 @@ use crate::provider_session_denial_kind::{
     WorthQueryProviderSessionControlStopKind as Control,
     WorthQueryProviderSessionDenialKind as Kind,
 };
-use crate::relational_execution_denial::relational_execution_kind;
+use crate::relational_execution_denial::{relational_execution_kind, relational_execution_report};
 use worth_relational::facade::{
     branch::RelationalBranchBasisDenial,
     mvcc::{
-        RelationalInterruptionEvent, RelationalPublicationDeferred,
-        RelationalPublicationFailureKind,
+        CompanionPreflightStop, RelationalInterruptionEvent, RelationalOperationInterruption,
+        RelationalPublicationDeferred, RelationalPublicationFailureKind,
     },
     transactions::{
         CommitExecutionDenial, CommitExecutionDenialKind, InvariantViolationFields,
@@ -134,21 +134,20 @@ pub fn is_relation_law(fields: &InvariantViolationFields) -> bool {
 worth_query_admission::query_denial_report!(RelationalCommitStop, denial => {
     use worth_query_admission::query_denial_description as description;
     match denial {
-        Self::Execution(..) => description!(
-            "query.contracts.relational_commit.execution",
-            InvalidInput,
-            "Relational commit: execution.",
-        ),
-        Self::Interrupted(..) => description!(
+        Self::Execution(denial) => {
+            let CommitExecutionDenialKind::Cause(cause) = denial.kind;
+            relational_execution_report(
+                cause,
+                description!(@code "query.contracts.relational_commit.execution"),
+                "Relational execution stopped during commit.",
+            )
+        },
+        Self::Interrupted(cause) => description!(
             "query.contracts.relational_commit.interrupted",
-            InvalidInput,
-            "Relational commit: interrupted.",
+            from &relational_control_stop(cause),
+            "Request control stopped the Relational commit.",
         ),
-        Self::Deferred(..) => description!(
-            "query.contracts.relational_commit.deferred",
-            InvalidInput,
-            "Relational commit: deferred.",
-        ),
+        Self::Deferred(cause) => publication_deferred_report(cause),
         Self::PreEffect(cause) => cause.report_description(),
         Self::RecoveryRequired => description!(
             "query.contracts.relational_commit.recovery_required",
@@ -166,9 +165,66 @@ impl std::error::Error for RelationalCommitStop {
                 let CommitExecutionDenialKind::Cause(cause) = &cause.kind;
                 Some(cause)
             }
+            Self::Deferred(RelationalPublicationDeferred::CompanionPreflight(
+                CompanionPreflightStop::Execution(cause),
+            )) => Some(cause),
             Self::Interrupted(_) | Self::Deferred(_) | Self::RecoveryRequired => None,
         }
     }
+}
+
+fn relational_control_stop(event: &RelationalInterruptionEvent) -> Control {
+    match event.interruption() {
+        RelationalOperationInterruption::Cancelled => Control::Cancelled,
+        RelationalOperationInterruption::TimedOut => Control::TimedOut,
+    }
+}
+
+fn publication_deferred_report(
+    deferred: &RelationalPublicationDeferred,
+) -> worth_query_admission::integration::denial_report::DenialDescription {
+    use worth_query_admission::integration::denial_report::{
+        report::{DenialClass, Disposition, RetryHint},
+        DenialDescription,
+    };
+    use worth_query_admission::query_denial_description as describe;
+    use RelationalPublicationDeferred as Deferred;
+
+    let code = describe!(@code "query.contracts.relational_commit.deferred");
+    let summary = "Relational commit was deferred.";
+    let (class, disposition) = match deferred {
+        Deferred::CompanionPreflight(CompanionPreflightStop::Execution(cause)) => {
+            return relational_execution_report(*cause, code, summary);
+        }
+        Deferred::CompanionPreflight(CompanionPreflightStop::Interrupted(event)) => {
+            return DenialDescription::from_cause(code, summary, &relational_control_stop(event));
+        }
+        Deferred::PatchPositionReservationContended => (
+            DenialClass::Conflict,
+            Disposition::Retry(RetryHint::AfterBackoff),
+        ),
+        Deferred::CompanionRegistrationPending
+        | Deferred::CompanionPreflight(
+            CompanionPreflightStop::TopologyPending
+            | CompanionPreflightStop::ManagedSourceNotPrepared
+            | CompanionPreflightStop::SelectedPositionUnavailable { .. },
+        ) => (DenialClass::Unavailable, Disposition::Final),
+        Deferred::CompanionRebindRequired
+        | Deferred::CompanionPreflight(
+            CompanionPreflightStop::SelectedSourceMismatch
+            | CompanionPreflightStop::ForeignCell
+            | CompanionPreflightStop::RegistrationChanged
+            | CompanionPreflightStop::ManagedSourceChanged,
+        ) => (DenialClass::Conflict, Disposition::Final),
+        Deferred::RetentionBackpressure
+        | Deferred::CandidateCapacityExhausted { .. }
+        | Deferred::PublishedSnapshotCapacityExhausted { .. }
+        | Deferred::CompanionPreflight(
+            CompanionPreflightStop::WorkCounterOverflow
+            | CompanionPreflightStop::PreparationMemoryCounterOverflow,
+        ) => (DenialClass::Exhausted, Disposition::Final),
+    };
+    DenialDescription::new(code, class, summary).with_disposition(disposition)
 }
 
 /// Relational pre-effect classifications not represented by a Query resource stop.

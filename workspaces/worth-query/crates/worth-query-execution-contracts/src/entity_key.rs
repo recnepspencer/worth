@@ -60,6 +60,6 @@ fn validate_entity_key(value: String) -> Result<String, WorthQueryApplicationEnt
     Ok(value)
 }
 
-worth_query_admission::query_denial_report!(WorthQueryApplicationEntityKeyDenial, _denial => worth_query_admission::query_denial_description!("query.contracts.application_entity_key", InvalidInput, "The entity key is empty."));
+worth_query_admission::query_denial_report!(WorthQueryApplicationEntityKeyDenial, _denial => worth_query_admission::query_denial_description!("query.contracts.application_entity_key", InvalidInput, "The application entity key is not a bounded canonical identifier."));
 
 impl std::error::Error for WorthQueryApplicationEntityKeyDenial {}

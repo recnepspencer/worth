@@ -36,10 +36,14 @@ worth_query_admission::query_denial_report!(WorthQueryGraphCompletionDenial, den
             NotFound,
             "Graph completion: missing projection.",
         ),
-        Self::Stream(..) => description!("query.runtime.graph_completion.stream", InvalidInput, "Graph completion: stream."),
-        Self::Receipt(..) => description!(
+        Self::Stream(cause) => description!(
+            "query.runtime.graph_completion.stream",
+            from cause,
+            "Graph completion: stream.",
+        ),
+        Self::Receipt(cause) => description!(
             "query.runtime.graph_completion.receipt",
-            InvalidInput,
+            from cause,
             "Graph completion: receipt.",
         ),
     }

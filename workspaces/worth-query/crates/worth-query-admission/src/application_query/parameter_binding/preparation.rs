@@ -127,9 +127,9 @@ crate::query_denial_report!(impl [Stop: std::error::Error + Send + Sync + 'stati
             InvalidInput,
             "Parameter preparation: preparation.",
         ),
-        Self::Parameters(..) => description!(
+        Self::Parameters(cause) => description!(
             "query.admission.parameter_preparation.parameters",
-            InvalidInput,
+            from cause,
             "Parameter preparation: parameters.",
         ),
         Self::AccountingOverflow => description!(

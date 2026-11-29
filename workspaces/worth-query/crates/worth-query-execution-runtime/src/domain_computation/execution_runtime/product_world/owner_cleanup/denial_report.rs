@@ -3,9 +3,9 @@ use super::*;
 worth_query_admission::query_denial_report!(WorthQueryProductBranchOwnerCleanupDenial, denial => {
     use worth_query_admission::query_denial_description as description;
     match denial {
-        Self::Execution(..) => description!(
+        Self::Execution(cause) => description!(
             "query.runtime.product_branch_owner_cleanup.execution",
-            InvalidInput,
+            from cause,
             "Product branch owner cleanup: execution.",
         ),
         Self::CleanupUnavailable => description!(
@@ -79,7 +79,7 @@ impl std::error::Error for WorthQueryProductBranchOwnerCleanupDenial {
     }
 }
 
-worth_query_admission::query_denial_report!(WorthQueryProductBranchOwnerCleanupFailure, _denial => worth_query_admission::query_denial_description!("query.runtime.product_branch_owner_cleanup", Unavailable, "Product branch owner cleanup failed."));
+worth_query_admission::query_denial_report!(WorthQueryProductBranchOwnerCleanupFailure, denial => worth_query_admission::query_denial_description!("query.runtime.product_branch_owner_cleanup", from &denial.denial, "Product branch owner cleanup failed."));
 
 impl std::error::Error for WorthQueryProductBranchOwnerCleanupFailure {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {

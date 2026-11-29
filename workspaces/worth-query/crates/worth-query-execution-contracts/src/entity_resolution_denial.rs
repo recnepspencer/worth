@@ -117,6 +117,47 @@ impl worth_execution::ChargedBytes for WorthQueryEntityResolutionDenial {
     }
 }
 
-worth_query_admission::query_denial_report!(WorthQueryEntityResolutionDenial, _denial => worth_query_admission::query_denial_description!("query.contracts.entity_resolution", InvalidInput, "Entity resolution denied."));
+worth_query_admission::query_denial_report!(WorthQueryEntityResolutionDenial, denial => {
+    use WorthQueryEntityResolutionDenialKind::{Refused, Stopped};
+    use WorthQueryEntityResolutionRefusalKind as Refusal;
+    use worth_query_admission::query_denial_description as describe;
+    match &denial.kind {
+        Stopped(cause) => crate::relational_execution_denial::relational_execution_report(
+            *cause,
+            describe!(@code "query.contracts.entity_resolution"),
+            "Entity resolution stopped during execution.",
+        ),
+        Refused(kind) => match kind {
+            Refusal::UnknownEntity =>
+                describe!("query.contracts.entity_resolution", NotFound, "No entity has this identity."),
+            Refusal::PrimaryGraphNotInstalled | Refusal::FieldNotInstalled =>
+                describe!("query.contracts.entity_resolution", NotFound, "The graph or identity field is not installed."),
+            Refusal::CorruptIdentityIndex =>
+                describe!("query.contracts.entity_resolution", Defect, "The entity identity index is inconsistent."),
+            Refusal::EqualityIndexUnavailable =>
+                describe!("query.contracts.entity_resolution", Unavailable, "The entity identity index is unavailable."),
+            Refusal::CandidateLimitExceeded { .. }
+            | Refusal::ActiveSnapshotCapacityExhausted { .. }
+            | Refusal::SnapshotIdentityExhausted
+            | Refusal::RetentionCapacityExhausted
+            | Refusal::RetentionIdentityExhausted =>
+                describe!("query.contracts.entity_resolution", Exhausted, "Entity resolution exceeded an execution limit."),
+            Refusal::ForeignPhase | Refusal::ForeignResolutionTruth | Refusal::AmbiguousEntity =>
+                describe!("query.contracts.entity_resolution", Conflict, "Entity resolution has conflicting identity or authority."),
+            Refusal::InvalidCandidateLimit | Refusal::ValueEncodingRejected =>
+                describe!("query.contracts.entity_resolution", InvalidInput, "Entity resolution received invalid input."),
+        },
+    }
+});
 
-impl std::error::Error for WorthQueryEntityResolutionDenial {}
+impl std::error::Error for WorthQueryEntityResolutionDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match &self.kind {
+            WorthQueryEntityResolutionDenialKind::Stopped(cause) => Some(cause),
+            WorthQueryEntityResolutionDenialKind::Refused(_) => self
+                .keyed
+                .as_deref()
+                .map(|cause| cause as &dyn std::error::Error),
+        }
+    }
+}

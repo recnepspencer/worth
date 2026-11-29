@@ -61,7 +61,22 @@ impl WorthQueryGraphProviderStepDenial {
     }
 }
 
-worth_query_admission::query_denial_report!(WorthQueryGraphProviderStepDenial, _denial => worth_query_admission::query_denial_description!("query.runtime.graph_provider_step", InvalidInput, "Graph provider step denied."));
+worth_query_admission::query_denial_report!(WorthQueryGraphProviderStepDenial, denial => {
+    use worth_query_admission::query_denial_description as describe;
+    use WorthQueryGraphProviderStepDenialKind as Kind;
+    match denial.kind() {
+        Kind::WorkBudgetExceeded | Kind::ScratchBudgetExceeded | Kind::RetainedBudgetExceeded | Kind::MemoryAllocationFailed =>
+            describe!("query.runtime.graph_provider_step", Exhausted, "The graph provider step exceeded a resource limit."),
+        Kind::ForeignRetainedMemory | Kind::ForeignExecutionAdmission =>
+            describe!("query.runtime.graph_provider_step", Conflict, "Graph provider step authority did not match."),
+        Kind::ProviderFailureLatched | Kind::UnexpectedEffect | Kind::UnexpectedProjection | Kind::MissingProjectionChunk
+        | Kind::MultipleProjectionChunks | Kind::ChunkWidthExceeded | Kind::MultipleExecutionAdmissions
+        | Kind::MultipleCheckpoints | Kind::NoProgress =>
+            describe!("query.runtime.graph_provider_step", Defect, "The graph provider step violated its protocol."),
+        Kind::EffectPostureDenied | Kind::ArtifactAdmissionDenied =>
+            describe!("query.runtime.graph_provider_step", InvalidInput, "The graph provider step exceeded its admitted capabilities."),
+    }
+});
 
 impl std::error::Error for WorthQueryGraphProviderStepDenial {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {

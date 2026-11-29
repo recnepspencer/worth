@@ -92,6 +92,14 @@ impl WorthQueryKeyedEntityRefusal {
     }
 }
 
-worth_query_admission::query_denial_report!(WorthQueryKeyedEntityRefusal, _denial => worth_query_admission::query_denial_description!("query.contracts.keyed_entity", InvalidInput, "Keyed entity denied."));
+worth_query_admission::query_denial_report!(WorthQueryKeyedEntityRefusal, denial => {
+    use worth_query_admission::query_denial_description as describe;
+    match denial.outcome() {
+        WorthQueryKeyedEntityOutcome::NotFound =>
+            describe!("query.contracts.keyed_entity", NotFound, "No entity holds the key."),
+        WorthQueryKeyedEntityOutcome::AlreadyExists =>
+            describe!("query.contracts.keyed_entity", Conflict, "The entity key already exists."),
+    }
+});
 
 impl std::error::Error for WorthQueryKeyedEntityRefusal {}

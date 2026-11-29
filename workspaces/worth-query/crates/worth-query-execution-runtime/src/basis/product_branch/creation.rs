@@ -279,14 +279,14 @@ worth_query_admission::query_denial_report!(WorthQueryProductBranchCreateError, 
             InvalidInput,
             "Product branch create: released original.",
         ),
-        Self::SourceAdmission(..) => description!(
+        Self::SourceAdmission(cause) => description!(
             "query.runtime.product_branch_create.source_admission",
-            InvalidInput,
+            from cause,
             "Product branch create: source admission.",
         ),
-        Self::Creation(..) => description!(
+        Self::Creation(cause) => description!(
             "query.runtime.product_branch_create.creation",
-            InvalidInput,
+            from cause,
             "Product branch create: creation.",
         ),
         Self::ProductUnpublished(..) => description!(

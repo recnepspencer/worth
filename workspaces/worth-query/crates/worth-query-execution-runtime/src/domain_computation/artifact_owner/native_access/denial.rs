@@ -114,7 +114,13 @@ pub(super) const fn denial_detail(kind: WorthQueryArtifactNativeAccessDenialKind
     }
 }
 
-worth_query_admission::query_denial_report!(WorthQueryArtifactNativeAccessDenial, _denial => worth_query_admission::query_denial_description!("query.runtime.artifact_native_access", InvalidInput, "Artifact native access denied."));
+worth_query_admission::query_denial_report!(WorthQueryArtifactNativeAccessDenial, denial => {
+    use worth_query_admission::query_denial_description as describe;
+    match &denial.provider_cause {
+        Some(cause) => describe!("query.runtime.artifact_native_access", from cause, "The provider refused artifact access."),
+        None => describe!("query.runtime.artifact_native_access", InvalidInput, "Artifact native access was refused."),
+    }
+});
 
 impl std::error::Error for WorthQueryArtifactNativeAccessDenial {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {

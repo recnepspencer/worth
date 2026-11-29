@@ -155,9 +155,9 @@ worth_query_admission::query_denial_report!(QueryDispatchJournalDenial, denial =
             Unavailable,
             "Dispatch journal: storage.",
         ),
-        Self::Execution(..) => description!(
+        Self::Execution(cause) => description!(
             "query.contracts.dispatch_journal.execution",
-            InvalidInput,
+            from cause,
             "Dispatch journal: execution.",
         ),
     }

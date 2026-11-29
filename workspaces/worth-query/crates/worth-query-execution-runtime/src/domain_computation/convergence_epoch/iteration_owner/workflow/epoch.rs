@@ -123,4 +123,8 @@ impl std::fmt::Debug for WorthQueryWorkflowConvergenceStartRejection {
     }
 }
 
-impl std::error::Error for WorthQueryWorkflowConvergenceStartRejection {}
+impl std::error::Error for WorthQueryWorkflowConvergenceStartRejection {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.managed_run_rejection())
+    }
+}

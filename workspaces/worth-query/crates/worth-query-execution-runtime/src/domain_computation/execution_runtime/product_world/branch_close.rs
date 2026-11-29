@@ -170,14 +170,14 @@ mod court_doors_for_test;
 worth_query_admission::query_denial_report!(WorthQueryProductBranchCloseDenial, denial => {
     use worth_query_admission::query_denial_description as description;
     match denial {
-        Self::Selection(..) => description!(
+        Self::Selection(cause) => description!(
             "query.runtime.product_branch_close.selection",
-            InvalidInput,
+            from cause,
             "Product branch close: selection.",
         ),
-        Self::Request(..) => description!(
+        Self::Request(cause) => description!(
             "query.runtime.product_branch_close.request",
-            InvalidInput,
+            from cause,
             "Product branch close: request.",
         ),
         Self::OwnerUnavailable => description!(
@@ -200,9 +200,9 @@ worth_query_admission::query_denial_report!(WorthQueryProductBranchCloseDenial, 
             Exhausted,
             "Product branch close: cleanup capacity exhausted.",
         ),
-        Self::OwnerCleanupPending(..) => description!(
+        Self::OwnerCleanupPending(cause) => description!(
             "query.runtime.product_branch_close.owner_cleanup_pending",
-            Indeterminate,
+            from cause,
             "Product branch close: owner cleanup pending.",
         ),
     }

@@ -131,12 +131,43 @@ impl std::error::Error for WorthQueryProviderSessionCommitStop {
     }
 }
 
-worth_query_admission::query_denial_report!(WorthQueryProviderSessionCommitDeferred, _denial => worth_query_admission::query_denial_description!("query.runtime.provider_session_commit_deferred", Unavailable, "Provider session commit deferred denied."));
+worth_query_admission::query_denial_report!(WorthQueryProviderSessionCommitDeferred, denial => {
+    use WorthQueryProviderSessionCommitDeferredKind as Kind;
+    use worth_execution::report::{Disposition, RetryHint};
+    use worth_query_admission::query_denial_description as describe;
+    use worth_query_execution_contracts::facade::RelationalCommitStop;
+
+    match &denial.kind {
+        Kind::RelationalDeferred(cause) => describe!(
+            "query.runtime.provider_session_commit_deferred", from &RelationalCommitStop::Deferred(*cause),
+            "Relational deferred the provider session commit.",
+        ),
+        Kind::SourceCurrentnessRaced(_) => describe!(
+            "query.runtime.provider_session_commit_deferred", Conflict,
+            "Source currentness changed during the provider session commit.",
+        ).with_disposition(Disposition::Retry(RetryHint::AfterBasisAdvance)),
+        Kind::RequiredPrerequisitePending(_) => describe!(
+            "query.runtime.provider_session_commit_deferred", Unavailable,
+            "A prerequisite for the provider session commit is pending.",
+        ),
+    }
+});
 
 impl std::error::Error for WorthQueryProviderSessionCommitDeferred {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.prerequisite_denial
-            .as_ref()
-            .map(|cause| cause as &(dyn std::error::Error + 'static))
+        use worth_relational::facade::mvcc::{
+            CompanionPreflightStop, RelationalPublicationDeferred,
+        };
+        match &self.kind {
+            WorthQueryProviderSessionCommitDeferredKind::RelationalDeferred(
+                RelationalPublicationDeferred::CompanionPreflight(
+                    CompanionPreflightStop::Execution(cause),
+                ),
+            ) => Some(cause),
+            _ => self
+                .prerequisite_denial
+                .as_ref()
+                .map(|cause| cause as &dyn std::error::Error),
+        }
     }
 }

@@ -8,9 +8,9 @@ crate::query_denial_report!(impl [Stop: std::error::Error + Send + Sync + 'stati
             InvalidInput,
             "Graph work review admission: admission.",
         ),
-        Self::Denial(..) => description!(
+        Self::Denial(cause) => description!(
             "query.admission.graph_work_review_admission.denial",
-            InvalidInput,
+            from cause,
             "Graph work review admission: denial.",
         ),
         Self::AccountingOverflow => description!(
@@ -41,9 +41,9 @@ crate::query_denial_report!(impl [Stop: std::error::Error + Send + Sync + 'stati
             InvalidInput,
             "Graph work capacity admission: admission.",
         ),
-        Self::Denial(..) => description!(
+        Self::Denial(cause) => description!(
             "query.admission.graph_work_capacity_admission.denial",
-            InvalidInput,
+            from cause,
             "Graph work capacity admission: denial.",
         ),
         Self::AccountingOverflow => description!(

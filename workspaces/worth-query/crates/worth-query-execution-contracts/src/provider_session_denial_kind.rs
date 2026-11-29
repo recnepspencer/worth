@@ -167,9 +167,9 @@ worth_query_admission::query_denial_report!(WorthQueryProviderSessionDenialKind,
             Conflict,
             "Provider session denial: resource envelope mismatch.",
         ),
-        Self::ExecutionResource { .. } => description!(
+        Self::ExecutionResource { denial, .. } => description!(
             "query.contracts.provider_session_denial.execution_resource",
-            InvalidInput,
+            from denial,
             "Provider session denial: execution resource.",
         ),
         Self::ExecutionNestedPatternStopped { .. } => description!(
@@ -248,9 +248,9 @@ worth_query_admission::query_denial_report!(WorthQueryProviderSessionDenialKind,
             InvalidInput,
             "Provider session denial: provider rejected.",
         ),
-        Self::OutputCorrespondenceMismatch { .. } => description!(
+        Self::OutputCorrespondenceMismatch { cause } => description!(
             "query.contracts.provider_session_denial.output_correspondence_mismatch",
-            Conflict,
+            from cause,
             "Provider session denial: output correspondence mismatch.",
         ),
         Self::ProviderPanicked => description!(

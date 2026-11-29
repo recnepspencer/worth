@@ -235,14 +235,14 @@ impl std::error::Error for WorthQueryManagedComputationInterruption {}
 worth_query_admission::query_denial_report!(WorthQueryManagedComputationCheckpointDenial, denial => {
     use worth_query_admission::query_denial_description as description;
     match denial {
-        Self::Resource(..) => description!(
+        Self::Resource(cause) => description!(
             "query.contracts.managed_computation_checkpoint.resource",
-            InvalidInput,
+            from cause,
             "Managed computation checkpoint: resource.",
         ),
-        Self::Interrupted(..) => description!(
+        Self::Interrupted(cause) => description!(
             "query.contracts.managed_computation_checkpoint.interrupted",
-            InvalidInput,
+            from cause,
             "Managed computation checkpoint: interrupted.",
         ),
         Self::NestedPatternStopped => description!(
@@ -276,14 +276,14 @@ worth_query_admission::query_denial_report!(impl [Stopped: std::fmt::Debug + Sen
             Defect,
             "Managed computation: panicked.",
         ),
-        Self::Resource(..) => description!(
+        Self::Resource(cause) => description!(
             "query.contracts.managed_computation.resource",
-            InvalidInput,
+            from cause,
             "Managed computation: resource.",
         ),
-        Self::Interrupted(..) => description!(
+        Self::Interrupted(cause) => description!(
             "query.contracts.managed_computation.interrupted",
-            InvalidInput,
+            from cause,
             "Managed computation: interrupted.",
         ),
         Self::NestedPatternStopped => description!(

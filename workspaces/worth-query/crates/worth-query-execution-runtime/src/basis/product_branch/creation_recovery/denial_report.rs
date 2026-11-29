@@ -38,9 +38,9 @@ worth_query_admission::query_denial_report!(WorthQueryProductBranchRecoveryDenia
             InvalidInput,
             "Product branch recovery: recovered custody required.",
         ),
-        Self::Execution(..) => description!(
+        Self::Execution(cause) => description!(
             "query.runtime.product_branch_recovery.execution",
-            InvalidInput,
+            from cause,
             "Product branch recovery: execution.",
         ),
         Self::OwnerUnavailable => description!(
@@ -123,7 +123,7 @@ impl std::error::Error for WorthQueryProductBranchRecoveryDenial {
     }
 }
 
-worth_query_admission::query_denial_report!(WorthQueryProductBranchCreationRecoveryFailure, _denial => worth_query_admission::query_denial_description!("query.runtime.product_branch_creation_recovery", Unavailable, "Product branch creation recovery failed."));
+worth_query_admission::query_denial_report!(WorthQueryProductBranchCreationRecoveryFailure, denial => worth_query_admission::query_denial_description!("query.runtime.product_branch_creation_recovery", from &denial.denial, "Product branch creation recovery failed."));
 
 impl std::error::Error for WorthQueryProductBranchCreationRecoveryFailure {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
@@ -134,14 +134,14 @@ impl std::error::Error for WorthQueryProductBranchCreationRecoveryFailure {
 worth_query_admission::query_denial_report!(WorthQueryProductBranchCreationRecoveryReleaseFailure, denial => {
     use worth_query_admission::query_denial_description as description;
     match denial {
-        Self::Recovery(..) => description!(
+        Self::Recovery(cause) => description!(
             "query.runtime.product_branch_creation_recovery_release.recovery",
-            InvalidInput,
+            from cause,
             "Product branch creation recovery release: recovery.",
         ),
-        Self::OwnerCleanup(..) => description!(
+        Self::OwnerCleanup(cause) => description!(
             "query.runtime.product_branch_creation_recovery_release.owner_cleanup",
-            InvalidInput,
+            from cause,
             "Product branch creation recovery release: owner cleanup.",
         ),
     }

@@ -149,9 +149,9 @@ worth_query_admission::query_denial_report!(WorthQueryProductBranchCreationDenia
             "Execution could not fund branch creation coordination.",
             cause,
         ),
-        Self::Activation(_) => description!(
+        Self::Activation(cause) => description!(
             "query.runtime.product_branch_creation.activation",
-            Unavailable,
+            from cause,
             "The Query branch activation was refused.",
         ),
         Self::ProgramSource(_) => description!(

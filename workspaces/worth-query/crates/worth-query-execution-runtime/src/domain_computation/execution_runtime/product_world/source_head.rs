@@ -113,9 +113,9 @@ worth_query_admission::query_denial_report!(WorthQuerySourceHeadDenial, denial =
     use worth_query_admission::query_denial_description as description;
     match denial {
         Self::Native(..) => description!("query.runtime.source_head.native", InvalidInput, "Source head: native."),
-        Self::ForeignPhase(..) => description!(
+        Self::ForeignPhase(cause) => description!(
             "query.runtime.source_head.foreign_phase",
-            Conflict,
+            from cause,
             "Source head: foreign phase.",
         ),
     }

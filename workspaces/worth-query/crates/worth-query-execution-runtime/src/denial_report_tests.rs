@@ -1,6 +1,7 @@
 use crate::domain_computation::execution_runtime::product_world::WorthQueryProductBranchCreationDenial;
 use crate::domain_computation::{WorthQueryGraphCompletionDenial, WorthQueryGraphProviderFailure};
 use worth_execution::report::{DenialClass, DiagnosticDetail, ReportDetail, Reportable};
+use worth_execution::ReportProjection;
 use worth_execution::{MapKernelStop, WorkCeilingDenial};
 use worth_runtime_world::facade::{RuntimeWorldBranchAdmissionDenial, RuntimeWorldServiceDenial};
 
@@ -243,5 +244,73 @@ fn activation_registry_capacity_overflow_keeps_the_reservation_error() {
             .chain()
             .len(),
         2
+    );
+}
+
+#[test]
+fn managed_index_session_preserves_product_activation_metadata_and_sources() {
+    use crate::basis::WorthQueryProductBranchAdmissionDenial as Product;
+    use crate::domain_computation::provider_session::graph_obligation::WorthQueryManagedIndexSessionDenial as Session;
+    use std::error::Error;
+    use worth_execution::report::{Disposition, RetryHint};
+    use worth_query_execution_contracts::facade::WorthQueryProductActivationDenial as Activation;
+
+    for (cause, class, disposition) in [
+        (
+            Activation::UnknownProductBranch,
+            DenialClass::NotFound,
+            Disposition::Final,
+        ),
+        (
+            Activation::PublicationInProgress,
+            DenialClass::Conflict,
+            Disposition::Retry(RetryHint::AfterBackoff),
+        ),
+        (
+            Activation::RegistryUnavailable,
+            DenialClass::Unavailable,
+            Disposition::Final,
+        ),
+    ] {
+        let denial = Session::Product(Product::from(cause.clone()));
+        let report = denial.to_operator_report(DiagnosticDetail::Redacted);
+        assert_eq!(report.denial_class(), class);
+        assert_eq!(report.disposition(), disposition);
+        let product = denial.source().unwrap().downcast_ref::<Product>().unwrap();
+        assert_eq!(
+            product.source().unwrap().downcast_ref::<Activation>(),
+            Some(&cause),
+        );
+        assert_eq!(report.chain().len(), 2);
+        assert!(report
+            .chain()
+            .iter()
+            .all(|frame| frame.detail() == &ReportDetail::Withheld));
+    }
+}
+
+#[test]
+fn managed_index_session_preserves_execution_metadata_and_sources() {
+    use crate::domain_computation::provider_session::graph_obligation::WorthQueryManagedIndexSessionDenial as Session;
+    use std::error::Error;
+    use worth_execution::report::Disposition;
+    use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
+
+    let denial = Session::Execution(Cause::DeadlineElapsed);
+    let report = denial.to_operator_report(DiagnosticDetail::Redacted);
+    assert_eq!(report.denial_class(), DenialClass::DeadlineElapsed);
+    assert_eq!(report.disposition(), Disposition::Final);
+    assert_eq!(
+        denial.source().unwrap().downcast_ref::<Cause>(),
+        Some(&Cause::DeadlineElapsed)
+    );
+
+    let denial = Session::Request(WorkCeilingDenial::Panicked);
+    let report = denial.to_operator_report(DiagnosticDetail::Redacted);
+    assert_eq!(report.denial_class(), DenialClass::Defect);
+    assert_eq!(report.disposition(), Disposition::Escalate);
+    assert_eq!(
+        denial.source().unwrap().downcast_ref::<WorkCeilingDenial>(),
+        Some(&WorkCeilingDenial::Panicked)
     );
 }

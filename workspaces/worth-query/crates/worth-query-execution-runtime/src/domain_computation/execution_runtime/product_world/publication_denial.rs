@@ -48,9 +48,9 @@ worth_query_admission::query_denial_report!(impl [Refusal: std::fmt::Debug + Sen
             Conflict,
             "Product publication: clock mismatch.",
         ),
-        Self::Stopped(..) => description!(
+        Self::Stopped(cause) => description!(
             "query.runtime.product_publication.stopped",
-            InvalidInput,
+            from cause,
             "Product publication: stopped.",
         ),
         Self::Refused(..) => description!(

@@ -45,6 +45,19 @@ impl WorthQueryConvergenceAdmissionDenial {
     }
 }
 
-crate::query_denial_report!(WorthQueryConvergenceAdmissionDenial, _denial => crate::query_denial_description!("query.admission.convergence_admission", InvalidInput, "Convergence admission denied."));
+crate::query_denial_report!(WorthQueryConvergenceAdmissionDenial, denial => {
+    use WorthQueryConvergenceAdmissionDenialKind as Kind;
+    use crate::query_denial_description as describe;
+    match denial.kind() {
+        Kind::ForeignInstalledAuthorities | Kind::AmbiguousWorkflowEvidence | Kind::ArtifactContractMismatch =>
+            describe!("query.admission.convergence_admission", Conflict, "Convergence admission authority or evidence did not match."),
+        Kind::OperationEvidenceNotInstalled =>
+            describe!("query.admission.convergence_admission", NotFound, "Convergence operation evidence is not installed."),
+        Kind::MissingCandidateSearch =>
+            describe!("query.admission.convergence_admission", Unavailable, "Convergence candidate search is unavailable."),
+        Kind::NonIterativeContract =>
+            describe!("query.admission.convergence_admission", InvalidInput, "Convergence admission requires an iterative contract."),
+    }
+});
 
 impl std::error::Error for WorthQueryConvergenceAdmissionDenial {}

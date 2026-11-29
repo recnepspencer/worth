@@ -76,14 +76,14 @@ impl From<super::session::WorthQueryManagedGraphReadDenial>
 worth_query_admission::query_denial_report!(WorthQueryInspectionReadTerminalDenial, denial => {
     use worth_query_admission::query_denial_description as description;
     match denial {
-        Self::Request(..) => description!(
+        Self::Request(cause) => description!(
             "query.runtime.inspection_read_terminal.request",
-            InvalidInput,
+            from cause,
             "Inspection read terminal: request.",
         ),
-        Self::Read(..) => description!(
+        Self::Read(cause) => description!(
             "query.runtime.inspection_read_terminal.read",
-            InvalidInput,
+            from cause,
             "Inspection read terminal: read.",
         ),
     }

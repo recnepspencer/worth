@@ -42,6 +42,7 @@ worth_query_admission::query_denial_report!(
 );
 
 worth_query_admission::query_denial_report!(WorthQueryProductActivationRefusalKind, denial => {
+    use worth_execution::report::{Disposition, RetryHint};
     use worth_query_admission::query_denial_description as description;
     match denial {
         Self::CapacityExhausted => description!(
@@ -71,9 +72,9 @@ worth_query_admission::query_denial_report!(WorthQueryProductActivationRefusalKi
         ),
         Self::PublicationInProgress => description!(
             "query.contracts.product_activation.publication_in_progress",
-            InvalidInput,
+            Conflict,
             "Product activation: publication in progress.",
-        ),
+        ).with_disposition(Disposition::Retry(RetryHint::AfterBackoff)),
         Self::ProgramSupportUnavailable => description!(
             "query.contracts.product_activation.program_support_unavailable",
             Unavailable,

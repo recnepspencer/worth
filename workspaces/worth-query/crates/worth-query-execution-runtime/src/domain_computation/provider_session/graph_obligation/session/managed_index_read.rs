@@ -262,24 +262,24 @@ impl<'request, 'authority> WorthQueryManagedIndexSelectionProof<'_, 'request, 'a
 worth_query_admission::query_denial_report!(WorthQueryManagedIndexSessionDenial, denial => {
     use worth_query_admission::query_denial_description as description;
     match denial {
-        Self::Request(..) => description!(
+        Self::Request(cause) => description!(
             "query.runtime.managed_index_session.request",
-            InvalidInput,
+            from cause,
             "Managed index session: request.",
         ),
-        Self::Interrupted(..) => description!(
+        Self::Interrupted(cause) => description!(
             "query.runtime.managed_index_session.interrupted",
-            InvalidInput,
+            from cause,
             "Managed index session: interrupted.",
         ),
-        Self::Execution(..) => description!(
-            "query.runtime.managed_index_session.execution",
-            InvalidInput,
-            "Managed index session: execution.",
+        Self::Execution(cause) => worth_query_execution_contracts::facade::relational_execution_report(
+            *cause,
+            description!(@code "query.runtime.managed_index_session.execution"),
+            "Managed index session execution stopped.",
         ),
-        Self::Parent(..) => description!(
+        Self::Parent(cause) => description!(
             "query.runtime.managed_index_session.parent",
-            InvalidInput,
+            from cause,
             "Managed index session: parent.",
         ),
         Self::AuthorityMismatch => description!(
@@ -287,9 +287,9 @@ worth_query_admission::query_denial_report!(WorthQueryManagedIndexSessionDenial,
             Conflict,
             "Managed index session: authority mismatch.",
         ),
-        Self::Product(..) => description!(
+        Self::Product(cause) => description!(
             "query.runtime.managed_index_session.product",
-            InvalidInput,
+            from cause,
             "Managed index session: product.",
         ),
         Self::ForeignReadIntent => description!(
@@ -306,10 +306,9 @@ impl std::error::Error for WorthQueryManagedIndexSessionDenial {
             Self::Request(cause) => Some(cause),
             Self::Interrupted(cause) => Some(cause),
             Self::Parent(cause) => Some(cause),
-            Self::Execution(..)
-            | Self::AuthorityMismatch
-            | Self::Product(..)
-            | Self::ForeignReadIntent => None,
+            Self::Execution(cause) => Some(cause),
+            Self::Product(cause) => Some(cause),
+            Self::AuthorityMismatch | Self::ForeignReadIntent => None,
         }
     }
 }

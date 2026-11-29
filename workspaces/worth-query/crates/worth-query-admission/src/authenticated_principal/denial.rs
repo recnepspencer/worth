@@ -77,10 +77,38 @@ impl WorthQueryAuthenticationDenial {
     }
 }
 
-crate::query_denial_report!(WorthQueryAuthenticationAdapterFailure, _denial => crate::query_denial_description!("query.admission.authentication_adapter", Authorization, "Authentication adapter failed."));
+crate::query_denial_report!(WorthQueryAuthenticationAdapterFailure, denial => {
+    use crate::query_denial_description as describe;
+    use WorthQueryAuthenticationAdapterFailureKind as Kind;
+    match denial.kind {
+        Kind::Cancelled => describe!("query.admission.authentication_adapter", Cancelled, "Authentication was cancelled."),
+        Kind::DeadlineExceeded => describe!("query.admission.authentication_adapter", DeadlineElapsed, "The authentication deadline elapsed."),
+        Kind::ClockUnavailable(_) | Kind::DependencyUnavailable =>
+            describe!("query.admission.authentication_adapter", Unavailable, "An authentication dependency is unavailable."),
+        Kind::ProtocolViolation => describe!("query.admission.authentication_adapter", Defect, "The authentication adapter violated its protocol."),
+        Kind::CredentialRejected | Kind::CredentialExpired | Kind::CredentialRevoked | Kind::BindingMismatch =>
+            describe!("query.admission.authentication_adapter", Authorization, "The authentication adapter rejected the credential."),
+    }
+});
 
 impl std::error::Error for WorthQueryAuthenticationAdapterFailure {}
 
-crate::query_denial_report!(WorthQueryAuthenticationDenial, _denial => crate::query_denial_description!("query.admission.authentication", Authorization, "Authentication denied."));
+crate::query_denial_report!(WorthQueryAuthenticationDenial, denial => {
+    use crate::query_denial_description as describe;
+    use WorthQueryAuthenticationDenialKind as Kind;
+    match denial.kind {
+        Kind::AdapterFailed(kind) => describe!(
+            "query.admission.authentication",
+            from &WorthQueryAuthenticationAdapterFailure::new(kind),
+            "The authentication adapter stopped.",
+        ),
+        Kind::Cancelled => describe!("query.admission.authentication", Cancelled, "Authentication was cancelled."),
+        Kind::DeadlineExceeded => describe!("query.admission.authentication", DeadlineElapsed, "The authentication deadline elapsed."),
+        Kind::ClockUnavailable(_) => describe!("query.admission.authentication", Unavailable, "The authentication clock is unavailable."),
+        Kind::ForeignClock => describe!("query.admission.authentication", Conflict, "The authentication clock belongs to a different authority."),
+        Kind::AudienceMismatch | Kind::MethodMismatch | Kind::ValidationTimeInFuture | Kind::Expired =>
+            describe!("query.admission.authentication", Authorization, "The authentication evidence was refused."),
+    }
+});
 
 impl std::error::Error for WorthQueryAuthenticationDenial {}

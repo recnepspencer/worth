@@ -80,4 +80,13 @@ impl std::fmt::Display for WorthQueryManagedWorkflowRunAdmissionFailure {
     }
 }
 
-impl std::error::Error for WorthQueryManagedWorkflowRunAdmissionFailure {}
+impl std::error::Error for WorthQueryManagedWorkflowRunAdmissionFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        use WorthQueryManagedWorkflowRunAdmissionFailureKind::ReadExecution;
+        match &self.kind {
+            ReadExecution(Ok(cause)) => Some(cause),
+            ReadExecution(Err(cause)) => Some(cause),
+            _ => None,
+        }
+    }
+}

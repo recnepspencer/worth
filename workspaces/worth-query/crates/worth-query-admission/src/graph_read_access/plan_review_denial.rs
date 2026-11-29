@@ -38,6 +38,40 @@ impl WorthQueryGraphReadPlanReviewDenial {
     }
 }
 
-crate::query_denial_report!(WorthQueryGraphReadPlanReviewDenial, _denial => crate::query_denial_description!("query.admission.graph_read_plan_review", InvalidInput, "Graph read plan review denied."));
+crate::query_denial_report!(WorthQueryGraphReadPlanReviewDenial, denial => {
+    denial.kind.report_description()
+});
 
-impl std::error::Error for WorthQueryGraphReadPlanReviewDenial {}
+impl std::error::Error for WorthQueryGraphReadPlanReviewDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.kind)
+    }
+}
+
+crate::query_denial_report!(WorthQueryGraphReadPlanReviewDenialKind, denial => {
+    use crate::query_denial_description as describe;
+    match denial {
+        Self::RequiredAsyncMaterialization => describe!(
+            "query.admission.graph_read_plan_review",
+            Unavailable,
+            "The graph read requires asynchronous materialization.",
+        ),
+        Self::RequiredAccessCapabilityRegistration => describe!(
+            "query.admission.graph_read_plan_review",
+            Unavailable,
+            "The graph read requires a registered access capability.",
+        ),
+        Self::RequiredPersistentIndex => describe!(
+            "query.admission.graph_read_plan_review",
+            Unavailable,
+            "The graph read requires an installed persistent index.",
+        ),
+        Self::UnsupportedGraphIndexSupport => describe!(
+            "query.admission.graph_read_plan_review",
+            InvalidInput,
+            "The graph read does not support the requested index.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryGraphReadPlanReviewDenialKind {}

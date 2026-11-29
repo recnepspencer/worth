@@ -38,9 +38,9 @@ worth_query_admission::query_denial_report!(HomeSourceAttachmentDenial, denial =
             Conflict,
             "Home source attachment: foreign installed native.",
         ),
-        Self::Installation(..) => description!(
+        Self::Installation(cause) => description!(
             "query.runtime.home_source_attachment.installation",
-            InvalidInput,
+            from cause,
             "Home source attachment: installation.",
         ),
     }

@@ -84,6 +84,9 @@ impl WorthQueryProductBranchAdmissionDenial {
             Self::Stopped(stop) => Err(stop),
             Self::Refused(refusal) => Ok(refusal),
             Self::BridgeBasis(_) => Ok(Refusal::BridgeSourceUnavailable),
+            Self::Activation(crate::product_activation_denial::WorthQueryProductActivationDenial::PublicationInProgress) => {
+                Ok(Refusal::ProductActivationUnavailable)
+            }
             Self::Activation(cause) => Ok(Refusal::ProductActivationRefused(cause.kind())),
         }
     }
@@ -93,7 +96,9 @@ impl WorthQueryProductBranchAdmissionDenial {
             Self::Stopped(_) => false,
             Self::Refused(kind) => kind.is_transient(),
             Self::BridgeBasis(_) => true,
-            Self::Activation(_) => false,
+            Self::Activation(cause) => matches!(
+                cause, crate::product_activation_denial::WorthQueryProductActivationDenial::PublicationInProgress
+            ),
         }
     }
 }
@@ -119,20 +124,7 @@ impl From<crate::product_activation_denial::WorthQueryProductActivationDenial>
     for WorthQueryProductBranchAdmissionDenial
 {
     fn from(denial: crate::product_activation_denial::WorthQueryProductActivationDenial) -> Self {
-        use crate::product_activation_denial::WorthQueryProductActivationDenial as Activation;
-        use WorthQueryProductBranchAdmissionRefusalKind as Refusal;
-
-        match denial {
-            Activation::PublicationInProgress => {
-                Self::Refused(Refusal::ProductActivationUnavailable)
-            }
-            Activation::CapacityExhausted
-            | Activation::AllocationRejected(_)
-            | Activation::UnknownProductBranch
-            | Activation::RegistryUnavailable
-            | Activation::GateUnavailable
-            | Activation::ProgramSupportUnavailable => Self::Activation(denial),
-        }
+        Self::Activation(denial)
     }
 }
 
@@ -200,7 +192,7 @@ worth_query_admission::query_denial_report!(WorthQueryProductBranchAdmissionRefu
         ),
         Self::ObservationStatePoisoned => description!(
             "query.contracts.product_branch_admission_refusal.observation_state_poisoned",
-            InvalidInput,
+            Defect,
             "Product branch admission refusal: observation state poisoned.",
         ),
         Self::OwnerUnavailable => description!(
@@ -260,9 +252,9 @@ worth_query_admission::query_denial_report!(WorthQueryProductBranchAdmissionRefu
             Unavailable,
             "Product branch admission refusal: product activation unavailable.",
         ),
-        Self::ProductActivationRefused(_) => description!(
+        Self::ProductActivationRefused(cause) => description!(
             "query.contracts.product_branch_admission_refusal.product_activation_refused",
-            InvalidInput,
+            from cause,
             "Product branch admission refusal: product activation refused.",
         ),
         Self::RelationalBasisUnavailable => description!(

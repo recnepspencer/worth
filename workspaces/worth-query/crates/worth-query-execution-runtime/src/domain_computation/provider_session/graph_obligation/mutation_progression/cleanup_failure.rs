@@ -173,4 +173,11 @@ impl std::fmt::Display for WorthQueryMutationCleanupFailure {
     }
 }
 
-impl std::error::Error for WorthQueryMutationCleanupFailure {}
+impl std::error::Error for WorthQueryMutationCleanupFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match &self.custody {
+            Custody::Native(failure) => Some(failure),
+            Custody::Affinity(_) | Custody::Completion(_) | Custody::Released { .. } => None,
+        }
+    }
+}

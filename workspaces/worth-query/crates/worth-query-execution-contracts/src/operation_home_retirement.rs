@@ -26,9 +26,9 @@ worth_query_admission::query_denial_report!(WorthQueryOperationHomeRetirementDen
             InvalidInput,
             "Operation home retirement: unsupported.",
         ),
-        Self::Execution(..) => description!(
+        Self::Execution(cause) => description!(
             "query.contracts.operation_home_retirement.execution",
-            InvalidInput,
+            from cause,
             "Operation home retirement: execution.",
         ),
     }

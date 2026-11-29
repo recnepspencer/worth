@@ -45,34 +45,34 @@ impl From<CausalInspectionMaterializationError> for CausalInspectionConstruction
 worth_query_admission::query_denial_report!(CausalInspectionConstructionStop, denial => {
     use worth_query_admission::query_denial_description as description;
     match denial {
-        Self::Digest(..) => description!(
+        Self::Digest(cause) => description!(
             "query.diagnostics.causal_inspection_construction.digest",
-            InvalidInput,
+            from cause,
             "Causal inspection construction: digest.",
         ),
-        Self::Bridge(..) => description!(
+        Self::Bridge(cause) => description!(
             "query.diagnostics.causal_inspection_construction.bridge",
-            InvalidInput,
+            from cause,
             "Causal inspection construction: bridge.",
         ),
-        Self::Anchor(..) => description!(
+        Self::Anchor(cause) => description!(
             "query.diagnostics.causal_inspection_construction.anchor",
-            InvalidInput,
+            from cause,
             "Causal inspection construction: anchor.",
         ),
-        Self::Request(..) => description!(
+        Self::Request(cause) => description!(
             "query.diagnostics.causal_inspection_construction.request",
-            InvalidInput,
+            from cause,
             "Causal inspection construction: request.",
         ),
-        Self::ReferenceIndex(..) => description!(
+        Self::ReferenceIndex(cause) => description!(
             "query.diagnostics.causal_inspection_construction.reference_index",
-            InvalidInput,
+            from cause,
             "Causal inspection construction: reference index.",
         ),
-        Self::Materialization(..) => description!(
+        Self::Materialization(cause) => description!(
             "query.diagnostics.causal_inspection_construction.materialization",
-            InvalidInput,
+            from cause,
             "Causal inspection construction: materialization.",
         ),
     }

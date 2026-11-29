@@ -103,9 +103,9 @@ impl std::error::Error for CausalInspectionBasisMismatch {}
 worth_query_admission::query_denial_report!(CausalInspectionPlanError, denial => {
     use worth_query_admission::query_denial_description as describe;
     match denial {
-        Self::Construction(_) => describe!(
+        Self::Construction(cause) => describe!(
             "query.diagnostics.causal_inspection_plan.construction",
-            Unavailable,
+            from cause,
             "Inspection plan construction stopped.",
         ),
         Self::BasisMismatch(cause) => cause.report_description(),

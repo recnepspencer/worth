@@ -66,9 +66,9 @@ impl From<worth_execution::ExecutionOrderedMapDenial> for WorthQueryManagedIndex
 worth_query_admission::query_denial_report!(WorthQueryManagedIndexStop, denial => {
     use worth_query_admission::query_denial_description as description;
     match denial {
-        Self::Projection(..) => description!(
+        Self::Projection(cause) => description!(
             "query.contracts.managed_index.projection",
-            InvalidInput,
+            from cause,
             "Managed index: projection.",
         ),
         Self::Content(..) => description!("query.contracts.managed_index.content", InvalidInput, "Managed index: content."),
@@ -122,7 +122,11 @@ worth_query_admission::query_denial_report!(WorthQueryManagedIndexStop, denial =
             Conflict,
             "Managed index: foreign summary source.",
         ),
-        Self::Request(..) => description!("query.contracts.managed_index.request", InvalidInput, "Managed index: request."),
+        Self::Request(cause) => description!(
+            "query.contracts.managed_index.request",
+            from cause,
+            "Managed index: request.",
+        ),
         Self::Storage(..) => description!("query.contracts.managed_index.storage", Unavailable, "Managed index: storage."),
         Self::MaterialStorage(..) => description!(
             "query.contracts.managed_index.material_storage",
@@ -253,9 +257,9 @@ impl std::error::Error for WorthQueryManagedIndexStop {
 worth_query_admission::query_denial_report!(impl [Domain: std::error::Error + Send + Sync + 'static] WorthQueryManagedIndexProviderStop<Domain>, denial => {
     use worth_query_admission::query_denial_description as description;
     match denial {
-        Self::Controlled(..) => description!(
+        Self::Controlled(cause) => description!(
             "query.contracts.managed_index_provider.controlled",
-            InvalidInput,
+            from cause,
             "Managed index provider: controlled.",
         ),
         Self::Domain(..) => description!(

@@ -153,7 +153,7 @@ worth_query_admission::query_denial_report!(WorthQueryRelationPreImageDenial, de
 
 impl std::error::Error for WorthQueryRelationPreImageDenial {}
 
-worth_query_admission::query_denial_report!(WorthQueryRelationPreImageFailure, _denial => worth_query_admission::query_denial_description!("query.contracts.relation_preimage", Unavailable, "Relation preimage failed."));
+worth_query_admission::query_denial_report!(WorthQueryRelationPreImageFailure, denial => worth_query_admission::query_denial_description!("query.contracts.relation_preimage", from &denial.kind, "Relation preimage failed."));
 
 impl std::error::Error for WorthQueryRelationPreImageFailure {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {

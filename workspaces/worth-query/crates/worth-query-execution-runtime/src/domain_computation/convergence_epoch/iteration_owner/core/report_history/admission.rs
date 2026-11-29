@@ -218,9 +218,9 @@ fn domain_report_failure(
 worth_query_admission::query_denial_report!(WorthQueryConvergenceReportAdmissionFailure, denial => {
     use worth_query_admission::query_denial_description as description;
     match denial {
-        Self::Epoch(..) => description!(
+        Self::Epoch(cause) => description!(
             "query.runtime.convergence_report_admission.epoch",
-            InvalidInput,
+            from cause,
             "Convergence report admission: epoch.",
         ),
     }

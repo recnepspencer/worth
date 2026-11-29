@@ -51,14 +51,24 @@ macro_rules! query_denial_report {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! query_denial_description {
+    (@code $code:literal) => {
+        const {
+            match $crate::integration::denial_report::report::ReportCode::new($code) {
+                Ok(code) => code,
+                Err(_) => panic!("invalid Query report code"),
+            }
+        }
+    };
+    ($code:literal, from $cause:expr, $summary:literal $(,)?) => {
+        $crate::integration::denial_report::DenialDescription::from_cause(
+            $crate::query_denial_description!(@code $code),
+            $summary,
+            $cause,
+        )
+    };
     ($code:literal, $class:ident, $summary:literal $(,)?) => {
         $crate::integration::denial_report::DenialDescription::new(
-            const {
-                match $crate::integration::denial_report::report::ReportCode::new($code) {
-                    Ok(code) => code,
-                    Err(_) => panic!("invalid Query report code"),
-                }
-            },
+            $crate::query_denial_description!(@code $code),
             $crate::integration::denial_report::report::DenialClass::$class,
             $summary,
         )

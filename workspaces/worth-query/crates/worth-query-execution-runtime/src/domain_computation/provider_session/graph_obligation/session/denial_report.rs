@@ -31,9 +31,9 @@ impl std::error::Error for WorthQueryManagedGraphWorkSessionStartDenial {}
 worth_query_admission::query_denial_report!(WorthQueryManagedGraphReadDenial, denial => {
     use worth_query_admission::query_denial_description as description;
     match denial {
-        Self::RequestStop(..) => description!(
+        Self::RequestStop(cause) => description!(
             "query.runtime.managed_graph_read.request_stop",
-            InvalidInput,
+            from cause,
             "Managed graph read: request stop.",
         ),
         Self::SnapshotUnavailable => description!(

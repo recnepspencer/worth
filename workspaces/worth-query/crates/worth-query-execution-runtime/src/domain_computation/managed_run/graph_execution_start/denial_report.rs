@@ -15,15 +15,15 @@ impl<Lane: StartLane + 'static> std::error::Error for GraphStartFailure<Lane> {
 worth_query_admission::query_denial_report!(GraphStartCause, denial => {
     use worth_query_admission::query_denial_description as description;
     match denial {
-        Self::Binding(..) => description!(
+        Self::Binding(cause) => description!(
             "query.runtime.graph_start_cause.binding",
-            InvalidInput,
+            from cause,
             "Graph start cause: binding.",
         ),
         Self::StepContract(cause) => cause.report_description(),
-        Self::Artifact(..) => description!(
+        Self::Artifact(cause) => description!(
             "query.runtime.graph_start_cause.artifact",
-            InvalidInput,
+            from cause,
             "Graph start cause: artifact.",
         ),
     }
@@ -45,12 +45,12 @@ worth_query_admission::query_denial_report!(
         use worth_query_admission::query_denial_description as describe;
         match &denial.cause {
             Some(GraphStartCause::StepContract(cause)) => cause.report_description(),
-            Some(GraphStartCause::Binding(_)) => describe!(
-                "query.runtime.graph_start.binding", InvalidInput,
+            Some(GraphStartCause::Binding(cause)) => describe!(
+                "query.runtime.graph_start.binding", from cause,
                 "The graph provider call could not be bound."
             ),
-            Some(GraphStartCause::Artifact(_)) => describe!(
-                "query.runtime.graph_start.artifact", Authorization,
+            Some(GraphStartCause::Artifact(cause)) => describe!(
+                "query.runtime.graph_start.artifact", from cause,
                 "The workflow stage could not acquire artifact authority."
             ),
             None => describe!(

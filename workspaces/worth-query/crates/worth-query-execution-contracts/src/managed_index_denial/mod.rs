@@ -50,14 +50,14 @@ impl From<InversePredicateTreeDenial> for WorthQueryManagedIndexWorkDenial {
 worth_query_admission::query_denial_report!(WorthQueryManagedIndexWorkDenial, denial => {
     use worth_query_admission::query_denial_description as description;
     match denial {
-        Self::Controlled(..) => description!(
+        Self::Controlled(cause) => description!(
             "query.contracts.managed_index_work.controlled",
-            InvalidInput,
+            from cause,
             "Managed index work: controlled.",
         ),
-        Self::Provider(..) => description!(
+        Self::Provider(cause) => description!(
             "query.contracts.managed_index_work.provider",
-            InvalidInput,
+            from cause,
             "Managed index work: provider.",
         ),
     }

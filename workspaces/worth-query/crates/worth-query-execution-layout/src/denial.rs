@@ -104,6 +104,9 @@ impl Error for WorthQuerySchemaLayoutDenial {
 
 impl Reportable for WorthQuerySchemaLayoutDenial {
     fn denial_class(&self) -> DenialClass {
+        if let Some(cause) = self.cause() {
+            return cause.denial_class();
+        }
         match self.kind {
             WorthQuerySchemaLayoutDenialKind::SourceProgramIdentityExhausted => {
                 DenialClass::Exhausted
@@ -113,6 +116,9 @@ impl Reportable for WorthQuerySchemaLayoutDenial {
     }
 
     fn disposition(&self) -> Disposition {
+        if let Some(cause) = self.cause() {
+            return cause.disposition();
+        }
         match self.kind {
             WorthQuerySchemaLayoutDenialKind::SourceProgramIdentityExhausted => Disposition::Final,
             _ => Disposition::CorrectInput,

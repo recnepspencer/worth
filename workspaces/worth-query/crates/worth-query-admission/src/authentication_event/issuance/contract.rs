@@ -171,9 +171,9 @@ crate::query_denial_report!(WorthQueryAuthenticationEventDenial, denial => {
             Defect,
             "Authentication event: clock regressed.",
         ),
-        Self::VerifierFailed(..) => description!(
+        Self::VerifierFailed(cause) => description!(
             "query.admission.authentication_event.verifier_failed",
-            Authorization,
+            from cause,
             "Authentication event: verifier failed.",
         ),
         Self::Cancelled => description!(

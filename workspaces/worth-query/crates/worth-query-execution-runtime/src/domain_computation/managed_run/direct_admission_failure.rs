@@ -113,4 +113,13 @@ impl std::fmt::Display for WorthQueryManagedDirectRunAdmissionFailure {
     }
 }
 
-impl std::error::Error for WorthQueryManagedDirectRunAdmissionFailure {}
+impl std::error::Error for WorthQueryManagedDirectRunAdmissionFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        use WorthQueryManagedDirectRunAdmissionFailureKind::ReadExecution;
+        match &self.kind {
+            ReadExecution(Ok(cause)) => Some(cause),
+            ReadExecution(Err(cause)) => Some(cause),
+            _ => None,
+        }
+    }
+}

@@ -33,7 +33,14 @@ impl WorthQueryProductRuntimeInstallationDenial {
     }
 }
 
-worth_query_admission::query_denial_report!(WorthQueryProductRuntimeInstallationDenial, _denial => worth_query_admission::query_denial_description!("query.runtime.product_runtime_installation", InvalidInput, "Product runtime installation denied."));
+worth_query_admission::query_denial_report!(WorthQueryProductRuntimeInstallationDenial, denial => {
+    use worth_query_admission::query_denial_description as describe;
+    match &denial.cause {
+        Some(InstallationCause::World(_)) => describe!("query.runtime.product_runtime_installation", Unavailable, "The World owner is unavailable for installation."),
+        Some(InstallationCause::Activation(cause)) => describe!("query.runtime.product_runtime_installation", from cause, "Product activation was refused during installation."),
+        None => describe!("query.runtime.product_runtime_installation", InvalidInput, "Product runtime installation was refused."),
+    }
+});
 
 impl std::error::Error for WorthQueryProductRuntimeInstallationDenial {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
