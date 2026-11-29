@@ -17,7 +17,7 @@ pub struct ActiveAdvancement<'scope> {
     pub(super) execution: &'scope QueryRequestExecution<'scope>,
     /// The one trusted admission instant every operation, envelope stage and
     /// commit of this advancement observes; read at most once.
-    pub(super) admitted_at: std::sync::OnceLock<AdmittedAt>,
+    pub(super) admitted_at: &'scope std::sync::OnceLock<AdmittedAt>,
 }
 
 pub(crate) type AdmittedAt = Result<
@@ -156,7 +156,7 @@ impl<'scope> WorthQueryAdvancementPhase<'scope> {
             .map_err(advancement_denial)?;
         let active = ActiveAdvancement {
             execution: &execution,
-            admitted_at: std::sync::OnceLock::new(),
+            admitted_at: self.active.admitted_at,
         };
         Ok(body(WorthQueryAdvancementPhase {
             active: &active,

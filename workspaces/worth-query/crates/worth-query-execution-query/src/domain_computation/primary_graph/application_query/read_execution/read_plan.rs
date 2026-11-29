@@ -28,7 +28,7 @@ pub struct ReadPlan<'a> {
 
     pub(crate) maximum_result_count: usize,
     pub(crate) root_window: Option<&'a super::super::root_window::WorthQueryApplicationRootWindow>,
-    pub(crate) request_binding_digest: [u8; 32],
+    request_binding_digest: Option<[u8; 32]>,
 }
 
 impl<'a> ReadPlan<'a> {
@@ -36,16 +36,17 @@ impl<'a> ReadPlan<'a> {
         plan: &'a WorthQueryAdmittedApplicationQueryPlan<'_, S, Q, P, R, A, I, C>,
     ) -> Self {
         let contract = plan.query.read_family_binding().planning_contract();
-        let param_refs: Vec<(&str, &worth_foundational::facade::AspectValue)> = plan
-            .parameters
-            .bindings()
-            .iter()
-            .map(|(name, value)| (name.as_ref(), value))
-            .collect();
-        let scope_is_principal = plan.scope.entity_id() == plan.graph_work_principal_entity_id();
-        let scope_value = (!scope_is_principal).then(|| plan.scope.identity_value());
-        let external = plan.principal.external_identity();
-        let request_binding_digest =
+        let request_binding_digest = plan.root_window.as_ref().map(|_| {
+            let param_refs: Vec<(&str, &worth_foundational::facade::AspectValue)> = plan
+                .parameters
+                .bindings()
+                .iter()
+                .map(|(name, value)| (name.as_ref(), value))
+                .collect();
+            let scope_is_principal =
+                plan.scope.entity_id() == plan.graph_work_principal_entity_id();
+            let scope_value = (!scope_is_principal).then(|| plan.scope.identity_value());
+            let external = plan.principal.external_identity();
             super::super::root_window::compute_admitted_request_binding_digest(
                 contract.digest().bytes(),
                 plan.query.identity().as_bytes(),
@@ -54,7 +55,8 @@ impl<'a> ReadPlan<'a> {
                 scope_value,
                 external.issuer(),
                 external.subject(),
-            );
+            )
+        });
         Self {
             parent_session: plan.graph_work.identity(),
             managed_rows: None,
@@ -72,6 +74,12 @@ impl<'a> ReadPlan<'a> {
             request_binding_digest,
         }
     }
+    pub(super) fn window_request_binding(&self) -> &[u8; 32] {
+        self.request_binding_digest
+            .as_ref()
+            .expect("root windows carry their admitted request binding")
+    }
+
     pub fn public_worker<S, Q, P, R, A, I, C>(
         plan: &'a WorthQueryAdmittedApplicationQueryPlan<'_, S, Q, P, R, A, I, C>,
     ) -> Self {

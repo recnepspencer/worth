@@ -240,6 +240,11 @@ where
         // An aligned applied read keeps the committed index probe; its claim
         // is the read's candidate support. Anything else reads the candidate.
         let alignment = match applied {
+            None if access.authored_prefix => {
+                Some(super::applied_alignment::authored_prefix::<S, B>(
+                    execution, access, &plan, &association, &allocation,
+                )?)
+            }
             None => None,
             Some(applied) => match applied.aligned(
                 execution, access.application, &association, plan.scope.entity_id(),

@@ -67,7 +67,10 @@ fn managed_index_facade_matches_sdk_invoice_and_counts_shared_retained_pages() {
     chain::evidence::run();
 }
 
-#[test]
-fn unrelated_retained_index_queries_leave_commit_work_equal() {
-    chain::retained_queries::run();
+mod serial {
+    // Compare exact SDK invoices in a process isolated from other fixture cases.
+    #[test]
+    fn unrelated_retained_index_queries_leave_commit_work_equal() {
+        super::chain::retained_queries::run();
+    }
 }

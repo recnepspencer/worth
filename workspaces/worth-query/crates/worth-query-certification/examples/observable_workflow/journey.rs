@@ -82,6 +82,17 @@ fn on_timeout_publishes_an_expiry_terminal(captured: crate::restoration::Capture
         "the inbound deadline must publish the authored expiry route: {timed_out:?}"
     );
     drop(timed_out);
+    let replay = advance(&application, &instance, &[100]);
+    assert!(
+        matches!(
+            replay.stop(),
+            WorthQueryOrdinaryWorkflowRunStop::Outcome(
+                WorkflowProgressOutcome::RecoveredCommitted(_)
+            )
+        ),
+        "the same key must recover the recorded timeout publication: {replay:?}"
+    );
+    drop(replay);
     crate::document_retention_model::installation::close(application);
     crate::restoration::inspect(captured, WorthQueryWorkflowObservedState::DeadlineElapsed);
 }

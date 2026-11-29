@@ -24,6 +24,7 @@ impl<'a, S: ApplicationSchema> SourceQueryReaderAccess<'a, S> {
             original: None,
             observation_refused: Default::default(),
             applied_participants: None,
+            authored_prefix: false,
             applied_source_publication: None,
             applied_managed_sources: None,
             read_authorization: None,

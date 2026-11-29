@@ -42,10 +42,8 @@ fn is_cancelled(cause: &WorthQueryAdvancementDenial) -> bool {
 fn assert_activation_unavailable<T>(result: Result<T, WorthQueryApplicationRequestQueryDenial>) {
     match result {
         Err(WorthQueryApplicationRequestQueryDenial::ProductSelection(
-            WorthQueryProductBranchAdmissionDenial::Refused(
-                WorthQueryProductBranchAdmissionRefusalKind::ProductActivationUnavailable,
-            ),
-        )) => (),
+            denial @ WorthQueryProductBranchAdmissionDenial::Activation(_),
+        )) if denial.is_transient() => (),
         Err(cause) => panic!(
             "live publication preserves its exact pre-disclosure activation refusal: {cause:?}"
         ),

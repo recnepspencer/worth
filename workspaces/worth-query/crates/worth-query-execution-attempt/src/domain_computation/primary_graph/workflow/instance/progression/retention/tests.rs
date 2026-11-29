@@ -37,6 +37,7 @@ fn replay(identity: u8) -> WorkflowTransitionReplayProjection {
         node_path: format!("node-{identity}"),
         terminal: false,
         navigation_back: false,
+        timed_out: false,
         operation_receipt_identity: None,
     }
 }

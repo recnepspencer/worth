@@ -241,7 +241,7 @@ pub fn read_prepared_root_rows(
             };
             Some(req_window.report(
                 *contract.digest().bytes(),
-                plan.request_binding_digest,
+                *plan.window_request_binding(),
                 plan.snapshot.version_id(),
                 returned,
                 sel.started_at_beginning,

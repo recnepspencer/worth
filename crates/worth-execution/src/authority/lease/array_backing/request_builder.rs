@@ -9,6 +9,24 @@ pub enum ExecutionRequestArrayDenial {
     Allocation(ExecutionAllocationDenial),
 }
 
+impl std::fmt::Display for ExecutionRequestArrayDenial {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Request(_) => "array storage request refused",
+            Self::Allocation(_) => "array allocation refused",
+        })
+    }
+}
+
+impl std::error::Error for ExecutionRequestArrayDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Request(cause) => Some(cause),
+            Self::Allocation(cause) => Some(cause),
+        }
+    }
+}
+
 /// Exact fixed storage authored while borrowing its genuine original request.
 /// The immutable array retains only the same allocation's single memory ticket.
 /// This constructor accepts no caller-supplied ticket or replacement request.

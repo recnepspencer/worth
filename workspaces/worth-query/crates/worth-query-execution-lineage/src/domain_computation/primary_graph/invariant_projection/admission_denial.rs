@@ -186,7 +186,12 @@ impl std::fmt::Display for WorthQueryInvariantProjectionDenial {
     }
 }
 
-impl std::error::Error for WorthQueryInvariantProjectionDenial {}
+impl std::error::Error for WorthQueryInvariantProjectionDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.source_retention_denial()
+            .map(|cause| cause as &(dyn std::error::Error + 'static))
+    }
+}
 
 pub fn from_branch_basis_denial(
     denial: worth_relational::facade::branch::RelationalBranchBasisDenial,

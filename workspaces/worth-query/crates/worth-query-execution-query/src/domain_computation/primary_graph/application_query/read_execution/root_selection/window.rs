@@ -85,7 +85,7 @@ impl AdmittedRootWindow {
                     anchor_nonce,
                     *root,
                     plan.snapshot.version_id(),
-                    &plan.request_binding_digest,
+                    plan.window_request_binding(),
                 );
                 Some(AdmittedAfter::Root(*root, proof))
             }
