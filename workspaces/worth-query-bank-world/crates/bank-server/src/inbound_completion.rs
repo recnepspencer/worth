@@ -19,7 +19,6 @@ use worth_query_host::facade::primary_graph::{
 use crate::BankIdentityRuntime;
 
 /// Opaque installation selected by the Bank process, never by callback bytes.
-#[derive(Clone)]
 pub struct BankEstateRailCompletionRoute {
     handle: WorthQueryInboundVerifierHandle,
 }
@@ -115,11 +114,7 @@ impl BankIdentityRuntime {
             &operation,
             verifier,
         )?;
-        let route = BankEstateRailCompletionRoute { handle };
-        // Query permits one successful installation of this operation's
-        // verifier. Keep its observation handle for estate recovery requests.
-        let _ = self.estate_completion_route.set(route.clone());
-        Ok(route)
+        Ok(BankEstateRailCompletionRoute { handle })
     }
 
     pub fn receive_estate_rail_completion(

@@ -86,7 +86,6 @@ type InstalledBankPrincipalBinding = WorthQueryInstalledPrincipalBinding<
 
 pub struct BankIdentityRuntime {
     runtime: BankApplicationCustody,
-    pub(crate) estate_completion_route: std::sync::OnceLock<crate::BankEstateRailCompletionRoute>,
     binding: InstalledBankPrincipalBinding,
     invariant_projection:
         std::sync::Arc<WorthQueryApplicationInvariantProjectionAuthority<BankSchema>>,

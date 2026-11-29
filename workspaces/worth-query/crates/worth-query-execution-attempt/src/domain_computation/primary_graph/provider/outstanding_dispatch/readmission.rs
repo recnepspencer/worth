@@ -56,6 +56,7 @@ impl OutstandingDispatchOwner {
                 commit: Some(owner.commit_reference().commit_id),
                 original: Some(source),
                 in_flight: 0,
+                awaiting_atomic_completion: false,
                 terminal_world: None,
             },
         );

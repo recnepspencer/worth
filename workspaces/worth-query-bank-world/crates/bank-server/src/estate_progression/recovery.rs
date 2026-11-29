@@ -21,7 +21,6 @@ use crate::{BankAuthenticatedPrincipal, BankIdentityRuntime};
 mod cleanup_dispatch;
 mod disclosure;
 mod handle_lifecycle;
-mod rail_completion;
 
 impl BankIdentityRuntime {
     /// Read exact committed idempotency before an HTTP recovery slot is reserved.
@@ -234,7 +233,6 @@ impl BankIdentityRuntime {
             .application_runtime()
             .admit_recovery_effect_authority(handle.query(), &admission)
             .map_err(BankEstateProgressionDenial::from_recovery)?;
-        self.require_unsettled_estate_dispatch(handle)?;
         let redispatch = self.application_runtime()
             .redispatch_admitted_external_effect(phase, handle.query(), &authority, &admission)
             .map_err(|denial| {

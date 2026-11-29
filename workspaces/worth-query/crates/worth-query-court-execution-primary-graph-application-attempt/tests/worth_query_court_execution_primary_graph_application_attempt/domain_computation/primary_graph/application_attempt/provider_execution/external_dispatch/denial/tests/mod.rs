@@ -23,11 +23,12 @@ pub const ADMISSIONS: [Admission; 8] = [
     Admission::AttemptIdentityExhausted,
 ];
 
-pub const IN_FLIGHT: [InFlight; 5] = [
+pub const IN_FLIGHT: [InFlight; 6] = [
     InFlight::Missing,
     InFlight::PendingPublication,
     InFlight::OriginalMismatch,
     InFlight::TerminalReached,
+    InFlight::CompletionPublicationPending,
     InFlight::CapacityExhausted,
 ];
 
@@ -42,11 +43,11 @@ fn every_attempt_refusal_names_its_own_preparation_kind() {
         .iter()
         .map(|denial| format!("{denial:?}"))
         .collect::<BTreeSet<_>>();
-    // A World terminal reached after admission is the same completed effect
-    // the terminal owner reports at admission; every other cause is its own.
+    // An observed transport completion and a published World terminal
+    // each report the same posture at both admission boundaries.
     assert_eq!(
         kinds.len(),
-        ADMISSIONS.len() + IN_FLIGHT.len() - 1,
+        ADMISSIONS.len() + IN_FLIGHT.len() - 2,
         "two attempt refusals share one preparation kind: {refusals:?}"
     );
 }
@@ -104,6 +105,10 @@ fn attempt_refusals_name_the_exact_cause() {
     );
     assert_eq!(
         from_attempt_admission(Admission::CompletedTransportRetained),
+        Preparation::CompletionPublicationPending
+    );
+    assert_eq!(
+        from_in_flight(InFlight::CompletionPublicationPending),
         Preparation::CompletionPublicationPending
     );
     assert_eq!(

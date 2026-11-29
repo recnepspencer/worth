@@ -2,6 +2,7 @@
 use super::*;
 use crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchRecordedObservation;
 use crate::domain_computation::primary_graph::InstalledTransportCompletion;
+use worth_query_execution_lineage::facade::primary_graph::provider::outstanding_dispatch::WorthQueryOutstandingInFlightDenial;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
@@ -20,9 +21,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .map_err(Denial::OwnerReadDenied)?;
         for owner in originals {
             let correlation = owner.record().correlation();
-            if self.has_retained_installed_transport_completion(correlation)
-                || owner.record().inbound().is_some_and(|route| route.completion_operation().is_some())
-            {
+            if self.has_retained_installed_transport_completion(correlation) {
                 continue;
             }
             if self
@@ -32,18 +31,32 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 .and_then(|c| c.observation())
                 == Some(QueryDispatchRecordedObservation::Completed)
             {
+                let lease = match self
+                    .runtime
+                    .primary_provider
+                    .begin_external_dispatch_in_flight(&owner)
+                {
+                    Ok(Some(lease)) => lease,
+                    Ok(None) => return Err(Denial::OriginalDispatchHasNoInboundSupport),
+                    Err(WorthQueryOutstandingInFlightDenial::CompletionPublicationPending) => {
+                        continue
+                    }
+                    Err(_) => return Err(Denial::RetryBeforeAcceptance),
+                };
+                if owner
+                    .record()
+                    .inbound()
+                    .is_some_and(|route| route.completion_operation().is_some())
+                {
+                    lease.await_atomic_completion();
+                    continue;
+                }
                 let evidence = InstalledTransportCompletion::from_recorded_observation(
                     &self.runtime.dispatch_journal,
                     self.runtime.authority_identity(),
                     owner.clone(),
                 )
                 .map_err(|_| Denial::UnsupportedOutbox)?;
-                let lease = self
-                    .runtime
-                    .primary_provider
-                    .begin_external_dispatch_in_flight(&owner)
-                    .map_err(|_| Denial::RetryBeforeAcceptance)?
-                    .ok_or(Denial::OriginalDispatchHasNoInboundSupport)?;
                 self.record_installed_transport_completion(evidence, lease)
                     .map_err(|_| Denial::RetryBeforeAcceptance)?;
             }

@@ -1,14 +1,22 @@
 use std::{sync::Arc, time::Duration};
 
-use bank_domain::schema::{NotifyEstateDeath, OpenEstateCase};
-use bank_server::{mutations, BankMutationControls};
+use bank_domain::schema::{
+    NotifyEstateDeath, OpenEstateCase, VerifyDeathNotice, RAIL_COMPLETION_PRINCIPAL,
+};
+use bank_server::{
+    mutations, BankIdentityRuntime, BankIdentityRuntimeBuildError, BankMutationControls,
+    BankPrincipalSeed, BankWorldSeedDenial,
+};
 use worth_query_bank_testkit_server::facade::estate_operations::open_estate_case::{
     assert_case_posture,
     fixture::{pending_case_with_notification_grant, DECEASED},
     EstateCaseStatus,
 };
 use worth_query_host::facade::{
-    application_entry::WorthQuerySourceOnlyAdvance, primary_graph::WorthQueryInboundReceiptPosture,
+    application_entry::{
+        WorthQueryApplicationRequestMutationDenialKind, WorthQuerySourceOnlyAdvance,
+    },
+    primary_graph::WorthQueryInboundReceiptPosture,
     runtime::time::ControlledTime,
 };
 
@@ -56,6 +64,27 @@ fn inbound_completion_verifies_notice_once_and_unlocks_estate_opening() {
         EstateCaseStatus::PendingOpening,
         DeathNoticeStatus::NotificationRequested,
     );
+    let denied = request
+        .advanced()
+        .mutate(VerifyDeathNotice::new(fixture.notice))
+        .assess_current_authorization()
+        .expect_err("an estate specialist cannot act as the rail verifier");
+    assert!(
+        matches!(
+            denied.kind(),
+            WorthQueryApplicationRequestMutationDenialKind::Authorization(_)
+        ),
+        "expected the rail capability to refuse the specialist: {denied:?}"
+    );
+    assert!(matches!(
+        BankIdentityRuntime::install([BankPrincipalSeed::enabled(
+            RAIL_COMPLETION_PRINCIPAL,
+            specialist.external_identity().clone(),
+        )]),
+        Err(BankIdentityRuntimeBuildError::WorldSeed(
+            BankWorldSeedDenial::ReservedRailPrincipal
+        ))
+    ));
 
     let route = install_completion_source(bank, receipt);
     for expected in [

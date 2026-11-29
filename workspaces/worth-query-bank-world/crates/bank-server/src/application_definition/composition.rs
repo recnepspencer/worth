@@ -1,9 +1,10 @@
 use bank_domain::schema::{BankPostingIntegrity, BankSchema};
 use worth_query_host::facade::declaration::application_program::{
-    ApplicationCommitBoundary, ApplicationFeatureDefinition, ApplicationFeatureSpec,
-    ApplicationLocalRuleRef, ApplicationNoOutputGraph, ApplicationProgramAuthoring,
-    ApplicationProgramDefinition, ApplicationProgramIdentity, ApplicationProgramOutputs,
-    ApplicationRuleAt, ApplicationRuleLeaf, ApplicationRuleList, ValidatedApplicationProgram,
+    ApplicationCommitBoundary, ApplicationFeature, ApplicationFeatureDefinition,
+    ApplicationFeatureInputLeaf, ApplicationFeatureSpec, ApplicationLocalRuleRef,
+    ApplicationNoOutputGraph, ApplicationProgramAuthoring, ApplicationProgramDefinition,
+    ApplicationProgramIdentity, ApplicationProgramOutputs, ApplicationRuleAt, ApplicationRuleLeaf,
+    ApplicationRuleList, ValidatedApplicationProgram,
 };
 
 use super::providers::{BankAccountsProvider, BankEstateProvider, BankPaymentsProvider};
@@ -27,13 +28,19 @@ pub struct BankApplicationP2;
 )]
 pub struct BankAccountsFeature;
 #[doc(hidden)]
-#[derive(worth_query_decl::facade::WorthQueryFeature)]
-#[worth_query(schema = BankSchema, identity = "worth.bank.feature.payments.v1")]
 pub struct BankPaymentsFeature;
 #[doc(hidden)]
-#[derive(worth_query_decl::facade::WorthQueryFeature)]
-#[worth_query(schema = BankSchema, identity = "worth.bank.feature.estate.v1")]
 pub struct BankEstateFeature;
+
+impl ApplicationFeature<BankSchema> for BankPaymentsFeature {
+    type Inputs = ApplicationFeatureInputLeaf;
+    const IDENTITY: &'static str = "worth.bank.feature.payments.v1";
+}
+
+impl ApplicationFeature<BankSchema> for BankEstateFeature {
+    type Inputs = ApplicationFeatureInputLeaf;
+    const IDENTITY: &'static str = "worth.bank.feature.estate.v1";
+}
 
 pub(crate) type BankRules = ApplicationRuleList<
     ApplicationRuleAt<

@@ -38,7 +38,15 @@ pub fn deliver_completion(
     bank: &bank_server::BankIdentityRuntime,
     route: &bank_server::BankEstateRailCompletionRoute,
 ) -> worth_query_host::facade::primary_graph::WorthQueryInboundReceiptPosture {
-    bank.receive_estate_rail_completion(route, b"estate-completion", &request_scope())
+    use worth_query_host::facade::admission::authenticated_principal::{
+        WorthQueryCancellationSource, WorthQueryRequestScope,
+    };
+    let scope = WorthQueryRequestScope::new(
+        None,
+        WorthQueryCancellationSource::new().token(),
+        bank.request_clock().clone(),
+    );
+    bank.receive_estate_rail_completion(route, b"estate-completion", &scope)
         .expect("the authenticated completion reaches its original outbox")
         .posture()
 }

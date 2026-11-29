@@ -100,16 +100,26 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         };
         // Durable before live: the record precedes every observer of the outcome.
         contact.observe(execution, durable_attempt::recorded_observation(&dispatch));
+        let awaits_signed_completion = completion_owner
+            .record()
+            .inbound()
+            .is_some_and(|route| route.completion_operation().is_some());
+        if dispatch.is_external_completion() && awaits_signed_completion {
+            in_flight
+                .as_ref()
+                .expect("inbound dispatch reserved an in-flight slot")
+                .await_atomic_completion();
+        }
         observe(OriginalDispatchObservation::Observed(&dispatch));
         if dispatch.is_external_completion()
-            && completion_owner.record().inbound().is_some_and(|route| route.completion_operation().is_none())
+            && !awaits_signed_completion
+            && let Some(in_flight) = in_flight
         {
             let evidence =
                 InstalledTransportCompletion::from_observed_dispatch(completion_owner, &dispatch)
                     .map_err(|_| {
                     WorthQueryExternalDispatchPreparationDenial::CanonicalDerivationDenied
                 })?;
-            let in_flight = in_flight.expect("inbound dispatch reserved an in-flight slot");
             // The original outbox reserved finite provenance before transport.
             // Keep its actual completion observation even if World needs retry.
             let _ = self.record_installed_transport_completion(evidence, in_flight);

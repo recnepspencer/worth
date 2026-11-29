@@ -1449,6 +1449,8 @@ operation. Bank's HTTP correction descriptions still carry coordinates.
 `HistoryRefValue` is available from governed history reads, and the correction
 receipt has no public projection to that value. The program derive does not
 declare the adoption authorization required by Bank's deployment-gated programs.
+Bank wires atomic verification to `NotifyDeath`. `RetransmitDeathNotice`
+does not install an inbound verification route.
 
 Personal tree undo, redo, checkout and grouped gestures are held for branch-native
 workspace history. The in-place [owned model](history-owned-models.md) and

@@ -11,8 +11,7 @@ use bank_domain::{
 };
 use worth_query_host::facade::{
     admission::authenticated_principal::{
-        WorthQueryAdmissionClock, WorthQueryCancellationSource, WorthQueryLocalProcessPrincipal,
-        WorthQueryRequestScope,
+        WorthQueryAdmissionClock, WorthQueryLocalProcessPrincipal,
     },
     application_entry::WorthQueryApplicationInboundOccurrencesExt as _,
     declaration::authentication::WorthQueryExternalPrincipalIdentity,
@@ -53,11 +52,11 @@ pub(super) fn install(
         Duration::from_secs(60),
     )
     .expect("fixed positive authentication lifetime")
-    .admit(application.installed_schema(), clock.clone())
+    .admit(application.installed_schema(), clock)
     .map_err(|_| Denial::AuthenticationUnavailable)?;
     application
         .inbound_occurrences()
-        .install_with_completion(operation, verifier, move |claims| {
+        .install_with_completion(operation, verifier, move |_, claims, scope| {
             // Query has matched these signed bytes to retained outbound provenance.
             let [_, notice, _] = claims.payload.as_chunks::<8>().0 else {
                 return None;
@@ -72,12 +71,7 @@ pub(super) fn install(
                 .map(|byte| format!("{byte:02x}"))
                 .collect::<String>();
             let key = BankIdempotencyKey::new(key).ok()?;
-            let scope = WorthQueryRequestScope::new(
-                None,
-                WorthQueryCancellationSource::new().token(),
-                clock.clone(),
-            );
-            let principal = authentication.authenticate_local(&scope).ok()?;
+            let principal = authentication.authenticate_local(scope).ok()?;
             Some((principal, VerifyDeathNotice::new(notice), key))
         })
         .map_err(Denial::Verifier)

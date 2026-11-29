@@ -52,6 +52,9 @@ impl OutstandingDispatchOwner {
         if entry.terminal_world.is_some() {
             return Err(Denial::TerminalReached);
         }
+        if entry.awaiting_atomic_completion {
+            return Err(Denial::CompletionPublicationPending);
+        }
         let next = entry
             .in_flight
             .checked_add(1)
@@ -70,6 +73,19 @@ impl OutstandingDispatchOwner {
             basis_retention,
             correlation: *record.correlation(),
         })
+    }
+}
+
+impl OutstandingDispatchInFlightLease {
+    /// Retain physical completion on the original owner until signed publication.
+    pub fn await_atomic_completion(&self) {
+        let mut entries = self.owner.entries.lock().unwrap_or_else(|p| p.into_inner());
+        let entry = entries
+            .by_correlation
+            .get_mut(&self.correlation)
+            .expect("in-flight dispatch retains its original owner");
+        debug_assert!(entry.contract.completion_operation().is_some());
+        entry.awaiting_atomic_completion = true;
     }
 }
 
