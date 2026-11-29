@@ -30,13 +30,6 @@ impl InvalidationSink for NoDelivery {
     }
 }
 
-pub(crate) struct Clock;
-impl RuntimeWorldClockSource for Clock {
-    fn now(&self) -> RuntimeWorldInstant {
-        RuntimeWorldInstant::from_ticks(1)
-    }
-}
-
 impl AsyncSourceCourt {
     pub(crate) fn new() -> Self {
         Self::with_queue_capacity(None, false)
@@ -126,7 +119,11 @@ impl AsyncSourceCourt {
             )
             .with_bridge_correspondence(bridge.runtime_world_correspondence_port())
             .with_budgets(RuntimeWorldBudgets::without_policy_limits())
-            .with_clock(RuntimeWorldClock::from_source(Clock))
+            .with_clock(RuntimeWorldClock::new(std::sync::Arc::new(
+                worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                    worth_execution::time::ControlledTime::at_unix_secs(0),
+                )),
+            )))
             .with_execution_policy(worth_foundational::ExecutionRequestPolicy::new(
                 worth_foundational::ExecutionPosture::Serial,
                 worth_foundational::DeterminismContract::CanonicalBitwise,

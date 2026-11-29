@@ -5,11 +5,16 @@ impl<Schema: ApplicationSchema, Program: 'static>
     WorthQueryApplicationHomeCloseRefused<Schema, Program>
 {
     pub fn try_close(
-        self,
+        mut self,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<WorthQueryApplicationHomeClosed, Self> {
+        let funding = self.funding.take();
         worth_execution::run_with_execution_stack(move || {
             self.try_close_on_execution_stack(request)
+        })
+        .map_err(|mut refusal| {
+            refusal.funding = funding.or(refusal.funding);
+            refusal
         })
     }
 

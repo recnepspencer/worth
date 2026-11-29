@@ -3,8 +3,6 @@ use super::*;
 
 pub(super) type ObservedOwner = WorthQueryInstalledAuthenticationEventOwner<
     fixture::schema::HomeIdentitySchema,
-    CertificationAuthenticationClock,
-    CertificationAuthenticationClockSource,
     ObservedVerifier,
 >;
 
@@ -37,9 +35,13 @@ pub(super) fn install(
     drops: Arc<AtomicUsize>,
 ) -> Arc<ObservedOwner> {
     Arc::new(
-        install_authentication_event_owner::<_, CertificationAuthenticationClock, _, _>(
+        install_authentication_event_owner::<_, _>(
             schema,
-            CertificationAuthenticationClockSource::new(),
+            worth_execution::time::system_time_sampler().clone(),
+            worth_query_host::facade::domain::WorthQueryClockSourceIdentity::declare(
+                "certification-workflow-authentication",
+            )
+            .unwrap(),
             ObservedVerifier {
                 drops,
                 verifier: CertificationAuthenticationVerifier,

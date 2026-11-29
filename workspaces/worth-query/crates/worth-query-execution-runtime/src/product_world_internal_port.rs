@@ -9,22 +9,7 @@ use crate::domain_computation::execution_runtime::product_world::{
     WorthQueryProductBranchCloseReceipt, WorthQueryProductBranchOwnerCleanup,
     WorthQueryProductBranchOwnerCleanupDenial, WorthQueryProductBranchOwnerCleanupReceipt,
     WorthQueryProductPublicationReceipt, WorthQueryProductRootIdentity, WorthQueryProductRuntime,
-    WorthQueryProductWorldClock,
 };
-
-pub trait ProductWorldClockInternalPort {
-    fn admission_clock(
-        &self,
-    ) -> &worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock;
-}
-
-impl ProductWorldClockInternalPort for WorthQueryProductWorldClock {
-    fn admission_clock(
-        &self,
-    ) -> &worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock {
-        &self.admission_clock
-    }
-}
 
 pub trait PerformedRelationalProductChangeInternalPort: Sized {
     fn from_publication(publication: WorthQueryProductPublicationReceipt) -> Self;
@@ -92,6 +77,20 @@ pub trait ProductBranchOwnerCleanupInternalPort: Sized {
         crate::domain_computation::execution_runtime::product_world::WorthQueryRetiredProductOccurrence,
     >;
 
+    fn with_retry_request<R>(
+        &self,
+        scope: Option<
+            &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
+        >,
+        body: impl FnOnce(&worth_execution::ExecutionRequest<'_, '_>) -> R,
+    ) -> Result<R, WorthQueryProductBranchOwnerCleanupDenial>;
+
+    fn retry_admitted(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        retirements: &mut OwnerCleanupRetirements,
+    ) -> Result<WorthQueryProductBranchOwnerCleanupReceipt, WorthQueryProductBranchOwnerCleanupDenial>;
+
     fn pending_signal_bases(
         &self,
     ) -> Result<
@@ -126,6 +125,25 @@ impl ProductBranchOwnerCleanupInternalPort for WorthQueryProductBranchOwnerClean
         crate::domain_computation::execution_runtime::product_world::WorthQueryRetiredProductOccurrence,
     >{
         Self::retired_application_occurrence(self)
+    }
+
+    fn with_retry_request<R>(
+        &self,
+        scope: Option<
+            &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
+        >,
+        body: impl FnOnce(&worth_execution::ExecutionRequest<'_, '_>) -> R,
+    ) -> Result<R, WorthQueryProductBranchOwnerCleanupDenial> {
+        Self::with_retry_request(self, scope, body)
+    }
+
+    fn retry_admitted(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        retirements: &mut OwnerCleanupRetirements,
+    ) -> Result<WorthQueryProductBranchOwnerCleanupReceipt, WorthQueryProductBranchOwnerCleanupDenial>
+    {
+        Self::retry_admitted(self, execution, retirements)
     }
 
     fn pending_signal_bases(

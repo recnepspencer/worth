@@ -1,33 +1,38 @@
 use std::sync::Arc;
 use worth_execution::time::{RawClockAdapter, TimeSampler};
-use worth_foundational::time::AttestedTime;
+use worth_foundational::time::{AttestedTime, TimeUnavailable};
 use worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock;
 
 use worth_foundational::facade::{AspectValue, CanonicalTimestamp};
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityValidityTimeline;
 
-use super::capability_calendar::WorthQueryCapabilityCalendar;
+use super::capability_calendar::{
+    WorthQueryCapabilityCalendar, WorthQueryCapabilityCalendarDenial,
+};
 pub use super::validity_ordinal::validity_ordinal;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryRuntimeTimeDenial {
     SourceUnavailable,
+    ClockUnavailable(TimeUnavailable),
     TimelineValueOverflow,
     DurationNotRepresentable,
     /// The Home has no capability calendar for a local-date timeline.
     CalendarUnavailable,
     /// The capability calendar could not name the instant's local date.
-    LocalDateUnavailable,
+    LocalDateUnavailable(WorthQueryCapabilityCalendarDenial),
 }
 
 impl std::fmt::Display for WorthQueryRuntimeTimeDenial {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
-            Self::SourceUnavailable => "the trusted runtime time source is unavailable",
+            Self::SourceUnavailable | Self::ClockUnavailable(_) => {
+                "the trusted runtime time source is unavailable"
+            }
             Self::TimelineValueOverflow => "the trusted time is not representable",
             Self::DurationNotRepresentable => "the duration is not representable on the timeline",
             Self::CalendarUnavailable => "the Home has no capability calendar",
-            Self::LocalDateUnavailable => "the capability calendar cannot date the instant",
+            Self::LocalDateUnavailable(_) => "the capability calendar cannot date the instant",
         })
     }
 }
@@ -84,8 +89,16 @@ impl WorthQueryRuntimeClock {
 
     pub fn new(sampler: Arc<TimeSampler>) -> Self {
         Self {
-            admission_clock: WorthQueryAdmissionClock::system(),
+            admission_clock: WorthQueryAdmissionClock::from_sampler(sampler.clone()),
             sampler,
+            calendar: None,
+        }
+    }
+
+    pub fn from_admission_clock(admission_clock: WorthQueryAdmissionClock) -> Self {
+        Self {
+            sampler: admission_clock.sampler().clone(),
+            admission_clock,
             calendar: None,
         }
     }
@@ -93,6 +106,10 @@ impl WorthQueryRuntimeClock {
     pub fn with_admission_clock(mut self, clock: WorthQueryAdmissionClock) -> Self {
         self.admission_clock = clock;
         self
+    }
+
+    pub fn sampler(&self) -> &Arc<TimeSampler> {
+        &self.sampler
     }
 
     pub fn admission_clock(&self) -> &WorthQueryAdmissionClock {
@@ -121,7 +138,7 @@ impl WorthQueryRuntimeClock {
     pub fn admission_timestamp(
         &self,
     ) -> Result<worth_foundational::facade::CanonicalTimestamp, WorthQueryRuntimeTimeDenial> {
-        Ok(timestamp_of(self.wall()?))
+        timestamp_of(self.wall()?)
     }
 
     pub fn sample(
@@ -143,7 +160,7 @@ impl WorthQueryRuntimeClock {
     fn wall(&self) -> Result<AttestedTime, WorthQueryRuntimeTimeDenial> {
         self.sampler
             .wall()
-            .map_err(|_| WorthQueryRuntimeTimeDenial::SourceUnavailable)
+            .map_err(WorthQueryRuntimeTimeDenial::ClockUnavailable)
     }
 
     pub fn sample_interval(
@@ -232,7 +249,7 @@ fn sample_at(
     timeline: ApplicationCapabilityValidityTimeline,
     calendar: Option<&dyn WorthQueryCapabilityCalendar>,
 ) -> Result<WorthQueryRuntimeTimeSample, WorthQueryRuntimeTimeDenial> {
-    let instant = timestamp_of(now);
+    let instant = timestamp_of(now)?;
     let value = match timeline {
         ApplicationCapabilityValidityTimeline::UnixEpochSeconds => {
             AspectValue::UInt64(now.unix_nanos() / 1_000_000_000)
@@ -245,7 +262,7 @@ fn sample_at(
             calendar
                 .ok_or(WorthQueryRuntimeTimeDenial::CalendarUnavailable)?
                 .local_date(instant)
-                .map_err(|_| WorthQueryRuntimeTimeDenial::LocalDateUnavailable)?,
+                .map_err(WorthQueryRuntimeTimeDenial::LocalDateUnavailable)?,
         ),
     };
     Ok(WorthQueryRuntimeTimeSample {
@@ -255,10 +272,11 @@ fn sample_at(
     })
 }
 
-fn timestamp_of(now: AttestedTime) -> CanonicalTimestamp {
-    CanonicalTimestamp {
-        micros_since_unix_epoch: (now.unix_nanos() / 1_000) as i64,
-    }
+fn timestamp_of(now: AttestedTime) -> Result<CanonicalTimestamp, WorthQueryRuntimeTimeDenial> {
+    Ok(CanonicalTimestamp {
+        micros_since_unix_epoch: i64::try_from(now.unix_nanos() / 1_000)
+            .map_err(|_| WorthQueryRuntimeTimeDenial::TimelineValueOverflow)?,
+    })
 }
 
 #[cfg(test)]

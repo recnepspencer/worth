@@ -104,8 +104,12 @@ fn public_performed_recovery_is_exclusive_and_history_has_real_pin_counts() {
 #[test]
 fn recovery_pages_bound_active_work_and_age_starts_at_admission() {
     let mut fixture = reference_test_fixture::real_fixture(12, 12);
-    let clock = MutableClock::new(10);
-    let inputs = fixture.owner_inputs(budgets(4), RuntimeWorldClock::from_source(clock.clone()));
+    let time = Arc::new(worth_execution::time::ControlledTime::at_unix_secs(0));
+    time.advance(std::time::Duration::from_nanos(10));
+    let clock = RuntimeWorldClock::new(Arc::new(worth_execution::time::TimeSampler::new(
+        time.clone(),
+    )));
+    let inputs = fixture.owner_inputs(budgets(4), clock.clone());
     let owner = TestOwner::new(inputs).unwrap();
     let expected = match owner.bootstrap_root(fixture.bootstrap_intent()) {
         RuntimeWorldBootstrapOutcome::Performed(value) => value.product_branch().clone(),
@@ -125,7 +129,7 @@ fn recovery_pages_bound_active_work_and_age_starts_at_admission() {
     let first = prepare();
     let second = prepare();
     let third = prepare();
-    clock.set(17);
+    time.advance(std::time::Duration::from_nanos(7));
     let page = owner
         .state
         .recovery
@@ -170,10 +174,7 @@ fn recovery_pages_bound_active_work_and_age_starts_at_admission() {
         page3.rows()[0].handle().identity()
     );
     let mut foreign_fixture = reference_test_fixture::real_fixture(12, 12);
-    let foreign = TestOwner::new(
-        foreign_fixture.owner_inputs(budgets(4), RuntimeWorldClock::from_source(clock.clone())),
-    )
-    .unwrap();
+    let foreign = TestOwner::new(foreign_fixture.owner_inputs(budgets(4), clock.clone())).unwrap();
     assert!(matches!(
         foreign.state.recovery.page(
             page.next_after(),
@@ -202,8 +203,12 @@ fn recovery_pages_bound_active_work_and_age_starts_at_admission() {
 #[test]
 fn retained_age_is_carried_and_cleanup_uses_the_explicit_minimum() {
     let mut fixture = reference_test_fixture::real_fixture(12, 12);
-    let clock = MutableClock::new(10);
-    let inputs = fixture.owner_inputs(budgets(4), RuntimeWorldClock::from_source(clock.clone()));
+    let time = Arc::new(worth_execution::time::ControlledTime::at_unix_secs(0));
+    time.advance(std::time::Duration::from_nanos(10));
+    let clock = RuntimeWorldClock::new(Arc::new(worth_execution::time::TimeSampler::new(
+        time.clone(),
+    )));
+    let inputs = fixture.owner_inputs(budgets(4), clock.clone());
     let owner = TestOwner::new(inputs).unwrap();
     let serial_request = worth_execution::SerialRequest::from_memory(
         worth_execution::SerialMemoryBudget::from_policy(&owner.state.execution.request_policy()),
@@ -228,7 +233,7 @@ fn retained_age_is_carried_and_cleanup_uses_the_explicit_minimum() {
             None,
         )
         .unwrap();
-    clock.set(13);
+    time.advance(std::time::Duration::from_nanos(3));
     let effects =
         match owner.execute_with_signal(execution, prepared, &mut (), &cancel.token(), |_| {
             cancel.cancel();
@@ -272,7 +277,7 @@ fn retained_age_is_carried_and_cleanup_uses_the_explicit_minimum() {
             .unwrap_err(),
         crate::recovery::RuntimeWorldRecoveryDenial::TooYoung
     );
-    clock.set(14);
+    time.advance(std::time::Duration::from_nanos(1));
     owner
         .release_effects(
             &execution,

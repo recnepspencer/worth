@@ -3,18 +3,20 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use worth_execution::time::TimeSampler;
 use worth_query_declaration::facade::application_schema::{
     ApplicationSchema, ApplicationSchemaBindingIdentity,
 };
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity;
 use worth_query_installation::facade::WorthQueryInstalledApplicationSchema;
-use worth_query_installation::facade::{WorthQueryNamedClock, WorthQueryNamedClockSource};
+use worth_query_installation::facade::{
+    WorthQueryClockSourceIdentity, WorthQueryClockTimelineIdentity,
+};
 
 use crate::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestInterruption, WorthQueryRequestScope,
 };
 
-use super::clock::AuthenticationEventClock;
 use super::intent::{
     WorthQueryAuthenticationEventChallenge, WorthQueryAuthenticationEventIntent,
     WorthQueryAuthenticationEventPolicy,
@@ -33,14 +35,16 @@ use retention::{AuthenticationEventState, RetainedAuthenticationEvent};
 
 /// One installation-bound owner for challenge issuance, named-clock age,
 /// revocation, finite retention and atomic reuse accounting.
-pub struct WorthQueryInstalledAuthenticationEventOwner<Schema, Clock, Source, Verifier> {
+pub struct WorthQueryInstalledAuthenticationEventOwner<Schema, Verifier> {
     verifier: Verifier,
     metadata: Arc<WorthQueryAuthenticationEventOwnerMetadata>,
     binding_identity: ApplicationSchemaBindingIdentity,
     owner_identity: Arc<()>,
+    source_identity: WorthQueryClockSourceIdentity,
+    timeline_identity: WorthQueryClockTimelineIdentity,
     policy: WorthQueryAuthenticationEventPolicy,
     maximum_events: NonZeroUsize,
-    state: Mutex<AuthenticationEventState<Clock, Source>>,
+    state: Mutex<AuthenticationEventState>,
     marker: PhantomData<fn() -> Schema>,
 }
 
@@ -51,13 +55,13 @@ pub use signing_owner::{
 
 /// Admission is reserved before external verification. Dropping a cancelled
 /// authentication future releases exactly its unfinished reservation.
-struct AuthenticationEventReservation<'a, Clock, Source> {
-    state: &'a Mutex<AuthenticationEventState<Clock, Source>>,
+struct AuthenticationEventReservation<'a> {
+    state: &'a Mutex<AuthenticationEventState>,
     identity: u64,
     active: bool,
 }
 
-impl<Clock, Source> Drop for AuthenticationEventReservation<'_, Clock, Source> {
+impl Drop for AuthenticationEventReservation<'_> {
     fn drop(&mut self) {
         if self.active {
             let mut state = self
@@ -70,56 +74,59 @@ impl<Clock, Source> Drop for AuthenticationEventReservation<'_, Clock, Source> {
     }
 }
 
-pub fn install_authentication_event_owner<Schema, Clock, Source, Verifier>(
+pub fn install_authentication_event_owner<Schema, Verifier>(
     schema: &WorthQueryInstalledApplicationSchema<Schema>,
-    source: Source,
+    sampler: Arc<TimeSampler>,
+    source_identity: WorthQueryClockSourceIdentity,
     verifier: Verifier,
     policy: WorthQueryAuthenticationEventPolicy,
     maximum_events: NonZeroUsize,
 ) -> Result<
-    WorthQueryInstalledAuthenticationEventOwner<Schema, Clock, Source, Verifier>,
+    WorthQueryInstalledAuthenticationEventOwner<Schema, Verifier>,
     WorthQueryAuthenticationEventDenial,
 >
 where
     Schema: ApplicationSchema,
-    Clock: WorthQueryNamedClock,
-    Source: WorthQueryNamedClockSource<Clock>,
     Verifier: WorthQueryAuthenticationEventVerifier,
 {
     let verification_configuration = verifier.configuration_identity();
     worth_query_declaration::facade::authentication::WorthQueryAuthenticationVerifierIdentity::validate(verification_configuration)
         .map_err(|_| WorthQueryAuthenticationEventDenial::InvalidInstallation)?;
     let verification_configuration = verification_configuration.to_owned();
-    let clock = AuthenticationEventClock::install(source)?;
+    let mut identity = [0_u8; 16];
+    getrandom::fill(&mut identity)
+        .map_err(|_| WorthQueryAuthenticationEventDenial::EntropyUnavailable)?;
+    let timeline_identity = WorthQueryClockTimelineIdentity::declare(format!(
+        "authentication-event-{:032x}",
+        u128::from_be_bytes(identity),
+    ))
+    .map_err(|_| WorthQueryAuthenticationEventDenial::InvalidInstallation)?;
     let metadata = Arc::new(WorthQueryAuthenticationEventOwnerMetadata {
         verification_configuration,
-        clock_source: clock.source_identity().as_str().to_owned(),
-        clock_timeline: clock.timeline_identity().as_str().to_owned(),
+        clock_source: source_identity.as_str().to_owned(),
+        clock_timeline: timeline_identity.as_str().to_owned(),
     });
     Ok(WorthQueryInstalledAuthenticationEventOwner {
         verifier,
         metadata,
         binding_identity: schema.binding_identity(),
         owner_identity: Arc::new(()),
+        source_identity,
+        timeline_identity,
         policy,
         maximum_events,
-        state: Mutex::new(AuthenticationEventState::new(clock)),
+        state: Mutex::new(AuthenticationEventState::new(sampler)),
         marker: PhantomData,
     })
 }
 
-impl<Schema, Clock, Source, Verifier>
-    WorthQueryInstalledAuthenticationEventOwner<Schema, Clock, Source, Verifier>
+impl<Schema, Verifier> WorthQueryInstalledAuthenticationEventOwner<Schema, Verifier>
 where
-    Clock: WorthQueryNamedClock,
-    Source: WorthQueryNamedClockSource<Clock>,
     Verifier: WorthQueryAuthenticationEventVerifier,
 {
     pub fn signing_owner(self: &Arc<Self>) -> WorthQueryAuthenticationEventSigningOwner<Schema>
     where
         Schema: 'static,
-        Clock: Send + Sync + 'static,
-        Source: Send + Sync + 'static,
         Verifier: Send + Sync + 'static,
     {
         let owner = Arc::clone(self);
@@ -170,7 +177,7 @@ where
         if state.invalidated_pending.contains(&event_id) {
             return Err(WorthQueryAuthenticationEventDenial::EventRevoked);
         }
-        let now = state.clock.observe()?;
+        let now = state.observe_time()?;
         let expires_at = now
             .checked_add(self.policy.maximum_age_nanoseconds())
             .ok_or(WorthQueryAuthenticationEventDenial::ClockRangeExceeded)?;
@@ -197,8 +204,8 @@ where
             principal: principal.identity().clone(),
             intent,
             policy: self.policy,
-            source_identity: state.clock.source_identity().clone(),
-            timeline_identity: state.clock.timeline_identity().clone(),
+            source_identity: self.source_identity.clone(),
+            timeline_identity: self.timeline_identity.clone(),
             issued_at_nanoseconds: now,
             expires_at_nanoseconds: expires_at,
             revoked,
@@ -230,7 +237,7 @@ where
             return Err(WorthQueryAuthenticationEventDenial::EventRevoked);
         }
         let mut state = self.state();
-        let now = state.clock.observe()?;
+        let now = state.observe_time()?;
         if now >= event.expires_at_nanoseconds {
             state.remove_event(event.event_id);
             return Err(WorthQueryAuthenticationEventDenial::EventExpired);
@@ -297,7 +304,7 @@ where
         Ok(())
     }
 
-    fn state(&self) -> std::sync::MutexGuard<'_, AuthenticationEventState<Clock, Source>> {
+    fn state(&self) -> std::sync::MutexGuard<'_, AuthenticationEventState> {
         self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -306,12 +313,9 @@ where
     fn reserve_challenge(
         &self,
         principal: &WorthQueryExternalPrincipalIdentity,
-    ) -> Result<
-        AuthenticationEventReservation<'_, Clock, Source>,
-        WorthQueryAuthenticationEventDenial,
-    > {
+    ) -> Result<AuthenticationEventReservation<'_>, WorthQueryAuthenticationEventDenial> {
         let mut state = self.state();
-        let now = state.clock.observe()?;
+        let now = state.observe_time()?;
         state.discard_expired(now);
         if state.events.len() + state.pending.len() >= self.maximum_events.get() {
             return Err(WorthQueryAuthenticationEventDenial::CapacityExceeded);

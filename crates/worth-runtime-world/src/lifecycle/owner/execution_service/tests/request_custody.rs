@@ -1,9 +1,11 @@
 use super::{execute_without_signal, prepare_relational, settled, setup};
 use crate::publication::{NoEffectCause, OwnerExecutionOutcome};
+use worth_execution::time::{RawClockAdapter, TimeSampler};
 use worth_execution::{
     CancellationSource, CancellationToken, ExecutionRequest, SerialMemoryBudget, SerialRequest,
     WorkCeilingDenial,
 };
+use worth_foundational::time::{BootEpoch, ClockSourceIdentity, TimeUnavailable};
 
 fn relational_head(
     fixture: &crate::branch::reference_test_fixture::RealReferenceFixture,
@@ -222,8 +224,7 @@ fn memory_original_admission_one_unit_short_stops_before_owner_effects() {
 #[test]
 fn world_cancellation_and_deadline_after_first_gate_stop_before_native_effect() {
     use crate::lifecycle::{
-        RuntimeWorldClock, RuntimeWorldClockSource, RuntimeWorldInstant,
-        RuntimeWorldOwnerExecutionService, RuntimeWorldPreparationService,
+        RuntimeWorldClock, RuntimeWorldOwnerExecutionService, RuntimeWorldPreparationService,
     };
     use crate::publication::{CompositePublicationIntent, RuntimeWorldCancellationSource};
     use std::sync::{
@@ -233,24 +234,30 @@ fn world_cancellation_and_deadline_after_first_gate_stop_before_native_effect() 
     use worth_relational::facade::mvcc::RelationalTransactionIntent;
 
     struct StepClock(Arc<AtomicBool>, AtomicUsize);
-    impl RuntimeWorldClockSource for StepClock {
-        fn now(&self) -> RuntimeWorldInstant {
+    impl RawClockAdapter for StepClock {
+        fn read_wall_unix_nanos(&self) -> Result<u64, TimeUnavailable> {
+            Ok(0)
+        }
+        fn source_identity(&self) -> ClockSourceIdentity {
+            ClockSourceIdentity::new(1)
+        }
+        fn read_monotonic_ticks(&self) -> (u64, BootEpoch) {
             if !self.0.load(Ordering::Acquire) {
-                return RuntimeWorldInstant::from_ticks(0);
+                return (0, BootEpoch::new(1));
             }
             // Armed call 0 is admit_owner_execution; armed call 1 is
             // recheck_pre_effect_cutoff immediately after original admission.
             if self.1.fetch_add(1, Ordering::AcqRel) == 0 {
-                RuntimeWorldInstant::from_ticks(0)
+                (0, BootEpoch::new(1))
             } else {
-                RuntimeWorldInstant::from_ticks(10)
+                (10, BootEpoch::new(1))
             }
         }
     }
     let armed = Arc::new(AtomicBool::new(false));
-    let (fixture, owner, expected) = super::setup_with_clock(RuntimeWorldClock::from_source(
-        StepClock(Arc::clone(&armed), AtomicUsize::new(0)),
-    ));
+    let (fixture, owner, expected) = super::setup_with_clock(RuntimeWorldClock::new(Arc::new(
+        TimeSampler::new(Arc::new(StepClock(Arc::clone(&armed), AtomicUsize::new(0)))),
+    )));
     let before_native = relational_head(&fixture);
     let host = crate::test_execution_policy::serial_request();
     let setup_exec = ExecutionRequest::serial(&host);
@@ -263,7 +270,14 @@ fn world_cancellation_and_deadline_after_first_gate_stop_before_native_effect() 
                 fixture.prepare_relational_owner_candidate(&setup_exec, "deadline-after-admission"),
             ),
         &cancel.token(),
-        Some(RuntimeWorldInstant::from_ticks(5)),
+        Some(
+            owner
+                .state
+                .clock
+                .now()
+                .checked_add(std::time::Duration::from_nanos(5))
+                .unwrap(),
+        ),
     )
     .unwrap();
     armed.store(true, Ordering::Release);
@@ -284,21 +298,28 @@ fn world_cancellation_and_deadline_after_first_gate_stop_before_native_effect() 
     assert_eq!(relational_head(&fixture), before_native);
 
     struct CancelOnArmedNow(Arc<AtomicBool>, Arc<RuntimeWorldCancellationSource>);
-    impl RuntimeWorldClockSource for CancelOnArmedNow {
-        fn now(&self) -> RuntimeWorldInstant {
+    impl RawClockAdapter for CancelOnArmedNow {
+        fn read_wall_unix_nanos(&self) -> Result<u64, TimeUnavailable> {
+            Ok(0)
+        }
+        fn source_identity(&self) -> ClockSourceIdentity {
+            ClockSourceIdentity::new(1)
+        }
+        fn read_monotonic_ticks(&self) -> (u64, BootEpoch) {
             // Fires during admit_owner_execution's deadline check (after its
             // cancellation check already passed), before recheck_pre_effect_cutoff.
             if self.0.load(Ordering::Acquire) {
                 self.1.cancel();
             }
-            RuntimeWorldInstant::from_ticks(0)
+            (0, BootEpoch::new(1))
         }
     }
     let armed = Arc::new(AtomicBool::new(false));
     let cancel = Arc::new(RuntimeWorldCancellationSource::new());
-    let (fixture, owner, expected) = super::setup_with_clock(RuntimeWorldClock::from_source(
-        CancelOnArmedNow(Arc::clone(&armed), Arc::clone(&cancel)),
-    ));
+    let (fixture, owner, expected) =
+        super::setup_with_clock(RuntimeWorldClock::new(Arc::new(TimeSampler::new(
+            Arc::new(CancelOnArmedNow(Arc::clone(&armed), Arc::clone(&cancel))),
+        ))));
     let before_native = relational_head(&fixture);
     let prepared = RuntimeWorldPreparationService::prepare_publication(
         owner.as_ref(),
@@ -308,7 +329,14 @@ fn world_cancellation_and_deadline_after_first_gate_stop_before_native_effect() 
                 fixture.prepare_relational_owner_candidate(&setup_exec, "cancel-after-admission"),
             ),
         &cancel.token(),
-        Some(RuntimeWorldInstant::from_ticks(5)),
+        Some(
+            owner
+                .state
+                .clock
+                .now()
+                .checked_add(std::time::Duration::from_nanos(5))
+                .unwrap(),
+        ),
     )
     .unwrap();
     armed.store(true, Ordering::Release);

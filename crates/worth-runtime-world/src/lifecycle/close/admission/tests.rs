@@ -1,15 +1,11 @@
 //! Genuine owner admission and original close-task metadata retention.
 use super::*;
 use crate::lifecycle::{RuntimeWorldOwnerLifecycleObservation, RuntimeWorldOwnerRoot};
+use worth_execution::time::{RawClockAdapter, TimeSampler};
 use worth_execution::{CancellationToken, SerialMemoryBudget, SerialRequest, WorkCeilingDenial};
+use worth_foundational::time::{BootEpoch, ClockSourceIdentity, TimeUnavailable};
 use worth_relational::facade::history::{BranchId, CommitId, RelationalCommitReceipt};
 
-struct Clock;
-impl crate::lifecycle::RuntimeWorldClockSource for Clock {
-    fn now(&self) -> crate::lifecycle::RuntimeWorldInstant {
-        crate::lifecycle::RuntimeWorldInstant::from_ticks(0)
-    }
-}
 fn owner() -> (
     crate::branch::reference_test_fixture::RealReferenceFixture,
     RuntimeWorldOwnerRoot<(), (), (), (), ()>,
@@ -17,7 +13,11 @@ fn owner() -> (
     let mut fixture = crate::branch::reference_test_fixture::real_fixture(8, 8);
     let owner = RuntimeWorldOwnerRoot::new(fixture.owner_inputs(
         crate::budget::RuntimeWorldBudgets::without_policy_limits(),
-        crate::lifecycle::RuntimeWorldClock::from_source(Clock),
+        crate::lifecycle::RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )),
     ))
     .unwrap();
     (fixture, owner)
@@ -146,9 +146,15 @@ fn closed_home_retirement_preserves_shared_root_history_on_busy_and_stop_then_re
     let (fixture, mut root) = owner();
     let drops = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     struct PayloadClock(Arc<std::sync::atomic::AtomicUsize>);
-    impl crate::lifecycle::RuntimeWorldClockSource for PayloadClock {
-        fn now(&self) -> crate::lifecycle::RuntimeWorldInstant {
-            crate::lifecycle::RuntimeWorldInstant::from_ticks(0)
+    impl RawClockAdapter for PayloadClock {
+        fn read_wall_unix_nanos(&self) -> Result<u64, TimeUnavailable> {
+            Ok(0)
+        }
+        fn source_identity(&self) -> ClockSourceIdentity {
+            ClockSourceIdentity::new(1)
+        }
+        fn read_monotonic_ticks(&self) -> (u64, BootEpoch) {
+            (0, BootEpoch::new(1))
         }
     }
     impl Drop for PayloadClock {
@@ -156,8 +162,9 @@ fn closed_home_retirement_preserves_shared_root_history_on_busy_and_stop_then_re
             self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
     }
-    Arc::get_mut(&mut root.state).unwrap().clock =
-        crate::lifecycle::RuntimeWorldClock::from_source(PayloadClock(drops.clone()));
+    Arc::get_mut(&mut root.state).unwrap().clock = crate::lifecycle::RuntimeWorldClock::new(
+        Arc::new(TimeSampler::new(Arc::new(PayloadClock(drops.clone())))),
+    );
     let retention = root.state.retention.clone();
     let serial = SerialRequest::from_memory(
         SerialMemoryBudget::new(None),

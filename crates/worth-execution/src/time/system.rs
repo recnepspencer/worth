@@ -30,16 +30,13 @@ pub fn system_time_sampler() -> &'static Arc<TimeSampler> {
     &system_time_basis().sampler
 }
 
-/// Projects shared monotonic ticks onto the OS timeline for deadline APIs.
-pub(crate) fn system_deadline_now() -> Instant {
+/// The projection anchor for process-wide OS deadline callers.
+pub(crate) fn system_deadline_origin() -> (Instant, worth_foundational::time::MonotonicInstant) {
     let basis = system_time_basis();
-    let origin = worth_foundational::time::MonotonicInstant::new(0, basis.boot);
-    basis.origin
-        + basis
-            .sampler
-            .monotonic()
-            .checked_duration_since(origin)
-            .expect("the OS deadline timeline keeps its boot identity")
+    (
+        basis.origin,
+        worth_foundational::time::MonotonicInstant::new(0, basis.boot),
+    )
 }
 
 /// Execution's OS wall and monotonic clock boundary. Assign the wall source

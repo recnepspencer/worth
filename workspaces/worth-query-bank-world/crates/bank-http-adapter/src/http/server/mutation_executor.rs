@@ -194,7 +194,11 @@ impl BankHttpMutationContinuation {
     }
     /// The same strict command contract remains usable after listener loss.
     pub async fn execute(&self, request: BankHttpMutationRequest) -> BankHttpMutationOutcome {
-        let command = match admit(request, self.transport.maximum_deadline) {
+        let command = match admit(
+            request,
+            self.transport.maximum_deadline,
+            self.runtime().request_clock(),
+        ) {
             Ok(command) => command,
             Err(outcome) => return outcome,
         };

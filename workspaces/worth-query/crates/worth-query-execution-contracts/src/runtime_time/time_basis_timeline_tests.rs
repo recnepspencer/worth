@@ -28,7 +28,7 @@ fn utc_minus_seven(
         .map(|days_from_unix_epoch| CanonicalDate {
             days_from_unix_epoch,
         })
-        .map_err(|_| WorthQueryCapabilityCalendarDenial)
+        .map_err(|_| WorthQueryCapabilityCalendarDenial::InstantOutOfRange)
 }
 
 fn calendared(source: Arc<ControlledTime>) -> WorthQueryRuntimeClock {
@@ -149,7 +149,9 @@ fn pre_epoch_readings_fail_closed_and_recover_after_wall_returns() {
     source.step_wall_back(std::time::Duration::from_nanos(1));
     assert_eq!(
         clock.admission_timestamp(),
-        Err(WorthQueryRuntimeTimeDenial::SourceUnavailable)
+        Err(WorthQueryRuntimeTimeDenial::ClockUnavailable(
+            worth_foundational::time::TimeUnavailable::WallOutOfRange
+        ))
     );
     source.set_wall_unix_nanos(12_345_678_900);
     let reading = clock.read().unwrap();

@@ -2,6 +2,7 @@
 //!
 //! The physical Store causes of a refused open are classified where Host
 //! composes Store Application, in `application_home::refusal::user_summary`.
+use worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption;
 use worth_query_declaration::facade::application_schema::ApplicationSchemaComposition;
 
 use crate::application_home::{
@@ -9,7 +10,7 @@ use crate::application_home::{
     WorthQueryDirectoryOpenDenial, WorthQueryHomeClosePolicyRefused, WorthQueryHomeRetirementStop,
 };
 
-use super::request::{CAPACITY, INTERNAL, STORAGE};
+use super::request::{CANCELLED, CAPACITY, INTERNAL, STORAGE, TIMED_OUT};
 use super::summary::{
     WorthQueryRefusalCategory as Category, WorthQueryRefusalSummary as Summary,
     WorthQueryUserFacingRefusal,
@@ -46,6 +47,7 @@ impl<Owner, CloseRefused: WorthQueryUserFacingRefusal> WorthQueryUserFacingRefus
     fn user_summary(&self) -> Summary {
         match self {
             Self::Admission { .. } => CAPACITY,
+            Self::Interrupted { cause, .. } => interruption(*cause),
             Self::Close(refused) => refused.user_summary(),
         }
     }
@@ -55,6 +57,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryHomeRetirementStop {
     fn user_summary(&self) -> Summary {
         match self {
             Self::Admission(_) => CAPACITY,
+            Self::Interrupted(cause) => interruption(*cause),
             Self::CloseIncomplete => STILL_CLOSING,
         }
     }
@@ -75,5 +78,12 @@ impl WorthQueryUserFacingRefusal for WorthQueryApplicationHomeCheckpointDenial {
             ),
             Self::Directory(_) => STORAGE,
         }
+    }
+}
+
+fn interruption(cause: WorthQueryRequestInterruption) -> Summary {
+    match cause {
+        WorthQueryRequestInterruption::Cancelled => CANCELLED,
+        WorthQueryRequestInterruption::DeadlineExceeded => TIMED_OUT,
     }
 }

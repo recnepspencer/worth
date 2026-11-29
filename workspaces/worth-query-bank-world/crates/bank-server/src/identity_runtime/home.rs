@@ -206,16 +206,16 @@ where
     Adapter: WorthQueryAuthenticationAdapter,
 {
     worth_query_host::facade::admission::authenticated_principal::admit_authentication_adapter(
-            runtime.installed_schema(),
-            WorthQueryAuthenticationAdapterAdmission::new(
-                configuration.audience,
-                configuration.method,
-                worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system(),
-            ),
-            adapter,
-        )
-        .map(BankAuthenticationBoundary::new)
-        .map_err(BankAuthenticationBoundaryBuildError)
+        runtime.installed_schema(),
+        WorthQueryAuthenticationAdapterAdmission::new(
+            configuration.audience,
+            configuration.method,
+            runtime.runtime_clock().admission_clock().clone(),
+        ),
+        adapter,
+    )
+    .map(BankAuthenticationBoundary::new)
+    .map_err(BankAuthenticationBoundaryBuildError)
 }
 
 pub(super) async fn authenticate_with<Adapter>(

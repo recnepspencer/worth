@@ -1,8 +1,8 @@
 use std::sync::{
     atomic::{AtomicU64, Ordering},
-    Arc,
+    Arc, OnceLock,
 };
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use worth_foundational::time::{
     AttestedTime, BootEpoch, ClockSourceIdentity, MonotonicInstant, TimeSourceEpoch,
@@ -65,6 +65,7 @@ impl RecordedTimeSample {
 pub struct TimeSampler {
     adapter: Arc<dyn RawClockAdapter>,
     seq: AtomicU64,
+    projection: OnceLock<(Instant, MonotonicInstant)>,
     source: ClockSourceIdentity,
 }
 
@@ -74,6 +75,7 @@ impl TimeSampler {
         Self {
             adapter,
             seq: AtomicU64::new(0),
+            projection: OnceLock::new(),
             source,
         }
     }
@@ -99,6 +101,13 @@ impl TimeSampler {
     pub fn monotonic(&self) -> MonotonicInstant {
         let (ticks, boot) = self.adapter.read_monotonic_ticks();
         MonotonicInstant::new(ticks, boot)
+    }
+
+    pub(crate) fn deadline_projection(
+        &self,
+        origin: impl FnOnce() -> Instant,
+    ) -> (Instant, MonotonicInstant) {
+        *self.projection.get_or_init(|| (origin(), self.monotonic()))
     }
 
     /// Issues after validation. Failed reads and failed source checks leave the

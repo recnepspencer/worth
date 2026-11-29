@@ -23,7 +23,7 @@ pub(super) async fn disburse(
         Ok(Json(request)) => request,
         Err(_) => return response(disbursement_denied(None, malformed())),
     };
-    let admitted = match admit_disbursement(request, state.maximum_deadline) {
+    let admitted = match admit_disbursement(request, state.maximum_deadline, &state.clock) {
         Ok(admitted) => admitted,
         Err(outcome) => return response(outcome),
     };
@@ -37,6 +37,7 @@ pub(super) async fn disburse(
 fn admit_disbursement(
     request: BankHttpEstateDisbursementRequest,
     maximum_deadline: Duration,
+    clock: &worth_execution::MonotonicClock,
 ) -> Result<AdmittedBankHttpDisbursementRequest, BankHttpEstateDisbursementOutcome> {
     let action = parse_disbursement(&request)
         .ok_or_else(|| disbursement_denied(Some(request.request_id.clone()), malformed()))?;
@@ -45,6 +46,7 @@ fn admit_disbursement(
         request.request_id,
         request.controls.deadline_milliseconds,
         maximum_deadline,
+        clock,
     )
     .map_err(|(request_id, denial)| disbursement_denied(request_id, denial))?;
     let idempotency_key = BankIdempotencyKey::new(request.idempotency_key)
@@ -63,13 +65,14 @@ fn admit_controls(
     request_id: String,
     deadline_milliseconds: u64,
     maximum_deadline: Duration,
+    clock: &worth_execution::MonotonicClock,
 ) -> Result<super::request_admission::AdmittedBankHttpControls, (Option<String>, BankHttpDenial)> {
     UnadmittedBankHttpControls {
         protocol,
         request_id,
         deadline_milliseconds,
     }
-    .admit(maximum_deadline)
+    .admit(maximum_deadline, clock)
     .map_err(|rejected| (rejected.request_id, rejected.denial))
 }
 

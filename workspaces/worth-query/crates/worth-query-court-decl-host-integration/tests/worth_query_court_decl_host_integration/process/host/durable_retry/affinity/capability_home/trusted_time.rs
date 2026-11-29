@@ -46,7 +46,10 @@ fn directory_reopen_uses_the_new_trusted_clock_without_sampling_during_open() {
                 WorthQueryApplicationHomeLocation::Directory(path.clone()),
                 true,
             )
-            .with_authorization_time_source(Clock::new(calls.clone(), false))
+            .with_authorization_time_source(
+                worth_query_host::facade::primary_graph::WorthQueryRuntimeClock::from(Clock::new(calls.clone(), false))
+                    .with_admission_clock(worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system()),
+            )
             .open_in_advancement(&phase)
             .unwrap_or_else(|refused| opening_failed("unavailable clock writer", &refused)),
         )
@@ -63,7 +66,10 @@ fn directory_reopen_uses_the_new_trusted_clock_without_sampling_during_open() {
     let home = with_bootstrap_advancement_from_request(execution, |phase| {
         Box::new(
             request(WorthQueryApplicationHomeLocation::Directory(path), false)
-                .with_authorization_time_source(Clock::new(calls.clone(), true))
+                .with_authorization_time_source(
+                worth_query_host::facade::primary_graph::WorthQueryRuntimeClock::from(Clock::new(calls.clone(), true))
+                    .with_admission_clock(worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system()),
+            )
                 .open_in_advancement(&phase)
                 .unwrap_or_else(|refused| opening_failed("new clock reader", &refused)),
         )
@@ -82,7 +88,10 @@ fn memory_home_uses_its_supplied_trusted_authorization_clock() {
     let home = with_bootstrap_advancement_from_request(execution, |phase| {
         Box::new(
             request(WorthQueryApplicationHomeLocation::MemoryOnly, true)
-                .with_authorization_time_source(Clock::new(calls.clone(), false))
+                .with_authorization_time_source(
+                worth_query_host::facade::primary_graph::WorthQueryRuntimeClock::from(Clock::new(calls.clone(), false))
+                    .with_admission_clock(worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system()),
+            )
                 .open_in_advancement(&phase)
                 .unwrap_or_else(|refused| opening_failed("memory clock", &refused)),
         )

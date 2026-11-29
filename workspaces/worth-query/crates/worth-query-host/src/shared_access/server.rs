@@ -130,7 +130,10 @@ where
 
     /// Reclaims all live watches whose bearer token has expired and returns the count closed.
     pub fn reap_expired_watches(&mut self) -> usize {
-        reap_expired_watches(&mut self.watches)
+        reap_expired_watches(
+            &mut self.watches,
+            self.home.primary_graph().runtime_clock().sampler(),
+        )
     }
 
     /// Processes one complete framed binary request and returns the framed binary response.
@@ -144,7 +147,10 @@ where
     /// Accepts bounded ready connections, reaps expired watches and stalled peers,
     /// and services immediately available framed requests without blocking.
     pub fn serve_pending(&mut self) -> Result<usize, SharedAccessDenial> {
-        reap_expired_watches(&mut self.watches);
+        reap_expired_watches(
+            &mut self.watches,
+            self.home.primary_graph().runtime_clock().sampler(),
+        );
         let limits = self.auth_config.limits();
         let mut dispatcher = RemoteDispatcher {
             home: self.home,
@@ -154,9 +160,15 @@ where
             watches: &mut self.watches,
             next_watch_id: &mut self.next_watch_id,
         };
-        let (served, dropped) = self.tcp.serve_pending(limits, |conn_id, kind, payload| {
-            dispatcher.dispatch(Some(conn_id), kind, payload)
-        })?;
+        let (served, dropped) = self.tcp.serve_pending(
+            limits,
+            self.home
+                .primary_graph()
+                .runtime_clock()
+                .admission_clock()
+                .now(),
+            |conn_id, kind, payload| dispatcher.dispatch(Some(conn_id), kind, payload),
+        )?;
         for conn_id in dropped {
             dispatcher.reclaim_connection(conn_id);
         }
@@ -166,16 +178,19 @@ where
     /// Polls until at least one request is serviced or `timeout` elapses, never blocking
     /// on partial/trickle frames past `timeout`.
     pub fn serve_once(&mut self, timeout: Duration) -> Result<bool, SharedAccessDenial> {
-        let deadline = worth_execution::MonotonicClock::system().now() + timeout;
+        let clock = self.home.primary_graph().runtime_clock().admission_clock();
+        let Some(deadline) = clock.now().checked_add(timeout) else {
+            return Err(SharedAccessDenial::HostUnavailable);
+        };
+        let deadline = clock.deadline_at(deadline);
         loop {
             if self.serve_pending()? > 0 {
                 return Ok(true);
             }
-            let now = worth_execution::MonotonicClock::system().now();
-            if now >= deadline {
+            let remaining = deadline.remaining();
+            if remaining.is_zero() {
                 return Ok(false);
             }
-            let remaining = deadline.saturating_duration_since(now);
             std::thread::sleep(Duration::from_millis(1).min(remaining));
         }
     }

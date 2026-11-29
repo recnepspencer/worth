@@ -14,34 +14,8 @@ mod maintenance;
 mod retirement;
 mod retry;
 
-pub struct WorthQueryApplicationHomeClosed {
-    outcome: ApplicationHomeCloseOutcome,
-    retired_query: Option<WorthQueryRetiredHomeQuery>,
-}
-impl WorthQueryApplicationHomeClosed {
-    pub fn is_closed(&self) -> bool {
-        matches!(self.outcome, ApplicationHomeCloseOutcome::Closed { .. })
-    }
-    pub(super) fn into_parts(
-        self,
-    ) -> (
-        ApplicationHomeCloseOutcome,
-        Option<WorthQueryRetiredHomeQuery>,
-    ) {
-        (self.outcome, self.retired_query)
-    }
-    pub fn outcome(&self) -> &ApplicationHomeCloseOutcome {
-        &self.outcome
-    }
-    /// Arbitrary inert supplier destruction runs only outside budgeted close.
-    pub fn reclaim(self) {
-        let (outcome, retired_query) = self.into_parts();
-        drop(outcome);
-        if let Some(retired_query) = retired_query {
-            retired_query.reclaim();
-        }
-    }
-}
+mod outcome;
+pub use outcome::WorthQueryApplicationHomeClosed;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryApplicationHomeClosePhase {
@@ -70,12 +44,14 @@ impl WorthQueryApplicationHomeClosePhase {
 
 pub struct WorthQueryApplicationHomeCloseRefused<Schema, Program> {
     custody: Box<CloseCustody<Schema, Program>>,
+    pub(super) funding: Option<Box<super::close_policy::HomeCloseFunding>>,
 }
 impl<Schema, Program> WorthQueryApplicationHomeCloseRefused<Schema, Program> {
     #[inline(never)]
     fn from_custody(custody: CloseCustody<Schema, Program>) -> Self {
         Self {
             custody: Box::new(custody),
+            funding: None,
         }
     }
 
@@ -173,7 +149,12 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Sche
         if self.directory.is_some() {
             self.owned.release_all();
         }
+        let funding = super::close_policy::HomeCloseFunding::from_home(&self);
         worth_execution::run_with_execution_stack(move || self.close_on_execution_stack(request))
+            .map_err(|mut refusal| {
+                refusal.funding = funding.map(Box::new);
+                refusal
+            })
     }
 
     pub fn close_in_advancement(

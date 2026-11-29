@@ -9,12 +9,11 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use worth_foundational::facade::{HomeIdentity, HomeIncarnation};
 use worth_query_admission::facade::authenticated_principal::{
-    admit_authentication_adapter, WorthQueryAdmissionClock,
-    WorthQueryAuthenticatedExternalPrincipal, WorthQueryAuthenticationAdapter,
-    WorthQueryAuthenticationAdapterAdmission, WorthQueryAuthenticationAdapterFailure,
-    WorthQueryAuthenticationAdapterFailureKind, WorthQueryAuthenticationAudience,
-    WorthQueryAuthenticationFuture, WorthQueryAuthenticationMethod, WorthQueryRequestScope,
-    WorthQueryValidatedExternalPrincipal,
+    admit_authentication_adapter, WorthQueryAuthenticatedExternalPrincipal,
+    WorthQueryAuthenticationAdapter, WorthQueryAuthenticationAdapterAdmission,
+    WorthQueryAuthenticationAdapterFailure, WorthQueryAuthenticationAdapterFailureKind,
+    WorthQueryAuthenticationAudience, WorthQueryAuthenticationFuture,
+    WorthQueryAuthenticationMethod, WorthQueryRequestScope, WorthQueryValidatedExternalPrincipal,
 };
 use worth_query_declaration::facade::{
     application_schema::ApplicationSchema, authentication::WorthQueryExternalPrincipalIdentity,
@@ -152,7 +151,7 @@ impl RemoteAuthConfig {
                 .ok_or(SharedAccessDenial::AuthenticationRefused(
                     AuthenticationRefusalReason::UnknownKey,
                 ))?;
-        let now_secs = current_unix_secs()?;
+        let now_secs = current_unix_secs(worth_execution::time::system_time_sampler())?;
         let expires_secs = now_secs
             .checked_add(request.ttl.as_secs().max(1))
             .ok_or(SharedAccessDenial::InvalidAuthConfiguration)?;
@@ -292,8 +291,9 @@ pub(super) fn authenticate_remote_token<Schema: ApplicationSchema>(
     token: &RemoteAuthToken,
     request_scope: &WorthQueryRequestScope,
 ) -> Result<AuthenticatedRemotePrincipal<Schema>, SharedAccessDenial> {
-    let (validated, expires_at_unix_secs) = verify_token_single_pass(target, token)
-        .map_err(SharedAccessDenial::AuthenticationRefused)?;
+    let (validated, expires_at_unix_secs) =
+        verify_token_single_pass(target, token, request_scope.clock().sampler())
+            .map_err(SharedAccessDenial::AuthenticationRefused)?;
     let adapter = PreValidatedTokenAdapter {
         validated: Mutex::new(Some(validated)),
     };
@@ -302,7 +302,7 @@ pub(super) fn authenticate_remote_token<Schema: ApplicationSchema>(
         WorthQueryAuthenticationAdapterAdmission::new(
             target.config.audience.clone(),
             target.config.method.clone(),
-            WorthQueryAdmissionClock::system(),
+            request_scope.clock().clone(),
         ),
         adapter,
     )
@@ -321,6 +321,7 @@ pub(super) fn authenticate_remote_token<Schema: ApplicationSchema>(
 fn verify_token_single_pass(
     target: &RemoteAuthTarget<'_>,
     token: &RemoteAuthToken,
+    sampler: &worth_execution::time::TimeSampler,
 ) -> Result<(WorthQueryValidatedExternalPrincipal, u64), AuthenticationRefusalReason> {
     let key = target
         .config
@@ -343,7 +344,8 @@ fn verify_token_single_pass(
         }
         _ => {}
     }
-    let now_secs = current_unix_secs().map_err(|_| AuthenticationRefusalReason::TokenExpired)?;
+    let now_secs =
+        current_unix_secs(sampler).map_err(|_| AuthenticationRefusalReason::TokenExpired)?;
     if token.body.issued_at_unix_secs > now_secs || token.body.expires_at_unix_secs <= now_secs {
         return Err(AuthenticationRefusalReason::TokenExpired);
     }
@@ -371,8 +373,10 @@ fn poll_ready_once<F: Future>(future: F) -> F::Output {
     }
 }
 
-pub(super) fn current_unix_secs() -> Result<u64, SharedAccessDenial> {
-    worth_execution::time::system_time_sampler()
+pub(super) fn current_unix_secs(
+    sampler: &worth_execution::time::TimeSampler,
+) -> Result<u64, SharedAccessDenial> {
+    sampler
         .wall()
         .map(|at| at.unix_nanos() / 1_000_000_000)
         .map_err(|_| SharedAccessDenial::HostUnavailable)

@@ -2,11 +2,8 @@ use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipal
 
 use super::*;
 
-impl<Schema, Clock, Source, Verifier>
-    WorthQueryInstalledAuthenticationEventOwner<Schema, Clock, Source, Verifier>
+impl<Schema, Verifier> WorthQueryInstalledAuthenticationEventOwner<Schema, Verifier>
 where
-    Clock: WorthQueryNamedClock,
-    Source: WorthQueryNamedClockSource<Clock>,
     Verifier: WorthQueryAuthenticationEventVerifier,
 {
     /// Re-admits a consumed event at its exact installed owner.
@@ -56,19 +53,22 @@ where
         if self.binding_identity != consumed.binding_identity {
             return Err(WorthQueryAuthenticationEventDenial::WrongSchemaBinding);
         }
-        if consumed.principal_valid_until <= consumed.principal_clock.now() {
+        if consumed
+            .principal_clock
+            .deadline_at(consumed.principal_valid_until)
+            .is_elapsed()
+        {
             return Err(WorthQueryAuthenticationEventDenial::PrincipalExpired);
         }
         if consumed.revoked.load(Ordering::Acquire) {
             return Err(WorthQueryAuthenticationEventDenial::EventRevoked);
         }
-        let mut state = self.state();
-        if consumed.source_identity != *state.clock.source_identity()
-            || consumed.timeline_identity != *state.clock.timeline_identity()
+        if consumed.source_identity != self.source_identity
+            || consumed.timeline_identity != self.timeline_identity
         {
             return Err(WorthQueryAuthenticationEventDenial::ClockIdentityChanged);
         }
-        let now = state.clock.observe()?;
+        let now = self.state().observe_time()?;
         if now >= consumed.expires_at_nanoseconds {
             return Err(WorthQueryAuthenticationEventDenial::EventExpired);
         }

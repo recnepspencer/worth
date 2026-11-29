@@ -50,6 +50,11 @@ impl MonotonicInstant {
         Some(Self::new(self.ticks.checked_add(nanos)?, self.boot))
     }
 
+    pub fn checked_sub(self, duration: Duration) -> Option<Self> {
+        let nanos = u64::try_from(duration.as_nanos()).ok()?;
+        Some(Self::new(self.ticks.checked_sub(nanos)?, self.boot))
+    }
+
     pub fn cmp_same_epoch(self, other: Self) -> Result<Ordering, BootEpochMismatch> {
         self.check_epoch(other)?;
         Ok(self.ticks.cmp(&other.ticks))

@@ -148,7 +148,7 @@ impl<Schema> WorthQueryAuthenticatedExternalPrincipal<Schema> {
     }
 
     pub fn is_expired(&self) -> bool {
-        self.clock.now() >= self.valid_until
+        self.clock.deadline_at(self.valid_until).is_elapsed()
     }
 }
 

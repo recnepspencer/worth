@@ -14,7 +14,7 @@ impl WorthQueryProductWorldResources {
         self,
     ) -> (
         RuntimeWorldBudgets,
-        WorthQueryProductWorldClock,
+        worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
         super::super::super::WorthQueryInvalidationResources,
         WorthQueryProductExecution,
     ) {

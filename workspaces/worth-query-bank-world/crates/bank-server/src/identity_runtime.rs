@@ -128,6 +128,14 @@ impl BankIdentityRuntime {
         self.runtime.program_runtime()
     }
 
+    /// The shared clock of this Bank installation.
+    pub fn request_clock(
+        &self,
+    ) -> &worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock
+    {
+        self.application_runtime().runtime_clock().admission_clock()
+    }
+
     pub fn request<'application, 'principal, 'scope>(
         &'application self,
         principal: &'principal BankAuthenticatedPrincipal,

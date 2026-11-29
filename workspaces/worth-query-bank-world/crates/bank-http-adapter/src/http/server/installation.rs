@@ -111,6 +111,7 @@ where
         )),
         Arc::clone(&rail_maintenance_wake),
         configuration.maximum_deadline(),
+        application.runtime().request_clock().clone(),
     );
     let router = routes::router(state, configuration.maximum_body_bytes());
     let server = BankHttpServer {

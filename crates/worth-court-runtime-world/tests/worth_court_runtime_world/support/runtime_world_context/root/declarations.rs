@@ -14,7 +14,6 @@ pub(crate) use {
     worth_runtime_world::facade::RuntimeWorldBudgets,
     worth_runtime_world::facade::RuntimeWorldCancellationSource,
     worth_runtime_world::facade::RuntimeWorldClock,
-    worth_runtime_world::facade::RuntimeWorldClockSource,
     worth_runtime_world::facade::RuntimeWorldCustodyBudgetInstallation,
     worth_runtime_world::facade::RuntimeWorldHistoryBudgetInstallation,
     worth_runtime_world::facade::RuntimeWorldInstant,
@@ -24,11 +23,3 @@ pub(crate) use {
     worth_runtime_world::facade::RuntimeWorldRetentionBudgetInstallation,
     worth_runtime_world::facade::SignalBranchCreationPlan,
 };
-
-pub(crate) struct FixedClock;
-
-impl RuntimeWorldClockSource for FixedClock {
-    fn now(&self) -> RuntimeWorldInstant {
-        worth_runtime_world::facade::RuntimeWorldInstant::from_ticks(42)
-    }
-}

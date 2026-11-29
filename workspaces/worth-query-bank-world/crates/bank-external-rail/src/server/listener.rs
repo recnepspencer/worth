@@ -21,6 +21,7 @@ pub struct RailServer {
     test_control_listener: TcpListener,
     dispatch_state: Arc<RailDispatchState>,
     fault_selection: Arc<FaultSelection>,
+    sampler: Arc<worth_execution::time::TimeSampler>,
 }
 
 impl RailServer {
@@ -34,6 +35,19 @@ impl RailServer {
         addr: SocketAddr,
         protocol_support: RailProtocolSupportProfile,
     ) -> std::io::Result<Self> {
+        Self::bind_with_time_sampler(
+            addr,
+            protocol_support,
+            worth_execution::time::system_time_sampler().clone(),
+        )
+        .await
+    }
+
+    pub async fn bind_with_time_sampler(
+        addr: SocketAddr,
+        protocol_support: RailProtocolSupportProfile,
+        sampler: Arc<worth_execution::time::TimeSampler>,
+    ) -> std::io::Result<Self> {
         let listener = TcpListener::bind(addr).await?;
         let test_control_listener = TcpListener::bind(SocketAddr::new(addr.ip(), 0)).await?;
         let fault_selection = Arc::new(FaultSelection::new());
@@ -45,6 +59,7 @@ impl RailServer {
                 protocol_support,
             )),
             fault_selection,
+            sampler,
         })
     }
 
@@ -60,7 +75,7 @@ impl RailServer {
         &mut self,
         configuration: RailCompletionDeliveryConfiguration,
     ) -> Result<(), RailCompletionDeliveryConfigurationDenial> {
-        let delivery = CompletionDelivery::new(configuration)?;
+        let delivery = CompletionDelivery::new(configuration, self.sampler.clone())?;
         self.dispatch_state
             .install_completion_delivery(delivery)
             .map_err(|_| RailCompletionDeliveryConfigurationDenial::AlreadyInstalled)

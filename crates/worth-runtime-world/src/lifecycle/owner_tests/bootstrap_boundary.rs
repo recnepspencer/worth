@@ -5,7 +5,11 @@ fn empty_world() -> (RealReferenceFixture, RuntimeWorldOwner<(), (), (), (), ()>
     let mut fixture = real_fixture(8, 8);
     let inputs = fixture.owner_inputs(
         bootstrap_budgets(),
-        RuntimeWorldClock::from_source(FixedClock),
+        RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )),
     );
     let owner = RuntimeWorldOwner::builder()
         .with_execution_policy(inputs.execution.request_policy())

@@ -160,6 +160,15 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema>
                 use WorthQueryApplicationElevationApprovalDenial as Denial;
                 use WorthQueryApplicationElevationApprovalFailure as Failure;
 
+                let allocation = match phase
+                    .checked_execution_request_for(self.application.product_runtime())
+                {
+                    Ok(execution) => execution.allocation_policy(),
+                    Err(cause) => {
+                        return Err(Failure::retained(Denial::ExecutionRequest(cause), requested));
+                    }
+                };
+
                 if !std::ptr::eq(program.runtime(), self.application) {
                     return Err(Failure::retained(Denial::ProgramMismatch, requested));
                 }
@@ -330,15 +339,17 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema>
                     return Ok(outcome);
                 }
                 let projected = invariant_projection
-                    .project_admitted_operation(&phase, &admission, project, worth_query_execution::facade::runtime::ExecutionAllocationPolicy::SystemAllocation)
+                    .project_admitted_operation(&phase, &admission, project, allocation)
                     .map_err(|denial| Failure::consumed(Denial::Projection(denial)))?;
                 let (decision, projection, _) = projected.into_parts();
                 decision.map_err(|denial| Failure::consumed(Denial::Decision(denial)))?;
                 let program = self
                     .application
-                    .begin_projected_application_read_attempt(&phase, admission, projection, worth_query_execution::facade::runtime::ExecutionAllocationPolicy::SystemAllocation)
+                    .begin_projected_application_read_attempt(
+                        &phase, admission, projection, allocation,
+                    )
                     .map_err(|denial| Failure::consumed(Denial::Attempt(denial)))?
-                    .complete_projected_dependencies(&phase, worth_query_execution::facade::runtime::ExecutionAllocationPolicy::SystemAllocation)
+                    .complete_projected_dependencies(&phase, allocation)
                     .map_err(|denial| Failure::consumed(Denial::Attempt(denial)))?
                     .materialize_elevation_approval_program()
                     .map_err(|denial| Failure::consumed(Denial::Attempt(denial)))?;

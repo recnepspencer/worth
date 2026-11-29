@@ -20,7 +20,11 @@ impl super::mutation_executor::BankHttpMutationContinuation {
         &self,
         request: BankHttpMutationRequest,
     ) -> Result<BankHttpClosedMutationDelivery, Box<BankHttpMutationOutcome>> {
-        let command = admit(request, self.transport.maximum_deadline)?;
+        let command = admit(
+            request,
+            self.transport.maximum_deadline,
+            self.runtime().request_clock(),
+        )?;
         if !matches!(command.command, MutationCommand::Close) {
             return Err(Box::new(reject(
                 Some(command.request_id),
@@ -81,7 +85,11 @@ pub(super) async fn execute<A: super::authentication::BankHttpApplicationAuthent
     >,
     return_sender: tokio::sync::mpsc::Sender<super::mutation_executor::WorkerCommand>,
 ) {
-    let scope = WorthQueryRequestScope::new(Some(command.deadline), cancellation.token(), worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system());
+    let scope = WorthQueryRequestScope::new(
+        Some(command.deadline),
+        cancellation.token(),
+        application.runtime().request_clock().clone(),
+    );
     let principal = match application.authenticate(command.credential, &scope).await {
         Ok(principal) => principal,
         Err(denial) => {

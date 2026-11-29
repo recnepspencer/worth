@@ -30,7 +30,7 @@ pub(super) async fn request_elevation(
         Ok(Json(request)) => request,
         Err(_) => return request_response(request_denied(None, malformed())),
     };
-    let admitted = match admit_request(request, state.maximum_deadline) {
+    let admitted = match admit_request(request, state.maximum_deadline, &state.clock) {
         Ok(admitted) => admitted,
         Err((request_id, denial)) => return request_response(request_denied(request_id, denial)),
     };
@@ -50,6 +50,7 @@ pub(super) async fn approve_elevation(
             request.idempotency_key,
             request.elevation,
             state.maximum_deadline,
+            &state.clock,
         ),
         Err(_) => Err((None, malformed())),
     };
@@ -75,6 +76,7 @@ pub(super) async fn revoke_elevation(
             request.idempotency_key,
             request.elevation,
             state.maximum_deadline,
+            &state.clock,
         ),
         Err(_) => Err((None, malformed())),
     };
@@ -100,6 +102,7 @@ pub(super) async fn complete_review(
             request.idempotency_key,
             request.mandatory_review,
             state.maximum_deadline,
+            &state.clock,
         ),
         Err(_) => Err((None, malformed())),
     };
@@ -113,13 +116,14 @@ pub(super) async fn complete_review(
 fn admit_request(
     request: BankHttpElevationRequest,
     maximum_deadline: Duration,
+    clock: &worth_execution::MonotonicClock,
 ) -> Result<AdmittedBankHttpElevationRequest, (Option<String>, BankHttpDenial)> {
     let controls = UnadmittedBankHttpControls {
         protocol: request.protocol,
         request_id: request.request_id,
         deadline_milliseconds: request.controls.deadline_milliseconds,
     }
-    .admit(maximum_deadline)
+    .admit(maximum_deadline, clock)
     .map_err(|rejected| (rejected.request_id, rejected.denial))?;
     let invalid = || (Some(controls.request_id.clone()), malformed());
     let estate = EstateCaseId::parse_canonical_text(&request.estate).ok_or_else(invalid)?;
@@ -158,13 +162,14 @@ fn admit_transition(
     idempotency_key: String,
     token: String,
     maximum_deadline: Duration,
+    clock: &worth_execution::MonotonicClock,
 ) -> Result<AdmittedBankHttpElevationTransition, (Option<String>, BankHttpDenial)> {
     let controls = UnadmittedBankHttpControls {
         protocol,
         request_id,
         deadline_milliseconds,
     }
-    .admit(maximum_deadline)
+    .admit(maximum_deadline, clock)
     .map_err(|rejected| (rejected.request_id, rejected.denial))?;
     if !super::elevation_registry::BankHttpElevationRegistry::recognizes_token(&token) {
         return Err((Some(controls.request_id), malformed()));

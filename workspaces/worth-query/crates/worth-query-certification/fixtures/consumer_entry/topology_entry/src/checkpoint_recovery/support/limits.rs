@@ -5,8 +5,7 @@ use worth_query_host::facade::runtime::{
     RuntimeWorldCustodyBudgetInstallation, RuntimeWorldHistoryBudgetInstallation,
     RuntimeWorldObservationBudgetInstallation, RuntimeWorldPublicationBudgetInstallation,
     RuntimeWorldRecoveryBudgetInstallation, RuntimeWorldRetentionBudgetInstallation,
-    WorthQueryApplicationQueryResourceProfile, WorthQueryProductWorldClock,
-    WorthQueryProductWorldResources,
+    WorthQueryApplicationQueryResourceProfile, WorthQueryProductWorldResources,
 };
 
 pub(in crate::checkpoint_recovery) fn invalidation(
@@ -94,7 +93,7 @@ pub(in crate::checkpoint_recovery) fn limits_with_history_and_policy(
                     owner_created_component_custody_records: 16,
                 },
             },
-            WorthQueryProductWorldClock::start(clock),
+            clock,
             invalidation,
             policy,
         )

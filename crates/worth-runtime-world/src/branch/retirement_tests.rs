@@ -11,18 +11,10 @@ use crate::budget::{
 };
 use crate::lifecycle::{
     RuntimeWorldBranchCreationOutcome, RuntimeWorldBranchCreationRequest,
-    RuntimeWorldBranchService, RuntimeWorldClock, RuntimeWorldClockSource, RuntimeWorldInstant,
-    RuntimeWorldObservationService, RuntimeWorldOwnerRoot,
+    RuntimeWorldBranchService, RuntimeWorldClock, RuntimeWorldObservationService,
+    RuntimeWorldOwnerRoot,
 };
 use crate::publication::RuntimeWorldCancellationSource;
-
-struct FixedClock;
-
-impl RuntimeWorldClockSource for FixedClock {
-    fn now(&self) -> RuntimeWorldInstant {
-        RuntimeWorldInstant::from_ticks(7)
-    }
-}
 
 type TestOwner = RuntimeWorldOwnerRoot<(), (), (), (), ()>;
 
@@ -67,7 +59,11 @@ pub(super) fn setup(
     let mut fixture = crate::branch::reference_test_fixture::real_fixture(8, 8);
     let owner = TestOwner::new(fixture.owner_inputs(
         budgets(live_branches),
-        RuntimeWorldClock::from_source(FixedClock),
+        RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )),
     ))
     .expect("managed branch owner");
     let root = match owner.bootstrap_root(fixture.bootstrap_intent()) {
@@ -337,9 +333,14 @@ fn foreign_basis_is_rejected_before_branch_reservation() {
     let (_fixture, owner, _root) = setup(3);
     let cancellation = RuntimeWorldCancellationSource::new();
     let mut foreign_fixture = crate::branch::reference_test_fixture::real_fixture(8, 8);
-    let foreign_owner = TestOwner::new(
-        foreign_fixture.owner_inputs(budgets(3), RuntimeWorldClock::from_source(FixedClock)),
-    )
+    let foreign_owner = TestOwner::new(foreign_fixture.owner_inputs(
+        budgets(3),
+        RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )),
+    ))
     .expect("foreign managed owner");
     let foreign_root = match foreign_owner.bootstrap_root(foreign_fixture.bootstrap_intent()) {
         RuntimeWorldBootstrapOutcome::Performed(performed) => performed.product_branch().clone(),

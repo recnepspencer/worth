@@ -90,7 +90,10 @@ fn authentication_kind(kind: WorthQueryAuthenticationDenialKind) -> BankHttpDeni
             BankHttpDenialKind::InternalDenied,
             BankHttpNextAction::ContactOperator,
         ),
-        Authentication::AdapterFailed(Adapter::DependencyUnavailable) => unavailable(),
+        Authentication::ClockUnavailable(_)
+        | Authentication::AdapterFailed(
+            Adapter::ClockUnavailable(_) | Adapter::DependencyUnavailable,
+        ) => unavailable(),
     }
 }
 

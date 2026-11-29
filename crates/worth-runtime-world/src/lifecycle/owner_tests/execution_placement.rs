@@ -58,7 +58,11 @@ fn builder() -> (RealReferenceFixture, Ready<(), (), (), (), ()>) {
     let mut fixture = real_fixture(4, 4);
     let inputs = fixture.owner_inputs(
         bootstrap_budgets(),
-        RuntimeWorldClock::from_source(FixedClock),
+        RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )),
     );
     (fixture, ready(inputs))
 }

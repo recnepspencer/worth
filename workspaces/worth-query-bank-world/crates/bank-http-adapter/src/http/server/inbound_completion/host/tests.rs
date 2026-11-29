@@ -14,6 +14,13 @@ use crate::http::server::inbound_completion::BankRailCloseAssessment;
 struct UnresolvedRoute;
 
 impl BankRailCompletionRoute for UnresolvedRoute {
+    fn request_clock(
+        &self,
+    ) -> worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock
+    {
+        worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system()
+    }
+
     fn receive_and_sign(
         &self,
         _: &[u8],

@@ -236,7 +236,7 @@ impl WorthQueryPrimaryGraphIntegrationHandle {
     pub fn current_truth_snapshot(
         &self,
         branch: &worth_runtime_bridge::facade::TruthBranchIdentity,
-    ) -> Option<worth_runtime_bridge::facade::TruthSnapshotIdentity> {
+    ) -> Result<Option<worth_runtime_bridge::facade::TruthSnapshotIdentity>, worth_relational::facade::branch::RelationalBranchBasisDenial> {
         self.source_owner.current_truth_snapshot(branch)
     }
 

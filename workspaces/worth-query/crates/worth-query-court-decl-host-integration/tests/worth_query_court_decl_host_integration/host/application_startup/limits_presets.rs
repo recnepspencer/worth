@@ -26,7 +26,7 @@ fn explicit(
 ) -> Result<WorthQueryApplicationLimits, RuntimeWorldBudgetDenial> {
     WorthQueryProductWorldResources::install(
         budgets,
-        WorthQueryProductWorldClock::start(clock.clone()),
+        clock.clone(),
         WorthQueryInvalidationResources::new(),
         serial_policy(),
     )

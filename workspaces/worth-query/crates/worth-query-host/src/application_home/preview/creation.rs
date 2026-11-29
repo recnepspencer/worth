@@ -1,27 +1,50 @@
 //! Exact-source creation and continuation under the Home's completion policy.
 use super::*;
+use crate::session::lease::{default_session_policy, open_policy_lease};
+use std::future::Future;
+use std::sync::Arc;
+use std::task::{Context, Wake, Waker};
 use std::time::Duration;
+use worth_execution::{ExecutionAllocationPolicy, ExecutionResourceLease};
+use worth_query_admission::facade::authenticated_principal::WorthQueryRequestTimeRemaining;
+use worth_query_execution::facade::application_contribution::{
+    WorthQueryAdvancementDenial, WorthQueryManagedComputationResourceDenial,
+};
 use worth_query_execution::facade::product::{
     WorthQueryExpectedProductBranchCreationContinuation, WorthQueryProductBranchCreateError,
     WorthQueryProductBranchRecoveryDenial,
 };
 
-const FORK_CONTINUATION_TIMEOUT: Duration = Duration::from_secs(15);
 const FORK_CONTINUATION_RETRY_DELAY: Duration = Duration::from_millis(10);
 
 pub(super) fn continue_expected_recovery<'home, Schema: ApplicationSchema, Program>(
     home: &'home WorthQueryApplicationHome<Schema, Program>,
+    recovery: WorthQueryProductBranchCreationRecovery,
+    scope: &WorthQueryRequestScope,
+) -> Result<WorthQueryExpectedProductBranch<'home, Schema>, WorthQueryPreviewForkDenial> {
+    let graph = home.primary_graph();
+    let lease = match preview_lease(graph, scope) {
+        Ok(lease) => lease,
+        Err(denial) => {
+            return Err(WorthQueryPreviewForkDenial::ContinuationAdvancement { denial, recovery })
+        }
+    };
+    continue_under_lease(home, recovery, scope, &lease)
+}
+
+fn continue_under_lease<'home, Schema: ApplicationSchema, Program>(
+    home: &'home WorthQueryApplicationHome<Schema, Program>,
     mut recovery: WorthQueryProductBranchCreationRecovery,
     scope: &WorthQueryRequestScope,
+    lease: &ExecutionResourceLease<'_>,
 ) -> Result<WorthQueryExpectedProductBranch<'home, Schema>, WorthQueryPreviewForkDenial> {
     use WorthQueryExpectedProductBranchCreationContinuation as Continued;
     let graph = home.primary_graph();
-    let deadline = worth_execution::MonotonicClock::system().now() + FORK_CONTINUATION_TIMEOUT;
-    while worth_execution::MonotonicClock::system().now() < deadline {
+    loop {
         let mut slot = Some(recovery);
         let step = match graph.with_funded_application_completion(
             scope,
-            ExecutionAllocationPolicy::SystemAllocation,
+            ExecutionAllocationPolicy::Execution(lease),
             |phase| {
                 let current = slot.take().expect("advancement runs once");
                 graph.branches().continue_expected(current, &phase)
@@ -48,7 +71,12 @@ pub(super) fn continue_expected_recovery<'home, Schema: ApplicationSchema, Progr
             }
             Err(failure) if failure.denial() == WorthQueryProductBranchRecoveryDenial::Busy => {
                 recovery = failure.into_recovery();
-                std::thread::sleep(FORK_CONTINUATION_RETRY_DELAY);
+                if !wait_for_retry(scope) {
+                    return Err(WorthQueryPreviewForkDenial::Recovery {
+                        denial: WorthQueryProductBranchRecoveryDenial::Busy,
+                        recovery,
+                    });
+                }
             }
             Err(failure) => {
                 return Err(WorthQueryPreviewForkDenial::Recovery {
@@ -58,10 +86,56 @@ pub(super) fn continue_expected_recovery<'home, Schema: ApplicationSchema, Progr
             }
         }
     }
-    Err(WorthQueryPreviewForkDenial::Recovery {
-        denial: WorthQueryProductBranchRecoveryDenial::Busy,
-        recovery,
-    })
+}
+
+struct WakePreviewRetry(std::thread::Thread);
+
+impl Wake for WakePreviewRetry {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+/// A timed caller can wait between attempts. An untimed caller keeps the
+/// recovery handle as soon as it encounters contention.
+fn wait_for_retry(scope: &WorthQueryRequestScope) -> bool {
+    let delay = match scope.remaining() {
+        WorthQueryRequestTimeRemaining::Remaining(remaining) => {
+            remaining.min(FORK_CONTINUATION_RETRY_DELAY)
+        }
+        WorthQueryRequestTimeRemaining::Elapsed => return true,
+        WorthQueryRequestTimeRemaining::Unbounded => return scope.cancellation().is_cancelled(),
+    };
+    let waker = Waker::from(Arc::new(WakePreviewRetry(std::thread::current())));
+    let mut cancellation = std::pin::pin!(scope.cancellation().cancelled());
+    if cancellation
+        .as_mut()
+        .poll(&mut Context::from_waker(&waker))
+        .is_pending()
+    {
+        std::thread::park_timeout(delay);
+    }
+    true
+}
+
+fn preview_lease<'home, Schema: ApplicationSchema>(
+    graph: &'home worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    scope: &WorthQueryRequestScope,
+) -> Result<ExecutionResourceLease<'home>, WorthQueryAdvancementDenial> {
+    if !graph
+        .runtime_clock()
+        .admission_clock()
+        .same_clock(scope.clock())
+    {
+        return Err(WorthQueryAdvancementDenial::Resource(
+            WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock,
+        ));
+    }
+    open_policy_lease(
+        graph,
+        default_session_policy(graph.installed_execution_policy()),
+        scope,
+    )
 }
 
 pub(super) fn fork_expected_from_active_with_scope<'home, Schema: ApplicationSchema, Program>(
@@ -72,10 +146,11 @@ pub(super) fn fork_expected_from_active_with_scope<'home, Schema: ApplicationSch
 ) -> Result<WorthQueryExpectedProductBranch<'home, Schema>, WorthQueryPreviewForkDenial> {
     let active = home.active_branch();
     let graph = home.primary_graph();
+    let lease = preview_lease(graph, scope).map_err(WorthQueryPreviewForkDenial::Advancement)?;
     let initial = graph
         .with_funded_application_completion(
             scope,
-            ExecutionAllocationPolicy::SystemAllocation,
+            ExecutionAllocationPolicy::Execution(&lease),
             |phase| {
                 let selected = graph
                     .on_branch(active)
@@ -101,5 +176,5 @@ pub(super) fn fork_expected_from_active_with_scope<'home, Schema: ApplicationSch
         )) => original,
         Err(other) => return Err(other),
     };
-    continue_expected_recovery(home, recovery, scope)
+    continue_under_lease(home, recovery, scope, &lease)
 }

@@ -27,7 +27,7 @@ pub(super) async fn notify_death(
         Ok(Json(request)) => request,
         Err(_) => return notification_response(notification_denied(None, malformed())),
     };
-    let admitted = match admit_notification(request, state.maximum_deadline) {
+    let admitted = match admit_notification(request, state.maximum_deadline, &state.clock) {
         Ok(admitted) => admitted,
         Err(outcome) => return notification_response(outcome),
     };
@@ -47,7 +47,7 @@ pub(super) async fn inspect(
         Ok(Json(request)) => request,
         Err(_) => return inspection_response(inspection_denied(None, malformed())),
     };
-    let admitted = match admit_recovery(request, state.maximum_deadline) {
+    let admitted = match admit_recovery(request, state.maximum_deadline, &state.clock) {
         Ok(admitted) => admitted,
         Err((request_id, denial)) => {
             return inspection_response(inspection_denied(request_id, denial));
@@ -64,7 +64,7 @@ pub(super) async fn safe_retry(
         Ok(Json(request)) => request,
         Err(_) => return safe_retry_response(safe_retry_denied(None, malformed())),
     };
-    let admitted = match admit_recovery(request, state.maximum_deadline) {
+    let admitted = match admit_recovery(request, state.maximum_deadline, &state.clock) {
         Ok(admitted) => admitted,
         Err((request_id, denial)) => {
             return safe_retry_response(safe_retry_denied(request_id, denial));
@@ -84,13 +84,14 @@ pub(super) async fn safe_retry(
 fn admit_notification(
     request: BankHttpEstateNotificationRequest,
     maximum_deadline: Duration,
+    clock: &worth_execution::MonotonicClock,
 ) -> Result<AdmittedBankHttpNotificationRequest, BankHttpEstateNotificationOutcome> {
     let controls = UnadmittedBankHttpControls {
         protocol: request.protocol,
         request_id: request.request_id,
         deadline_milliseconds: request.controls.deadline_milliseconds,
     }
-    .admit(maximum_deadline)
+    .admit(maximum_deadline, clock)
     .map_err(|rejected| notification_denied(rejected.request_id, rejected.denial))?;
     let action = parse_action(&request.estate, &request.notice, &request.subject)
         .ok_or_else(|| notification_denied(Some(controls.request_id.clone()), malformed()))?;
@@ -108,13 +109,14 @@ fn admit_notification(
 pub(super) fn admit_recovery(
     request: BankHttpRecoveryRequest,
     maximum_deadline: Duration,
+    clock: &worth_execution::MonotonicClock,
 ) -> Result<AdmittedBankHttpRecoveryRequest, (Option<String>, BankHttpDenial)> {
     let controls = UnadmittedBankHttpControls {
         protocol: request.protocol,
         request_id: request.request_id,
         deadline_milliseconds: request.controls.deadline_milliseconds,
     }
-    .admit(maximum_deadline)
+    .admit(maximum_deadline, clock)
     .map_err(|rejected| (rejected.request_id, rejected.denial))?;
     if !valid_recovery_token(&request.recovery) {
         return Err((Some(controls.request_id), malformed()));

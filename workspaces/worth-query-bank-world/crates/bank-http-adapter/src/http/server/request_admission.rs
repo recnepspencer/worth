@@ -39,13 +39,14 @@ impl UnadmittedBankHttpRequestBasis {
     pub(super) fn admit(
         self,
         maximum_deadline: Duration,
+        clock: &worth_execution::MonotonicClock,
     ) -> Result<AdmittedBankHttpRequestBasis, RejectedBankHttpRequest> {
         let controls = UnadmittedBankHttpControls {
             protocol: self.protocol,
             request_id: self.request_id,
             deadline_milliseconds: self.deadline_milliseconds,
         }
-        .admit(maximum_deadline)?;
+        .admit(maximum_deadline, clock)?;
         let request_id = controls.request_id;
         let Some(account) = AccountId::parse_canonical_text(&self.account) else {
             return Err(malformed(Some(request_id)));
@@ -62,6 +63,7 @@ impl UnadmittedBankHttpControls {
     pub(super) fn admit(
         self,
         maximum_deadline: Duration,
+        clock: &worth_execution::MonotonicClock,
     ) -> Result<AdmittedBankHttpControls, RejectedBankHttpRequest> {
         if self.protocol != BankHttpProtocolVersion::V4 {
             return Err(RejectedBankHttpRequest {
@@ -83,7 +85,7 @@ impl UnadmittedBankHttpControls {
         if deadline_duration.is_zero() || deadline_duration > maximum_deadline {
             return Err(malformed(Some(request_id)));
         }
-        let Some(deadline) = worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system().now().checked_add(deadline_duration) else {
+        let Some(deadline) = clock.now().checked_add(deadline_duration) else {
             return Err(malformed(Some(request_id)));
         };
         Ok(AdmittedBankHttpControls {

@@ -136,7 +136,9 @@ where
         calendar: impl worth_query_execution::facade::primary_graph::WorthQueryCapabilityCalendar,
     ) -> Self {
         self.authorization_time_source = Some(super::capability_calendar::with_calendar(
-            self.authorization_time_source.take(),
+            self.authorization_time_source.take().or_else(|| Some(
+                worth_query_execution::facade::primary_graph::WorthQueryRuntimeClock::from_admission_clock(self.limits.admission_clock().clone()),
+            )),
             std::sync::Arc::new(calendar),
         ));
         self

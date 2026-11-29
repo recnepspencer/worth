@@ -164,7 +164,28 @@ fn retained_read_defers_component_cleanup_and_preserves_retry_authority() {
     let mut pending = world.application.branches().pending_cleanup();
     assert_eq!(pending.len(), 1);
     let cleanup = pending.remove(0);
-    let cleanup = cleanup
+    let cancellation = worth_query_host::facade::admission::authenticated_principal::WorthQueryCancellationSource::new();
+    cancellation.cancel();
+    let scope =
+        worth_query_host::facade::admission::authenticated_principal::WorthQueryRequestScope::new(
+            None,
+            cancellation.token(),
+            world.application.runtime_clock().admission_clock().clone(),
+        );
+    let stopped = cleanup
+        .retry_with_scope(&scope)
+        .expect_err("cancelled cleanup must retain its owner");
+    assert!(matches!(
+        stopped.denial(),
+        WorthQueryApplicationProductBranchCleanupDenial::Product(
+            WorthQueryProductBranchOwnerCleanupDenial::Execution(
+                worth_query_host::facade::application_contribution::WorthQueryAdvancementDenial::Interrupted(_)
+            )
+        ),
+    ));
+    assert_eq!(world.application.branches().pending_cleanup().len(), 1);
+    let cleanup = stopped
+        .into_cleanup()
         .retry()
         .expect("cleanup must resume with the original owner authority");
     assert!(cleanup.is_complete());

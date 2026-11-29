@@ -20,7 +20,7 @@ pub(super) async fn page(
         Ok(Json(request)) => request,
         Err(_) => return response(denied(None, malformed())),
     };
-    let admitted = match admit_page(request, state.maximum_deadline) {
+    let admitted = match admit_page(request, state.maximum_deadline, &state.clock) {
         Ok(request) => request,
         Err(rejected) => return response(denied(rejected.request_id, rejected.denial)),
     };
@@ -50,6 +50,7 @@ pub(super) async fn resume(
             account: request.account,
         },
         state.maximum_deadline,
+        &state.clock,
     ) {
         Ok(request) => request,
         Err(rejected) => return response(denied(rejected.request_id, rejected.denial)),
@@ -65,6 +66,7 @@ pub(super) async fn resume(
 fn admit_page(
     request: BankHttpAccountActivityPageRequest,
     maximum_deadline: Duration,
+    clock: &worth_execution::MonotonicClock,
 ) -> Result<AdmittedPageRequest, RejectedBankHttpRequest> {
     let basis = UnadmittedBankHttpRequestBasis {
         protocol: request.protocol,
@@ -72,7 +74,7 @@ fn admit_page(
         account: request.account,
         deadline_milliseconds: request.controls.deadline_milliseconds,
     }
-    .admit(maximum_deadline)?;
+    .admit(maximum_deadline, clock)?;
     Ok(AdmittedPageRequest {
         request_id: basis.request_id,
         credential: request.credential,

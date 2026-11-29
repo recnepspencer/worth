@@ -44,7 +44,7 @@ pub fn seed_program_activation(
     let request = worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope::new(
         None,
         worth_query_admission::facade::authenticated_principal::WorthQueryCancellationSource::new().token(),
-        (*(*world.application.product_runtime().clock_for_test()).admission_clock_for_test()).clone(),
+        world.application.product_runtime().clock_for_test().clone(),
     );
     let prepared =
         prepare_relational_mutation_on_application(execution, &world.application, batch, &request);

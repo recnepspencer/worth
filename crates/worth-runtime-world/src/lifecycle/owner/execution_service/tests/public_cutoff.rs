@@ -2,20 +2,33 @@ use super::*;
 use crate::facade::{
     ProductBranchReferenceSnapshot, RuntimeWorldCancellationToken, RuntimeWorldPublicationOutcome,
 };
-use crate::lifecycle::RuntimeWorldInstant;
+use worth_execution::time::{RawClockAdapter, TimeSampler};
+use worth_foundational::time::{BootEpoch, ClockSourceIdentity, TimeUnavailable};
 
 struct PanickingClock;
-impl RuntimeWorldClockSource for PanickingClock {
-    fn now(&self) -> RuntimeWorldInstant {
+impl RawClockAdapter for PanickingClock {
+    fn read_wall_unix_nanos(&self) -> Result<u64, TimeUnavailable> {
+        Ok(0)
+    }
+    fn source_identity(&self) -> ClockSourceIdentity {
+        ClockSourceIdentity::new(1)
+    }
+    fn read_monotonic_ticks(&self) -> (u64, BootEpoch) {
         panic!("clock fails at exact-cell cutoff")
     }
 }
 
 struct CancellingClock(Arc<RuntimeWorldCancellationSource>);
-impl RuntimeWorldClockSource for CancellingClock {
-    fn now(&self) -> RuntimeWorldInstant {
+impl RawClockAdapter for CancellingClock {
+    fn read_wall_unix_nanos(&self) -> Result<u64, TimeUnavailable> {
+        Ok(0)
+    }
+    fn source_identity(&self) -> ClockSourceIdentity {
+        ClockSourceIdentity::new(1)
+    }
+    fn read_monotonic_ticks(&self) -> (u64, BootEpoch) {
         self.0.cancel();
-        RuntimeWorldInstant::from_ticks(0)
+        (0, BootEpoch::new(1))
     }
 }
 
@@ -46,7 +59,14 @@ fn publish_with_clock_cutoff(
             expected.clone(),
             intent,
             token,
-            Some(RuntimeWorldInstant::from_ticks(10)),
+            Some(
+                owner
+                    .state
+                    .clock
+                    .now()
+                    .checked_add(std::time::Duration::from_nanos(10))
+                    .unwrap(),
+            ),
         )
         .unwrap();
     let settlement = settled(execute_without_signal(execution, &owner, prepared));
@@ -90,7 +110,7 @@ fn final_clock_panic_keeps_owner_effects_without_product_movement() {
     let (outcome, snap, expected, posture) = publish_with_clock_cutoff(
         "clock-panic",
         &cancellation.token(),
-        RuntimeWorldClock::from_source(PanickingClock),
+        RuntimeWorldClock::new(Arc::new(TimeSampler::new(Arc::new(PanickingClock)))),
     );
     assert!(outcome.is_err());
     assert_eq!(snap, *expected.snapshot());
@@ -103,7 +123,9 @@ fn cancellation_during_clock_check_prevents_product_movement() {
     let (outcome, snap, expected, posture) = publish_with_clock_cutoff(
         "late-cancellation",
         &source.token(),
-        RuntimeWorldClock::from_source(CancellingClock(Arc::clone(&source))),
+        RuntimeWorldClock::new(Arc::new(TimeSampler::new(Arc::new(CancellingClock(
+            Arc::clone(&source),
+        ))))),
     );
     let Ok(RuntimeWorldPublicationOutcome::ProductUnpublished(record)) = outcome else {
         panic!("cancellation before final atomic cutoff")

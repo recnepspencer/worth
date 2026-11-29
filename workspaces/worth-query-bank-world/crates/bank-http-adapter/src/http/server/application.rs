@@ -33,7 +33,11 @@ where
     A: BankHttpApplicationAuthenticator,
 {
     let request_id = request.request_id;
-    let scope = WorthQueryRequestScope::new(Some(request.deadline), cancellation, worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system());
+    let scope = WorthQueryRequestScope::new(
+        Some(request.deadline),
+        cancellation,
+        application.runtime().request_clock().clone(),
+    );
     let principal = match application.authenticate(request.credential, &scope).await {
         Ok(principal) => principal,
         Err(denial) => return denied(Some(request_id), denial),

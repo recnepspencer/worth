@@ -1,3 +1,6 @@
+use std::cmp::Ordering;
+use worth_foundational::time::MonotonicInstant;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -12,6 +15,7 @@ pub struct MonotonicDeadline(Deadline);
 #[derive(Clone, Debug)]
 struct ClockDeadline {
     instant: Instant,
+    coordinate: Option<MonotonicInstant>,
     clock: MonotonicClock,
 }
 
@@ -25,8 +29,31 @@ impl MonotonicClock {
     pub fn deadline_at(&self, instant: Instant) -> MonotonicDeadline {
         MonotonicDeadline(Deadline::At(ClockDeadline {
             instant,
+            coordinate: self.coordinate(instant),
             clock: self.clone(),
         }))
+    }
+}
+
+impl ClockDeadline {
+    fn remaining(&self) -> Duration {
+        self.coordinate
+            .and_then(|at| {
+                at.checked_duration_since(self.clock.sampler().monotonic())
+                    .ok()
+            })
+            .unwrap_or_default()
+    }
+
+    fn at_or_before(&self, other: &Self) -> bool {
+        match (self.coordinate, other.coordinate) {
+            (None, _) => true,
+            (_, None) => false,
+            (Some(left), Some(right)) => match left.cmp_same_epoch(right) {
+                Ok(order) => order != Ordering::Greater,
+                Err(_) => self.remaining().is_zero(),
+            },
+        }
     }
 }
 
@@ -40,8 +67,19 @@ impl MonotonicDeadline {
 
     pub fn instant_on(&self, expected: &MonotonicClock) -> Option<Instant> {
         match &self.0 {
-            Deadline::At(deadline) if deadline.clock.same_clock(expected) => Some(deadline.instant),
+            Deadline::At(deadline) if deadline.clock.same_clock(expected) => deadline
+                .coordinate
+                .and_then(|coordinate| expected.project(coordinate))
+                .or(Some(deadline.instant)),
             Deadline::At(_) | Deadline::Many(_) => None,
+        }
+    }
+
+    /// The exact boot-local deadline for a single matching clock.
+    pub fn coordinate_on(&self, expected: &MonotonicClock) -> Option<MonotonicInstant> {
+        match &self.0 {
+            Deadline::At(deadline) if deadline.clock.same_clock(expected) => deadline.coordinate,
+            _ => None,
         }
     }
 
@@ -49,18 +87,14 @@ impl MonotonicDeadline {
     pub fn is_elapsed(&self) -> bool {
         self.constraints()
             .iter()
-            .any(|deadline| deadline.clock.now() >= deadline.instant)
+            .any(|deadline| deadline.remaining().is_zero())
     }
 
     /// O(c) observations for c distinct clock owners, with no allocation.
     pub fn remaining(&self) -> Duration {
         self.constraints()
             .iter()
-            .map(|deadline| {
-                deadline
-                    .instant
-                    .saturating_duration_since(deadline.clock.now())
-            })
+            .map(ClockDeadline::remaining)
             .min()
             .expect("a constructed deadline retains at least one clock")
     }
@@ -73,20 +107,20 @@ impl MonotonicDeadline {
         if let (Deadline::At(left), Deadline::At(right)) = (&self.0, &other.0)
             && left.clock.same_clock(&right.clock)
         {
-            return if left.instant <= right.instant {
+            return if left.at_or_before(right) {
                 self
             } else {
                 other
             };
         }
-        let mut constraints = BTreeMap::<u64, ClockDeadline>::new();
+        let mut constraints = BTreeMap::<usize, ClockDeadline>::new();
         for deadline in self.constraints().iter().chain(other.constraints()) {
             match constraints.entry(deadline.clock.identity()) {
                 std::collections::btree_map::Entry::Vacant(entry) => {
                     entry.insert(deadline.clone());
                 }
                 std::collections::btree_map::Entry::Occupied(mut entry) => {
-                    if deadline.instant < entry.get().instant {
+                    if deadline.at_or_before(entry.get()) {
                         entry.insert(deadline.clone());
                     }
                 }
@@ -110,7 +144,9 @@ impl PartialEq for MonotonicDeadline {
         let right = other.constraints();
         left.len() == right.len()
             && left.iter().zip(right).all(|(left, right)| {
-                left.instant == right.instant && left.clock.same_clock(&right.clock)
+                left.coordinate == right.coordinate
+                    && left.instant == right.instant
+                    && left.clock.same_clock(&right.clock)
             })
     }
 }

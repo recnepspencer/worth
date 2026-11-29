@@ -143,6 +143,7 @@ pub(super) fn prepare_installation(
     let approval_authentication = install_approval_authentication(
         runtime.runtime().installed_schema(),
         approval_authentication,
+        runtime.runtime().runtime_clock(),
     )
     .map_err(BankIdentityRuntimeBuildError::WorkflowAuthenticationInstallation)?;
     let workflow = install_payment_workflow_spec(

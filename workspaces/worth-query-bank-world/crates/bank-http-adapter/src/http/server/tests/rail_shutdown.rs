@@ -15,6 +15,10 @@ use super::super::BankHttpServer;
 struct PendingRoute;
 
 impl BankRailCompletionRoute for PendingRoute {
+    fn request_clock(&self) -> worth_execution::MonotonicClock {
+        worth_execution::MonotonicClock::system()
+    }
+
     fn receive_and_sign(
         &self,
         _: &[u8],

@@ -67,16 +67,37 @@ impl WorthQueryApplicationProductBranchCleanup {
         WorthQueryProductBranchOwnerCleanupReceipt,
         WorthQueryApplicationProductBranchCleanupFailure,
     > {
+        self.retry_under_home_policy(None)
+    }
+
+    /// Retries with freshly admitted Home funding and the caller's stop controls.
+    pub fn retry_with_scope(
+        self,
+        scope: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
+    ) -> Result<
+        WorthQueryProductBranchOwnerCleanupReceipt,
+        WorthQueryApplicationProductBranchCleanupFailure,
+    > {
+        self.retry_under_home_policy(Some(scope))
+    }
+
+    fn retry_under_home_policy(
+        self,
+        scope: Option<
+            &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
+        >,
+    ) -> Result<
+        WorthQueryProductBranchOwnerCleanupReceipt,
+        WorthQueryApplicationProductBranchCleanupFailure,
+    > {
         let mut retirements = OwnerCleanupRetirements::default();
-        let host = worth_execution::SerialRequest::from_memory(
-            worth_execution::SerialMemoryBudget::new(None),
-            worth_execution::CancellationToken::new(),
-            None,
-        );
-        self.retry_with_retirements(
-            &worth_execution::ExecutionRequest::serial(&host),
-            &mut retirements,
-        )
+        self.product
+            .with_retry_request(scope, |execution| {
+                self.retry_admitted(execution, &mut retirements)
+            })
+            .map_err(WorthQueryApplicationProductBranchCleanupDenial::Product)
+            .and_then(|outcome| outcome)
+            .map_err(|denial| self.failed(denial))
     }
 
     /// Retries every cleanup owner under this runtime's original admitted request.
@@ -92,14 +113,11 @@ impl WorthQueryApplicationProductBranchCleanup {
         let execution = match self.product.execution_for(phase) {
             Ok(execution) => execution,
             Err(denial) => {
-                return Err(Self::failed(
-                    self.product,
-                    self.conditional,
-                    self.obligations,
-                    WorthQueryApplicationProductBranchCleanupDenial::Product(
+                return Err(
+                    self.failed(WorthQueryApplicationProductBranchCleanupDenial::Product(
                         WorthQueryProductBranchOwnerCleanupDenial::Execution(denial),
-                    ),
-                ));
+                    )),
+                );
             }
         };
         self.retry_with_retirements(&execution, &mut retirements)
@@ -113,6 +131,19 @@ impl WorthQueryApplicationProductBranchCleanup {
         WorthQueryProductBranchOwnerCleanupReceipt,
         WorthQueryApplicationProductBranchCleanupFailure,
     > {
+        self.retry_admitted(execution, retirements)
+            .map_err(|denial| self.failed(denial))
+    }
+
+    fn retry_admitted(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        retirements: &mut OwnerCleanupRetirements,
+    ) -> Result<
+        WorthQueryProductBranchOwnerCleanupReceipt,
+        WorthQueryApplicationProductBranchCleanupDenial,
+    > {
+        use WorthQueryApplicationProductBranchCleanupDenial as Denial;
         let Self {
             product,
             conditional,
@@ -126,46 +157,22 @@ impl WorthQueryApplicationProductBranchCleanup {
             let lifecycle = occurrence.incarnation().ordinal();
             for position in history.active_output_demands_for_branch(branch_name, lifecycle) {
                 if let Err(denial) = history.discharge_output_demand(execution, position) {
-                    return Err(Self::failed(
-                        product,
-                        conditional,
-                        obligations,
-                        WorthQueryApplicationProductBranchCleanupDenial::ObligationDischarge(
-                            denial,
-                        ),
-                    ));
+                    return Err(Denial::ObligationDischarge(denial));
                 }
             }
             for commit in history.active_output_sources_for_branch(branch_name, lifecycle) {
                 if let Err(denial) = history.discharge_output_source(execution, commit) {
-                    return Err(Self::failed(
-                        product,
-                        conditional,
-                        obligations,
-                        WorthQueryApplicationProductBranchCleanupDenial::ObligationDischarge(
-                            denial,
-                        ),
-                    ));
+                    return Err(Denial::ObligationDischarge(denial));
                 }
             }
         }
         if let Err(denial) = product.release_retired_history_with_request(execution, retirements) {
-            return Err(Self::failed(
-                product,
-                conditional,
-                obligations,
-                WorthQueryApplicationProductBranchCleanupDenial::Product(denial),
-            ));
+            return Err(Denial::Product(denial));
         }
         let bases = match product.pending_signal_bases() {
             Ok(bases) => bases,
             Err(denial) => {
-                return Err(Self::failed(
-                    product,
-                    conditional,
-                    obligations,
-                    WorthQueryApplicationProductBranchCleanupDenial::SignalBasisObservation(denial),
-                ));
+                return Err(Denial::SignalBasisObservation(denial));
             }
         };
         for basis in bases {
@@ -175,45 +182,21 @@ impl WorthQueryApplicationProductBranchCleanup {
                 | crate::domain_computation::primary_graph::managed_bridge::conditional_owner::ConditionalOwner::Stopped => Err(BridgeConditionalDenial::operation_route_refused("individual authored branch retirement requires its durable disposition")),
             };
             if let Err(denial) = result {
-                return Err(Self::failed(
-                    product,
-                    conditional,
-                    obligations,
-                    WorthQueryApplicationProductBranchCleanupDenial::ConditionalRetirement(denial),
-                ));
+                return Err(Denial::ConditionalRetirement(denial));
             }
         }
-        match product.retry_in_request_with_retirements(execution, retirements) {
-            Ok(receipt) => Ok(receipt),
-            Err(failure) => {
-                let denial = failure.denial();
-                Err(Self::failed(
-                    failure.into_cleanup(),
-                    conditional,
-                    obligations,
-                    WorthQueryApplicationProductBranchCleanupDenial::Product(denial),
-                ))
-            }
-        }
+        product
+            .retry_admitted(execution, retirements)
+            .map_err(Denial::Product)
     }
 
     fn failed(
-        product: WorthQueryProductBranchOwnerCleanup,
-        conditional: crate::domain_computation::primary_graph::managed_bridge::conditional_owner::ConditionalOwner,
-        obligations: Option<
-            std::sync::Arc<
-                crate::domain_computation::primary_graph::query_obligations::history::QueryObligationHistory,
-            >,
-        >,
+        self,
         denial: WorthQueryApplicationProductBranchCleanupDenial,
     ) -> WorthQueryApplicationProductBranchCleanupFailure {
         WorthQueryApplicationProductBranchCleanupFailure {
             denial,
-            cleanup: Self {
-                product,
-                conditional,
-                obligations,
-            },
+            cleanup: self,
         }
     }
 }

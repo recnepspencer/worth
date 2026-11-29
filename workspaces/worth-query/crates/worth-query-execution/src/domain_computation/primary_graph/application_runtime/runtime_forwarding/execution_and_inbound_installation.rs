@@ -24,6 +24,18 @@ mod domain_computation_primary_graph_application_runtime_execution_memory {
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
     impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+        pub fn runtime_clock(
+            &self,
+        ) -> &crate::domain_computation::runtime_time::WorthQueryRuntimeClock {
+            self.inner.runtime_clock()
+        }
+
+        pub fn execution_authority_handle(
+            &self,
+        ) -> Option<std::sync::Arc<worth_execution::ExecutionAuthority>> {
+            self.inner.execution_authority_handle()
+        }
+
         pub fn request_execution_lease(
             &self,
             request: LeaseRequest,

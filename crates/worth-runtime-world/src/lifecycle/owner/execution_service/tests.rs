@@ -1,4 +1,3 @@
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver};
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,9 +13,8 @@ use crate::budget::{
     RuntimeWorldRecoveryBudgetInstallation, RuntimeWorldRetentionBudgetInstallation,
 };
 use crate::lifecycle::{
-    RuntimeWorldClock, RuntimeWorldClockSource, RuntimeWorldObservationService,
-    RuntimeWorldOwnerExecutionService, RuntimeWorldPreparationService,
-    RuntimeWorldProductPublicationService,
+    RuntimeWorldClock, RuntimeWorldObservationService, RuntimeWorldOwnerExecutionService,
+    RuntimeWorldPreparationService, RuntimeWorldProductPublicationService,
 };
 use crate::publication::{
     CompositeLateCancellationPosture, CompositePublicationIntent, NoEffectCompositePublication,
@@ -59,15 +57,6 @@ const REHEARSAL_HANDSHAKE_BUDGET: Duration = Duration::from_secs(5);
 
 type TestOwner = super::super::RuntimeWorldOwnerRoot<(), (), (), (), ()>;
 
-#[derive(Clone, Copy)]
-struct FixedClock;
-
-impl RuntimeWorldClockSource for FixedClock {
-    fn now(&self) -> crate::lifecycle::RuntimeWorldInstant {
-        crate::lifecycle::RuntimeWorldInstant::from_ticks(0)
-    }
-}
-
 fn budgets(publication_attempts: u64) -> RuntimeWorldBudgets {
     RuntimeWorldBudgets::install(RuntimeWorldBudgetInstallation {
         branches: RuntimeWorldBranchBudgetInstallation {
@@ -106,7 +95,11 @@ fn setup() -> (
     Arc<TestOwner>,
     ProductBranchObservation,
 ) {
-    setup_with_clock(RuntimeWorldClock::from_source(FixedClock))
+    setup_with_clock(RuntimeWorldClock::new(std::sync::Arc::new(
+        worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+            worth_execution::time::ControlledTime::at_unix_secs(0),
+        )),
+    )))
 }
 
 fn setup_with_relational_source() -> (
@@ -377,11 +370,8 @@ mod public_inspection;
 mod owner_effect_assertion;
 use owner_effect_assertion::assert_retains_only_the_relational_effect;
 
-#[path = "tests/clock.rs"]
-mod clock;
 #[path = "tests/request_custody.rs"]
 mod request_custody;
-use clock::MutableClock;
 
 #[path = "tests/owner_preparation.rs"]
 mod owner_preparation;

@@ -25,6 +25,25 @@ impl std::fmt::Display for WorthQueryExecutionLeaseDenial {
 impl std::error::Error for WorthQueryExecutionLeaseDenial {}
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+    pub fn runtime_clock(
+        &self,
+    ) -> &crate::domain_computation::runtime_time::WorthQueryRuntimeClock {
+        &self.runtime.authorization_clock
+    }
+
+    /// Keeps only the process funding authority alive while the Home is consumed.
+    pub fn execution_authority_handle(
+        &self,
+    ) -> Option<std::sync::Arc<worth_execution::ExecutionAuthority>> {
+        self.runtime
+            .product_runtime
+            .owner_ref()
+            .publication_port()
+            .execution_authority_handle()
+            .ok()
+            .flatten()
+    }
+
     /// Requests the caller's explicit policy from the host authority in World.
     ///
     /// Omission returns [`WorthQueryExecutionLeaseDenial::Unavailable`]; Query

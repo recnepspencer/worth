@@ -5,7 +5,7 @@ use std::marker::PhantomData;
 
 use worth_foundational::facade::{HomeIdentity, HomeIncarnation};
 use worth_query_admission::facade::authenticated_principal::{
-    WorthQueryAdmissionClock, WorthQueryCancellationSource, WorthQueryRequestScope,
+    WorthQueryCancellationSource, WorthQueryRequestScope,
 };
 use worth_query_declaration::facade::{
     application_query::{ApplicationQueryBinding, ApplicationQueryScopeResolution},
@@ -74,7 +74,10 @@ where
         kind: FrameKind,
         payload: &[u8],
     ) -> Result<(FrameKind, Vec<u8>), SharedAccessDenial> {
-        reap_expired_watches(self.watches);
+        reap_expired_watches(
+            self.watches,
+            self.home.primary_graph().runtime_clock().sampler(),
+        );
         match kind {
             FrameKind::QueryRequest => self.handle_query(payload),
             FrameKind::WatchOpenRequest => self.handle_watch_open(conn_id, payload),
@@ -99,14 +102,12 @@ where
     }
 
     fn request_scope(&self) -> (WorthQueryCancellationSource, WorthQueryRequestScope) {
+        let clock = self.home.primary_graph().runtime_clock().admission_clock();
         let cancellation = WorthQueryCancellationSource::new();
         let scope = WorthQueryRequestScope::new(
-            Some(
-                worth_execution::MonotonicClock::system().now()
-                    + self.auth_config.limits().request_timeout(),
-            ),
+            Some(clock.now() + self.auth_config.limits().request_timeout()),
             cancellation.token(),
-            WorthQueryAdmissionClock::system(),
+            clock.clone(),
         );
         (cancellation, scope)
     }
@@ -295,6 +296,7 @@ where
 
 pub(super) fn reap_expired_watches<Schema, Program>(
     watches: &mut BTreeMap<RemoteWatchId, ActiveRemoteWatch<'_, Schema, Program>>,
+    sampler: &worth_execution::time::TimeSampler,
 ) -> usize
 where
     Schema: ApplicationSchemaComposition + 'static,
@@ -302,7 +304,7 @@ where
     QueryResult<Schema, Program>:
         WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Program>>,
 {
-    let Ok(now_secs) = current_unix_secs() else {
+    let Ok(now_secs) = current_unix_secs(sampler) else {
         return 0;
     };
     let expired: Vec<RemoteWatchId> = watches

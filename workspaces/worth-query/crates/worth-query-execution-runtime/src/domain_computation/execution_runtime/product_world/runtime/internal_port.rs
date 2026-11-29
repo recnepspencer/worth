@@ -31,7 +31,7 @@ use super::super::signal_lifecycle::SignalLifecycleServices;
 use super::super::world_ports::WorthQueryProductWorldPorts;
 use super::super::{
     WorthQueryProductRelationalInstallation, WorthQueryProductRuntimeInstallationDenial,
-    WorthQueryProductWorldClock, WorthQueryProductWorldResources,
+    WorthQueryProductWorldResources,
 };
 use super::{WorthQueryProductRootIdentity, WorthQueryProductRuntime};
 use crate::basis::WorthQueryProductBranchAdmissionDenial;
@@ -51,7 +51,9 @@ pub trait ProductRuntimeInternalPort: Sized {
         &mut self,
     ) -> &mut Option<Arc<dyn HomeMaintenanceAfterAdvancement>>;
     fn activations_ref(&self) -> &Arc<WorthQueryProductActivationRegistry>;
-    fn clock_ref(&self) -> &WorthQueryProductWorldClock;
+    fn clock_ref(
+        &self,
+    ) -> &worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock;
     fn owner_cleanup_ref(&self) -> &WorthQueryProductBranchOwnerCleanupRegistry;
     fn default_branch(&self) -> &ProductBranchIdentity;
     fn default_occurrence(&self) -> ProductBranchIncarnation;
@@ -63,7 +65,7 @@ pub trait ProductRuntimeInternalPort: Sized {
         owner: WorthQueryProductWorldPorts,
         source: RuntimeBridgeRelationalSource,
         activations: WorthQueryProductActivationRegistry,
-        clock: WorthQueryProductWorldClock,
+        clock: worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
         relational_lifecycle: RelationalBranchLifecyclePort,
         signal_basis: worth_signal::facade::branch::SignalBranchBasisPort<(), (), ()>,
         signal_lifecycle: SignalLifecycleServices,
@@ -194,7 +196,9 @@ impl ProductRuntimeInternalPort for WorthQueryProductRuntime {
         &self.fields().activations
     }
 
-    fn clock_ref(&self) -> &WorthQueryProductWorldClock {
+    fn clock_ref(
+        &self,
+    ) -> &worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock {
         &self.fields().clock
     }
 
@@ -222,7 +226,7 @@ impl ProductRuntimeInternalPort for WorthQueryProductRuntime {
         owner: WorthQueryProductWorldPorts,
         source: RuntimeBridgeRelationalSource,
         activations: WorthQueryProductActivationRegistry,
-        clock: WorthQueryProductWorldClock,
+        clock: worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
         relational_lifecycle: RelationalBranchLifecyclePort,
         signal_basis: worth_signal::facade::branch::SignalBranchBasisPort<(), (), ()>,
         signal_lifecycle: SignalLifecycleServices,

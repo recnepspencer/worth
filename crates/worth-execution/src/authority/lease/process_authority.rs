@@ -151,3 +151,16 @@ impl ExecutionAuthority {
         })
     }
 }
+
+impl ExecutionResourceLease<'_> {
+    /// Move the admitted lease into an owner-consuming operation. The lease
+    /// already owns its backing authority and all parent controls.
+    pub fn into_owned(self) -> ExecutionResourceLease<'static> {
+        ExecutionResourceLease {
+            authority: self.authority,
+            _authority: std::marker::PhantomData,
+            node: self.node,
+            policy: self.policy,
+        }
+    }
+}

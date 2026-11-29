@@ -158,8 +158,8 @@ where
             .with_schema(&declaration)
             .validated_program()
             .map_err(Denial::ProgramValidation)?;
-        let admission_clock = config.clock.clone();
         let limits = config.prepare_limits().map_err(Denial::Limits)?;
+        let admission_clock = limits.admission_clock().clone();
         let mut request = WorthQueryApplicationHomeRequest::new(
             location,
             program,
@@ -171,9 +171,9 @@ where
             config.initial_state,
         )
         .with_checkpoint_limits(config.checkpoint_limits);
-        let source = config.authorization_time_source.unwrap_or_else(|| {
-            WorthQueryRuntimeClock::system().with_admission_clock(admission_clock)
-        });
+        let source = config
+            .authorization_time_source
+            .unwrap_or_else(|| WorthQueryRuntimeClock::from_admission_clock(admission_clock));
         request.authorization_time_source = Some(match config.capability_calendar {
             Some(calendar) => super::capability_calendar::with_calendar(Some(source), calendar),
             None => source,

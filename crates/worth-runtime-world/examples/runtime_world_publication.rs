@@ -7,12 +7,6 @@ mod relational;
 use worth_runtime_world::facade::*;
 use worth_signal::facade::{SignalGraph, SignalRuntime};
 
-struct Clock;
-impl RuntimeWorldClockSource for Clock {
-    fn now(&self) -> RuntimeWorldInstant {
-        RuntimeWorldInstant::from_ticks(100)
-    }
-}
 fn budgets() -> RuntimeWorldBudgets {
     RuntimeWorldBudgets::install(RuntimeWorldBudgetInstallation {
         branches: RuntimeWorldBranchBudgetInstallation {
@@ -113,7 +107,11 @@ fn publication_workflow() {
         .with_signal_services(signal_services.clone())
         .with_signal_definition_publication(signal_definition_publication)
         .with_budgets(budgets())
-        .with_clock(RuntimeWorldClock::from_source(Clock))
+        .with_clock(RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )))
         .build()
         .unwrap();
     let policy = match world.execution_placement() {

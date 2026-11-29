@@ -12,6 +12,9 @@ use bank_domain::{
     proposals::BankIdempotencyKey,
 };
 use std::{num::NonZeroUsize, time::Duration};
+use worth_query_host::facade::admission::authenticated_principal::{
+    WorthQueryCancellationSource, WorthQueryRequestScope,
+};
 use worth_query_host::facade::{
     application_contribution::{
         WorthQueryAdvancementDenial as Denial,
@@ -38,6 +41,13 @@ enum Entry {
     Approval,
     Close,
 }
+#[derive(Clone, Copy)]
+enum Stop {
+    Memory,
+    Work,
+    Cancelled,
+}
+
 #[test]
 fn elevation_entries_refuse_before_reading_at_both_placements() {
     let _observation = worth_query_host::facade::primary_graph::WorthQueryExecutionObservation::install_on_this_thread();
@@ -45,13 +55,14 @@ fn elevation_entries_refuse_before_reading_at_both_placements() {
         let _restore = Restore(place(placement), bound(None));
         for entry in [Entry::Request, Entry::Approval, Entry::Close] {
             run(entry, None);
-            for memory in [false, true] {
-                run(entry, Some(memory));
+            for stop in [Stop::Work, Stop::Memory] {
+                run(entry, Some(stop));
             }
         }
+        run(Entry::Approval, Some(Stop::Cancelled));
     }
 }
-fn run(entry: Entry, refusal: Option<bool>) {
+fn run(entry: Entry, refusal: Option<Stop>) {
     bound(None);
     let fixture = emergency_request_world(
         "elevation-custody-probe",
@@ -60,7 +71,7 @@ fn run(entry: Entry, refusal: Option<bool>) {
     );
     let requester = fixture.authenticate();
     let approver = fixture.authenticate_approver();
-    let scope = request_scope();
+    let mut scope = request_scope();
     let key = BankIdempotencyKey::new("elevation-custody").unwrap();
     let action = EstateAction::RequestEmergencyAccess {
         estate: ESTATE,
@@ -97,7 +108,13 @@ fn run(entry: Entry, refusal: Option<bool>) {
             },
         )
     });
-    if let Some(memory) = refusal {
+    if matches!(refusal, Some(Stop::Cancelled)) {
+        let cancellation = WorthQueryCancellationSource::new();
+        cancellation.cancel();
+        scope = WorthQueryRequestScope::new(None, cancellation.token(), scope.clock().clone());
+    }
+    if let Some(Stop::Memory | Stop::Work) = refusal {
+        let memory = matches!(refusal, Some(Stop::Memory));
         bound(Some(worth_foundational::ExecutionBudget::new(
             NonZeroUsize::MIN,
             Some(if memory { 0 } else { 128 * 1024 * 1024 }),
@@ -139,14 +156,16 @@ fn run(entry: Entry, refusal: Option<bool>) {
             .err()
             .map(|f| f.into_denial()),
     };
-    if let Some(memory) = refusal {
+    if let Some(stop) = refusal {
         let Some(BankEstateProgressionDenial::ApplicationEntry(entry)) = denial else {
             panic!("opening has one spelling: {denial:?}")
         };
         let Mutation::ExecutionRequest(cause) = *entry else {
             panic!("the public entry retains its execution refusal");
         };
-        if !memory {
+        if matches!(stop, Stop::Cancelled) {
+            assert!(matches!(cause, Denial::Interrupted(_)));
+        } else if matches!(stop, Stop::Work) {
             assert_eq!(cause, Denial::Resource(Resource::WorkExhausted));
         } else {
             let Denial::Resource(Resource::MemoryLimit {

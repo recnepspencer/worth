@@ -45,7 +45,6 @@ pub mod ports {
     pub use crate::product_world_internal_port::{
         PerformedRelationalProductChangeInternalPort, ProductBranchCloseReceiptInternalPort,
         ProductBranchInternalPort, ProductBranchOwnerCleanupInternalPort,
-        ProductWorldClockInternalPort,
     };
 }
 

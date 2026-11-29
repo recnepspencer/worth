@@ -60,13 +60,13 @@ impl RemoteTcpPool {
     pub(super) fn serve_pending(
         &mut self,
         limits: RemoteServerLimits,
+        now: Instant,
         mut dispatch: impl FnMut(
             u64,
             FrameKind,
             &[u8],
         ) -> Result<(FrameKind, Vec<u8>), SharedAccessDenial>,
     ) -> Result<(usize, Vec<u64>), SharedAccessDenial> {
-        let now = worth_execution::MonotonicClock::system().now();
         self.accept_bounded(now, limits)?;
         let ids: Vec<u64> = self.connections.keys().copied().collect();
         let mut dispatched = 0_usize;

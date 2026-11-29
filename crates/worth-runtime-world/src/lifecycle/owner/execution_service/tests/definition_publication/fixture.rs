@@ -170,7 +170,11 @@ pub(super) fn definition_world_with_bridge_budget(
                 .unwrap(),
         )
         .with_budgets(definition_budgets())
-        .with_clock(RuntimeWorldClock::from_source(FixedClock))
+        .with_clock(RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )))
         .build()
         .unwrap();
     let root = match owner

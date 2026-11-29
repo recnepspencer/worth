@@ -10,6 +10,15 @@ use crate::{
     BankHttpServerCloseFailure,
 };
 
+type BankHome = worth_query_host::facade::WorthQueryApplicationHome<
+    bank_domain::schema::BankSchema,
+    bank_server::BankApplication,
+>;
+type BankHomeCloseRefused = worth_query_host::facade::WorthQueryApplicationHomeCloseRefused<
+    bank_domain::schema::BankSchema,
+    bank_server::BankApplication,
+>;
+
 pub(crate) enum BankHttpProcessCloseRefused {
     Installation {
         identity: Arc<AuthentikBankIdentity>,
@@ -34,10 +43,7 @@ pub(crate) enum BankHttpProcessCloseRefused {
     IdentityInUse(Arc<AuthentikBankIdentity>),
     Memory(bank_server::BankIdentityRuntime),
     Home(
-        worth_query_host::facade::WorthQueryApplicationHomeCloseRefused<
-            bank_domain::schema::BankSchema,
-            bank_server::BankApplication,
-        >,
+        worth_query_host::facade::WorthQueryHomeClosePolicyRefused<BankHome, BankHomeCloseRefused>,
     ),
 }
 
@@ -45,7 +51,7 @@ pub(super) async fn finish(
     identity: Arc<AuthentikBankIdentity>,
     mutations: BankHttpMutationContinuation,
     close: BankHttpServerClose,
-    request: &worth_execution::ExecutionRequest<'_, '_>,
+    scope: &worth_query_host::facade::admission::authenticated_principal::WorthQueryRequestScope,
 ) -> Result<(), BankHttpProcessCloseRefused> {
     if let Err(mutations) = mutations.finish().await {
         return Err(BankHttpProcessCloseRefused::Mutations {
@@ -62,7 +68,11 @@ pub(super) async fn finish(
         .into_runtime()
         .into_home()
         .map_err(BankHttpProcessCloseRefused::Memory)?;
-    home.close(request)
+    let policy = home
+        .primary_graph()
+        .installed_execution_policy()
+        .unwrap_or(worth_query_host::facade::DEFAULT_HOST_EXECUTION_POLICY);
+    home.close_with_policy_in_scope(policy, scope)
         .map_err(BankHttpProcessCloseRefused::Home)?
         .reclaim();
     Ok(())

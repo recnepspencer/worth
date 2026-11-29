@@ -2,9 +2,8 @@
 //! retirement reconciliation, and installed branch lookup on
 //! [`WorthQueryApplicationHome`].
 
-use worth_execution::ExecutionAllocationPolicy;
 use worth_query_admission::facade::authenticated_principal::{
-    WorthQueryAdmissionClock, WorthQueryCancellationSource, WorthQueryRequestScope,
+    WorthQueryCancellationSource, WorthQueryRequestScope,
 };
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::{
@@ -265,19 +264,18 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         let scope = WorthQueryRequestScope::new(
             None,
             WorthQueryCancellationSource::new().token(),
-            WorthQueryAdmissionClock::system(),
+            self.primary_graph()
+                .runtime_clock()
+                .admission_clock()
+                .clone(),
         );
         self.primary_graph()
-            .with_funded_application_completion(
-                &scope,
-                ExecutionAllocationPolicy::SystemAllocation,
-                |phase| {
-                    self.primary_graph()
-                        .branches()
-                        .inventory(&phase)
-                        .map(|inv| inv.find_by_name(target_name))
-                },
-            )
+            .with_application_completion(&scope, |phase| {
+                self.primary_graph()
+                    .branches()
+                    .inventory(&phase)
+                    .map(|inv| inv.find_by_name(target_name))
+            })
             .map_err(|_| corrupt())?
             .map_err(|_| corrupt())
     }

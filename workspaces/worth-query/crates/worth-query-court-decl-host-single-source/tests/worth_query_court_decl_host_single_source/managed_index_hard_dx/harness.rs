@@ -22,7 +22,7 @@ use worth_query_host::facade::runtime::{
     RuntimeWorldHistoryBudgetInstallation, RuntimeWorldObservationBudgetInstallation,
     RuntimeWorldPublicationBudgetInstallation, RuntimeWorldRecoveryBudgetInstallation,
     RuntimeWorldRetentionBudgetInstallation, WorthQueryApplicationQueryResourceProfile,
-    WorthQueryInvalidationResources, WorthQueryProductWorldClock, WorthQueryProductWorldResources,
+    WorthQueryInvalidationResources, WorthQueryProductWorldResources,
 };
 use worth_query_host::facade::{
     WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest,
@@ -131,7 +131,7 @@ pub(super) fn limits(
                 owner_created_component_custody_records: 64,
             },
         },
-        WorthQueryProductWorldClock::start(clock),
+        clock,
         WorthQueryInvalidationResources::new(),
         policy,
     )

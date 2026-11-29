@@ -28,7 +28,7 @@ pub use rt_pw::{
     WorthQueryProductPublicationReceipt, WorthQueryProductPublicationRequestControl,
     WorthQueryProductRelationalInstallation, WorthQueryProductRetentionFollower,
     WorthQueryProductRuntime, WorthQueryProductRuntimeInstallationDenial,
-    WorthQueryProductSharedRoot, WorthQueryProductWorldClock, WorthQueryProductWorldResources,
+    WorthQueryProductSharedRoot, WorthQueryProductWorldResources,
     WorthQueryRelationalSourceInstallationDenial, WorthQueryRelationalSourceOwner,
     WorthQueryReservedProductPublicationReceipt, WorthQueryRetiredProductOccurrence,
 };

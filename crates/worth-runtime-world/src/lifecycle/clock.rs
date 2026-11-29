@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_execution::time::TimeSampler;
-use worth_foundational::time::{BootEpoch, MonotonicInstant};
+use worth_foundational::time::MonotonicInstant;
 
 /// Monotonic value supplied by the explicit Runtime World clock port.
 ///
@@ -13,12 +13,6 @@ use worth_foundational::time::{BootEpoch, MonotonicInstant};
 pub struct RuntimeWorldInstant(MonotonicInstant);
 
 impl RuntimeWorldInstant {
-    /// Construct a coordinate for a caller-supplied tick clock whose source
-    /// and consumers agree on one non-rebooting timeline.
-    pub const fn from_ticks(ticks: u64) -> Self {
-        Self(MonotonicInstant::new(ticks, BootEpoch::new(0)))
-    }
-
     pub const fn from_monotonic(instant: MonotonicInstant) -> Self {
         Self(instant)
     }
@@ -42,25 +36,10 @@ impl RuntimeWorldInstant {
     }
 }
 
-/// Source for the purpose-specific monotonic clock. A clock is an allowed
-/// runtime dependency, not a component-owner adapter. Implementations must be
-/// monotonic, bounded, nonblocking, and must not re-enter Runtime World. The
-/// final deadline check runs under the exact product-cell guard before movement;
-/// no clock callback runs after that irreversible cutoff.
-pub trait RuntimeWorldClockSource: Send + Sync {
-    fn now(&self) -> RuntimeWorldInstant;
-}
-
-impl RuntimeWorldClockSource for TimeSampler {
-    fn now(&self) -> RuntimeWorldInstant {
-        RuntimeWorldInstant::from_monotonic(self.monotonic())
-    }
-}
-
 /// Cloneable clock port held by the future managed Runtime World owner.
 #[derive(Clone)]
 pub struct RuntimeWorldClock {
-    source: Arc<dyn RuntimeWorldClockSource>,
+    sampler: Arc<TimeSampler>,
 }
 
 impl std::fmt::Debug for RuntimeWorldClock {
@@ -72,17 +51,12 @@ impl std::fmt::Debug for RuntimeWorldClock {
 }
 
 impl RuntimeWorldClock {
-    pub fn from_source<S>(source: S) -> Self
-    where
-        S: RuntimeWorldClockSource + 'static,
-    {
-        Self {
-            source: Arc::new(source),
-        }
+    pub fn new(sampler: Arc<TimeSampler>) -> Self {
+        Self { sampler }
     }
 
     pub fn now(&self) -> RuntimeWorldInstant {
-        self.source.now()
+        RuntimeWorldInstant::from_monotonic(self.sampler.monotonic())
     }
 }
 
@@ -94,7 +68,7 @@ mod tests {
     #[test]
     fn sampled_deadlines_expire_at_the_cutoff_and_after_reboot() {
         let time = Arc::new(ControlledTime::at_unix_secs(0));
-        let clock = RuntimeWorldClock::from_source(TimeSampler::new(time.clone()));
+        let clock = RuntimeWorldClock::new(Arc::new(TimeSampler::new(time.clone())));
         let start = clock.now();
         let duration = Duration::from_nanos(5);
         let deadline = start.checked_add(duration).unwrap();

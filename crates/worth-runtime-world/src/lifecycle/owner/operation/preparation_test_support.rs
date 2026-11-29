@@ -15,8 +15,7 @@ use crate::budget::{
     RuntimeWorldRecoveryBudgetInstallation, RuntimeWorldRetentionBudgetInstallation,
 };
 use crate::lifecycle::{
-    RuntimeWorldClock, RuntimeWorldClockSource, RuntimeWorldInstant,
-    RuntimeWorldObservationService, RuntimeWorldOwnerExecutionService,
+    RuntimeWorldClock, RuntimeWorldObservationService, RuntimeWorldOwnerExecutionService,
     RuntimeWorldPreparationService, RuntimeWorldProductPublicationService,
 };
 use crate::publication::{
@@ -27,15 +26,6 @@ use crate::publication::{
 };
 
 pub(super) type TestOwner = super::super::RuntimeWorldOwnerRoot<(), (), (), (), ()>;
-
-#[derive(Clone, Copy)]
-struct FixedClock;
-
-impl RuntimeWorldClockSource for FixedClock {
-    fn now(&self) -> RuntimeWorldInstant {
-        RuntimeWorldInstant::from_ticks(0)
-    }
-}
 
 fn budgets(publication_attempts: u64, custody_records: u64) -> RuntimeWorldBudgets {
     RuntimeWorldBudgets::install(RuntimeWorldBudgetInstallation {
@@ -105,7 +95,11 @@ pub(super) fn setup_with_fixture(
     let owner = Arc::new(
         TestOwner::new(fixture.owner_inputs(
             budgets(publication_attempts, custody_records),
-            RuntimeWorldClock::from_source(FixedClock),
+            RuntimeWorldClock::new(std::sync::Arc::new(
+                worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                    worth_execution::time::ControlledTime::at_unix_secs(0),
+                )),
+            )),
         ))
         .expect("managed owner construction"),
     );

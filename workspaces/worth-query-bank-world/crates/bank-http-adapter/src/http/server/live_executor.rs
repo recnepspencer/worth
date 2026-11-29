@@ -223,7 +223,11 @@ where
         return Ok(());
     }
     let cancellation = WorthQueryCancellationSource::new();
-    let scope = WorthQueryRequestScope::new(Some(request.deadline), cancellation.token(), worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system());
+    let scope = WorthQueryRequestScope::new(
+        Some(request.deadline),
+        cancellation.token(),
+        application.runtime().request_clock().clone(),
+    );
     let principal = match tokio::select! {
         biased;
         _ = shutdown.changed() => {
@@ -323,7 +327,7 @@ where
                 generation = wake.generation();
                 let delivery_scope = WorthQueryRequestScope::new(
                     Some(request.deadline),
-                    cancellation.token(), worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system());
+                    cancellation.token(), application.runtime().request_clock().clone());
                 let outcome = lease.poll(&principal, &delivery_scope);
                 match live_event(&request_id, outcome) {
                     Some(event) => {

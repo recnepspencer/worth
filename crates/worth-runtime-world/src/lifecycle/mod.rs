@@ -9,7 +9,7 @@ mod owner_backing;
 mod owner_inputs;
 mod ports;
 
-pub use clock::{RuntimeWorldClock, RuntimeWorldClockSource, RuntimeWorldInstant};
+pub use clock::{RuntimeWorldClock, RuntimeWorldInstant};
 pub use close::{
     RuntimeWorldCloseDenial, RuntimeWorldCloseReport, RuntimeWorldRecoveredCustodyReport,
     RuntimeWorldResultSnapshotCleanup, RuntimeWorldResultSnapshotCleanupDenial,

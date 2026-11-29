@@ -183,16 +183,22 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema>
                     .application
                     .authorize_elevation_request(&phase, access, &operation, preconditions)
                     .map_err(Denial::Authorization)?;
+                let allocation = phase
+                    .checked_execution_request_for(self.application.product_runtime())
+                    .map_err(Denial::ExecutionRequest)?
+                    .allocation_policy();
                 let projected = invariant_projection
-                    .project_admitted_operation(&phase, &admission, project, worth_query_execution::facade::runtime::ExecutionAllocationPolicy::SystemAllocation)
+                    .project_admitted_operation(&phase, &admission, project, allocation)
                     .map_err(Denial::Projection)?;
                 let (decision, projection, _) = projected.into_parts();
                 decision.map_err(Denial::Decision)?;
                 let program = self
                     .application
-                    .begin_projected_application_read_attempt(&phase, admission, projection, worth_query_execution::facade::runtime::ExecutionAllocationPolicy::SystemAllocation)
+                    .begin_projected_application_read_attempt(
+                        &phase, admission, projection, allocation,
+                    )
                     .map_err(Denial::Attempt)?
-                    .complete_projected_dependencies(&phase, worth_query_execution::facade::runtime::ExecutionAllocationPolicy::SystemAllocation)
+                    .complete_projected_dependencies(&phase, allocation)
                     .map_err(Denial::Attempt)?
                     .materialize_elevation_request_program()
                     .map_err(Denial::Attempt)?;

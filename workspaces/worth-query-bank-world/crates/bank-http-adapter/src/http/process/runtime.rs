@@ -3,6 +3,9 @@ use std::io::{BufRead, Write};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use worth_query_host::facade::admission::authenticated_principal::{
+    WorthQueryCancellationSource, WorthQueryRequestScope,
+};
 
 use crate::{BankHttpServerBinding, BankHttpServerConfiguration};
 
@@ -21,9 +24,8 @@ struct ProcessPosture<'a> {
 }
 
 pub async fn run() -> Result<(), Box<dyn Error>> {
-    let lifecycle = lifecycle_funding().map_err(|cause| cause as Box<dyn Error>)?;
-    let binding =
-        BankHttpServerBinding::bind(BankHttpServerConfiguration::local_ephemeral()).await?;
+    let server_configuration = BankHttpServerConfiguration::local_ephemeral();
+    let binding = BankHttpServerBinding::bind(server_configuration).await?;
     write_posture("bound", binding.local_address()).map_err(|cause| cause as Box<dyn Error>)?;
     let configuration: BankHttpProcessConfiguration =
         read_json_line().map_err(|cause| cause as Box<dyn Error>)?;
@@ -84,13 +86,14 @@ pub async fn run() -> Result<(), Box<dyn Error>> {
             },
         }
     };
-    super::closure::finish(
-        identity,
-        mutation_continuation,
-        close,
-        &worth_execution::ExecutionRequest::leased(&lifecycle),
-    )
-    .await?;
+    let clock = identity.runtime().request_clock().clone();
+    let cancellation = WorthQueryCancellationSource::new();
+    let scope = WorthQueryRequestScope::new(
+        Some(clock.now() + server_configuration.maximum_deadline()),
+        cancellation.token(),
+        clock,
+    );
+    super::closure::finish(identity, mutation_continuation, close, &scope).await?;
     Ok(())
 }
 
@@ -107,26 +110,6 @@ async fn shutdown_requested(
     }
     write_posture("command_refused", address)?;
     Ok(false)
-}
-
-fn lifecycle_funding(
-) -> Result<worth_execution::ExecutionResourceLease<'static>, Box<dyn Error + Send + Sync>> {
-    use worth_execution::{CancellationToken, ExecutionResourceLease, LeaseRequest};
-    use worth_foundational::{
-        DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
-    };
-    ExecutionResourceLease::serial(LeaseRequest {
-        policy: ExecutionRequestPolicy::new(
-            ExecutionPosture::Serial,
-            DeterminismContract::CanonicalBitwise,
-            ExecutionBudget::new(std::num::NonZeroUsize::MIN, Some(128 << 20), None),
-        ),
-        cancellation: CancellationToken::new(),
-        deadline: None,
-    })
-    .map_err(|denial| {
-        std::io::Error::other(format!("Bank Home lifecycle funding: {denial:?}")).into()
-    })
 }
 
 fn read_json_line<T>() -> Result<T, Box<dyn Error + Send + Sync>>

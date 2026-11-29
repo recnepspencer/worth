@@ -1,115 +1,140 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use worth_foundational::time::MonotonicInstant;
+use worth_foundational::time::{
+    BootEpoch, ClockSourceIdentity, MonotonicElapsedError, MonotonicInstant, TimeUnavailable,
+};
 
-use crate::time::{system_deadline_now, ControlledTime, TimeSampler};
+use crate::time::{
+    next_boot, system_deadline_origin, system_time_sampler, RawClockAdapter, TimeSampler,
+};
 
-/// Observe-only monotonic time retained by one installed admission world.
-/// System observers share the real monotonic timeline; controlled worlds have
-/// distinct, memory-only identities that never enter evidence or content hashes.
-#[derive(Clone, Debug)]
+/// Observe-only clock. OS instants are a projection for callers of the
+/// request API; deadlines retain the original boot-local coordinate.
+#[derive(Clone)]
 pub struct MonotonicClock {
-    controlled: Option<Arc<ControlledClock>>,
-}
-
-#[derive(Debug)]
-struct ControlledClock {
-    // Memory-only ordering of clock owners; never persist, hash or record it as evidence.
-    identity: u64,
-    state: Mutex<ClockState>,
-}
-
-static NEXT_CLOCK_IDENTITY: Mutex<u64> = Mutex::new(1);
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum MonotonicTimeConstructionDenial {
-    IdentityExhausted,
-}
-
-enum ClockState {
-    Running,
-    Held(HeldClock),
-}
-
-struct HeldClock {
+    sampler: Arc<TimeSampler>,
+    anchor: MonotonicInstant,
     origin: Instant,
-    start: MonotonicInstant,
-    control: Arc<ControlledTime>,
-    sampler: TimeSampler,
 }
 
-impl HeldClock {
-    fn new() -> Self {
-        let origin = system_deadline_now();
-        let control = Arc::new(ControlledTime::at_unix_secs(0));
-        let sampler = TimeSampler::new(control.clone());
-        let start = sampler.monotonic();
-        Self {
-            origin,
-            start,
-            control,
-            sampler,
-        }
-    }
-
-    fn elapsed(&self) -> Duration {
-        self.sampler
-            .monotonic()
-            .checked_duration_since(self.start)
-            .expect("the controller retains a single boot")
-    }
-
-    fn now(&self) -> Instant {
-        self.origin + self.elapsed()
-    }
-}
-
-impl std::fmt::Debug for ClockState {
+impl std::fmt::Debug for MonotonicClock {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Running => f.write_str("Running"),
-            Self::Held(held) => f.debug_tuple("Held").field(&held.now()).finish(),
-        }
+        f.debug_struct("MonotonicClock").finish_non_exhaustive()
     }
 }
 
 impl MonotonicClock {
-    pub const fn system() -> Self {
-        Self { controlled: None }
+    pub fn system() -> Self {
+        static CLOCK: OnceLock<MonotonicClock> = OnceLock::new();
+        CLOCK
+            .get_or_init(|| {
+                let (origin, anchor) = system_deadline_origin();
+                Self {
+                    sampler: system_time_sampler().clone(),
+                    anchor,
+                    origin,
+                }
+            })
+            .clone()
+    }
+
+    pub fn from_sampler(sampler: Arc<TimeSampler>) -> Self {
+        let system = Self::system();
+        if Arc::ptr_eq(&sampler, &system.sampler) {
+            return system;
+        }
+        let (origin, anchor) = sampler.deadline_projection(|| system.now());
+        Self {
+            sampler,
+            anchor,
+            origin,
+        }
+    }
+
+    pub fn sampler(&self) -> &Arc<TimeSampler> {
+        &self.sampler
     }
 
     pub fn now(&self) -> Instant {
-        match &self.controlled {
-            None => system_deadline_now(),
-            Some(state) => match &*state.state.lock().expect("admission clock poisoned") {
-                ClockState::Running => system_deadline_now(),
-                ClockState::Held(held) => held.now(),
-            },
+        self.project(self.sampler.monotonic())
+            .unwrap_or(self.origin)
+    }
+
+    pub(crate) fn project(&self, reading: MonotonicInstant) -> Option<Instant> {
+        match reading.checked_duration_since(self.anchor) {
+            Ok(duration) => self.origin.checked_add(duration),
+            Err(MonotonicElapsedError::EarlierIsLater) => self
+                .origin
+                .checked_sub(self.anchor.checked_duration_since(reading).ok()?),
+            Err(MonotonicElapsedError::BootEpochMismatch(_)) => None,
         }
     }
 
-    pub(crate) fn identity(&self) -> u64 {
-        match &self.controlled {
-            None => 0,
-            Some(clock) => clock.identity,
+    pub(crate) fn coordinate(&self, instant: Instant) -> Option<MonotonicInstant> {
+        if instant >= self.origin {
+            self.anchor.checked_add(instant.duration_since(self.origin))
+        } else {
+            self.anchor.checked_sub(self.origin.duration_since(instant))
         }
+    }
+
+    pub(crate) fn identity(&self) -> usize {
+        Arc::as_ptr(&self.sampler) as usize
     }
 
     pub fn same_clock(&self, other: &Self) -> bool {
-        match (&self.controlled, &other.controlled) {
-            (None, None) => true,
-            (Some(left), Some(right)) => Arc::ptr_eq(left, right),
-            (None, Some(_)) | (Some(_), None) => false,
-        }
+        Arc::ptr_eq(&self.sampler, &other.sampler)
     }
 }
 
-/// The world's time owner. Admission callers receive only its observer.
-/// Holding is irreversible, so existing deadlines cannot be made fresh again.
+/// Owns a deterministic hold and advance control for an admission clock.
 #[derive(Clone, Debug)]
 pub struct MonotonicTimeController {
-    state: Arc<ControlledClock>,
+    clock: MonotonicClock,
+    source: Arc<ControllableClock>,
+}
+
+struct ControllableClock {
+    boot: BootEpoch,
+    origin: MonotonicInstant,
+    held: Mutex<Option<u64>>,
+}
+
+impl std::fmt::Debug for ControllableClock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ControllableClock").finish_non_exhaustive()
+    }
+}
+
+impl ControllableClock {
+    fn running_ticks(&self) -> u64 {
+        let duration = system_time_sampler()
+            .monotonic()
+            .checked_duration_since(self.origin)
+            .expect("the system sampler retains its boot epoch");
+        u64::try_from(duration.as_nanos()).expect("system clock ticks fit u64")
+    }
+}
+
+impl RawClockAdapter for ControllableClock {
+    fn read_wall_unix_nanos(&self) -> Result<u64, TimeUnavailable> {
+        Ok(system_time_sampler().wall()?.unix_nanos())
+    }
+
+    fn read_monotonic_ticks(&self) -> (u64, BootEpoch) {
+        let held = self.held.lock().expect("admission clock poisoned");
+        (held.unwrap_or_else(|| self.running_ticks()), self.boot)
+    }
+
+    fn source_identity(&self) -> ClockSourceIdentity {
+        ClockSourceIdentity::new(0)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MonotonicTimeConstructionDenial {
+    IdentityExhausted,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -120,53 +145,40 @@ pub enum MonotonicTimeAdvanceDenial {
 
 impl MonotonicTimeController {
     pub fn new() -> Result<Self, MonotonicTimeConstructionDenial> {
-        let mut next = NEXT_CLOCK_IDENTITY
-            .lock()
-            .expect("clock identity owner poisoned");
-        let following = next
-            .checked_add(1)
-            .ok_or(MonotonicTimeConstructionDenial::IdentityExhausted)?;
-        let identity = *next;
-        *next = following;
-        Ok(Self {
-            state: Arc::new(ControlledClock {
-                identity,
-                state: Mutex::new(ClockState::Running),
-            }),
-        })
+        let boot = next_boot().0;
+        let source = Arc::new(ControllableClock {
+            boot,
+            origin: system_time_sampler().monotonic(),
+            held: Mutex::new(None),
+        });
+        let clock = MonotonicClock::from_sampler(Arc::new(TimeSampler::new(source.clone())));
+        Ok(Self { clock, source })
     }
 
     pub fn clock(&self) -> MonotonicClock {
-        MonotonicClock {
-            controlled: Some(Arc::clone(&self.state)),
-        }
+        self.clock.clone()
     }
 
     pub fn hold(&self) -> Instant {
-        let mut state = self.state.state.lock().expect("admission clock poisoned");
-        match &*state {
-            ClockState::Running => {
-                let held = HeldClock::new();
-                let now = held.origin;
-                *state = ClockState::Held(held);
-                now
-            }
-            ClockState::Held(held) => held.now(),
-        }
+        let mut held = self.source.held.lock().expect("admission clock poisoned");
+        let ticks = *held.get_or_insert_with(|| self.source.running_ticks());
+        self.clock
+            .project(MonotonicInstant::new(ticks, self.source.boot))
+            .expect("the held instant is on its original timeline")
     }
 
     pub fn advance(&self, elapsed: Duration) -> Result<Instant, MonotonicTimeAdvanceDenial> {
-        let state = self.state.state.lock().expect("admission clock poisoned");
-        let ClockState::Held(held) = &*state else {
-            return Err(MonotonicTimeAdvanceDenial::NotHeld);
-        };
-        let advanced = held
-            .elapsed()
+        let mut held = self.source.held.lock().expect("admission clock poisoned");
+        let ticks = held.as_mut().ok_or(MonotonicTimeAdvanceDenial::NotHeld)?;
+        let next = MonotonicInstant::new(*ticks, self.source.boot)
             .checked_add(elapsed)
-            .filter(|total| u64::try_from(total.as_nanos()).is_ok())
-            .and_then(|total| held.origin.checked_add(total))
             .ok_or(MonotonicTimeAdvanceDenial::InstantOverflow)?;
-        held.control.advance(elapsed);
-        Ok(advanced)
+        let projected = self
+            .clock
+            .project(next)
+            .ok_or(MonotonicTimeAdvanceDenial::InstantOverflow)?;
+        *ticks += u64::try_from(elapsed.as_nanos())
+            .map_err(|_| MonotonicTimeAdvanceDenial::InstantOverflow)?;
+        Ok(projected)
     }
 }

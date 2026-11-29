@@ -110,9 +110,10 @@ impl CausalHttpApplication {
 
     pub(super) async fn death_notice_status(&self, estate: EstateCaseId) -> DeathNoticeStatus {
         let cancellation = WorthQueryCancellationSource::new();
+        let clock = self.runtime.request_clock();
         let scope = WorthQueryRequestScope::new(
-            Some(worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system().now() + Duration::from_secs(5)),
-            cancellation.token(), worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system());
+            Some(clock.now() + Duration::from_secs(5)),
+            cancellation.token(), clock.clone());
         let principal = self.authenticate(&scope).await;
         self.runtime
             .query(queries::estate_case(estate))
@@ -136,10 +137,10 @@ impl WorthQueryAuthenticationAdapter for CausalAuthenticationAdapter {
     fn validate<'a>(
         &'a self,
         credential: Self::Credential,
-        _scope: &'a WorthQueryRequestScope,
+        scope: &'a WorthQueryRequestScope,
     ) -> WorthQueryAuthenticationFuture<'a> {
         Box::pin(async move {
-            let now = worth_execution::time::system_time_sampler()
+            let now = scope.clock().sampler()
                 .system_time()
                 .unwrap();
             WorthQueryValidatedExternalPrincipal::new(
