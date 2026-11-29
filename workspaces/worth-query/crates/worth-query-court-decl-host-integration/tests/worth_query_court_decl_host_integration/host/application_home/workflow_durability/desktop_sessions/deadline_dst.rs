@@ -1,7 +1,7 @@
 //! Observe the persisted workflow deadline through the public Session.
 
 use super::*;
-use worth_dst::{DstRunner, Seed, Spec};
+use worth_dst::{DstRunner, Seed, Spec, Trace};
 use worth_query_host::facade::{
     primary_graph::{WorthQueryApplicationAttemptDenialKind, WorthQueryRuntimeClock},
     runtime::time::system_time_sampler,
@@ -18,31 +18,26 @@ fn workflow_deadline_dst_latches_across_rollback_and_reopen() {
         let runtime_clock = WorthQueryRuntimeClock::from(clock.clone())
             .with_admission_clock(WorthQueryAdmissionClock::system());
         let (home, auth) = opening::open_with_clock(&location, runtime_clock.clone());
-        let (operator, _) = principals(&home);
+        let (operator, reviewer) = principals(&home);
         let session = home.session(&operator);
+        let reader = home.session(&reviewer);
         let duration = Duration::from_secs(runner.rng().pick(&[30, 60, 120]));
+        let deadline = Duration::from_secs(start) + duration;
         let limits = definition_limits().with_total_deadline(duration).unwrap();
         let (definition, _) = definition::unsigned_with_limits(limits);
         let definition = session_requests::publish_definition(&home, &session, definition, 4111);
         let (instance, discovery) = session_requests::start(&home, &session, definition, 4112);
 
         clock.advance(duration);
-        runner
-            .trace()
-            .push_json(r#"{"action":"SetWall","reading":1}"#)?;
+        wall_row(runner.trace(), &runtime_clock, deadline)?;
         assert_deadline_elapsed(&home, &session, instance.clone(), 4113);
-        runner
-            .trace()
-            .push_json(r#"{"action":"Attempt","latched":true}"#)?;
+        deadline_row(runner.trace(), "Attempt", &reader, &discovery)?;
 
         clock.step_wall_back(duration + Duration::from_secs(1));
-        runner
-            .trace()
-            .push_json(r#"{"action":"SetWall","reading":0}"#)?;
+        wall_row(runner.trace(), &runtime_clock, deadline)?;
         assert_deadline_elapsed(&home, &session, instance, 4114);
-        runner
-            .trace()
-            .push_json(r#"{"action":"Attempt","latched":true}"#)?;
+        deadline_row(runner.trace(), "Attempt", &reader, &discovery)?;
+        drop(reader);
         drop(session);
         drop(auth);
         home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
@@ -56,23 +51,7 @@ fn workflow_deadline_dst_latches_across_rollback_and_reopen() {
         );
         let (_, reviewer) = principals(&home);
         let session = home.session(&reviewer);
-        let after = frontier_at(
-            &session.snapshot().unwrap(),
-            home.workflow_vocabulary::<GovernedDocumentWorkflow>()
-                .unwrap(),
-            &discovery,
-        );
-        assert_eq!(
-            after.state,
-            WorthQueryWorkflowObservedState::DeadlineElapsed
-        );
-        assert_eq!(
-            after.history, 0,
-            "deadline latching writes no business transition"
-        );
-        runner
-            .trace()
-            .push_json(r#"{"action":"Reopen","latched":true,"terminal":false}"#)?;
+        deadline_row(runner.trace(), "ReopenWorkflow", &session, &discovery)?;
         drop(session);
         drop(auth);
         home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
@@ -87,6 +66,38 @@ fn workflow_deadline_dst_latches_across_rollback_and_reopen() {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("workflow-deadline.ndjson"), trace.as_bytes()).unwrap();
     }
+}
+
+fn wall_row(
+    trace: &mut Trace,
+    clock: &WorthQueryRuntimeClock,
+    deadline: Duration,
+) -> std::io::Result<()> {
+    let wall = Duration::from_nanos(clock.sampler().wall().unwrap().unix_nanos());
+    let reading = u8::from(wall >= deadline);
+    trace.push_json(&format!(r#"{{"action":"SetWall","reading":{reading}}}"#))
+}
+
+fn deadline_row(
+    trace: &mut Trace,
+    action: &str,
+    reader: &Session<'_>,
+    original: &Original,
+) -> std::io::Result<()> {
+    let frontier = frontier_at(
+        &reader.snapshot().unwrap(),
+        reader
+            .workflow_vocabulary::<GovernedDocumentWorkflow>()
+            .unwrap(),
+        original,
+    );
+    let latched = frontier.state == WorthQueryWorkflowObservedState::DeadlineElapsed;
+    assert!(latched);
+    assert_eq!(
+        frontier.history, 0,
+        "deadline latching writes no business transition"
+    );
+    trace.push_json(&format!(r#"{{"action":"{action}","latched":{latched}}}"#))
 }
 
 fn assert_deadline_elapsed(

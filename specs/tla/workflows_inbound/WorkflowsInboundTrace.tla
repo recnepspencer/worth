@@ -12,10 +12,13 @@ Step(row) ==
             IF prepared
             THEN Settle /\ latched' = row.latched
             ELSE \E reads \in 0..1 : Prepare(reads)
-      [] row.action = "Reopen" ->
+      [] row.action = "ReopenWorkflow" ->
             /\ Reopen
             /\ latched' = row.latched
+      [] row.action = "ReopenInbound" ->
+            /\ Reopen
             /\ Terminal' = row.terminal
+            /\ effects' = row.effects
       [] row.action = "Complete" ->
             /\ Complete
             /\ Terminal' = row.terminal

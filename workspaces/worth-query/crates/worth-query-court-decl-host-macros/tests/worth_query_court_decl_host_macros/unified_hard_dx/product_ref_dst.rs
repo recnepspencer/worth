@@ -10,7 +10,9 @@ use worth_query_host::{
             WorthQueryAdmissionClock, WorthQueryLocalProcessPrincipal,
         },
         workspace::ProductRef,
-        WorthQueryHomeOpenDisposition, DEFAULT_HOST_EXECUTION_POLICY,
+        ApplicationHomeCloseDenial, Reportable, WorthQueryApplicationHomeClosePhase,
+        WorthQueryHomeOpenDisposition, WorthQueryHomeRetirementDenialCause,
+        WorthQueryHomeRetirementStop, DEFAULT_HOST_EXECUTION_POLICY,
     },
     Home, HomeConfig, InstallableProgram, Session,
 };
@@ -62,13 +64,13 @@ impl DualMediumDriver {
         DstRunner::run(spec, |_, runner| {
             let home = self.open(directory);
             let edited = runner.rng().pick(&["DONE", "LATER"]);
-            let trace = runner.trace();
-            let acked = self.integrate(&home, edited, trace, directory.is_some())?;
+            let mut witness = ProductWitness::new(runner.trace(), selected(&self.session(&home)));
+            let acked = self.integrate(&home, edited, &mut witness, directory.is_some())?;
             if let Some(path) = directory {
-                self.restart_without_preview(home, path, edited, acked.unwrap(), trace)?;
+                self.restart_without_preview(home, path, edited, acked.unwrap(), &mut witness)?;
+            } else {
+                assert_memory_retirement_refused(home);
             }
-            // The Memory Home leaves scope with the adopted branch still active.
-            // Its World cannot close while it owns that fork's live custody.
             Ok::<_, std::io::Error>(())
         })
         .unwrap()
@@ -78,11 +80,11 @@ impl DualMediumDriver {
         &self,
         home: &DaymarkHome,
         edited: &str,
-        trace: &mut Trace,
+        witness: &mut ProductWitness<'_>,
         directory: bool,
     ) -> std::io::Result<Option<ProductRef>> {
         let main = self.session(home);
-        let (before, advanced) = Self::refuse_stale_preview(home, &main, trace)?;
+        let (before, advanced) = Self::refuse_stale_preview(home, &main, witness)?;
         assert_eq!(before.is_some(), directory);
 
         let fresh = main.workspace().begin_gesture("Integrate").unwrap();
@@ -93,7 +95,7 @@ impl DualMediumDriver {
             assert!(current.generation().get() > before.generation().get());
             assert_eq!(current.selected_commit().ordinal(), advanced);
         }
-        row(trace, "Fork", 1, 0)?;
+        witness.fork(selected(&main), fresh.source().selected_commit().ordinal())?;
 
         let preview = fresh.select_workspace_target();
         preview
@@ -102,25 +104,30 @@ impl DualMediumDriver {
                 state: edited.to_owned(),
             })
             .unwrap();
-        let candidate = preview.snapshot().unwrap().selected_commit().ordinal();
+        let candidate = selected(&preview);
         assert!(candidate > advanced);
         assert_eq!(state(&main, 3), "OPEN");
         let previous = home.branches().adopt_preview(fresh.complete()).unwrap();
         let active = self.session(home);
-        assert_eq!(
-            active.snapshot().unwrap().selected_commit().ordinal(),
-            candidate
-        );
+        let adopted = selected(&active);
+        assert_eq!(adopted, candidate);
         assert_eq!(state(&active, 3), edited);
-        row(trace, "Integrate", 2, 0)?;
+        witness.publish("Integrate", adopted)?;
 
+        let previous_head = selected(&self.session(home).on_branch(previous));
+        assert_eq!(previous_head, advanced);
         let retired = home.branches().close_branch(previous).unwrap();
         assert_eq!(retired.product_branch(), previous);
         assert!(retired.is_complete());
         assert!(self.session(home).on_branch(previous).snapshot().is_err());
-        trace.push_json(r#"{"action":"Reclaim","head":2,"reclaims":1,"branch":1}"#)?;
-        assert!(home.branches().close_branch(previous).is_err());
-        trace.push_json(r#"{"action":"RefuseReclaim","head":2,"reclaims":1,"branch":1}"#)?;
+        witness.close_branch(selected(&active), previous_head, retired.is_complete())?;
+        let repeated = home.branches().close_branch(previous);
+        assert!(repeated.is_err());
+        witness.close_branch(
+            selected(&active),
+            previous_head,
+            repeated.is_ok_and(|receipt| receipt.is_complete()),
+        )?;
 
         let observer = active.workspace().begin_gesture("Observe").unwrap();
         let acked = observer.product_ref().unwrap();
@@ -132,23 +139,23 @@ impl DualMediumDriver {
     fn refuse_stale_preview(
         home: &DaymarkHome,
         main: &DaymarkSession<'_>,
-        trace: &mut Trace,
+        witness: &mut ProductWitness<'_>,
     ) -> std::io::Result<(Option<ProductRef>, u64)> {
-        let initial = main.snapshot().unwrap().selected_commit().ordinal();
+        let initial = selected(main);
         let stale = main.workspace().begin_gesture("Stale").unwrap();
         let before = stale.product_ref().unwrap();
         assert_eq!(stale.source().selected_commit().ordinal(), initial);
-        row(trace, "Fork", 0, 0)?;
+        witness.fork(selected(main), stale.source().selected_commit().ordinal())?;
 
         main.run(SetTaskState {
             task: 1,
             state: "DONE".to_owned(),
         })
         .unwrap();
-        let advanced = main.snapshot().unwrap().selected_commit().ordinal();
+        let advanced = selected(main);
         assert!(advanced > initial);
         assert_eq!(state(main, 1), "DONE");
-        row(trace, "Advance", 1, 0)?;
+        witness.publish("Advance", advanced)?;
 
         let (stale, denial) = home
             .branches()
@@ -156,13 +163,11 @@ impl DualMediumDriver {
             .unwrap_err()
             .into_parts();
         assert!(denial.is_stale_head());
-        assert_eq!(
-            main.snapshot().unwrap().selected_commit().ordinal(),
-            advanced
-        );
-        row(trace, "RefuseStale", 1, 0)?;
+        let after_refusal = selected(main);
+        assert_eq!(after_refusal, advanced);
+        witness.head("RefuseStale", after_refusal)?;
         home.branches().discard_preview(stale).unwrap();
-        row(trace, "Discard", 1, 0)?;
+        witness.head("Discard", selected(main))?;
         Ok((before, advanced))
     }
 
@@ -172,21 +177,22 @@ impl DualMediumDriver {
         path: &Path,
         edited: &str,
         acked: ProductRef,
-        trace: &mut Trace,
+        witness: &mut ProductWitness<'_>,
     ) -> std::io::Result<()> {
         {
             let active = self.session(&home);
             let abandoned = active.workspace().begin_gesture("Unpublished").unwrap();
-            abandoned
-                .select_workspace_target()
+            let preview = abandoned.select_workspace_target();
+            preview
                 .run(SetTaskState {
                     task: 3,
                     state: "OPEN".to_owned(),
                 })
                 .unwrap();
-            row(trace, "Fork", 2, 1)?;
+            let source = abandoned.source().selected_commit().ordinal();
+            assert!(selected(&preview) > source);
             assert_eq!(state(&active, 3), edited);
-            drop(abandoned);
+            witness.fork(selected(&active), source)?;
         }
         // Lose all live owners without acknowledging Home close.
         drop(home);
@@ -201,7 +207,7 @@ impl DualMediumDriver {
         let observer = active.workspace().begin_gesture("Recovered").unwrap();
         assert_eq!(observer.product_ref().unwrap().unwrap(), acked);
         observer.cancel().unwrap();
-        row(trace, "Restart", 2, 1)?;
+        witness.head("Restart", selected(&active))?;
         drop(active);
         home.retire(DEFAULT_HOST_EXECUTION_POLICY)
             .unwrap_or_else(|refused| {
@@ -217,10 +223,83 @@ fn state(session: &DaymarkSession<'_>, task: u64) -> String {
         .clone()
 }
 
-fn row(trace: &mut Trace, action: &str, head: u32, reclaims: u32) -> std::io::Result<()> {
-    trace.push_json(&format!(
-        r#"{{"action":"{action}","head":{head},"reclaims":{reclaims}}}"#
-    ))
+fn selected(session: &DaymarkSession<'_>) -> u64 {
+    session.snapshot().unwrap().selected_commit().ordinal()
+}
+
+fn assert_memory_retirement_refused(home: DaymarkHome) {
+    let refused = home
+        .retire(DEFAULT_HOST_EXECUTION_POLICY)
+        .expect_err("the adopted fork still owns Memory World custody");
+    let WorthQueryHomeRetirementStop::Close {
+        phase: WorthQueryApplicationHomeClosePhase::WorldAdmission,
+        cause: WorthQueryHomeRetirementDenialCause::World(cause),
+    } = refused.cause()
+    else {
+        panic!("expected World close admission, got {:?}", refused.cause());
+    };
+    let ApplicationHomeCloseDenial::World(world) = cause.as_ref() else {
+        panic!("expected a World close denial, got {cause:?}");
+    };
+    assert_eq!(
+        world.report_code().as_str(),
+        "world.close.unresolved_business_custody"
+    );
+}
+
+// Normalize commit ordinals by the order of observed active publications.
+// A nonpublishing operation must resolve to an already observed ordinal.
+struct ProductWitness<'trace> {
+    trace: &'trace mut Trace,
+    publications: Vec<u64>,
+}
+
+impl<'trace> ProductWitness<'trace> {
+    fn new(trace: &'trace mut Trace, initial: u64) -> Self {
+        Self {
+            trace,
+            publications: vec![initial],
+        }
+    }
+
+    fn revision(&self, ordinal: u64) -> usize {
+        self.publications
+            .binary_search(&ordinal)
+            .expect("observed publication")
+    }
+
+    fn publish(&mut self, action: &str, ordinal: u64) -> std::io::Result<()> {
+        assert!(ordinal > *self.publications.last().unwrap());
+        self.publications.push(ordinal);
+        self.head(action, ordinal)
+    }
+
+    fn head(&mut self, action: &str, selected: u64) -> std::io::Result<()> {
+        let head = self.revision(selected);
+        self.trace
+            .push_json(&format!(r#"{{"action":"{action}","head":{head}}}"#))
+    }
+
+    fn fork(&mut self, selected: u64, source: u64) -> std::io::Result<()> {
+        let head = self.revision(selected);
+        let expected = self.revision(source);
+        self.trace.push_json(&format!(
+            r#"{{"action":"Fork","head":{head},"expected":{expected}}}"#
+        ))
+    }
+
+    fn close_branch(&mut self, selected: u64, previous: u64, closed: bool) -> std::io::Result<()> {
+        let action = if closed {
+            "CloseBranch"
+        } else {
+            "RefuseCloseBranch"
+        };
+        let head = self.revision(selected);
+        let branch = self.revision(previous);
+        self.trace.push_json(&format!(
+            r#"{{"action":"{action}","head":{head},"branch":{branch}}}"#
+        ))
+    }
 }
 
 #[test]

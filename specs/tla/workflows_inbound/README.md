@@ -18,20 +18,29 @@ Replay each emitted witness through TLC.
     python tools/tla/run_tlc.py trace specs/tla/host_custody/ProductRefDurabilityTrace.tla target/p2-close-b-traces/product-ref-memory.ndjson
     python tools/tla/run_tlc.py trace specs/tla/host_custody/ProductRefDurabilityTrace.tla target/p2-close-b-traces/product-ref-directory.ndjson
 
-The workflow witness uses logical wall coordinates before and at the
-deadline and observes the typed refusal and persisted workflow frontier.
+The workflow witness derives the logical wall coordinate from the installed
+clock and the latch from the workflow frontier. It also checks the typed
+refusal and that the history is empty after the attempt and reopen.
 Sample count is a model property. The Host clock also serves other work
 within the Session call, so the witness records workflow outcomes. The inbound
 witness observes the canonical terminal, duplicate acknowledgments,
 and the domain edit count before and after a clean Directory reopen.
 
-The ProductRef witness uses logical revisions for the common Memory and
-Directory preview-advance, stale adoption, successful adoption and branch
-retirement sequence. Directory additionally observes the issued reference
-and checks that dropping the unclosed Home and reopening preserves the
-acknowledged selection while discarding the abandoned preview selection.
-Memory's World refuses graceful Home retirement while it owns the active
-fork, so Home retirement is outside the shared sequence.
-The bounded model abstracts storage as one durable head. Physical
-publication cuts and candidate recovery belong to the World and Store
-recovery courts.
+The ProductRef witness maps observed selected commit ordinals to logical
+revisions in publication order. Fork rows also observe the permit's source.
+Branch close rows identify the replaced branch's observed revision and use
+the close receipt or refusal to distinguish the two outcomes.
+
+The ProductRef model stages an integration before flushing and acknowledging
+it. Restart before the flush can roll the staged head back to the durable
+head. An acknowledged integration expands to both transitions in the
+trace checker. The Rust court observes the API acknowledgement and, on
+Directory, the recovered reference after an unclean drop and reopen.
+Physical publication cuts and candidate recovery belong to the World and
+Store recovery courts. BranchRetirementAtMostOnce counts successful closes
+of a replaced branch.
+
+The shared trace covers preview and branch operations. The Memory court
+also checks that graceful Home retirement reports unresolved World custody
+for the active fork. The Directory court checks that the acknowledged
+selection survives reopen while the abandoned preview selection is lost.

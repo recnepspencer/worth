@@ -18,29 +18,38 @@ fn inbound_completion_dst_preserves_one_canonical_domain_effect() {
         let verifier = Arc::new(PinnedVerifier::new("atomic-callback-audience"));
         let route = install_atomic_route(&home, verifier.clone(), 46, signed_balance);
         let effect = emit_notice(&home, AtomicNoticeIntent(balance), balance, &scope);
+        let initial_handlers = owners.handlers.load(Ordering::SeqCst);
+        let effects = || owners.handlers.load(Ordering::SeqCst) - initial_handlers;
+        let terminal_seen = |home: &Home, route: &Route| {
+            home.inbound()
+                .observe_terminal(&route.handle, effect.token)
+                .is_some()
+        };
         let original = route.message(&owners, &effect, first);
         let other = route.message(&owners, &effect, duplicate);
-        assert!(home
-            .inbound()
-            .observe_terminal(&route.handle, effect.token)
-            .is_none());
+        assert!(!terminal_seen(&home, &route));
         let before = home.committed_basis_version();
         assert_eq!(receive(&home, &route, &original), Ok(Posture::Performed));
         assert!(home.committed_basis_version().changed_since(before));
         let canonical = terminal(&home, &route, &effect);
-        assert_eq!(
-            owners.handlers.load(Ordering::SeqCst),
-            2,
-            "dispatch and domain edit"
-        );
-        completion_row(runner.trace(), "Complete", &owners)?;
+        completion_row(
+            runner.trace(),
+            "Complete",
+            terminal_seen(&home, &route),
+            effects(),
+        )?;
 
         let after = home.committed_basis_version();
         for body in [&original, &other] {
             assert_eq!(receive(&home, &route, body), Ok(Posture::AlreadyCompleted));
             assert_eq!(terminal(&home, &route, &effect), canonical);
             assert!(!home.committed_basis_version().changed_since(after));
-            completion_row(runner.trace(), "Duplicate", &owners)?;
+            completion_row(
+                runner.trace(),
+                "Duplicate",
+                terminal_seen(&home, &route),
+                effects(),
+            )?;
         }
         assert_eq!(
             rail.contacts()
@@ -55,16 +64,27 @@ fn inbound_completion_dst_preserves_one_canonical_domain_effect() {
         let route = install_atomic_route(&home, verifier, 46, |_| {
             panic!("recovered completion must bypass the callback")
         });
+        assert_eq!(terminal(&home, &route, &effect), canonical);
+        completion_row(
+            runner.trace(),
+            "ReopenInbound",
+            terminal_seen(&home, &route),
+            effects(),
+        )?;
+        let reopened = home.committed_basis_version();
         assert_eq!(
             receive(&home, &route, &other),
             Ok(Posture::AlreadyCompleted)
         );
         assert_eq!(terminal(&home, &route, &effect), canonical);
+        assert!(!home.committed_basis_version().changed_since(reopened));
         assert!(rail.contacts().is_empty());
-        runner
-            .trace()
-            .push_json(r#"{"action":"Reopen","latched":false,"terminal":true}"#)?;
-        completion_row(runner.trace(), "Duplicate", &owners)?;
+        completion_row(
+            runner.trace(),
+            "Duplicate",
+            terminal_seen(&home, &route),
+            effects(),
+        )?;
         close(home, &execution);
         std::fs::remove_dir_all(&owners.location).unwrap();
         Ok::<_, std::io::Error>(())
@@ -77,10 +97,15 @@ fn inbound_completion_dst_preserves_one_canonical_domain_effect() {
     }
 }
 
-fn completion_row(trace: &mut Trace, action: &str, owners: &Owners) -> std::io::Result<()> {
-    let effects = owners.handlers.load(Ordering::SeqCst) - 1;
+fn completion_row(
+    trace: &mut Trace,
+    action: &str,
+    terminal: bool,
+    effects: usize,
+) -> std::io::Result<()> {
+    assert!(terminal);
     assert_eq!(effects, 1);
     trace.push_json(&format!(
-        r#"{{"action":"{action}","terminal":true,"effects":{effects}}}"#
+        r#"{{"action":"{action}","terminal":{terminal},"effects":{effects}}}"#
     ))
 }

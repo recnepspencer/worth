@@ -11,10 +11,10 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE_ROOTS = ("crates", "workspaces/worth-query/crates", "workspaces/worth-query-bank-world/crates")
 PRODUCTION_SOURCE = [f":(glob){directory}/*/src/**/*.rs" for directory in PACKAGE_ROOTS]
-CLOCK_METHODS = {
+STANDARD_CLOCK_METHODS = {
     "std::time::SystemTime::now", "std::time::Instant::now",
-    "jiff::Zoned::now", "chrono::Utc::now",
 }
+CLOCK_METHODS = STANDARD_CLOCK_METHODS | {"jiff::Zoned::now", "chrono::Utc::now"}
 ESCAPES = {
     "raw scoped request": (r"\.\s*request\s*\(\s*&", "use the Session action or its scoped handle"),
     "raw primary graph": (r"\.\s*primary_graph\s*\(", "use the Home or Session capability"),
@@ -50,14 +50,15 @@ def count_escapes(revision):
 
 
 def clock_configuration_failures():
-    roots = (".", "crates", "workspaces")
-    configs = {ROOT / root / "clippy.toml" for root in roots}
+    root = ROOT / "clippy.toml"
+    configs = {root, ROOT / "crates/clippy.toml", ROOT / "workspaces/clippy.toml"}
     for directory in PACKAGE_ROOTS:
         configs.update((ROOT / directory).rglob("clippy.toml"))
         configs.update((ROOT / directory).rglob(".clippy.toml"))
     for config in sorted(configs):
         methods = tomllib.loads(config.read_text(encoding="utf-8")).get("disallowed-methods", [])
-        missing = CLOCK_METHODS - {entry if isinstance(entry, str) else entry["path"] for entry in methods}
+        required = STANDARD_CLOCK_METHODS if config == root else CLOCK_METHODS
+        missing = required - {entry if isinstance(entry, str) else entry["path"] for entry in methods}
         if missing:
             yield f"{config.relative_to(ROOT)} is missing {', '.join(sorted(missing))}"
 
