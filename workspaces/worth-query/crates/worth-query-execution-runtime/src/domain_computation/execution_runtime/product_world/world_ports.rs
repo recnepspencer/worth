@@ -59,6 +59,30 @@ impl WorthQueryProductWorldPorts {
     }
 
     #[doc(hidden)]
+    pub fn owns_memory_world(&self) -> bool {
+        self.memory_world.is_some()
+    }
+
+    #[doc(hidden)]
+    pub fn memory_frontier_retention(&self) -> Option<RuntimeWorldFrontierRetention<'_>> {
+        self.memory_world.as_ref()?.retention_port()
+    }
+
+    #[doc(hidden)]
+    pub fn memory_close_blockers(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<(), RuntimeWorldServiceDenial<RuntimeWorldCloseDenial>> {
+        self.memory_world
+            .as_ref()
+            .ok_or(RuntimeWorldServiceDenial::Denied(
+                RuntimeWorldCloseDenial::OwnerUnavailable,
+            ))?
+            .close_blockers(request)
+            .map_err(RuntimeWorldServiceDenial::Denied)
+    }
+
+    #[doc(hidden)]
     pub fn preflight_memory_close(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,

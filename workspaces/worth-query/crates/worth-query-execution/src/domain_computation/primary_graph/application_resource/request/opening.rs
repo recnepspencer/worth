@@ -10,9 +10,8 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
         body: impl FnOnce(&worth_execution::ExecutionRequest<'_, '_>) -> Result<T, ResourceCause>,
     ) -> Result<T, ResourceCause> {
         let mut completed = None;
-        let handoff = self
-            .runtime
-            .with_application_advancement(self.request, |phase| {
+        let run =
+            |phase: crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>| {
                 completed = Some(
                     match phase.checked_execution_request_for(
                         self.runtime.inner.runtime.product_runtime_ref(),
@@ -21,7 +20,15 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
                         Err(cause) => Err(ResourceCause::Advancement(cause)),
                     },
                 );
-            });
+            };
+        let handoff = match &self.lease {
+            Some(lease) => self.runtime.with_funded_application_advancement(
+                self.request,
+                worth_execution::ExecutionAllocationPolicy::Execution(lease),
+                run,
+            ),
+            None => self.runtime.with_application_advancement(self.request, run),
+        };
         match (handoff, completed) {
             (Ok(()), Some(result)) => result,
             (Err(WorthQueryAdvancementDenial::NestedStopped), Some(Err(cause))) => Err(cause),

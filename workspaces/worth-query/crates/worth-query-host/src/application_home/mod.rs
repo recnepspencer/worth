@@ -20,7 +20,8 @@ mod retirement;
 mod runtime;
 mod transition;
 mod workflow;
-pub use checkpoint::WorthQueryApplicationHomeCheckpointDenial;
+mod world_management;
+pub use checkpoint::{WorthQueryApplicationHomeCheckpointDenial, WorthQueryHomeCheckpointPort};
 pub use close::{
     WorthQueryApplicationHomeClosePhase, WorthQueryApplicationHomeCloseRefused,
     WorthQueryApplicationHomeCloseReport, WorthQueryApplicationHomeClosed,

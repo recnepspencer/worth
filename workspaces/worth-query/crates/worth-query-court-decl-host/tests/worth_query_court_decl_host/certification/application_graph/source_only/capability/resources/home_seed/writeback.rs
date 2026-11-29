@@ -384,3 +384,6 @@ fn resource_completion_and_writeback_follow_intersecting_native_touches() {
     home.close(&execution).unwrap().reclaim();
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[path = "writeback/session_resources.rs"]
+mod session_resources;

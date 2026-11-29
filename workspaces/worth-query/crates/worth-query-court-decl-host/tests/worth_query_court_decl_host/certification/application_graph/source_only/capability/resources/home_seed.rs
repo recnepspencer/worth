@@ -34,9 +34,21 @@ fn request(
     contacts: Arc<Contacts>,
     initialized: Arc<AtomicUsize>,
 ) -> WorthQueryApplicationHomeRequest<'static, CapabilitySchema, Program> {
+    request_at(
+        WorthQueryApplicationHomeLocation::Directory(directory),
+        contacts,
+        initialized,
+    )
+}
+
+fn request_at(
+    location: WorthQueryApplicationHomeLocation,
+    contacts: Arc<Contacts>,
+    initialized: Arc<AtomicUsize>,
+) -> WorthQueryApplicationHomeRequest<'static, CapabilitySchema, Program> {
     let declaration = CapabilitySchema::declaration().unwrap();
     WorthQueryApplicationHomeRequest::new(
-        WorthQueryApplicationHomeLocation::Directory(directory),
+        location,
         ApplicationProgramAuthoring::<CapabilitySchema, Program>::begin()
             .with_schema(&declaration)
             .validated_program()
@@ -243,58 +255,59 @@ fn directory_resource_handoff_preserves_original_custody_and_actual_release() {
         let identity = original;
         let scope = request_scope();
         let actor = authenticate(&home, 1, &scope);
-        let application = home.runtime().runtime();
-        let resources =
-            application.application_resources(&actor, &scope, application.current_world());
-        assert!(
-            resources.retained_state::<Resource>(&41, identity).is_err(),
-            "action permission cannot supply metadata disclosure"
-        );
-        let state = resources
-            .retained_state_governed::<Resource, _, _, _>(
-                &41,
-                identity,
-                metadata_access(&home, &actor, &scope),
-            )
+        home.session(&actor)
+            .with_resources(|resources| {
+                assert!(
+                    resources.retained_state::<Resource>(&41, identity).is_err(),
+                    "action permission cannot supply metadata disclosure"
+                );
+                let state = resources
+                    .retained_state_governed::<Resource, _, _, _>(
+                        &41,
+                        identity,
+                        metadata_access(&home, &actor, &scope),
+                    )
+                    .unwrap();
+                assert_eq!(state.identity, original);
+                assert!(state.released);
+                assert_eq!(state.terminal, Some(WorthQueryResourceTerminal::Cancelled));
+                assert_eq!(
+                    resources
+                        .with_retained_result_governed::<Resource, _, _, _, _>(
+                            &41,
+                            original,
+                            metadata_access(&home, &actor, &scope),
+                            |value| *value
+                        )
+                        .unwrap(),
+                    None,
+                    "unverified ingress cannot become a result after reopen"
+                );
+                resources
+                    .discharge_retained::<Resource>(&41, original)
+                    .unwrap();
+                let absent = resources
+                    .retained_state_governed::<Resource, _, _, _>(
+                        &41,
+                        original,
+                        metadata_access(&home, &actor, &scope),
+                    )
+                    .unwrap_err();
+                assert_eq!(absent.kind(), WorthQueryResourceStopKind::Unavailable);
+                assert_eq!(
+                    fresh.resource.counts(),
+                    (0, 0, 0),
+                    "logical discharge never contacts the replacement provider"
+                );
+                let mut reacquired = resources.start::<Resource>(42).unwrap_or_else(|stop| {
+                    let (_, cause) = stop.into_parts();
+                    panic!("fresh declared Native receiver: {cause:?}")
+                });
+                assert_ne!(reacquired.obligation_identity(), Some(original));
+                assert_eq!(fresh.resource.input(0), 42);
+                resources.close(&mut reacquired).unwrap();
+            })
             .unwrap();
-        assert_eq!(state.identity, original);
-        assert!(state.released);
-        assert_eq!(state.terminal, Some(WorthQueryResourceTerminal::Cancelled));
-        assert_eq!(
-            resources
-                .with_retained_result_governed::<Resource, _, _, _, _>(
-                    &41,
-                    original,
-                    metadata_access(&home, &actor, &scope),
-                    |value| *value
-                )
-                .unwrap(),
-            None,
-            "unverified ingress cannot become a result after reopen"
-        );
-        resources
-            .discharge_retained::<Resource>(&41, original)
-            .unwrap();
-        let absent = resources
-            .retained_state_governed::<Resource, _, _, _>(
-                &41,
-                original,
-                metadata_access(&home, &actor, &scope),
-            )
-            .unwrap_err();
-        assert_eq!(absent.kind(), WorthQueryResourceStopKind::Unavailable);
-        assert_eq!(
-            fresh.resource.counts(),
-            (0, 0, 0),
-            "logical discharge never contacts the replacement provider"
-        );
-        let mut reacquired = resources.start::<Resource>(42).unwrap_or_else(|stop| {
-            let (_, cause) = stop.into_parts();
-            panic!("fresh declared Native receiver: {cause:?}")
-        });
-        assert_ne!(reacquired.obligation_identity(), Some(original));
-        assert_eq!(fresh.resource.input(0), 42);
-        resources.close(&mut reacquired).unwrap();
     }
     assert_eq!(
         fresh.resource.counts(),
@@ -313,3 +326,5 @@ mod handoff_publication_refusal;
 mod process_kill;
 #[path = "home_seed/writeback.rs"]
 mod writeback;
+
+mod world_management;

@@ -4,8 +4,9 @@ use worth_query_declaration::facade::{
     application_query::ApplicationManagedIndexBinding, application_schema::ApplicationSchema,
 };
 use worth_query_execution::facade::primary_graph::{
-    WorthQueryManagedIndexNodeId, WorthQueryManagedIndexSourceRow,
-    WorthQueryManagedIndexSourceRows, WorthQueryManagedIndexSourceSlot, WorthQueryManagedIndexStop,
+    WorthQueryManagedIndexControl, WorthQueryManagedIndexNodeId, WorthQueryManagedIndexNodes,
+    WorthQueryManagedIndexSourceRow, WorthQueryManagedIndexSourceRows,
+    WorthQueryManagedIndexSourceSlot, WorthQueryManagedIndexStop,
     WorthQueryManagedIndexSummarySources,
 };
 
@@ -15,6 +16,19 @@ pub type WorthQueryOrderedIndexNode<Summary> = worth_relational::facade::indexes
     WorthQueryManagedIndexSourceSlot,
     Summary,
 >;
+
+/// Borrow the checked tree's pruning summary using the original metered node access.
+pub fn root_summary<'tree, Summary: Copy>(
+    tree: &'tree WorthQueryManagedIndexNodes<WorthQueryOrderedIndexNode<Summary>>,
+    control: &WorthQueryManagedIndexControl<'_>,
+) -> Result<Option<&'tree Summary>, WorthQueryManagedIndexStop> {
+    tree.root()
+        .map(|root| {
+            tree.get(root, control)
+                .map(WorthQueryOrderedIndexNode::summary)
+        })
+        .transpose()
+}
 
 /// Borrowed genuine Source row lookup for summary combination and pruning.
 pub struct WorthQueryOrderedIndexSources<'call, 'source, S, I>

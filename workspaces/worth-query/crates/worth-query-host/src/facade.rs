@@ -372,6 +372,7 @@ pub use crate::source_custody::{
     WorthQuerySourceCustodyPhase, WorthQuerySourceCustodyStep, WorthQuerySourceCustodyWithdrawal,
 };
 pub mod temporal_contribution;
+pub mod world_management;
 pub use worth_foundational::facade::{CanonicalDigestId, DurableOwnerFamily};
 /// Typed refusal from fresh authored-program installation before Home service.
 pub use worth_query_execution::facade::application_home_integration::QueryHomeSignalProgramPreparationDenial;
@@ -390,7 +391,6 @@ pub use worth_runtime_bridge::facade::{
     BridgeRuntimePosture, BridgeStandardDiagnosticsExplanation,
 };
 pub use worth_runtime_world::facade::RuntimeWorldExecutionPlacement;
-
 pub use worth_query_execution::facade::application_home_integration::{
     WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial,
 };

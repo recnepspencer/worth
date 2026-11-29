@@ -59,6 +59,7 @@ mod preview;
 mod query_execution;
 mod query_intent;
 mod renewal;
+mod resources;
 mod snapshot;
 mod truth_writeback;
 pub use truth_writeback::QueryTruthWritebackAuthority;

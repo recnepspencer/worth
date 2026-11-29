@@ -1,8 +1,9 @@
 //! Manual capture, recovery and inspection use the Directory's actual owner.
-use super::runtime::WorthQueryApplicationHome;
+use super::runtime::{DirectoryHome, WorthQueryApplicationHome};
 use worth_execution::ExecutionRequest;
 use worth_store_application::{
-    ApplicationHomeCheckpoint, ApplicationHomeCheckpointDenial, ApplicationHomeCheckpointInspection,
+    ApplicationHomeCheckpoint, ApplicationHomeCheckpointDenial,
+    ApplicationHomeCheckpointInspection, ApplicationHomeCheckpointLimits,
 };
 
 #[derive(Debug)]
@@ -14,7 +15,36 @@ pub enum WorthQueryApplicationHomeCheckpointDenial {
     Directory(ApplicationHomeCheckpointDenial),
 }
 
+/// The Directory Home's selected checkpoint inspection and settlement entrance.
+pub struct WorthQueryHomeCheckpointPort<'home> {
+    directory: &'home DirectoryHome,
+    limits: ApplicationHomeCheckpointLimits,
+}
+
+impl WorthQueryHomeCheckpointPort<'_> {
+    pub fn inspect(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<ApplicationHomeCheckpointInspection, ApplicationHomeCheckpointDenial> {
+        self.directory.inspect_checkpoint(self.limits, request)
+    }
+
+    pub fn settle(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<ApplicationHomeCheckpoint, ApplicationHomeCheckpointDenial> {
+        self.directory.recover_checkpoint(request)
+    }
+}
+
 impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
+    pub fn checkpoint_port(&self) -> Option<WorthQueryHomeCheckpointPort<'_>> {
+        Some(WorthQueryHomeCheckpointPort {
+            directory: self.directory.as_deref()?,
+            limits: self.checkpoint_limits,
+        })
+    }
+
     pub fn checkpoint(
         &self,
         request: &ExecutionRequest<'_, '_>,
@@ -42,10 +72,9 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
         &self,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<ApplicationHomeCheckpoint, WorthQueryApplicationHomeCheckpointDenial> {
-        self.directory
-            .as_ref()
+        self.checkpoint_port()
             .ok_or(WorthQueryApplicationHomeCheckpointDenial::MemoryLifecycleRequired)?
-            .recover_checkpoint(request)
+            .settle(request)
             .map_err(WorthQueryApplicationHomeCheckpointDenial::Directory)
     }
 
@@ -74,10 +103,9 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<ApplicationHomeCheckpointInspection, WorthQueryApplicationHomeCheckpointDenial>
     {
-        self.directory
-            .as_ref()
+        self.checkpoint_port()
             .ok_or(WorthQueryApplicationHomeCheckpointDenial::MemoryLifecycleRequired)?
-            .inspect_checkpoint(self.checkpoint_limits, request)
+            .inspect(request)
             .map_err(WorthQueryApplicationHomeCheckpointDenial::Directory)
     }
 

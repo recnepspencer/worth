@@ -48,3 +48,7 @@ pub use crate::domain_computation::primary_graph::application_runtime::WorthQuer
 pub use crate::domain_computation::primary_graph::application_runtime::{
     WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial,
 };
+
+pub use crate::domain_computation::primary_graph::home_world_management::{
+    fork_home_retained_branch, home_world_ports, WorthQueryRetainedBranchForkDenial,
+};

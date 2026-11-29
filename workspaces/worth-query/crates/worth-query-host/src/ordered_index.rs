@@ -50,7 +50,7 @@ pub use probes::{
     WorthQueryBox3DF64Binding, WorthQueryBox3DProbe, WorthQueryInterval1D,
     WorthQueryInterval1DBinding, WorthQueryInterval1DProbe,
 };
-pub use sources::{WorthQueryOrderedIndexNode, WorthQueryOrderedIndexSources};
+pub use sources::{root_summary, WorthQueryOrderedIndexNode, WorthQueryOrderedIndexSources};
 pub use text_prefix::{WorthQueryTextPrefixDomain, WorthQueryTextPrefixIndex};
 pub use worth_relational::facade::indexes::{
     AxisEnvelope as WorthQueryAxisEnvelope, OrderedCoordinate as WorthQueryOrderedCoord,

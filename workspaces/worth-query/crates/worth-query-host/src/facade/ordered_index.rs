@@ -205,7 +205,7 @@ pub use crate::ordered_index::{
     compare_text_fields, compare_text_metered, map_projection_denial, map_text_read_denial,
     prefix_bounds_may_match_field, prefix_bounds_may_match_metered, prefix_matches_text_field,
     prefix_order_metered, prefix_watch_bounds_may_match_field,
-    prefix_watch_bounds_may_match_metered, read_ordered_field, WorthQueryAxisEnvelope,
+    prefix_watch_bounds_may_match_metered, read_ordered_field, root_summary, WorthQueryAxisEnvelope,
     WorthQueryBox2D, WorthQueryBox2DBinding, WorthQueryBox2DDomain, WorthQueryBox2DEnvelope,
     WorthQueryBox2DF64, WorthQueryBox2DF64Binding, WorthQueryBox2DIndex, WorthQueryBox2DProbe,
     WorthQueryBox3D, WorthQueryBox3DBinding, WorthQueryBox3DDomain, WorthQueryBox3DEnvelope,
