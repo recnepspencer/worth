@@ -40,7 +40,7 @@ struct DesktopClockState {
 /// Caller-owned handle for advancing a [`WorthQueryDesktopClockSource`].
 ///
 /// Spawns no background threads and reads no ambient OS clocks. Callers supply
-/// fresh monotonic readings explicitly during reopen catch-up or foreground ticks.
+/// fresh nondecreasing readings explicitly during reopen catch-up or foreground ticks.
 pub struct WorthQueryDesktopClockHandle<Clock> {
     state: AssertUnwindSafe<Arc<Mutex<DesktopClockState>>>,
     marker: PhantomData<fn() -> Clock>,
@@ -80,7 +80,7 @@ impl<Clock: WorthQueryNamedClock> WorthQueryDesktopClockHandle<Clock> {
         Ok(())
     }
 
-    /// Returns the most recently admitted monotonic coordinate.
+    /// Returns the most recently admitted coordinate.
     pub fn current_time(&self) -> WorthQueryClockCoordinate<Clock> {
         let state = self
             .state

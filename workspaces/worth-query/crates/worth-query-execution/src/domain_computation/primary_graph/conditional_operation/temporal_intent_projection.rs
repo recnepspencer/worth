@@ -61,7 +61,13 @@ where
     for row in &rows {
         let candidate = isolate_projector(|| binding.project_for_runtime(row))??;
         let candidate = match candidate.temporal_condition() {
-            Some(_) => candidate,
+            Some(condition) if Clock::WAKE.supports(condition) => candidate,
+            Some(_) => {
+                return Err(projection_denial(format!(
+                    "temporal intent condition conflicts with installed clock posture: {}",
+                    candidate.identity().as_str(),
+                )));
+            }
             None => candidate.with_temporal_condition(
                 binding
                     .clocked_node()

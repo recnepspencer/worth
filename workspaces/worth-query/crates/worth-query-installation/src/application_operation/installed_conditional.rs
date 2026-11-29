@@ -29,6 +29,7 @@ pub enum WorthQueryConditionalApplicationOperationDenialKind {
     NodeNotTemporal,
     HostClockNotRequired,
     ClockIdentityInvalid,
+    ClockWakeMismatch,
     TemporalIntentQueryForeign,
     TemporalIntentProjectorInvalid,
 }

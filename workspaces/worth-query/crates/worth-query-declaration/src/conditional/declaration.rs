@@ -34,6 +34,14 @@ impl WorthQueryPortableConditionalNodeDeclaration {
         super::WorthQueryPortableConditionalNodeBuilder::new(identity.into(), role)
     }
 
+    /// Starts a conditional workflow stage with its declared output contract.
+    pub fn workflow_stage(
+        identity: impl Into<String>,
+        output: super::WorthQueryWorkflowValueContract,
+    ) -> super::WorthQueryPortableConditionalNodeBuilder {
+        Self::declare(identity, WorthQueryConditionalNodeRole::WorkflowStage).stage_output(output)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         identity: impl Into<String>,
@@ -124,7 +132,8 @@ impl WorthQueryPortableConditionalNodeDeclaration {
         self.condition.canonicalize();
     }
 
-    pub(crate) fn canonical_token(&self) -> String {
+    #[doc(hidden)]
+    pub fn canonical_token(&self) -> String {
         let mut material = String::new();
         super::push_token(&mut material, "identity", &self.identity);
         super::push_token(&mut material, "role", role_name(self.role));
@@ -197,7 +206,7 @@ pub(super) fn role_name(role: WorthQueryConditionalNodeRole) -> &'static str {
     }
 }
 
-pub(super) fn maintenance_name(posture: WorthQueryMaintenancePosture) -> &'static str {
+pub fn maintenance_name(posture: WorthQueryMaintenancePosture) -> &'static str {
     match posture {
         WorthQueryMaintenancePosture::EagerOnEligibleInvalidation => {
             "eager-on-eligible-invalidation"
@@ -208,7 +217,7 @@ pub(super) fn maintenance_name(posture: WorthQueryMaintenancePosture) -> &'stati
     }
 }
 
-pub(super) fn artifact_name(posture: WorthQueryArtifactPosture) -> &'static str {
+pub fn artifact_name(posture: WorthQueryArtifactPosture) -> &'static str {
     match posture {
         WorthQueryArtifactPosture::Ephemeral => "ephemeral",
         WorthQueryArtifactPosture::ReusableWhenEquivalent => "reusable-when-equivalent",
@@ -216,7 +225,7 @@ pub(super) fn artifact_name(posture: WorthQueryArtifactPosture) -> &'static str 
     }
 }
 
-pub(super) fn output_relationship_name(relationship: WorthQueryOutputRelationship) -> &'static str {
+pub fn output_relationship_name(relationship: WorthQueryOutputRelationship) -> &'static str {
     match relationship {
         WorthQueryOutputRelationship::IntermediateOnly => "intermediate-only",
         WorthQueryOutputRelationship::ContributesToOperationOutput => {

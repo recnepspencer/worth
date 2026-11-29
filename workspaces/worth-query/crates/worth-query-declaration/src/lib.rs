@@ -69,7 +69,15 @@ mod mutation_binding_macro;
 #[macro_use]
 mod binding_context_macro;
 mod application_schema;
+#[doc(hidden)]
+pub mod artifact_reference;
 mod authentication;
+mod conditional;
+mod conditional_output;
+#[doc(hidden)]
+pub mod conditional_installation {
+    pub use crate::conditional::installation::*;
+}
 mod authoring;
 mod expression_admission;
 #[macro_use]

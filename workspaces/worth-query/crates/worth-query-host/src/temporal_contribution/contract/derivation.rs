@@ -50,10 +50,7 @@ pub(super) fn build_temporal_node(
         domain::WorthQueryConditionalNodeContext::Snapshot,
         domain::WorthQueryConditionalNodeContext::OperationInput,
     ])
-    .evaluation(
-        domain::WorthQueryConditionalEvaluationCondition::temporal(spec.condition),
-        domain::WorthQueryConditionalTrigger::Temporal(spec.wake),
-    )
+    .temporal(spec.condition, spec.wake())
     .comparison(
         domain::WorthQueryComparatorRequirement::FoundationalContractEquivalence,
         domain::WorthQueryOutputEquivalenceRequirement::ExactCanonicalValue,

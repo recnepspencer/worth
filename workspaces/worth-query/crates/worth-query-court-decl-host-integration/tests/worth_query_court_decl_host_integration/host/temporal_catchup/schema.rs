@@ -41,8 +41,12 @@ impl ApplicationSchemaComposition for DesktopReminderSchema {
     type Contributions = <Self as Fragment>::Members;
 }
 
-pub struct DesktopReminderContribution;
-impl ApplicationSchemaContribution<DesktopReminderSchema> for DesktopReminderContribution {
+pub struct DesktopReminderContribution<Schedule = super::program::DefaultSchedule>(
+    std::marker::PhantomData<fn() -> Schedule>,
+);
+impl<Schedule: 'static> ApplicationSchemaContribution<DesktopReminderSchema>
+    for DesktopReminderContribution<Schedule>
+{
     const IDENTITY: ApplicationSchemaContributionIdentity =
         ApplicationSchemaContributionIdentity::new("worth.query.court.desktop-reminder.v1");
     type Members = (

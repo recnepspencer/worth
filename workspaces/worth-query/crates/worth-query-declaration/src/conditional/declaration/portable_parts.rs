@@ -1,14 +1,14 @@
 //! Exact owned reconstruction parts for one portable conditional declaration.
 
 use super::WorthQueryPortableConditionalNodeDeclaration;
-use crate::domain_operation::conditional_node::{
+use crate::archive_decode_authority::ArchiveDecodeAuthority;
+use crate::conditional::{
     WorthQueryArtifactPosture, WorthQueryArtifactReuseEquivalence, WorthQueryComparatorRequirement,
     WorthQueryConditionalEvaluationCondition, WorthQueryConditionalNodeContext,
     WorthQueryConditionalNodeOutput, WorthQueryConditionalNodeRole, WorthQueryConditionalTrigger,
     WorthQueryMaintenancePosture, WorthQueryOutputEquivalenceRequirement,
     WorthQueryOutputRelationship, WorthQuerySemanticTruthDependency,
 };
-use worth_query_declaration::archive_decode_authority::ArchiveDecodeAuthority;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryPortableConditionalNodeParts {

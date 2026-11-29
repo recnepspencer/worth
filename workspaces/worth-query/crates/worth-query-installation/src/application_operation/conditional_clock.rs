@@ -75,7 +75,7 @@ where
         Clock: WorthQueryNamedClock,
         Source: WorthQueryNamedClockSource<Clock>,
     {
-        validate_temporal_node(self.node().declaration())?;
+        validate_temporal_node(self.node().declaration(), Clock::WAKE)?;
         validate_clock_identity::<Clock>()?;
         let source_identity = source.source_identity();
         let timeline_identity = source.timeline_identity();
@@ -165,16 +165,24 @@ where
 
 fn validate_temporal_node(
     declaration: &crate::domain_operation::WorthQueryPortableConditionalNodeDeclaration,
+    clock_wake: WorthQueryTemporalWake,
 ) -> Result<(), WorthQueryConditionalApplicationOperationDenial> {
     match declaration.trigger() {
-        WorthQueryConditionalTrigger::Temporal(
-            WorthQueryTemporalWake::MonotonicClock | WorthQueryTemporalWake::WallClock,
-        ) => Ok(()),
         WorthQueryConditionalTrigger::Temporal(WorthQueryTemporalWake::OnSnapshotAdvance) => {
             Err(conditional_denial(
                 WorthQueryConditionalApplicationOperationDenialKind::HostClockNotRequired,
                 declaration.identity(),
             ))
+        }
+        WorthQueryConditionalTrigger::Temporal(wake) => {
+            if *wake == clock_wake {
+                Ok(())
+            } else {
+                Err(conditional_denial(
+                    WorthQueryConditionalApplicationOperationDenialKind::ClockWakeMismatch,
+                    declaration.identity(),
+                ))
+            }
         }
         _ => Err(conditional_denial(
             WorthQueryConditionalApplicationOperationDenialKind::NodeNotTemporal,
@@ -202,3 +210,6 @@ fn conditional_denial(
 ) -> WorthQueryConditionalApplicationOperationDenial {
     WorthQueryConditionalApplicationOperationDenial::new(kind, subject)
 }
+
+#[cfg(test)]
+mod tests;

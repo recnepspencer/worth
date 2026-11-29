@@ -1,4 +1,4 @@
-//! Higher-level desktop temporal contribution, caller-pumped monotonic clock,
+//! Higher-level desktop temporal contribution, caller-pumped named clock,
 //! and bounded reopen catch-up loop helper.
 //!
 //! Derives the standard domain operation definition, conditional binding,

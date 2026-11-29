@@ -74,14 +74,16 @@ impl ReminderFireLog {
     }
 }
 
-pub struct ReminderProjector(
-    pub worth_query_decl::facade::conditional::MissedTickPolicy,
-    pub worth_query_decl::facade::conditional::IntervalAnchor,
-);
-impl
+pub struct ReminderProjector {
+    pub row_interval_policy: Option<(
+        worth_query_decl::facade::conditional::IntervalAnchor,
+        worth_query_decl::facade::conditional::MissedTickPolicy,
+    )>,
+}
+impl<Clock: domain::WorthQueryNamedClock>
     domain::WorthQueryTemporalIntentProjector<
         DesktopReminderNode,
-        DesktopReminderClock,
+        Clock,
         ReminderRow,
         FireReminderInput,
     > for ReminderProjector
@@ -92,7 +94,7 @@ impl
         &self,
         row: &ReminderRow,
     ) -> Result<
-        domain::WorthQueryTemporalIntentCandidate<DesktopReminderClock, FireReminderInput>,
+        domain::WorthQueryTemporalIntentCandidate<Clock, FireReminderInput>,
         domain::WorthQueryTemporalIntentProjectionFailure,
     > {
         let identity = domain::WorthQueryTemporalIntentIdentity::declare(row.identity.clone())
@@ -154,16 +156,14 @@ impl
         }
         .map_err(|_| projection_failure("reminder record identity must encode"))?;
         use worth_query_decl::facade::conditional::TemporalConditionSpec;
-        if row.interval == 0 {
-            Ok(candidate)
-        } else {
-            Ok(
-                candidate.with_temporal_condition(TemporalConditionSpec::interval(
+        match self.row_interval_policy {
+            Some((anchor, missed_tick)) if row.interval > 0 => Ok(candidate
+                .with_temporal_condition(TemporalConditionSpec::interval(
                     row.interval,
-                    self.1,
-                    self.0,
-                )),
-            )
+                    anchor,
+                    missed_tick,
+                ))),
+            _ => Ok(candidate),
         }
     }
 }

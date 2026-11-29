@@ -1,15 +1,13 @@
 use super::*;
 
-pub(crate) fn canonicalize_conditional_nodes(
-    nodes: &mut [WorthQueryPortableConditionalNodeDeclaration],
-) {
+pub fn canonicalize_conditional_nodes(nodes: &mut [WorthQueryPortableConditionalNodeDeclaration]) {
     for node in nodes.iter_mut() {
         node.canonicalize();
     }
     nodes.sort_by(|left, right| left.identity().cmp(right.identity()));
 }
 
-pub(crate) fn validate_conditional_nodes(
+pub fn validate_conditional_nodes(
     nodes: &[WorthQueryPortableConditionalNodeDeclaration],
 ) -> Result<(), &'static str> {
     for (index, node) in nodes.iter().enumerate() {
@@ -155,16 +153,7 @@ fn validate_trigger_and_maintenance(
     if let (Some(condition), WorthQueryConditionalTrigger::Temporal(wake)) =
         (node.condition().temporal_condition(), node.trigger())
     {
-        let expected = match condition {
-            WorthQueryTemporalCondition::AtOrAfterUnixNanoseconds(_) => {
-                WorthQueryTemporalWake::WallClock
-            }
-            WorthQueryTemporalCondition::SnapshotAdvance => {
-                WorthQueryTemporalWake::OnSnapshotAdvance
-            }
-            _ => WorthQueryTemporalWake::MonotonicClock,
-        };
-        if *wake != expected {
+        if !wake.supports(condition) {
             return Err("temporal-condition-wake-mismatch");
         }
     }

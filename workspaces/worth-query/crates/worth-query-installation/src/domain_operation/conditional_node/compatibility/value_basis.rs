@@ -175,7 +175,10 @@ pub(super) fn temporal_condition_values(
             missed_tick,
         } => {
             let (anchor, missed_tick) =
-                super::super::temporal::interval_policy_tokens(anchor, missed_tick);
+                worth_query_declaration::conditional_installation::interval_policy_tokens(
+                    anchor,
+                    missed_tick,
+                );
             return vec![
                 ("kind", text("interval-v1")),
                 (

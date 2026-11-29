@@ -1,7 +1,7 @@
 use worth_foundational::facade::is_valid_identifier_text;
 use worth_foundational::facade::AspectContract;
 
-use crate::domain_operation::WorthQueryOperationEffectFamily;
+use super::WorthQueryOperationEffectFamily;
 
 use super::WorthQuerySemanticLocality;
 
@@ -13,10 +13,10 @@ pub enum WorthQueryConditionalNodeOutput {
         consequences: Vec<WorthQueryConditionalConsequenceRole>,
     },
     OperationOutput {
-        projection_role: crate::domain_operation::WorthQueryOperationProjectionRole,
+        projection_role: super::WorthQueryOperationProjectionRole,
     },
     WorkflowStageOutput {
-        contract: crate::domain_operation::WorthQueryWorkflowValueContract,
+        contract: super::WorthQueryWorkflowValueContract,
     },
 }
 
