@@ -148,14 +148,14 @@ fn a_full_queue_refuses_busy_and_retirement_never_waits_on_the_worker() {
         Some(Err(WorthQueryBackgroundDenial::Busy))
     ));
 
-    // Retiring while a call runs refuses (that call still holds the runtime)
-    // instead of blocking, and releases the session for every later call.
+    // A running call retains the runtime. Pre-seal refusal preserves service
+    // for that call and the work already queued behind it.
     let retiring =
         match WorthQueryHomeRetirement::new(home).try_retire(DEFAULT_HOST_EXECUTION_POLICY) {
             Ok(()) => panic!("a running call still holds the runtime"),
             Err((retiring, _)) => retiring,
         };
-    assert!(!session.is_attached());
+    assert!(session.is_attached());
     open_tx.send(()).unwrap();
     assert_eq!(
         running.wait().unwrap().unwrap(),
@@ -163,10 +163,7 @@ fn a_full_queue_refuses_busy_and_retirement_never_waits_on_the_worker() {
         "the running call finished"
     );
     for call in queued {
-        assert!(matches!(
-            call.wait(),
-            Err(WorthQueryBackgroundDenial::HomeClosed)
-        ));
+        assert_eq!(call.wait().unwrap().len(), 2);
     }
     if let Err((_, stop)) = retiring.try_retire(DEFAULT_HOST_EXECUTION_POLICY) {
         panic!("no call holds the runtime any more: {stop:?}");
