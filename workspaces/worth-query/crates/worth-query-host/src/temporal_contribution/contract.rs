@@ -36,7 +36,7 @@ pub struct WorthQueryDesktopTemporalNodeSpec {
     pub(super) identity_field: String,
     pub(super) gate_aspect: String,
     pub(super) gate_field: String,
-    pub(super) wake: domain::WorthQueryTemporalWake,
+    wake: Option<domain::WorthQueryTemporalWake>,
     pub(super) condition: domain::TemporalConditionSpec,
     pub(super) lowering_family: String,
     pub(super) max_work: u64,
@@ -67,7 +67,7 @@ impl WorthQueryDesktopTemporalNodeSpec {
             identity_field: identity_field.into(),
             gate_aspect: gate_aspect.into(),
             gate_field: gate_field.into(),
-            wake: domain::WorthQueryTemporalWake::MonotonicClock,
+            wake: None,
             condition: domain::TemporalConditionSpec::after(1),
             lowering_family: lowering_family.into(),
             max_work: DEFAULT_DESKTOP_TEMPORAL_MAX_WORK,
@@ -103,9 +103,9 @@ impl WorthQueryDesktopTemporalNodeSpec {
         )
     }
 
-    /// Selects the temporal wake mode (`MonotonicClock` or `WallClock`).
+    /// Overrides the condition's default wake with an explicit clock posture.
     pub const fn with_wake(mut self, wake: domain::WorthQueryTemporalWake) -> Self {
-        self.wake = wake;
+        self.wake = Some(wake);
         self
     }
 
@@ -115,31 +115,34 @@ impl WorthQueryDesktopTemporalNodeSpec {
         self
     }
 
-    /// Authors the Signal condition carried with each reconstructed wake.
+    /// Authors the condition carried with each reconstructed wake.
+    ///
+    /// Absolute deadlines default to a wall-clock wake and intervals to a
+    /// monotonic wake. An explicit `with_wake` selection takes precedence.
     pub const fn with_temporal_condition(
         mut self,
         condition: domain::TemporalConditionSpec,
     ) -> Self {
-        self.wake = match condition {
-            domain::TemporalConditionSpec::AtOrAfterUnixNanoseconds(_) => {
-                domain::WorthQueryTemporalWake::WallClock
-            }
-            domain::TemporalConditionSpec::SnapshotAdvance => {
-                domain::WorthQueryTemporalWake::OnSnapshotAdvance
-            }
-            _ => domain::WorthQueryTemporalWake::MonotonicClock,
-        };
         self.condition = condition;
         self
     }
 
+    pub(super) fn wake(&self) -> domain::WorthQueryTemporalWake {
+        self.wake
+            .unwrap_or_else(|| domain::WorthQueryTemporalWake::default_for(self.condition))
+    }
+
     /// Resolves the first due coordinate before the application writes its intent row.
     /// Reopen uses that persisted due coordinate, so a relative delay is not restarted.
-    pub fn first_due_from<Clock>(
+    pub fn first_due_from<Clock: domain::WorthQueryNamedClock>(
         &self,
         basis: domain::WorthQueryClockCoordinate<Clock>,
     ) -> Result<domain::WorthQueryClockCoordinate<Clock>, WorthQueryOutputReadinessContractDenial>
     {
+        let wake = self.wake();
+        if !wake.supports(self.condition) || Clock::WAKE != wake {
+            return Err(contract_denial("temporal-condition-wake-mismatch"));
+        }
         let condition =
             worth_runtime_bridge::facade::BridgeTemporalCondition::from_spec(self.condition)
                 .map_err(|denial| contract_denial(denial.detail()))?;

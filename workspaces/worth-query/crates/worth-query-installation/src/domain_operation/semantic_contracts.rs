@@ -203,23 +203,6 @@ pub enum WorthQueryOperationEffectContract {
     },
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub enum WorthQueryOperationEffectFamily {
-    Mutation,
-    Merge,
-    Writeback,
-}
-
-impl WorthQueryOperationEffectFamily {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Mutation => "mutation",
-            Self::Merge => "merge",
-            Self::Writeback => "writeback",
-        }
-    }
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryOperationInvariantContract {
     NotRequired,
@@ -245,22 +228,6 @@ pub enum WorthQueryOperationPublicationContract {
     DerivedProjection {
         projection_role: WorthQueryOperationProjectionRole,
     },
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub struct WorthQueryOperationProjectionRole(String);
-
-impl WorthQueryOperationProjectionRole {
-    pub fn new(value: impl Into<String>) -> Result<Self, &'static str> {
-        let value = value.into();
-        if !is_valid_identifier_text(&value) {
-            return Err("empty-operation-projection-role");
-        }
-        Ok(Self(value))
-    }
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -339,3 +306,7 @@ pub struct WorthQueryOperationLoweringContract {
     pub deterministic: bool,
 }
 use super::replay_contract::WorthQueryOperationReplayContract;
+
+pub use worth_query_declaration::facade::conditional::{
+    WorthQueryOperationEffectFamily, WorthQueryOperationProjectionRole,
+};

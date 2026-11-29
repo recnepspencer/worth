@@ -1,4 +1,4 @@
-use worth_query_declaration::archive_decode_authority::ArchiveDecodeAuthority;
+use crate::archive_decode_authority::ArchiveDecodeAuthority;
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct WorthQueryTypedFamilyIdentity(String);
 

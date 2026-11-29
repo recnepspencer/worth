@@ -14,7 +14,7 @@ use worth_query_host::facade::{
     domain, primary_graph, runtime,
 };
 
-use super::ReminderHome;
+use super::{ReminderHome, ReminderSchedule};
 use crate::host::temporal_catchup::{
     adapters::{admit_local_adapter, fresh_request_scope, MutateReminderIntent},
     schema::{
@@ -85,12 +85,16 @@ pub(super) fn seed_reminder_graph(
     }
 }
 
-pub fn mutate_reminder(home: &ReminderHome, input: MutateReminderInput, command_key: u64) {
+pub fn mutate_reminder<Schedule: ReminderSchedule>(
+    home: &ReminderHome<Schedule>,
+    input: MutateReminderInput,
+    command_key: u64,
+) {
     let _ = mutate_reminder_returning_change(home, input, command_key);
 }
 
-pub fn mutate_reminder_returning_change(
-    home: &ReminderHome,
+pub fn mutate_reminder_returning_change<Schedule: ReminderSchedule>(
+    home: &ReminderHome<Schedule>,
     input: MutateReminderInput,
     command_key: u64,
 ) -> Option<worth_query_host::facade::runtime::WorthQueryPerformedRelationalProductChange> {
@@ -117,7 +121,9 @@ pub fn mutate_reminder_returning_change(
     }
 }
 
-pub fn read_reminders(home: &ReminderHome) -> BTreeMap<String, ReminderRow> {
+pub fn read_reminders<Schedule: ReminderSchedule>(
+    home: &ReminderHome<Schedule>,
+) -> BTreeMap<String, ReminderRow> {
     let runtime = home.runtime();
     let scope = fresh_request_scope();
     let adapter = admit_local_adapter(runtime.installed_schema());

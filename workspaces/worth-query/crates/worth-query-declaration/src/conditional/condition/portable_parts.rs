@@ -1,13 +1,13 @@
 //! Owned reconstruction parts for authority-free conditional conditions.
 
+use crate::archive_decode_authority::ArchiveDecodeAuthority;
 use worth_foundational::facade::DeltaThresholdSpec;
-use worth_query_declaration::archive_decode_authority::ArchiveDecodeAuthority;
 
 use super::{
     ConditionalEvaluationConditionKind, WorthQueryConditionalEvaluationCondition,
     WorthQueryDeltaThreshold,
 };
-use crate::domain_operation::conditional_node::{
+use crate::conditional::{
     WorthQueryPortableConditionParameter, WorthQuerySemanticTruthDependency,
     WorthQueryTemporalCondition, WorthQueryTypedFamilyIdentity,
 };

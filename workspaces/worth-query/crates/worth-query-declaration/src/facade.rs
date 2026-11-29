@@ -153,11 +153,11 @@ pub mod result_shape {
 
 /// Portable conditional authoring vocabulary.
 pub mod conditional {
+    pub use crate::conditional::*;
     pub use worth_foundational::facade::{
         aspect_filtered, delta_threshold, previous_value, ArtifactReuseEquivalence,
         AspectFilterSpec, ComparatorRequirement, ConditionalConditionClass, DeltaComparisonDomain,
-        DeltaThresholdSpec, DeltaThresholdSpecDenial, EmptyAspectFilter, IntervalAnchor,
-        MissedTickPolicy, PreviousValue, QuantityValueFamily, TemporalConditionSpec,
-        ThresholdBoundary,
+        DeltaThresholdSpec, DeltaThresholdSpecDenial, EmptyAspectFilter, PreviousValue,
+        QuantityValueFamily, ThresholdBoundary,
     };
 }

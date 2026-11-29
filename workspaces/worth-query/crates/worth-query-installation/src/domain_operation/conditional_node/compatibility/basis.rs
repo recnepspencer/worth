@@ -11,6 +11,10 @@ use super::dimension::{
 };
 use super::output_basis::{append_context, append_outputs};
 use super::value_basis::*;
+use worth_query_declaration::conditional_installation::{
+    artifact_name, maintenance_name, output_relationship_name,
+};
+
 use crate::domain_operation::{
     WorthQueryConditionalConditionClass, WorthQueryConditionalEvaluationCondition,
     WorthQueryDeltaThreshold, WorthQueryPortableConditionalNodeDeclaration,
@@ -294,23 +298,17 @@ fn append_evaluation_contract(
         ),
         primitive(
             Dimension::Maintenance,
-            text(super::super::declaration::maintenance_name(
-                declaration.maintenance(),
-            )),
+            text(maintenance_name(declaration.maintenance())),
             version,
         ),
         primitive(
             Dimension::ArtifactPosture,
-            text(super::super::declaration::artifact_name(
-                declaration.artifact(),
-            )),
+            text(artifact_name(declaration.artifact())),
             version,
         ),
         primitive(
             Dimension::OutputRelationship,
-            text(super::super::declaration::output_relationship_name(
-                declaration.output_relationship(),
-            )),
+            text(output_relationship_name(declaration.output_relationship())),
             version,
         ),
     ]);

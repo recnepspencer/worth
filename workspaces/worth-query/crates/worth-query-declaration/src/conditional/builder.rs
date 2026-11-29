@@ -2,9 +2,11 @@ use super::{
     WorthQueryArtifactPosture, WorthQueryArtifactReuseEquivalence, WorthQueryComparatorRequirement,
     WorthQueryConditionalEvaluationCondition, WorthQueryConditionalNodeContext,
     WorthQueryConditionalNodeOutput, WorthQueryConditionalNodeRole, WorthQueryConditionalTrigger,
-    WorthQueryMaintenancePosture, WorthQueryOutputEquivalenceRequirement,
-    WorthQueryOutputRelationship, WorthQueryPortableConditionalNodeDeclaration,
-    WorthQuerySemanticTruthDependency,
+    WorthQueryDeltaThreshold, WorthQueryDomainConditionFamily, WorthQueryMaintenancePosture,
+    WorthQueryOutputEquivalenceRequirement, WorthQueryOutputRelationship,
+    WorthQueryPortableConditionParameter, WorthQueryPortableConditionalNodeDeclaration,
+    WorthQuerySemanticTruthDependency, WorthQueryTemporalCondition, WorthQueryTemporalWake,
+    WorthQueryWorkflowValueContract,
 };
 
 /// Named authoring grammar for one portable conditional node. Every semantic
@@ -77,6 +79,50 @@ impl WorthQueryPortableConditionalNodeBuilder {
         self.condition = Some(condition);
         self.trigger = Some(trigger);
         self
+    }
+
+    /// Authors a temporal condition on the selected clock. Use `artifact_policy`
+    /// to declare the artifact posture and temporal maintenance policy.
+    pub fn temporal(
+        self,
+        condition: WorthQueryTemporalCondition,
+        wake: WorthQueryTemporalWake,
+    ) -> Self {
+        self.evaluation(
+            WorthQueryConditionalEvaluationCondition::temporal(condition),
+            WorthQueryConditionalTrigger::Temporal(wake),
+        )
+    }
+
+    /// Evaluates a portable delta threshold when a declared dependency changes.
+    /// Include the threshold's dependency in `dependencies`.
+    pub fn delta_threshold(
+        self,
+        dependency: WorthQuerySemanticTruthDependency,
+        threshold: WorthQueryDeltaThreshold,
+    ) -> Self {
+        self.evaluation(
+            WorthQueryConditionalEvaluationCondition::delta_threshold(dependency, threshold),
+            WorthQueryConditionalTrigger::DependencyChange,
+        )
+    }
+
+    /// Names a host predicate family and its portable parameters.
+    pub fn predicate<Family: WorthQueryDomainConditionFamily>(
+        self,
+        parameters: impl IntoIterator<Item = WorthQueryPortableConditionParameter>,
+        trigger: WorthQueryConditionalTrigger,
+    ) -> Result<Self, &'static str> {
+        Ok(self.evaluation(
+            WorthQueryConditionalEvaluationCondition::domain_specific::<Family>(parameters)?,
+            trigger,
+        ))
+    }
+
+    /// Declares one workflow stage output and its relationship to this node.
+    pub fn stage_output(self, contract: WorthQueryWorkflowValueContract) -> Self {
+        self.outputs([WorthQueryConditionalNodeOutput::WorkflowStageOutput { contract }])
+            .output_relationship(WorthQueryOutputRelationship::IsWorkflowStageOutput)
     }
 
     pub fn comparison(

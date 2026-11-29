@@ -4,6 +4,8 @@ type ClockMarker<Clock> = fn() -> Clock;
 
 /// Type-level identity of one host-managed clock contract.
 pub trait WorthQueryNamedClock: Send + Sync + 'static {
+    /// Clock posture promised by readings on this timeline.
+    const WAKE: super::WorthQueryTemporalWake = super::WorthQueryTemporalWake::MonotonicClock;
     const PORTABLE_IDENTITY: &'static str;
 }
 

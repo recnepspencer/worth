@@ -37,7 +37,7 @@ pub enum WorthQueryOutputRelationship {
     IsWorkflowStageOutput,
 }
 
-pub(crate) fn context_name(context: WorthQueryConditionalNodeContext) -> &'static str {
+pub fn context_name(context: WorthQueryConditionalNodeContext) -> &'static str {
     match context {
         WorthQueryConditionalNodeContext::Basis => "basis",
         WorthQueryConditionalNodeContext::Snapshot => "snapshot",

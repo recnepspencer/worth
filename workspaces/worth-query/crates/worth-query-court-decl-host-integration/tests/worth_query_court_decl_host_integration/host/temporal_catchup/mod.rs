@@ -5,6 +5,7 @@ use self::pump::pump as pump_reminders;
 
 mod adapters;
 mod adversarial_courts;
+mod authored_clock_court;
 mod catchup_dst;
 mod courts;
 mod custody_courts;

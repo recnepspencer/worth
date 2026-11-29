@@ -133,7 +133,7 @@ pub(super) fn append_context(
             .map(|(index, context)| {
                 primitive(
                     Dimension::RequiredContext(index as u32),
-                    text(super::super::node_posture::context_name(*context)),
+                    text(worth_query_declaration::conditional_installation::context_name(*context)),
                     version,
                 )
             }),
