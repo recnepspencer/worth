@@ -42,7 +42,7 @@ pub use required_continuations::RequiredFreshProgress;
 use required_provenance::DemandProgressionProvenance;
 pub use selection::VerifiedAppliedParent;
 
-pub mod denial;
+pub use worth_query_execution_lineage::facade::primary_graph::application_contribution::producer::demand::denial;
 pub use denial::ProducerPublicationStale;
 mod managed_cleanup;
 mod publication_observation;
@@ -55,7 +55,6 @@ pub use denial::{
 };
 pub use read_close::WorthQueryOutputReadCleanup;
 pub use read_close::WorthQueryOutputReadCloseDenial;
-
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQuerySelectedApplicationProducer {

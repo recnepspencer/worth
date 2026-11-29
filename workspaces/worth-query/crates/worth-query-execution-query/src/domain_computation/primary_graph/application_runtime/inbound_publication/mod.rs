@@ -1,8 +1,8 @@
 //! Private World publication of an owner-admitted external completion.
 
 pub mod custody;
-pub mod installed_transport;
-pub mod outcome;
+pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_runtime::inbound_publication::installed_transport;
+pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_runtime::inbound_publication::outcome;
 pub mod progression;
 pub mod recovered;
 pub mod transport_progression;

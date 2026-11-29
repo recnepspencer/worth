@@ -34,12 +34,7 @@ pub enum WorthQueryCorrectionDerivationDenial {
     ForeignSelection,
     TargetIncarnationChanged,
     UnsupportedSourceMeaning,
-    ReapplicationUnavailable,
     SourceAlreadyReversed,
-    ForeignAlternative,
-    NoActiveReversal,
-    AlternativeResolutionIncomplete,
-    ActiveReversalConsumed,
     Selection(Box<super::WorthQueryCorrectionSelectionDenial>),
     History(
         crate::domain_computation::primary_graph::provider::WorthQueryAftermathCausalityReadDenial,

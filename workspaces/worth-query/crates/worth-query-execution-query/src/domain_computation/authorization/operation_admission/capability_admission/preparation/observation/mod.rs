@@ -10,7 +10,7 @@ use crate::domain_computation::authorization::{
 
 pub mod admitted_access;
 mod currentness;
-pub mod request_resolution;
+pub use worth_query_execution_attempt::facade::domain_computation::authorization::operation_progression::request_resolution;
 
 pub use admitted_access::admit_observed_capability;
 pub use admitted_access::WorthQueryAdmittedApplicationCapabilityAccess;

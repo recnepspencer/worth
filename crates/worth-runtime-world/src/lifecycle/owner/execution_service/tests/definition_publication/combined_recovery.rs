@@ -1,6 +1,6 @@
 //! A stopped combined publication must keep the original unexecuted definition.
 use super::*;
-use crate::facade::SignalAttemptProgressPosture;
+use crate::publication::SignalAttemptProgressPosture;
 use worth_relational::facade::{
     mvcc::RelationalTransactionIntent, transactions::WorkerIntentBatch,
 };

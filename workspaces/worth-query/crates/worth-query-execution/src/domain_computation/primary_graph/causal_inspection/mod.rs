@@ -1,7 +1,11 @@
 pub use super::application_attempt::fact::WorthQueryApplicationFactKey;
 pub use super::application_contribution::producer::observation_reads::WorthQueryHistoricalProducerRead;
 pub(crate) mod application_inspection;
-mod application_observation;
+mod application_observation {
+    pub(in crate::domain_computation::primary_graph) use worth_query_execution_query::facade::domain_computation::primary_graph::causal_inspection::application_observation::declared_query;
+
+    pub use declared_query::WorthQueryApplicationQueryObservation;
+}
 pub use worth_query_execution_diagnostics::facade::causal_inspection::{
     admit_causal_inspection, anchor_causal_observation, causal_evidence_inventory_rows,
     causal_evidence_reference_index, causal_evidence_reference_index_record,

@@ -97,8 +97,8 @@ impl ApplicationScalarValueBinding for NameBinding {
     type Identity = ApplicationValueIsNotIdentity;
     type SignedAggregate = ApplicationValueSignedAggregateUnavailable;
     const IDENTITY_NAME: &'static str = "managed-catalog.name.v1";
-    const SCALAR_FAMILY: worth_query_decl::facade::typed::ScalarAspectType =
-        worth_query_decl::facade::typed::ScalarAspectType::String;
+    const SCALAR_FAMILY: worth_query_decl::facade::application_schema::ScalarAspectType =
+        worth_query_decl::facade::application_schema::ScalarAspectType::String;
     const SUPPORTS_ADMITTED_DECODE: bool = <String as CanonicalValue>::SUPPORTS_ADMISSION;
     fn validate(_: &CatalogName) -> Result<(), ApplicationValueValidationDenial> {
         Ok(())

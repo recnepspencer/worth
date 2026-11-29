@@ -8,8 +8,6 @@ mod native;
 use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 pub use candidate::WorthQueryCandidatePrincipalRefusal;
 pub use issued_principal::WorthQueryIssuedSelectedPrincipal;
-#[path = "admitted/principal_admission_denial.rs"]
-mod principal_admission_denial;
 
 use worth_relational::facade::indexes::BoundedEntityFieldLookupDenialKind;
 

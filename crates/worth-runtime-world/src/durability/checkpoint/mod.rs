@@ -1,6 +1,4 @@
 //! World owns the normalized checkpoint image and its complete graph.
-pub const WORLD_CHECKPOINT_PROTOCOL: worth_foundational::facade::BoundaryProtocolIdentity =
-    worth_foundational::facade::BoundaryProtocolIdentity::new("worth.world.checkpoint");
 pub const WORLD_CHECKPOINT_VERSION: worth_foundational::facade::BoundaryProtocolVersion =
     worth_foundational::facade::BoundaryProtocolVersion::new(3);
 mod acknowledgement;
@@ -24,7 +22,7 @@ pub use original_state::WorldOriginalStateObservation;
 mod port;
 pub use original_observation::{WorldOriginalObservation, WorldOriginalObservationDenial};
 mod program_activation;
-pub use program_activation::{WorldProgramActivationHistory, WorldProgramActivationHistoryEntry};
+pub use program_activation::WorldProgramActivationHistory;
 mod source;
 mod subject;
 #[cfg(test)]

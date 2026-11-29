@@ -2,7 +2,6 @@
 use crate::archive_decode_authority::ArchiveDecodeAuthority;
 mod authoring;
 mod key;
-mod owned_members;
 pub use authoring::ApplicationAuthoredCorrection;
 pub use key::ApplicationAuthoredLogicalKey;
 

@@ -36,8 +36,8 @@ impl ApplicationScalarValueBinding for Binding {
     type Identity = ApplicationValueIsNotIdentity;
     type SignedAggregate = ApplicationValueSignedAggregateUnavailable;
     const IDENTITY_NAME: &'static str = "managed-catalog.box2.integer-xy.v1";
-    const SCALAR_FAMILY: worth_query_decl::facade::typed::ScalarAspectType =
-        worth_query_decl::facade::typed::ScalarAspectType::String;
+    const SCALAR_FAMILY: worth_query_decl::facade::application_schema::ScalarAspectType =
+        worth_query_decl::facade::application_schema::ScalarAspectType::String;
     const UNIT: Option<ApplicationUnitIdentity> =
         Some(ApplicationUnitIdentity::declared(Box2::LENGTH_UNIT));
     const FRAME: Option<ApplicationFrameIdentity> =

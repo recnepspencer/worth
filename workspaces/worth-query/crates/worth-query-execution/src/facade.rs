@@ -196,9 +196,8 @@ pub mod integration {
         RuntimeWorldBranchBudgetInstallation, RuntimeWorldBudgetDenial,
         RuntimeWorldBudgetInstallation, RuntimeWorldBudgets, RuntimeWorldCustodyBudgetInstallation,
         RuntimeWorldHistoryBudgetInstallation, RuntimeWorldObservationBudgetInstallation,
-        RuntimeWorldOwnedAsyncRequestAdmissionDenial, RuntimeWorldOwnedAsyncRevalidationDenial,
-        RuntimeWorldPublicationBudgetInstallation, RuntimeWorldRecoveryBudgetInstallation,
-        RuntimeWorldRetentionBudgetInstallation,
+        RuntimeWorldOwnedAsyncRequestAdmissionDenial, RuntimeWorldPublicationBudgetInstallation,
+        RuntimeWorldRecoveryBudgetInstallation, RuntimeWorldRetentionBudgetInstallation,
     };
 
     use crate::domain_computation::execution_runtime::{

@@ -11,15 +11,12 @@ mod conditional_definition;
 pub(crate) mod context;
 pub(crate) mod correction_source;
 pub use correction_source::{
-    WorthQueryCorrectionActionInputSelection, WorthQueryCorrectionAlternativeRef,
-    WorthQueryCorrectionAlternativeResolution, WorthQueryCorrectionAlternativesContinuation,
-    WorthQueryCorrectionAlternativesPage, WorthQueryCorrectionCommandKey,
+    WorthQueryCorrectionActionInputSelection, WorthQueryCorrectionCommandKey,
     WorthQueryCorrectionDerivationDenial, WorthQueryCorrectionHistoryDenial,
     WorthQueryCorrectionHistoryRecord, WorthQueryCorrectionHistoryState,
     WorthQueryCorrectionInputSelection, WorthQueryCorrectionIntent,
-    WorthQueryCorrectionOutputProjectionDenial,
-    WorthQueryCorrectionRestoredSupportDenial, WorthQueryCorrectionSelectionDenial,
-    WorthQueryPreparedCorrectionSource, WorthQuerySelectedCorrectionAlternative,
+    WorthQueryCorrectionOutputProjectionDenial, WorthQueryCorrectionRestoredSupportDenial,
+    WorthQueryCorrectionSelectionDenial, WorthQueryPreparedCorrectionSource,
     WorthQuerySelectedCorrectionSource,
 };
 pub(crate) mod generated_materialization;
@@ -98,4 +95,9 @@ pub use transaction::{
 #[cfg(test)]
 #[path = "product_operation_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
-mod runtime_forwarding;
+mod runtime_forwarding {
+    //! Runtime forwarding shims colocated with `product_operation`.
+
+    mod authorization_and_controls;
+    mod operation_entry;
+}

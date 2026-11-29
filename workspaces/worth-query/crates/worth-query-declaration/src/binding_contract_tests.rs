@@ -4,9 +4,9 @@ use crate::authoring::{
 };
 use crate::binding::resolve_bindings;
 use crate::binding::{
-    derive_binding_requirements, BindingFailureClass, BindingResolutionError, BoundBinding,
-    BoundBindings, IdentityBindingDescriptor, NonIdentityBindingMetadata, QueryBindingDescriptor,
-    QueryBindingSlot, QueryBindingSubject,
+    BindingFailureClass, BindingRequirement, BindingRequirements, BindingResolutionError,
+    BoundBinding, BoundBindings, IdentityBindingDescriptor, NonIdentityBindingMetadata,
+    QueryBindingDescriptor, QueryBindingSlot, QueryBindingSubject,
 };
 use crate::canonicalization::pipeline::QueryCanonicalizer;
 use crate::canonicalization::{
@@ -14,9 +14,6 @@ use crate::canonicalization::{
 };
 use crate::diagnostics::NormalizationEvent;
 use crate::identity::CanonicalEquivalence;
-use crate::schema_view::{QuerySchemaView, SchemaFieldView};
-use crate::validation::validate_canonical_bundle;
-use worth_foundational::facade::ScalarAspectType;
 
 #[test]
 fn equivalent_binding_order_does_not_change_query_digest() {
@@ -174,57 +171,12 @@ fn conflicting_binding_descriptor_subject_fails_explicitly() {
 }
 
 #[test]
-fn validated_bundle_derives_binding_requirements() {
-    let query = RawAuthoredQuery::detail_builder(RootEntityKey::new("task").unwrap())
-        .project(AspectFieldSelector::new("identity", "id").unwrap())
-        .build()
-        .unwrap();
-    let shape = RawAuthoredResultShape::detail_builder()
-        .field(AuthoredResultShapeField::new("identity", "id", "id").unwrap())
-        .build()
-        .unwrap();
-    let bindings = QueryBindingDescriptor::new().with_identity(IdentityBindingDescriptor::new(
-        QueryBindingSlot::new("root").unwrap(),
-        QueryBindingSubject::RootEntity,
-    ));
-
-    let request =
-        crate::authoring::GuidedAuthoringPath::pair_detail_with_bindings(query, shape, bindings)
-            .unwrap();
-    let canonical = canonicalize_request(request).unwrap();
-    let validated = validate_canonical_bundle(canonical, identity_schema()).unwrap();
-
-    let requirements = derive_binding_requirements(&validated);
-    assert_eq!(requirements.requirements().len(), 1);
-    assert_eq!(requirements.requirements()[0].slot().as_str(), "root");
-    assert_eq!(
-        requirements.requirements()[0].subject(),
-        &QueryBindingSubject::RootEntity
-    );
-    assert!(requirements.requirements()[0].identity_bearing());
-}
-
-#[test]
 fn binding_resolution_requires_exact_slot_match() {
-    let query = RawAuthoredQuery::detail_builder(RootEntityKey::new("task").unwrap())
-        .project(AspectFieldSelector::new("identity", "id").unwrap())
-        .build()
-        .unwrap();
-    let shape = RawAuthoredResultShape::detail_builder()
-        .field(AuthoredResultShapeField::new("identity", "id", "id").unwrap())
-        .build()
-        .unwrap();
-    let bindings = QueryBindingDescriptor::new().with_identity(IdentityBindingDescriptor::new(
+    let requirements = BindingRequirements::new(vec![BindingRequirement::new(
         QueryBindingSlot::new("root").unwrap(),
         QueryBindingSubject::RootEntity,
-    ));
-
-    let request =
-        crate::authoring::GuidedAuthoringPath::pair_detail_with_bindings(query, shape, bindings)
-            .unwrap();
-    let canonical = canonicalize_request(request).unwrap();
-    let validated = validate_canonical_bundle(canonical, identity_schema()).unwrap();
-    let requirements = derive_binding_requirements(&validated);
+        true,
+    )]);
 
     let ok = resolve_bindings(
         requirements.clone(),
@@ -277,16 +229,4 @@ fn binding_resolution_requires_exact_slot_match() {
         wrong_subject,
         BindingResolutionError::ConflictingBindingSubjects { .. }
     ));
-}
-
-fn identity_schema() -> QuerySchemaView {
-    QuerySchemaView::new(
-        "binding-contract-v1",
-        [SchemaFieldView::new(
-            crate::authoring::AspectName::new("identity").unwrap(),
-            crate::authoring::FieldName::new("id").unwrap(),
-            ScalarAspectType::String,
-        )],
-        [],
-    )
 }

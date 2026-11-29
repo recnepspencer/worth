@@ -8,7 +8,7 @@ use worth_query_installation::facade::WorthQueryInstalledApplicationWorkflowSpec
 
 use super::WorthQueryProgramApplicationRuntime;
 
-mod authentication;
+use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_installation::authentication;
 mod configuration;
 pub use configuration::WorthQueryWorkflowRuntimeConfiguration;
 mod registration;

@@ -77,15 +77,6 @@ impl RuntimeWorldInspectionPort {
             .map_err(RuntimeWorldServiceDenial::Denied)
     }
 
-    pub fn publication_frontier_is_current(
-        &self,
-        frontier: &crate::history::RuntimeWorldPublicationFrontier,
-    ) -> Result<bool, RuntimeWorldServiceDenial<CompositeHistoryCatalogDenial>> {
-        self.service()?
-            .publication_frontier_is_current(frontier)
-            .map_err(RuntimeWorldServiceDenial::Denied)
-    }
-
     pub fn inspect_retention(
         &self,
         key: &crate::inspection::RuntimeWorldRetentionKey,

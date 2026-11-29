@@ -10,7 +10,9 @@ use worth_relational::facade::branch::RelationalRematerializationCompletion;
 
 pub(crate) mod failure;
 mod invariant_admission;
-mod invariant_denial;
+mod invariant_denial {
+    pub use worth_query_execution_contracts::facade::WorthQueryGeneratedOutputInvariantAdmissionDenial;
+}
 pub(in crate::domain_computation::primary_graph) use invariant_admission::admit_required_invariants;
 mod no_effect;
 mod receipt;

@@ -43,7 +43,10 @@ pub(crate) mod causal_inspection;
 pub(crate) mod conditional_operation;
 mod facade;
 pub use facade::*;
-pub(crate) mod invariant_projection;
+pub(crate) mod invariant_projection {
+    pub use worth_query_execution_query::facade::domain_computation::primary_graph::invariant_projection::*;
+    mod retention_runtime;
+}
 mod original_operation;
 pub(crate) mod product_activation;
 pub(crate) mod product_operation;

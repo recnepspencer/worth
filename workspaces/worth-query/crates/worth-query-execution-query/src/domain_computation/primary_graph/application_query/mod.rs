@@ -81,7 +81,10 @@ pub use output_source_observation::{
     ObservedQuerySource, SourceQueryObservationStop, SourceQueryReadClosure,
     SourceQueryReaderAccess,
 };
-pub mod projection;
+pub mod projection {
+    pub use worth_query_execution_lineage::facade::primary_graph::application_query::projection::*;
+    pub mod retained_projection;
+}
 pub use projection::retained_projection::compare_original_projections;
 pub use projection::retained_projection::ProjectionComparisonDenial;
 pub use projection::{ContentScratch, ProjectionContentStorageFault};

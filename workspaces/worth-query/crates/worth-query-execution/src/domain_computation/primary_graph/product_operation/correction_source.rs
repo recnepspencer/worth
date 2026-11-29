@@ -14,7 +14,6 @@ use crate::domain_computation::primary_graph::{
     WorthQueryPrimaryGraphApplicationRuntime,
 };
 
-mod alternatives;
 mod cold_selection;
 mod exact_original;
 mod history;
@@ -26,17 +25,11 @@ mod occurrence;
 mod selection;
 use occurrence::CorrectionOccurrence;
 mod authored_identity;
-pub use alternatives::{
-    WorthQueryCorrectionAlternativeRef, WorthQueryCorrectionAlternativeResolution,
-    WorthQueryCorrectionAlternativesContinuation, WorthQueryCorrectionAlternativesPage,
-    WorthQuerySelectedCorrectionAlternative,
-};
 pub(in crate::domain_computation::primary_graph) use authored_identity::AuthoredCorrectionCandidateDenial;
 mod compatibility;
 pub(crate) mod restored_support;
 pub use restored_support::WorthQueryCorrectionRestoredSupportDenial;
 mod derivation;
-mod discovered_output;
 mod inspection;
 pub(in crate::domain_computation::primary_graph) mod intent;
 use intent::WorthQueryCorrectionIntentRuntimeExt;
@@ -44,9 +37,7 @@ mod key;
 mod lineage;
 pub(crate) mod material;
 mod preparation;
-mod reapplication;
 mod replay;
-mod required_output;
 pub use intent::WorthQueryCorrectionIntent;
 pub use key::WorthQueryCorrectionCommandKey;
 pub use material::WorthQueryCorrectionOutputProjectionDenial;
@@ -231,7 +222,6 @@ impl<Schema> WorthQuerySelectedCorrectionSource<'_, Schema> {
     pub fn source_commit(&self) -> &worth_runtime_world::facade::CompositeCommitIdentity {
         self.ancestry.source().identity()
     }
-
 
     /// This source's recorded coordinates, to select it again on another
     /// target (a history correction's private candidate).

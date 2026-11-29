@@ -14,8 +14,7 @@ pub use checkpoint::{
     WorldCheckpointOriginRetirementDenial, WorldCheckpointPort, WorldCheckpointReadSource,
     WorldCheckpointReadView, WorldCheckpointSelection, WorldCheckpointSubject,
     WorldOriginalObservation, WorldOriginalObservationDenial, WorldOriginalStateObservation,
-    WorldProgramActivationHistory, WorldProgramActivationHistoryEntry, WORLD_CHECKPOINT_PROTOCOL,
-    WORLD_CHECKPOINT_VERSION,
+    WorldProgramActivationHistory,
 };
 pub(crate) use codec::{decode as decode_record, DecodedWorldRecord};
 mod prepared_home_source;
@@ -49,8 +48,7 @@ pub(crate) use artifact::{
     WorldRelationalEvidence, WorldRelationalForkEvidence,
 };
 pub use artifact::{
-    WorldDurableArtifact, WorldDurableFrameDenial, WorldOpenComponentIntent,
-    WORLD_ARTIFACT_PROTOCOL, WORLD_ARTIFACT_VERSION,
+    WorldDurableArtifact, WorldDurableFrameDenial, WorldOpenComponentIntent, WORLD_ARTIFACT_VERSION,
 };
 pub(crate) use association::is_world_association;
 pub(crate) use association::{

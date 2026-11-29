@@ -1,4 +1,3 @@
-pub(crate) mod declaration_journey;
 mod fragment_contributions;
 mod fragment_fields;
 mod fragment_one_of;

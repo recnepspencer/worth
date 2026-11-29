@@ -4,7 +4,6 @@ use crate::identity::RuntimeWorldOwnerIdentity;
 
 mod owner;
 
-#[allow(unused_imports)]
 pub(crate) use owner::{ReservedComponentPinPairCapacity, RuntimeWorldRetentionOwner};
 
 /// Why the Runtime World could not issue an exact component dependency claim.

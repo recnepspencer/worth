@@ -35,10 +35,16 @@ pub enum WorthQueryInboundAdmission {
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_runtime::inbound_occurrence::WorthQueryInboundAdmissionDenial;
 
 mod admit;
-mod denial;
+mod denial {
+    pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_runtime::inbound_occurrence::receive_denial::*;
+}
 mod home_acceptance;
 pub mod phases;
-pub mod receipt;
+pub mod receipt {
+    pub use worth_query_execution_attempt::facade::primary_graph::application_runtime::inbound_occurrence::receipt::{
+        WorthQueryInboundPendingReason, WorthQueryInboundReceipt, WorthQueryInboundReceiptPosture,
+    };
+}
 pub use denial::{
     WorthQueryInboundAuthenticatedPermanentDenial, WorthQueryInboundPermanentDenialKind,
 };

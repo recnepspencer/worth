@@ -15,7 +15,7 @@ pub mod application_schema {
     pub use worth_foundational::facade::{
         CanonicalDate, CanonicalF32, CanonicalF64, CanonicalTemporalTextDenial, CanonicalTime,
         CanonicalTimestamp, CanonicalTimestampTz, FiniteCanonicalF64, InlineBytes,
-        InlineBytesLengthDenial, InternedString,
+        InlineBytesLengthDenial, InternedString, ScalarAspectType,
     };
     pub use worth_foundational::CanonicalDigestId;
 }
@@ -92,14 +92,8 @@ pub mod authentication {
 
 /// Untyped query authoring: collection and detail query and result-shape
 /// builders, graph-read domain operation declarations, and the names and
-/// errors they use. The `typed` module offers schema-checked builders over the
-/// same meaning.
+/// errors they use.
 pub mod authoring {
-    pub use crate::authoring::*;
-}
-
-#[doc(hidden)]
-pub mod foundation {
     pub use crate::authoring::*;
 }
 
@@ -122,13 +116,6 @@ pub mod branch {
 /// canonical bundle.
 pub mod canonicalization {
     pub use crate::canonicalization::*;
-}
-
-/// Collection query planning vocabulary: ordering contracts, window and
-/// cursor policy, traversal limits, and post-read shaping such as aggregates,
-/// rollups, and derived fields.
-pub mod collection {
-    pub use crate::collection::*;
 }
 
 /// Canonicalization reports, counters, and warnings. They describe what
@@ -162,36 +149,6 @@ pub mod identity_authority {
 
 pub mod result_shape {
     pub use crate::result_shape::*;
-}
-
-/// The schema view that queries are validated against, and the typed carrier
-/// of schema-basis identity minted when the view is built.
-pub mod schema_view {
-    pub use crate::schema_basis_authority::QuerySchemaBasisAuthority;
-    pub use crate::schema_view::*;
-}
-
-/// Schema-checked query authoring: typed collection and detail query and
-/// result-shape builders, and the field and relation traits that constrain
-/// which predicates, orderings, and traversals compile.
-pub mod typed {
-    pub use crate::schema_view::{QuerySchemaView, SchemaFieldView, SchemaRelationView};
-    pub use crate::typed::*;
-    pub use worth_foundational::facade::{InlineBytes, InlineBytesLengthDenial, ScalarAspectType};
-}
-
-/// Validation of a canonical query bundle against a schema view, producing a
-/// validated bundle or a typed validation error, with its report and
-/// counters.
-pub mod validation {
-    pub use crate::validation::*;
-}
-
-/// View-shape declaration: descriptors for how a query result is presented
-/// (table, detail, inspector, grouped), and `admit_view_shape`, which checks a
-/// descriptor against a canonical query bundle.
-pub mod view_declaration {
-    pub use crate::view_declaration::*;
 }
 
 /// Portable conditional authoring vocabulary.

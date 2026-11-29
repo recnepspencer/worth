@@ -19,14 +19,11 @@ pub(crate) use record_custody::WorldArtifactFrame;
 #[cfg(test)]
 mod retention_tests;
 use worth_foundational::facade::{
-    BoundaryProtocolIdentity, BoundaryProtocolUnsupportedVersion, BoundaryProtocolVersion,
-    CompositeAttemptAssociation, DurableCompositeCommitIdentity, DurableProductBranchIdentity,
-    DurableProductBranchIncarnation, DurableProductReferenceGeneration,
-    DurableProductUnpublishedOwnerEffectsIdentity, DurableWorldOwnerIdentity, HomeIncarnation,
-    WorldDurableJournal,
+    BoundaryProtocolUnsupportedVersion, BoundaryProtocolVersion, CompositeAttemptAssociation,
+    DurableCompositeCommitIdentity, DurableProductBranchIdentity, DurableProductBranchIncarnation,
+    DurableProductReferenceGeneration, DurableProductUnpublishedOwnerEffectsIdentity,
+    DurableWorldOwnerIdentity, HomeIncarnation, WorldDurableJournal,
 };
-pub const WORLD_ARTIFACT_PROTOCOL: BoundaryProtocolIdentity =
-    BoundaryProtocolIdentity::new("worth.world.artifact");
 pub const WORLD_ARTIFACT_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(6);
 
 #[derive(Clone, Debug, Eq, PartialEq)]

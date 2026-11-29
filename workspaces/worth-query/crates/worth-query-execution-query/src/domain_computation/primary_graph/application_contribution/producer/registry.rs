@@ -89,7 +89,7 @@ pub mod output_family_inventory;
 mod pending;
 mod pending_factory;
 pub mod scope_ownership;
-pub mod semantic_edition;
+pub use worth_query_execution_lineage::facade::primary_graph::application_contribution::producer::registry::semantic_edition;
 pub mod semantic_edition_ext;
 
 use operation_binding_uniqueness::duplicate_operation_binding;

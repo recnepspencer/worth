@@ -1,7 +1,12 @@
 pub mod application_basis;
 pub mod conditional_definition;
 pub mod context;
-pub mod correction_source;
+pub mod correction_source {
+    pub mod intent;
+    pub mod key;
+    pub use intent::WorthQueryCorrectionIntent;
+    pub use key::WorthQueryCorrectionCommandKey;
+}
 pub mod current_read;
 pub(crate) mod entry_internal_port;
 pub mod observation_room;

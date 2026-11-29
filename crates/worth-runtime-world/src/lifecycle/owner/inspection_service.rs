@@ -54,13 +54,6 @@ where
             .performed_publication_page(after, maximum)
     }
 
-    fn publication_frontier_is_current(
-        &self,
-        frontier: &crate::history::RuntimeWorldPublicationFrontier,
-    ) -> Result<bool, CompositeHistoryCatalogDenial> {
-        self.state.history.publication_frontier_is_current(frontier)
-    }
-
     fn inspect_retention(
         &self,
         key: &crate::inspection::RuntimeWorldRetentionKey,

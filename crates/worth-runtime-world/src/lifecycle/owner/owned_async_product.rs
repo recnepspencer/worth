@@ -14,14 +14,6 @@ pub enum RuntimeWorldOwnedAsyncRequestAdmissionDenial {
 }
 
 #[derive(Debug)]
-pub enum RuntimeWorldOwnedAsyncRevalidationDenial {
-    ForeignOwner,
-    RelationalSourceMismatch,
-    NoCommittedSource,
-    Bridge(worth_runtime_bridge::facade::BridgeAsyncCompletionRejection),
-}
-
-#[derive(Debug)]
 pub enum RuntimeWorldOwnedAsyncManagedRevalidationDenial {
     StaleIncarnation,
     OwnerUnavailable,

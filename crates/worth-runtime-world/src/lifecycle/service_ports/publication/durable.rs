@@ -61,13 +61,12 @@ where
                 custody: prepared.cancel(),
             };
         }
-        let outcome = owner.execute_with_signal_with_cutover(
+        let outcome = owner.execute_with_signal(
             execution,
             prepared.prepared,
             runtime_ctx,
             cancellation,
             apply,
-            None,
         );
         owner.finish_durable_publication(&execution, outcome, cancellation)
     }
@@ -103,12 +102,7 @@ where
                 custody: prepared.cancel(),
             };
         }
-        let outcome = owner.execute_without_signal_with_cutover(
-            execution,
-            prepared.prepared,
-            cancellation,
-            None,
-        );
+        let outcome = owner.execute_without_signal(execution, prepared.prepared, cancellation);
         owner.finish_durable_publication(&execution, outcome, cancellation)
     }
 }

@@ -11,20 +11,14 @@ mod relation_material;
 pub use relation_material::ApplicationCorrectionRelationMaterial;
 mod correction_binding;
 pub use correction_binding::{
-    decode_optional_preimage_field, decode_preimage_field, dispatch_application_correction,
-    ApplicationCorrectionBinding, ApplicationCorrectionDerivationDenial,
-    ApplicationCorrectionDispatch, ApplicationCorrectionFieldPreImage,
-    ApplicationCorrectionPreImage, ApplicationCorrectionSourceMaterial,
-    ApplicationCorrectionVisitor, ApplicationInverseBinding, DeclaredCorrectionBinding,
-    DeclaredCorrectionBindingParts,
-};
-pub use correction_binding::{
-    dispatch_application_reapplication, ApplicationReapplicationDispatch,
-    ApplicationReapplicationVisitor,
-};
-pub use correction_binding::{
     ApplicationAuthoredCorrection, ApplicationAuthoredCorrectionFamily,
     ApplicationAuthoredLogicalKey, DeclaredAuthoredCorrection, DeclaredAuthoredCorrectionParts,
+};
+pub use correction_binding::{
+    ApplicationCorrectionBinding, ApplicationCorrectionDerivationDenial,
+    ApplicationCorrectionFieldPreImage, ApplicationCorrectionPreImage,
+    ApplicationCorrectionSourceMaterial, ApplicationCorrectionVisitor, ApplicationInverseBinding,
+    DeclaredCorrectionBinding, DeclaredCorrectionBindingParts,
 };
 pub use correction_binding::{DeclaredCorrectionDisclosure, DeclaredCorrectionDisclosureParts};
 mod correction_authority;

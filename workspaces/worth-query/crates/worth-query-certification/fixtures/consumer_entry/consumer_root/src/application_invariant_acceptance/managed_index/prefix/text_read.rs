@@ -53,7 +53,7 @@ impl ApplicationScalarValueBinding for Lookalike {
     type Identity = ApplicationValueIsNotIdentity;
     type SignedAggregate = ApplicationValueSignedAggregateUnavailable;
     const IDENTITY_NAME: &'static str = NameBinding::IDENTITY_NAME;
-    const SCALAR_FAMILY: worth_query_decl::facade::typed::ScalarAspectType =
+    const SCALAR_FAMILY: worth_query_decl::facade::application_schema::ScalarAspectType =
         NameBinding::SCALAR_FAMILY;
     const SUPPORTS_ADMITTED_DECODE: bool = NameBinding::SUPPORTS_ADMITTED_DECODE;
     fn canonical_contract() -> Option<ApplicationCanonicalValueContract> {

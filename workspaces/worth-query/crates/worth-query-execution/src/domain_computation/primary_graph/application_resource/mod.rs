@@ -1,7 +1,11 @@
 //! Application resource custody delegates Native lifecycle and exact World sources.
 mod action;
 mod admission;
-mod closed;
+mod closed {
+    pub use worth_query_execution_query::facade::domain_computation::primary_graph::application_resource::{
+        WorthQueryClosedResource, WorthQueryResourceCancellation, WorthQueryResourceCleanupDetail,
+    };
+}
 mod custody;
 mod occurrence;
 mod progression;

@@ -9,7 +9,7 @@ pub use metadata::{
 };
 pub use runtime::resolve_bindings;
 pub use runtime::{
-    derive_binding_requirements, BindingRequirement, BindingRequirements, BindingResolution,
-    BindingResolutionError, BoundBinding, BoundBindings,
+    BindingRequirement, BindingRequirements, BindingResolution, BindingResolutionError,
+    BoundBinding, BoundBindings,
 };
 pub use slots::{QueryBindingSlot, QueryBindingSubject};

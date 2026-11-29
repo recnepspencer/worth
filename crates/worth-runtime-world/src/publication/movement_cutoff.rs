@@ -1,4 +1,4 @@
-use super::{CurrentProductReadDependencyDenial, NoEffectCause, RuntimeWorldCancellationToken};
+use super::{NoEffectCause, RuntimeWorldCancellationToken};
 use crate::lifecycle::{RuntimeWorldClock, RuntimeWorldInstant};
 
 /// Installed cancellation and deadline for the last reversible product boundary.
@@ -28,27 +28,11 @@ impl ProductMovementCutoff {
         self.check_at(self.deadline.map(|_| self.clock.now()))
     }
 
-    pub(crate) fn check_memory_cutover(
-        &self,
-        narrowing_deadline: Option<RuntimeWorldInstant>,
-    ) -> Result<(), NoEffectCause> {
-        let now = self
-            .deadline
-            .or(narrowing_deadline)
-            .map(|_| self.clock.now());
-        self.check_at(now).map_err(|denial| match denial {
+    pub(crate) fn check_memory_cutover(&self) -> Result<(), NoEffectCause> {
+        self.check().map_err(|denial| match denial {
             ProductMovementCutoffDenial::Cancelled => NoEffectCause::CancelledBeforeEffect,
             ProductMovementCutoffDenial::Deadline => NoEffectCause::DeadlineBeforeEffect,
-        })?;
-        if now
-            .zip(narrowing_deadline)
-            .is_some_and(|(now, deadline)| now.deadline_elapsed(deadline))
-        {
-            return Err(NoEffectCause::CurrentReadDependency(
-                CurrentProductReadDependencyDenial::CutoverDeadlineElapsed,
-            ));
-        }
-        Ok(())
+        })
     }
 
     fn check_at(
