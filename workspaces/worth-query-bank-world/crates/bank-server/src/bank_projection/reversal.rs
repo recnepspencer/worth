@@ -4,8 +4,8 @@ use bank_domain::schema::{ReverseJournal, ReverseJournalOperation};
 use super::bounded::{BoundedProjectionState, InstitutionEntity, ProjectionReader};
 use super::BankProjectionDenial;
 
-pub(crate) fn project_journal_reversal(
-    reader: &mut ProjectionReader<'_, '_, ReverseJournalOperation>,
+pub(crate) fn project_journal_reversal<const MUTABLE: bool>(
+    reader: &mut ProjectionReader<'_, '_, ReverseJournalOperation, MUTABLE>,
     institution: &InstitutionEntity,
     institution_id: bank_domain::model::InstitutionId,
     input: &ReverseJournal,

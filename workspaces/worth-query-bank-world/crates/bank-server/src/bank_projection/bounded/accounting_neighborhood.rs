@@ -9,9 +9,9 @@ use super::{BoundedProjectionState, JournalEntity, PostingEntity, ProjectionRead
 use crate::bank_projection::{missing_field, BankProjectionDenial};
 
 impl BoundedProjectionState {
-    pub(in crate::bank_projection) fn project_journal_neighborhood<Operation>(
+    pub(in crate::bank_projection) fn project_journal_neighborhood<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         id: JournalEntryId,
     ) -> Result<(), BankProjectionDenial>
     where
@@ -45,9 +45,9 @@ impl BoundedProjectionState {
         self.project_journals(reader, journals)
     }
 
-    fn project_journals<Operation>(
+    fn project_journals<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         journals: BTreeSet<JournalEntity>,
     ) -> Result<(), BankProjectionDenial>
     where
@@ -113,9 +113,9 @@ impl BoundedProjectionState {
         Ok(())
     }
 
-    fn project_posting<Operation>(
+    fn project_posting<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         journal: &JournalEntity,
         posting: &PostingEntity,
         journal_purpose: PostingPurpose,
@@ -181,9 +181,9 @@ impl BoundedProjectionState {
     }
 }
 
-fn reversal_target<Operation>(
+fn reversal_target<Operation, const MUTABLE: bool>(
     state: &BoundedProjectionState,
-    reader: &mut ProjectionReader<'_, '_, Operation>,
+    reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
     journal: &JournalEntity,
 ) -> Result<Option<bank_domain::model::JournalEntryId>, BankProjectionDenial>
 where

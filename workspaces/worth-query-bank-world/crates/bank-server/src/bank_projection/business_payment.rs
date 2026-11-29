@@ -28,8 +28,8 @@ pub(crate) fn project_business_payment_initiation(
         .map_err(BankProjectionDenial::InvalidDomainState)
 }
 
-pub(crate) fn project_payment_approval(
-    reader: &mut ProjectionReader<'_, '_, ApprovePaymentOperation>,
+pub(crate) fn project_payment_approval<const MUTABLE: bool>(
+    reader: &mut ProjectionReader<'_, '_, ApprovePaymentOperation, MUTABLE>,
     payment: &PaymentEntity,
     input: &ApprovePayment,
 ) -> Result<BankDecisionSnapshot, BankProjectionDenial> {

@@ -10,9 +10,9 @@ use super::{BoundedProjectionState, ProjectionDependencyMode, ProjectionReader};
 use crate::BankProjectionDenial;
 
 impl BoundedProjectionState {
-    pub(super) fn projected_field<Operation, Entity, Aspect, Field, Value>(
+    pub(super) fn projected_field<Operation, Entity, Aspect, Field, Value, const MUTABLE: bool>(
         &self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         identity: &WorthQueryInvariantEntityIdentity<BankSchema, Entity>,
         field: Field,
     ) -> Result<Option<Value>, BankProjectionDenial>
@@ -28,9 +28,9 @@ impl BoundedProjectionState {
         }
     }
 
-    pub(super) fn projected_relations_from<Operation, Relation, From, To>(
+    pub(super) fn projected_relations_from<Operation, Relation, From, To, const MUTABLE: bool>(
         &self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         relation: ApplicationRelationRef<BankSchema, Relation, From, To>,
         from: &WorthQueryInvariantEntityIdentity<BankSchema, From>,
     ) -> Result<
@@ -48,9 +48,9 @@ impl BoundedProjectionState {
         }
     }
 
-    pub(super) fn projected_relations_to<Operation, Relation, From, To>(
+    pub(super) fn projected_relations_to<Operation, Relation, From, To, const MUTABLE: bool>(
         &self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         relation: ApplicationRelationRef<BankSchema, Relation, From, To>,
         to: &WorthQueryInvariantEntityIdentity<BankSchema, To>,
     ) -> Result<
