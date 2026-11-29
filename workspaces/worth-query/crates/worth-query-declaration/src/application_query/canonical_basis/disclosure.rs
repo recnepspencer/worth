@@ -155,6 +155,8 @@ fn append_field_selector(
             format!("{path}.kind"),
             if selector.is_internal_computation() {
                 "internal-field"
+            } else if selector.is_relation_field() {
+                "result-relation-field"
             } else {
                 "result-field"
             },

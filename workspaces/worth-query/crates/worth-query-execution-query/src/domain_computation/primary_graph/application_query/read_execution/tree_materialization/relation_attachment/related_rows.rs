@@ -57,7 +57,6 @@ pub(super) fn attach_related_rows(
     let mut predicate_counts = allocate_result_vector(parents.len(), subject)?;
     let mut predicate_sources = Vec::new();
     let mut selected_targets = Vec::new();
-    let mut selected_anchors = Vec::new();
     let predicate = admit_target(graph, governance, parameters, relation, kind)?;
     let has_predicate = relation.predicate().is_some();
     for parent in parents.iter() {
@@ -120,8 +119,6 @@ pub(super) fn attach_related_rows(
         for (relation, entity) in result.rows() {
             work.material_next(&mut selected_targets)?;
             selected_targets.push(RelationProjectionTarget { entity, relation });
-            work.material_next(&mut selected_anchors)?;
-            selected_anchors.push(parent.entity_id());
         }
     }
 
@@ -147,7 +144,7 @@ pub(super) fn attach_related_rows(
     )?;
     attach_occurrences(&mut children, &selected_targets, subject, work)?;
     super::payload::attach(execution, &read.projection, graph, contract, governance,
-        relation, relation_kind, &mut children, &selected_targets, &selected_anchors, work)?;
+        relation, relation_kind, &mut children, &selected_targets, (parents, &counts), work)?;
     distribute_relation_rows(
         parents,
         relation,

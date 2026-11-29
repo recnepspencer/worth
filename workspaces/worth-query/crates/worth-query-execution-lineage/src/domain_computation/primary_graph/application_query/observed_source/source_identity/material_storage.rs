@@ -172,6 +172,7 @@ pub fn admit_footprint_comparison(
             .checked_add(facts.entities.len())
             .and_then(|n| n.checked_add(facts.aspects.len()))
             .and_then(|n| n.checked_add(facts.adjacencies.len()))
+            .and_then(|n| n.checked_add(facts.relation_fields.len()))
             .ok_or(Cause::WorkCounterOverflow)?;
     }
     admit(visits)?;
@@ -195,6 +196,12 @@ pub fn admit_footprint_comparison(
                 .and_then(|n| n.checked_add(aspect.entity_name.len()))
                 .and_then(|n| n.checked_add(aspect.aspect.as_str().len()))
                 .and_then(|n| n.checked_add(aspect.field.as_str().len()))
+                .ok_or(Cause::WorkCounterOverflow)?;
+        }
+        for field in facts.relation_fields {
+            work = work
+                .checked_add(size_of_val(field))
+                .and_then(|n| n.checked_add(field.locator.owned_allocation_capacity_bytes()))
                 .ok_or(Cause::WorkCounterOverflow)?;
         }
         for adjacency in facts.adjacencies {

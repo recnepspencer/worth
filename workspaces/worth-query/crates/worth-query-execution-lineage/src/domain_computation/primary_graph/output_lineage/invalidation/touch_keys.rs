@@ -19,7 +19,9 @@ pub fn visit<E>(
         Touch::EntityLifecycle { entity, .. } => {
             emit(Key::EntityLifecycle(*entity))?;
         }
-        Touch::RelationLifecycle { .. } => {}
+        Touch::RelationLifecycle { relation, .. } => {
+            emit(Key::RelationLifecycle(*relation))?;
+        }
         Touch::AspectRevision { record, aspect } => {
             if let RecordRef::Entity(entity) = record {
                 emit(Key::AspectRevision {

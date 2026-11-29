@@ -45,6 +45,7 @@ impl ApplicationQueryDisclosureContract {
                 value_type: Field::Binding::IDENTITY,
                 presence:
                     crate::application_query::ApplicationQueryResultFieldPresence::OptionalAspect,
+                relation_field: false,
                 projection_mask: AspectMask::new([CanonicalFieldPath::single(field.clone())]),
                 diagnostic_mask: AspectMask::new([CanonicalFieldPath::single(field)]),
             },

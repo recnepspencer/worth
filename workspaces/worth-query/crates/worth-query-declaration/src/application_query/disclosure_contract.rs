@@ -247,6 +247,8 @@ impl ApplicationQueryDisclosureContract {
                 scalar_family: selector.scalar_family(),
                 value_type: Field::Binding::IDENTITY,
                 presence: crate::application_query::ApplicationQueryResultFieldPresence::Required,
+                relation_field: selector.source_owner()
+                    == crate::application_schema::ApplicationFieldBindingOwnerKind::Relation,
                 projection_mask: AspectMask::new([CanonicalFieldPath::single(field.clone())]),
                 diagnostic_mask: AspectMask::new([CanonicalFieldPath::single(field)]),
             },
@@ -296,6 +298,8 @@ impl ApplicationQueryDisclosureContract {
                 scalar_family: selector.scalar_family(),
                 value_type: Field::Binding::IDENTITY,
                 presence: crate::application_query::ApplicationQueryResultFieldPresence::Optional,
+                relation_field: selector.source_owner()
+                    == crate::application_schema::ApplicationFieldBindingOwnerKind::Relation,
                 projection_mask: AspectMask::new([CanonicalFieldPath::single(field.clone())]),
                 diagnostic_mask: AspectMask::new([CanonicalFieldPath::single(field)]),
             },

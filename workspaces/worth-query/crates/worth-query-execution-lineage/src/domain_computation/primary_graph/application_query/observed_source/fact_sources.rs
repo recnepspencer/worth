@@ -9,6 +9,7 @@ use std::sync::Arc;
 pub struct FactSource<'a> {
     pub entities: &'a [EntityId],
     pub member_groups: &'a [super::member_groups::WorthQueryObservedMemberGroups],
+    pub relation_fields: &'a [crate::domain_computation::primary_graph::application_attempt::fact::relation_field::RelationFieldRevision],
     pub aspects: &'a [WorthQueryObservedFieldRevision],
     pub adjacencies: &'a [WorthQueryObservedAdjacencyRevision],
     pub derived: Option<
@@ -26,6 +27,7 @@ impl<'a> FactSource<'a> {
         Self {
             entities: &value.entities,
             member_groups: &value.member_groups,
+            relation_fields: &value.relation_fields,
             aspects: &value.aspects,
             adjacencies: &value.adjacencies,
             indexed_relations: &[],
@@ -39,6 +41,7 @@ impl<'a> FactSource<'a> {
         Self {
             entities: &value.entities,
             member_groups: &[],
+            relation_fields: &[],
             aspects: &value.aspects,
             adjacencies: &value.adjacencies,
             indexed_relations: value.indexed_relations(),
@@ -53,6 +56,7 @@ impl<'a> FactSource<'a> {
             .len()
             .checked_add(self.member_groups.len())?
             .checked_add(self.aspects.len())?
+            .checked_add(self.relation_fields.len())?
             .checked_add(self.adjacencies.len())?
             .checked_add(self.indexed_relations.len())?
             .checked_add(self.walks.map_or(0, |x| x.values().len()))?

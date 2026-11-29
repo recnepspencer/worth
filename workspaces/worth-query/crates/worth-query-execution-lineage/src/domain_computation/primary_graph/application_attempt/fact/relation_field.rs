@@ -64,8 +64,15 @@ impl RelationFieldRevision {
     pub fn write_locator(&self, output: &mut dyn std::fmt::Write) -> std::fmt::Result {
         let id = self.edge.relation_id;
         let [field] = self.locator.field_path().fields() else { return Err(std::fmt::Error); };
-        write!(output, "application-relation-field:{}:{}:{}:{}/{}",
-            id.partition_value(), id.local_slot_value(), id.generation_value(),
-            self.locator.aspect().aspect_key().as_str(), field.as_str())
+        let aspect = self.locator.aspect().aspect_key().as_str();
+        let field = field.as_str();
+        write!(
+            output,
+            "application-relation-field:{}:{}:{}:{}:{aspect}{field}",
+            id.partition_value(),
+            id.local_slot_value(),
+            id.generation_value(),
+            aspect.len(),
+        )
     }
 }

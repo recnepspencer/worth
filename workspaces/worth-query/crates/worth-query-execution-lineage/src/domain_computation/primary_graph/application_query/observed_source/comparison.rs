@@ -47,6 +47,7 @@ fn compare(
             || left.entities != right.entities
             || left.member_groups != right.member_groups
             || left.aspects != right.aspects
+            || left.relation_fields != right.relation_fields
             || left.adjacencies != right.adjacencies
         {
             return Ok(false);

@@ -9,7 +9,7 @@ use worth_execution::{ExecutionRequest, MapKernelStop};
 use worth_foundational::facade::{AspectValue, ContractValidatedAspectValueView};
 use worth_query_declaration::facade::application_query::ApplicationQueryResultTraversalDirection as Direction;
 use worth_relational::facade::{
-    identity::{EntityId, KindId},
+    identity::KindId,
     runtime::{RelationalBorrowedRecordReadDenial, VisibilityProjectionView},
     storage::RecordLifecycleState,
     transactions::RelationalExecutionDenialCause as Cause,
@@ -27,7 +27,7 @@ pub(super) fn attach(
     kind: KindId,
     rows: &mut [WorthQueryApplicationProjectionNode],
     targets: &[super::super::relation_occurrence::RelationProjectionTarget],
-    anchors: &[EntityId],
+    (parents, counts): (&[WorthQueryApplicationProjectionNode], &[usize]),
     work: &mut ResultTreeWork<'_, '_, '_>,
 ) -> Result<(), Denial> {
     for field in contract.projections().iter().filter(|field| {
@@ -42,11 +42,14 @@ pub(super) fn attach(
         let locator = graph.relation_field_locator(field.entity(), field.aspect(), field.field())
             .ok_or_else(|| projection_denial(subject))?;
         work.charge_projection(0, rows.len(), subject)?;
+        let anchors = parents.iter().zip(counts).flat_map(|(parent, count)| {
+            std::iter::repeat_n(parent.entity_id(), *count)
+        });
         for ((row, target), anchor) in rows.iter_mut().zip(targets).zip(anchors) {
             work.checkpoint(subject)?;
             let (from, to) = match relation.direction() {
-                Direction::Forward => (*anchor, target.entity),
-                Direction::Reverse => (target.entity, *anchor),
+                Direction::Forward => (anchor, target.entity),
+                Direction::Reverse => (target.entity, anchor),
             };
             let edge = WorthQueryApplicationObservedRelation { relation_id: target.relation, from, to };
             let value = read_value(execution, view, kind, edge, field, work)?;

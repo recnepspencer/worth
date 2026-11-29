@@ -5,7 +5,10 @@ pub mod basis;
 #[cfg(test)]
 mod managed_source;
 mod relation_coherence;
+mod relation_payload;
+mod work_bound;
 use basis::FactObservationBasis as Basis;
+pub use work_bound::observation_work_bound;
 use worth_relational::facade::runtime::{ProjectionAspectScope, RelationalRuntime};
 use worth_relational::facade::snapshots::SnapshotHandle;
 use worth_relational::facade::storage::RecordLifecycleState;
@@ -19,35 +22,7 @@ use crate::domain_computation::primary_graph::{
     WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
 };
 
-/// The most work observing `key` can take, in the relational work units its
-/// read is bounded by, or `None` when nothing bounds it. An entity or a field
-/// is one record read, and an adjacency reads at most its declared units and
-/// its anchor's list. A relation scans its source's whole outgoing
-/// neighborhood, which no key declares a bound for.
-pub fn observation_work_bound(key: &WorthQueryApplicationFactKey) -> Option<u64> {
-    match key {
-        WorthQueryApplicationFactKey::SourcePublication(_)
-        | WorthQueryApplicationFactKey::ManagedIndexSource(_)
-        | WorthQueryApplicationFactKey::AppliedSource(_)
-        | WorthQueryApplicationFactKey::SourceReadAuthorization(_)
-        | WorthQueryApplicationFactKey::StructuralWalk(_)
-        | WorthQueryApplicationFactKey::ComponentSelection(_)
-        | WorthQueryApplicationFactKey::Aggregate(_) => None,
-        WorthQueryApplicationFactKey::Entity { .. }
-        | WorthQueryApplicationFactKey::Field { .. }
-        | WorthQueryApplicationFactKey::AspectPresence { .. } => Some(1),
-        WorthQueryApplicationFactKey::RelationField(_)
-        | WorthQueryApplicationFactKey::Relation { .. }
-        | WorthQueryApplicationFactKey::PersistentGroup(_)
-        | WorthQueryApplicationFactKey::PersistentNameHistory(_) => None,
-        WorthQueryApplicationFactKey::Adjacency {
-            maximum_work_units, ..
-        } => u64::try_from(*maximum_work_units).ok()?.checked_add(1),
-    }
-}
-
-/// The fact `key` names as `snapshot` holds it, or the denial seal gives when
-/// it cannot be observed there.
+/// The fact `key` names as `snapshot` holds it, or its observation denial.
 pub fn observe_fact(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     runtime: &RelationalRuntime,
@@ -309,16 +284,7 @@ fn observe_fact_inner(
             Ok(fact)
         }
         WorthQueryApplicationFactKey::RelationField(read) => {
-            use super::super::fact::relation_field::RelationFieldRevision;
-            let kind = layout.relation(&read.relation).ok_or_else(|| denial(
-                WorthQueryApplicationAttemptDenialKind::UndeclaredDecisionRead, &read.relation,
-            ))?.kind;
-            let absent = || denial(WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact, &read.relation);
-            let view = basis.projection().ok_or_else(absent)?;
-            let observed = RelationFieldRevision::observe(execution, &view, kind, read.edge, &read.locator)
-                .map_err(|cause| WorthQueryApplicationAttemptDenial::relational_read_stopped(cause, &read.relation))?
-                .ok_or_else(absent)?;
-            Ok(WorthQueryApplicationObservedFact::RelationFieldRevision(observed))
+            relation_payload::observe(execution, basis, layout, read)
         }
         WorthQueryApplicationFactKey::Relation { relation, from, to } => {
             let layout = layout.relation(relation).ok_or_else(|| {

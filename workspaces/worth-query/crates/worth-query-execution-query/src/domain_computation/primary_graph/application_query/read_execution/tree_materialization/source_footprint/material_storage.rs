@@ -77,6 +77,13 @@ impl<'a, 'request, 'authority> MaterialFootprintStorage<'a, 'request, 'authority
         }
         self.next(values)
     }
+    pub(super) fn relation_field(
+        &self,
+        field: &crate::domain_computation::primary_graph::application_attempt::fact::relation_field::RelationFieldRevision,
+    ) -> Result<(), WorthQueryApplicationReadExecutionDenial> {
+        self.claim(field.locator.owned_allocation_capacity_bytes())
+    }
+
     pub fn field_copy(
         &self,
         values: &mut Vec<WorthQueryObservedFieldRevision>,
@@ -121,7 +128,7 @@ impl<'a, 'request, 'authority> MaterialFootprintStorage<'a, 'request, 'authority
             super::normalize_source_footprint(footprint);
             return Ok(());
         }
-        super::normalize_metered(self.execution, self, footprint)
+        super::normalization::normalize_metered(self.execution, self, footprint)
     }
 }
 

@@ -83,7 +83,7 @@ fn unprojected_schema_keeps_the_current_basis_and_entity_wire() {
     })
     .collect();
     let expected = prepare_canonical_basis_sequence(
-        CanonicalizationRuleVersion::new("worth-query-application-schema-v19").unwrap(),
+        CanonicalizationRuleVersion::new("worth-query-application-schema-v20").unwrap(),
         domain,
         entries,
     )

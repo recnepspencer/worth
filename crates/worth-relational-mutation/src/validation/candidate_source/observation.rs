@@ -42,6 +42,23 @@ pub struct ManagedIndexSourceRead<'a> {
     views: SourceViews<'a>,
 }
 
+/// The prepared fold root for the exact applied candidate and invariant
+/// invocation. Its budget is borrowed from that same observation.
+pub struct CandidateAppliedFoldLoan<'a> {
+    root: &'a (dyn std::any::Any + Send + Sync),
+    budget: crate::validation::custom_rule::CustomInvariantReadBudget<'a>,
+}
+
+impl<'a> CandidateAppliedFoldLoan<'a> {
+    pub fn root(&self) -> &'a (dyn std::any::Any + Send + Sync) {
+        self.root
+    }
+
+    pub fn budget(&self) -> &crate::validation::custom_rule::CustomInvariantReadBudget<'a> {
+        &self.budget
+    }
+}
+
 impl PreparedManagedIndexSourceRead {
     pub const fn scope(&self) -> EntityId {
         self.scope
@@ -77,6 +94,13 @@ impl ManagedIndexSourceRead<'_> {
             .proposed
             .as_deref()
             .ok_or(Denial::RootUnavailable)
+    }
+
+    pub fn candidate_fold_loan(&self) -> Result<CandidateAppliedFoldLoan<'_>, Denial> {
+        Ok(CandidateAppliedFoldLoan {
+            root: self.proposed_root()?,
+            budget: self.read_budget(),
+        })
     }
 
     /// Describes physical publication; a logical suspended root is not public Ready.

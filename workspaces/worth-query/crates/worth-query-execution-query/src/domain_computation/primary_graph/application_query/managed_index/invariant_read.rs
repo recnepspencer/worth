@@ -48,13 +48,24 @@ where
 {
     use super::{WorthQueryManagedIndexStop as Stop, WorthQueryManagedIndexWorkDenial};
     use WorthQueryManagedIndexInvariantDenial as Denial;
-    let payload = match posture {
-        ReadPosture::Committed => source.committed_root()?,
-        ReadPosture::Proposed => source.proposed_root()?,
+    let candidate;
+    let committed_budget;
+    let (payload, budget) = match posture {
+        ReadPosture::Committed => {
+            committed_budget = source.read_budget();
+            (source.committed_root()?, &committed_budget)
+        }
+        ReadPosture::Proposed => {
+            candidate = source.candidate_fold_loan()?;
+            (candidate.root(), candidate.budget())
+        }
     };
-    let root = payload.downcast_ref::<ManagedSourceRoot<S, I>>().ok_or(NativeDenial::ForeignSource)?;
+    let root = payload
+        .downcast_ref::<ManagedSourceRoot<S, I>>()
+        .ok_or(NativeDenial::ForeignSource)?;
     let mut summary = None::<Summary>;
-    root.adapter.fold(execution, root.nodes.as_ref(), Some(&source.read_budget()), &mut summary)
+    root.adapter
+        .fold(execution, root.nodes.as_ref(), Some(budget), &mut summary)
         .map_err(Denial::Provider)?;
     let summary = summary.ok_or(Denial::Provider(WorthQueryManagedIndexWorkDenial::Controlled(
         Stop::SummaryUnavailable,

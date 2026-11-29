@@ -4,7 +4,7 @@ use super::Fact;
 use crate::domain_computation::primary_graph::application_attempt::fact::persistent_name_history::PersistentNameHistoryQuestion as Question;
 use worth_foundational::facade::{AspectFieldLocator, AspectKey};
 use worth_relational::facade::{
-    identity::{EntityId, KindId},
+    identity::{EntityId, KindId, RelationId},
     runtime::RelationalAdjacencyDirection,
 };
 
@@ -28,6 +28,7 @@ pub enum SourceFactLocator {
     MemberGroups([u8; 32]),
     Aspect(EntityId, AspectKey),
     Field(EntityId, AspectFieldLocator),
+    RelationField(RelationId, AspectFieldLocator),
     OutgoingAdjacency(EntityId, KindId),
     IncomingAdjacency(EntityId, KindId),
 }
@@ -61,6 +62,9 @@ impl SourceFactLocator {
             Fact::SourceFieldRevision {
                 entity_id, locator, ..
             } => Self::Field(*entity_id, locator.clone()),
+            Fact::RelationFieldRevision(field) => {
+                Self::RelationField(field.edge.relation_id, field.locator.clone())
+            }
             Fact::SourceAdjacencyRevision {
                 anchor,
                 relation_kind,

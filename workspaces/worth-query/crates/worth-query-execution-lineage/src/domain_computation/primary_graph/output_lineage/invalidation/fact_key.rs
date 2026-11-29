@@ -17,6 +17,7 @@ pub enum FactPostingKey {
         >,
     ),
     EntityLifecycle(EntityId),
+    RelationLifecycle(RelationId),
     AspectRevision {
         entity: EntityId,
         aspect: AspectKey,

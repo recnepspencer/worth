@@ -50,6 +50,7 @@ fn collect_shape_rules(
                 scalar_family: field.scalar_family(),
                 value_type: field.value_identity(),
                 presence: field.presence(),
+                relation_field: field.is_relation_field(),
                 projection_mask: AspectMask::new([CanonicalFieldPath::single(key.clone())]),
                 diagnostic_mask: AspectMask::new([CanonicalFieldPath::single(key)]),
             },

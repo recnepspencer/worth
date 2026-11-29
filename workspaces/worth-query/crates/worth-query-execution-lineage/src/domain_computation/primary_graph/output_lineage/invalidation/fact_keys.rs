@@ -230,11 +230,12 @@ where
             }
         }
         Fact::RelationFieldRevision(observed) => {
+            projection.key(|| Key::RelationLifecycle(observed.edge.relation_id))?;
             let (aspect, path) = locator_parts(&observed.locator);
             projection.key(|| Key::RelationFieldRevision {
                 relation: observed.edge.relation_id,
-                aspect,
-                path,
+                aspect: aspect.clone(),
+                path: path.clone(),
             })?;
             projection.key(|| Key::EntityLifecycle(observed.edge.from))?;
             projection.key(|| Key::EntityLifecycle(observed.edge.to))?;

@@ -10,7 +10,9 @@ pub(crate) use interpretation::{
     ManagedSourceIssueInputs, NativeManagedSourceInterpretation, NativeMaterializationSource,
 };
 pub use interpretation_identity::NativeSourceInterpretationIdentity;
-pub use observation::{ManagedIndexSourceRead, PreparedManagedIndexSourceRead};
+pub use observation::{
+    CandidateAppliedFoldLoan, ManagedIndexSourceRead, PreparedManagedIndexSourceRead,
+};
 pub use preparation::{
     ManagedIndexSourceOccurrence, ManagedIndexSourcePreparation,
     ManagedIndexSourceProjectionOccurrence, ManagedIndexSourceRows, ManagedIndexSourceScope,
