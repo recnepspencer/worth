@@ -25,6 +25,12 @@ pub enum WorthQueryExpectedProductBranchAdoptionDenial {
     CandidateBasis(RelationalBranchBasisDenial),
     HeadAdmission(RuntimeWorldServiceDenial<RuntimeWorldBranchAdmissionDenial>),
     HeadMoved,
+    ProductRoot(worth_runtime_world::facade::ProductRootAdoptionDenial),
+}
+
+enum AdoptionTarget<'head> {
+    ApplicationHead(&'head mut WorthQueryProductBranch),
+    ProductRoot,
 }
 
 /// Adoption did not change the supplied head. Candidate effects still exist;
@@ -67,13 +73,36 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
         WorthQueryProductBranch,
         WorthQueryExpectedProductBranchAdoptionFailure<'runtime, Schema>,
     > {
-        self.adopt_and_release(head, phase)
+        self.adopt_into(AdoptionTarget::ApplicationHead(head), phase)
+    }
+
+    /// Adopt at the serving World's root. A Directory World acknowledges the
+    /// new root selection in its journal before making it visible.
+    #[doc(hidden)]
+    pub fn adopt_product_root(
+        self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+    ) -> Result<
+        WorthQueryProductBranch,
+        WorthQueryExpectedProductBranchAdoptionFailure<'runtime, Schema>,
+    > {
+        self.adopt_into(AdoptionTarget::ProductRoot, phase)
+    }
+
+    fn adopt_into(
+        self,
+        target: AdoptionTarget<'_>,
+        phase: &WorthQueryAdvancementPhase<'_>,
+    ) -> Result<
+        WorthQueryProductBranch,
+        WorthQueryExpectedProductBranchAdoptionFailure<'runtime, Schema>,
+    > {
+        self.adopt_and_release(target, phase)
             .map(|(previous, release)| {
                 drop(release);
                 previous
             })
             .map_err(|mut failure| {
-                // Release transient pins before returning the candidate owner.
                 drop(failure.deferred.take());
                 failure
             })
@@ -81,7 +110,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
 
     fn adopt_and_release(
         self,
-        head: &mut WorthQueryProductBranch,
+        target: AdoptionTarget<'_>,
         phase: &WorthQueryAdvancementPhase<'_>,
     ) -> Result<
         (
@@ -103,7 +132,11 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
         if let Err(stop) = execution.check_live() {
             return Err(self.adoption_stopped(stop));
         }
-        if *head != self.source.product_branch() {
+        let selected = match &target {
+            AdoptionTarget::ApplicationHead(head) => **head,
+            AdoptionTarget::ProductRoot => application.current_world(),
+        };
+        if selected != self.source.product_branch() {
             return Err(
                 self.adoption_failed(WorthQueryExpectedProductBranchAdoptionDenial::HeadReplaced)
             );
@@ -154,7 +187,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
                         WorthQueryExpectedProductBranchAdoptionDenial::CandidateBasis(denial),
                     ));
                 }
-                self.adopt_while_heads_current(head, &candidate, &expected_source, &execution)
+                self.adopt_while_heads_current(target, &candidate, &expected_source, &execution)
             });
         match result {
             Ok((previous, adopted)) => Ok((
@@ -174,7 +207,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
 
     fn adopt_while_heads_current(
         self,
-        head: &mut WorthQueryProductBranch,
+        target: AdoptionTarget<'_>,
         candidate: &WorthQueryProductBranchLease,
         expected: &ProductBranchObservation,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -183,12 +216,28 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
         WorthQueryExpectedProductBranchAdoptionFailure<'runtime, Schema>,
     > {
         let application = self.application;
-        let world = application
-            .inner
-            .runtime
-            .product_runtime_ref()
-            .owner_ref()
-            .observation_port();
+        let world = application.inner.runtime.product_runtime_ref().owner_ref();
+        let head = match target {
+            AdoptionTarget::ProductRoot => {
+                use worth_runtime_world::facade::ProductRootAdoptionDenial as World;
+                use WorthQueryExpectedProductBranchAdoptionDenial as Denial;
+                return match world.branch_port().adopt_product_root(
+                    execution,
+                    expected,
+                    candidate.observation(),
+                ) {
+                    Ok(()) => Ok((self.source.product_branch(), self)),
+                    Err(World::Stopped(cause)) => Err(self.adoption_stopped(cause)),
+                    Err(cause) => Err(self.adoption_failed(match cause {
+                        World::RootReplaced => Denial::HeadReplaced,
+                        World::HeadMoved => Denial::HeadMoved,
+                        cause => Denial::ProductRoot(cause),
+                    })),
+                };
+            }
+            AdoptionTarget::ApplicationHead(head) => head,
+        };
+        let world = world.observation_port();
         match world.while_product_branches_current(
             expected,
             candidate.observation(),

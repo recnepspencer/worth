@@ -252,3 +252,5 @@ pub fn push(
 }
 
 pub use observation_identity::basis as observation_identity_basis;
+
+mod checked_locator;

@@ -4,7 +4,7 @@ mod lifecycle;
 mod observation;
 mod publication;
 mod recovery;
-pub use branch::RuntimeWorldBranchPort;
+pub use branch::{ProductRootAdoptionDenial, RuntimeWorldBranchPort};
 pub use custody::RuntimeWorldHistoryCustodyPort;
 pub(crate) use custody::RuntimeWorldHistoryCustodyService;
 pub use lifecycle::RuntimeWorldLifecyclePort;

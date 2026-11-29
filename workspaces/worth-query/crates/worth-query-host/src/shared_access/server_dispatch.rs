@@ -24,7 +24,8 @@ use worth_query_publication::facade::application_entry::{
 use crate::application_home::WorthQueryApplicationHome;
 
 use super::auth::{
-    authenticate_remote_token, current_unix_secs, RemoteAuthConfig, RemoteAuthTarget,
+    authenticate_remote_token, current_unix_secs, AdmittedRemoteTokenAdapter, RemoteAuthConfig,
+    RemoteAuthTarget,
 };
 use super::binding::{RemoteBinaryCodec, WorthQuerySharedAccessProgram};
 use super::capped_writer::{
@@ -50,6 +51,7 @@ where
     pub(super) home: &'home WorthQueryApplicationHome<Schema, Program>,
     pub(super) auth_config: &'a RemoteAuthConfig,
     pub(super) home_identity: HomeIdentity,
+    pub(super) authenticator: &'a AdmittedRemoteTokenAdapter<Schema>,
     pub(super) home_incarnation: HomeIncarnation,
     pub(super) watches: &'a mut BTreeMap<RemoteWatchId, ActiveRemoteWatch<'home, Schema, Program>>,
     pub(super) next_watch_id: &'a mut u64,
@@ -117,9 +119,9 @@ where
         let (token, scope_key, query_bytes) =
             decode_scope_request(payload, limits.max_frame_bytes())?;
         let (_cancel, request_scope) = self.request_scope();
-        let app = self.home.runtime().runtime();
+        let app = self.home.primary_graph();
         let auth = authenticate_remote_token(
-            app.installed_schema(),
+            self.authenticator,
             &self.auth_target(),
             &token,
             &request_scope,
@@ -157,9 +159,9 @@ where
         let (token, scope_key, query_bytes) =
             decode_scope_request(payload, limits.max_frame_bytes())?;
         let (_cancel, request_scope) = self.request_scope();
-        let app = self.home.runtime().runtime();
+        let app = self.home.primary_graph();
         let auth = authenticate_remote_token(
-            app.installed_schema(),
+            self.authenticator,
             &self.auth_target(),
             &token,
             &request_scope,
@@ -198,9 +200,9 @@ where
         let limits = self.auth_config.limits();
         let (token, watch_id) = decode_watch_id_request(payload)?;
         let (_cancel, request_scope) = self.request_scope();
-        let app = self.home.runtime().runtime();
+        let app = self.home.primary_graph();
         let auth = authenticate_remote_token(
-            app.installed_schema(),
+            self.authenticator,
             &self.auth_target(),
             &token,
             &request_scope,
@@ -225,9 +227,8 @@ where
     ) -> Result<(FrameKind, Vec<u8>), SharedAccessDenial> {
         let (token, watch_id) = decode_watch_id_request(payload)?;
         let (_cancel, request_scope) = self.request_scope();
-        let app = self.home.runtime().runtime();
         let auth = authenticate_remote_token(
-            app.installed_schema(),
+            self.authenticator,
             &self.auth_target(),
             &token,
             &request_scope,

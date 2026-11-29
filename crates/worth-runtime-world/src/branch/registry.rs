@@ -50,7 +50,6 @@ struct ProductBranchRegistryState {
     /// authority; this index only resolves a copyable owner-issued occurrence
     /// token to that entry.
     lifecycles: HashMap<ProductBranchIncarnation, ProductBranchIdentity>,
-    root: Option<ProductBranchIdentity>,
 }
 
 #[derive(Debug)]
@@ -73,6 +72,15 @@ struct ProductBranchRegistryEntry {
 #[derive(Debug, Clone)]
 pub(crate) struct ProductBranchRegistry {
     state: Arc<Mutex<ProductBranchRegistryState>>,
+    root: Arc<Mutex<Option<SelectedProductRoot>>>,
+    pub(crate) root_movement: Arc<Mutex<()>>,
+    pub(crate) root_recovery_required: Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[derive(Debug)]
+struct SelectedProductRoot {
+    occurrence: ProductBranchIncarnation,
+    adopted: bool,
 }
 
 impl ProductBranchRegistry {
@@ -88,8 +96,10 @@ impl ProductBranchRegistry {
                 reserved_names: HashSet::new(),
                 entries: installed_entries::InstalledProductBranches::default(),
                 lifecycles: HashMap::new(),
-                root: None,
             })),
+            root: Arc::default(),
+            root_movement: Arc::default(),
+            root_recovery_required: Arc::default(),
         }
     }
 
@@ -101,7 +111,7 @@ impl ProductBranchRegistry {
         if owner != state.owner {
             return Err(ProductBranchRegistryDenial::ForeignOwner);
         }
-        if state.root.is_some() {
+        if self.root_occurrence().is_some() {
             return Err(ProductBranchRegistryDenial::AlreadyInstalled);
         }
         reservation::reserve_slot(&mut state)?;
@@ -137,13 +147,65 @@ impl ProductBranchRegistry {
         ))
     }
 
-    pub(crate) fn root_cell(&self) -> Option<ProductBranchReferenceCell> {
-        let state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-        state
-            .root
+    pub(crate) fn root_occurrence(&self) -> Option<ProductBranchIncarnation> {
+        self.root
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
-            .and_then(|branch| state.entries.get(branch))
-            .map(|entry| entry.cell.clone())
+            .map(|root| root.occurrence)
+    }
+
+    pub(crate) fn root_cell(&self) -> Option<ProductBranchReferenceCell> {
+        self.root_occurrence()
+            .and_then(|occurrence| self.branch_cell_by_lifecycle(occurrence))
+    }
+
+    pub(crate) fn install_root(&self, occurrence: ProductBranchIncarnation, adopted: bool) {
+        *self
+            .root
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(SelectedProductRoot {
+            occurrence,
+            adopted,
+        });
+    }
+
+    pub(crate) fn is_fork_of(
+        &self,
+        candidate: &ProductBranchObservation,
+        source: &ProductBranchObservation,
+    ) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entries
+            .get(candidate.branch_identity())
+            .is_some_and(|entry| {
+                entry.lifecycle == candidate.lifecycle_incarnation()
+                    && entry.retirement_boundary.as_ref()
+                        == Some(source.snapshot().selected_commit())
+            })
+    }
+
+    pub(crate) fn is_adopted_root(&self, occurrence: ProductBranchIncarnation) -> bool {
+        self.root
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|root| root.adopted && root.occurrence == occurrence)
+    }
+
+    fn remove_root(&self, occurrence: ProductBranchIncarnation) {
+        let mut root = self
+            .root
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if root
+            .as_ref()
+            .is_some_and(|root| root.occurrence == occurrence)
+        {
+            *root = None;
+        }
     }
 
     pub(crate) fn branch_cell(
@@ -222,6 +284,7 @@ impl ProductBranchRegistry {
             .map_err(|_| ProductBranchRegistryDenial::AlreadyInstalled)?;
         let entry = release_installed_entry(&mut state, branch)
             .expect("the observed incarnation was checked under the registry guard");
+        self.remove_root(entry.lifecycle);
         Ok((
             entry.cell,
             entry.lifecycle,
@@ -260,6 +323,7 @@ impl ProductBranchRegistry {
         let retirement = permit.finalize_retirement();
         let entry = release_installed_entry(&mut state, branch)
             .expect("the observed incarnation was checked under the registry guard");
+        self.remove_root(entry.lifecycle);
         Ok((
             entry.cell,
             entry.lifecycle,
@@ -290,6 +354,7 @@ impl ProductBranchRegistry {
             .map_err(|_| ProductBranchRegistryDenial::AlreadyInstalled)?;
         let entry = release_installed_entry(&mut state, &branch)
             .expect("lifecycle index matches installed entry");
+        self.remove_root(entry.lifecycle);
         Ok((entry.cell, retirement))
     }
 }
@@ -306,9 +371,6 @@ fn release_installed_entry(
     // owns history either way.
     entry.cell.seat_head(false);
     state.lifecycles.remove(&entry.lifecycle);
-    if state.root.as_ref() == Some(branch) {
-        state.root = None;
-    }
     Some(entry)
 }
 

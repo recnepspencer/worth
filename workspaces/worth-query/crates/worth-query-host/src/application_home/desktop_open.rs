@@ -24,7 +24,6 @@ use worth_query_execution::facade::{
     primary_graph::WorthQueryRuntimeClock,
 };
 use worth_runtime_world::facade::RuntimeWorldBudgetDenial;
-use worth_store_application::ApplicationHomeCloseOutcome;
 
 use super::{
     WorthQueryApplicationHome, WorthQueryApplicationHomeCloseRefused,
@@ -192,7 +191,7 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Sche
     pub fn close_clean(
         self,
     ) -> Result<
-        ApplicationHomeCloseOutcome,
+        super::WorthQueryApplicationHomeCloseReport,
         WorthQueryHomeClosePolicyRefused<
             Self,
             WorthQueryApplicationHomeCloseRefused<Schema, Program>,
@@ -206,7 +205,7 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Sche
         self,
         policy: ExecutionRequestPolicy,
     ) -> Result<
-        ApplicationHomeCloseOutcome,
+        super::WorthQueryApplicationHomeCloseReport,
         WorthQueryHomeClosePolicyRefused<
             Self,
             WorthQueryApplicationHomeCloseRefused<Schema, Program>,

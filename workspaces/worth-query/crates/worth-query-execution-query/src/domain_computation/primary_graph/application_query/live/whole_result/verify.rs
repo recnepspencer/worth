@@ -2,6 +2,7 @@
 use super::footprint::WholeResultFootprintStatus;
 use super::*;
 use crate::domain_computation::primary_graph::application_query::WorthQueryApplicationProjection;
+use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
@@ -25,6 +26,7 @@ where
 {
     pub(super) fn verify_batch_footprint(
         &mut self,
+        runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         execution: &ExecutionRequest<'_, '_>,
         product: &crate::basis::WorthQueryProductObservationLease,
         request: &WorthQueryRequestScope,
@@ -33,8 +35,7 @@ where
         WholeResultFootprintStatus,
         WorthQueryApplicationWholeResultLiveOutcome<Query, QueryResult>,
     > {
-        let basis = self
-            .runtime
+        let basis = runtime
             .retain_product_application_basis(execution, product.observation())
             .map_err(|cause| self.handle_basis_admission_denial(cause))?;
         let status = {
@@ -42,7 +43,7 @@ where
                 let _ = basis.release();
                 return Err(WorthQueryApplicationWholeResultLiveOutcome::Closed);
             };
-            self.runtime
+            runtime
                 .runtime
                 .primary_provider
                 .graph_ref()

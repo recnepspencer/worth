@@ -12,7 +12,7 @@ use worth_query_host::facade::{
     primary_graph::{
         WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
         WorthQueryApplicationPrincipalKey, WorthQueryPrimaryGraphBootstrap,
-        WorthQueryPrimaryGraphInstallationDenial,
+        WorthQueryPrimaryGraphInstallationDenial, WorthQueryApplicationRelationSeed,
     },
 };
 
@@ -125,7 +125,19 @@ pub fn seed(
             ),
         )
         .unwrap();
-    Ok(())
+    seed_account_owner(graph, "account-row")
+}
+
+fn seed_account_owner(
+    graph: &mut WorthQueryPrimaryGraphBootstrap<HomeIdentitySchema>,
+    account: &str,
+) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
+    graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+        AccountOwner::reference(),
+        format!("owner-{account}"),
+        WorthQueryApplicationEntityKey::new("host-principal").unwrap(),
+        WorthQueryApplicationEntityKey::new(account).unwrap(),
+    ))
 }
 
 /// Two accepted seed batches, with either a flushed or pending final batch.
@@ -153,6 +165,7 @@ pub fn seed_batches(
             11,
         ),
     )?;
+    seed_account_owner(graph, "second-account-row")?;
     if flush_final {
         graph.commit_seed_batch(phase)?;
     }

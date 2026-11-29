@@ -10,6 +10,7 @@ use super::{
     WorthQueryAuthenticationAdapter, WorthQueryAuthenticationAdapterIdentity,
     WorthQueryAuthenticationAudience, WorthQueryAuthenticationDenial,
     WorthQueryAuthenticationDenialKind, WorthQueryAuthenticationMethod, WorthQueryRequestScope,
+    WorthQuerySynchronousAuthenticationAdapter,
 };
 
 const MAX_CONFIGURATION_IDENTITY_BYTES: usize = 512;
@@ -65,7 +66,34 @@ where
     Schema: ApplicationSchema,
     Adapter: WorthQueryAuthenticationAdapter,
 {
-    let configuration_identity = adapter.configuration_identity();
+    admit_adapter(schema, admission, adapter, Adapter::configuration_identity)
+}
+
+pub fn admit_synchronous_authentication_adapter<Schema, Adapter>(
+    schema: &WorthQueryInstalledApplicationSchema<Schema>,
+    admission: WorthQueryAuthenticationAdapterAdmission,
+    adapter: Adapter,
+) -> Result<
+    WorthQueryAdmittedAuthenticationAdapter<Schema, Adapter>,
+    WorthQueryAuthenticationAdapterAdmissionDenial,
+>
+where
+    Schema: ApplicationSchema,
+    Adapter: WorthQuerySynchronousAuthenticationAdapter,
+{
+    admit_adapter(schema, admission, adapter, Adapter::configuration_identity)
+}
+
+fn admit_adapter<Schema: ApplicationSchema, Adapter>(
+    schema: &WorthQueryInstalledApplicationSchema<Schema>,
+    admission: WorthQueryAuthenticationAdapterAdmission,
+    adapter: Adapter,
+    configuration: impl FnOnce(&Adapter) -> &str,
+) -> Result<
+    WorthQueryAdmittedAuthenticationAdapter<Schema, Adapter>,
+    WorthQueryAuthenticationAdapterAdmissionDenial,
+> {
+    let configuration_identity = configuration(&adapter);
     if configuration_identity.is_empty()
         || configuration_identity.trim() != configuration_identity
         || configuration_identity.len() > MAX_CONFIGURATION_IDENTITY_BYTES
@@ -114,11 +142,6 @@ impl<Schema, Adapter> WorthQueryAdmittedAuthenticationAdapter<Schema, Adapter>
 where
     Adapter: WorthQueryAuthenticationAdapter,
 {
-    /// Returns the admitted protocol adapter without exposing proof-minting authority.
-    pub fn adapter(&self) -> &Adapter {
-        &self.adapter
-    }
-
     pub async fn authenticate(
         &self,
         credential: Adapter::Credential,
@@ -135,6 +158,34 @@ where
             return Err(WorthQueryAuthenticationDenial::interrupted(interruption));
         }
         self.admit_candidate(candidate)
+    }
+}
+
+impl<Schema, Adapter: WorthQuerySynchronousAuthenticationAdapter>
+    WorthQueryAdmittedAuthenticationAdapter<Schema, Adapter>
+{
+    pub fn authenticate_synchronously(
+        &self,
+        credential: Adapter::Credential<'_>,
+        scope: &WorthQueryRequestScope,
+    ) -> Result<WorthQueryAuthenticatedExternalPrincipal<Schema>, WorthQueryAuthenticationDenial>
+    {
+        self.admit_scope(scope)?;
+        let candidate = self
+            .adapter
+            .validate(credential, scope)
+            .map_err(WorthQueryAuthenticationDenial::adapter_failed)?;
+        if let Some(interruption) = scope.interruption() {
+            return Err(WorthQueryAuthenticationDenial::interrupted(interruption));
+        }
+        self.admit_candidate(candidate)
+    }
+}
+
+impl<Schema, Adapter> WorthQueryAdmittedAuthenticationAdapter<Schema, Adapter> {
+    /// Returns the admitted protocol adapter without exposing proof-minting authority.
+    pub fn adapter(&self) -> &Adapter {
+        &self.adapter
     }
 
     /// Refuses a scope on another clock, or one already cancelled or past its deadline.

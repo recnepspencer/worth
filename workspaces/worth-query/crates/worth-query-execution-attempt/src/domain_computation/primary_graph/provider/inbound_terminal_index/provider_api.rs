@@ -18,6 +18,13 @@ impl WorthQueryPrimaryGraphProvider {
         self.inbound_terminal_index.mark_pending(*correlation);
     }
 
+    pub fn claim_inbound_completion_publication(
+        &self,
+        correlation: ExternalEffectCorrelationIdentity,
+    ) -> bool {
+        self.inbound_terminal_index.mark_pending(correlation)
+    }
+
     pub fn clear_inbound_completion_publication_pending(
         &self,
         correlation: &ExternalEffectCorrelationIdentity,

@@ -1,25 +1,27 @@
 //! Original Query custody is admitted before World seal and retained afterward.
 use super::runtime::*;
+use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::{
     application_installation::{
-        WorthQueryPreparedHomeQuery, WorthQueryProgramApplicationRuntime,
-        WorthQueryRetiredHomeQuery, WorthQueryRetiringHomeQuery,
+        WorthQueryPreparedHomeQuery, WorthQueryRetiredHomeQuery, WorthQueryRetiringHomeQuery,
     },
     primary_graph::WorthQueryHomeRetirementDenial,
 };
 use worth_store_application::*;
 mod maintenance;
+mod memory;
+mod serving;
+use serving::ServingHomeState;
 mod retirement;
 mod retry;
 
 mod outcome;
-pub use outcome::WorthQueryApplicationHomeClosed;
+pub use outcome::{WorthQueryApplicationHomeCloseReport, WorthQueryApplicationHomeClosed};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryApplicationHomeClosePhase {
-    MemoryLifecycle,
     WorldAdmission,
     QueryAdmission,
     WorldClose,
@@ -31,7 +33,6 @@ pub enum WorthQueryApplicationHomeClosePhase {
 impl WorthQueryApplicationHomeClosePhase {
     const fn label(self) -> &'static str {
         match self {
-            Self::MemoryLifecycle => "memory-lifecycle",
             Self::WorldAdmission => "world-admission",
             Self::QueryAdmission => "query-admission",
             Self::WorldClose => "world-close",
@@ -57,16 +58,15 @@ impl<Schema, Program> WorthQueryApplicationHomeCloseRefused<Schema, Program> {
 
     pub fn phase(&self) -> WorthQueryApplicationHomeClosePhase {
         match self.custody.as_ref() {
-            CloseCustody::MemoryLifecycleRequired(_) => {
-                WorthQueryApplicationHomeClosePhase::MemoryLifecycle
-            }
             CloseCustody::WorldAdmission { .. } => {
                 WorthQueryApplicationHomeClosePhase::WorldAdmission
             }
             CloseCustody::QueryAdmission { .. } => {
                 WorthQueryApplicationHomeClosePhase::QueryAdmission
             }
-            CloseCustody::World { .. } => WorthQueryApplicationHomeClosePhase::WorldClose,
+            CloseCustody::World { .. } | CloseCustody::MemoryWorld { .. } => {
+                WorthQueryApplicationHomeClosePhase::WorldClose
+            }
             CloseCustody::QueryRetirement { .. } => {
                 WorthQueryApplicationHomeClosePhase::QueryRetirement
             }
@@ -80,42 +80,34 @@ impl<Schema, Program> WorthQueryApplicationHomeCloseRefused<Schema, Program> {
     }
 }
 enum CloseCustody<Schema, Program> {
-    MemoryLifecycleRequired(WorthQueryApplicationHome<Schema, Program>),
     WorldAdmission {
-        query: WorthQueryProgramApplicationRuntime<Schema, Program>,
-        home: DirectoryHome,
-        checkpoint_limits: ApplicationHomeCheckpointLimits,
-        open_disposition: WorthQueryHomeOpenDisposition,
-        active_head: worth_query_execution::facade::product::WorthQueryProductBranch,
-        cause: ApplicationHomeCloseDenial,
+        home: WorthQueryApplicationHome<Schema, Program>,
+        cause: Arc<ApplicationHomeCloseDenial>,
     },
     QueryAdmission {
-        query: WorthQueryProgramApplicationRuntime<Schema, Program>,
-        home: DirectoryHome,
-        checkpoint_limits: ApplicationHomeCheckpointLimits,
-        open_disposition: WorthQueryHomeOpenDisposition,
-        active_head: worth_query_execution::facade::product::WorthQueryProductBranch,
-        cause: WorthQueryHomeRetirementDenial,
+        home: WorthQueryApplicationHome<Schema, Program>,
+        cause: Arc<WorthQueryHomeRetirementDenial>,
     },
     World {
         query: WorthQueryPreparedHomeQuery<Schema, Program>,
         home: WorldHomeCloseRefused<(), (), (), (), ()>,
-        checkpoint_limits: ApplicationHomeCheckpointLimits,
-        open_disposition: WorthQueryHomeOpenDisposition,
-        active_head: worth_query_execution::facade::product::WorthQueryProductBranch,
+    },
+    MemoryWorld {
+        query: WorthQueryPreparedHomeQuery<Schema, Program>,
+        cause: Arc<ApplicationHomeCloseDenial>,
     },
     QueryRetirement {
         query: WorthQueryRetiringHomeQuery<Schema, Program>,
         home: WorldSealedApplicationHome,
-        cause: WorthQueryHomeRetirementDenial,
+        cause: Arc<WorthQueryHomeRetirementDenial>,
     },
     MaintenanceRetirement {
         query: WorthQueryRetiringHomeQuery<Schema, Program>,
         home: WorldSealedApplicationHome,
-        cause: ApplicationHomeCloseDenial,
+        cause: Arc<ApplicationHomeCloseDenial>,
     },
     QueryReleased {
-        cause: ApplicationHomeCloseDenial,
+        cause: Arc<ApplicationHomeCloseDenial>,
         posture: ApplicationHomeClosePosture,
         retired_query: Option<WorthQueryRetiredHomeQuery>,
     },
@@ -143,12 +135,6 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Sche
         WorthQueryApplicationHomeClosed,
         WorthQueryApplicationHomeCloseRefused<Schema, Program>,
     > {
-        // A Directory close releases every owned session and live subscription
-        // before Query admission checks that no handle still holds the runtime.
-        // It runs on the caller's thread, where thread-pinned subscriptions live.
-        if self.directory.is_some() {
-            self.owned.release_all();
-        }
         let funding = super::close_policy::HomeCloseFunding::from_home(&self);
         worth_execution::run_with_execution_stack(move || self.close_on_execution_stack(request))
             .map_err(|mut refusal| {
@@ -175,78 +161,68 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Sche
         WorthQueryApplicationHomeClosed,
         WorthQueryApplicationHomeCloseRefused<Schema, Program>,
     > {
-        let Self {
-            query,
-            directory,
-            checkpoint_limits,
-            open_disposition,
-            active_head,
-            owned,
-            commit_watch,
-            durable_historical_bases,
-            memory_historical_bases,
-            retained_branch_custody,
-        } = self;
-        let active_head = active_head
-            .into_inner()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let Some(home) = directory.map(ErasedDirectoryHome::into_inner) else {
-            return Err(WorthQueryApplicationHomeCloseRefused::from_custody(
-                CloseCustody::MemoryLifecycleRequired(Self {
-                    query,
-                    directory: None,
-                    checkpoint_limits,
-                    open_disposition,
-                    active_head: std::sync::Mutex::new(active_head),
-                    owned,
-                    commit_watch,
-                    durable_historical_bases,
-                    memory_historical_bases,
-                    retained_branch_custody,
-                }),
-            ));
+        let world_admission = match &self.directory {
+            Some(home) => home.preflight_world_close(request),
+            None => self
+                .query
+                .preflight_memory_world_close(request)
+                .map_err(|cause| ApplicationHomeCloseDenial::World(cause.into())),
         };
-        drop(retained_branch_custody);
-        drop(durable_historical_bases);
-        drop(memory_historical_bases);
-        if let Err(cause) = home.preflight_world_close(request) {
+        if let Err(cause) = world_admission {
             return Err(WorthQueryApplicationHomeCloseRefused::from_custody(
                 CloseCustody::WorldAdmission {
-                    query,
-                    home,
-                    checkpoint_limits,
-                    open_disposition,
-                    active_head,
-                    cause,
+                    home: self,
+                    cause: cause.into(),
                 },
             ));
         }
-        let query = match query.prepare_home_retirement(request) {
+        // Owned sessions and local subscriptions park only their Query aliases.
+        // On refusal both resume with the original serving custody.
+        let aliases = self.owned.park_query_aliases();
+        let (query, directory, mut state) = ServingHomeState::take(self);
+        let admission = if directory.is_some() {
+            query.prepare_home_retirement(request)
+        } else {
+            query.prepare_memory_home_retirement(request)
+        };
+        let query = match admission {
             Ok(query) => query,
             Err((query, cause)) => {
+                aliases.restore(&query);
                 return Err(WorthQueryApplicationHomeCloseRefused::from_custody(
                     CloseCustody::QueryAdmission {
-                        query,
-                        home,
-                        checkpoint_limits,
-                        open_disposition,
-                        active_head,
-                        cause,
+                        home: state.resume(query, directory),
+                        cause: cause.into(),
                     },
-                ))
+                ));
             }
         };
-        // No supplier callback occurs under World's final logical admission gates.
+        let mut directory = directory.map(ErasedDirectoryHome::into_inner);
+        let sealed = match &mut directory {
+            Some(home) => home.begin_world_seal(request),
+            None => query
+                .begin_memory_world_close(request)
+                .map_err(ApplicationHomeCloseDenial::World),
+        };
+        if let Err(cause) = sealed {
+            let query = query.resume();
+            aliases.restore(&query);
+            return Err(WorthQueryApplicationHomeCloseRefused::from_custody(
+                CloseCustody::WorldAdmission {
+                    home: state.resume(query, directory.map(ErasedDirectoryHome::new)),
+                    cause: cause.into(),
+                },
+            ));
+        }
+        state.release_holds();
+        drop(state);
+        let Some(home) = directory else {
+            return memory::finish(query, request);
+        };
         match home.seal_world(request) {
             Ok(home) => retirement::finish_after_world(query, home, request),
             Err(home) => Err(WorthQueryApplicationHomeCloseRefused::from_custody(
-                CloseCustody::World {
-                    query,
-                    home,
-                    checkpoint_limits,
-                    open_disposition,
-                    active_head,
-                },
+                CloseCustody::World { query, home },
             )),
         }
     }
@@ -255,12 +231,14 @@ impl<Schema, Program> WorthQueryApplicationHomeCloseRefused<Schema, Program> {
     pub fn directory_denial(&self) -> Option<&ApplicationHomeCloseDenial> {
         match self.custody.as_ref() {
             CloseCustody::World { home, .. } => Some(home.reason()),
-            CloseCustody::WorldAdmission { cause, .. } => Some(cause),
-            CloseCustody::QueryReleased { cause, .. } => Some(cause),
-            CloseCustody::MaintenanceRetirement { cause, .. } => Some(cause),
+            CloseCustody::WorldAdmission { cause, .. }
+            | CloseCustody::MemoryWorld { cause, .. }
+            | CloseCustody::QueryReleased { cause, .. }
+            | CloseCustody::MaintenanceRetirement { cause, .. } => Some(cause),
             _ => None,
         }
     }
+
     pub fn query_denial(&self) -> Option<&WorthQueryHomeRetirementDenial> {
         match self.custody.as_ref() {
             CloseCustody::QueryAdmission { cause, .. }
@@ -268,92 +246,46 @@ impl<Schema, Program> WorthQueryApplicationHomeCloseRefused<Schema, Program> {
             _ => None,
         }
     }
-    pub fn detail(&self) -> String {
-        match self.custody.as_ref() {
-            CloseCustody::MemoryLifecycleRequired(_) => {
-                "memory Home World lifecycle has not been readmitted".to_owned()
-            }
-            CloseCustody::World { home, .. } => format!("{:?}", home.reason()),
-            CloseCustody::WorldAdmission { cause, .. } => format!("{cause:?}"),
+
+    pub(super) fn retirement_stop(&self) -> super::WorthQueryHomeRetirementStop {
+        use super::{WorthQueryHomeRetirementDenialCause as Cause, WorthQueryHomeRetirementStop};
+        let cause = match self.custody.as_ref() {
+            CloseCustody::World { home, .. } => Cause::World(home.shared_reason()),
+            CloseCustody::WorldAdmission { cause, .. }
+            | CloseCustody::MemoryWorld { cause, .. }
+            | CloseCustody::QueryReleased { cause, .. }
+            | CloseCustody::MaintenanceRetirement { cause, .. } => Cause::World(cause.clone()),
             CloseCustody::QueryAdmission { cause, .. }
-            | CloseCustody::QueryRetirement { cause, .. } => format!("{cause:?}"),
-            CloseCustody::QueryReleased { cause, .. } => format!("{cause:?}"),
-            CloseCustody::MaintenanceRetirement { cause, .. } => format!("{cause:?}"),
+            | CloseCustody::QueryRetirement { cause, .. } => Cause::Query(cause.clone()),
+        };
+        WorthQueryHomeRetirementStop::Close {
+            phase: self.phase(),
+            cause,
+        }
+    }
+
+    pub fn detail(&self) -> String {
+        match (self.directory_denial(), self.query_denial()) {
+            (Some(cause), _) => format!("{cause:?}"),
+            (_, Some(cause)) => format!("{cause:?}"),
+            _ => "close refused".to_owned(),
         }
     }
 }
+
 impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHomeCloseRefused<Schema, Program> {
-    /// Only actual pre-seal custody may restore the original Query service.
+    /// Pre-seal custody may restore the original Query service.
     pub fn resume(self) -> Result<WorthQueryApplicationHome<Schema, Program>, Self> {
-        match *self.custody {
-            CloseCustody::MemoryLifecycleRequired(home) => Ok(home),
-            CloseCustody::WorldAdmission {
-                query,
-                home,
-                checkpoint_limits,
-                open_disposition,
-                active_head,
-                cause: _,
-            } => Ok(WorthQueryApplicationHome {
-                query,
-                directory: Some(ErasedDirectoryHome::new(home)),
-                checkpoint_limits,
-                open_disposition,
-                active_head: std::sync::Mutex::new(active_head),
-                owned: std::sync::Arc::default(),
-                commit_watch: std::sync::Arc::default(),
-                durable_historical_bases: std::sync::OnceLock::new(),
-                memory_historical_bases: std::sync::OnceLock::new(),
-                retained_branch_custody: std::sync::Mutex::default(),
-            }),
-            CloseCustody::QueryAdmission {
-                query,
-                home,
-                checkpoint_limits,
-                open_disposition,
-                active_head,
-                cause: _,
-            } => Ok(WorthQueryApplicationHome {
-                query,
-                directory: Some(ErasedDirectoryHome::new(home)),
-                checkpoint_limits,
-                open_disposition,
-                active_head: std::sync::Mutex::new(active_head),
-                owned: std::sync::Arc::default(),
-                commit_watch: std::sync::Arc::default(),
-                durable_historical_bases: std::sync::OnceLock::new(),
-                memory_historical_bases: std::sync::OnceLock::new(),
-                retained_branch_custody: std::sync::Mutex::default(),
-            }),
-            CloseCustody::World {
-                query,
-                home,
-                checkpoint_limits,
-                open_disposition,
-                active_head,
-            } => match home.resume() {
-                Ok(home) => Ok(WorthQueryApplicationHome {
-                    query: query.resume(),
-                    directory: Some(ErasedDirectoryHome::new(home)),
-                    checkpoint_limits,
-                    open_disposition,
-                    active_head: std::sync::Mutex::new(active_head),
-                    owned: std::sync::Arc::default(),
-                    commit_watch: std::sync::Arc::default(),
-                    durable_historical_bases: std::sync::OnceLock::new(),
-                    memory_historical_bases: std::sync::OnceLock::new(),
-                    retained_branch_custody: std::sync::Mutex::default(),
-                }),
-                Err(home) => Err(Self::from_custody(CloseCustody::World {
-                    query,
-                    home,
-                    checkpoint_limits,
-                    open_disposition,
-                    active_head,
-                })),
-            },
-            custody => Err(Self::from_custody(custody)),
-        }
+        let funding = self.funding;
+        let custody = match *self.custody {
+            CloseCustody::WorldAdmission { home, .. }
+            | CloseCustody::QueryAdmission { home, .. } => return Ok(home),
+            custody => custody,
+        };
+        Err(Self {
+            custody: Box::new(custody),
+            funding,
+        })
     }
 }
 
@@ -365,13 +297,13 @@ pub(super) fn classify_released_query<Schema, Program>(
     match outcome {
         outcome @ ApplicationHomeCloseOutcome::Closed { .. } => {
             Ok(WorthQueryApplicationHomeClosed {
-                outcome,
+                outcome: WorthQueryApplicationHomeCloseReport::Directory(outcome),
                 retired_query,
             })
         }
         ApplicationHomeCloseOutcome::CloseRefused { reason, posture } => Err(
             WorthQueryApplicationHomeCloseRefused::from_custody(CloseCustody::QueryReleased {
-                cause: reason,
+                cause: reason.into(),
                 posture,
                 retired_query,
             }),

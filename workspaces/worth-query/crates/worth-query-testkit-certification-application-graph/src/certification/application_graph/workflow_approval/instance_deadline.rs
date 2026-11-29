@@ -1,6 +1,6 @@
 //! A definition's total deadline bounds its instance's whole lineage on the
 //! installed trusted clock. Once it elapses every step is refused, warm or
-//! cold, and a step admitted in time is refused again at commit; a replay
+//! cold. A step admitted in time carries its sample through commit; a replay
 //! still answers and cancellation still ends the instance. A successor keeps
 //! the earlier of its source's deadline and its own.
 
@@ -84,13 +84,9 @@ pub fn warm_and_cold(application: &DocumentWorkflowRuntime, mut check: impl FnMu
     check("cold");
 }
 
-/// Admits the approved operation in time, lets `lapse` act on trusted time,
-/// then requests the operation: its commit refusal, or the currentness
-/// refusal that stopped it before its handler.
-pub fn overdue_operation(
-    key: u64,
-    lapse: impl FnOnce(&CertificationTrustedTime),
-) -> Result<WorthQueryApplicationCommitDenialKind, WorthQueryApplicationAttemptDenialKind> {
+/// Prepares the approved operation, moves the trusted clock, then commits
+/// that same prepared effect and independently reads its durable result.
+pub fn commit_operation_after_deadline(key: u64) {
     let (time, application, _, instance) = deadline_instance(key);
     let (proposal, required, _) = approval_requirement(&application, instance.clone(), key);
     approve(&application, &instance, &required, &proposal, key + 10);
@@ -98,11 +94,11 @@ pub fn overdue_operation(
         Ok(WorkflowProgressOutcome::AwaitingOperation(operation)) => operation,
         other => panic!("expected an admitted operation, got {other:?}"),
     };
-    lapse(&time);
 
     let runtime = application.runtime();
     let scope = request_scope();
     let principal = authenticate_operator(runtime.installed_schema(), &scope);
+    let idempotency_key = key + 12;
     let effect = runtime
         .request(&principal, &scope)
         .on_branch(instance.branch())
@@ -113,22 +109,21 @@ pub fn overdue_operation(
             },
         })
         .without_source()
-        .idempotency(&(key + 12))
+        .idempotency(&idempotency_key)
         .for_workflow_operation(&application, &operation)
         .expect("the request matches the requirement it was issued")
-        .advanced()
-        .execute_in_program(
-            application.program_runtime(),
-            worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
-        );
-    assert_eq!(read_retention(runtime, instance.branch()), SEED_RETENTION);
-    match effect {
-        Ok(WorthQueryApplicationMutationOutcome::Commit(
-            WorthQueryApplicationUncommitted::Denied(denial),
-        )) => Ok(denial.kind()),
-        Err(WorthQueryApplicationRequestMutationDenial::WorkflowTransitionCurrentness(denial)) => {
-            Err(denial.kind())
-        }
-        other => panic!("an operation past trusted time never performs: {other:?}"),
-    }
+        .advanced();
+    time.advance(DEADLINE);
+    let result = effect.execute_in_program(
+        application.program_runtime(),
+        worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
+    );
+    assert!(
+        matches!(
+            result,
+            Ok(WorthQueryApplicationMutationOutcome::Committed { .. })
+        ),
+        "the operation admitted before the deadline must land: {result:?}"
+    );
+    assert_eq!(read_retention(runtime, instance.branch()), 8);
 }

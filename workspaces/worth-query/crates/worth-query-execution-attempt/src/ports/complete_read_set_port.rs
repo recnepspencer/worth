@@ -2,6 +2,7 @@
 //! internals strictly to upper execution split crates. Never exported on
 //! `worth-query-execution::facade` or Host.
 
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowDeadline;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
@@ -47,7 +48,7 @@ pub struct CompleteReadSetParts<Schema, Operation, Input, Scope, Phase> {
     pub local_action_settlement: Option<LocalActionSettlementProof>,
     pub body_external_emission: Option<BodyExternalEffectSelection>,
     pub signed_creation: Option<SignedCreationState<Schema>>,
-    pub workflow_deadline: Option<u64>,
+    pub workflow_deadline: Option<WorkflowDeadline>,
     pub new_commit_refusal: Option<WorthQueryApplicationAttemptDenial>,
     pub _phase: PhantomData<fn() -> Phase>,
     pub _admission_memory: Option<worth_execution::ExecutionMemoryReservation>,
@@ -109,9 +110,9 @@ pub trait CompleteReadSetInternalPort<Schema, Operation, Input, Scope, Phase>: S
 
     fn signed_creation_mut(&mut self) -> &mut Option<SignedCreationState<Schema>>;
 
-    fn workflow_deadline(&self) -> Option<u64>;
+    fn workflow_deadline(&self) -> Option<WorkflowDeadline>;
 
-    fn set_workflow_deadline(&mut self, deadline: Option<u64>);
+    fn set_workflow_deadline(&mut self, deadline: Option<WorkflowDeadline>);
 
     fn new_commit_refusal(&self) -> Option<&WorthQueryApplicationAttemptDenial>;
 
@@ -285,11 +286,11 @@ impl<Schema, Operation, Input, Scope, Phase>
         &mut self.signed_creation
     }
 
-    fn workflow_deadline(&self) -> Option<u64> {
+    fn workflow_deadline(&self) -> Option<WorkflowDeadline> {
         self.workflow_deadline
     }
 
-    fn set_workflow_deadline(&mut self, deadline: Option<u64>) {
+    fn set_workflow_deadline(&mut self, deadline: Option<WorkflowDeadline>) {
         self.workflow_deadline = deadline;
     }
 

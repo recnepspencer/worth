@@ -1,6 +1,7 @@
 //! Crate-boundary internal ports for workflow operation/condition requirements
 //! and authority slots. Never exported on `worth-query-execution::facade` or Host.
 
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowDeadline;
 use std::sync::Arc;
 use worth_query_declaration::facade::application_program::ApplicationProgramRevision;
 
@@ -133,7 +134,7 @@ pub trait WorkflowOperationAuthorityInternalPort: Sized {
         >,
     ) -> Self;
 
-    fn with_deadline(self, deadline: Option<u64>) -> Self;
+    fn with_deadline(self, deadline: Option<WorkflowDeadline>) -> Self;
     fn captured_input_ref(
         &self,
     ) -> Option<&crate::domain_computation::primary_graph::WorkflowCapturedInputContract>;
@@ -150,7 +151,7 @@ pub trait WorkflowOperationAuthorityInternalPort: Sized {
         &self,
     ) -> crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity;
     fn observation_ref(&self) -> &WorthQueryProductBranchReadIdentity;
-    fn deadline_value(&self) -> Option<u64>;
+    fn deadline_value(&self) -> Option<WorkflowDeadline>;
     fn settlement_basis_ref(
         &self,
     ) -> &crate::domain_computation::primary_graph::workflow::instance::WorkflowOperationSettlementBasis;
@@ -208,7 +209,7 @@ impl WorkflowOperationAuthorityInternalPort for WorkflowOperationAuthority {
         )
     }
 
-    fn with_deadline(self, deadline: Option<u64>) -> Self {
+    fn with_deadline(self, deadline: Option<WorkflowDeadline>) -> Self {
         Self::with_deadline(self, deadline)
     }
 
@@ -255,7 +256,7 @@ impl WorkflowOperationAuthorityInternalPort for WorkflowOperationAuthority {
         &self.observation
     }
 
-    fn deadline_value(&self) -> Option<u64> {
+    fn deadline_value(&self) -> Option<WorkflowDeadline> {
         self.deadline
     }
 

@@ -1,3 +1,4 @@
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowDeadline;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_attempt::workflow_transition_program::publication::operation::approval_denial;
@@ -99,7 +100,7 @@ pub struct WorkflowOperationAuthority {
     pub(crate) observation: WorthQueryProductBranchReadIdentity,
     pub(crate) facts: Arc<[WorthQueryApplicationObservedFact]>,
     /// The instance's deadline; the operation commits only before it.
-    pub(crate) deadline: Option<u64>,
+    pub(crate) deadline: Option<WorkflowDeadline>,
     pub(crate) settlement_basis:
         crate::domain_computation::primary_graph::workflow::instance::WorkflowOperationSettlementBasis,
     pub(crate) workflow_layout:
@@ -289,7 +290,7 @@ impl WorkflowOperationAuthority {
         }
     }
 
-    pub fn with_deadline(mut self, deadline: Option<u64>) -> Self {
+    pub fn with_deadline(mut self, deadline: Option<WorkflowDeadline>) -> Self {
         self.deadline = deadline;
         self
     }

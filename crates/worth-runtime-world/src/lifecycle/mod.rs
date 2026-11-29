@@ -78,3 +78,5 @@ pub use authored_signal::{WorldSignalForkPreparationDenial, WorldSignalLegDenial
 mod signal_services;
 
 pub use builder::RuntimeWorldAuthoredHomeBuilder;
+
+pub use service_ports::ProductRootAdoptionDenial;

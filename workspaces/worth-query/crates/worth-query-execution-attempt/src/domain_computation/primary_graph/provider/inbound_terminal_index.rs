@@ -160,15 +160,17 @@ impl WorthQueryInboundTerminalIndex {
         Ok(derived.get(correlation).cloned())
     }
 
-    fn mark_pending(&self, correlation: ExternalEffectCorrelationIdentity) {
+    fn mark_pending(&self, correlation: ExternalEffectCorrelationIdentity) -> bool {
         let mut state = self
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if state.pending.insert(correlation) {
-            state.generation = state.generation.wrapping_add(1);
-            state.rebuilding = None;
+        if !state.pending.insert(correlation) {
+            return false;
         }
+        state.generation = state.generation.wrapping_add(1);
+        state.rebuilding = None;
+        true
     }
 
     fn clear_pending(&self, correlation: &ExternalEffectCorrelationIdentity) {

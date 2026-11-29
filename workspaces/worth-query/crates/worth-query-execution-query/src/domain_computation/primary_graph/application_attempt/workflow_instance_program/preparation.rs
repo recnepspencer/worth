@@ -1,3 +1,5 @@
+use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use worth_query_execution_attempt::facade::ports::CompleteReadSetWorkflowInternalPort as _;
 use worth_query_execution_attempt::facade::ports::ProjectedReadSetInternalPort as _;
 use worth_query_execution_attempt::facade::ports::{
@@ -83,13 +85,14 @@ where
         Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
         Spec: ApplicationWorkflowSpec<Schema = Schema>,
     {
+        let admitted_time = WorkflowPreparationTime::from_admitted_at(admission.admitted_at());
         self.begin_instance_read_set(execution, installed, admission)?
             .materialize_workflow_instance_start::<Capability, Spec>(
                 execution,
                 installed,
                 published,
                 start_key_identity,
-                &self.application().runtime.authorization_clock,
+                &admitted_time,
             )
             .map_err(WorkflowInstancePreparationDenial::Attempt)
     }
@@ -114,6 +117,7 @@ where
         Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
         Spec: ApplicationWorkflowSpec<Schema = Schema>,
     {
+        let admitted_time = WorkflowPreparationTime::from_admitted_at(admission.admitted_at());
         self.begin_instance_read_set(execution, installed, admission)?
             .materialize_workflow_instance_migration::<Capability, Spec>(
                 execution,
@@ -123,7 +127,7 @@ where
                 target,
                 resume_at,
                 start_key_identity,
-                &self.application().runtime.authorization_clock,
+                &admitted_time,
             )
             .map_err(WorkflowInstancePreparationDenial::Attempt)
     }

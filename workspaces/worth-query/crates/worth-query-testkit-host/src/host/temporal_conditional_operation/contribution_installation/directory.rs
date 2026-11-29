@@ -27,6 +27,17 @@ pub fn memory_request(
     )
 }
 
+pub fn writeback_directory_request(
+    location: std::path::PathBuf,
+) -> WorthQueryApplicationHomeRequest<'static, TemporalHostSchema, TemporalInstallationProgram> {
+    request_at(
+        WorthQueryApplicationHomeLocation::Directory(location),
+        false,
+        true,
+        None,
+    )
+}
+
 pub fn writeback_memory_request(
 ) -> WorthQueryApplicationHomeRequest<'static, TemporalHostSchema, TemporalInstallationProgram> {
     request_at(

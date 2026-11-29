@@ -24,7 +24,9 @@ use worth_foundational::facade::{
     DurableProductReferenceGeneration, DurableProductUnpublishedOwnerEffectsIdentity,
     DurableWorldOwnerIdentity, HomeIncarnation, WorldDurableJournal,
 };
-pub const WORLD_ARTIFACT_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(6);
+pub const WORLD_ARTIFACT_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(7);
+pub(super) const WORLD_ARTIFACT_PREVIOUS_VERSION: BoundaryProtocolVersion =
+    BoundaryProtocolVersion::new(6);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct DurableWorldHead {
@@ -92,6 +94,11 @@ pub(crate) enum WorldRecord {
         association: CompositeAttemptAssociation,
         custody: DurableProductUnpublishedOwnerEffectsIdentity,
     },
+    RootAdopted {
+        expected: DurableWorldHead,
+        selected: DurableWorldHead,
+        publishing_incarnation: HomeIncarnation,
+    },
     BranchRetired {
         head: DurableWorldHead,
         retiring_incarnation: HomeIncarnation,
@@ -121,6 +128,7 @@ impl WorldRecord {
         match self {
             Self::Owner { owner } => *owner,
             Self::Branch { head, .. } | Self::BranchRetired { head, .. } => head.branch.owner(),
+            Self::RootAdopted { expected, .. } => expected.branch.owner(),
             Self::HistoryRetired { owner, .. } => *owner,
             Self::CreationIntent(intent) => intent.association.attempt().owner(),
             Self::BranchCreated(created) => created.intent.association.attempt().owner(),
@@ -139,6 +147,7 @@ impl WorldRecord {
             Self::Owner { .. }
             | Self::Branch { .. }
             | Self::BranchCreated(_)
+            | Self::RootAdopted { .. }
             | Self::BranchRetired { .. } => WorldDurableJournal::Branches,
             Self::OpenAttempt(_)
             | Self::PlannedSignalLeg(_)
@@ -210,6 +219,7 @@ impl WorldDurableArtifact {
             | WorldRecord::BranchCreated(_)
             | WorldRecord::CreationReleased { .. }
             | WorldRecord::BranchRetired { .. }
+            | WorldRecord::RootAdopted { .. }
             | WorldRecord::HistoryRetired { .. } => None,
         }
     }

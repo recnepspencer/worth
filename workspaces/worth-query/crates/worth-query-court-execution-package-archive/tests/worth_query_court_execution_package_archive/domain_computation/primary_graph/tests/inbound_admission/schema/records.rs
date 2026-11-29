@@ -59,7 +59,18 @@ pub struct Principal;
 impl fragment::Entity for Principal {
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
-    type Relations = ();
+    type Relations = (NotificationTarget,);
+}
+
+pub struct NotificationTarget;
+impl fragment::Relation for NotificationTarget {
+    const NAME: &'static str = "NotificationTarget";
+    type To = Target;
+}
+impl NotificationTarget {
+    pub fn reference() -> ApplicationRelationRef<InboundTestSchema, Self, Principal, Target> {
+        relation(InboundModel, Principal, Self)
+    }
 }
 
 pub struct Target;

@@ -1,3 +1,4 @@
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowDeadline;
 use std::collections::BTreeMap;
 
 use worth_foundational::facade::{AspectValue, InternedString};
@@ -19,7 +20,7 @@ pub struct WorkflowLineageCarry {
     pub inherited_steps: u64,
     pub inherited_evidence_bytes: u64,
     /// Unix-epoch milliseconds.
-    pub deadline: Option<u64>,
+    pub deadline: Option<WorkflowDeadline>,
 }
 
 pub fn visit_instance_start_facts<Error>(
@@ -190,7 +191,7 @@ fn visit_instance_record_facts<Error>(
     if let Some(deadline) = carry.deadline {
         fields.insert(
             layout.instance.deadline.clone(),
-            AspectValue::UInt64(deadline),
+            AspectValue::UInt64(deadline.expires_at()),
         );
     }
     emit(WorthQueryApplicationRealizedEffect::CreateEntity {

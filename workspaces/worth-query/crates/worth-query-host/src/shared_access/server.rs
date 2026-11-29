@@ -17,7 +17,7 @@ use worth_query_execution::facade::primary_graph::WorthQueryApplicationProjectio
 
 use crate::application_home::WorthQueryApplicationHome;
 
-use super::auth::RemoteAuthConfig;
+use super::auth::{admit_remote_token_adapter, AdmittedRemoteTokenAdapter, RemoteAuthConfig};
 use super::binding::WorthQuerySharedAccessProgram;
 use super::denial::SharedAccessDenial;
 use super::framing::{decode_frame_slice, FrameKind};
@@ -47,6 +47,7 @@ where
     home_identity: HomeIdentity,
     home_incarnation: HomeIncarnation,
     auth_config: RemoteAuthConfig,
+    authenticator: AdmittedRemoteTokenAdapter<Schema>,
     watches: BTreeMap<RemoteWatchId, ActiveRemoteWatch<'home, Schema, Program>>,
     next_watch_id: u64,
 }
@@ -75,6 +76,12 @@ where
         let home_incarnation = home
             .home_incarnation()
             .ok_or(SharedAccessDenial::DirectoryHomeRequired)?;
+        let graph = home.primary_graph();
+        let authenticator = admit_remote_token_adapter(
+            graph.installed_schema(),
+            &auth_config,
+            graph.runtime_clock().admission_clock(),
+        )?;
         let tcp = RemoteTcpPool::bind(bind_addr)?;
         Ok(Self {
             home,
@@ -82,6 +89,7 @@ where
             home_identity,
             home_incarnation,
             auth_config,
+            authenticator,
             watches: BTreeMap::new(),
             next_watch_id: 1,
         })
@@ -155,6 +163,7 @@ where
         let mut dispatcher = RemoteDispatcher {
             home: self.home,
             auth_config: &self.auth_config,
+            authenticator: &self.authenticator,
             home_identity: self.home_identity,
             home_incarnation: self.home_incarnation,
             watches: &mut self.watches,
@@ -212,6 +221,7 @@ where
         let mut dispatcher = RemoteDispatcher {
             home: self.home,
             auth_config: &self.auth_config,
+            authenticator: &self.authenticator,
             home_identity: self.home_identity,
             home_incarnation: self.home_incarnation,
             watches: &mut self.watches,

@@ -131,6 +131,11 @@ pub(crate) enum WorldArtifactInput<'a> {
         association: &'a CompositeAttemptAssociation,
         custody: DurableProductUnpublishedOwnerEffectsIdentity,
     },
+    RootAdopted {
+        expected: WorldHeadInput<'a>,
+        selected: WorldHeadInput<'a>,
+        publishing_incarnation: HomeIncarnation,
+    },
     BranchRetired {
         head: WorldHeadInput<'a>,
         retiring_incarnation: HomeIncarnation,
@@ -150,6 +155,13 @@ impl WorldArtifactInput<'_> {
     pub(super) fn name_bytes(&self) -> Result<usize, Denial> {
         match self {
             Self::Branch { head, .. } | Self::BranchRetired { head, .. } => Ok(head.name.len()),
+            Self::RootAdopted {
+                expected, selected, ..
+            } => expected
+                .name
+                .len()
+                .checked_add(selected.name.len())
+                .ok_or(WorldDurableFrameDenial::SizeLimit.into()),
             Self::HistoryRetired { commits, .. } => commits
                 .len()
                 .checked_mul(std::mem::size_of::<DurableCompositeCommitIdentity>())
@@ -216,6 +228,15 @@ impl WorldArtifactInput<'_> {
             } => WorldRecord::CreationReleased {
                 association: creation::copy_association(association)?,
                 custody,
+            },
+            Self::RootAdopted {
+                expected,
+                selected,
+                publishing_incarnation,
+            } => WorldRecord::RootAdopted {
+                expected: expected.materialize()?,
+                selected: selected.materialize()?,
+                publishing_incarnation,
             },
             Self::BranchRetired {
                 head,

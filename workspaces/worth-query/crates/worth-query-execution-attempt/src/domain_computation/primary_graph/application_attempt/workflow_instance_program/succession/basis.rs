@@ -8,7 +8,7 @@ use super::{
     WorkflowLineageCarry, WorthQueryApplicationAttemptDenial,
     WorthQueryApplicationAttemptDenialKind, WorthQueryApplicationObservedFact,
 };
-use crate::domain_computation::runtime_time::WorthQueryRuntimeClock;
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use worth_query_declaration::facade::application_schema::ApplicationOperationMarkerIdentity;
 use worth_query_installation::facade::WorthQueryInstalledApplicationWorkflowSpec;
 impl<
@@ -31,7 +31,7 @@ impl<
         installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
         target: super::WorkflowSuccessionTarget<Schema>,
         support: &crate::domain_computation::primary_graph::program_occurrence::WorthQueryInstalledProgramSupport<Schema>,
-        clock: &WorthQueryRuntimeClock,
+        time: &WorkflowPreparationTime,
     ) -> Result<
         (
             CompiledWorkflowDefinition,
@@ -110,7 +110,7 @@ impl<
             relations: successors,
         });
         let carry =
-            self.observe_fresh_instance_capacity(execution, installed, &fresh, facts, clock)?;
+            self.observe_fresh_instance_capacity(execution, installed, &fresh, facts, time)?;
         Ok((fresh, carry, output_match, predecessor))
     }
 }

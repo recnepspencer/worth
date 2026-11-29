@@ -29,3 +29,16 @@ pub trait WorthQueryAuthenticationAdapter: Send + Sync + 'static {
         scope: &'a WorthQueryRequestScope,
     ) -> WorthQueryAuthenticationFuture<'a>;
 }
+
+/// A protocol whose validation completes on the caller's thread.
+pub trait WorthQuerySynchronousAuthenticationAdapter: Send + Sync {
+    type Credential<'a>;
+
+    fn configuration_identity(&self) -> &str;
+
+    fn validate(
+        &self,
+        credential: Self::Credential<'_>,
+        scope: &WorthQueryRequestScope,
+    ) -> Result<WorthQueryValidatedExternalPrincipal, WorthQueryAuthenticationAdapterFailure>;
+}

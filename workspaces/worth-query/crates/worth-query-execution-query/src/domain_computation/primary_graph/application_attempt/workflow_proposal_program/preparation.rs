@@ -1,4 +1,6 @@
+use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_declaration::facade::{
@@ -104,6 +106,7 @@ where
             )
             .map_err(WorkflowProposalPreparationDenial::Projection)?
             .into_parts();
+        let admitted_time = WorkflowPreparationTime::from_admitted_at(admission.admitted_at());
         let read_set = self
             .application()
             .begin_projected_application_read_attempt_with_request(
@@ -135,7 +138,7 @@ where
                 input_identity,
                 source_identity,
                 captured,
-                &self.application().runtime.authorization_clock,
+                &admitted_time,
             )
             .map_err(WorkflowProposalPreparationDenial::Attempt)
     }

@@ -32,38 +32,26 @@ impl WorthQueryApplicationOutputLineage {
                     (None, None, Some(publication), Some(implementation))
                 }
             };
-        let source = SemanticSource {
-            runtime_authority,
-            schema,
-            scope,
-            output_binding: self
-                .binding_identity(output_binding)
-                .expect("recovered binding is installed"),
+        let source = self
+            .restoration_source(output_binding, runtime_authority, schema, scope)
+            .expect("recovered binding is installed");
+        let coordinate = super::super::ProductCoordinate {
+            occurrence,
+            generation,
         };
         // Recovery supplies an initial prior correspondence, never a newer
         // publication than one already retained for this partition.
         if self
             .partition_index
-            .latest(
-                &source,
-                super::super::ProductCoordinate {
-                    occurrence,
-                    generation,
-                },
-                source_partition_identity,
-            )
+            .latest(&source, coordinate, source_partition_identity)
             .is_some()
         {
             return;
         }
-        if self.partition_index.has_address(
-            &source,
-            super::super::ProductCoordinate {
-                occurrence,
-                generation,
-            },
-            source_partition_identity,
-        ) {
+        if self
+            .partition_index
+            .has_address(&source, coordinate, source_partition_identity)
+        {
             return;
         }
         let records = self
@@ -98,12 +86,7 @@ impl WorthQueryApplicationOutputLineage {
                 ),
             )),
             settlement_identity: super::super::RecordedSettlementIdentity::retain(
-                &source,
-                super::super::ProductCoordinate {
-                    occurrence,
-                    generation,
-                },
-                slot,
+                &source, coordinate, slot,
             ),
             correspondence,
             source_identity,

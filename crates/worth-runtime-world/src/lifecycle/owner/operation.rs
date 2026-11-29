@@ -230,6 +230,12 @@ where
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         if !self.owner_is_present()
+            || (initial_state == RuntimeWorldOperationState::Preparing
+                && self
+                .state
+                .branches
+                .root_recovery_required
+                .load(std::sync::atomic::Ordering::Acquire))
             || close.state() != super::super::close::RuntimeWorldCloseState::Open
         {
             return Err(());

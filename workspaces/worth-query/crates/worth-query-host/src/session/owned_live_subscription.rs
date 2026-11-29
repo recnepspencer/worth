@@ -25,8 +25,8 @@ use super::{QueryBinding, QueryMarker, QueryRow, WorthQueryHostSession};
 /// Closing or retiring the Home on the thread that opened it closes it for
 /// you: afterwards `refresh` refuses `Closed` and dropping it is harmless, so
 /// no drop ordering is owed. Its native lease is pinned to that thread, so a
-/// Home retired on another thread refuses until the subscription is dropped
-/// or polled: [`Self::refresh_owned`] through a detached session closes it.
+/// Home retired on another thread refuses while that subscription remains open.
+/// The refused Home can resume service with the original session and subscription.
 pub type WorthQueryOwnedLiveSubscription<Schema, Intent> =
     WorthQueryTypedLiveSubscription<'static, Schema, Intent>;
 

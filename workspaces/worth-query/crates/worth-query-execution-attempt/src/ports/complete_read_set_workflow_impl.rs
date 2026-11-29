@@ -2,6 +2,7 @@
 //! `CompleteReadSetWorkflowInternalPort`. Never exported on
 //! `worth-query-execution::facade` or Host.
 
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityMarkerIdentity;
 use worth_query_declaration::facade::application_operation::{
@@ -47,7 +48,6 @@ use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkfl
 use crate::domain_computation::primary_graph::{
     PublishedWorkflowDefinitionRef, PublishedWorkflowInstanceRef, WorkflowCapturedInputs,
 };
-use crate::domain_computation::runtime_time::WorthQueryRuntimeClock;
 use crate::ports::WorkflowVocabularyPort;
 
 impl<Schema, Operation, Input, Scope>
@@ -113,7 +113,7 @@ where
         installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
         published: &PublishedWorkflowDefinitionRef,
         identities: &ApplicationMutationIdentities<'_, Schema, Binding>,
-        clock: &WorthQueryRuntimeClock,
+        time: &WorkflowPreparationTime,
     ) -> Result<RequiredWorkflowBirth, WorthQueryApplicationAttemptDenial>
     where
         Binding: ApplicationMutationBinding<Schema, Operation = Operation, Input = Input>,
@@ -125,7 +125,7 @@ where
         Spec: ApplicationWorkflowSpec<Schema = Schema>,
     {
         Self::into_required_workflow_birth::<Binding, Role, Spec>(
-            self, execution, installed, published, identities, clock,
+            self, execution, installed, published, identities, time,
         )
     }
 
@@ -161,7 +161,7 @@ where
         target: PublishedWorkflowDefinitionRef,
         resume_at: &str,
         start_key_identity: [u8; 32],
-        clock: &WorthQueryRuntimeClock,
+        time: &WorkflowPreparationTime,
     ) -> Result<
         PreparedWorkflowInstanceStart<Schema, Operation, Input, Scope>,
         WorthQueryApplicationAttemptDenial,
@@ -179,7 +179,7 @@ where
             target,
             resume_at,
             start_key_identity,
-            clock,
+            time,
         )
     }
 
@@ -190,7 +190,7 @@ where
         predecessor: WorkflowSuccessionTarget<Schema>,
         identities: &ApplicationMutationIdentities<'_, Schema, Binding>,
         support: &WorthQueryInstalledProgramSupport<Schema>,
-        clock: &WorthQueryRuntimeClock,
+        time: &WorkflowPreparationTime,
     ) -> Result<RequiredWorkflowSuccession, WorthQueryApplicationAttemptDenial>
     where
         Binding: ApplicationMutationBinding<Schema, Operation = Operation, Input = Input>,
@@ -208,7 +208,7 @@ where
             predecessor,
             identities,
             support,
-            clock,
+            time,
         )
     }
 
@@ -218,7 +218,7 @@ where
         installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
         published: PublishedWorkflowDefinitionRef,
         start_key_identity: [u8; 32],
-        clock: &WorthQueryRuntimeClock,
+        time: &WorkflowPreparationTime,
     ) -> Result<
         PreparedWorkflowInstanceStart<Schema, Operation, Input, Scope>,
         WorthQueryApplicationAttemptDenial,
@@ -233,7 +233,7 @@ where
             installed,
             published,
             start_key_identity,
-            clock,
+            time,
         )
     }
 
@@ -245,7 +245,7 @@ where
         input_identity: [u8; 32],
         source_identity: Option<[u8; 32]>,
         captured: WorkflowCapturedInputs,
-        clock: &WorthQueryRuntimeClock,
+        time: &WorkflowPreparationTime,
     ) -> Result<
         PreparedWorkflowProposal<Schema, Operation, Input, Scope>,
         WorthQueryApplicationAttemptDenial,
@@ -261,7 +261,7 @@ where
             input_identity,
             source_identity,
             captured,
-            clock,
+            time,
         )
     }
 
@@ -282,7 +282,7 @@ where
         installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
         instance: PublishedWorkflowInstanceRef,
         request_kind: WorkflowTransitionRequestKind,
-        clock: &WorthQueryRuntimeClock,
+        time: &WorkflowPreparationTime,
     ) -> Result<
         PreparedWorkflowAdvance<Schema, Operation, Input, Scope>,
         WorthQueryApplicationAttemptDenial,
@@ -296,7 +296,7 @@ where
             installed,
             instance,
             request_kind,
-            clock,
+            time,
         )
     }
 
@@ -309,7 +309,7 @@ where
         required: &RequiredWorkflowApproval,
         proposal: &PublishedWorkflowProposalRef,
         decision: WorkflowApprovalDecision,
-        clock: &WorthQueryRuntimeClock,
+        time: &WorkflowPreparationTime,
     ) -> Result<
         PreparedWorkflowAdvance<Schema, Operation, Input, Scope>,
         WorthQueryApplicationAttemptDenial,
@@ -319,7 +319,7 @@ where
         Spec: ApplicationWorkflowSpec<Schema = Schema>,
     {
         Self::materialize_workflow_approval::<Capability, Spec>(
-            self, execution, workflow, installed, instance, required, proposal, decision, clock,
+            self, execution, workflow, installed, instance, required, proposal, decision, time,
         )
     }
 

@@ -67,7 +67,9 @@ pub struct WorthQueryApplicationHome<Schema, Program> {
     pub(super) directory: Option<ErasedDirectoryHome>,
     pub(super) checkpoint_limits: worth_store_application::ApplicationHomeCheckpointLimits,
     pub(super) open_disposition: WorthQueryHomeOpenDisposition,
-    pub(super) active_head: Mutex<WorthQueryProductBranch>,
+    pub(crate) scope_access_sequence: Mutex<crate::shared_access::ScopeAccessSequence>,
+    /// Coordinates Home writeback and branch lifecycle with root adoption.
+    pub(super) root_change: Mutex<()>,
     /// Owned sessions and live subscriptions this Home must release on close.
     pub(crate) owned: std::sync::Arc<super::owned_holds::OwnedRuntimeHolds>,
     /// Commit callbacks of this Home and their notifier.
@@ -111,19 +113,25 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
         self.open_disposition
     }
     /// The branch currently targeted by `home.session(...)` and `home.fork_preview(...)`.
-    pub fn active_branch(&self) -> WorthQueryProductBranch {
-        self.with_active_branch(|branch| branch)
+    pub fn active_branch(&self) -> WorthQueryProductBranch
+    where
+        Schema: worth_query_declaration::facade::application_schema::ApplicationSchema,
+    {
+        self.primary_graph().current_world()
     }
 
     pub(crate) fn with_active_branch<R>(
         &self,
         action: impl FnOnce(WorthQueryProductBranch) -> R,
-    ) -> R {
-        let head = self
-            .active_head
+    ) -> R
+    where
+        Schema: worth_query_declaration::facade::application_schema::ApplicationSchema,
+    {
+        let _root_change = self
+            .root_change
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        action(*head)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        action(self.active_branch())
     }
 
     pub fn home_identity(&self) -> Option<worth_foundational::facade::HomeIdentity> {

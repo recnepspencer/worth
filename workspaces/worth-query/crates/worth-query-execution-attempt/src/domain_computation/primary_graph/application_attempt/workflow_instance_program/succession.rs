@@ -1,4 +1,5 @@
 //! Fresh authority for a completed native chain, not a birth or revived instance.
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use super::super::{
     WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationObservedFact,
@@ -159,7 +160,7 @@ where
             Binding,
         >,
         support: &crate::domain_computation::primary_graph::program_occurrence::WorthQueryInstalledProgramSupport<Schema>,
-        clock: &crate::domain_computation::runtime_time::WorthQueryRuntimeClock,
+        time: &WorkflowPreparationTime,
     ) -> Result<RequiredWorkflowSuccession, WorthQueryApplicationAttemptDenial>
     where
         Binding: ApplicationMutationBinding<Schema, Operation = Operation, Input = Input>,
@@ -174,15 +175,13 @@ where
             .succession_capability_identity_bytes::<Binding, Role>()
             .copied()
             .ok_or_else(|| mismatch("succession binding is not installed"))?;
-        if self.admission.installed_capability_identity() != Some(capability)
-            || self.admission.governed_input_identity() != Some(identities.input_identity())
-        {
+        if !self.admits_enrollment_input(capability, identities.input_identity()) {
             return Err(mismatch(
                 "succession requires its exact fresh capability and input",
             ));
         }
         let (compiled, carry, output_match, predecessor) =
-            self.observe_succession_basis(execution, installed, predecessor, support, clock)?;
+            self.observe_succession_basis(execution, installed, predecessor, support, time)?;
         let (instance_identity, identity) = super::intent_identity::succession_identity(
             &compiled,
             predecessor.entity_id(),

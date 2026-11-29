@@ -1,8 +1,7 @@
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use crate::domain_computation::primary_graph::application_attempt::workflow_transition_program::assessment::PreparedWorkflowAssessmentRuntimeExt as _;
 use crate::domain_computation::primary_graph::application_attempt::workflow_transition_program::condition::PreparedWorkflowConditionRuntimeExt as _;
 use crate::domain_computation::primary_graph::application_attempt::workflow_transition_program::operation::settlement::PreparedWorkflowOperationSettlementExt as _;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
+use crate::domain_computation::primary_graph::application_attempt::workflow_phase;
 use super::*;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 
@@ -28,27 +27,12 @@ impl WorthQueryWorkflowAdvanceAdapter {
         let runtime = runtime.runtime_inner();
 
         let phase_request =
-            match phase.execution_request_for(&runtime.runtime.product_runtime) {
+            match workflow_phase::request(phase, runtime, workflow_phase::commit_denial) {
                 Ok(request) => request,
-                Err(cause) => return Ok(WorkflowProgressOutcome::Application(
-                    crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(
-                        cause,
-                    )
-                    .into_commit_outcome()
-                    .landed()
-                    .expect_err("a foreign phase cannot commit"),
-                )),
+                Err(cause) => return Ok(WorkflowProgressOutcome::Application(cause)),
             };
         let execution = &phase_request;
 
-        if let Err(cause) = phase.execution_request_for(&runtime.runtime.product_runtime) {
-            let uncommitted =
-                crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(cause)
-                    .into_commit_outcome()
-                    .landed()
-                    .expect_err("a foreign phase cannot commit");
-            return Ok(WorkflowProgressOutcome::Application(uncommitted));
-        }
         let prepared = prepared.settle(execution, runtime, settlement, source, posture)?;
         Ok(runtime.compare_and_commit_workflow_advance(execution, phase, prepared, idempotency))
     }
@@ -74,27 +58,12 @@ impl WorthQueryWorkflowAdvanceAdapter {
         let runtime = runtime.runtime_inner();
 
         let phase_request =
-            match phase.execution_request_for(&runtime.runtime.product_runtime) {
+            match workflow_phase::request(phase, runtime, workflow_phase::commit_denial) {
                 Ok(request) => request,
-                Err(cause) => return Ok(WorkflowProgressOutcome::Application(
-                    crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(
-                        cause,
-                    )
-                    .into_commit_outcome()
-                    .landed()
-                    .expect_err("a foreign phase cannot commit"),
-                )),
+                Err(cause) => return Ok(WorkflowProgressOutcome::Application(cause)),
             };
         let execution = &phase_request;
 
-        if let Err(cause) = phase.execution_request_for(&runtime.runtime.product_runtime) {
-            let uncommitted =
-                crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(cause)
-                    .into_commit_outcome()
-                    .landed()
-                    .expect_err("a foreign phase cannot commit");
-            return Ok(WorkflowProgressOutcome::Application(uncommitted));
-        }
         let prepared = prepared.settle(execution, runtime, sources)?;
         Ok(runtime.compare_and_commit_workflow_advance(execution, phase, prepared, idempotency))
     }
@@ -137,27 +106,12 @@ impl WorthQueryWorkflowAdvanceAdapter {
         let runtime = runtime.runtime_inner();
 
         let phase_request =
-            match phase.execution_request_for(&runtime.runtime.product_runtime) {
+            match workflow_phase::request(phase, runtime, workflow_phase::commit_denial) {
                 Ok(request) => request,
-                Err(cause) => return Ok(WorkflowProgressOutcome::Application(
-                    crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(
-                        cause,
-                    )
-                    .into_commit_outcome()
-                    .landed()
-                    .expect_err("a foreign phase cannot commit"),
-                )),
+                Err(cause) => return Ok(WorkflowProgressOutcome::Application(cause)),
             };
         let execution = &phase_request;
 
-        if let Err(cause) = phase.execution_request_for(&runtime.runtime.product_runtime) {
-            let uncommitted =
-                crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(cause)
-                    .into_commit_outcome()
-                    .landed()
-                    .expect_err("a foreign phase cannot commit");
-            return Ok(WorkflowProgressOutcome::Application(uncommitted));
-        }
         let custody = runtime
             .resolve_admitted_guarded_workflow_operation_custody(
                 execution,
@@ -199,16 +153,9 @@ impl WorthQueryWorkflowAdvanceAdapter {
         let runtime = runtime.runtime_inner();
 
         let phase_request =
-            match phase.execution_request_for(&runtime.runtime.product_runtime) {
+            match workflow_phase::request(phase, runtime, workflow_phase::commit_denial) {
                 Ok(request) => request,
-                Err(cause) => return WorkflowProgressOutcome::Application(
-                    crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(
-                        cause,
-                    )
-                    .into_commit_outcome()
-                    .landed()
-                    .expect_err("a foreign phase cannot commit"),
-                ),
+                Err(cause) => return WorkflowProgressOutcome::Application(cause),
             };
         let execution = &phase_request;
 

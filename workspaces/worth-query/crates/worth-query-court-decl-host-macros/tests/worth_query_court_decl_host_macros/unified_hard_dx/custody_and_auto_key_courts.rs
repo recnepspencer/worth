@@ -45,7 +45,7 @@ fn continue_preview_recovery_preserves_recovery_custody_on_refusal() {
     let home = open_daymark(&path, &clock);
     {
         let healthy = WorthQueryRequestScope::new(
-            None,
+            Some(clock.now() + std::time::Duration::from_secs(30)),
             WorthQueryCancellationSource::new().token(),
             clock.clone(),
         );

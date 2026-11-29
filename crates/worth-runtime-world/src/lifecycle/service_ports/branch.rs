@@ -8,6 +8,23 @@ pub struct RuntimeWorldBranchPort {
     owner: Weak<dyn RuntimeWorldBranchService + Send + Sync>,
 }
 impl RuntimeWorldBranchPort {
+    /// The installed root selector. This observation retains no history or lease.
+    pub fn root_product_occurrence(&self) -> Option<crate::identity::ProductBranchIncarnation> {
+        self.owner.upgrade()?.root_product_occurrence()
+    }
+
+    /// Select the candidate's actual branch reference under both exact heads.
+    pub fn adopt_product_root(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        expected: &crate::branch::ProductBranchObservation,
+        candidate: &crate::branch::ProductBranchObservation,
+    ) -> Result<(), super::super::ProductRootAdoptionDenial> {
+        self.service()
+            .map_err(|_| super::super::ProductRootAdoptionDenial::OwnerUnavailable)?
+            .adopt_product_root(request, expected, candidate)
+    }
+
     /// Burn a descriptive name coordinate from the actual branch-incarnation
     /// issuer. Creation reserves its destination later from that same issuer;
     /// its durable original therefore bounds every name used for owner effects.
@@ -185,4 +202,17 @@ impl RuntimeWorldBranchPort {
             .retire_product_branch_with_request(observed, execution)
             .map_err(super::super::RuntimeWorldServiceDenial::Denied)
     }
+}
+
+#[derive(Debug)]
+pub enum ProductRootAdoptionDenial {
+    OwnerUnavailable,
+    Busy,
+    RootReplaced,
+    HeadMoved,
+    CandidateSourceMismatch,
+    Stopped(worth_execution::MapKernelStop),
+    Branch(crate::branch::RuntimeWorldBranchAdmissionDenial),
+    Durable(crate::durability::WorldDurableMediumDenial),
+    RecoveryRequired,
 }

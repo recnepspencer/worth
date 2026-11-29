@@ -3,6 +3,7 @@ use super::*;
 use worth_query_host::facade::{
     WorthQueryApplicationHomeCheckpointLimits as Limits,
     WorthQueryApplicationHomeCloseOutcome as Close,
+    WorthQueryApplicationHomeCloseReport as Report,
 };
 type Home = worth_query_host::facade::WorthQueryApplicationHome<
     fixture::schema::HomeIdentitySchema,
@@ -65,10 +66,10 @@ fn close_checkpoint_uses_host_allowance_with_an_ordinary_close_caller() {
         .close(&request)
         .unwrap_or_else(|refused| opening_failed("Host-funded close", &refused));
     match closed.outcome() {
-        Close::Closed { checkpoint, .. } => {
+        Report::Directory(Close::Closed { checkpoint, .. }) => {
             assert_eq!(checkpoint.as_ref().unwrap().covered().0, 41)
         }
-        Close::CloseRefused { .. } => {
+        _ => {
             panic!("Closed must retain actual completed checkpoint reporting")
         }
     }
@@ -91,7 +92,7 @@ fn close_checkpoint_exhaustion_reports_failure_and_preserves_journal_reopen() {
         .close(&request)
         .unwrap_or_else(|refused| opening_failed("tiny Host close", &refused));
     match closed.outcome() {
-        Close::Closed { checkpoint, .. } => {
+        Report::Directory(Close::Closed { checkpoint, .. }) => {
             // The Home's one-unit maintenance allowance stops capture with its
             // typed work stop; close still completes.
             assert!(
@@ -99,7 +100,7 @@ fn close_checkpoint_exhaustion_reports_failure_and_preserves_journal_reopen() {
                 "failed upkeep reports its typed work stop: {checkpoint:?}"
             )
         }
-        Close::CloseRefused { .. } => {
+        _ => {
             panic!("checkpoint exhaustion cannot refuse otherwise lawful close")
         }
     }
@@ -151,11 +152,11 @@ fn close_succeeded(home: Home, request: &worth_execution::ExecutionRequest<'_, '
         .close(request)
         .unwrap_or_else(|refused| opening_failed("capture-state close", &refused));
     match closed.outcome() {
-        Close::Closed { checkpoint, .. } => {
+        Report::Directory(Close::Closed { checkpoint, .. }) => {
             checkpoint
                 .as_ref()
                 .expect("actual Host-funded capture succeeds");
         }
-        Close::CloseRefused { .. } => panic!("actual release must complete"),
+        _ => panic!("actual Directory release must complete"),
     }
 }

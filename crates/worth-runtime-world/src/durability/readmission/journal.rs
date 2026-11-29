@@ -122,6 +122,14 @@ impl WorldCheckpointImage {
                 association,
                 custody,
             } => self.admit_creation_release(association, *custody, position, digest, execution)?,
+            WorldRecord::RootAdopted { .. } => {
+                insert(
+                    &mut self.root_adoptions,
+                    &position,
+                    &(record.clone(), digest),
+                    execution,
+                )?;
+            }
             WorldRecord::BranchRetired { .. } => {
                 self.collect_branch_retirement(record.clone(), position, digest, execution)?
             }

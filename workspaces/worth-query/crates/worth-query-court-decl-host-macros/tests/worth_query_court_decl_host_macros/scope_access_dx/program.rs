@@ -119,17 +119,22 @@ fn seed(
 }
 
 pub fn open(path: &std::path::Path) -> BoardHome {
+    WorthQueryApplicationHome::open_directory(path, config())
+        .unwrap_or_else(|denial| panic!("board Home opens: {denial}"))
+}
+
+pub fn open_memory() -> BoardHome {
+    WorthQueryApplicationHome::open_memory(config()).expect("Memory board Home opens")
+}
+
+fn config() -> WorthQueryHomeConfig<'static, BoardSchema, BoardProgram> {
     let build = ApplicationBuildIdentity::parse("5c5c5c5c-5c5c-4c5c-8c5c-5c5c5c5c5c5c").unwrap();
     let runtime = BoardRuntime::new(
         project_access::ScopeGrantHandler,
         project_access::ScopeRevokeHandler,
     );
-    WorthQueryApplicationHome::open_directory(
-        path,
-        WorthQueryHomeConfig::new(build, (runtime,))
-            .with_initial_state(|_, graph, installed| seed(graph, installed)),
-    )
-    .unwrap_or_else(|denial| panic!("board Home opens: {denial}"))
+    WorthQueryHomeConfig::new(build, (runtime,))
+        .with_initial_state(|_, graph, installed| seed(graph, installed))
 }
 
 pub fn owner(home: &BoardHome) -> WorthQueryAuthenticatedExternalPrincipal<BoardSchema> {

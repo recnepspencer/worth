@@ -46,7 +46,17 @@ pub struct Principal;
 impl Entity for Principal {
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalIdentity,);
-    type Relations = ();
+    type Relations = (AccountOwner,);
+}
+pub struct AccountOwner;
+impl Relation for AccountOwner {
+    const NAME: &'static str = "AccountOwner";
+    type To = Account;
+}
+impl AccountOwner {
+    pub fn reference() -> ApplicationRelationRef<super::HomeIdentitySchema, Self, Principal, Account> {
+        relation(HomeRecords, Principal, Self)
+    }
 }
 pub struct Account;
 impl Entity for Account {

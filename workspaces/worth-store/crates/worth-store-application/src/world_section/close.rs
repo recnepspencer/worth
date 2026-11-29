@@ -96,7 +96,7 @@ where
     T: Copy + Ord + Send + Sync + 'static,
 {
     home: WorldReadmittedApplicationHome<D, I, E, Ctx, T>,
-    reason: crate::ApplicationHomeCloseDenial,
+    reason: std::sync::Arc<crate::ApplicationHomeCloseDenial>,
 }
 impl<D, I, E, Ctx, T> WorldHomeCloseRefused<D, I, E, Ctx, T>
 where
@@ -109,10 +109,13 @@ where
     pub fn reason(&self) -> &crate::ApplicationHomeCloseDenial {
         &self.reason
     }
+    pub fn shared_reason(&self) -> std::sync::Arc<crate::ApplicationHomeCloseDenial> {
+        self.reason.clone()
+    }
     pub fn posture(&self) -> WorldHomeClosePosture {
         let actual = self.home.world.lifecycle_observation();
         if matches!(
-            self.reason,
+            self.reason.as_ref(),
             crate::ApplicationHomeCloseDenial::World(
                 worth_runtime_world::facade::RuntimeWorldServiceDenial::OwnerUnavailable(_)
             )
@@ -163,33 +166,51 @@ where
             .map(|sealed| sealed.finish_close(request))
     }
 
+    /// Complete the final original World admission before the Host releases
+    /// its serving handles. A refusal in this phase leaves World open.
+    pub fn begin_world_seal(
+        &mut self,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<(), crate::ApplicationHomeCloseDenial> {
+        if self.world.lifecycle_observation() != RuntimeWorldOwnerLifecycleObservation::Open {
+            return Ok(());
+        }
+        crate::close::posture::interrupted(request)
+            .map_err(crate::ApplicationHomeCloseDenial::Execution)?;
+        self.home
+            .context
+            .world_publications
+            .settle_for_close(&self.home.context.serving);
+        self.prepare_composite_close(request)
+    }
+
     pub fn seal_world(
         mut self,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<WorldSealedApplicationHome, WorldHomeCloseRefused<D, I, E, Ctx, T>> {
         if self.home.context.world_close_report.is_none() {
-            if let Err(cause) = crate::close::posture::interrupted(request) {
+            if let Err(reason) = self.begin_world_seal(request) {
                 return Err(WorldHomeCloseRefused {
                     home: self,
-                    reason: crate::ApplicationHomeCloseDenial::Execution(cause),
+                    reason: reason.into(),
                 });
             }
-            // Stop and observe accepted work outside World's admission locks. The
-            // actual World close then rechecks these SAME slots under its existing
-            // operation gate, so another admission cannot race check and seal.
-            self.home
+            if let Some(store) = self
+                .home
                 .context
-                .world_publications
-                .settle_for_close(&self.home.context.serving);
-            if let Err(reason) = self.prepare_composite_close(request) {
-                return Err(WorldHomeCloseRefused { home: self, reason });
+                .historical_bases
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .as_ref()
+            {
+                store.clear_cached_memberships();
             }
             let report = match self.world.lifecycle_port().close(request, &self.world) {
                 Ok(report) => report,
                 Err(cause) => {
                     return Err(WorldHomeCloseRefused {
                         home: self,
-                        reason: crate::ApplicationHomeCloseDenial::World(cause),
+                        reason: crate::ApplicationHomeCloseDenial::World(cause).into(),
                     })
                 }
             };
@@ -201,7 +222,8 @@ where
                 Err(cause) => {
                     return Err(WorldHomeCloseRefused {
                         home: self,
-                        reason: crate::ApplicationHomeCloseDenial::WorldResultSnapshot(cause),
+                        reason: crate::ApplicationHomeCloseDenial::WorldResultSnapshot(cause)
+                            .into(),
                     })
                 }
             }
@@ -215,12 +237,15 @@ where
                 Ok(worth_runtime_world::facade::RuntimeWorldResultSnapshotCleanupProgress::Complete(_)) => break,
                 Err(cause) => return Err(WorldHomeCloseRefused {
                     home: self,
-                    reason: crate::ApplicationHomeCloseDenial::WorldResultSnapshot(cause),
+                    reason: crate::ApplicationHomeCloseDenial::WorldResultSnapshot(cause).into(),
                 }),
             }
         }
         if let Err(reason) = checkpoint::settle_before_world_drop(&mut self, request) {
-            return Err(WorldHomeCloseRefused { home: self, reason });
+            return Err(WorldHomeCloseRefused {
+                home: self,
+                reason: reason.into(),
+            });
         }
         if self.home.context.world_origin_retirement.is_none() {
             match self.world.retire_checkpoint_origin(request, self.home.relational().runtime()) {
@@ -230,7 +255,7 @@ where
                 }
                 Err(cause) => return Err(WorldHomeCloseRefused {
                     home: self,
-                    reason: crate::ApplicationHomeCloseDenial::WorldCheckpointOrigin(cause),
+                    reason: crate::ApplicationHomeCloseDenial::WorldCheckpointOrigin(cause).into(),
                 }),
             }
         }
@@ -240,7 +265,7 @@ where
                 Err((signal, cause)) => {
                     self.standalone_signal = Some(signal);
                     return Err(WorldHomeCloseRefused {home:self,reason:crate::ApplicationHomeCloseDenial::Bridge(
-                        worth_runtime_bridge::facade::BridgeHomeRetirementDenial::AuthoredSignal(Box::new(cause)))});
+                        worth_runtime_bridge::facade::BridgeHomeRetirementDenial::AuthoredSignal(Box::new(cause))).into()});
                 }
             }
         }
@@ -272,7 +297,7 @@ where
                         world_cleanup: Some(cleanup),
                         composition,
                     },
-                    reason: crate::ApplicationHomeCloseDenial::WorldOwnerRetirement(cause),
+                    reason: crate::ApplicationHomeCloseDenial::WorldOwnerRetirement(cause).into(),
                 })
             }
         }

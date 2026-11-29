@@ -296,3 +296,55 @@ fn old_executed_phase_drop_cannot_release_a_new_publication_claim() {
         })
         .expect("fixture owner admits its advancement");
 }
+
+#[test]
+fn completion_execution_unwind_releases_the_publication_claim_for_retry() {
+    let world = installed_world();
+    let dispatched = world.commit_dispatch(155, "completion-unwind");
+    let record = dispatched.dispatch_outbox().unwrap();
+    let envelope = signed_envelope(record, [0xd5; 32], record.payload(), false);
+    let request = worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope();
+    let provider = world
+        .application
+        .runtime_for_test()
+        .primary_provider_for_test()
+        .clone();
+    let maximum = std::num::NonZeroUsize::MIN;
+    assert!(provider.inbound_reconstruction_page(maximum).is_ok());
+    let fired = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let fire = Arc::clone(&fired);
+    let inspection = Arc::clone(&provider);
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        worth_execution::with_request_consult_observer_for_test(
+            move |_| {
+                if inspection.inbound_reconstruction_page(maximum).is_err()
+                    && !fire.swap(true, std::sync::atomic::Ordering::Relaxed)
+                {
+                    panic!("unwind inside execution after the completion claim");
+                }
+            },
+            || {
+                world
+                    .application
+                    .receive_inbound_occurrence(&world.verifier, &envelope, &request)
+            },
+        )
+    }));
+    assert!(fired.load(std::sync::atomic::Ordering::Relaxed));
+    assert!(provider.inbound_reconstruction_page(maximum).is_ok());
+    let receipt = world
+        .application
+        .receive_inbound_occurrence(&world.verifier, &envelope, &request)
+        .unwrap();
+    assert_eq!(receipt.posture(), Posture::Performed);
+    world
+        .application
+        .with_host_advancement(|phase| {
+            let host = phase.test_host_request_for_test();
+            assert_eq!(
+                completion_records(&host.borrowed_request_for_test(), &world),
+                1
+            );
+        })
+        .unwrap();
+}

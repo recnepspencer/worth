@@ -41,20 +41,18 @@ where
         ),
     };
     query
-        .map(|query| {
-            let active_head = std::sync::Mutex::new(query.runtime().current_world());
-            WorthQueryApplicationHome {
-                query,
-                directory: None,
-                checkpoint_limits: request.checkpoint_limits,
-                open_disposition: WorthQueryHomeOpenDisposition::Created,
-                active_head,
-                owned: std::sync::Arc::default(),
-                commit_watch: std::sync::Arc::default(),
-                durable_historical_bases: std::sync::OnceLock::new(),
-                memory_historical_bases: std::sync::OnceLock::new(),
-                retained_branch_custody: std::sync::Mutex::default(),
-            }
+        .map(|query| WorthQueryApplicationHome {
+            query,
+            directory: None,
+            checkpoint_limits: request.checkpoint_limits,
+            open_disposition: WorthQueryHomeOpenDisposition::Created,
+            scope_access_sequence: std::sync::Mutex::default(),
+            root_change: std::sync::Mutex::default(),
+            owned: std::sync::Arc::default(),
+            commit_watch: std::sync::Arc::default(),
+            durable_historical_bases: std::sync::OnceLock::new(),
+            memory_historical_bases: std::sync::OnceLock::new(),
+            retained_branch_custody: std::sync::Mutex::default(),
         })
         .map_err(|cause| Refused::from_phase(Phase::Preparation(cause)))
 }

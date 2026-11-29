@@ -81,6 +81,7 @@ pub enum WorthQueryInboundPublicationDenial {
     CompletionPreparation(crate::domain_computation::primary_graph::provider::WorthQueryInboundCompletionPreparationDenial),
     TerminalIndexUnavailable,
     CorrelationAlreadyOwned,
+    PublicationPermit,
 }
 
 #[must_use = "retain World completion outcome until terminal custody is settled"]

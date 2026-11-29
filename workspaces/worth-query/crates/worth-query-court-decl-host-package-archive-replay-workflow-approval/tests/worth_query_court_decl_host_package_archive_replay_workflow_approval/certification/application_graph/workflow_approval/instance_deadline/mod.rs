@@ -141,11 +141,8 @@ fn a_step_performed_in_time_replays_after_the_deadline() {
 }
 
 #[test]
-fn an_operation_admitted_in_time_is_refused_at_commit_after_the_deadline() {
-    assert_eq!(
-        overdue_operation(93_300, |time| time.advance(DEADLINE)),
-        Ok(WorthQueryApplicationCommitDenialKind::WorkflowSettlementDenied { kind: ELAPSED }),
-    );
+fn an_operation_commits_after_the_deadline_using_its_admitted_instant() {
+    commit_operation_after_deadline(93_300);
 }
 
 #[test]
@@ -211,9 +208,7 @@ fn a_successor_keeps_the_earlier_deadline_and_an_overdue_source_cannot_migrate()
     let _ended = cancelled(cancel_instance(&application, successor, 93_422));
 }
 
-/// Trusted time that cannot be read admits nothing: authorization refuses a
-/// new step, and the approval behind an operation admitted in time, before
-/// any deadline is judged against an unknown instant.
+/// A new step cannot admit an instant while the trusted clock is unavailable.
 #[test]
 fn an_unreadable_trusted_clock_admits_no_step() {
     let (time, application, _, instance) = deadline_instance(93_500);
@@ -229,8 +224,4 @@ fn an_unreadable_trusted_clock_admits_no_step() {
         Ok(WorkflowProposalOutcome::Published(_)) => {}
         other => panic!("a readable clock admits the step again: {other:?}"),
     }
-    assert_eq!(
-        overdue_operation(93_600, |time| time.set_unavailable(true)),
-        Err(WorthQueryApplicationAttemptDenialKind::WorkflowTrustedTimeUnavailable),
-    );
 }

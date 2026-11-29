@@ -91,24 +91,18 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
             .runtime
             .primary_graph()
             .ok_or(Denial::BasisUnavailable)?;
-        let current_basis = self.product().selected_commit() == data.product().selected_commit();
         let record = graph
             .integration_handle()
             .with_runtime(&execution, |runtime| {
-                governed_record::observe(
+                observe_record(
                     &execution,
                     runtime,
-                    data.application_basis().snapshot_handle(),
                     graph.layout().workflow(),
-                    data.product().product_branch(),
+                    self,
+                    data,
                     target.instance,
-                    current_basis,
                     target.lineage,
-                    workflow.program_revision(),
-                    self.application()
-                        .installed_program_support()
-                        .ok_or(Denial::PolicyMismatch)?,
-                    workflow.resources(),
+                    workflow,
                 )
             })?;
         if &record.original_start_revision != original.original_start_revision() {
@@ -128,6 +122,41 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         )?;
         Ok(project_record(record, data, audit))
     }
+}
+
+pub(super) fn observe_record<Schema, Spec>(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    runtime: &worth_relational::facade::runtime::RelationalRuntime,
+    layout: &crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout,
+    authority: &WorthQuerySelectedProductOperation<'_, Schema>,
+    data: &WorthQuerySelectedProductOperation<'_, Schema>,
+    instance: EntityId,
+    lineage: EntityId,
+    workflow: &worth_query_installation::facade::WorthQueryInstalledApplicationWorkflowSpec<
+        Schema,
+        Spec,
+    >,
+) -> Result<governed_record::WorkflowRecord, Denial>
+where
+    Schema: ApplicationSchema,
+    Spec: ApplicationWorkflowSpec<Schema = Schema>,
+{
+    governed_record::observe(
+        execution,
+        runtime,
+        data.application_basis().snapshot_handle(),
+        layout,
+        data.product().product_branch(),
+        instance,
+        authority.product().selected_commit() == data.product().selected_commit(),
+        lineage,
+        workflow.program_revision(),
+        authority
+            .application()
+            .installed_program_support()
+            .ok_or(Denial::PolicyMismatch)?,
+        workflow.resources(),
+    )
 }
 
 pub(super) fn project_record<Schema: ApplicationSchema>(

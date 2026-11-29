@@ -59,10 +59,10 @@ enum LiveApplication<'application, Schema> {
 }
 
 impl<Schema> LiveApplication<'_, Schema> {
-    fn runtime(&self) -> &WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+    fn belongs_to(&self, application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>) -> bool {
         match self {
-            Self::Borrowed(runtime) => runtime,
-            Self::Kept(keepalive) => keepalive.application(),
+            Self::Borrowed(runtime) => std::ptr::eq(*runtime, application),
+            Self::Kept(keepalive) => keepalive.belongs_to(application),
         }
     }
 }
@@ -102,15 +102,13 @@ where
         self,
         keepalive: WorthQueryLiveRuntimeKeepalive<Schema>,
     ) -> Result<WorthQueryOwnedApplicationWholeResultLiveSubscription<Schema, Intent>, Self> {
-        if !std::ptr::eq(keepalive.application(), self.application.runtime()) {
-            return Err(self);
-        }
         let Self {
             application,
             branch,
             lease,
         } = self;
-        match lease.into_shared(keepalive.live_backing()) {
+        let access = keepalive.clone();
+        match lease.into_shared(std::sync::Arc::new(move || access.live_backing())) {
             Ok(lease) => Ok(WorthQueryApplicationWholeResultLiveSubscription {
                 application: LiveApplication::Kept(keepalive),
                 branch,
@@ -121,6 +119,42 @@ where
                 branch,
                 lease,
             }),
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn park_runtime_alias(&self) -> bool {
+        match &self.application {
+            LiveApplication::Kept(keepalive) => keepalive.park(),
+            LiveApplication::Borrowed(_) => false,
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn restore_runtime_alias(&self, original: &dyn std::any::Any) {
+        if let LiveApplication::Kept(keepalive) = &self.application {
+            keepalive.restore(original);
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn park_publication(
+        &self,
+        publication: &mut worth_query_execution::facade::primary_graph::WorthQueryCommittedProductPublication,
+    ) -> bool {
+        match &self.application {
+            LiveApplication::Kept(keepalive) => keepalive.park_publication(publication),
+            LiveApplication::Borrowed(_) => false,
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn restore_publication(
+        &self,
+        publication: &mut worth_query_execution::facade::primary_graph::WorthQueryCommittedProductPublication,
+    ) {
+        if let LiveApplication::Kept(keepalive) = &self.application {
+            keepalive.restore_publication(publication);
         }
     }
 
@@ -162,7 +196,7 @@ where
         >,
         WorthQueryApplicationLiveNextDenial,
     > {
-        if !std::ptr::eq(self.application.runtime(), fresh_request.application) {
+        if !self.application.belongs_to(fresh_request.application) {
             return Err(WorthQueryApplicationLiveNextDenial::ForeignApplication);
         }
         if self.branch != fresh_request.branch {
@@ -249,7 +283,7 @@ where
         >,
         WorthQueryApplicationLiveNextDenial,
     > {
-        if !std::ptr::eq(self.application.runtime(), fresh_request.application) {
+        if !self.application.belongs_to(fresh_request.application) {
             return Err(WorthQueryApplicationLiveNextDenial::ForeignApplication);
         }
         if self.branch != fresh_request.branch {
@@ -258,16 +292,14 @@ where
         if let Some(outcome) = self.lease.observe_interruption(fresh_request.scope) {
             return Ok(outcome);
         }
-        let binding = self
+        let binding = fresh_request
             .application
-            .runtime()
             .installed_schema()
             .installed_query_binding::<Binding<Schema, Intent>>()
             .map_err(WorthQueryApplicationLiveNextDenial::BindingInstallation)?;
         use worth_query_execution::facade::primary_graph::WorthQueryProductBranchAdmissionDenial as Selection;
-        let selected = match self
+        let selected = match fresh_request
             .application
-            .runtime()
             .on_branch(fresh_request.branch)
             .select(phase)
         {

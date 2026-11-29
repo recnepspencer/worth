@@ -39,6 +39,19 @@ where
         let _operation = self
             .reserve_creation_operation()
             .map_err(|()| RuntimeWorldBranchRetirementDenial::OwnerUnavailable)?;
+        let _root_movement = self
+            .state
+            .branches
+            .root_movement
+            .try_lock()
+            .map_err(|_| RuntimeWorldBranchRetirementDenial::OwnerUnavailable)?;
+        if self
+            .state
+            .branches
+            .is_adopted_root(observed.lifecycle_incarnation())
+        {
+            return Err(RuntimeWorldBranchRetirementDenial::OwnerUnavailable);
+        }
         execution
             .consult()
             .map_err(RuntimeWorldBranchRetirementDenial::Request)?;

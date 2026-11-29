@@ -24,51 +24,13 @@ impl<Schema: ApplicationSchema, Program: 'static>
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<WorthQueryApplicationHomeClosed, Self> {
         match *self.custody {
-            CloseCustody::MemoryLifecycleRequired(home) => Self::retry_home_close(home, request),
-            CloseCustody::WorldAdmission {
-                query,
-                home,
-                checkpoint_limits,
-                open_disposition,
-                active_head,
-                cause: _,
-            }
-            | CloseCustody::QueryAdmission {
-                query,
-                home,
-                checkpoint_limits,
-                open_disposition,
-                active_head,
-                cause: _,
-            } => Self::retry_home_close(
-                WorthQueryApplicationHome {
-                    query,
-                    directory: Some(ErasedDirectoryHome::new(home)),
-                    checkpoint_limits,
-                    open_disposition,
-                    active_head: std::sync::Mutex::new(active_head),
-                    owned: std::sync::Arc::default(),
-                    commit_watch: std::sync::Arc::default(),
-                    durable_historical_bases: std::sync::OnceLock::new(),
-                    memory_historical_bases: std::sync::OnceLock::new(),
-                    retained_branch_custody: std::sync::Mutex::default(),
-                },
-                request,
-            ),
-            CloseCustody::World {
-                query,
-                home,
-                checkpoint_limits,
-                open_disposition,
-                active_head,
-            } => Self::retry_world_close(
-                query,
-                home,
-                checkpoint_limits,
-                open_disposition,
-                active_head,
-                request,
-            ),
+            CloseCustody::WorldAdmission { home, .. }
+            | CloseCustody::QueryAdmission { home, .. } => home.close(request),
+            CloseCustody::World { query, home } => match home.try_seal_world(request) {
+                Ok(home) => retirement::finish_after_world(query, home, request),
+                Err(home) => Err(Self::from_custody(CloseCustody::World { query, home })),
+            },
+            CloseCustody::MemoryWorld { query, .. } => memory::finish(query, request),
             CloseCustody::QueryRetirement {
                 query,
                 home,
@@ -84,35 +46,6 @@ impl<Schema: ApplicationSchema, Program: 'static>
                 posture,
                 retired_query,
             } => Self::retry_released_query_close(posture, retired_query, request),
-        }
-    }
-
-    #[inline(never)]
-    fn retry_home_close(
-        home: WorthQueryApplicationHome<Schema, Program>,
-        request: &ExecutionRequest<'_, '_>,
-    ) -> Result<WorthQueryApplicationHomeClosed, Self> {
-        home.close(request)
-    }
-
-    #[inline(never)]
-    fn retry_world_close(
-        query: WorthQueryPreparedHomeQuery<Schema, Program>,
-        home: WorldHomeCloseRefused<(), (), (), (), ()>,
-        checkpoint_limits: ApplicationHomeCheckpointLimits,
-        open_disposition: WorthQueryHomeOpenDisposition,
-        active_head: worth_query_execution::facade::product::WorthQueryProductBranch,
-        request: &ExecutionRequest<'_, '_>,
-    ) -> Result<WorthQueryApplicationHomeClosed, Self> {
-        match home.try_seal_world(request) {
-            Ok(home) => retirement::finish_after_world(query, home, request),
-            Err(home) => Err(Self::from_custody(CloseCustody::World {
-                query,
-                home,
-                checkpoint_limits,
-                open_disposition,
-                active_head,
-            })),
         }
     }
 

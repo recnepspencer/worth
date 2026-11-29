@@ -1787,7 +1787,7 @@ dispositions retain their separate authority.
 - **Steps.** One instance lineage shares one step budget, despite the `_per_instance` in the ceiling's name: a successor counts the steps its sources took. Recorded steps still replay and the instance can still be canceled after the budget is spent. Ending other instances frees nothing for it.
 - **Evidence.** When accepting evidence would exceed the ceiling, the instance stays awaiting. It can still be canceled or navigate without new evidence.
 - **Live instances.** A new start is refused when the definition lineage already holds the maximum. A retry of a recorded start still replays. Canceling or completing an instance frees room.
-- **Deadline.** The deadline is whole, nonzero milliseconds of trusted time from the start, measured on the installed clock. A successor keeps the earlier of its source's deadline and its own. After it elapses, the instance takes no further step, migration, or fork continuation; it can still be canceled. If the clock cannot be read, the step is refused with `WorkflowTrustedTimeUnavailable`. A late step that reaches commit after the deadline surfaces as the commit denial kind `WorkflowSettlementDenied { kind }`.
+- **Deadline.** The deadline is whole, nonzero milliseconds of trusted time from the start, measured on the installed clock. A successor keeps the earlier of its source's deadline and its own. A fresh step, migration, or fork continuation must be admitted before the deadline. Publication uses that operation’s admitted preparation instant. Cancellation remains available after the deadline. A step requiring deadline admission refuses with `WorkflowTrustedTimeUnavailable` if the installed clock cannot be read.
 
 ## Observations and notifications
 

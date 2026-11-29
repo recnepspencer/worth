@@ -129,18 +129,12 @@ pub fn validate_elevation_currentness<Schema>(
     }
 }
 
-/// A workflow step prepared before its instance's deadline still commits only
-/// while the deadline lies ahead on the installed clock.
-pub fn validate_workflow_deadline<Schema>(
-    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    deadline: Option<u64>,
+/// The workflow cutoff uses the instant admitted during preparation.
+pub fn validate_workflow_deadline(
+    deadline: Option<super::super::super::super::workflow_deadline::WorkflowDeadline>,
 ) -> Result<(), WorthQueryApplicationCommitOutcome> {
     deadline.map_or(Ok(()), |deadline| {
-        super::super::super::super::workflow_deadline::ensure_before(
-            &application.runtime.authorization_clock,
-            deadline,
-        )
-        .map_err(|denial| {
+        deadline.check().map_err(|denial| {
             WorthQueryApplicationCommitOutcome::Denied(
                 WorthQueryApplicationCommitDenial::workflow_settlement_denied(&denial),
             )

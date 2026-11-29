@@ -33,6 +33,7 @@ mod native_creation_source;
 mod native_fork_denial;
 mod retained_source;
 mod retirement;
+mod root_adoption;
 
 impl<D, I, E, Ctx, T> RuntimeWorldOwnerRoot<D, I, E, Ctx, T>
 where
@@ -41,7 +42,13 @@ where
     T: Copy + Ord + Send + Sync + 'static,
 {
     fn branch_service_is_available(&self) -> bool {
-        if !self.owner_is_present() {
+        if !self.owner_is_present()
+            || self
+                .state
+                .branches
+                .root_recovery_required
+                .load(std::sync::atomic::Ordering::Acquire)
+        {
             return false;
         }
         let bootstrap = self

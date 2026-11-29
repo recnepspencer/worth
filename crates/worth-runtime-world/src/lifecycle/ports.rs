@@ -219,6 +219,14 @@ pub(crate) trait RuntimeWorldObservationService:
 pub(crate) trait RuntimeWorldBranchService:
     super::availability::RuntimeWorldAvailability
 {
+    fn root_product_occurrence(&self) -> Option<crate::identity::ProductBranchIncarnation>;
+    fn adopt_product_root(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        expected: &ProductBranchObservation,
+        candidate: &ProductBranchObservation,
+    ) -> Result<(), super::ProductRootAdoptionDenial>;
+
     fn with_home_program_binding(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,

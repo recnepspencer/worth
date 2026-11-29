@@ -1,3 +1,4 @@
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 pub mod admission;
 pub mod navigation;
 pub mod proposal;
@@ -21,7 +22,7 @@ where
         installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
         instance: super::super::PublishedWorkflowInstanceRef,
         request_kind: WorkflowTransitionRequestKind,
-        clock: &crate::domain_computation::runtime_time::WorthQueryRuntimeClock,
+        time: &WorkflowPreparationTime,
     ) -> Result<
         PreparedWorkflowAdvance<Schema, Operation, Input, Scope>,
         WorthQueryApplicationAttemptDenial,
@@ -178,7 +179,7 @@ where
         // A step recorded before the budget is spent or the deadline passes
         // still replays after it.
         let allowance = match observed.ensure_step_left().and_then(|allowance| {
-            self.bind_workflow_deadline(execution, clock, &layout, instance.entity_id())
+            self.bind_workflow_deadline(execution, time, &layout, instance.entity_id())
                 .map(|_| allowance)
         }) {
             Ok(allowance) => allowance,

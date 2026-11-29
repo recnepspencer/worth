@@ -131,7 +131,51 @@ fn an_app_retires_its_home_with_an_owned_session_and_live_subscription_open() {
 }
 
 #[test]
-fn a_detached_refresh_closes_a_subscription_pinned_to_another_thread_so_retirement_completes() {
+fn close_refusal_resumes_the_original_session_and_live_subscription() {
+    use worth_query_host::facade::{
+        WorthQueryApplicationHomeClosePhase, WorthQueryHomeClosePolicyRefused,
+    };
+    let path = temp_home_path("owned-session-close-refusal");
+    let clock = WorthQueryAdmissionClock::system();
+    let home = open_daymark(&path, &clock);
+    let session = home.session(owner(&home, &clock)).into_owned();
+    let mut ready = session
+        .subscribe(LiveReadyTasks {
+            project: 1,
+            priority: None,
+            due_before: None,
+        })
+        .unwrap();
+    assert_eq!(keys(ready.current().unwrap()), vec![1, 3]);
+
+    let blocker = home.runtime().clone();
+    let Err(WorthQueryHomeClosePolicyRefused::Close(refusal)) =
+        home.close_with_policy(DEFAULT_HOST_EXECUTION_POLICY)
+    else {
+        panic!("the external runtime alias must block Query retirement");
+    };
+    assert_eq!(
+        refusal.phase(),
+        WorthQueryApplicationHomeClosePhase::QueryAdmission
+    );
+    let home = refusal
+        .resume()
+        .expect("the pre-seal refusal preserves service");
+    drop(blocker);
+
+    session.run(set_state(1, "DONE")).unwrap();
+    assert_eq!(
+        keys(ready.refresh_owned(&session).unwrap().unwrap()),
+        vec![2, 3]
+    );
+    ready.close().unwrap();
+    home.close_clean()
+        .expect("the Home closes after releasing the subscription");
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn a_cross_thread_close_refusal_preserves_the_session_and_native_subscription() {
     use std::sync::mpsc::channel;
     let path = temp_home_path("owned-cross-thread");
     let clock = WorthQueryAdmissionClock::system();
@@ -152,21 +196,14 @@ fn a_detached_refresh_closes_a_subscription_pinned_to_another_thread_so_retireme
                 .unwrap();
             opened_tx.send(()).unwrap();
             poll_rx.recv().unwrap();
-            let refused = ready.refresh_owned(&session);
-            closed_tx
-                .send(matches!(
-                    refused,
-                    Err(WorthQueryTypedLiveRefreshDenial::Closed)
-                ))
-                .unwrap();
-            poll_rx.recv().unwrap();
-            drop(ready);
+            assert!(ready.refresh_owned(&session).unwrap().is_none());
+            ready.close().unwrap();
+            closed_tx.send(()).unwrap();
         }
     });
     opened_rx.recv().unwrap();
 
-    // The subscription's lease is pinned to the worker thread, so retiring
-    // here releases the session but must wait for the subscription.
+    // The worker's subscription remains open and the other owners resume.
     let retiring = match home
         .into_retirement()
         .try_retire(DEFAULT_HOST_EXECUTION_POLICY)
@@ -174,16 +211,12 @@ fn a_detached_refresh_closes_a_subscription_pinned_to_another_thread_so_retireme
         Ok(()) => panic!("a lease pinned to another thread still holds the runtime"),
         Err((retiring, _)) => retiring,
     };
-    assert!(!session.is_attached());
+    assert!(session.is_attached());
     poll_tx.send(()).unwrap();
-    assert!(
-        closed_rx.recv().unwrap(),
-        "a detached refresh refuses Closed"
-    );
+    closed_rx.recv().unwrap();
     if let Err((_, stop)) = retiring.try_retire(DEFAULT_HOST_EXECUTION_POLICY) {
         panic!("the closed lease no longer holds the runtime: {stop:?}");
     }
-    poll_tx.send(()).unwrap();
     worker.join().unwrap();
     drop(session);
     std::fs::remove_dir_all(path).unwrap();

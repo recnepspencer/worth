@@ -71,6 +71,7 @@ pub(in crate::durability) fn prepare(
             | WorldRecord::CreationIntent(_)
             | WorldRecord::CreationReleased { .. }
             | WorldRecord::BranchRetired { .. }
+            | WorldRecord::RootAdopted { .. }
             | WorldRecord::HistoryRetired { .. } => return Err(Denial::BranchLineage),
         };
         sources

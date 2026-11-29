@@ -15,7 +15,6 @@ use super::super::RecordedOutput;
 use super::super::RecordedSettlementIdentity;
 use super::super::RecordedSourceIdentity;
 use super::super::SealedNativeOutputWitness;
-use super::super::SemanticSource;
 use super::super::WorthQueryApplicationOutputCorrespondence;
 use super::super::WorthQueryApplicationOutputLineage;
 use crate::domain_computation::primary_graph::application_attempt::CompletedHandlerFactBoundary;
@@ -108,12 +107,8 @@ impl WorthQueryApplicationOutputLineage {
 
         control: crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl<'_, '_>,
     ) -> Option<RepublishedOutput> {
-        let source = SemanticSource {
-            runtime_authority,
-            schema: schema.clone(),
-            scope,
-            output_binding: self.binding_identity(output_binding)?,
-        };
+        let source =
+            self.restoration_source(output_binding, runtime_authority, schema.clone(), scope)?;
         let history = self.by_source.get(&source)?.get(&suspended_occurrence)?;
         let suspended = latest_output_matching(history, suspended_generation, |recorded| {
             recorded.source_partition_identity == Some(source_partition_identity)

@@ -7,9 +7,10 @@
 //! thread-affine), so it registers in that thread's table and the Home
 //! releases it when it closes on that thread, which is where a value holding
 //! both the Home and the subscription necessarily closes it.
+use std::any::Any;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::rc::Weak as LocalWeak;
+use std::rc::{Rc, Weak as LocalWeak};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread::ThreadId;
@@ -18,6 +19,12 @@ use std::thread::ThreadId;
 pub(crate) trait OwnedRuntimeHold {
     /// Drops the runtime hold. Later use of the handle refuses as closed.
     fn release(&self);
+
+    /// Park a permanent runtime alias while keeping the original handle registered.
+    fn park_query_alias(&self) -> bool {
+        false
+    }
+    fn restore_query_alias(&self, _query: &dyn Any) {}
 }
 
 enum HoldEntry {
@@ -98,6 +105,39 @@ impl OwnedRuntimeHolds {
         holds.push(entry);
     }
 
+    pub(super) fn park_query_aliases(&self) -> ParkedQueryAliases {
+        let current = std::thread::current().id();
+        let mut parked = ParkedQueryAliases::default();
+        let (shared, local) = {
+            let holds = self
+                .holds
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut shared = Vec::new();
+            let mut local = Vec::new();
+            for entry in holds.iter() {
+                match entry {
+                    HoldEntry::Shared(owner) => shared.extend(owner.upgrade()),
+                    HoldEntry::Local { thread, key, .. } if current == *thread => {
+                        local
+                            .extend(LOCAL_HOLDS.with(|holds| {
+                                holds.borrow().get(key).and_then(LocalWeak::upgrade)
+                            }));
+                    }
+                    HoldEntry::Local { .. } => {}
+                }
+            }
+            (shared, local)
+        };
+        parked
+            .shared
+            .extend(shared.into_iter().filter(|owner| owner.park_query_alias()));
+        parked
+            .local
+            .extend(local.into_iter().filter(|owner| owner.park_query_alias()));
+        parked
+    }
+
     /// Releases every live thread-safe hold and every live hold of the
     /// current thread, outside the registry lock. A hold pinned to another
     /// thread stays registered and keeps the runtime until it is dropped.
@@ -132,6 +172,23 @@ impl OwnedRuntimeHolds {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .extend(elsewhere);
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct ParkedQueryAliases {
+    shared: Vec<Arc<dyn OwnedRuntimeHold + Send + Sync>>,
+    local: Vec<Rc<dyn OwnedRuntimeHold>>,
+}
+
+impl ParkedQueryAliases {
+    pub(super) fn restore(self, query: &dyn Any) {
+        for owner in self.shared {
+            owner.restore_query_alias(query);
+        }
+        for owner in self.local {
+            owner.restore_query_alias(query);
         }
     }
 }

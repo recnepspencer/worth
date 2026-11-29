@@ -179,3 +179,5 @@ pub use crate::lifecycle::{
 pub use crate::lifecycle::RuntimeWorldAuthoredHomeBuilder;
 
 pub use crate::publication::world_branch_program_source_commitment;
+
+pub use crate::lifecycle::ProductRootAdoptionDenial;

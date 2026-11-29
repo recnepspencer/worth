@@ -1,6 +1,5 @@
 use super::*;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use crate::domain_computation::primary_graph::application_attempt::workflow_phase;
 
 impl WorthQueryWorkflowInstanceAdapter {
     pub fn prepare<Schema, Capability, Operation, Input, Scope, Spec>(
@@ -22,10 +21,12 @@ impl WorthQueryWorkflowInstanceAdapter {
     {
         let selected = selected.selected_inner();
 
-        let phase_request = match phase.execution_request_for(&selected.application().runtime.product_runtime) {
-            Ok(request) => request,
-            Err(_) => return Err(WorkflowInstancePreparationDenial::Attempt(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
-        };
+        let phase_request = workflow_phase::request(
+            phase,
+            selected.application(),
+            workflow_phase::preparation_denial,
+        )
+        .map_err(WorkflowInstancePreparationDenial::Attempt)?;
         let execution = &phase_request;
 
         selected.prepare_workflow_instance_start::<Capability, Operation, Input, Scope, Spec>(
@@ -60,10 +61,12 @@ impl WorthQueryWorkflowInstanceAdapter {
     {
         let selected = selected.selected_inner();
 
-        let phase_request = match phase.execution_request_for(&selected.application().runtime.product_runtime) {
-            Ok(request) => request,
-            Err(_) => return Err(WorkflowInstancePreparationDenial::Attempt(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
-        };
+        let phase_request = workflow_phase::request(
+            phase,
+            selected.application(),
+            workflow_phase::preparation_denial,
+        )
+        .map_err(WorkflowInstancePreparationDenial::Attempt)?;
         let execution = &phase_request;
 
         selected.prepare_workflow_instance_migration::<Capability, Operation, Input, Scope, Spec>(
@@ -101,10 +104,12 @@ impl WorthQueryWorkflowInstanceAdapter {
     {
         let selected = selected.selected_inner();
 
-        let phase_request = match phase.execution_request_for(&selected.application().runtime.product_runtime) {
-            Ok(request) => request,
-            Err(_) => return Err(WorkflowInstancePreparationDenial::Attempt(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
-        };
+        let phase_request = workflow_phase::request(
+            phase,
+            selected.application(),
+            workflow_phase::preparation_denial,
+        )
+        .map_err(WorkflowInstancePreparationDenial::Attempt)?;
         let execution = &phase_request;
 
         selected.prepare_workflow_instance_migration::<Capability, Operation, Input, Scope, Spec>(
@@ -139,10 +144,12 @@ impl WorthQueryWorkflowInstanceAdapter {
     {
         let selected = selected.selected_inner();
 
-        let phase_request = match phase.execution_request_for(&selected.application().runtime.product_runtime) {
-            Ok(request) => request,
-            Err(_) => return Err(WorkflowInstancePreparationDenial::Attempt(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
-        };
+        let phase_request = workflow_phase::request(
+            phase,
+            selected.application(),
+            workflow_phase::preparation_denial,
+        )
+        .map_err(WorkflowInstancePreparationDenial::Attempt)?;
         let execution = &phase_request;
 
         selected
@@ -170,16 +177,9 @@ impl WorthQueryWorkflowInstanceAdapter {
         let runtime = runtime.runtime_inner();
 
         let phase_request =
-            match phase.execution_request_for(&runtime.runtime.product_runtime) {
+            match workflow_phase::request(phase, runtime, workflow_phase::commit_denial) {
                 Ok(request) => request,
-                Err(cause) => return WorkflowInstanceCancellationOutcome::Application(
-                    crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(
-                        cause,
-                    )
-                    .into_commit_outcome()
-                    .landed()
-                    .expect_err("a foreign phase cannot commit"),
-                ),
+                Err(cause) => return WorkflowInstanceCancellationOutcome::Application(cause),
             };
         let execution = &phase_request;
 
@@ -206,16 +206,9 @@ impl WorthQueryWorkflowInstanceAdapter {
         let runtime = runtime.runtime_inner();
 
         let phase_request =
-            match phase.execution_request_for(&runtime.runtime.product_runtime) {
+            match workflow_phase::request(phase, runtime, workflow_phase::commit_denial) {
                 Ok(request) => request,
-                Err(cause) => return WorkflowInstanceStartOutcome::Application(
-                    crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(
-                        cause,
-                    )
-                    .into_commit_outcome()
-                    .landed()
-                    .expect_err("a foreign phase cannot commit"),
-                ),
+                Err(cause) => return WorkflowInstanceStartOutcome::Application(cause),
             };
         let execution = &phase_request;
 
