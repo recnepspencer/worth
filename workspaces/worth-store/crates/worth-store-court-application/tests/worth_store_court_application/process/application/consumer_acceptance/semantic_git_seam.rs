@@ -157,7 +157,8 @@ fn semantic_git_grandchild_lease_survives_parent_expiry_segment_retirement_and_c
         // Retirement and its maintenance under the live overlay chain. The
         // draft's superseded generations leave, but the checkpoint's new sealed
         // page can outweigh them: sparse sealed pages are not repacked (the
-        // roadmap's residual), so only `space_return` asserts strict shrink.
+        // roadmap's residual), while Daymark, Bank World and `space_return`
+        // assert strict shrink.
         let space = retire_draft(&home, &location, "forge-draft", 250);
         eprintln!("Semantic Git segment bytes across draft retirement under pins: {space:?}");
         assert!(

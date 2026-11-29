@@ -172,14 +172,14 @@ fn bank_world_ledger_beyond_memory_saturates_with_typed_memory_exhausted_and_pre
             .release_snapshot(&settled.snapshot)
             .unwrap();
     }
-    // Each teller keeps posting small entries on its own branch, then both retire.
+    // Each teller keeps posting ledger entries on its own branch, then both retire.
     for (offset, teller) in [&teller_a, &teller_b].into_iter().enumerate() {
-        for posting in 0..4 {
+        for posting in 0..3 {
             commit(
                 runtime,
                 &execution,
                 teller,
-                create_record(9_100 + offset * 10 + posting, 3, 64),
+                create_record(9_100 + offset * 10 + posting, 3, 2048),
             );
         }
     }

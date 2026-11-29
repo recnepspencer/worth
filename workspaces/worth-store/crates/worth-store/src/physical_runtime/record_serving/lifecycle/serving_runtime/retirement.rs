@@ -64,11 +64,14 @@ impl ServingPhysicalRuntime {
         mut admit: impl FnMut() -> Result<(), Stop>,
     ) -> Result<(), Stop> {
         admit()?;
-        // Superseded tail generations are charged here, off the commit path,
-        // within the same artifact budget the pass retires.
-        self.parts.publication.charge_superseded_inline_generations(
-            usize::try_from(budget.max_artifacts()).unwrap_or(usize::MAX),
-        );
+        if budget.max_bytes() > 0 {
+            // Superseded tail generations are charged here, off the commit path,
+            // within the same artifact budget and execution funding the pass uses.
+            self.parts.publication.charge_superseded_inline_generations(
+                usize::try_from(budget.max_artifacts()).unwrap_or(usize::MAX),
+                &mut admit,
+            )?;
+        }
         self.parts
             .publication
             .reclaim_pass_checked(&self.checkpoints(), budget, pass, admit)

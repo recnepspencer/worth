@@ -180,8 +180,9 @@ impl SpaceReturn {
     }
 }
 
-/// An ordinary Home checkpoint: its scheduled maintenance compacts and
-/// reclaims whatever no live reader, pin, lease or branch still reaches.
+/// An ordinary Home checkpoint: its scheduled maintenance reclaims superseded
+/// segment generations and displaced extents that no live reader, pin, lease
+/// or branch still reaches.
 pub(super) fn checkpoint(home: &WorldHome, execution: &ExecutionRequest<'_, '_>) {
     home.home.checkpoint(execution).expect("Home checkpoint");
 }

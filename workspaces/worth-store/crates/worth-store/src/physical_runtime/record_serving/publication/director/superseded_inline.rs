@@ -42,11 +42,15 @@ impl SupersededInlineGenerations {
         let Some(step) = tail_generation_supersession(before, after) else {
             return;
         };
+        self.push_bounded(step);
+    }
+
+    fn push_bounded(&self, step: SegmentDisplacement) {
         let mut pending = self
             .pending
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if pending.len() == PENDING_LIMIT {
+        while pending.len() >= PENDING_LIMIT {
             pending.pop_front();
         }
         pending.push_back(step);
@@ -60,10 +64,13 @@ impl SupersededInlineGenerations {
     }
 
     fn restore(&self, step: SegmentDisplacement) {
-        self.pending
+        let mut pending = self
+            .pending
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .push_front(step);
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if pending.len() < PENDING_LIMIT {
+            pending.push_front(step);
+        }
     }
 }
 
@@ -87,16 +94,26 @@ impl RecordPublicationDirector {
     }
 
     /// Verifies at most `limit` noted steps and charges each generation the
-    /// current root no longer reads. Returns how many were charged.
-    pub(in crate::physical_runtime) fn charge_superseded_inline_generations(
+    /// current root no longer reads. Serialized with retirement ownership so a
+    /// concurrent retirement cannot remove and complete a segment between stat
+    /// and charging, and funded per step through `admit`.
+    pub(in crate::physical_runtime) fn charge_superseded_inline_generations<Stop>(
         &self,
         limit: usize,
-    ) -> usize {
+        admit: &mut impl FnMut() -> Result<(), Stop>,
+    ) -> Result<usize, Stop> {
+        let Some(_owner) = self.try_begin_retirement() else {
+            return Ok(0);
+        };
         let mut charged = 0;
         for _ in 0..limit {
             let Some(step) = self.superseded_inline.pop() else {
                 break;
             };
+            if let Err(stop) = admit() {
+                self.superseded_inline.restore(step);
+                return Err(stop);
+            }
             match self.superseded_step_fate(step) {
                 StepFate::Live => {}
                 StepFate::Charged => charged += 1,
@@ -106,7 +123,7 @@ impl RecordPublicationDirector {
                 }
             }
         }
-        charged
+        Ok(charged)
     }
 
     fn superseded_step_fate(&self, step: SegmentDisplacement) -> StepFate {
@@ -161,5 +178,37 @@ impl RecordPublicationDirector {
             Ok(None) => StepFate::Live,
             Err(_) => StepFate::Deferred,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PENDING_LIMIT, SegmentDisplacement, SupersededInlineGenerations};
+
+    #[test]
+    fn pending_queue_stays_bounded_across_restore_and_push() {
+        let queue = SupersededInlineGenerations::default();
+        for generation in 1..=(PENDING_LIMIT as u64) {
+            queue.push_bounded(SegmentDisplacement {
+                source_root: generation,
+                segment_id: 1,
+                generation,
+            });
+        }
+        let popped = queue.pop().expect("queue is full");
+        queue.push_bounded(SegmentDisplacement {
+            source_root: PENDING_LIMIT as u64 + 1,
+            segment_id: 1,
+            generation: PENDING_LIMIT as u64 + 1,
+        });
+        queue.restore(popped);
+        for extra in 2..=16u64 {
+            queue.push_bounded(SegmentDisplacement {
+                source_root: PENDING_LIMIT as u64 + extra,
+                segment_id: 1,
+                generation: PENDING_LIMIT as u64 + extra,
+            });
+        }
+        assert_eq!(queue.pending.lock().unwrap().len(), PENDING_LIMIT);
     }
 }

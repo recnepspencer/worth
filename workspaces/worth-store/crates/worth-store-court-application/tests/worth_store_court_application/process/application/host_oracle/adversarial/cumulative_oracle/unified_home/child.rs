@@ -1,10 +1,10 @@
 //! Fresh OS child session for the C4b.4 Single-Home Unified 4-Family Oracle.
 use super::super::super::super::graceful::signal::derived_discard::host::checkpoint_and_discard_signal;
-use super::super::super::workflow_correction_fixture::{WorkflowHome, seed_approved_workflow};
+use super::super::super::workflow_correction_fixture::{seed_approved_workflow, WorkflowHome};
 use super::ops::{
-    DocRuntime, RawDocHome, advance_doc_wf_historical, bind_unified_wf, continue_doc_custody,
-    exec_set_retention, exec_wf_correctable, fork_doc_branch, observe_doc_wf_locators,
-    observe_unified, open_unified_raw, raw_cadence, run_unified_adopt_p1,
+    advance_doc_wf_historical, bind_unified_wf, continue_doc_custody, exec_set_retention,
+    exec_wf_correctable, fork_doc_branch, observe_doc_wf_locators, observe_unified,
+    open_unified_raw, raw_cadence, run_unified_adopt_p1, DocRuntime, RawDocHome,
 };
 use super::second_wf::run_second_wf_to_historical;
 use super::wire::{UnifiedCmd, UnifiedReply, UnifiedSnap};
@@ -22,7 +22,8 @@ use worth_query_testkit_document_retention::facade::document_retention_model::wo
 use worth_query_testkit_host::facade::host::checkpoint_capture;
 use worth_store_application::ApplicationHomeCheckpointDenial;
 
-const CHILD: &str = "process::application::host_oracle::adversarial::cumulative_oracle::unified_home::child::c4b4_unified_home_child";
+const CHILD: &str =
+    "process::application::host_oracle::adversarial::cumulative_oracle::unified_home::child::c4b4_unified_home_child";
 const ENV_HOME: &str = "WORTH_C4B4_UNI_HOME";
 const ENV_CH: &str = "WORTH_C4B4_UNI_CH";
 const ENV_BUILD: &str = "WORTH_C4B4_UNI_BUILD";
@@ -298,18 +299,14 @@ fn c4b4_unified_home_child() {
                         drop(a);
                         let c = w.close(&exec).unwrap();
                         assert!(c.is_closed());
-                        let g = check_outcome(
-                            crate::process::application::directory_close_outcome(c.outcome()),
-                        );
+                        let g = check_outcome(c.outcome());
                         c.reclaim();
                         g
                     }
                     OpenSlot::Raw(h) => {
                         let c = h.close(&exec).unwrap();
                         assert!(c.is_closed());
-                        let g = check_outcome(
-                            crate::process::application::directory_close_outcome(c.outcome()),
-                        );
+                        let g = check_outcome(c.outcome());
                         c.reclaim();
                         g
                     }
