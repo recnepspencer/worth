@@ -1,5 +1,6 @@
 //! The ordinary temporal contribution installed through the real Home opener.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest,
 };
@@ -164,21 +165,76 @@ fn seed_colliding_intents(
                     TemporalIntent::reference(),
                     primary_graph::WorthQueryApplicationEntityKey::new(row.clone()).unwrap(),
                 )
-                .field(IntentIdentityField::at("IntentIdentityField"), identity)
-                .field(IntentRevisionField::at("IntentRevisionField"), 1_u64)
-                .field(IntentDueField::at("IntentDueField"), due)
                 .field(
-                    IntentLifecycleField::at("IntentLifecycleField"),
+                    select_field::<_, _, _, String, _, _>(
+                        crate::facade::host::schema::TemporalModel,
+                        crate::facade::host::adapters::TemporalIntent,
+                        crate::facade::host::schema::IntentFacts,
+                        "IntentIdentityField",
+                    ),
+                    identity,
+                )
+                .field(
+                    select_field::<_, _, _, u64, _, _>(
+                        crate::facade::host::schema::TemporalModel,
+                        crate::facade::host::adapters::TemporalIntent,
+                        crate::facade::host::schema::IntentFacts,
+                        "IntentRevisionField",
+                    ),
+                    1_u64,
+                )
+                .field(
+                    select_field::<_, _, _, u64, _, _>(
+                        crate::facade::host::schema::TemporalModel,
+                        crate::facade::host::adapters::TemporalIntent,
+                        crate::facade::host::schema::IntentFacts,
+                        "IntentDueField",
+                    ),
+                    due,
+                )
+                .field(
+                    select_field::<_, _, _, String, _, _>(
+                        crate::facade::host::schema::TemporalModel,
+                        crate::facade::host::adapters::TemporalIntent,
+                        crate::facade::host::schema::IntentFacts,
+                        "IntentLifecycleField",
+                    ),
                     "active".to_string(),
                 )
-                .field(IntentInputField::at("IntentInputField"), input.to_string())
-                .field(IntentGateField::at("IntentGateField"), "ready".to_string())
                 .field(
-                    IntentSharedGateField::at("IntentSharedGateField"),
+                    select_field::<_, _, _, String, _, _>(
+                        crate::facade::host::schema::TemporalModel,
+                        crate::facade::host::adapters::TemporalIntent,
+                        crate::facade::host::schema::IntentFacts,
+                        "IntentInputField",
+                    ),
+                    input.to_string(),
+                )
+                .field(
+                    select_field::<_, _, _, String, _, _>(
+                        crate::facade::host::schema::TemporalModel,
+                        crate::facade::host::adapters::TemporalIntent,
+                        crate::facade::host::schema::IntentFacts,
+                        "IntentGateField",
+                    ),
                     "ready".to_string(),
                 )
                 .field(
-                    IntentEffectField::at("IntentEffectField"),
+                    select_field::<_, _, _, String, _, _>(
+                        crate::facade::host::schema::TemporalModel,
+                        crate::facade::host::adapters::TemporalIntent,
+                        crate::facade::host::schema::IntentFacts,
+                        "IntentSharedGateField",
+                    ),
+                    "ready".to_string(),
+                )
+                .field(
+                    select_field::<_, _, _, String, _, _>(
+                        crate::facade::host::schema::TemporalModel,
+                        crate::facade::host::adapters::TemporalIntent,
+                        crate::facade::host::schema::IntentFacts,
+                        "IntentEffectField",
+                    ),
                     "pending".to_string(),
                 ),
             )

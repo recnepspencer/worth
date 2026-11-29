@@ -1,5 +1,6 @@
 //! scope revocation after product admission denies before projection.
 use crate::domain_computation::primary_graph::tests::application_query::lifecycle::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::facade::domain_computation::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
 #[test]
@@ -50,7 +51,7 @@ fn scope_revocation_after_product_admission_denies_before_projection() {
                 .expect("the selected product branch remains admitted")
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     "open".to_string(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

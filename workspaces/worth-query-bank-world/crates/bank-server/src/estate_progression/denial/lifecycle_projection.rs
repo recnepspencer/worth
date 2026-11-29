@@ -14,7 +14,7 @@ pub enum BankEstateLifecycleProjectionDenial {
     RelationTargetMismatch {
         relation: &'static str,
     },
-    EntityResolution(WorthQueryEntityResolutionDenial),
+    EntityResolution(Box<WorthQueryEntityResolutionDenial>),
     DecisionPlan(WorthQueryInvariantDecisionPlanDenial),
     Traversal(WorthQueryInvariantProjectionTraversalDenial),
 }
@@ -48,7 +48,7 @@ impl std::fmt::Display for BankEstateLifecycleProjectionDenial {
 
 impl From<WorthQueryEntityResolutionDenial> for BankEstateLifecycleProjectionDenial {
     fn from(denial: WorthQueryEntityResolutionDenial) -> Self {
-        Self::EntityResolution(denial)
+        Self::EntityResolution(Box::new(denial))
     }
 }
 
@@ -57,6 +57,5 @@ crate::bank_projection::projection_sources!(
     Conflict,
     worth_query_host::facade::Disposition::Retry(
         worth_query_host::facade::RetryHint::AfterBasisAdvance
-    ),
-    EntityResolution
+    ); EntityResolution
 );

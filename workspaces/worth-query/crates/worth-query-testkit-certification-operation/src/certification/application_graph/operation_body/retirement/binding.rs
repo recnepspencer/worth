@@ -6,6 +6,7 @@ pub use super::{
     },
     declaration::ReplaceSelection,
 };
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::{application_operation::*, application_schema::*},
     primary_graph::{WorthQueryOperationBodyDecision, WorthQueryOperationBodyDenial},
@@ -14,8 +15,10 @@ pub struct ReplaceBinding<const DESTINATION: u64>;
 impl<const DESTINATION: u64> ApplicationMutationBinding<DocumentRetentionSchema<DESTINATION>>
     for ReplaceBinding<DESTINATION>
 {
-    const WORKFLOW_POSTURE: worth_query_host::facade::declaration::application_operation::WorkflowPosture<DocumentRetentionSchema<DESTINATION>> =
-        worth_query_host::facade::declaration::application_operation::WorkflowPosture::Program;
+    const WORKFLOW_POSTURE:
+        worth_query_host::facade::declaration::application_operation::WorkflowPosture<
+            DocumentRetentionSchema<DESTINATION>,
+        > = worth_query_host::facade::declaration::application_operation::WorkflowPosture::Program;
     type Input = SetRetentionInput;
     type InputBinding = BodyInputBinding<DESTINATION>;
     type Result = ();
@@ -38,7 +41,7 @@ impl<const DESTINATION: u64> ApplicationMutationBinding<DocumentRetentionSchema<
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.body-court.replace-command.v1";
 
     fn scope_field() -> AuditIdentityField {
-        AuditIdentityField::at("AuditIdentityField")
+        select_field::<_, _, _, String, _, _>(BodyModel, Audit, AuditFacts, "AuditIdentityField")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         DocumentRetentionSchema<DESTINATION>,
@@ -67,7 +70,12 @@ impl<const DESTINATION: u64> ApplicationMutationIntent<DocumentRetentionSchema<D
         DocumentRetentionSchema<DESTINATION>,
     >>::ScopeBinding {
         ApplicationMutationFieldScope::new(
-            AuditIdentityField::at("AuditIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                BodyModel,
+                Audit,
+                AuditFacts,
+                "AuditIdentityField",
+            ),
             self.0.identity.clone(),
         )
     }

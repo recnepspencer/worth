@@ -1,5 +1,6 @@
 //! Fresh control and disclosure admission over real seeded grant records.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     worth_query_capability, worth_query_capability_context, worth_query_capability_provenance,
 };
@@ -21,7 +22,7 @@ impl<C: ApplicationCapabilityMarkerIdentity<Schema = Schema>>
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentIdentityField"),
                 encoded(&self.identity),
             )
             .unwrap(),
@@ -32,7 +33,7 @@ impl<C: ApplicationCapabilityMarkerIdentity<Schema = Schema>>
         .related_entity(ApplicationCapabilityRelatedEntitySelector::new(
             related(),
             ApplicationCapabilityEntitySelector::new(
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentIdentityField"),
                 encoded(document::retention_entry::RELATED_DOCUMENT_IDENTITY),
             )
             .unwrap(),
@@ -48,7 +49,7 @@ pub fn contract<C: ApplicationCapabilityMarkerIdentity<Schema = Schema>>(
     )
     .target(ApplicationCapabilityTargetDefinition::new(
         ApplicationCapabilityValueBinding::new(
-            WorkflowGrantActionField::at("WorkflowGrantActionField"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowGrants, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrant, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrantFacts, "WorkflowGrantActionField"),
             encoded("author-workflow-definition"),
         )
         .unwrap(),
@@ -56,7 +57,7 @@ pub fn contract<C: ApplicationCapabilityMarkerIdentity<Schema = Schema>>(
         ApplicationCapabilityRelationDimension::bound(related()),
         ApplicationCapabilityFieldDimension::not_applicable(),
         ApplicationCapabilityValueBinding::new(
-            WorkflowGrantPurposeField::at("WorkflowGrantPurposeField"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowGrants, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrant, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrantFacts, "WorkflowGrantPurposeField"),
             encoded("reviewed-document"),
         )
         .unwrap(),
@@ -66,29 +67,21 @@ pub fn contract<C: ApplicationCapabilityMarkerIdentity<Schema = Schema>>(
         ApplicationCapabilityCardinalityDimension::One,
         ApplicationCapabilityCurrentnessDefinition::new(
             ApplicationCapabilityValueBinding::new(
-                WorkflowGrantStatusField::at("WorkflowGrantStatusField"),
+                select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowGrants, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrant, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrantFacts, "WorkflowGrantStatusField"),
                 encoded("active"),
             )
             .unwrap(),
             ApplicationCapabilityWorkflowDefinition::new(
-                ApplicationCapabilityFieldBinding::from_reference(WorkflowGrantWorkflowField::at(
-                    "WorkflowGrantWorkflowField",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowGrants, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrant, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrantFacts, "WorkflowGrantWorkflowField"))
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(DocumentIdentityField::at(
-                    "DocumentIdentityField",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentIdentityField"))
                 .unwrap(),
             ),
             ApplicationCapabilityValidityDefinition::new(
                 ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                ApplicationCapabilityFieldBinding::from_reference(WorkflowGrantNotBeforeField::at(
-                    "WorkflowGrantNotBeforeField",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowGrants, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrant, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrantFacts, "WorkflowGrantNotBeforeField"))
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(WorkflowGrantNotAfterField::at(
-                    "WorkflowGrantNotAfterField",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowGrants, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrant, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrantFacts, "WorkflowGrantNotAfterField"))
                 .unwrap(),
             ),
         ),
@@ -98,9 +91,7 @@ pub fn contract<C: ApplicationCapabilityMarkerIdentity<Schema = Schema>>(
         ApplicationCapabilityRelationBinding::from_reference(parent()),
         ApplicationCapabilityRelationBinding::from_reference(grantor()),
         ApplicationCapabilityRelationBinding::from_reference(grantee()),
-        ApplicationCapabilityFieldBinding::from_reference(WorkflowGrantDelegationLimitField::at(
-            "WorkflowGrantDelegationLimitField",
-        ))
+        ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowGrants, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrant, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrantFacts, "WorkflowGrantDelegationLimitField"))
         .unwrap(),
         ControlProvenance::reference(),
     ))

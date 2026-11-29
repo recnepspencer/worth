@@ -1,4 +1,5 @@
 //! Install the proof's declared application rule and seed its authorized account.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::ledger_rule::LedgerOnly;
 use crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::ledger_rule::LedgerRule;
 use crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::rule::First;
@@ -107,10 +108,23 @@ pub fn install(first: Rule, second: Rule) -> World {
                     WorthQueryApplicationEntityKey::new("account-1").unwrap(),
                 )
                 .field(
-                    AccountIdentity::at("AccountIdentity"),
+                    select_field::<_, _, _, String, _, _>(
+                        RefusalSchemaRecords,
+                        Account,
+                        AccountPolicy,
+                        "AccountIdentity",
+                    ),
                     "account-1".to_owned(),
                 )
-                .field(AccountStatus::at("AccountStatus"), "open".to_owned()),
+                .field(
+                    select_field::<_, _, _, String, _, _>(
+                        RefusalSchemaRecords,
+                        Account,
+                        AccountPolicy,
+                        "AccountStatus",
+                    ),
+                    "open".to_owned(),
+                ),
             )
             .unwrap();
         bootstrap

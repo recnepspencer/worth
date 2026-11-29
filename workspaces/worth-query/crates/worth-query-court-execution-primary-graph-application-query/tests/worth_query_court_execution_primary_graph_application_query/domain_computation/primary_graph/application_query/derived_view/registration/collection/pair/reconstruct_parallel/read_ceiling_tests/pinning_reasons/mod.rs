@@ -1,5 +1,6 @@
 //! Native pin failures keep the read door's reason and canonical root.
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_query::derived_view::reconstruction_denial as denial;
 use crate::domain_computation::primary_graph::application_query::derived_view::registration::collection::pair::reconstruct_parallel::read_ceiling_tests::*;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_query::read_execution::denial::WorthQueryApplicationReadExecutionDenialKind as ReadKind;
@@ -62,7 +63,7 @@ pub fn check(case: Case) {
             let root = selected
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus"),
                     "open".into(),
                     &scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -187,7 +188,12 @@ pub fn missing_door_index(live: bool, predicate_missing: bool) {
             let root = selected
                 .resolve_entity(
                     &phase,
-                    AccountIdentity::at("AccountIdentity"),
+                    select_field::<_, _, _, String, _, _>(
+                        ExecutionRecords,
+                        Account,
+                        AccountPolicy,
+                        "AccountIdentity",
+                    ),
                     "account-1".into(),
                     &scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,

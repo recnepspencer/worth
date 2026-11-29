@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub(crate) use worth_query_testkit_certification_operation::facade::certification::source_only::native_postures::*;
 
 #[test]
@@ -22,7 +23,7 @@ fn source_only_product_stale_terminal_preserves_original_meaning_and_close() {
                     .unwrap()
                     .resolve_entity(
                         &phase,
-                        DocumentIdentityField::at("DocumentIdentityField"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::fixture::RetentionModel, worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::fixture::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::fixture::DocumentFacts, "DocumentIdentityField"),
                         DOCUMENT_IDENTITY.to_owned(),
                         &scope,
                         WorthQueryPrincipalResolutionMode::Certification,
@@ -42,13 +43,13 @@ fn source_only_product_stale_terminal_preserves_original_meaning_and_close() {
             .preconditions(
                 TypedMutationPreconditions::new()
                     .expect_fact(
-                        DocumentIdentityField::at("DocumentIdentityField"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::fixture::RetentionModel, worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::fixture::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::fixture::DocumentFacts, "DocumentIdentityField"),
                         ApplicationEncodedScalarValue::try_new(DOCUMENT_IDENTITY.to_owned())
                             .unwrap(),
                     )
                     .expect("record precondition")
                     .expect_fact(
-                        DocumentRetentionField::at("DocumentRetentionField"),
+                        select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::fixture::RetentionModel, worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::fixture::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::fixture::DocumentFacts, "DocumentRetentionField"),
                         ApplicationEncodedScalarValue::try_new(7_u64).unwrap(),
                     )
                     .expect("record precondition"),
@@ -74,7 +75,7 @@ fn source_only_product_stale_terminal_preserves_original_meaning_and_close() {
             .publish_native_field_write_for_test(
                 branch,
                 record,
-                DocumentRetentionField::at("DocumentRetentionField"),
+                select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::fixture::RetentionModel, worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::fixture::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::fixture::DocumentFacts, "DocumentRetentionField"),
                 21_u64,
                 &scope,
             )

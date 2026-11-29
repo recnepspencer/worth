@@ -1,3 +1,5 @@
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability_world_installation::installed_elevated_capability_world;
@@ -5,7 +7,6 @@ use worth_query_testkit_execution_primary_graph_application_contribution::domain
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability_status_mutation::revoke_current_capability;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityElevationIdentity;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability_elevation_seed::CapabilityElevationScenario;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityReviewIdentity;
 use crate::domain_computation::primary_graph::tests::authorization::capability_progression::time;
 use worth_query_execution::facade::domain_computation::WorthQueryEntityResolutionRefusalKind as ResolutionRefusal;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitDenialKind;
@@ -132,7 +133,7 @@ fn provider_time_rejects_a_request_program_after_its_exact_window_expires() {
                 .expect("the selected product branch remains admitted")
                 .resolve_entity(
                     &phase,
-                    CapabilityElevationIdentity::at("CapabilityElevationIdentity"),
+                    select_field::<_, _, _, <CapabilityElevationIdentity as RecordSelection>::Value, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ElevationRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityElevation, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationIdentity"),
                     "elevation-2".to_owned().into(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -160,7 +161,7 @@ fn provider_time_rejects_a_request_program_after_its_exact_window_expires() {
                 .expect("the selected product branch remains admitted")
                 .resolve_entity(
                     &phase,
-                    CapabilityReviewIdentity::at("CapabilityReviewIdentity"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityReview, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityReviewFacts, "CapabilityReviewIdentity"),
                     "review-2".to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

@@ -125,8 +125,8 @@ pub fn seed(
     for (project_id, label) in [(1_u64, "Core"), (2_u64, "Backlog")] {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Project::reference(), key("project", project_id))
-                .field(ProjectKey::at("ProjectKey"), project_id)
-                .field(Label::at("Label"), label.to_owned()),
+                .field(ProjectFactsValue::select_project_key(), project_id)
+                .field(ProjectFactsValue::select_label(), label.to_owned()),
         )?;
     }
     let tasks: [(u64, u64, &str, &str, u64, i64); 4] = [
@@ -139,11 +139,11 @@ pub fn seed(
         let due = base.add_days(offset).unwrap();
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Task::reference(), key("task", task_id))
-                .field(TaskKey::at("TaskKey"), task_id)
-                .field(Title::at("Title"), title.to_owned())
-                .field(State::at("State"), state.to_owned())
-                .field(Priority::at("Priority"), priority)
-                .field(DueDate::at("DueDate"), due),
+                .field(TaskFactsValue::select_task_key(), task_id)
+                .field(TaskFactsValue::select_title(), title.to_owned())
+                .field(TaskFactsValue::select_state(), state.to_owned())
+                .field(TaskFactsValue::select_priority(), priority)
+                .field(TaskFactsValue::select_due_date(), due),
         )?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             Contains::reference(),

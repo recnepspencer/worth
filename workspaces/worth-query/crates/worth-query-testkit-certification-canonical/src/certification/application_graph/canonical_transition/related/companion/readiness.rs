@@ -1,5 +1,6 @@
 //! Native readiness contract for the installed canonical-companion producer.
 
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub use worth_query_host::facade::declaration::{
     authoring::{
         AspectFieldSelector, AuthoredQueryBundleRequest, AuthoredResultShapeField,
@@ -102,7 +103,12 @@ impl application_contribution::WorthQueryApplicationConditionalBinding<Canonical
             .delivery_ordinal(
                 installation.installed_schema(),
                 node.declaration(),
-                CompanionValueField::at("CompanionValueField"),
+                select_field::<_, _, _, String, _, _>(
+                    super::producer::CompanionModel,
+                    super::producer::Companion,
+                    super::producer::CompanionFacts,
+                    "CompanionValueField",
+                ),
             )
             .unwrap();
         installation.bind_output_readiness::<Producer, _, _, _, _, _, _>(node, ordinal)
@@ -119,7 +125,12 @@ pub fn readiness_contract(
 ) -> Result<Contract, application_contribution::WorthQueryOutputReadinessContractDenial> {
     application_contribution::WorthQueryOutputReadinessContractBuilder::for_field(
         declaration,
-        CompanionValueField::at("CompanionValueField"),
+        select_field::<_, _, _, String, _, _>(
+            super::producer::CompanionModel,
+            super::producer::Companion,
+            super::producer::CompanionFacts,
+            "CompanionValueField",
+        ),
         domain::WorthQueryDomainOperationIdentity::new("canonical-companion-readiness", 1),
         "canonical-companion-ready",
         canonical_query(),
@@ -129,7 +140,12 @@ pub fn readiness_contract(
     )?
     .field_dependency(
         declaration,
-        CompanionValueField::at("CompanionValueField"),
+        select_field::<_, _, _, String, _, _>(
+            super::producer::CompanionModel,
+            super::producer::Companion,
+            super::producer::CompanionFacts,
+            "CompanionValueField",
+        ),
         application_contribution::WorthQueryReadinessFieldUse::DeliveryAndEligibility,
     )?
     .build_typed()
@@ -150,7 +166,13 @@ pub fn canonical_query(
     let query = DetailQueryBuilder::new(RootEntityKey::new("Companion").unwrap())
         .project(
             AspectFieldSelector::new(
-                CompanionValueField::at("CompanionValueField").aspect(),
+                select_field::<_, _, _, String, _, _>(
+                    super::producer::CompanionModel,
+                    super::producer::Companion,
+                    super::producer::CompanionFacts,
+                    "CompanionValueField",
+                )
+                .aspect(),
                 "CompanionValueField",
             )
             .unwrap(),
@@ -161,7 +183,13 @@ pub fn canonical_query(
     let shape = DetailResultShapeBuilder::new()
         .field(
             AuthoredResultShapeField::new(
-                CompanionValueField::at("CompanionValueField").aspect(),
+                select_field::<_, _, _, String, _, _>(
+                    super::producer::CompanionModel,
+                    super::producer::Companion,
+                    super::producer::CompanionFacts,
+                    "CompanionValueField",
+                )
+                .aspect(),
                 "CompanionValueField",
                 "published_companion_value",
             )

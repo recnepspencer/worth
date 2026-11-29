@@ -8,6 +8,7 @@ use worth_query_declaration::facade::application_query::{
     ApplicationQueryResultShapeBuilder, ExactlyOneResult, ForwardResultTraversal, ManyResults,
     OptionalOneResult,
 };
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::{
     worth_query_application_query, worth_query_portable_type, worth_query_structured_value_binding,
 };
@@ -128,7 +129,7 @@ where
     .field(
         ApplicationQueryResultFieldRef::<Query, ChildIdSlot, _, _>::new(
             "child_id",
-            ChildId::at("ChildId"),
+            select_field::<_, _, _, u64, _, _>(CardinalitySchema, Child, ChildFacts, "ChildId"),
         ),
     );
     let shape = ApplicationQueryResultShapeBuilder::<
@@ -141,7 +142,7 @@ where
     .field(
         ApplicationQueryResultFieldRef::<Query, ParentIdSlot, _, _>::new(
             "parent_id",
-            ParentId::at("ParentId"),
+            select_field::<_, _, _, u64, _, _>(CardinalitySchema, Parent, ParentFacts, "ParentId"),
         ),
     );
     let shape = match cardinality {

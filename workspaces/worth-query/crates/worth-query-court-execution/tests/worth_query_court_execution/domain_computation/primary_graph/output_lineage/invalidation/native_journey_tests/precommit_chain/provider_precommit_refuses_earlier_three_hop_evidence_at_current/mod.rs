@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::native_journey_tests::precommit_chain::*;
 
 #[test]
@@ -15,7 +16,7 @@ fn provider_precommit_refuses_earlier_three_hop_evidence_at_current_submission()
             let entity = selected
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     "open".to_owned(),
                     &live_scope(),
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -35,8 +36,8 @@ fn provider_precommit_refuses_earlier_three_hop_evidence_at_current_submission()
         .unwrap();
     let handle = graph.integration_handle_for_test();
     let owner = (*handle.source_owner_for_test()).invalidation_owner_for_test();
-    let status_ref = AccountStatus::at("AccountStatus");
-    let label_ref = AccountLabel::at("AccountLabel");
+    let status_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
+    let label_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
     let status = graph
         .layout_for_test()
         .field_locator_for_test(status_ref.entity(), status_ref.aspect(), status_ref.field())
@@ -201,7 +202,7 @@ fn provider_precommit_refuses_earlier_three_hop_evidence_at_current_submission()
                 let account = selected
                     .resolve_entity(
                         &phase,
-                        AccountStatus::at("AccountStatus"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                         "closed".to_owned(),
                         &request,
                         WorthQueryPrincipalResolutionMode::Ordinary,
@@ -229,7 +230,7 @@ fn provider_precommit_refuses_earlier_three_hop_evidence_at_current_submission()
                         &admission,
                         |reader, account| {
                             reader
-                                .require_decision_field(account, AccountStatus::at("AccountStatus"))
+                                .require_decision_field(account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                                 .unwrap();
                         },
                         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -256,7 +257,7 @@ fn provider_precommit_refuses_earlier_three_hop_evidence_at_current_submission()
                 effects
                     .write_field(
                         &account,
-                        AccountStatus::at("AccountStatus"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                         replacement.to_owned(),
                     )
                     .unwrap();

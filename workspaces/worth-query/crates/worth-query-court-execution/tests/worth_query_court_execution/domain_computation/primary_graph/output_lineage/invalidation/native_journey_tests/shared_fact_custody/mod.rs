@@ -1,4 +1,5 @@
 //! Independent consumed readers and restored marks share one original fact allocation.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::native_journey_tests::*;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::invariant_projection::consumed_output::ConsumedOutputEvidence;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::invariant_projection::consumed_output::verification::ConsumedOutputVerification;
@@ -22,7 +23,7 @@ fn shared_original_facts_survive_restored_prerequisite_custody() {
         let graph = (*world.application.runtime_for_test()).primary_graph_for_test().unwrap();
         let handle = graph.integration_handle_for_test();
         let owner = (*handle.source_owner_for_test()).invalidation_owner_for_test();
-        let status = AccountStatus::at("AccountStatus");
+        let status = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
         let status = graph.layout_for_test().field_locator_for_test(status.entity(), status.aspect(), status.field())
             .unwrap().clone();
         let (snapshot_handle, basis, identity, _facts, first, second) = handle.with_runtime_for_test(&execution, |runtime| {

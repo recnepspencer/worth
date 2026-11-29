@@ -1,5 +1,6 @@
 //! Incoming-owner absence and presence invalidate only the genuine account entry.
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub use crate::domain_computation::primary_graph::tests::application_query::derived_view::*;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountOwner;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::authorization_world_installation::AuthorizationWorld;
@@ -105,7 +106,7 @@ pub fn read(
     let scope = selected
         .resolve_entity(
             phase_custody,
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
             "open".to_owned(),
             &request,
             WorthQueryPrincipalResolutionMode::Ordinary,
@@ -164,7 +165,7 @@ pub fn refresh(
     let scope = selected
         .resolve_entity(
             phase_custody,
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
             "open".to_owned(),
             &request,
             WorthQueryPrincipalResolutionMode::Ordinary,

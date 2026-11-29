@@ -90,7 +90,8 @@ impl BankIdentityRuntimeWorkflowBinding {
                 approval_authentication,
                 account_index_work,
             }),
-            Err((runtime, workflow, authentication, denial)) => {
+            Err(refusal) => {
+                let (runtime, workflow, authentication, denial) = *refusal;
                 Err(BankIdentityRuntimeBuildError::WorkflowRuntimeBinding {
                     binding: Box::new(Self {
                         workflow,

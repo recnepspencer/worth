@@ -3,8 +3,12 @@ use super::super::protocol::{BankHttpDenial, BankHttpDenialKind};
 use super::{
     mutation_application::AdmittedBankHttpMutation, mutation_custody::*, mutation_refusal::denial,
 };
+use bank_domain::schema::{Account, AccountRecords, AccountState};
 use bank_server::{
     mutations, BankAuthenticatedPrincipal, BankIdentityRuntime, BankMutationControls,
+};
+use worth_query_host::facade::declaration::application_schema::fragment::{
+    select_field, RecordSelection,
 };
 mod capability_revocation;
 pub(super) fn start(
@@ -67,7 +71,16 @@ pub(super) fn start(
                 .as_principal(principal);
             if let Some(expected) = expected_revision {
                 original = match original.expect_version(
-                    bank_domain::schema::AccountingRevision::at("AccountingRevision"),
+                    select_field::<
+                        _,
+                        _,
+                        _,
+                        <bank_domain::schema::AccountingRevision as RecordSelection>::Value,
+                        _,
+                        _,
+                    >(
+                        AccountRecords, Account, AccountState, "AccountingRevision"
+                    ),
                     bank_domain::model::AccountJournalRevision::from_posting_count(expected),
                 ) {
                     Ok(original) => original,
@@ -75,9 +88,17 @@ pub(super) fn start(
                 };
             }
             if let Some(expected) = expected_status {
-                original = match original
-                    .expect_fact(bank_domain::schema::Status::at("Status"), expected.into())
-                {
+                original = match original.expect_fact(
+                    select_field::<
+                        _,
+                        _,
+                        _,
+                        <bank_domain::schema::Status as RecordSelection>::Value,
+                        _,
+                        _,
+                    >(AccountRecords, Account, AccountState, "Status"),
+                    expected.into(),
+                ) {
                     Ok(original) => original,
                     Err(_) => return Err(denial(BankHttpDenialKind::MalformedRequest)),
                 };

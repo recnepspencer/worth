@@ -1,6 +1,7 @@
 //! Correctly coordinated current native counterpart; no owner or outcome is fabricated.
 use super::*;
 use journey::Sample;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::runtime::ExecutionAllocationPolicy;
 pub(super) fn run(fanout: usize, unrelated: usize) -> Sample {
     let runtime = installation::install(fanout, unrelated);
@@ -31,7 +32,12 @@ pub(super) fn run(fanout: usize, unrelated: usize) -> Sample {
         .preconditions(
             TypedMutationPreconditions::new()
                 .expect_fact(
-                    BodyKey::at("BodyKey"),
+                    select_field::<_, _, _, String, _, _>(
+                        worth_query_topology_entry::TopologyRecords,
+                        worth_query_topology_entry::Body,
+                        worth_query_topology_entry::PlanarPosition,
+                        "BodyKey",
+                    ),
                     ApplicationEncodedScalarValue::try_new("focus-a".to_owned()).unwrap(),
                 )
                 .expect("record field contract"),

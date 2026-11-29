@@ -1,4 +1,6 @@
 //! Real MODE2 installation; its handler/candidate code is shared with topology_entry.
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::fixture_values::positive_length::PositiveLength;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::*;
 use worth_query_execution::facade::application_installation::in_memory_program;
@@ -115,7 +117,7 @@ impl WorthQueryApplicationContribution<OwnerSchema> for OwnerMembers {
         )?;
         let handler = RegionOutputHandler::running(|reader, set| {
             WorthQueryDecisionPlan::immediate(
-                match reader.field(set, crate::domain_computation::primary_graph::output_lineage::ownership_oracle::facts::EntrySetWeight::at("EntrySetWeight")) {
+                match reader.field(set, crate::domain_computation::primary_graph::output_lineage::ownership_oracle::facts::select_entry_set_weight()) {
                     Ok(value) => HandlerResult::Completed(value),
                     Err(cause) => HandlerResult::ExecutionDenied(cause),
                 },
@@ -176,17 +178,17 @@ pub fn install_with_interruption(
                 worth_query_decl::facade::authentication::WorthQueryPrincipalMappingStatus::Enabled)?;
             for (key, x, y) in [(ANCHOR, 1, 1), ("owner-source:b", 10, 1), ("owner-source:c", 1, 10)] {
                 graph.bind_entity(WorthQueryApplicationEntitySeed::new(Body::reference(), WorthQueryApplicationEntityKey::new(key).unwrap())
-                    .field(BodyKey::at("BodyKey"), key.to_owned())
-                    .field(Length::at("Length"), PositiveLength::new(11).unwrap())
-                    .field(PositionX::at("PositionX"), PositiveLength::new(x).unwrap())
-                    .field(PositionY::at("PositionY"), PositiveLength::new(y).unwrap()))?;
+                    .field(select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"), key.to_owned())
+                    .field(select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(TopologyRecords, Body, Geometry, "Length"), PositiveLength::new(11).unwrap())
+                    .field(select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(TopologyRecords, Body, PlanarPosition, "PositionX"), PositiveLength::new(x).unwrap())
+                    .field(select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(TopologyRecords, Body, PlanarPosition, "PositionY"), PositiveLength::new(y).unwrap()))?;
             }
             for (from, to) in [(ANCHOR, "owner-source:b"), ("owner-source:b", "owner-source:c"), ("owner-source:c", ANCHOR)] {
                 graph.bind_relation(WorthQueryApplicationRelationSeed::new(PlanarSuccessor::reference(), format!("{from}-to-{to}"),
                     WorthQueryApplicationEntityKey::new(from).unwrap(), WorthQueryApplicationEntityKey::new(to).unwrap()))?;
             }
             graph.bind_entity(WorthQueryApplicationEntitySeed::new(crate::domain_computation::primary_graph::output_lineage::ownership_oracle::facts::EntrySet::reference(), WorthQueryApplicationEntityKey::new("odd").unwrap())
-                .field(crate::domain_computation::primary_graph::output_lineage::ownership_oracle::facts::EntrySetKey::at("EntrySetKey"), "odd".to_owned()).field(crate::domain_computation::primary_graph::output_lineage::ownership_oracle::facts::EntrySetWeight::at("EntrySetWeight"), 7))?;
+                .field(crate::domain_computation::primary_graph::output_lineage::ownership_oracle::facts::select_entry_set_key(), "odd".to_owned()).field(crate::domain_computation::primary_graph::output_lineage::ownership_oracle::facts::select_entry_set_weight(), 7))?;
             Ok(())
         }).unwrap()
 }

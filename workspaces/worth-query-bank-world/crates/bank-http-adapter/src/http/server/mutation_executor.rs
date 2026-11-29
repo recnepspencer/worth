@@ -200,7 +200,7 @@ impl BankHttpMutationContinuation {
             self.runtime().request_clock(),
         ) {
             Ok(command) => command,
-            Err(outcome) => return outcome,
+            Err(outcome) => return *outcome,
         };
         let request_id = command.request_id.clone();
         let custody_id = command.custody_id.clone();

@@ -6,6 +6,7 @@
 //! member's and seam's names in its decision and drops both.
 use super::super::readiness;
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 pub const PROFILE: &str = "stir-root";
 
@@ -63,9 +64,9 @@ pub mod initial {
     use super::*;
     worth_query_operation!(pub StirRootInitial for Schema, input InputBinding; access {
         read_entities: [Model, Member];
-        read_fields: [ModelKey::at("ModelKey"), ModelValue::at("ModelValue"), MemberKey::at("MemberKey"), MemberValue::at("MemberValue")];
+        read_fields: [ModelFactsRow::select_modelkey(), ModelFactsRow::select_modelvalue(), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
         read_relations: [ModelMember];
-        writes: [MemberKey::at("MemberKey"), MemberValue::at("MemberValue")];
+        writes: [select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
         creates: [Member]; links: [ModelMember];
     });
     pub type Operation = StirRootInitial;
@@ -101,7 +102,7 @@ pub mod initial {
         ) -> Result<Decision, HandlerFailure<edit::Denial>> {
             let result = (|| {
                 let source = reader.resolve_entity(model_key(), input.key.clone())?;
-                reader.field(&source, ModelValue::at("ModelValue"))?;
+                reader.field(&source, ModelFactsRow::select_modelvalue())?;
                 Ok::<_, HandlerExecutionDenial>(Decision(reader.mutation_target(&source)?))
             })();
             match result {
@@ -124,8 +125,21 @@ pub mod initial {
                     Member::reference(),
                     WorthQueryApplicationEntityKey::new(key.clone()).unwrap(),
                 )?;
-                writer.initialize_field(&member, MemberKey::at("MemberKey"), key.clone())?;
-                writer.initialize_field(&member, MemberValue::at("MemberValue"), input.value)?;
+                writer.initialize_field(
+                    &member,
+                    select_field::<_, _, _, String, _, _>(
+                        Storage,
+                        Member,
+                        MemberFacts,
+                        "MemberKey",
+                    ),
+                    key.clone(),
+                )?;
+                writer.initialize_field(
+                    &member,
+                    select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),
+                    input.value,
+                )?;
                 writer.link(
                     ModelMember::reference(),
                     format!("owns:{key}"),
@@ -139,7 +153,9 @@ pub mod initial {
             })();
             match result {
                 Ok(()) => Ok(edit::Edited),
-                Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+                Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    cause,
+                ))),
             }
         }
     }
@@ -149,9 +165,9 @@ pub mod preserve {
     use super::*;
     worth_query_operation!(pub StirRootPreserve for Schema, input InputBinding; access {
         read_entities: [Model, Member];
-        read_fields: [ModelKey::at("ModelKey"), ModelValue::at("ModelValue"), MemberKey::at("MemberKey"), MemberValue::at("MemberValue")];
+        read_fields: [ModelFactsRow::select_modelkey(), ModelFactsRow::select_modelvalue(), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
         read_relations: [ModelMember, Seam];
-        writes: [MemberKey::at("MemberKey"), MemberValue::at("MemberValue")];
+        writes: [select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
         creates: [Member]; links: [ModelMember];
         deletes: [Member]; unlinks: [Seam, ModelMember];
     });
@@ -193,19 +209,32 @@ pub mod preserve {
         ) -> Result<Decision, HandlerFailure<edit::Denial>> {
             let result = (|| {
                 let source = reader.resolve_entity(model_key(), input.key.clone())?;
-                reader.field(&source, ModelValue::at("ModelValue"))?;
+                reader.field(&source, ModelFactsRow::select_modelvalue())?;
                 let primary = reader.prior_output_preserved_or_created::<
                     Binding,
                     Primary,
                     super::initial::Binding,
                     super::initial::Primary,
                 >()?;
-                reader.field(&primary, MemberValue::at("MemberValue"))?;
+                reader.field(
+                    &primary,
+                    select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),
+                )?;
                 // The child writes this value: reading it reopens this
                 // producer as a successor round once the child has run.
-                let reference =
-                    reader.resolve_entity(MemberKey::at("MemberKey"), "reference".to_owned())?;
-                let seen = reader.field(&reference, MemberValue::at("MemberValue"))?;
+                let reference = reader.resolve_entity(
+                    select_field::<_, _, _, String, _, _>(
+                        Storage,
+                        Member,
+                        MemberFacts,
+                        "MemberKey",
+                    ),
+                    "reference".to_owned(),
+                )?;
+                let seen = reader.field(
+                    &reference,
+                    select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),
+                )?;
                 let seen = seen.unwrap_or_default();
                 let drop = super::super::courts::decide(reader, input.value, seen)?;
                 let made = match super::super::pending::root_decide(reader, input.value, seen) {
@@ -232,7 +261,11 @@ pub mod preserve {
         ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
             let result = (|| {
                 let primary = writer.projected_entity(&decision.primary)?;
-                writer.write_field(&primary, MemberValue::at("MemberValue"), input.value)?;
+                writer.write_field(
+                    &primary,
+                    select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),
+                    input.value,
+                )?;
                 writer.preserve_output::<Primary>(&primary)?;
                 if let Some(drop) = decision.drop {
                     super::super::courts::build(drop, writer)?;
@@ -244,7 +277,9 @@ pub mod preserve {
             })();
             match result {
                 Ok(()) => Ok(edit::Edited),
-                Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+                Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    cause,
+                ))),
             }
         }
     }
@@ -280,4 +315,7 @@ pub fn install(
     setup.conditional::<preserve::Readiness>(())
 }
 
-impl worth_query_decl::facade::application_schema::OperationWrites<preserve::Operation> for MemberValue {}
+impl worth_query_decl::facade::application_schema::OperationWrites<preserve::Operation>
+    for MemberValue
+{
+}

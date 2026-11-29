@@ -1,6 +1,7 @@
 use bank_domain::model::{AccountId, InstitutionId};
 use bank_domain::proposals::BankDecisionSnapshot;
 use bank_domain::schema::*;
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::domain::OperationReads;
 
 use super::bounded::{BoundedProjectionState, InstitutionEntity, ProjectionReader};
@@ -32,14 +33,27 @@ where
     let cash = state.project_institution_cash_account(reader, institution)?;
     let cash_revision = state.project_account(reader, &cash)?;
     let cash_id = reader
-        .decision_field(&cash, AccountIdentity::at("AccountIdentity"))?
+        .decision_field(
+            &cash,
+            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                Identity,
+                "AccountIdentity",
+            ),
+        )?
         .ok_or(BankProjectionDenial::MissingField("AccountIdentity"))?;
     let account_balance = validated_account_balance(
         account_id,
         account_revision,
         reader.summarize_exclusive_incoming(
             PostingAccount::reference(),
-            PostingAmount::at("PostingAmount"),
+            select_field::<_, _, _, <PostingAmount as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                Posting,
+                PostingValue,
+                "PostingAmount",
+            ),
             &account,
         )?,
     )?;
@@ -48,7 +62,12 @@ where
         cash_revision,
         reader.summarize_exclusive_incoming(
             PostingAccount::reference(),
-            PostingAmount::at("PostingAmount"),
+            select_field::<_, _, _, <PostingAmount as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                Posting,
+                PostingValue,
+                "PostingAmount",
+            ),
             &cash,
         )?,
     )?;

@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub(crate) use worth_query_testkit_certification::facade::certification::program_example_authority::*;
 
 #[test]
@@ -91,7 +92,7 @@ fn program_example_denies_plain_commit_and_conditional_client_admission() {
             selected
                 .resolve_entity(
                     &host_phase,
-                    IntentIdentityField::at("IntentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_certification::facade::certification::program_example_authority::product_workflow_support::schema::TemporalModel, worth_query_testkit_certification::facade::certification::program_example_authority::product_workflow_support::schema::TemporalIntent, worth_query_testkit_certification::facade::certification::program_example_authority::product_workflow_support::schema::IntentFacts, "IntentIdentityField"),
                     intent.amendment.identity.clone(),
                     &scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,

@@ -6,6 +6,7 @@ use super::*;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use worth_query_decl::facade::application_naming::RecordedNameBirth;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 /// What the Initial read: the member's name and that name's birth.
 pub type Read = Result<(WorthQueryName<Member>, RecordedNameBirth<Member>), String>;
@@ -36,7 +37,10 @@ pub(super) fn decide(
     let Some(key) = lock(&PLANS).get(&value).cloned() else {
         return Ok(());
     };
-    let member = reader.resolve_entity(MemberKey::at("MemberKey"), key)?;
+    let member = reader.resolve_entity(
+        select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"),
+        key,
+    )?;
     let names = reader.reader();
     let read = names
         .name_of(&member)

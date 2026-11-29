@@ -1,4 +1,5 @@
 //! Native read overlap is established by events, never elapsed throughput.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::application_query::derived_view::registration::collection::pair::reconstruct_parallel::read_ceiling_tests::*;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_query::read_execution::dispatch_witness::native_rendezvous::NativeReadRendezvousGuardForTest;
 #[test]
@@ -45,7 +46,12 @@ fn two_distinct_roots_hold_the_whole_native_read_without_the_owner_lock() {
                 selected
                     .resolve_entity(
                         &phase,
-                        AccountStatus::at("AccountStatus"),
+                        select_field::<_, _, _, String, _, _>(
+                            ExecutionRecords,
+                            Account,
+                            AccountPolicy,
+                            "AccountStatus",
+                        ),
                         status.to_owned(),
                         &scope,
                         WorthQueryPrincipalResolutionMode::Ordinary,

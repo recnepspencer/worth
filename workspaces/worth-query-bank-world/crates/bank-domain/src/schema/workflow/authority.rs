@@ -1,6 +1,10 @@
 #[path = "authority/records.rs"]
 mod storage_model;
+use crate::schema::{
+    AccountAuthorization, AccountRecords, AuthorizationScope, PaymentIdentity, PaymentRecords,
+};
 pub use storage_model::*;
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{
     application_capability::{
         ApplicationCapabilityActorComposition, ApplicationCapabilityAllowRule,
@@ -87,7 +91,19 @@ where
     )
     .target(ApplicationCapabilityTargetDefinition::new(
         ApplicationCapabilityValueBinding::new(
-            ApprovedBusinessPaymentGrantAction::at("ApprovedBusinessPaymentGrantAction"),
+            select_field::<
+                _,
+                _,
+                _,
+                <ApprovedBusinessPaymentGrantAction as RecordSelection>::Value,
+                _,
+                _,
+            >(
+                ApprovalRecords,
+                ApprovedBusinessPaymentGrant,
+                ApprovedBusinessPaymentGrantFacts,
+                "ApprovedBusinessPaymentGrantAction",
+            ),
             encoded("manage-approved-business-payment-workflow"),
         )
         .unwrap(),
@@ -97,7 +113,19 @@ where
         ApplicationCapabilityRelationDimension::not_applicable(),
         ApplicationCapabilityFieldDimension::not_applicable(),
         ApplicationCapabilityValueBinding::new(
-            ApprovedBusinessPaymentGrantPurpose::at("ApprovedBusinessPaymentGrantPurpose"),
+            select_field::<
+                _,
+                _,
+                _,
+                <ApprovedBusinessPaymentGrantPurpose as RecordSelection>::Value,
+                _,
+                _,
+            >(
+                ApprovalRecords,
+                ApprovedBusinessPaymentGrant,
+                ApprovedBusinessPaymentGrantFacts,
+                "ApprovedBusinessPaymentGrantPurpose",
+            ),
             encoded("business-payment-approval"),
         )
         .unwrap(),
@@ -107,35 +135,81 @@ where
         ApplicationCapabilityCardinalityDimension::One,
         ApplicationCapabilityCurrentnessDefinition::new(
             ApplicationCapabilityValueBinding::new(
-                ApprovedBusinessPaymentGrantStatus::at("ApprovedBusinessPaymentGrantStatus"),
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <ApprovedBusinessPaymentGrantStatus as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    ApprovalRecords,
+                    ApprovedBusinessPaymentGrant,
+                    ApprovedBusinessPaymentGrantFacts,
+                    "ApprovedBusinessPaymentGrantStatus",
+                ),
                 encoded("active"),
             )
             .unwrap(),
             ApplicationCapabilityWorkflowDefinition::new(
-                ApplicationCapabilityFieldBinding::from_reference(
-                    ApprovedBusinessPaymentGrantWorkflow::at(
-                        "ApprovedBusinessPaymentGrantWorkflow",
-                    ),
-                )
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    _,
+                    _,
+                    _,
+                    <ApprovedBusinessPaymentGrantWorkflow as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    ApprovalRecords,
+                    ApprovedBusinessPaymentGrant,
+                    ApprovedBusinessPaymentGrantFacts,
+                    "ApprovedBusinessPaymentGrantWorkflow",
+                ))
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(PaymentIdentityField::at(
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    _,
+                    _,
+                    _,
+                    <PaymentIdentityField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    PaymentRecords,
+                    PaymentIntent,
+                    PaymentIdentity,
                     "PaymentIdentityField",
                 ))
                 .unwrap(),
             ),
             ApplicationCapabilityValidityDefinition::new(
                 ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                ApplicationCapabilityFieldBinding::from_reference(
-                    ApprovedBusinessPaymentGrantNotBefore::at(
-                        "ApprovedBusinessPaymentGrantNotBefore",
-                    ),
-                )
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    _,
+                    _,
+                    _,
+                    <ApprovedBusinessPaymentGrantNotBefore as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    ApprovalRecords,
+                    ApprovedBusinessPaymentGrant,
+                    ApprovedBusinessPaymentGrantFacts,
+                    "ApprovedBusinessPaymentGrantNotBefore",
+                ))
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(
-                    ApprovedBusinessPaymentGrantNotAfter::at(
-                        "ApprovedBusinessPaymentGrantNotAfter",
-                    ),
-                )
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    _,
+                    _,
+                    _,
+                    <ApprovedBusinessPaymentGrantNotAfter as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    ApprovalRecords,
+                    ApprovedBusinessPaymentGrant,
+                    ApprovedBusinessPaymentGrantFacts,
+                    "ApprovedBusinessPaymentGrantNotAfter",
+                ))
                 .unwrap(),
             ),
         ),
@@ -151,11 +225,19 @@ where
         ApplicationCapabilityRelationBinding::from_reference(
             ApprovedBusinessPaymentGrantGrantee::reference(),
         ),
-        ApplicationCapabilityFieldBinding::from_reference(
-            ApprovedBusinessPaymentGrantDelegationLimit::at(
-                "ApprovedBusinessPaymentGrantDelegationLimit",
-            ),
-        )
+        ApplicationCapabilityFieldBinding::from_reference(select_field::<
+            _,
+            _,
+            _,
+            <ApprovedBusinessPaymentGrantDelegationLimit as RecordSelection>::Value,
+            _,
+            _,
+        >(
+            ApprovalRecords,
+            ApprovedBusinessPaymentGrant,
+            ApprovedBusinessPaymentGrantFacts,
+            "ApprovedBusinessPaymentGrantDelegationLimit",
+        ))
         .unwrap(),
         ApprovedBusinessPaymentGrantProvenance::reference(),
     ))
@@ -168,7 +250,12 @@ fn composition() -> ApplicationCapabilityComposition {
     let allow = ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
         .forward(AccountAuthorizedUser::reference())
         .where_equal(
-            AuthorizationRole::at("AuthorizationRole"),
+            select_field::<_, _, _, <AuthorizationRole as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                AccountAuthorization,
+                AuthorizationScope,
+                "AuthorizationRole",
+            ),
             crate::schema::encoded_bank_value(CustomerRole::Approver),
         )
         .expect("owned record selection is valid")

@@ -1,5 +1,6 @@
 //! Existing keyed revocation owns admission, projection, and the actual status transition.
 pub use super::{grants::*, host::Host, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation;
 pub use worth_query_host::facade::{
     admission::authenticated_principal::*, application_entry::*,
@@ -77,7 +78,12 @@ pub fn retain_revocation<'a>(
                         |reader, document| -> Result<(), String> {
                             let grant = reader
                                 .resolve_entity(
-                                    GrantIdentity::at("GrantIdentity"),
+                                    select_field::<_, _, _, String, _, _>(
+                                        CapabilityModel,
+                                        Grant,
+                                        GrantFacts,
+                                        "GrantIdentity",
+                                    ),
                                     "source-child".to_owned(),
                                 )
                                 .map_err(|cause| format!("{cause:?}"))?;
@@ -89,7 +95,15 @@ pub fn retain_revocation<'a>(
                                 )
                                 .map_err(|cause| format!("{cause:?}"))?;
                             let status = reader
-                                .decision_field(&grant, GrantStatus::at("GrantStatus"))
+                                .decision_field(
+                                    &grant,
+                                    select_field::<_, _, _, u64, _, _>(
+                                        CapabilityModel,
+                                        Grant,
+                                        GrantFacts,
+                                        "GrantStatus",
+                                    ),
+                                )
                                 .map_err(|cause| format!("{cause:?}"))?;
                             if status != Some(1) {
                                 return Err("target grant is not active".into());
@@ -114,7 +128,12 @@ pub fn retain_revocation<'a>(
                 let grant = reads
                     .resolve_entity(
                         phase,
-                        GrantIdentity::at("GrantIdentity"),
+                        select_field::<_, _, _, String, _, _>(
+                            CapabilityModel,
+                            Grant,
+                            GrantFacts,
+                            "GrantIdentity",
+                        ),
                         "source-child".to_owned(),
                     )
                     .map_err(|cause| format!("{cause:?}"))?;

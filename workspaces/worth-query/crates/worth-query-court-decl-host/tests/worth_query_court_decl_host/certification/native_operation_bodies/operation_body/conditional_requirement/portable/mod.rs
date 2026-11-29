@@ -1,3 +1,5 @@
+use worth_query_host::facade::declaration::application_schema::fragment::RecordSelection;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 pub(crate) use worth_query_testkit_certification_operation::facade::certification::native_operation_bodies::operation_body::conditional_requirement::portable::*;
 
@@ -34,7 +36,7 @@ fn conditional_requirement_survives_checkpoint_and_fresh_schema_readmission() {
 fn non_boolean_requirement_is_refused_at_authoring() {
     let operands = RequireDraftNote::reference::<DocumentRetentionSchema<25>>()
         .requirement_operands()
-        .field("note", DocumentDraftNoteField::at("DocumentDraftNoteField"))
+        .field("note", select_field::<_, _, _, <DocumentDraftNoteField as RecordSelection>::Value, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::BodyModel, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::DocumentDraftFacts, "DocumentDraftNoteField"))
         .unwrap();
     let reader = worth_foundational::expression_api::expressions()
         .reading_within(ApplicationOperationBodyRequirementExpression::PROFILE);

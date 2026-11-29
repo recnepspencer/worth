@@ -2,6 +2,8 @@
 use super::super::*;
 use std::marker::PhantomData;
 use worth_query_consumer_values::{PlanarAdjustmentResult, PlanarMutationDenial, PositiveLength};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{
     application_operation::*, application_schema::*, worth_query_operation,
     worth_query_operation_reads, worth_query_structured_value_binding,
@@ -29,13 +31,15 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationIntent<Schema> for ValueS
         self
     }
     fn scope_binding(&self) -> PlanarMutationScope {
-        PlanarMutationScope::new(BodyKey::at("BodyKey"), self.scope_key.clone())
+        PlanarMutationScope::new(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.scope_key.clone(),
+        )
     }
 }
 impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
     for ValueSourceBinding<Schema>
 {
-
     type Input = ValueSourceInput;
     type InputBinding = ValueSourceInputBinding;
     type Result = PlanarAdjustmentResult;
@@ -60,7 +64,7 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
         "worth.query.certification.consumed-value-source-command.v1";
 
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -89,21 +93,58 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, ValueSourceBinding<
         reader: &mut DecisionReader<'_, '_, '_, Schema, ValueSourceBinding<Schema>>,
     ) -> Result<(), HandlerFailure<PlanarMutationDenial>> {
         let read = (|| {
-            let target = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
-            if reader.field(&target, Length::at("Length"))? != Some(input.value) {
+            let target = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
+                input.scope_key.clone(),
+            )?;
+            if reader.field(
+                &target,
+                select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    Geometry,
+                    "Length",
+                ),
+            )? != Some(input.value)
+            {
                 return Ok(false);
             }
-            let upstream = reader.resolve_entity(BodyKey::at("BodyKey"), "anchor-a".to_owned())?;
+            let upstream = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
+                "anchor-a".to_owned(),
+            )?;
             let WorthQueryCurrentOutputSelection::Unique(output) =
                 reader.current_output::<PlanarOutputFamily, Body>(&upstream)?
             else {
                 return Ok(false);
             };
-            Ok(reader.field(&output, Length::at("Length"))?.is_some())
+            Ok(reader
+                .field(
+                    &output,
+                    select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        Geometry,
+                        "Length",
+                    ),
+                )?
+                .is_some())
         })();
         match read {
             Ok(true) => Ok(()),
-            Ok(false) => Err(HandlerFailure::Domain(PlanarMutationDenial::CurrentOutputMissing)),
+            Ok(false) => Err(HandlerFailure::Domain(
+                PlanarMutationDenial::CurrentOutputMissing,
+            )),
             Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
@@ -116,13 +157,30 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, ValueSourceBinding<
     ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let written = (|| {
             let target = writer
-                .resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())
+                .resolve_entity(
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
+                    input.scope_key.clone(),
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
                 .preserve_output::<PlanarAnchorOutput<Schema>>(&target)
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .write_field(&target, Length::at("Length"), input.value)
+                .write_field(
+                    &target,
+                    select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        Geometry,
+                        "Length",
+                    ),
+                    input.value,
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             Ok(PlanarAdjustmentResult {
                 changed_vertices: 1,
@@ -148,9 +206,28 @@ pub(in crate::checkpoint_recovery::required_chain) fn declare<Schema: TopologySc
         )
         .operation_projection_work_budget(operation, 4096)
         .operation_read_entity(operation, Body::reference())
-        .operation_read_field(operation, BodyKey::at("BodyKey"))
-        .operation_read_field(operation, Length::at("Length"))
-        .operation_write(operation, Length::at("Length"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                Geometry,
+                "Length",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                Geometry,
+                "Length",
+            ),
+        )
         .application_mutation_binding::<ValueSourceBinding<Schema>>()
 }
 

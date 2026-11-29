@@ -1,5 +1,6 @@
 //! Native direct and producer entry refusals preserve the selected commit.
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_program_required_program;
 use crate::process::domain_computation::primary_graph::tests::application_attempt::*;
 use worth_query_execution::court_doors_for_test::equality_type_id::EqualityTypeId as TypeId;
@@ -58,7 +59,7 @@ fn declaration_derived_program_requirement_denies_the_raw_commit_entry() {
                     &admission,
                     |reader, projected| {
                         reader
-                            .require_decision_field(projected, AccountStatus::at("AccountStatus"))
+                            .require_decision_field(projected, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                             .unwrap();
                     },
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -91,7 +92,7 @@ fn declaration_derived_program_requirement_denies_the_raw_commit_entry() {
     effects
         .write_field(
             &account,
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
             ProgramRequiredInput::new("program-owned").status,
         )
         .unwrap();

@@ -99,7 +99,7 @@ pub(super) fn resolve(
             .typed_entity(Directory::reference())
             .ok_or("Directory")?,
         directory_identity: resolver
-            .typed_field(DirectoryIdentity::at("DirectoryIdentity"))
+            .typed_field(select_directory_identity())
             .ok_or("DirectoryIdentity")?,
         calls,
     })

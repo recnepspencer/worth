@@ -1,5 +1,6 @@
 //! A body without an executable binding must not install as descriptive metadata.
 pub use super::{host_limits, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::application_installation::ApplicationBuildIdentity;
 pub use worth_query_host::facade::{
     application_contribution::{
@@ -64,7 +65,15 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<BodyOn
         Ok({
             let body = SetRetention::reference::<BodyOnlySchema>()
                 .body()
-                .assign(DocumentRetentionField::at("DocumentRetentionField"), 8)
+                .assign(
+                    select_field::<_, _, _, u64, _, _>(
+                        BodyModel,
+                        Document,
+                        DocumentFacts,
+                        "DocumentRetentionField",
+                    ),
+                    8,
+                )
                 .unwrap()
                 .finish()
                 .unwrap();

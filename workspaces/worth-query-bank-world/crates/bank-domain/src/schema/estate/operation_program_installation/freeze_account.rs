@@ -1,3 +1,5 @@
+use crate::schema::{Account, AccountRecords, AccountState, Identity};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::application_schema::{
     ApplicationDeclaredOperation, ApplicationSchemaDeclarationBuilder,
 };
@@ -13,9 +15,33 @@ impl ApplicationDeclaredOperation<BankSchema> for FreezeEstateAccountOperation {
         let operation = Self::reference();
         schema
             .operation_projection_work_budget(operation, 32)
-            .operation_read_field(operation, AccountIdentity::at("AccountIdentity"))
-            .operation_read_field(operation, Status::at("Status"))
+            .operation_read_field(
+                operation,
+                select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    Account,
+                    Identity,
+                    "AccountIdentity",
+                ),
+            )
+            .operation_read_field(
+                operation,
+                select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    Account,
+                    AccountState,
+                    "Status",
+                ),
+            )
             .operation_read_relation(operation, EstateAccount::reference())
-            .operation_write(operation, Status::at("Status"))
+            .operation_write(
+                operation,
+                select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    Account,
+                    AccountState,
+                    "Status",
+                ),
+            )
     }
 }

@@ -54,10 +54,11 @@ impl ApplicationMutationBinding<Catalog> for Binding {
     const IDENTITY: &'static str = "managed-catalog.rename.binding.v1";
     const HANDLER_IDENTITY: &'static str = "managed-catalog.rename.handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "managed-catalog.rename.key.v1";
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Catalog> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        Catalog,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::Program;
     fn scope_field() -> DirectoryIdentity {
-        DirectoryIdentity::at("DirectoryIdentity")
+        select_directory_identity()
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Catalog,
@@ -90,7 +91,7 @@ impl ApplicationMutationIntent<Catalog> for Rename {
     }
     fn scope_binding(&self) -> <Binding as ApplicationMutationBinding<Catalog>>::ScopeBinding {
         ApplicationMutationFieldScope::new(
-            DirectoryIdentity::at("DirectoryIdentity"),
+            select_directory_identity(),
             self.directory.clone(),
         )
     }
@@ -102,9 +103,9 @@ pub fn declare(
     catalog_authorization::require_editor(schema, op, Directory::reference())
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 32)
-        .operation_read_field(op, DirectoryIdentity::at("DirectoryIdentity"))
-        .operation_read_field(op, ItemIdentity::at("ItemIdentity"))
-        .operation_read_field(op, ItemName::at("ItemName"))
-        .operation_write(op, ItemName::at("ItemName"))
+        .operation_read_field(op, select_directory_identity())
+        .operation_read_field(op, select_item_identity())
+        .operation_read_field(op, select_item_name())
+        .operation_write(op, select_item_name())
         .application_mutation_binding::<Binding>()
 }

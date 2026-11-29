@@ -55,10 +55,10 @@ pub fn declare<S: Scenario>(
     command::declare(
         schema
             .operation_create(initial, Fork::reference())
-            .operation_write(initial, ForkNumber::at("ForkNumber"))
+            .operation_write(initial, super::super::native_boundary::fork_number())
             .operation_link(initial, Branch::reference())
             .operation_read_entity(preserve, Fork::reference())
-            .operation_read_field(preserve, ForkNumber::at("ForkNumber"))
+            .operation_read_field(preserve, super::super::native_boundary::fork_number())
             .operation_read_relation(preserve, Branch::reference())
             .operation_delete(preserve, Fork::reference())
             .operation_unlink(preserve, Branch::reference()),
@@ -75,7 +75,7 @@ pub fn initial<S: Scenario>(
             Fork::reference(),
             WorthQueryApplicationEntityKey::new(format!("fork-{index}")).unwrap(),
         )?;
-        writer.initialize_field(&node, ForkNumber::at("ForkNumber"), index)?;
+        writer.initialize_field(&node, super::super::native_boundary::fork_number(), index)?;
         writer.create_member::<InitialFork<S>>(&index.to_string(), &node)?;
         nodes.push(node);
     }
@@ -120,7 +120,7 @@ pub fn read<S: Scenario>(
     for member in members {
         numbered.push((
             reader
-                .field(&member, ForkNumber::at("ForkNumber"))?
+                .field(&member, super::super::native_boundary::fork_number())?
                 .unwrap(),
             member,
         ));

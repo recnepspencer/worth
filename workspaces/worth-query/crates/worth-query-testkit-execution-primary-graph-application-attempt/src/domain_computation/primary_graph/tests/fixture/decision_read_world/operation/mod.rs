@@ -3,6 +3,7 @@
 use crate::domain_computation::primary_graph::tests::fixture::decision_read_world::queries::*;
 use crate::domain_computation::primary_graph::tests::fixture::decision_read_world::schema::*;
 use worth_query_declaration::facade::application_operation::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::*;
 use worth_query_execution::facade::domain_computation::CandidateWriter;
 use worth_query_execution::facade::domain_computation::DecisionReader;
@@ -37,7 +38,7 @@ impl ApplicationMutationBinding<DecisionReadSchema> for DecisionReadBinding {
     const HANDLER_IDENTITY: &'static str = "worth.query.tests.decision-read-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.tests.decision-read-key.v1";
     fn scope_field() -> PrincipalIdentity {
-        PrincipalIdentity::at("PrincipalIdentity")
+        select_field::<_, _, _, u64, _, _>(DecisionRecords, crate::domain_computation::primary_graph::tests::fixture::decision_read_world::schema::Principal, PrincipalFacts, "PrincipalIdentity")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         DecisionReadSchema,
@@ -63,7 +64,7 @@ pub fn declare(
                 .no_aftermath()
                 .finish(),
         )
-        .operation_read_field(operation, PrincipalIdentity::at("PrincipalIdentity"))
+        .operation_read_field(operation, select_field::<_, _, _, u64, _, _>(DecisionRecords, crate::domain_computation::primary_graph::tests::fixture::decision_read_world::schema::Principal, PrincipalFacts, "PrincipalIdentity"))
         .operation_managed_index_read::<ParentBinding, _, _>(operation)
         .application_mutation_binding::<DecisionReadBinding>()
 }

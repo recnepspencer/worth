@@ -1,9 +1,8 @@
 //! Actual field observations across absence, owner refusal and native denial.
 use std::cell::Cell;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountIdentity;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountNote;
 use worth_execution::CancellationSource;
 use worth_execution::ExecutionRequest;
 use worth_execution::SerialMemoryBudget;
@@ -25,31 +24,31 @@ fn absent_fields_and_predecode_refusal_observe_the_same_acquired_field() {
                     |reader| {
                         let present = reader
                             .resolve_entity(
-                                AccountIdentity::at("AccountIdentity"),
+                                select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"),
                                 "account-1".to_owned(),
                             )
                             .unwrap();
                         let absent = reader
                             .resolve_entity(
-                                AccountIdentity::at("AccountIdentity"),
+                                select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"),
                                 "account-2".to_owned(),
                             )
                             .unwrap();
                         let before = (*reader.work_for_test()).field_reads();
                         assert_eq!(
                             reader
-                                .field(&present, AccountNote::at("AccountNote"))
+                                .field(&present, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountNote"))
                                 .as_deref(),
                             Some("reviewed")
                         );
                         let present_reads = (*reader.work_for_test()).field_reads() - before;
                         let before = (*reader.work_for_test()).field_reads();
-                        assert_eq!(reader.field(&absent, AccountNote::at("AccountNote")), None);
+                        assert_eq!(reader.field(&absent, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountNote")), None);
                         let absent_reads = (*reader.work_for_test()).field_reads() - before;
                         let before = (*reader.work_for_test()).field_reads();
                         let refused = reader.field_with_predecode_admission_for_test(
                             &present,
-                            AccountNote::at("AccountNote"),
+                            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountNote"),
                             |_, _| Err::<(), _>("owner-refused"),
                             &|| Ok(()),
                         );
@@ -59,7 +58,7 @@ fn absent_fields_and_predecode_refusal_observe_the_same_acquired_field() {
                         let before = (*reader.work_for_test()).field_reads();
                         let missing = reader.field_with_predecode_admission_for_test(
                             &absent,
-                            AccountNote::at("AccountNote"),
+                            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountNote"),
                             |_, _| {
                                 invoked.set(true);
                                 Ok::<_, ()>(())
@@ -123,19 +122,19 @@ fn cancelled_field_acquisition_contributes_no_field_observation() {
         |reader| {
             let account = reader
                 .resolve_entity(
-                    AccountIdentity::at("AccountIdentity"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"),
                     "account-1".to_owned(),
                 )
                 .unwrap();
             let before = (*reader.work_for_test()).field_reads();
             assert!(reader
-                .field(&account, AccountNote::at("AccountNote"))
+                .field(&account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountNote"))
                 .is_some());
             let acquired = (*reader.work_for_test()).field_reads() - before;
             cancellation.cancel();
             let before = (*reader.work_for_test()).field_reads();
-            assert_eq!(reader.field(&account, AccountNote::at("AccountNote")), None);
-            let field = AccountNote::at("AccountNote");
+            assert_eq!(reader.field(&account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountNote")), None);
+            let field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountNote");
             let locator = (*reader.layout_for_test())
                 .field_locator_for_test(field.entity(), field.aspect(), field.field())
                 .unwrap()

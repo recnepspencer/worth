@@ -44,14 +44,15 @@ The generated handle permits a field write:
 use worth_query_host::facade::primary_graph::{
     WorthQueryGeneratedEntity, WorthQueryGeneratedOutputReconstruction,
 };
-use worth_query_topology_entry::{Body, PlanarFinalOutputProducer, PositionY, TopologySchemaBinding};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_topology_entry::{Body, PlanarFinalOutputProducer, PlanarPosition, TopologyRecords, TopologySchemaBinding};
 
 fn set_field<S: TopologySchemaBinding>(
     reconstruction: &mut WorthQueryGeneratedOutputReconstruction<'_, S, PlanarFinalOutputProducer<S>>,
     entity: &WorthQueryGeneratedEntity<S, Body>,
 ) {
     let value = worth_query_consumer_values::PositiveLength::new(7).unwrap();
-    let _ = reconstruction.field(entity, PositionY::at("PositionY"), value);
+    let _ = reconstruction.field(entity, select_field(TopologyRecords, Body, PlanarPosition, "PositionY"), value);
 }
 ```
 
@@ -61,14 +62,15 @@ Changing only the handle to a retained endpoint refuses the same field write:
 use worth_query_host::facade::primary_graph::{
     WorthQueryRetainedGeneratedOutputEntity, WorthQueryGeneratedOutputReconstruction,
 };
-use worth_query_topology_entry::{Body, PlanarFinalOutputProducer, PositionY, TopologySchemaBinding};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_topology_entry::{Body, PlanarFinalOutputProducer, PlanarPosition, TopologyRecords, TopologySchemaBinding};
 
 fn set_field<S: TopologySchemaBinding>(
     reconstruction: &mut WorthQueryGeneratedOutputReconstruction<'_, S, PlanarFinalOutputProducer<S>>,
     entity: &WorthQueryRetainedGeneratedOutputEntity<S, Body>,
 ) {
     let value = worth_query_consumer_values::PositiveLength::new(7).unwrap();
-    let _ = reconstruction.field(entity, PositionY::at("PositionY"), value);
+    let _ = reconstruction.field(entity, select_field(TopologyRecords, Body, PlanarPosition, "PositionY"), value);
 }
 ```
 

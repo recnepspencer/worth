@@ -1,5 +1,6 @@
 //! Installed complete orbit answers, with the existing bootstrap and admission path.
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::Next;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::OrbitSchema;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::declared_queries::declarations::Parameters;
@@ -49,7 +50,17 @@ pub fn native_oracle(
                         let ids = [0_u64, 2, 1].map(|key| {
                             (
                                 key,
-                                reader.resolve_entity(NodeKey::at("NodeKey"), key).unwrap(),
+                                reader
+                                    .resolve_entity(
+                                        select_field::<OrbitRecords, Node, _, u64, _, _>(
+                                            OrbitRecords,
+                                            Node,
+                                            NodeData,
+                                            "NodeKey",
+                                        ),
+                                        key,
+                                    )
+                                    .unwrap(),
                             )
                         });
                         let least = ids
@@ -64,7 +75,17 @@ pub fn native_oracle(
                             .chain(&cycle[..offset])
                             .copied()
                             .collect();
-                        let root = reader.resolve_entity(NodeKey::at("NodeKey"), 1).unwrap();
+                        let root = reader
+                            .resolve_entity(
+                                select_field::<OrbitRecords, Node, _, u64, _, _>(
+                                    OrbitRecords,
+                                    Node,
+                                    NodeData,
+                                    "NodeKey",
+                                ),
+                                1,
+                            )
+                            .unwrap();
                         (
                             expected,
                             reader

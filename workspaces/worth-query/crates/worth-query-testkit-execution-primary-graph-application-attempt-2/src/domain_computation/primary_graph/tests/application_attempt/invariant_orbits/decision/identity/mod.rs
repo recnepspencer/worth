@@ -1,5 +1,6 @@
 //! Genuine merge/split history isolates identity truth from membership and lineage.
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::Next;
 
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::*;
@@ -52,7 +53,17 @@ pub fn read(world: &World, key: u64, execution: &ExecutionRequest<'_, '_>) -> Re
                 .project(
                     &phase,
                     |reader| {
-                        let root = reader.resolve_entity(NodeKey::at("NodeKey"), key).unwrap();
+                        let root = reader
+                            .resolve_entity(
+                                select_field::<OrbitRecords, Node, _, u64, _, _>(
+                                    OrbitRecords,
+                                    Node,
+                                    NodeData,
+                                    "NodeKey",
+                                ),
+                                key,
+                            )
+                            .unwrap();
                         reader
                             .orbit(Next::reference(), &root)
                             .unwrap()

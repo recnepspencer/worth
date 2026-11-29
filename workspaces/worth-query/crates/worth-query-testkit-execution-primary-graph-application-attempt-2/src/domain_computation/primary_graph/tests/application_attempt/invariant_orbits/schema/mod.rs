@@ -3,6 +3,8 @@ mod authorization;
 pub(super) mod records;
 pub use authorization::OrbitEditor;
 pub use records::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_declaration::facade::application_schema::*;
 use worth_query_declaration::facade::authentication::*;
 use worth_query_declaration::*;
@@ -66,16 +68,45 @@ impl IdentityBinding {
             "IdentityBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    select_field::<
+                        OrbitRecords,
+                        _,
+                        _,
+                        <ExternalIdentityField as RecordSelection>::Value,
+                        _,
+                        _,
+                    >(
+                        OrbitRecords,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatusField::at("MappingStatusField"),
+                    select_field::<
+                        OrbitRecords,
+                        _,
+                        _,
+                        <MappingStatusField as RecordSelection>::Value,
+                        _,
+                        _,
+                    >(
+                        OrbitRecords,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatusField",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalKey::at("PrincipalKey"),
+                    select_field::<OrbitRecords, Principal, PrincipalFacts, u64, _, _>(
+                        OrbitRecords,
+                        Principal,
+                        PrincipalFacts,
+                        "PrincipalKey",
+                    ),
                 ),
             },
         )
@@ -119,8 +150,24 @@ impl<const O: bool> Registration<OrbitSchema<O>> for OrbitContracts<O> {
                             .finish(),
                     )
                     .operation_read_entity(ReplaceNext::reference(), Node::reference())
-                    .operation_read_field(ReplaceNext::reference(), NodeKey::at("NodeKey"))
-                    .operation_expected_fact(ReplaceNext::reference(), NodeKey::at("NodeKey"))
+                    .operation_read_field(
+                        ReplaceNext::reference(),
+                        select_field::<OrbitRecords, Node, NodeData, u64, _, _>(
+                            OrbitRecords,
+                            Node,
+                            NodeData,
+                            "NodeKey",
+                        ),
+                    )
+                    .operation_expected_fact(
+                        ReplaceNext::reference(),
+                        select_field::<OrbitRecords, Node, NodeData, u64, _, _>(
+                            OrbitRecords,
+                            Node,
+                            NodeData,
+                            "NodeKey",
+                        ),
+                    )
                     .operation_read_relation(ReplaceNext::reference(), Next::reference())
                     .operation_link(ReplaceNext::reference(), Next::reference())
                     .operation_unlink(ReplaceNext::reference(), Next::reference())

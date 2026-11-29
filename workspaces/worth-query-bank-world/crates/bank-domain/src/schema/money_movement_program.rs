@@ -1,3 +1,8 @@
+use crate::schema::{
+    Account, AccountRecords, AccountState, JournalEntry, JournalIdentity, JournalState,
+    PaymentRecords, Posting, PostingIdentity, PostingValue,
+};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::application_schema::{
     ApplicationOperationRef, ApplicationSchemaDeclarationBuilder, OperationLinks,
 };
@@ -31,22 +36,80 @@ impl MoneyMovementProgram for ApplicationSchemaDeclarationBuilder<BankSchema> {
         AccountActivityEffect:
             worth_query_decl::facade::application_schema::OperationEmits<Operation>,
     {
-        self.operation_write(operation, PostingAmount::at("PostingAmount"))
-            .operation_write(
-                operation,
-                PostingAccountSequence::at("PostingAccountSequence"),
-            )
-            .operation_write(operation, PostingIdentityField::at("PostingIdentityField"))
-            .operation_write(operation, Purpose::at("Purpose"))
-            .operation_write(operation, JournalIdentityField::at("JournalIdentityField"))
-            .operation_write(
-                operation,
-                JournalInstitutionContext::at("JournalInstitutionContext"),
-            )
-            .operation_write(operation, JournalPurpose::at("JournalPurpose"))
-            .operation_write(operation, AccountingRevision::at("AccountingRevision"))
-            .operation_link(operation, JournalPosting::reference())
-            .operation_link(operation, PostingAccount::reference())
-            .operation_emit(operation, AccountActivityEffect::reference())
+        self.operation_write(
+            operation,
+            select_field::<_, _, _, <PostingAmount as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                Posting,
+                PostingValue,
+                "PostingAmount",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, <PostingAccountSequence as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                Posting,
+                PostingValue,
+                "PostingAccountSequence",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, <PostingIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                Posting,
+                PostingIdentity,
+                "PostingIdentityField",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, <Purpose as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                Posting,
+                PostingValue,
+                "Purpose",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, <JournalIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                JournalEntry,
+                JournalIdentity,
+                "JournalIdentityField",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, <JournalInstitutionContext as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                JournalEntry,
+                JournalIdentity,
+                "JournalInstitutionContext",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, <JournalPurpose as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                JournalEntry,
+                JournalState,
+                "JournalPurpose",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, <AccountingRevision as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "AccountingRevision",
+            ),
+        )
+        .operation_link(operation, JournalPosting::reference())
+        .operation_link(operation, PostingAccount::reference())
+        .operation_emit(operation, AccountActivityEffect::reference())
     }
 }

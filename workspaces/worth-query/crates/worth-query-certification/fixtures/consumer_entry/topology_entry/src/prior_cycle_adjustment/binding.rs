@@ -1,6 +1,7 @@
 use super::*;
 use crate::{ConsumerPrincipalBinding, ExternalPrincipalMapping, PlanarMutationScope, Principal};
 use std::marker::PhantomData;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 use worth_query_decl::facade::{application_operation::*, application_schema::*};
 
@@ -9,7 +10,6 @@ pub struct PriorCycleAdjustmentBinding<Schema>(PhantomData<fn() -> Schema>);
 impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
     for PriorCycleAdjustmentBinding<Schema>
 {
-
     type Input = PriorCycleAdjustment;
     type InputBinding = PriorCycleAdjustmentInputBinding;
     type Result = PriorCycleAdjustmentResult;
@@ -35,7 +35,12 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
         "worth.query.certification.prior-cycle-adjustment-command.v1";
 
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(
+            crate::TopologyRecords,
+            Body,
+            crate::PlanarPosition,
+            "BodyKey",
+        )
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -58,6 +63,14 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationIntent<Schema> for PriorC
     }
 
     fn scope_binding(&self) -> PlanarMutationScope {
-        PlanarMutationScope::new(BodyKey::at("BodyKey"), self.scope_key.clone())
+        PlanarMutationScope::new(
+            select_field::<_, _, _, String, _, _>(
+                crate::TopologyRecords,
+                Body,
+                crate::PlanarPosition,
+                "BodyKey",
+            ),
+            self.scope_key.clone(),
+        )
     }
 }

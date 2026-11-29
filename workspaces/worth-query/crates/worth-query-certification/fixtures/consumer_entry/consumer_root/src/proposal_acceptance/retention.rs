@@ -3,6 +3,7 @@ use super::{
     mutation_access,
     schema::{data::RetentionEdit, *},
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 mod handler;
@@ -45,7 +46,7 @@ worth_query_mutation_binding!(pub Binding for RetentionEdit,schema Schema,
     principal PrincipalBinding,mapping ExternalMapping,principal_entity Principal,
     principal_identity u64,identity_binding U64ApplicationValueBinding,
     scope ModelName,
-    field ModelName::at("ModelName"),value model,
+    field select_field::<_, _, _, String, _, _>(ProposalRecords, Model, crate::proposal_acceptance::schema::storage_model::ModelFacts, "ModelName"),value model,
 );
 impl ApplicationCapabilityMutationBinding<Schema> for Binding {
     type Capability = mutation_access::EditRetention;
@@ -57,11 +58,43 @@ pub fn declare(
     schema
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 16)
-        .operation_read_field(op, ModelName::at("ModelName"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                ProposalRecords,
+                Model,
+                crate::proposal_acceptance::schema::storage_model::ModelFacts,
+                "ModelName",
+            ),
+        )
         .operation_read_relation(op, ModelTarget::reference())
-        .operation_read_field(op, TargetName::at("TargetName"))
-        .operation_read_field(op, Retention::at("Retention"))
-        .operation_write(op, Retention::at("Retention"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                ProposalRecords,
+                Target,
+                crate::proposal_acceptance::schema::storage_model::TargetFacts,
+                "TargetName",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                ProposalRecords,
+                Target,
+                crate::proposal_acceptance::schema::storage_model::TargetFacts,
+                "Retention",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                ProposalRecords,
+                Target,
+                crate::proposal_acceptance::schema::storage_model::TargetFacts,
+                "Retention",
+            ),
+        )
         .application_mutation_binding::<Binding>()
         .invariant(rule::definition())
 }

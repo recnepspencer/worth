@@ -1,6 +1,7 @@
 //! Minimal governed Daymark-like board schema with a real capability and grant
 //! facts to prove fail-closed relation and target-field governance on
 //! `where_no_related` queries through the public Host.
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::fragment::{self, *};
 use worth_query_decl::facade::{application_schema::*, authentication::*};
 
@@ -294,16 +295,31 @@ impl GovPrincipalBinding {
             "GovPrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExtIdField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, WorthQueryExternalPrincipalIdentity, _, _>(
+                        GovModel,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MapStatus::at("MappingStatus"),
+                    select_field::<_, _, _, WorthQueryPrincipalMappingStatus, _, _>(
+                        GovModel,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatus",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrinId::at("PrincipalIdentity"),
+                    select_field::<_, _, _, u64, _, _>(
+                        GovModel,
+                        Principal,
+                        PrincipalFacts,
+                        "PrincipalIdentity",
+                    ),
                 ),
             },
         )

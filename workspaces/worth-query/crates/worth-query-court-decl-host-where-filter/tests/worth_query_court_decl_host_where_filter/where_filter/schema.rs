@@ -1,6 +1,7 @@
 //! A small task board: projects own tasks; tasks carry searchable text,
 //! an optional due date, a status, a rank and a unitless length.
 use worth_foundational::facade::{CanonicalDate, CanonicalF64};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::fragment::{self, *};
 use worth_query_decl::facade::{application_schema::*, authentication::*};
 
@@ -55,16 +56,31 @@ impl PrincipalBinding {
             "PrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, WorthQueryExternalPrincipalIdentity, _, _>(
+                        Board,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatus::at("MappingStatus"),
+                    select_field::<_, _, _, WorthQueryPrincipalMappingStatus, _, _>(
+                        Board,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatus",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentity::at("PrincipalIdentity"),
+                    select_field::<_, _, _, u64, _, _>(
+                        Board,
+                        Principal,
+                        PrincipalFacts,
+                        "PrincipalIdentity",
+                    ),
                 ),
             },
         )
@@ -262,15 +278,19 @@ impl OperationRequiresAbility<super::observe::ObserveSearch> for EditBoard {}
 impl Registration<Schema> for BoardAuthorization {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<Schema>,
-    ) -> Result<ApplicationSchemaDeclarationBuilder<Schema>, ApplicationSchemaDeclarationDenial> {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<Schema>, ApplicationSchemaDeclarationDenial>
+    {
         let principal: ApplicationEntityRef<Schema, Principal> = entity(Board, Principal);
         let editor = ApplicationAuthorizationPathBuilder::from_principal(principal)
             .forward(EditsProject::reference())
             .allow(Project::reference());
         let ability = ApplicationAbilityRef::<_, EditBoard, Project>::from_schema_identifiers(
-            "EditBoard", "Project",
+            "EditBoard",
+            "Project",
         );
-        let policy = ApplicationPolicyRef::<_, BoardEditorPolicy>::from_schema_identifier("BoardEditorPolicy");
+        let policy = ApplicationPolicyRef::<_, BoardEditorPolicy>::from_schema_identifier(
+            "BoardEditorPolicy",
+        );
         Ok(builder
             .ability(ability)
             .policy(policy)

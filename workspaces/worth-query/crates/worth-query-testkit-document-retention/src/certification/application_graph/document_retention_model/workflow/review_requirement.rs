@@ -1,6 +1,7 @@
 //! A public fixture mutation inserts the native authored applicability relation.
 
 use super::operation_authorization;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{worth_query_operation_links, worth_query_operation_reads};
 pub use worth_query_host::facade::application_entry::{
     WorthQueryApplicationMutationOutcome, WorthQueryApplicationRequestExt,
@@ -96,7 +97,6 @@ pub struct ReviewRequirementTargets {
 }
 
 impl ApplicationMutationBinding<DocumentRetentionSchema> for ReviewRequirementBinding {
-
     type Input = ReviewRequirementInput;
     type InputBinding = ReviewRequirementInputBinding;
     type Result = ReviewRequirementLinked;
@@ -122,7 +122,12 @@ impl ApplicationMutationBinding<DocumentRetentionSchema> for ReviewRequirementBi
         "worth.query.certification.review-requirement-command.v1";
 
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            super::super::schema::RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         DocumentRetentionSchema,
@@ -147,7 +152,12 @@ impl ApplicationMutationIntent<DocumentRetentionSchema> for ReviewRequirementInt
     }
     fn scope_binding(&self) -> ReviewRequirementScope {
         ReviewRequirementScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::schema::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.input.resource.clone(),
         )
     }
@@ -163,14 +173,24 @@ impl OperationHandler<DocumentRetentionSchema, ReviewRequirementBinding>
         reader: &mut DecisionReader<'_, '_, '_, DocumentRetentionSchema, ReviewRequirementBinding>,
     ) -> Result<ReviewRequirementTargets, HandlerFailure<ReviewRequirementDenial>> {
         let resource = match reader.resolve_entity(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::schema::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             input.resource.clone(),
         ) {
             Ok(value) => value,
             Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         let related = match reader.resolve_entity(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::schema::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             input.related.clone(),
         ) {
             Ok(value) => value,
@@ -196,13 +216,17 @@ impl OperationHandler<DocumentRetentionSchema, ReviewRequirementBinding>
         let resource = match writer.projected_entity(&decision.resource) {
             Ok(value) => value,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         };
         let related = match writer.projected_entity(&decision.related) {
             Ok(value) => value,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         };
         match writer.link(
@@ -212,7 +236,9 @@ impl OperationHandler<DocumentRetentionSchema, ReviewRequirementBinding>
             &related,
         ) {
             Ok(()) => Ok(ReviewRequirementLinked),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }
@@ -231,7 +257,12 @@ pub fn declare(
         .operation_projection_work_budget(LinkReviewRequirement::reference(), 32)
         .operation_read_field(
             LinkReviewRequirement::reference(),
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::schema::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
         )
         .operation_link(
             LinkReviewRequirement::reference(),

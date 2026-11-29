@@ -30,7 +30,6 @@ fn authentic_bank_callback_after_reopen_completes_the_original_and_deduplicates_
             second
                 .home
                 .runtime()
-                .runtime()
                 .settle_recorded_recovery_completion(phase, recovered, admission)
         })
         .unwrap_err();
@@ -45,7 +44,7 @@ fn authentic_bank_callback_after_reopen_completes_the_original_and_deduplicates_
     let mut altered = body.clone();
     altered[130] ^= 1;
     assert!(matches!(
-        second.home.runtime().runtime().receive_inbound_occurrence(
+        second.home.runtime().receive_inbound_occurrence(
             &second.verifier,
             &altered,
             &request_scope()
@@ -56,7 +55,6 @@ fn authentic_bank_callback_after_reopen_completes_the_original_and_deduplicates_
     ));
     let received = second
         .home
-        .runtime()
         .runtime()
         .receive_inbound_occurrence(&second.verifier, &body, &request_scope())
         .unwrap();
@@ -70,7 +68,6 @@ fn authentic_bank_callback_after_reopen_completes_the_original_and_deduplicates_
     let terminal = second
         .home
         .runtime()
-        .runtime()
         .observe_inbound_terminal(&second.verifier, correlation)
         .unwrap();
     assert_eq!(recovered.binding().commit_reference(), &original);
@@ -78,7 +75,6 @@ fn authentic_bank_callback_after_reopen_completes_the_original_and_deduplicates_
         .admitted(input, 8741, |phase, admission, _, _| {
             second
                 .home
-                .runtime()
                 .runtime()
                 .settle_recorded_recovery_completion(phase, recovered, admission)
         })
@@ -89,7 +85,6 @@ fn authentic_bank_callback_after_reopen_completes_the_original_and_deduplicates_
     let third = world.open(execution, false);
     let duplicate = third
         .home
-        .runtime()
         .runtime()
         .receive_inbound_occurrence(&third.verifier, &body, &request_scope())
         .unwrap();
@@ -102,7 +97,6 @@ fn authentic_bank_callback_after_reopen_completes_the_original_and_deduplicates_
     third.maintain();
     let repeated = third
         .home
-        .runtime()
         .runtime()
         .observe_inbound_terminal(&third.verifier, correlation)
         .unwrap();
@@ -196,7 +190,6 @@ fn a_bank_completion_after_transport_timeout_is_authenticated_on_recovered_custo
     let accepted = second
         .home
         .runtime()
-        .runtime()
         .receive_inbound_occurrence(&second.verifier, &body, &request_scope())
         .unwrap();
     assert_eq!(
@@ -207,7 +200,6 @@ fn a_bank_completion_after_transport_timeout_is_authenticated_on_recovered_custo
     second.maintain();
     assert!(second
         .home
-        .runtime()
         .runtime()
         .observe_inbound_terminal(&second.verifier, correlation)
         .is_some());

@@ -1,4 +1,5 @@
 //! Exact-custody owner proofs; these do not claim public wave completion.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::product_operation::shared_query_basis::SelectedQueryBasisRetentionStop;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationBasisReleaseOutcome;
@@ -277,7 +278,7 @@ fn shared_basis_real_query_completes_without_claiming_physical_release() {
                 .selected_product(&(phase).test_host_request_for_test())
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     "open".to_string(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

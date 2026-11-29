@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub(crate) use worth_query_testkit_certification::facade::certification::temporal_conditional_oracle_parity::managed_cleanup::lag::*;
 
 #[test]
@@ -35,7 +36,12 @@ fn long_history_keeps_native_cleanup_through_fresh_release_without_a_retention_w
                 .unwrap()
                 .resolve_entity(
                     &phase,
-                    UnrelatedValueField::at("UnrelatedValueField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        worth_query_testkit_host::facade::host::schema::TemporalModel,
+                        worth_query_testkit_host::facade::host::schema::UnrelatedRecord,
+                        worth_query_testkit_host::facade::host::schema::UnrelatedFacts,
+                        "UnrelatedValueField",
+                    ),
                     0,
                     &request_scope(),
                     WorthQueryPrincipalResolutionMode::Certification,
@@ -52,7 +58,12 @@ fn long_history_keeps_native_cleanup_through_fresh_release_without_a_retention_w
             .publish_native_field_write_for_test(
                 branch,
                 unrelated,
-                UnrelatedValueField::at("UnrelatedValueField"),
+                select_field::<_, _, _, u64, _, _>(
+                    worth_query_testkit_host::facade::host::schema::TemporalModel,
+                    worth_query_testkit_host::facade::host::schema::UnrelatedRecord,
+                    worth_query_testkit_host::facade::host::schema::UnrelatedFacts,
+                    "UnrelatedValueField",
+                ),
                 value,
                 &request_scope(),
             )
@@ -109,7 +120,12 @@ fn long_history_keeps_native_cleanup_through_fresh_release_without_a_retention_w
     );
     assert_authoritative_value(
         &world,
-        IntentEffectField::at("IntentEffectField"),
+        select_field::<_, _, _, String, _, _>(
+            worth_query_testkit_host::facade::host::schema::TemporalModel,
+            worth_query_testkit_host::facade::host::adapters::TemporalIntent,
+            worth_query_testkit_host::facade::host::schema::IntentFacts,
+            "IntentEffectField",
+        ),
         "payload".to_owned(),
     );
 }

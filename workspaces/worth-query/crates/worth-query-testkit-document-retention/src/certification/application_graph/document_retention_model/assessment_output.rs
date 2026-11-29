@@ -1,25 +1,25 @@
 //! Real output-demand producer used by workflow assessment certification.
 
+use super::schema::RetentionModel;
 use super::workflow::operation_authorization;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     application_contribution::{
-        WorthQueryApplicationOutputDemand, WorthQueryApplicationProducerBinding,
-        WorthQueryApplicationProducerProvider, WorthQueryProducerApplicability,
-        WorthQueryProducerInvariantRequirement, WorthQueryProducerLifecyclePosture,
-        WorthQueryProducerOutputFamily, WorthQueryWorkflowAssessmentOutputFamily,
-        WorthQueryWorkflowAssessmentPosture,
+        WorthQueryApplicationOutputDemand, WorthQueryApplicationProducerBinding, WorthQueryApplicationProducerProvider,
+        WorthQueryProducerApplicability, WorthQueryProducerInvariantRequirement, WorthQueryProducerLifecyclePosture,
+        WorthQueryProducerOutputFamily, WorthQueryWorkflowAssessmentOutputFamily, WorthQueryWorkflowAssessmentPosture,
     },
     declaration::{
         application_operation::{
             ApplicationMutationBinding, ApplicationMutationFieldScope, ApplicationMutationIntent,
             ApplicationMutationOutputContract, ApplicationMutationOutputRoleDescriptor,
             ApplicationMutationOutputRoleFamilyDescriptor, ApplicationQueryMutationSource,
-            WorthQueryApplicationDeclaredOutputRole, WorthQueryApplicationOutputRole,
-            WorthQueryExactlyOneOutput, WorthQueryPreserveOutput,
+            WorthQueryApplicationDeclaredOutputRole, WorthQueryApplicationOutputRole, WorthQueryExactlyOneOutput,
+            WorthQueryPreserveOutput,
         },
         application_schema::{
-            ApplicationPrincipalBindingRef, ApplicationSchemaDeclarationBuilder, EqualityPredicate,
-            NoApplicationUnit, ReadOnly, U64ApplicationValueBinding,
+            ApplicationPrincipalBindingRef, ApplicationSchemaDeclarationBuilder, EqualityPredicate, NoApplicationUnit,
+            ReadOnly, U64ApplicationValueBinding,
         },
     },
     primary_graph::{
@@ -32,27 +32,21 @@ pub use worth_query_host::facade::{
 #[path = "assessment_output/ordinary.rs"]
 pub mod ordinary;
 pub use ordinary::{
-    OrdinaryRetentionAssessmentBinding, OrdinaryRetentionAssessmentHandler,
-    OrdinaryRetentionAssessmentIntent,
+    OrdinaryRetentionAssessmentBinding, OrdinaryRetentionAssessmentHandler, OrdinaryRetentionAssessmentIntent,
 };
 
 pub use super::{
     retention_entry::{DocumentRetentionQueryBinding, DocumentRetentionRead},
     schema::{
-        Document, DocumentFacts, DocumentIdentityField, DocumentPrincipalBinding,
-        DocumentRetentionField, DocumentRetentionQuery, DocumentRetentionRow,
-        DocumentRetentionSchema, ExternalMapping, Principal,
+        Document, DocumentFacts, DocumentIdentityField, DocumentPrincipalBinding, DocumentRetentionField,
+        DocumentRetentionQuery, DocumentRetentionRow, DocumentRetentionSchema, ExternalMapping, Principal,
     },
 };
 
-pub const INITIAL: WorthQueryProducerApplicability = WorthQueryProducerApplicability::new(
-    "retention-assessment",
-    WorthQueryProducerLifecyclePosture::Initial,
-);
-pub const PRESERVE: WorthQueryProducerApplicability = WorthQueryProducerApplicability::new(
-    "retention-assessment",
-    WorthQueryProducerLifecyclePosture::Preserve,
-);
+pub const INITIAL: WorthQueryProducerApplicability =
+    WorthQueryProducerApplicability::new("retention-assessment", WorthQueryProducerLifecyclePosture::Initial);
+pub const PRESERVE: WorthQueryProducerApplicability =
+    WorthQueryProducerApplicability::new("retention-assessment", WorthQueryProducerLifecyclePosture::Preserve);
 pub const APPLICABILITY: &[WorthQueryProducerApplicability] = &[INITIAL, PRESERVE];
 
 #[path = "assessment_output/lookalike.rs"]
@@ -90,10 +84,8 @@ worth_query_structured_value_binding!(pub RetentionAssessmentDenialBinding for R
     identity: "worth.query.certification.retention-assessment.denial.v1"
 });
 worth_query_operation!(pub PublishRetentionAssessment for DocumentRetentionSchema, input RetentionAssessmentInputBinding);
-impl
-    worth_query_decl::facade::application_schema::OperationRequiresAbility<
-        PublishRetentionAssessment,
-    > for operation_authorization::ManageOwnedDocument
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<PublishRetentionAssessment>
+    for operation_authorization::ManageOwnedDocument
 {
 }
 worth_query_operation_reads!(PublishRetentionAssessment => [Document]);
@@ -122,7 +114,6 @@ pub struct RetentionAssessmentBinding;
 pub type RetentionAssessmentScope = ApplicationMutationFieldScope<DocumentIdentityField>;
 
 impl ApplicationMutationBinding<DocumentRetentionSchema> for RetentionAssessmentBinding {
-
     type Input = RetentionAssessmentInput;
     type InputBinding = RetentionAssessmentInputBinding;
     type Result = RetentionAssessmentPublished;
@@ -142,13 +133,11 @@ impl ApplicationMutationBinding<DocumentRetentionSchema> for RetentionAssessment
     type SourceExpectation = ApplicationQueryMutationSource<DocumentRetentionQuery>;
 
     const IDENTITY: &'static str = "worth.query.certification.retention-assessment.binding.v1";
-    const HANDLER_IDENTITY: &'static str =
-        "worth.query.certification.retention-assessment.handler.v1";
-    const IDEMPOTENCY_IDENTITY: &'static str =
-        "worth.query.certification.retention-assessment.command.v1";
+    const HANDLER_IDENTITY: &'static str = "worth.query.certification.retention-assessment.handler.v1";
+    const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.certification.retention-assessment.command.v1";
 
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(RetentionModel, Document, DocumentFacts, "DocumentIdentityField")
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -172,7 +161,7 @@ impl ApplicationMutationIntent<DocumentRetentionSchema> for RetentionAssessmentI
 
     fn scope_binding(&self) -> RetentionAssessmentScope {
         RetentionAssessmentScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(RetentionModel, Document, DocumentFacts, "DocumentIdentityField"),
             self.identity.clone(),
         )
     }
@@ -180,32 +169,23 @@ impl ApplicationMutationIntent<DocumentRetentionSchema> for RetentionAssessmentI
 
 pub struct RetentionAssessmentHandler;
 
-impl OperationHandler<DocumentRetentionSchema, RetentionAssessmentBinding>
-    for RetentionAssessmentHandler
-{
-    fn declared_durable_capabilities() -> Option<
-        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
-    > {
+impl OperationHandler<DocumentRetentionSchema, RetentionAssessmentBinding> for RetentionAssessmentHandler {
+    fn declared_durable_capabilities(
+    ) -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> {
         Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
     }
 
     fn decide(
         &self,
         input: &RetentionAssessmentInput,
-        reader: &mut DecisionReader<
-            '_,
-            '_,
-            '_,
-            DocumentRetentionSchema,
-            RetentionAssessmentBinding,
-        >,
+        reader: &mut DecisionReader<'_, '_, '_, DocumentRetentionSchema, RetentionAssessmentBinding>,
     ) -> Result<
         WorthQueryInvariantMutationTarget<DocumentRetentionSchema, Document>,
         HandlerFailure<RetentionAssessmentDenial>,
     > {
         super::retention_entry::record_assessment_decision(input.retention_days);
         let document = match reader.resolve_entity(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(RetentionModel, Document, DocumentFacts, "DocumentIdentityField"),
             input.identity.clone(),
         ) {
             Ok(document) => document,
@@ -213,7 +193,7 @@ impl OperationHandler<DocumentRetentionSchema, RetentionAssessmentBinding>
         };
         match reader.field(
             &document,
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(RetentionModel, Document, DocumentFacts, "DocumentRetentionField"),
         ) {
             // Zero is valid source data for deferred correction, but synchronous
             // required edits must refuse atomically when it cannot be assessed.
@@ -239,9 +219,7 @@ impl OperationHandler<DocumentRetentionSchema, RetentionAssessmentBinding>
         super::retention_entry::record_assessment_candidate(input.retention_days);
         let document = match writer.projected_entity(&target) {
             Ok(document) => document,
-            Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
-            }
+            Err(error) => return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         };
         if let Err(error) = writer.preserve_output::<AssessmentOutput>(&document) {
             return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
@@ -265,9 +243,7 @@ impl WorthQueryProducerOutputFamily<DocumentRetentionSchema> for RetentionAssess
     }
 }
 
-impl WorthQueryWorkflowAssessmentOutputFamily<DocumentRetentionSchema>
-    for RetentionAssessmentOutputFamily
-{
+impl WorthQueryWorkflowAssessmentOutputFamily<DocumentRetentionSchema> for RetentionAssessmentOutputFamily {
     fn assessment_posture(row: &DocumentRetentionRow) -> WorthQueryWorkflowAssessmentPosture {
         if row.retention_days == 6 {
             WorthQueryWorkflowAssessmentPosture::Failing
@@ -318,8 +294,7 @@ impl WorthQueryApplicationProducerProvider<DocumentRetentionSchema, RetentionAss
     for RetentionAssessmentProvider
 {
     type DenialValue = RetentionAssessmentDenialValue;
-    const SEMANTIC_IDENTITY: &'static str =
-        "worth.query.certification.retention-assessment.provider.v1";
+    const SEMANTIC_IDENTITY: &'static str = "worth.query.certification.retention-assessment.provider.v1";
 
     fn operation_input(&self, source: &DocumentRetentionRow) -> RetentionAssessmentInput {
         RetentionAssessmentInput {
@@ -331,9 +306,7 @@ impl WorthQueryApplicationProducerProvider<DocumentRetentionSchema, RetentionAss
     fn domain_denial_reason(&self, denial: &RetentionAssessmentDenial) -> Option<&'static str> {
         Some(match denial {
             RetentionAssessmentDenial::SourceChanged => "The source retention changed.",
-            RetentionAssessmentDenial::NoRetentionPeriod => {
-                "A zero-day source has no assessable retention period."
-            }
+            RetentionAssessmentDenial::NoRetentionPeriod => "A zero-day source has no assessable retention period.",
         })
     }
 
@@ -361,11 +334,11 @@ pub fn declare(
         .operation_projection_work_budget(PublishRetentionAssessment::reference(), 8)
         .operation_read_field(
             PublishRetentionAssessment::reference(),
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(RetentionModel, Document, DocumentFacts, "DocumentIdentityField"),
         )
         .operation_read_field(
             PublishRetentionAssessment::reference(),
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(RetentionModel, Document, DocumentFacts, "DocumentRetentionField"),
         )
         .operation_requires_ability(
             PublishRetentionAssessment::reference(),

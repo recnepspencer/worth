@@ -1,5 +1,7 @@
 //! Active native court, using actual installed publisher and exact performed row.
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_relational::facade::identity::EntityId;
 pub use worth_relational::facade::identity::RelationId;
 pub use worth_relational::facade::mvcc::RequiredOutputPublicationMeaning;
@@ -63,7 +65,7 @@ pub fn readmit_with_ordinary<Schema: BirthSchema>(
                 .unwrap()
                 .resolve_entity(
                     &phase,
-                    BodyKey::at("BodyKey"),
+                    select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
                     crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::installation::ANCHOR.to_owned(),
                     &scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -173,7 +175,7 @@ pub fn edit_source_to<Schema: BirthSchema>(
                 .unwrap()
                 .resolve_entity(
                     &phase,
-                    BodyKey::at("BodyKey"),
+                    select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
                     crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::installation::ANCHOR.to_owned(),
                     &scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -184,7 +186,7 @@ pub fn edit_source_to<Schema: BirthSchema>(
                 .primary_provider_for_test())
                 .graph_for_test())
                 .layout_for_test())
-                .field_locator_for_test("Body", PositionY::at("PositionY").aspect(), "PositionY")
+                .field_locator_for_test("Body", select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(TopologyRecords, Body, PlanarPosition, "PositionY").aspect(), "PositionY")
                 .unwrap()
                 .clone();
             let batch =

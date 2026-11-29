@@ -2,6 +2,7 @@ pub use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::UNIX_EPOCH;
 pub use worth_query_host::facade::application_installation::ApplicationBuildIdentity;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest,
 };
@@ -187,7 +188,12 @@ pub fn assert_live_relation_is_readable(
             selected
                 .resolve_entity(
                     &host_phase,
-                    IntentIdentityField::at("IntentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        crate::facade::host::schema::TemporalModel,
+                        crate::facade::host::adapters::TemporalIntent,
+                        crate::facade::host::schema::IntentFacts,
+                        "IntentIdentityField",
+                    ),
                     "intent-1".to_owned(),
                     &request,
                     primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,

@@ -1,5 +1,6 @@
 //! One authored retention operation; output-only preservation is not a dummy write.
 pub use super::{binding::BodyBinding, output::ScopeOutput, schema::*};
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub use worth_query_host::facade::declaration::application_schema::*;
 
 pub fn body<const DESTINATION: u64>(
@@ -34,7 +35,15 @@ pub fn body<const DESTINATION: u64>(
     };
     let body = SetRetention::reference::<DocumentRetentionSchema<DESTINATION>>()
         .body()
-        .expect(DocumentRetentionField::at("DocumentRetentionField"), 7)
+        .expect(
+            select_field::<_, _, _, u64, _, _>(
+                BodyModel,
+                Document,
+                DocumentFacts,
+                "DocumentRetentionField",
+            ),
+            7,
+        )
         .unwrap();
     let body = if DESTINATION == 30 {
         body.in_scope(Document::reference()).unwrap()
@@ -43,16 +52,30 @@ pub fn body<const DESTINATION: u64>(
     };
     let body = if DESTINATION >= 100 {
         body.assign_input(
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(
+                BodyModel,
+                Document,
+                DocumentFacts,
+                "DocumentRetentionField",
+            ),
             worth_query_host::facade::declaration::application_schema::InputMember::required(
-                match DESTINATION { 101 => "identity", 102 => "missing", _ => "retention_days" },
+                match DESTINATION {
+                    101 => "identity",
+                    102 => "missing",
+                    _ => "retention_days",
+                },
                 |input: &SetRetentionInput| &input.retention_days,
             ),
         )
         .unwrap()
     } else {
         body.assign(
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(
+                BodyModel,
+                Document,
+                DocumentFacts,
+                "DocumentRetentionField",
+            ),
             authored_destination,
         )
         .unwrap()
@@ -61,10 +84,23 @@ pub fn body<const DESTINATION: u64>(
         let creation = body
             .create_in_scope(Audit::reference(), "audit")
             .unwrap()
-            .initialize_input(AuditIdentityField::at("AuditIdentityField"), "identity")
+            .initialize_input(
+                select_field::<_, _, _, String, _, _>(
+                    BodyModel,
+                    Audit,
+                    AuditFacts,
+                    "AuditIdentityField",
+                ),
+                "identity",
+            )
             .unwrap()
             .initialize(
-                AuditRetentionField::at("AuditRetentionField"),
+                select_field::<_, _, _, u64, _, _>(
+                    BodyModel,
+                    Audit,
+                    AuditFacts,
+                    "AuditRetentionField",
+                ),
                 authored_destination,
             )
             .unwrap();
@@ -73,9 +109,19 @@ pub fn body<const DESTINATION: u64>(
             .unwrap();
         let creation = if DESTINATION == 36 {
             creation
-                .initialize_from_principal_identity::<BodyBinding<DESTINATION>>(
-                    AuditActorField::at("AuditActorField"),
-                )
+                .initialize_from_principal_identity::<BodyBinding<DESTINATION>>(select_field::<
+                    _,
+                    _,
+                    _,
+                    u64,
+                    _,
+                    _,
+                >(
+                    BodyModel,
+                    Audit,
+                    AuditActorFacts,
+                    "AuditActorField",
+                ))
                 .unwrap()
         } else {
             creation
@@ -83,15 +129,35 @@ pub fn body<const DESTINATION: u64>(
         let creation = if DESTINATION == 23 {
             creation
                 .initialize_from_scope(
-                    DocumentAuditSourceField::at("DocumentAuditSourceField"),
-                    AuditPriorRetentionField::at("AuditPriorRetentionField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        BodyModel,
+                        Document,
+                        DocumentFacts,
+                        "DocumentAuditSourceField",
+                    ),
+                    select_field::<_, _, _, u64, _, _>(
+                        BodyModel,
+                        Audit,
+                        AuditFacts,
+                        "AuditPriorRetentionField",
+                    ),
                 )
                 .unwrap()
         } else {
             creation
                 .initialize_from_scope(
-                    DocumentRetentionField::at("DocumentRetentionField"),
-                    AuditPriorRetentionField::at("AuditPriorRetentionField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        BodyModel,
+                        Document,
+                        DocumentFacts,
+                        "DocumentRetentionField",
+                    ),
+                    select_field::<_, _, _, u64, _, _>(
+                        BodyModel,
+                        Audit,
+                        AuditFacts,
+                        "AuditPriorRetentionField",
+                    ),
                 )
                 .unwrap()
         };

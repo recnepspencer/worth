@@ -1,5 +1,6 @@
 //! Actual grant-status transitions drive independent action and facet decisions.
 pub use super::super::grants::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{
     application_operation::*, worth_query_mutation_binding, worth_query_operation,
     worth_query_operation_reads, worth_query_operation_writes,
@@ -39,7 +40,7 @@ worth_query_mutation_binding!(
     principal DocumentPrincipalBinding, mapping ExternalMapping, principal_entity Principal,
         principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope GrantIdentity,
-    field GrantIdentity::at("GrantIdentity"), value identity,
+    field select_field::<_, _, _, String, _, _>(CapabilityModel, Grant, GrantFacts, "GrantIdentity"), value identity,
 );
 pub struct Handler;
 impl OperationHandler<CapabilitySchema, Binding> for Handler {
@@ -47,12 +48,27 @@ impl OperationHandler<CapabilitySchema, Binding> for Handler {
         &self,
         input: &SetStatus,
         reader: &mut DecisionReader<'_, '_, '_, CapabilitySchema, Binding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<CapabilitySchema, Grant>, HandlerFailure<Denial>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<CapabilitySchema, Grant>, HandlerFailure<Denial>>
+    {
         let mut observe = || -> Result<_, HandlerExecutionDenial> {
-            let grant = reader
-                .resolve_entity(GrantIdentity::at("GrantIdentity"), input.identity.clone())?;
-            if reader.field(&grant, GrantStatus::at("GrantStatus"))?
-                == Some(u64::from(input.active))
+            let grant = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    CapabilityModel,
+                    Grant,
+                    GrantFacts,
+                    "GrantIdentity",
+                ),
+                input.identity.clone(),
+            )?;
+            if reader.field(
+                &grant,
+                select_field::<_, _, _, u64, _, _>(
+                    CapabilityModel,
+                    Grant,
+                    GrantFacts,
+                    "GrantStatus",
+                ),
+            )? == Some(u64::from(input.active))
             {
                 return Ok(None);
             }
@@ -77,7 +93,12 @@ impl OperationHandler<CapabilitySchema, Binding> for Handler {
             writer
                 .write_field(
                     &grant,
-                    GrantStatus::at("GrantStatus"),
+                    select_field::<_, _, _, u64, _, _>(
+                        CapabilityModel,
+                        Grant,
+                        GrantFacts,
+                        "GrantStatus",
+                    ),
                     u64::from(input.active),
                 )
                 .map_err(HandlerExecutionDenial::new)
@@ -95,8 +116,22 @@ pub fn declare(
     schema
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 16)
-        .operation_read_field(op, GrantIdentity::at("GrantIdentity"))
-        .operation_read_field(op, GrantStatus::at("GrantStatus"))
-        .operation_write(op, GrantStatus::at("GrantStatus"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                CapabilityModel,
+                Grant,
+                GrantFacts,
+                "GrantIdentity",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, u64, _, _>(CapabilityModel, Grant, GrantFacts, "GrantStatus"),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(CapabilityModel, Grant, GrantFacts, "GrantStatus"),
+        )
         .application_mutation_binding::<Binding>()
 }

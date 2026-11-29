@@ -1,4 +1,5 @@
 //! Genuine original acquisition for the private rich-body substitution test.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::facade::application_inspection::WorthQueryApplicationQueryObservation;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability_access_fixture::admit_touch_account_capability;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::declaration::CapabilityTouchInput;
@@ -120,7 +121,7 @@ pub fn read<B: DiagnosticBinding>(
             let scope = selected
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     "open".to_owned(),
                     request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

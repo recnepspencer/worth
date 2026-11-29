@@ -2,6 +2,8 @@
 use crate::application_invariant_acceptance::catalog_authorization;
 use crate::application_invariant_acceptance::managed_index::maintained as catalog;
 use catalog::{bounds::Coordinates, geometry::schema::*, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{
     application_operation::*, application_program::*, application_schema::*, *,
 };
@@ -38,7 +40,7 @@ worth_query_mutation_binding!(pub Binding for Input, schema Catalog, identity "a
     handler identity "applied-nested-source.motion-handler.v1", program required,
     workflow_requirements ApplicationWorkflowExecutionRequirements::not_applicable(), outputs NoApplicationMutationOutputs,
     principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope DirectoryIdentity, field DirectoryIdentity::at("DirectoryIdentity"), value scope,);
+    scope DirectoryIdentity, field select_field::<_, _, _, String, _, _>(crate::application_invariant_acceptance::managed_index::maintained::schema::CatalogRecords, crate::application_invariant_acceptance::managed_index::maintained::schema::Directory, crate::application_invariant_acceptance::managed_index::maintained::schema::DirectoryFacts, "DirectoryIdentity"), value scope,);
 
 pub struct Handler;
 impl OperationHandler<Catalog, Binding> for Handler {
@@ -49,11 +51,11 @@ impl OperationHandler<Catalog, Binding> for Handler {
     ) -> Result<WorthQueryInvariantMutationTarget<Catalog, Vertex>, HandlerFailure<Denial>> {
         let result = (|| {
             let output =
-                reader.resolve_entity(ItemIdentity::at("ItemIdentity"), input.output.clone())?;
-            let name = reader.field(&output, ItemName::at("ItemName"))?;
+                reader.resolve_entity(select_field::<_, _, _, String, _, _>(crate::application_invariant_acceptance::managed_index::maintained::schema::CatalogRecords, crate::application_invariant_acceptance::managed_index::maintained::schema::Item, crate::application_invariant_acceptance::managed_index::maintained::schema::ItemFacts, "ItemIdentity"), input.output.clone())?;
+            let name = reader.field(&output, select_field::<_, _, _, <ItemName as RecordSelection>::Value, _, _>(crate::application_invariant_acceptance::managed_index::maintained::schema::CatalogRecords, crate::application_invariant_acceptance::managed_index::maintained::schema::Item, crate::application_invariant_acceptance::managed_index::maintained::schema::ItemFacts, "ItemName"))?;
             let vertex = reader
-                .resolve_entity(VertexIdentity::at("VertexIdentity"), input.vertex.clone())?;
-            let region = reader.field(&vertex, VertexRegion::at("VertexRegion"))?;
+                .resolve_entity(select_field::<_, _, _, String, _, _>(crate::application_invariant_acceptance::managed_index::maintained::geometry::schema::GeometryRecords, crate::application_invariant_acceptance::managed_index::maintained::geometry::schema::Vertex, crate::application_invariant_acceptance::managed_index::maintained::geometry::schema::VertexFacts, "VertexIdentity"), input.vertex.clone())?;
+            let region = reader.field(&vertex, select_field::<_, _, _, <VertexRegion as RecordSelection>::Value, _, _>(crate::application_invariant_acceptance::managed_index::maintained::geometry::schema::GeometryRecords, crate::application_invariant_acceptance::managed_index::maintained::geometry::schema::Vertex, crate::application_invariant_acceptance::managed_index::maintained::geometry::schema::VertexFacts, "VertexRegion"))?;
             if name != Some(input.expected_name.clone().into()) || region.is_none() {
                 return Ok(None);
             }
@@ -76,7 +78,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
                 .projected_entity(&target)
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .write_field(&vertex, VertexRegion::at("VertexRegion"), input.replacement)
+                .write_field(&vertex, select_field::<_, _, _, <VertexRegion as RecordSelection>::Value, _, _>(crate::application_invariant_acceptance::managed_index::maintained::geometry::schema::GeometryRecords, crate::application_invariant_acceptance::managed_index::maintained::geometry::schema::Vertex, crate::application_invariant_acceptance::managed_index::maintained::geometry::schema::VertexFacts, "VertexRegion"), input.replacement)
                 .map_err(HandlerExecutionDenial::new)?;
             Ok(Changed)
         })()
@@ -89,14 +91,14 @@ pub(super) fn declare(
     catalog_authorization::require_editor(schema, op, Directory::reference())
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 64)
-        .operation_read_field(op, DirectoryIdentity::at("DirectoryIdentity"))
+        .operation_read_field(op, select_field::<_, _, _, String, _, _>(crate::application_invariant_acceptance::managed_index::maintained::schema::CatalogRecords, crate::application_invariant_acceptance::managed_index::maintained::schema::Directory, crate::application_invariant_acceptance::managed_index::maintained::schema::DirectoryFacts, "DirectoryIdentity"))
         .operation_read_entity(op, Vertex::reference())
-        .operation_read_field(op, VertexIdentity::at("VertexIdentity"))
-        .operation_read_field(op, VertexRegion::at("VertexRegion"))
+        .operation_read_field(op, select_field::<_, _, _, String, _, _>(crate::application_invariant_acceptance::managed_index::maintained::geometry::schema::GeometryRecords, crate::application_invariant_acceptance::managed_index::maintained::geometry::schema::Vertex, crate::application_invariant_acceptance::managed_index::maintained::geometry::schema::VertexFacts, "VertexIdentity"))
+        .operation_read_field(op, select_field::<_, _, _, <VertexRegion as RecordSelection>::Value, _, _>(crate::application_invariant_acceptance::managed_index::maintained::geometry::schema::GeometryRecords, crate::application_invariant_acceptance::managed_index::maintained::geometry::schema::Vertex, crate::application_invariant_acceptance::managed_index::maintained::geometry::schema::VertexFacts, "VertexRegion"))
         .operation_read_entity(op, Item::reference())
-        .operation_read_field(op, ItemIdentity::at("ItemIdentity"))
-        .operation_read_field(op, ItemName::at("ItemName"))
-        .operation_write(op, VertexRegion::at("VertexRegion"))
+        .operation_read_field(op, select_field::<_, _, _, String, _, _>(crate::application_invariant_acceptance::managed_index::maintained::schema::CatalogRecords, crate::application_invariant_acceptance::managed_index::maintained::schema::Item, crate::application_invariant_acceptance::managed_index::maintained::schema::ItemFacts, "ItemIdentity"))
+        .operation_read_field(op, select_field::<_, _, _, <ItemName as RecordSelection>::Value, _, _>(crate::application_invariant_acceptance::managed_index::maintained::schema::CatalogRecords, crate::application_invariant_acceptance::managed_index::maintained::schema::Item, crate::application_invariant_acceptance::managed_index::maintained::schema::ItemFacts, "ItemName"))
+        .operation_write(op, select_field::<_, _, _, <VertexRegion as RecordSelection>::Value, _, _>(crate::application_invariant_acceptance::managed_index::maintained::geometry::schema::GeometryRecords, crate::application_invariant_acceptance::managed_index::maintained::geometry::schema::Vertex, crate::application_invariant_acceptance::managed_index::maintained::geometry::schema::VertexFacts, "VertexRegion"))
         .application_mutation_binding::<Binding>()
 }
 impl WorthQueryApplicationRequiredOutputSource<Catalog, catalog::generated::program::Connection>

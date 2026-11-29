@@ -1,5 +1,6 @@
 //! lifecycle replay resolvers have no replay for an ordinary admission.
 use crate::domain_computation::primary_graph::tests::application_attempt::idempotency_behavior::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 #[test]
 fn lifecycle_replay_resolvers_have_no_replay_for_an_ordinary_admission() {
@@ -145,7 +146,7 @@ fn lifecycle_replay_resolvers_have_no_replay_for_an_ordinary_admission() {
                             reader
                                 .require_decision_field(
                                     projected,
-                                    worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::AccountStatus::at("AccountStatus"),
+                                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::AccountPolicy, "AccountStatus"),
                                 )
                                 .unwrap();
                         },

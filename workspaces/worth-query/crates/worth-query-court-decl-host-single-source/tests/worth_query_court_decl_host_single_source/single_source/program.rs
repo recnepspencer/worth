@@ -3,6 +3,8 @@
 use super::{flags::*, schema::*, tasks::*};
 use std::cell::Cell;
 use worth_foundational::facade::CanonicalDate;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::application_schema::fragment::Registration;
 use worth_query_decl::facade::{application_program::*, application_schema::*, authentication::*};
 use worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock;
@@ -104,13 +106,20 @@ pub fn install() -> Result<Host, WorthQueryApplicationPreparationDenial> {
         ),
         ApplicationBuildIdentity::parse("5e5e5e5e-5e5e-5e5e-5e5e-5e5e5e5e5e5e").unwrap(),
         WorthQueryApplicationLimits::new(
-            world_resources(128, 64 * 1024 * 1024, 256, WorthQueryAdmissionClock::system()),
+            world_resources(
+                128,
+                64 * 1024 * 1024,
+                256,
+                WorthQueryAdmissionClock::system(),
+            ),
             WorthQueryApplicationQueryResourceProfile::new(std::num::NonZeroUsize::new(8).unwrap()),
             SignalConditionalEvaluationBudget::development(),
         ),
         |_, graph, installed| {
             graph.bind_principal(
-                &installed.principal_binding(PrincipalBinding::reference()).unwrap(),
+                &installed
+                    .principal_binding(PrincipalBinding::reference())
+                    .unwrap(),
                 WorthQueryApplicationPrincipalKey::new("board-author").unwrap(),
                 1_u64,
                 operator_identity(),
@@ -122,11 +131,30 @@ pub fn install() -> Result<Host, WorthQueryApplicationPreparationDenial> {
                         Task::reference(),
                         WorthQueryApplicationEntityKey::new(format!("task-{key}")).unwrap(),
                     )
-                    .field(TaskKey::at("TaskKey"), key)
-                    .field(Title::at("Title"), title.to_owned())
-                    .field(Archived::at("Archived"), false)
-                    .field(Pinned::at("Pinned"), false)
-                    .field(Due::at("Due"), CanonicalDate { days_from_unix_epoch: 20_000 + key as i32 }),
+                    .field(
+                        select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"),
+                        key,
+                    )
+                    .field(
+                        select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Title"),
+                        title.to_owned(),
+                    )
+                    .field(
+                        select_field::<_, _, _, bool, _, _>(Board, Task, TaskFacts, "Archived"),
+                        false,
+                    )
+                    .field(
+                        select_field::<_, _, _, bool, _, _>(Board, Task, TaskFacts, "Pinned"),
+                        false,
+                    )
+                    .field(
+                        select_field::<_, _, _, <Due as RecordSelection>::Value, _, _>(
+                            Board, Task, TaskFacts, "Due",
+                        ),
+                        CanonicalDate {
+                            days_from_unix_epoch: 20_000 + key as i32,
+                        },
+                    ),
                 )?;
             }
             Ok(())

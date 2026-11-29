@@ -1,8 +1,4 @@
 //! Pure owning construction; recorded issuer authority is admitted freshly on advance.
-#![allow(
-    clippy::result_large_err,
-    reason = "Deployment revocation refusal preserves the complete original native operation description"
-)]
 
 use crate::{
     BankApplication, BankAuthenticatedPrincipal, BankIdentityRuntime,
@@ -57,9 +53,9 @@ impl BankIdentityRuntime {
             .preconditions(preconditions)
             .idempotency_owned(key)
             .map_err(|(builder, key, denial)| {
-                crate::BankOperationConstructionRefusal::Capture(
+                crate::BankOperationConstructionRefusal::Capture(Box::new(
                     builder.into_capture_refusal(key, denial),
-                )
+                ))
             })?
             .retain_durable_operation::<BankApplication, ProgramDeploymentRevocationAction>(
                 &request,
@@ -67,8 +63,8 @@ impl BankIdentityRuntime {
             )
             .map_err(
                 |(description, denial)| crate::BankOperationConstructionRefusal::Declaration {
-                    description,
-                    denial,
+                    description: Box::new(description),
+                    denial: Box::new(denial),
                 },
             )
     }

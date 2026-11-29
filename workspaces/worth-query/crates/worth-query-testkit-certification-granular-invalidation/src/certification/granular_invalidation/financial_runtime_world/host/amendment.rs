@@ -1,3 +1,4 @@
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub use worth_query_host::facade::primary_graph;
 
 pub use super::super::adapters::{admitted_identity_adapter, block_on, request_scope};
@@ -114,7 +115,12 @@ impl FinancialCourtroomWorld {
                     .expect("the selected product branch remains admitted")
                     .resolve_entity(
                         &host_phase,
-                        MarketIdentityField::at("MarketIdentityField"),
+                        select_field::<_, _, _, String, _, _>(
+                            FinancialModel,
+                            MarketObservation,
+                            MarketIdentity,
+                            "MarketIdentityField",
+                        ),
                         record_identity.to_string(),
                         &request,
                         primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,
@@ -151,34 +157,34 @@ impl FinancialCourtroomWorld {
                 &host_phase, &admission,
                 |reader, scope| {
                     reader
-                        .decision_field(scope, MarketRevisionField::at("MarketRevisionField"))
+                        .decision_field(scope, select_field::<_, _, _, u64, _, _>(FinancialModel, MarketObservation, MarketIdentity, "MarketRevisionField"))
                         .unwrap();
                     reader
-                        .decision_field(scope, MarketDueField::at("MarketDueField"))
+                        .decision_field(scope, select_field::<_, _, _, u64, _, _>(FinancialModel, MarketObservation, MarketIdentity, "MarketDueField"))
                         .unwrap();
                     reader
-                        .decision_field(scope, MarketLifecycleField::at("MarketLifecycleField"))
+                        .decision_field(scope, select_field::<_, _, _, String, _, _>(FinancialModel, MarketObservation, MarketIdentity, "MarketLifecycleField"))
                         .unwrap();
                     reader
-                        .decision_field(scope, MarketInputField::at("MarketInputField"))
+                        .decision_field(scope, select_field::<_, _, _, String, _, _>(FinancialModel, MarketObservation, MarketIdentity, "MarketInputField"))
                         .unwrap();
                     reader
-                        .decision_field(scope, CurveZeroRateField::at("CurveZeroRateField"))
+                        .decision_field(scope, select_field::<_, _, _, u64, _, _>(FinancialModel, MarketObservation, CurveFacts, "CurveZeroRateField"))
                         .unwrap();
                     reader
-                        .decision_field(scope, QuoteMidField::at("QuoteMidField"))
+                        .decision_field(scope, select_field::<_, _, _, u64, _, _>(FinancialModel, MarketObservation, PriceFacts, "QuoteMidField"))
                         .unwrap();
                     reader
-                        .decision_field(scope, RiskValueField::at("RiskValueField"))
+                        .decision_field(scope, select_field::<_, _, _, u64, _, _>(FinancialModel, MarketObservation, RiskFacts, "RiskValueField"))
                         .unwrap();
                     reader
-                        .decision_field(scope, PortfolioValueField::at("PortfolioValueField"))
+                        .decision_field(scope, select_field::<_, _, _, u64, _, _>(FinancialModel, MarketObservation, PortfolioFacts, "PortfolioValueField"))
                         .unwrap();
                     reader
-                        .decision_field(scope, PortfolioDeskField::at("PortfolioDeskField"))
+                        .decision_field(scope, select_field::<_, _, _, String, _, _>(FinancialModel, MarketObservation, PortfolioFacts, "PortfolioDeskField"))
                         .unwrap();
                     reader
-                        .decision_field(scope, PortfolioRankField::at("PortfolioRankField"))
+                        .decision_field(scope, select_field::<_, _, _, u64, _, _>(FinancialModel, MarketObservation, PortfolioFacts, "PortfolioRankField"))
                         .unwrap();
                 },
                 worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
@@ -210,54 +216,54 @@ impl FinancialCourtroomWorld {
                 effects
                     .write_field(
                         &record,
-                        MarketRevisionField::at("MarketRevisionField"),
+                        select_field::<_, _, _, u64, _, _>(FinancialModel, MarketObservation, MarketIdentity, "MarketRevisionField"),
                         amendment.revision,
                     )
                     .unwrap();
                 effects
                     .write_field(
                         &record,
-                        MarketDueField::at("MarketDueField"),
+                        select_field::<_, _, _, u64, _, _>(FinancialModel, MarketObservation, MarketIdentity, "MarketDueField"),
                         11 + u64::from(self.amendment_ordinal),
                     )
                     .unwrap();
                 effects
                     .write_field(
                         &record,
-                        MarketLifecycleField::at("MarketLifecycleField"),
+                        select_field::<_, _, _, String, _, _>(FinancialModel, MarketObservation, MarketIdentity, "MarketLifecycleField"),
                         "active".to_owned(),
                     )
                     .unwrap();
                 effects
                     .write_field(
                         &record,
-                        MarketInputField::at("MarketInputField"),
+                        select_field::<_, _, _, String, _, _>(FinancialModel, MarketObservation, MarketIdentity, "MarketInputField"),
                         amendment.risk_value.to_string(),
                     )
                     .unwrap();
                 if let Some(value) = amendment.curve_rate {
                     effects
-                        .write_field(&record, CurveZeroRateField::at("CurveZeroRateField"), value)
+                        .write_field(&record, select_field::<_, _, _, u64, _, _>(FinancialModel, MarketObservation, CurveFacts, "CurveZeroRateField"), value)
                         .unwrap();
                 }
                 if let Some(value) = amendment.quote_mid {
                     effects
-                        .write_field(&record, QuoteMidField::at("QuoteMidField"), value)
+                        .write_field(&record, select_field::<_, _, _, u64, _, _>(FinancialModel, MarketObservation, PriceFacts, "QuoteMidField"), value)
                         .unwrap();
                 }
                 if let Some(value) = amendment.portfolio_value {
                     effects
-                        .write_field(&record, PortfolioValueField::at("PortfolioValueField"), value)
+                        .write_field(&record, select_field::<_, _, _, u64, _, _>(FinancialModel, MarketObservation, PortfolioFacts, "PortfolioValueField"), value)
                         .unwrap();
                 }
                 if let Some(value) = amendment.portfolio_desk {
                     effects
-                        .write_field(&record, PortfolioDeskField::at("PortfolioDeskField"), value)
+                        .write_field(&record, select_field::<_, _, _, String, _, _>(FinancialModel, MarketObservation, PortfolioFacts, "PortfolioDeskField"), value)
                         .unwrap();
                 }
                 if let Some(value) = amendment.portfolio_rank {
                     effects
-                        .write_field(&record, PortfolioRankField::at("PortfolioRankField"), value)
+                        .write_field(&record, select_field::<_, _, _, u64, _, _>(FinancialModel, MarketObservation, PortfolioFacts, "PortfolioRankField"), value)
                         .unwrap();
                 }
                 effects.finish().unwrap()
@@ -283,9 +289,27 @@ impl FinancialCourtroomWorld {
     }
 }
 
-impl worth_query_host::facade::declaration::application_schema::OperationWrites<AmendMarket> for MarketRevisionField {}
-impl worth_query_host::facade::declaration::application_schema::OperationWrites<AmendMarket> for MarketLifecycleField {}
-impl worth_query_host::facade::declaration::application_schema::OperationWrites<AmendMarket> for CurveZeroRateField {}
-impl worth_query_host::facade::declaration::application_schema::OperationWrites<AmendMarket> for QuoteMidField {}
-impl worth_query_host::facade::declaration::application_schema::OperationWrites<AmendMarket> for PortfolioValueField {}
-impl worth_query_host::facade::declaration::application_schema::OperationWrites<AmendMarket> for PortfolioDeskField {}
+impl worth_query_host::facade::declaration::application_schema::OperationWrites<AmendMarket>
+    for MarketRevisionField
+{
+}
+impl worth_query_host::facade::declaration::application_schema::OperationWrites<AmendMarket>
+    for MarketLifecycleField
+{
+}
+impl worth_query_host::facade::declaration::application_schema::OperationWrites<AmendMarket>
+    for CurveZeroRateField
+{
+}
+impl worth_query_host::facade::declaration::application_schema::OperationWrites<AmendMarket>
+    for QuoteMidField
+{
+}
+impl worth_query_host::facade::declaration::application_schema::OperationWrites<AmendMarket>
+    for PortfolioValueField
+{
+}
+impl worth_query_host::facade::declaration::application_schema::OperationWrites<AmendMarket>
+    for PortfolioDeskField
+{
+}

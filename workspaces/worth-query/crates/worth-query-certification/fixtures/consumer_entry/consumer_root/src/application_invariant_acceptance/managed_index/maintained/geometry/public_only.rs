@@ -5,6 +5,7 @@ use super::super::{
 };
 use super::{provider, query as source, schema::Edge};
 use std::sync::Arc;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_query::*, application_schema::*, *};
 use worth_query_host::facade::{
     application_contribution::WorthQueryApplicationContributionSetup,
@@ -70,7 +71,7 @@ worth_query_query_binding!(pub Binding for FindPublicBoxes, schema Catalog,
     principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value scope, limits results 4096);
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value scope, limits results 4096);
 
 pub(super) fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Catalog>,

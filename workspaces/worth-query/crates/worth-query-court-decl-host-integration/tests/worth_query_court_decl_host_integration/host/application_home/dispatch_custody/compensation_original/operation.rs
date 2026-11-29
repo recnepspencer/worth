@@ -4,6 +4,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_aftermath::*,
     application_operation::*,
@@ -91,7 +92,12 @@ impl ApplicationMutationBinding<Schema> for NoticeBinding {
     const IDEMPOTENCY_IDENTITY: &'static str =
         "worth.query.compensation-original.notice-command.v1";
     fn scope_field() -> Number {
-        Number::at("AccountNumber")
+        select_field::<_, _, _, String, _, _>(
+            super::schema::HomeRecords,
+            super::schema::Account,
+            super::schema::AccountIdentity,
+            "AccountNumber",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -159,10 +165,15 @@ impl OperationHandler<Schema, NoticeBinding> for NoticeHandler {
         let refused = writer.with_savepoint::<(), WorthQuerySavepointDenial>(|_| {
             panic!("a declared external effect must refuse before running its savepoint body")
         });
-        assert!(matches!(refused, Err(WorthQuerySavepointDenial::ExternalEffect)));
+        assert!(matches!(
+            refused,
+            Err(WorthQuerySavepointDenial::ExternalEffect)
+        ));
         match writer.emit_external(NoticeEffect::reference(), *value) {
             Ok(()) => Ok(*value),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

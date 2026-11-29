@@ -61,12 +61,16 @@ fn independent_payload_and_its_retained_source_relation_rematerialize_with_owned
     reconstruction
         .field(
             &output,
-            RealizationKey::at("RealizationKey"),
+            super::schema::storage_model::select_realization_key(),
             original.key.clone(),
         )
         .unwrap();
     reconstruction
-        .field(&output, RealizedValue::at("RealizedValue"), original.value)
+        .field(
+            &output,
+            super::schema::storage_model::select_realized_value(),
+            original.value,
+        )
         .unwrap();
     let retained = reconstruction
         .retained_relation_target(Realizes::reference(), &output, Node::reference())

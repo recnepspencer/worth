@@ -8,6 +8,7 @@ pub use std::time::Duration;
 pub use std::time::SystemTime;
 pub use worth_execution::ExecutionAllocationPolicy;
 pub use worth_execution::ExecutionAllocationPolicy as AllocationPolicy;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 pub use worth_query_admission::facade::authenticated_principal::*;
 pub use worth_query_declaration::facade::application_schema::OperationEmits;
@@ -121,7 +122,7 @@ impl InboundWorld {
                     .unwrap()
                     .resolve_entity(
                         phase_custody,
-                        TargetKey::at("TargetKey"),
+                        select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::inbound_admission::schema::InboundModel, Target, crate::domain_computation::primary_graph::tests::inbound_admission::schema::TargetFacts, "TargetKey"),
                         "target".to_owned(),
                         &request,
                         WorthQueryPrincipalResolutionMode::Ordinary,
@@ -270,7 +271,7 @@ impl InboundWorld {
                     .unwrap()
                     .resolve_entity(
                         phase_custody,
-                        TargetKey::at("TargetKey"),
+                        select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::inbound_admission::schema::InboundModel, Target, crate::domain_computation::primary_graph::tests::inbound_admission::schema::TargetFacts, "TargetKey"),
                         "target".to_owned(),
                         request,
                         WorthQueryPrincipalResolutionMode::Ordinary,

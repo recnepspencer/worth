@@ -10,9 +10,11 @@
 mod storage_model;
 use super::workflow::operation_authorization;
 pub use storage_model::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_host::facade::{declaration, primary_graph};
 pub use worth_query_host::facade::{
-    worth_query_application_contribution, worth_query_operation, worth_query_operation_reads,
+    worth_query_application_program, worth_query_operation, worth_query_operation_reads,
     worth_query_operation_writes, worth_query_portable_type, worth_query_structured_value_binding,
 };
 
@@ -111,19 +113,39 @@ impl Registration<DocumentRetentionSchema> for RetentionPrograms {
                 .operation_projection_work_budget(SetRetention::reference(), 8)
                 .operation_read_field(
                     SetRetention::reference(),
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        RetentionModel,
+                        Document,
+                        DocumentFacts,
+                        "DocumentIdentityField",
+                    ),
                 )
                 .operation_read_field(
                     SetRetention::reference(),
-                    DocumentRetentionField::at("DocumentRetentionField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        RetentionModel,
+                        Document,
+                        DocumentFacts,
+                        "DocumentRetentionField",
+                    ),
                 )
                 .operation_expected_fact(
                     SetRetention::reference(),
-                    DocumentRetentionField::at("DocumentRetentionField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        RetentionModel,
+                        Document,
+                        DocumentFacts,
+                        "DocumentRetentionField",
+                    ),
                 )
                 .operation_write(
                     SetRetention::reference(),
-                    DocumentRetentionField::at("DocumentRetentionField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        RetentionModel,
+                        Document,
+                        DocumentFacts,
+                        "DocumentRetentionField",
+                    ),
                 )
                 .invariant(document_retention_invariants::first_definition())
                 .invariant(document_retention_invariants::second_definition())
@@ -157,16 +179,31 @@ impl DocumentPrincipalBinding {
             "DocumentPrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+                        RetentionModel,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatusField::at("MappingStatusField"),
+                    select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                        RetentionModel,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatusField",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentityField::at("PrincipalIdentityField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        RetentionModel,
+                        Principal,
+                        PrincipalFacts,
+                        "PrincipalIdentityField",
+                    ),
                 ),
             },
         )

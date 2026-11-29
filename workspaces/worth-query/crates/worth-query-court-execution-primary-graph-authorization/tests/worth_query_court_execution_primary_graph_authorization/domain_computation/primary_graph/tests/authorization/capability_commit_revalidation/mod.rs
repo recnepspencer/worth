@@ -1,4 +1,6 @@
 pub use std::collections::BTreeMap;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 
 pub use worth_foundational::facade::AspectFieldLocator;
 pub use worth_foundational::facade::AspectValue;
@@ -200,13 +202,13 @@ pub fn revoke_grant(
         .selected_product(&(phase_custody).test_host_request_for_test())
         .resolve_entity(
             phase_custody,
-            CapabilityIdentity::at("CapabilityIdentity"),
+            select_field::<_, _, _, <CapabilityIdentity as RecordSelection>::Value, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::GrantRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityFacts, "CapabilityIdentity"),
             "capability-1".into(),
             &request,
             WorthQueryPrincipalResolutionMode::Ordinary,
         )
         .unwrap();
-    let field = CapabilityStatusField::at("CapabilityStatusField");
+    let field = select_field::<_, _, _, <CapabilityStatusField as RecordSelection>::Value, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::GrantRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityFacts, "CapabilityStatusField");
     let locator = installed_field(world, field.entity(), field.aspect(), field.field());
     update_field(
         &phase_custody.borrowed_request_for_test(),
@@ -272,7 +274,7 @@ pub fn change_account_status(
     key: &str,
     status: &str,
 ) {
-    let field = AccountStatus::at("AccountStatus");
+    let field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
     change_account_field(
         phase_custody,
         world,
@@ -289,7 +291,7 @@ pub fn change_account_label(
     key: &str,
     label: &str,
 ) {
-    let field = AccountLabel::at("AccountLabel");
+    let field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
     change_account_field(
         phase_custody,
         world,
@@ -313,7 +315,7 @@ pub fn change_account_field(
         .selected_product(&(phase_custody).test_host_request_for_test())
         .resolve_entity(
             phase_custody,
-            worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountIdentity::at("AccountIdentity"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"),
             key.to_owned(),
             &request,
             WorthQueryPrincipalResolutionMode::Ordinary,

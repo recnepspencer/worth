@@ -1,4 +1,5 @@
 pub use std::time::Duration;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 pub use worth_query_admission::facade::authenticated_principal::WorthQueryCancellationSource;
 pub use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
@@ -149,7 +150,7 @@ impl LiveContext {
             .expect("the selected product branch remains admitted")
             .resolve_entity(
                 &phase_custody.phase_for_application_for_test(&self.world.application),
-                AccountIdentity::at("AccountIdentity"),
+                select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"),
                 "account-1".to_owned(),
                 &self.request,
                 WorthQueryPrincipalResolutionMode::Ordinary,

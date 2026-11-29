@@ -1,5 +1,7 @@
 //! A requested upstream resolution does not strand another prepared prerequisite.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 fn tail_seed(graph: &mut WorthQueryPrimaryGraphBootstrap<CheckpointSchema>) {
     seed(graph);
@@ -11,10 +13,42 @@ fn tail_seed(graph: &mut WorthQueryPrimaryGraphBootstrap<CheckpointSchema>) {
                     Body::reference::<CheckpointSchema>(),
                     entity_key(key),
                 )
-                .field(BodyKey::at("BodyKey"), key.to_owned())
-                .field(Length::at("Length"), length(151 + y))
-                .field(PositionX::at("PositionX"), length(150 + x))
-                .field(PositionY::at("PositionY"), length(150 + y)),
+                .field(
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
+                    key.to_owned(),
+                )
+                .field(
+                    select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        Geometry,
+                        "Length",
+                    ),
+                    length(151 + y),
+                )
+                .field(
+                    select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "PositionX",
+                    ),
+                    length(150 + x),
+                )
+                .field(
+                    select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "PositionY",
+                    ),
+                    length(150 + y),
+                ),
             )
             .unwrap();
         crate::checkpoint_recovery::support::principal_bootstrap::link_body_editor(graph, key);

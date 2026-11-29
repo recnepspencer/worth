@@ -4,6 +4,7 @@ use super::super::super::{
     edit::{DenialBinding, Edited, MissingValue, ResultBinding},
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::worth_query_mutation_binding;
 use worth_query_host::facade::{
     declaration::{application_operation::*, application_program::*, application_schema::*},
@@ -31,16 +32,16 @@ worth_query_mutation_binding!(pub Binding for Withdraw, schema NumericSchema,
     handler identity "inspection-grant.withdraw-handler.v1", outputs NoApplicationMutationOutputs,
     principal ActorBinding, mapping ExternalMapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope GrantIdentity,
-    field GrantIdentity::at("GrantIdentity"), value Withdraw::scope_key,
+    field select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantIdentity"), value Withdraw::scope_key,
 );
 impl ApplicationDeclaredOperation<NumericSchema> for WithdrawInspectionGrant {
     fn declare_access(
         schema: ApplicationSchemaDeclarationBuilder<NumericSchema>,
     ) -> ApplicationSchemaDeclarationBuilder<NumericSchema> {
         schema
-            .operation_read_field(Self::reference(), GrantIdentity::at("GrantIdentity"))
-            .operation_read_field(Self::reference(), GrantStatus::at("GrantStatus"))
-            .operation_write(Self::reference(), GrantStatus::at("GrantStatus"))
+            .operation_read_field(Self::reference(), select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantIdentity"))
+            .operation_read_field(Self::reference(), select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantStatus"))
+            .operation_write(Self::reference(), select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantStatus"))
     }
 }
 pub fn declare(
@@ -59,8 +60,9 @@ pub fn declare(
 }
 pub struct Handler;
 impl OperationHandler<NumericSchema, Binding> for Handler {
-    fn declared_durable_capabilities(
-    ) -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> {
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
         Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
     }
 
@@ -68,12 +70,13 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         &self,
         input: &Withdraw,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Grant>, HandlerFailure<MissingValue>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Grant>, HandlerFailure<MissingValue>>
+    {
         let result = (|| {
             let grant =
-                reader.resolve_entity(GrantIdentity::at("GrantIdentity"), input.grant.clone())?;
+                reader.resolve_entity(select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantIdentity"), input.grant.clone())?;
             if reader
-                .field(&grant, GrantStatus::at("GrantStatus"))?
+                .field(&grant, select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantStatus"))?
                 .as_deref()
                 != Some("active")
             {
@@ -96,13 +99,15 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         let result = writer.projected_entity(&target).and_then(|grant| {
             writer.write_field(
                 &grant,
-                GrantStatus::at("GrantStatus"),
+                select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantStatus"),
                 "withdrawn".to_owned(),
             )
         });
         match result {
             Ok(()) => Ok(Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

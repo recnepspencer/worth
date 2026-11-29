@@ -27,6 +27,7 @@ worth-foundational.workspace = true
 worth-execution.workspace = true
 
 [dev-dependencies]
+worth-harness = { path = "../../../../crates/worth-harness" }
 bank-server = { workspace = true }
 reqwest.workspace = true
 

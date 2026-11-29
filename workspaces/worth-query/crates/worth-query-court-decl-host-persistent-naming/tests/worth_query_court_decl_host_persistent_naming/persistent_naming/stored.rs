@@ -17,8 +17,8 @@ pub struct Intent {
 }
 worth_query_structured_value_binding!(pub Input for Intent { identity: "persistent-naming.hold.v1" });
 worth_query_operation!(pub HoldName for Schema, input Input; access {
-    read_fields: [ModelKey::at("ModelKey"), HeldTarget::at("HeldTarget"), HeldAnchor::at("HeldAnchor")];
-    writes: [HeldTarget::at("HeldTarget"), HeldAnchor::at("HeldAnchor")];
+    read_fields: [ModelFactsRow::select_modelkey(), ModelFactsRow::select_held_target(), ModelFactsRow::select_held_anchor()];
+    writes: [ModelFactsRow::select_held_target(), ModelFactsRow::select_held_anchor()];
 });
 fn scope(_: &Intent) -> String {
     "a".into()
@@ -28,7 +28,7 @@ worth_query_mutation_binding!(pub Binding for Intent, schema Schema,
     idempotency String, identity "persistent-naming.hold-key.v1", decision WorthQueryInvariantMutationTarget<Schema, Model>, denial edit::DenialBinding,
     handler identity "persistent-naming.hold-handler.v1", program required, outputs NoApplicationMutationOutputs,
     principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope ModelKey, field ModelKey::at("ModelKey"), value scope,
+    scope ModelKey, field ModelFactsRow::select_modelkey(), value scope,
 );
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {
@@ -36,11 +36,12 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         _: &Intent,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<edit::Denial>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<edit::Denial>>
+    {
         let result = (|| {
-            let model = reader.resolve_entity(ModelKey::at("ModelKey"), "a".to_owned())?;
-            reader.field(&model, HeldTarget::at("HeldTarget"))?;
-            reader.field(&model, HeldAnchor::at("HeldAnchor"))?;
+            let model = reader.resolve_entity(ModelFactsRow::select_modelkey(), "a".to_owned())?;
+            reader.field(&model, ModelFactsRow::select_held_target())?;
+            reader.field(&model, ModelFactsRow::select_held_anchor())?;
             reader.mutation_target(&model)
         })();
         match result {
@@ -57,14 +58,16 @@ impl OperationHandler<Schema, Binding> for Handler {
         let result = writer.projected_entity(&model).and_then(|model| {
             writer.write_optional_field(
                 &model,
-                HeldTarget::at("HeldTarget"),
+                ModelFactsRow::select_held_target(),
                 Some(input.target.clone()),
             )?;
-            writer.write_optional_field(&model, HeldAnchor::at("HeldAnchor"), input.anchor)
+            writer.write_optional_field(&model, ModelFactsRow::select_held_anchor(), input.anchor)
         });
         match result {
             Ok(()) => Ok(edit::Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

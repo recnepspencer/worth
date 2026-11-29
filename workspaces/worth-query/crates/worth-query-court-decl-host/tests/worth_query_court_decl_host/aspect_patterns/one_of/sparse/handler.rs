@@ -1,5 +1,6 @@
 //! The existing native one-of writer applies the chosen case atomically.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {
     fn decide(
@@ -14,9 +15,14 @@ impl OperationHandler<Schema, Binding> for Handler {
                     .map_err(HandlerExecutionDenial::new)?;
                 let row = view
                     .resolve(
-                        Key::at("Key")
-                            .resolve()
-                            .map_err(HandlerExecutionDenial::new)?,
+                        select_field::<_, _, _, String, _, _>(
+                            PatternModel,
+                            Record,
+                            Identity,
+                            "Key",
+                        )
+                        .resolve()
+                        .map_err(HandlerExecutionDenial::new)?,
                         if matches!(
                             input.observation_fault,
                             ObservationFault::OtherRecordMutation
@@ -43,22 +49,52 @@ impl OperationHandler<Schema, Binding> for Handler {
                     class,
                 )
             };
-            let row = reader.resolve_entity(Key::at("Key"), input.key.clone())?;
-            reader.field(&row, Key::at("Key"))?;
+            let row = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+                input.key.clone(),
+            )?;
+            reader.field(
+                &row,
+                select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+            )?;
             let observed = match input.observation_fault {
                 ObservationFault::None | ObservationFault::OtherRecordMutation => Some(row.clone()),
                 ObservationFault::Unobserved => None,
-                ObservationFault::ForeignOnly => {
-                    Some(reader.resolve_entity(Key::at("Key"), "neighbour".to_owned())?)
-                }
+                ObservationFault::ForeignOnly => Some(reader.resolve_entity(
+                    select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+                    "neighbour".to_owned(),
+                )?),
             };
             if let Some(observed) = observed {
-                reader.field(&observed, FirstValue::at("FirstValue"))?;
-                reader.field(&observed, SecondValue::at("SecondValue"))?;
-                reader.field(&observed, SecondRequired::at("SecondRequired"))?;
-                reader.field(&observed, ThirdValue::at("ThirdValue"))?;
-                reader.field(&observed, AnnotationValue::at("Value"))?;
-                reader.field(&observed, AnnotationNote::at("Note"))?;
+                reader.field(
+                    &observed,
+                    select_field::<_, _, _, u64, _, _>(PatternModel, Record, First, "FirstValue"),
+                )?;
+                reader.field(
+                    &observed,
+                    select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondValue"),
+                )?;
+                reader.field(
+                    &observed,
+                    select_field::<_, _, _, u64, _, _>(
+                        PatternModel,
+                        Record,
+                        Second,
+                        "SecondRequired",
+                    ),
+                )?;
+                reader.field(
+                    &observed,
+                    select_field::<_, _, _, u64, _, _>(PatternModel, Record, Third, "ThirdValue"),
+                )?;
+                reader.field(
+                    &observed,
+                    select_field::<_, _, _, u64, _, _>(PatternModel, Record, Annotation, "Value"),
+                )?;
+                reader.field(
+                    &observed,
+                    select_field::<_, _, _, u64, _, _>(PatternModel, Record, Annotation, "Note"),
+                )?;
             }
             let links = reader
                 .relations_from(Companion::reference(), &row)
@@ -72,9 +108,15 @@ impl OperationHandler<Schema, Binding> for Handler {
                 LinkEdit::Unchanged | LinkEdit::Clear => None,
                 LinkEdit::Set(target) => {
                     let next = match target {
-                        LinkTarget::Named(key) => {
-                            reader.resolve_entity(Key::at("Key"), key.clone())?
-                        }
+                        LinkTarget::Named(key) => reader.resolve_entity(
+                            select_field::<_, _, _, String, _, _>(
+                                PatternModel,
+                                Record,
+                                Identity,
+                                "Key",
+                            ),
+                            key.clone(),
+                        )?,
                         LinkTarget::Historical {
                             partition,
                             slot,
@@ -153,7 +195,16 @@ impl OperationHandler<Schema, Binding> for Handler {
                 .map_err(HandlerExecutionDenial::new)?;
             if let Case::Annotation { value } = input.case {
                 match value {
-                    Some(value) => writer.write_field(&entity, AnnotationValue::at("Value"), value),
+                    Some(value) => writer.write_field(
+                        &entity,
+                        select_field::<_, _, _, u64, _, _>(
+                            PatternModel,
+                            Record,
+                            Annotation,
+                            "Value",
+                        ),
+                        value,
+                    ),
                     None => writer.remove_aspect(&entity, Annotation::reference()),
                 }
                 .map_err(HandlerExecutionDenial::new)?;

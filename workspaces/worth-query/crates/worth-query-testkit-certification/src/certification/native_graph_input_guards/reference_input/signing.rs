@@ -6,6 +6,8 @@ pub use super::{
     },
     declaration::SelectedParent,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_decl::facade::{
     application_operation::NoApplicationMutationOutputs,
     application_query::ApplicationQueryRootPath, application_schema::*,
@@ -31,7 +33,7 @@ identity "worth.query.reference.sign-binding.v1",input Input,operation SignRefer
 idempotency u64,identity "worth.query.reference.sign-request.v1",decision WorthQueryOperationBodyDecision<Schema,Row>,denial DenialBinding,
 handler identity "worth.query.reference.sign-body.v1",program required,outputs NoApplicationMutationOutputs,
 principal PrincipalBinding,mapping Mapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,
-scope RowIdentity, field RowIdentity::at("RowIdentity"),value row,
+scope RowIdentity, field select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),value row,
 );
 pub fn declare(
     builder: ApplicationSchemaDeclarationBuilder<Schema>,
@@ -44,14 +46,24 @@ pub fn declare(
         .unwrap()
         .capture_from_path(
             ApplicationQueryRootPath::from(Row::reference()).forward(SelectedParent::reference()),
-            ParentIdentity::at("ParentIdentity"),
-            SignedIdentity::at("SignedIdentity"),
+            select_field::<_, _, _, String, _, _>(
+                InputModel,
+                Parent,
+                ParentFacts,
+                "ParentIdentity",
+            ),
+            select_field::<_, _, _, String, _, _>(InputModel, Evidence, Facts, "SignedIdentity"),
             ApplicationOperationBodyCaptureRole::Subject,
         )
         .unwrap()
         .signed_by::<SignBinding>(
-            Actor::at("Actor"),
-            Provenance::at("Provenance"),
+            select_field::<_, _, _, u64, _, _>(InputModel, Evidence, Facts, "Actor"),
+            select_field::<_, _, _, <Provenance as RecordSelection>::Value, _, _>(
+                InputModel,
+                Evidence,
+                Facts,
+                "Provenance",
+            ),
             "path-verification",
         )
         .unwrap()
@@ -59,7 +71,12 @@ pub fn declare(
             History::reference(),
             Current::reference(),
             Consequences::reference(),
-            Record::at("Record"),
+            select_field::<_, _, _, <Record as RecordSelection>::Value, _, _>(
+                InputModel,
+                Consequence,
+                ConsequenceFacts,
+                "Record",
+            ),
             std::num::NonZeroUsize::new(8).unwrap(),
         )
         .unwrap()
@@ -75,7 +92,10 @@ pub fn declare(
                 .with_body(body)
                 .unwrap(),
         )
-        .operation_read_field(SignReference::reference(), RowIdentity::at("RowIdentity"))
+        .operation_read_field(
+            SignReference::reference(),
+            select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),
+        )
         .operation_projection_work_budget(SignReference::reference(), 256)
         .application_mutation_binding::<SignBinding>()
 }

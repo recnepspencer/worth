@@ -2,6 +2,7 @@
 //! refuses it once anything that search consulted has changed.
 use super::queries::{search_parameters, Search, SearchQuery};
 use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*, application_query::*, application_schema::*, *,
 };
@@ -20,7 +21,7 @@ worth_query_structured_value_binding!(pub Input for Observe {identity:"where-fil
 worth_query_structured_value_binding!(pub ResultBinding for Observed {identity:"where-filter.observe.result.v1"});
 worth_query_structured_value_binding!(pub DenialBinding for Denied {identity:"where-filter.observe.denial.v1"});
 worth_query_operation!(pub ObserveSearch for Schema, input Input;
-    access { read_fields: [ProjectKey::at("ProjectKey")]; });
+    access { read_fields: [select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey")]; });
 pub struct Binding;
 impl ApplicationMutationAdmissionBinding<Schema> for Binding {
     type Admission = ApplicationConventionalAdmission;
@@ -46,10 +47,11 @@ impl ApplicationMutationBinding<Schema> for Binding {
     const IDENTITY: &'static str = "where-filter.observe.v1";
     const HANDLER_IDENTITY: &'static str = "where-filter.observe-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "where-filter.observe-key.v1";
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        Schema,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::Program;
     fn scope_field() -> ProjectKey {
-        ProjectKey::at("ProjectKey")
+        select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -77,7 +79,10 @@ impl ApplicationMutationIntent<Schema> for Observe {
         self
     }
     fn scope_binding(&self) -> <Binding as ApplicationMutationBinding<Schema>>::ScopeBinding {
-        ApplicationMutationFieldScope::new(ProjectKey::at("ProjectKey"), self.project)
+        ApplicationMutationFieldScope::new(
+            select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey"),
+            self.project,
+        )
     }
 }
 pub struct Handler;

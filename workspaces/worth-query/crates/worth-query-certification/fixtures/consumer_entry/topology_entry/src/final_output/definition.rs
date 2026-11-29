@@ -25,7 +25,7 @@ use super::*;
 use crate::{PlanarFinalOutputFeature, TopologySchemaBinding};
 
 // compiled-example: begin
-worth_query_host::facade::worth_query_application_contribution! {
+worth_query_host::facade::worth_query_application_program! {
     pub feature PlanarFinalFeatureDefinition<Schema: TopologySchemaBinding>
         for PlanarFinalOutputFeature => CompletePlanarFinalRuntime {
         schema: |schema| { schema };

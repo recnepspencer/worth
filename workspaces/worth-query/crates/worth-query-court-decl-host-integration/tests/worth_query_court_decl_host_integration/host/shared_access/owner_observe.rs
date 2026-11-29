@@ -1,6 +1,8 @@
 //! Read-only owner observation queries for strictly passive Directory Home inspection.
 
 use std::time::{Duration, Instant};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 use worth_query_decl::facade::{
     application_query::*,
@@ -81,7 +83,15 @@ fn owner_project_version_field() -> ApplicationQueryResultFieldRef<
     SharedProjectSchema,
     ProjectVersionField,
 > {
-    ApplicationQueryResultFieldRef::new("version", ProjectVersionField::at("ProjectVersion"))
+    ApplicationQueryResultFieldRef::new(
+        "version",
+        select_field::<_, _, _, u64, _, _>(
+            super::schema::SharedModel,
+            Project,
+            super::schema::ProjectStateAspect,
+            "ProjectVersion",
+        ),
+    )
 }
 
 impl WorthQueryApplicationProjection<SharedProjectSchema, OwnerProjectQuery> for u64 {
@@ -116,7 +126,7 @@ worth_query_query_binding!(
     principal_identity u64,
     identity_binding U64ApplicationValueBinding,
     scope ProjectKeyField,
-    field ProjectKeyField::at("ProjectKey"),
+    field select_field::<_, _, _, String, _, _>(super::schema::SharedModel, Project, super::schema::ProjectStateAspect, "ProjectKey"),
     value OwnerProjectRead::into_key,
     limits results 1
 );
@@ -177,7 +187,15 @@ fn owner_grant_active_field() -> ApplicationQueryResultFieldRef<
     SharedProjectSchema,
     GrantActiveField,
 > {
-    ApplicationQueryResultFieldRef::new("active", GrantActiveField::at("GrantActive"))
+    ApplicationQueryResultFieldRef::new(
+        "active",
+        select_field::<_, _, _, bool, _, _>(
+            super::schema::SharedModel,
+            ProjectGrant,
+            super::schema::ProjectGrantAspect,
+            "GrantActive",
+        ),
+    )
 }
 
 fn owner_grant_mode_field() -> ApplicationQueryResultFieldRef<
@@ -186,7 +204,15 @@ fn owner_grant_mode_field() -> ApplicationQueryResultFieldRef<
     SharedProjectSchema,
     GrantModeField,
 > {
-    ApplicationQueryResultFieldRef::new("mode", GrantModeField::at("GrantMode"))
+    ApplicationQueryResultFieldRef::new(
+        "mode",
+        select_field::<_, _, _, <GrantModeField as RecordSelection>::Value, _, _>(
+            super::schema::SharedModel,
+            ProjectGrant,
+            super::schema::ProjectGrantAspect,
+            "GrantMode",
+        ),
+    )
 }
 
 impl WorthQueryApplicationProjection<SharedProjectSchema, OwnerGrantQuery> for ObservedGrantRow {
@@ -224,7 +250,7 @@ worth_query_query_binding!(
     principal_identity u64,
     identity_binding U64ApplicationValueBinding,
     scope GrantIdField,
-    field GrantIdField::at("GrantId"),
+    field select_field::<_, _, _, String, _, _>(super::schema::SharedModel, ProjectGrant, super::schema::ProjectGrantAspect, "GrantId"),
     value OwnerGrantRead::into_key,
     limits results 1
 );

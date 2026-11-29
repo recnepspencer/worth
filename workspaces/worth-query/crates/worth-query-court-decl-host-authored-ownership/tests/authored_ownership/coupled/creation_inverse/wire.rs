@@ -81,7 +81,10 @@ pub fn declare<S: Scenario>(
             RetireOp::reference(),
             Occurrence::<S::Boundary>::reference(),
         )
-        .operation_read_field(RetireOp::reference(), Number::<S::Boundary>::at("Number"))
+        .operation_read_field(
+            RetireOp::reference(),
+            crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+        )
         .operation_read_relation(RetireOp::reference(), Input::reference())
         .operation_unlink(RetireOp::reference(), Input::reference())
         .operation_delete(
@@ -98,7 +101,10 @@ pub fn declare<S: Scenario>(
             Coupling::reference(),
         ))
         .operation_create(initial, Occurrence::<S::Boundary>::reference())
-        .operation_write(initial, Number::<S::Boundary>::at("Number"))
+        .operation_write(
+            initial,
+            crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+        )
         .operation_link(initial, Input::reference())
         .operation_link(initial, StageVisible::reference())
         .operation_link(initial, OwnCell::reference())
@@ -106,7 +112,10 @@ pub fn declare<S: Scenario>(
             PreserveOp::reference(),
             Occurrence::<S::Boundary>::reference(),
         )
-        .operation_read_field(PreserveOp::reference(), Number::<S::Boundary>::at("Number"))
+        .operation_read_field(
+            PreserveOp::reference(),
+            crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+        )
         .operation_read_relation(PreserveOp::reference(), Input::reference())
         .operation_unlink(PreserveOp::reference(), Input::reference())
         .operation_delete(
@@ -159,7 +168,11 @@ impl Profile for Wire {
                 Occurrence::<S::Boundary>::reference(),
                 WorthQueryApplicationEntityKey::new(&suffix).unwrap(),
             )?;
-            writer.initialize_field(&member, Number::<S::Boundary>::at("Number"), index as u64)?;
+            writer.initialize_field(
+                &member,
+                crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+                index as u64,
+            )?;
             writer.link(
                 Input::reference(),
                 format!("input-{suffix}"),
@@ -195,7 +208,10 @@ impl Profile for Wire {
                 .expect("declared family prefix")
                 .to_owned();
             reader.entity(&member, Occurrence::<S::Boundary>::reference())?;
-            reader.field(&member, Number::<S::Boundary>::at("Number"))?;
+            reader.field(
+                &member,
+                crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+            )?;
             let edges = reader
                 .relations_from(Input::reference(), &member)
                 .map_err(HandlerExecutionDenial::new)?;
@@ -238,7 +254,10 @@ pub fn read_retirement<S: Scenario>(
     {
         reader.entity(edge.from(), Occurrence::<S::Boundary>::reference())?;
         let number = reader
-            .field(edge.from(), Number::<S::Boundary>::at("Number"))?
+            .field(
+                edge.from(),
+                crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+            )?
             .expect("a wire member has its ordinal");
         let suffix = match number {
             0..=3 => format!("vertex-{number}"),

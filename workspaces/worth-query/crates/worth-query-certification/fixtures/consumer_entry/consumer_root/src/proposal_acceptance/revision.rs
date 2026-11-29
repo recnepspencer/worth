@@ -1,5 +1,7 @@
 //! An ordinary observed field update revises intent without replacing its occurrence or basis.
+use crate::proposal_acceptance::schema::data::StoredProposal;
 use super::schema::{data::*, *};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 
@@ -41,7 +43,7 @@ worth_query_mutation_binding!(pub Binding for ReviseProposal,schema Schema,
     workflow_requirements ApplicationWorkflowExecutionRequirements::not_applicable(),outputs NoApplicationMutationOutputs,
     principal PrincipalBinding,mapping ExternalMapping,principal_entity Principal,
     principal_identity u64,identity_binding U64ApplicationValueBinding,
-    scope ModelName, field ModelName::at("ModelName"),value model,
+    scope ModelName, field select_field::<_, _, _, String, _, _>(ProposalRecords, Model, crate::proposal_acceptance::schema::storage_model::ModelFacts, "ModelName"),value model,
 );
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {
@@ -63,8 +65,15 @@ impl OperationHandler<Schema, Binding> for Handler {
             return Err(HandlerFailure::Domain(Denial::ModelMismatch));
         }
         let observed = (|| -> Result<_, HandlerExecutionDenial> {
-            if reader.field(&model, ModelName::at("ModelName"))?
-                != Some(input.reference.model.label.clone())
+            if reader.field(
+                &model,
+                select_field::<_, _, _, String, _, _>(
+                    ProposalRecords,
+                    Model,
+                    crate::proposal_acceptance::schema::storage_model::ModelFacts,
+                    "ModelName",
+                ),
+            )? != Some(input.reference.model.label.clone())
             {
                 return Ok(Err(Denial::ModelMismatch));
             }
@@ -86,8 +95,8 @@ impl OperationHandler<Schema, Binding> for Handler {
                 if selected.is_some() {
                     return Ok(Err(Denial::ProposalChanged));
                 }
-                let name = reader.field(proposal, ProposalName::at("ProposalName"))?;
-                let Some(mut next) = reader.field(proposal, ProposalData::at("ProposalData"))?
+                let name = reader.field(proposal, select_field::<_, _, _, String, _, _>(ProposalRecords, Proposal, crate::proposal_acceptance::schema::storage_model::ProposalFacts, "ProposalName"))?;
+                let Some(mut next) = reader.field(proposal, select_field::<_, _, _, StoredProposal, _, _>(ProposalRecords, Proposal, crate::proposal_acceptance::schema::storage_model::ProposalFacts, "ProposalData"))?
                 else {
                     return Ok(Err(Denial::ProposalChanged));
                 };
@@ -130,7 +139,7 @@ impl OperationHandler<Schema, Binding> for Handler {
                 .map_err(HandlerExecutionDenial::new)?;
             let revision = decision.next.revision;
             writer
-                .write_field(&target, ProposalData::at("ProposalData"), decision.next)
+                .write_field(&target, select_field::<_, _, _, StoredProposal, _, _>(ProposalRecords, Proposal, crate::proposal_acceptance::schema::storage_model::ProposalFacts, "ProposalData"), decision.next)
                 .map_err(HandlerExecutionDenial::new)?;
             Ok(Revised { revision })
         })();
@@ -147,10 +156,42 @@ pub fn declare(
     schema
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 16)
-        .operation_read_field(op, ModelName::at("ModelName"))
-        .operation_read_field(op, ProposalName::at("ProposalName"))
-        .operation_read_field(op, ProposalData::at("ProposalData"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                ProposalRecords,
+                Model,
+                crate::proposal_acceptance::schema::storage_model::ModelFacts,
+                "ModelName",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                ProposalRecords,
+                Proposal,
+                crate::proposal_acceptance::schema::storage_model::ProposalFacts,
+                "ProposalName",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, StoredProposal, _, _>(
+                ProposalRecords,
+                Proposal,
+                crate::proposal_acceptance::schema::storage_model::ProposalFacts,
+                "ProposalData",
+            ),
+        )
         .operation_read_relation(op, ModelProposal::reference())
-        .operation_write(op, ProposalData::at("ProposalData"))
+        .operation_write(
+            op,
+            select_field::<_, _, _, StoredProposal, _, _>(
+                ProposalRecords,
+                Proposal,
+                crate::proposal_acceptance::schema::storage_model::ProposalFacts,
+                "ProposalData",
+            ),
+        )
         .application_mutation_binding::<Binding>()
 }

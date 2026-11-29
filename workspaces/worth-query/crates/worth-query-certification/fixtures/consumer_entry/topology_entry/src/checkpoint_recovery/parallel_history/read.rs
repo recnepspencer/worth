@@ -2,6 +2,7 @@
 use super::application::*;
 use crate::principal::*;
 use std::marker::PhantomData;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_query::*, application_schema::*, worth_query_portable_type,
     worth_query_structured_value_binding,
@@ -37,10 +38,16 @@ impl<S: SchemaBinding> ApplicationQueryMarkerIdentity<S> for Query {
     const SCOPE_TYPE_NAME: &'static str = "Node";
 }
 fn value<S: SchemaBinding>() -> ApplicationQueryResultFieldRef<Query, ValueSlot, S, Value> {
-    ApplicationQueryResultFieldRef::new("value", Value::at("Value"))
+    ApplicationQueryResultFieldRef::new(
+        "value",
+        select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Value"),
+    )
 }
 fn applied<S: SchemaBinding>() -> ApplicationQueryResultFieldRef<Query, AppliedSlot, S, Applied> {
-    ApplicationQueryResultFieldRef::new("applied", Applied::at("Applied"))
+    ApplicationQueryResultFieldRef::new(
+        "applied",
+        select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Applied"),
+    )
 }
 fn definition<S: SchemaBinding>(
 ) -> ApplicationQueryDefinitionBuilder<S, Query, Parameters, Result, Node> {
@@ -93,7 +100,7 @@ impl<S: SchemaBinding> ApplicationQueryBinding<S> for Binding<S> {
     const IDENTITY: &'static str = "neutral.read";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> NodeKey {
-        NodeKey::at("NodeKey")
+        select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         S,
@@ -112,7 +119,10 @@ impl<S: SchemaBinding> ApplicationQueryIntent<S> for Read {
         ApplicationQueryParameterSet::new()
     }
     fn into_scope(self) -> Scope {
-        Scope::new(NodeKey::at("NodeKey"), self.key)
+        Scope::new(
+            select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey"),
+            self.key,
+        )
     }
 }
 pub fn declare<S: SchemaBinding>(

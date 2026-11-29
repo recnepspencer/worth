@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::application_query::ApplicationQueryParameterSet, primary_graph,
 };
@@ -21,7 +22,12 @@ pub fn world_no_effect_retains_conditional_provenance(
                 .unwrap()
                 .resolve_entity(
                     &phase,
-                    schema::IntentIdentityField::at("IntentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        super::super::schema::TemporalModel,
+                        super::super::adapters::TemporalIntent,
+                        super::super::schema::IntentFacts,
+                        "IntentIdentityField",
+                    ),
                     "intent-1".to_owned(),
                     &request,
                     primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,
@@ -99,7 +105,12 @@ pub fn world_no_effect_retains_conditional_provenance(
     );
     courtroom_support::assert_authoritative_value(
         &world,
-        schema::IntentEffectField::at("IntentEffectField"),
+        select_field::<_, _, _, String, _, _>(
+            super::super::schema::TemporalModel,
+            super::super::adapters::TemporalIntent,
+            super::super::schema::IntentFacts,
+            "IntentEffectField",
+        ),
         "pending".to_owned(),
     );
     assert!(matches!(
@@ -125,7 +136,12 @@ pub fn live_query_receives_conditional_world_publication(
                 .unwrap()
                 .resolve_entity(
                     &phase,
-                    schema::IntentIdentityField::at("IntentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        super::super::schema::TemporalModel,
+                        super::super::adapters::TemporalIntent,
+                        super::super::schema::IntentFacts,
+                        "IntentIdentityField",
+                    ),
                     "intent-1".to_owned(),
                     &request,
                     primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,

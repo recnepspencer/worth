@@ -7,6 +7,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_program::*, application_schema::*};
 use worth_query_host::facade::{
     application_contribution::{
@@ -32,7 +33,7 @@ use worth_query_host::facade::{
     WorthQueryApplicationHome, WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest,
 };
 use worth_query_testkit_host::facade::host::{
-    application_home::schema::{Account, HomeRecords},
+    application_home::schema::{Account, AccountIdentity, HomeRecords},
     application_runtime_surface as identity, checkpoint_capture,
 };
 
@@ -46,9 +47,24 @@ impl OperationHandler<OmittedSchema, OmittedNotifyBinding> for OmittedNotifyHand
     ) -> Result<WorthQueryInvariantMutationTarget<OmittedSchema, Account>, HandlerFailure<()>> {
         self.0.fetch_add(1, Ordering::SeqCst);
         let result: Result<_, HandlerExecutionDenial> = (|| {
-            let entity =
-                reader.resolve_entity(Number::at("AccountNumber"), "account-001".to_owned())?;
-            let _ = reader.field(&entity, Balance::at("Balance"))?;
+            let entity = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    HomeRecords,
+                    Account,
+                    AccountIdentity,
+                    "AccountNumber",
+                ),
+                "account-001".to_owned(),
+            )?;
+            let _ = reader.field(
+                &entity,
+                select_field::<_, _, _, u64, _, _>(
+                    HomeRecords,
+                    Account,
+                    AccountIdentity,
+                    "Balance",
+                ),
+            )?;
             Ok(reader.mutation_target(&entity)?)
         })();
         result.map_err(|cause| HandlerFailure::Execution(cause.into()))
@@ -61,7 +77,16 @@ impl OperationHandler<OmittedSchema, OmittedNotifyBinding> for OmittedNotifyHand
     ) -> Result<u64, HandlerFailure<()>> {
         let result: Result<u64, HandlerExecutionDenial> = (|| {
             let entity = writer.projected_entity(&target)?;
-            writer.write_field(&entity, Balance::at("Balance"), *value)?;
+            writer.write_field(
+                &entity,
+                select_field::<_, _, _, u64, _, _>(
+                    HomeRecords,
+                    Account,
+                    AccountIdentity,
+                    "Balance",
+                ),
+                *value,
+            )?;
             writer.emit_external(OmittedNoticeEffect::reference(), *value)?;
             Ok(*value)
         })();
@@ -94,7 +119,8 @@ impl OperationHandler<OmittedSchema, PartialInboundBinding> for PartialInboundHa
     ) -> Result<u64, HandlerFailure<()>> {
         writer
             .emit_external(OmittedNoticeEffect::reference(), *value)
-            .map(|()| *value).map_err(|cause| HandlerFailure::Execution(cause.into()))
+            .map(|()| *value)
+            .map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 }
 

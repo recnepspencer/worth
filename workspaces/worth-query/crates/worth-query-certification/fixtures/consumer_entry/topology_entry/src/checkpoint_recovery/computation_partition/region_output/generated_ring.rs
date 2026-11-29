@@ -1,6 +1,8 @@
 //! The region producer's optional generated ring for republication evidence.
 
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 pub(super) fn keys(scope: &str, total: u64) -> [String; 3] {
     [
@@ -28,24 +30,52 @@ pub(super) fn create<Schema: TopologyModelBinding>(
             )
             .map_err(HandlerExecutionDenial::new)?;
         writer
-            .initialize_field(&entity, BodyKey::at("BodyKey"), key.clone())
+            .initialize_field(
+                &entity,
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
+                key.clone(),
+            )
             .map_err(HandlerExecutionDenial::new)?;
         writer
             .initialize_field(
                 &entity,
-                PositionX::at("PositionX"),
+                select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "PositionX",
+                ),
                 PositiveLength::new(x).unwrap(),
             )
             .map_err(HandlerExecutionDenial::new)?;
         writer
             .initialize_field(
                 &entity,
-                PositionY::at("PositionY"),
+                select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "PositionY",
+                ),
                 PositiveLength::new(y).unwrap(),
             )
             .map_err(HandlerExecutionDenial::new)?;
         writer
-            .initialize_field(&entity, Length::at("Length"), value)
+            .initialize_field(
+                &entity,
+                select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    Geometry,
+                    "Length",
+                ),
+                value,
+            )
             .map_err(HandlerExecutionDenial::new)?;
         writer
             .create_member::<PlanarCreatedOutputs<Schema>>(key, &entity)

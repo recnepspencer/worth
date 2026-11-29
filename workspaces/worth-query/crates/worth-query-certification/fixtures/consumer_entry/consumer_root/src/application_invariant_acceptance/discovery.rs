@@ -1,4 +1,5 @@
 use crate::ConsumerSchema;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::ApplicationOperationProgramTarget;
 use worth_query_host::facade::{
     application_discovery::WorthQueryApplicationCallablePosture,
@@ -26,7 +27,12 @@ pub(super) fn verify(application: &WorthQueryPrimaryGraphApplicationRuntime<Cons
         "worth.query.certification.planar-mutation-denial.v2"
     );
     // A record's aspect is described by its declared selection's own key.
-    let scope_field = worth_query_topology_entry::BodyKey::at("BodyKey");
+    let scope_field = select_field::<_, _, _, String, _, _>(
+        worth_query_topology_entry::TopologyRecords,
+        worth_query_topology_entry::Body,
+        worth_query_topology_entry::PlanarPosition,
+        "BodyKey",
+    );
     assert_eq!(
         (
             &*definition.scope().entity,

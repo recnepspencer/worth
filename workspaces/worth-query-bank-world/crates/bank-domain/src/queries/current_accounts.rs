@@ -3,7 +3,9 @@ use super::account_discovery::{
     AccountDiscoveryQueryBinding, AccountDiscoveryQueryParameters,
     AccountDiscoveryQueryParametersBinding, AccountDiscoveryQueryResultBinding,
 };
+use crate::schema::{AccountRecords, Principal, PrincipalIdentity};
 use crate::{authorization::DiscoverOwnAccounts, reads::VisibleAccount, schema::*};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{application_query::*, application_schema::*, *};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -42,7 +44,7 @@ worth_query_query_binding!(
     parameters AccountDiscoveryQueryParametersBinding => |_| ApplicationQueryParameterSet::new().bind(all_accounts(), AllAccountsProbe {}).unwrap(),
     result AccountDiscoveryQueryResultBinding,
     scope PrincipalIdentityField,
-    principal_field PrincipalIdentityField::at("PrincipalIdentityField"),
+    principal_field select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(AccountRecords, Principal, PrincipalIdentity, "PrincipalIdentityField"),
     limits results 1_024
 );
 

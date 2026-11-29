@@ -3,6 +3,7 @@
 
 use worth_query_decl::facade::application_capability::*;
 use worth_query_decl::facade::application_query::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::fragment::Registration;
 use worth_query_decl::facade::application_schema::*;
 use worth_query_decl::facade::*;
@@ -36,7 +37,7 @@ impl ApplicationCapabilityRequest<HiddenSchema, ReadVault> for ReadVaultAccess {
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                VaultKey::at("VaultKey"),
+                select_field::<_, _, _, String, _, _>(VaultFrag, Vault, VaultFacts, "VaultKey"),
                 ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new(
                     self.vault.clone(),
                 )
@@ -67,27 +68,80 @@ impl Registration<HiddenSchema> for HiddenAccessReg {
             VaultGrant::reference(),
         )
         .target(ApplicationCapabilityTargetDefinition::new(
-            ApplicationCapabilityValueBinding::new(GAct::at("GAct"), tag(1)).unwrap(),
+            ApplicationCapabilityValueBinding::new(
+                select_field::<_, _, _, u64, _, _>(VaultFrag, VaultGrant, GrantFacts, "GAct"),
+                tag(1),
+            )
+            .unwrap(),
             ApplicationCapabilityRelationBinding::from_reference(GrResource::reference()),
             ApplicationCapabilityRelationDimension::not_applicable(),
-            ApplicationCapabilityFieldDimension::bound(GDisc::at("GDisc")).unwrap(),
-            ApplicationCapabilityValueBinding::new(GPurp::at("GPurp"), tag(1)).unwrap(),
+            ApplicationCapabilityFieldDimension::bound(select_field::<_, _, _, u64, _, _>(
+                VaultFrag, VaultGrant, GrantFacts, "GDisc",
+            ))
+            .unwrap(),
+            ApplicationCapabilityValueBinding::new(
+                select_field::<_, _, _, u64, _, _>(VaultFrag, VaultGrant, GrantFacts, "GPurp"),
+                tag(1),
+            )
+            .unwrap(),
         ))
         .constraints(ApplicationCapabilityConstraintDefinition::new(
             ApplicationCapabilityMagnitudeDimension::not_applicable(),
             ApplicationCapabilityCardinalityDimension::One,
             ApplicationCapabilityCurrentnessDefinition::new(
-                ApplicationCapabilityValueBinding::new(GStat::at("GStat"), tag(1)).unwrap(),
+                ApplicationCapabilityValueBinding::new(
+                    select_field::<_, _, _, u64, _, _>(VaultFrag, VaultGrant, GrantFacts, "GStat"),
+                    tag(1),
+                )
+                .unwrap(),
                 ApplicationCapabilityWorkflowDefinition::new(
-                    ApplicationCapabilityFieldBinding::from_reference(GScope::at("GScope"))
-                        .unwrap(),
-                    ApplicationCapabilityFieldBinding::from_reference(VaultKey::at("VaultKey"))
-                        .unwrap(),
+                    ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                        _,
+                        _,
+                        _,
+                        String,
+                        _,
+                        _,
+                    >(
+                        VaultFrag, VaultGrant, GrantFacts, "GScope",
+                    ))
+                    .unwrap(),
+                    ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                        _,
+                        _,
+                        _,
+                        String,
+                        _,
+                        _,
+                    >(
+                        VaultFrag, Vault, VaultFacts, "VaultKey",
+                    ))
+                    .unwrap(),
                 ),
                 ApplicationCapabilityValidityDefinition::new(
                     ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                    ApplicationCapabilityFieldBinding::from_reference(GNb::at("GNb")).unwrap(),
-                    ApplicationCapabilityFieldBinding::from_reference(GNa::at("GNa")).unwrap(),
+                    ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                        _,
+                        _,
+                        _,
+                        u64,
+                        _,
+                        _,
+                    >(
+                        VaultFrag, VaultGrant, GrantFacts, "GNb",
+                    ))
+                    .unwrap(),
+                    ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                        _,
+                        _,
+                        _,
+                        u64,
+                        _,
+                        _,
+                    >(
+                        VaultFrag, VaultGrant, GrantFacts, "GNa",
+                    ))
+                    .unwrap(),
                 ),
             ),
             VaultCtx::reference(),
@@ -96,7 +150,10 @@ impl Registration<HiddenSchema> for HiddenAccessReg {
             ApplicationCapabilityRelationBinding::from_reference(GrParent::reference()),
             ApplicationCapabilityRelationBinding::from_reference(GrGrantor::reference()),
             ApplicationCapabilityRelationBinding::from_reference(GrGrantee::reference()),
-            ApplicationCapabilityFieldBinding::from_reference(GDepth::at("GDepth")).unwrap(),
+            ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(
+                VaultFrag, VaultGrant, GrantFacts, "GDepth",
+            ))
+            .unwrap(),
             VaultProv::reference(),
         ))
         .composition(ApplicationCapabilityComposition::new(
@@ -116,8 +173,13 @@ impl Registration<HiddenSchema> for HiddenAccessReg {
                 ApplicationCapabilityDelegationRule::forbidden(),
                 ApplicationCapabilityDisclosureRule::permit([
                     ApplicationCapabilityScopeGuard::requiring([
-                        ApplicationCapabilityAcceptedValues::one_of(GDisc::at("GDisc"), [tag(1)])
-                            .unwrap(),
+                        ApplicationCapabilityAcceptedValues::one_of(
+                            select_field::<_, _, _, u64, _, _>(
+                                VaultFrag, VaultGrant, GrantFacts, "GDisc",
+                            ),
+                            [tag(1)],
+                        )
+                        .unwrap(),
                     ]),
                 ]),
             ),
@@ -135,7 +197,10 @@ impl Registration<HiddenSchema> for HiddenAccessReg {
                     .finish(),
             )
             .operation_projection_work_budget(InspectVault::reference(), 32)
-            .operation_read_field(InspectVault::reference(), VaultKey::at("VaultKey"))
+            .operation_read_field(
+                InspectVault::reference(),
+                select_field::<_, _, _, String, _, _>(VaultFrag, Vault, VaultFacts, "VaultKey"),
+            )
             .capability(cap))
     }
 }
@@ -175,15 +240,24 @@ worth_query_application_query!(
 
 fn item_key_field(
 ) -> ApplicationQueryResultFieldRef<RankedItemsQuery, KeySlot, HiddenSchema, ItemKey> {
-    ApplicationQueryResultFieldRef::new("item_key", ItemKey::at("ItemKey"))
+    ApplicationQueryResultFieldRef::new(
+        "item_key",
+        select_field::<_, _, _, u64, _, _>(VaultFrag, Item, ItemFacts, "ItemKey"),
+    )
 }
 fn label_field() -> ApplicationQueryResultFieldRef<RankedItemsQuery, LabelSlot, HiddenSchema, Label>
 {
-    ApplicationQueryResultFieldRef::new("label", Label::at("Label"))
+    ApplicationQueryResultFieldRef::new(
+        "label",
+        select_field::<_, _, _, String, _, _>(VaultFrag, Item, ItemFacts, "Label"),
+    )
 }
 fn secret_rank_field(
 ) -> ApplicationQueryResultFieldRef<RankedItemsQuery, RankSlot, HiddenSchema, SecretRank> {
-    ApplicationQueryResultFieldRef::new("secret_rank", SecretRank::at("SecretRank"))
+    ApplicationQueryResultFieldRef::new(
+        "secret_rank",
+        select_field::<_, _, _, String, _, _>(VaultFrag, Item, ItemFacts, "SecretRank"),
+    )
 }
 
 impl WorthQueryApplicationProjection<HiddenSchema, RankedItemsQuery> for RankedItemRow {
@@ -220,7 +294,7 @@ worth_query_query_binding!(
     principal_identity u64,
     identity_binding U64ApplicationValueBinding,
     scope VaultKey,
-    field VaultKey::at("VaultKey"),
+    field select_field::<_, _, _, String, _, _>(VaultFrag, Vault, VaultFacts, "VaultKey"),
     value ranked_scope,
     limits results 16
 );
@@ -247,7 +321,7 @@ impl Registration<HiddenSchema> for HiddenQueryReg {
             ReadVault::reference(),
         )
         .use_field_by(
-            SecretRank::at("SecretRank"),
+            select_field::<_, _, _, String, _, _>(VaultFrag, Item, ItemFacts, "SecretRank"),
             tag(1),
             ApplicationQueryInfluenceContract::permit([
                 ApplicationQueryObservableInfluence::Ordering,

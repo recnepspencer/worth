@@ -3,6 +3,7 @@ use super::{
     query::{Parameters, ParametersBinding},
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     declaration::{application_query::*, application_schema::*},
     primary_graph::*,
@@ -18,7 +19,10 @@ worth_query_structured_value_binding!(pub ResultBinding for Row { identity: "num
 worth_query_application_query!(pub Query for NumericSchema, identity "numeric-correction.calculation-query.v1",
     parameters ParametersBinding, result ResultBinding, scope Number => "Number", name "calculation");
 pub fn field() -> ApplicationQueryResultFieldRef<Query, Slot, NumericSchema, Calculated> {
-    ApplicationQueryResultFieldRef::new("calculated", Calculated::at("Calculated"))
+    ApplicationQueryResultFieldRef::new(
+        "calculated",
+        select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
+    )
 }
 pub fn definition(
 ) -> ApplicationQueryDefinitionBuilder<NumericSchema, Query, Parameters, Row, Number> {
@@ -72,7 +76,7 @@ impl ApplicationQueryBinding<NumericSchema> for Binding {
     const IDENTITY: &'static str = "numeric-correction.calculated-read.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> Key {
-        Key::at("Key")
+        select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         NumericSchema,
@@ -91,6 +95,9 @@ impl ApplicationQueryIntent<NumericSchema> for Read {
         ApplicationQueryParameterSet::new()
     }
     fn into_scope(self) -> Scope {
-        Scope::new(Key::at("Key"), self.key)
+        Scope::new(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            self.key,
+        )
     }
 }

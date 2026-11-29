@@ -1,5 +1,7 @@
 //! Root publication keeps its Native output while its successor input changes.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 use worth_query_decl::facade::application_operation::*;
 use worth_query_decl::facade::application_schema::*;
@@ -21,7 +23,6 @@ worth_query_operation_reads!(PublishDependent =>[Body]);
 
 pub(super) struct Binding;
 impl ApplicationMutationBinding<Schema> for Binding {
-
     type Input = Input;
     type InputBinding = InputBinding;
     type Result = PlanarAdjustmentResult;
@@ -44,7 +45,7 @@ impl ApplicationMutationBinding<Schema> for Binding {
     const IDEMPOTENCY_IDENTITY: &'static str = "courtroom-equal-dependent-command";
 
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -63,7 +64,10 @@ impl ApplicationMutationIntent<Schema> for Input {
         self
     }
     fn scope_binding(&self) -> PlanarMutationScope {
-        PlanarMutationScope::new(BodyKey::at("BodyKey"), self.scope_key.clone())
+        PlanarMutationScope::new(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.scope_key.clone(),
+        )
     }
 }
 
@@ -98,16 +102,49 @@ impl OperationHandler<Schema, Binding> for Handler {
     ) -> Result<PositiveLength, HandlerFailure<PlanarMutationDenial>> {
         CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let value = (|| {
-            let own = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
+            let own = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
+                input.scope_key.clone(),
+            )?;
 
-            let _ = reader.field(&own, Length::at("Length"))?;
-            let entity = reader.resolve_entity(BodyKey::at("BodyKey"), OUTPUT.to_owned())?;
+            let _ = reader.field(
+                &own,
+                select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    Geometry,
+                    "Length",
+                ),
+            )?;
+            let entity = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
+                OUTPUT.to_owned(),
+            )?;
             let output = match reader.current_output::<Family, Body>(&entity)? {
                 worth_query_host::facade::primary_graph::WorthQueryCurrentOutputSelection::Unique(output) => output,
                 _ => return Ok(None),
             };
             if self.indexed_selection {
-                let matches = reader.select_entities(PositionY::at("PositionY"), length(10), 8)?;
+                let matches = reader.select_entities(
+                    select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "PositionY",
+                    ),
+                    length(10),
+                    8,
+                )?;
                 INDEXED_SELECTIONS
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -115,11 +152,26 @@ impl OperationHandler<Schema, Binding> for Handler {
                 return Ok(Some(length(matches.len() as u64)));
             }
             if self.witnesses == 0 {
-                return reader.field(&output, Length::at("Length"));
+                return reader.field(
+                    &output,
+                    select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        Geometry,
+                        "Length",
+                    ),
+                );
             }
             if self.witnesses == 2 {
-                let second =
-                    reader.resolve_entity(BodyKey::at("BodyKey"), "anchor-c".to_owned())?;
+                let second = reader.resolve_entity(
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
+                    "anchor-c".to_owned(),
+                )?;
                 match reader.current_output::<Family, Body>(&second)? {
                     worth_query_host::facade::primary_graph::WorthQueryCurrentOutputSelection::Unique(_) => {},
                     _ => return Ok(None),
@@ -129,7 +181,9 @@ impl OperationHandler<Schema, Binding> for Handler {
         })();
         match value {
             Ok(Some(value)) => Ok(value),
-            Ok(None) => Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate)),
+            Ok(None) => Err(HandlerFailure::Domain(
+                PlanarMutationDenial::MissingCoordinate,
+            )),
             Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
@@ -142,13 +196,30 @@ impl OperationHandler<Schema, Binding> for Handler {
     ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let result = (|| {
             let entity = writer
-                .resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())
+                .resolve_entity(
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
+                    input.scope_key.clone(),
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
                 .preserve_output::<PlanarAnchorOutput<Schema>>(&entity)
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .write_field(&entity, Length::at("Length"), value)
+                .write_field(
+                    &entity,
+                    select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        Geometry,
+                        "Length",
+                    ),
+                    value,
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             Ok(PlanarAdjustmentResult {
                 changed_vertices: 1,
@@ -174,9 +245,36 @@ pub(super) fn declare(
         )
         .operation_projection_work_budget(operation, 4096)
         .operation_read_entity(operation, Body::reference())
-        .operation_read_field(operation, BodyKey::at("BodyKey"))
-        .operation_read_field(operation, Length::at("Length"))
-        .operation_read_field(operation, PositionY::at("PositionY"))
-        .operation_write(operation, Length::at("Length"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                Geometry,
+                "Length",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                PlanarPosition,
+                "PositionY",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                Geometry,
+                "Length",
+            ),
+        )
         .application_mutation_binding::<Binding>()
 }

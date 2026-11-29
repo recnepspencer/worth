@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 #[derive(Clone, Debug, PartialEq, Eq, WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
 pub struct Row {
@@ -15,23 +16,35 @@ worth_query_application_query!(pub Query for Schema, identity "native-record-pat
 pub struct FirstValueSlot;
 worth_query_portable_type!(FirstValueSlot => "native-record-patterns.first-slot.v1");
 fn first() -> ApplicationQueryOptionalAspectFieldRef<Query, FirstValueSlot, Schema, FirstValue> {
-    ApplicationQueryOptionalAspectFieldRef::new("first", FirstValue::at("FirstValue"))
+    ApplicationQueryOptionalAspectFieldRef::new(
+        "first",
+        select_field::<_, _, _, u64, _, _>(PatternModel, Record, First, "FirstValue"),
+    )
 }
 pub struct SecondValueSlot;
 worth_query_portable_type!(SecondValueSlot => "native-record-patterns.second-slot.v1");
 fn second() -> ApplicationQueryOptionalAspectFieldRef<Query, SecondValueSlot, Schema, SecondValue> {
-    ApplicationQueryOptionalAspectFieldRef::new("second", SecondValue::at("SecondValue"))
+    ApplicationQueryOptionalAspectFieldRef::new(
+        "second",
+        select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondValue"),
+    )
 }
 pub struct SecondRequiredSlot;
 worth_query_portable_type!(SecondRequiredSlot => "native-record-patterns.required-slot.v1");
 fn required(
 ) -> ApplicationQueryOptionalAspectFieldRef<Query, SecondRequiredSlot, Schema, SecondRequired> {
-    ApplicationQueryOptionalAspectFieldRef::new("required", SecondRequired::at("SecondRequired"))
+    ApplicationQueryOptionalAspectFieldRef::new(
+        "required",
+        select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondRequired"),
+    )
 }
 pub struct ThirdValueSlot;
 worth_query_portable_type!(ThirdValueSlot => "native-record-patterns.third-slot.v1");
 fn third() -> ApplicationQueryOptionalAspectFieldRef<Query, ThirdValueSlot, Schema, ThirdValue> {
-    ApplicationQueryOptionalAspectFieldRef::new("third", ThirdValue::at("ThirdValue"))
+    ApplicationQueryOptionalAspectFieldRef::new(
+        "third",
+        select_field::<_, _, _, u64, _, _>(PatternModel, Record, Third, "ThirdValue"),
+    )
 }
 pub fn definition() -> ApplicationQueryDefinitionBuilder<Schema, Query, Parameters, Row, Record> {
     let shape =
@@ -103,7 +116,7 @@ impl ApplicationQueryBinding<Schema> for Binding {
     const IDENTITY: &'static str = "native-record-patterns.read-binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> Key {
-        Key::at("Key")
+        select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -122,6 +135,9 @@ impl ApplicationQueryIntent<Schema> for Read {
         ApplicationQueryParameterSet::new()
     }
     fn into_scope(self) -> Scope {
-        Scope::new(Key::at("Key"), self.key)
+        Scope::new(
+            select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+            self.key,
+        )
     }
 }

@@ -1,4 +1,5 @@
 //! Unchanged native rows share their retained index across source publications.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub use crate::domain_computation::primary_graph::output_lineage::invalidation::native_journey_tests::*;
 
 #[test]
@@ -11,7 +12,7 @@ fn unrelated_publications_keep_shared_upstream_and_consumer_without_hypothetical
         let custody = phase.test_host_request_for_test();
         let execution = &custody.borrowed_request_for_test();
         let selected = world.selected_product(&custody);
-        let entity = selected.resolve_entity(&phase, AccountStatus::at("AccountStatus"),
+        let entity = selected.resolve_entity(&phase, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
             "open".into(), &live_scope(), WorthQueryPrincipalResolutionMode::Ordinary)
             .unwrap().entity_id_for_test();
         let (_, product, _) = selected.into_parts_for_test();
@@ -20,10 +21,10 @@ fn unrelated_publications_keep_shared_upstream_and_consumer_without_hypothetical
         let upstream = RecordedSettlementIdentity::retain_for_test(&source("StatusOutput"), coordinate, 0);
         let consumer = RecordedSettlementIdentity::retain_for_test(&source("DownstreamOutput"), coordinate, 0);
         let graph = (*world.application.runtime_for_test()).primary_graph_for_test().unwrap();
-        let status_ref = AccountStatus::at("AccountStatus");
+        let status_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
         let status = graph.layout_for_test().field_locator_for_test(status_ref.entity(), status_ref.aspect(), status_ref.field())
             .unwrap().clone();
-        let label_ref = AccountLabel::at("AccountLabel");
+        let label_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
         let label = graph.layout_for_test().field_locator_for_test(label_ref.entity(), label_ref.aspect(), label_ref.field())
             .unwrap().clone();
         let handle = graph.integration_handle_for_test();

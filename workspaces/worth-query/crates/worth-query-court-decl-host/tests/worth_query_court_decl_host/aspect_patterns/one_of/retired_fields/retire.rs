@@ -1,5 +1,6 @@
 //! The declared root is retired while a same-kind collateral record is mutated.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 #[derive(Clone, Debug, WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
 pub struct Input {
@@ -41,7 +42,7 @@ worth_query_mutation_binding!(pub Binding for Input, schema Schema,
     program required, outputs Outputs,
     principal Actor, mapping Mapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope Key, field Key::at("Key"), value scope,
+    scope Key, field select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"), value scope,
 );
 impl ApplicationDeclaredOperation<Schema> for Retire {
     fn declare_access(
@@ -50,14 +51,53 @@ impl ApplicationDeclaredOperation<Schema> for Retire {
         schema
             .operation_projection_work_budget(Self::reference(), 64)
             .operation_read_entity(Self::reference(), Record::reference())
-            .operation_read_field(Self::reference(), Key::at("Key"))
-            .operation_read_field(Self::reference(), FirstValue::at("FirstValue"))
-            .operation_read_field(Self::reference(), SecondValue::at("SecondValue"))
-            .operation_read_field(Self::reference(), SecondRequired::at("SecondRequired"))
-            .operation_read_field(Self::reference(), ThirdValue::at("ThirdValue"))
-            .operation_read_field(Self::reference(), AnnotationValue::at("Value"))
-            .operation_read_field(Self::reference(), AnnotationNote::at("Note"))
-            .operation_write(Self::reference(), AnnotationNote::at("Note"))
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, First, "FirstValue"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondValue"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondRequired"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Third, "ThirdValue"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(
+                    PatternModel,
+                    Record,
+                    crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                    "Value",
+                ),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(
+                    PatternModel,
+                    Record,
+                    crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                    "Note",
+                ),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(
+                    PatternModel,
+                    Record,
+                    crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                    "Note",
+                ),
+            )
             .operation_delete(Self::reference(), Record::reference())
     }
 }
@@ -69,21 +109,66 @@ impl OperationHandler<Schema, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
     ) -> Result<Decision, HandlerFailure<authoring::Denial>> {
         let decision = (|| {
-            let root = reader.resolve_entity(Key::at("Key"), input.key.clone())?;
-            let collateral = reader.resolve_entity(Key::at("Key"), "neighbour".to_owned())?;
+            let root = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+                input.key.clone(),
+            )?;
+            let collateral = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+                "neighbour".to_owned(),
+            )?;
             reader.entity(&root, Record::reference())?;
             for entity in [&root, &collateral] {
-                reader.field(entity, Key::at("Key"))?;
-                reader.field(entity, FirstValue::at("FirstValue"))?;
-                reader.field(entity, SecondValue::at("SecondValue"))?;
-                reader.field(entity, SecondRequired::at("SecondRequired"))?;
-                reader.field(entity, AnnotationValue::at("Value"))?;
-                reader.field(entity, AnnotationNote::at("Note"))?;
+                reader.field(
+                    entity,
+                    select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+                )?;
+                reader.field(
+                    entity,
+                    select_field::<_, _, _, u64, _, _>(PatternModel, Record, First, "FirstValue"),
+                )?;
+                reader.field(
+                    entity,
+                    select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondValue"),
+                )?;
+                reader.field(
+                    entity,
+                    select_field::<_, _, _, u64, _, _>(
+                        PatternModel,
+                        Record,
+                        Second,
+                        "SecondRequired",
+                    ),
+                )?;
+                reader.field(
+                    entity,
+                    select_field::<_, _, _, u64, _, _>(
+                        PatternModel,
+                        Record,
+                        crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                        "Value",
+                    ),
+                )?;
+                reader.field(
+                    entity,
+                    select_field::<_, _, _, u64, _, _>(
+                        PatternModel,
+                        Record,
+                        crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                        "Note",
+                    ),
+                )?;
             }
             if !input.collateral_third_observation {
-                reader.field(&root, ThirdValue::at("ThirdValue"))?;
+                reader.field(
+                    &root,
+                    select_field::<_, _, _, u64, _, _>(PatternModel, Record, Third, "ThirdValue"),
+                )?;
             }
-            reader.field(&collateral, ThirdValue::at("ThirdValue"))?;
+            reader.field(
+                &collateral,
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Third, "ThirdValue"),
+            )?;
             Ok(Decision {
                 root: reader.mutation_target(&root)?,
                 collateral: reader.mutation_target(&collateral)?,
@@ -103,13 +188,24 @@ impl OperationHandler<Schema, Binding> for Handler {
         let result = (|| {
             let root = writer.projected_entity(&decision.root)?;
             let collateral = writer.projected_entity(&decision.collateral)?;
-            writer.write_field(&collateral, AnnotationNote::at("Note"), 78)?;
+            writer.write_field(
+                &collateral,
+                select_field::<_, _, _, u64, _, _>(
+                    PatternModel,
+                    Record,
+                    crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                    "Note",
+                ),
+                78,
+            )?;
             writer.delete_entity(Record::reference(), &root)?;
             writer.retire_output::<Retired>(&root)
         })();
         match result {
             Ok(()) => Ok(authoring::Edited),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

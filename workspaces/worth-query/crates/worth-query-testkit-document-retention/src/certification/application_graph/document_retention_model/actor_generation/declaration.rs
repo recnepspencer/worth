@@ -4,6 +4,8 @@ pub use super::super::workflow::{
     WorkflowAuthoringGrant, WorkflowDocumentOwner, WorkflowGrantGrantee, WorkflowGrantGrantor,
     WorkflowGrantIdentityField,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_decl::facade::{
     application_schema::*, worth_query_operation, worth_query_operation_creates,
     worth_query_operation_deletes, worth_query_operation_links, worth_query_operation_reads,
@@ -57,13 +59,50 @@ pub fn declare(
         .operation_read_entity(op, Principal::reference())
         .operation_read_entity(op, ExternalMapping::reference())
         .operation_read_entity(op, WorkflowAuthoringGrant::reference())
-        .operation_read_field(op, DocumentIdentityField::at("DocumentIdentityField"))
-        .operation_read_field(op, PrincipalIdentityField::at("PrincipalIdentityField"))
-        .operation_read_field(op, ExternalIdentityField::at("ExternalIdentityField"))
-        .operation_read_field(op, MappingStatusField::at("MappingStatusField"))
         .operation_read_field(
             op,
-            WorkflowGrantIdentityField::at("WorkflowGrantIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                RetentionModel,
+                Principal,
+                PrincipalFacts,
+                "PrincipalIdentityField",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+                RetentionModel,
+                ExternalMapping,
+                ExternalIdentity,
+                "ExternalIdentityField",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                RetentionModel,
+                ExternalMapping,
+                ExternalIdentity,
+                "MappingStatusField",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, <WorkflowGrantIdentityField as RecordSelection>::Value, _, _>(
+                super::super::record_history::capability::WorkflowGrants,
+                WorkflowAuthoringGrant,
+                super::super::record_history::capability::WorkflowAuthoringGrantFacts,
+                "WorkflowGrantIdentityField",
+            ),
         )
         .operation_read_relation(op, MappingTarget::reference())
         .operation_read_relation(op, WorkflowDocumentOwner::reference())
@@ -71,8 +110,24 @@ pub fn declare(
         .operation_read_relation(op, WorkflowGrantGrantee::reference())
         .operation_create(op, Principal::reference())
         .operation_delete(op, Principal::reference())
-        .operation_write(op, PrincipalIdentityField::at("PrincipalIdentityField"))
-        .operation_write(op, MappingStatusField::at("MappingStatusField"))
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                RetentionModel,
+                Principal,
+                PrincipalFacts,
+                "PrincipalIdentityField",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                RetentionModel,
+                ExternalMapping,
+                ExternalIdentity,
+                "MappingStatusField",
+            ),
+        )
         .operation_link(op, MappingTarget::reference())
         .operation_unlink(op, MappingTarget::reference())
         .operation_link(op, WorkflowDocumentOwner::reference())

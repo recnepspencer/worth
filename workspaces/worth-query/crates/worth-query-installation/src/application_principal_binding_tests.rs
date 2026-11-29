@@ -6,6 +6,8 @@ mod inspection;
 #[path = "application_principal_binding_tests/schema_members.rs"]
 pub(crate) mod schema_members;
 use worth_foundational::facade::AspectValue;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 #[path = "application_principal_binding_tests/resource.rs"]
 mod resource;
 #[path = "application_principal_binding_tests/result_only.rs"]
@@ -54,16 +56,31 @@ impl IdentityBinding {
             "IdentityBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+                        IdentitySchema,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatusField::at("MappingStatusField"),
+                    select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                        IdentitySchema,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatusField",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentityField::at("PrincipalIdentityField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        IdentitySchema,
+                        Principal,
+                        PrincipalIdentity,
+                        "PrincipalIdentityField",
+                    ),
                 ),
             },
         )
@@ -100,7 +117,7 @@ worth_query_query_binding!(
     principal IdentityBinding, mapping ExternalMapping, principal_entity Principal,
         principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope PrincipalIdentityField,
-    principal_field PrincipalIdentityField::at("PrincipalIdentityField"),
+    principal_field select_field::<_, _, _, u64, _, _>(IdentitySchema, Principal, PrincipalIdentity, "PrincipalIdentityField"),
     limits results 8
 );
 
@@ -119,7 +136,7 @@ worth_query_query_binding!(
     principal IdentityBinding, mapping ExternalMapping, principal_entity Principal,
         principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope PrincipalIdentityField,
-    principal_field PrincipalIdentityField::at("PrincipalIdentityField"),
+    principal_field select_field::<_, _, _, u64, _, _>(IdentitySchema, Principal, PrincipalIdentity, "PrincipalIdentityField"),
     limits results 8
 );
 
@@ -144,7 +161,12 @@ fn principal_query_definition() -> ApplicationQueryDefinitionBuilder<
         _,
     >::new(
         "identity",
-        PrincipalIdentityField::at("PrincipalIdentityField"),
+        select_field::<_, _, _, u64, _, _>(
+            IdentitySchema,
+            Principal,
+            PrincipalIdentity,
+            "PrincipalIdentityField",
+        ),
     ))
     .build();
     ApplicationQueryDefinitionBuilder::declare(PrincipalQuery::reference())
@@ -264,8 +286,18 @@ fn forged_string_identity_binding() -> ApplicationPrincipalBindingRef<
     String,
     StringApplicationValueBinding,
 > {
-    let identity = ExternalIdentityField::at("ExternalIdentityField");
-    let status = MappingStatusField::at("MappingStatusField");
+    let identity = select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+        IdentitySchema,
+        ExternalMapping,
+        ExternalIdentity,
+        "ExternalIdentityField",
+    );
+    let status = select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+        IdentitySchema,
+        ExternalMapping,
+        ExternalIdentity,
+        "MappingStatusField",
+    );
     let target = ApplicationRelationRef::<
         IdentitySchema,
         MappingTarget,

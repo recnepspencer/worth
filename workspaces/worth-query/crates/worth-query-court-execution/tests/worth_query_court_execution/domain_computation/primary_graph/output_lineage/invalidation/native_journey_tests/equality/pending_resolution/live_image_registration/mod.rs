@@ -1,5 +1,6 @@
 //! The retained registration consumes the equal successor at the live image.
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 #[test]
 fn retained_registration_consumes_the_equal_successor_at_the_live_image() {
@@ -20,7 +21,7 @@ fn retained_registration_consumes_the_equal_successor_at_the_live_image() {
                     .selected_product(&host_phase.test_host_request_for_test())
                     .resolve_entity(
                         &host_phase,
-                        AccountStatus::at("AccountStatus"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                         "2".to_owned(),
                         &live_scope(),
                         WorthQueryPrincipalResolutionMode::Ordinary,
@@ -29,7 +30,7 @@ fn retained_registration_consumes_the_equal_successor_at_the_live_image() {
                     .entity_id_for_test()
             })
             .expect("installed host call opens");
-        let status = AccountStatus::at("AccountStatus");
+        let status = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
         let status = graph
             .layout_for_test()
             .field_locator_for_test(status.entity(), status.aspect(), status.field())

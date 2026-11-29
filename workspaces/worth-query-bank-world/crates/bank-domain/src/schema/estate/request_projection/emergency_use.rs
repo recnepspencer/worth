@@ -1,8 +1,10 @@
+use crate::schema::{EmergencyAccess, EmergencyAccessRecord, EstateCaseRecord, EstateRecords};
 use worth_query_decl::facade::application_capability::{
     ApplicationCapabilityEntitySelector, ApplicationCapabilityRequest,
     ApplicationCapabilityRequestContext, ApplicationCapabilityRequestProjection,
     ApplicationCapabilityRequestProjectionDenial,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use crate::{
     estate::EstateAction,
@@ -36,7 +38,12 @@ impl ApplicationCapabilityRequest<BankSchema, ViewEstateEmergencyProtectionCapab
         };
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                EstateCaseIdentityField::at("EstateCaseIdentityField"),
+                select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(
+                    EstateRecords,
+                    EstateCase,
+                    EstateCaseRecord,
+                    "EstateCaseIdentityField",
+                ),
                 crate::schema::encoded_bank_value::<crate::schema::EstateCaseIdBinding>(estate),
             )
             .unwrap(),
@@ -50,7 +57,19 @@ impl ApplicationCapabilityRequest<BankSchema, ViewEstateEmergencyProtectionCapab
         )
         .elevation(
             ApplicationCapabilityEntitySelector::new(
-                EmergencyAccessIdentityField::at("EmergencyAccessIdentityField"),
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <EmergencyAccessIdentityField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    EstateRecords,
+                    EmergencyAccess,
+                    EmergencyAccessRecord,
+                    "EmergencyAccessIdentityField",
+                ),
                 crate::schema::encoded_bank_value::<crate::schema::EmergencyAccessIdBinding>(
                     access,
                 ),

@@ -1,3 +1,5 @@
+use crate::schema::{AccountRecords, PrincipalIdentity};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{
     application_query::{
         ApplicationQueryBasisSupport, ApplicationQueryCardinality,
@@ -45,7 +47,7 @@ worth_query_decl::facade::worth_query_query_binding!(
     parameters AccountDiscoveryQueryParametersBinding => |_| worth_query_decl::facade::application_query::ApplicationQueryParameterSet::new(),
     result AccountDiscoveryQueryResultBinding,
     scope crate::schema::PrincipalIdentityField,
-    principal_field crate::schema::PrincipalIdentityField::at("PrincipalIdentityField"),
+    principal_field select_field::<_, _, _, <crate::schema::PrincipalIdentityField as RecordSelection>::Value, _, _>(AccountRecords, Principal, PrincipalIdentity, "PrincipalIdentityField"),
     limits results 1_024
 
 );

@@ -1,4 +1,3 @@
-use worth_harness::tooling::future_driver::poll_once;
 use super::*;
 use std::{
     path::PathBuf,
@@ -6,6 +5,8 @@ use std::{
     task::Poll,
     time::{Duration, SystemTime},
 };
+use worth_harness::tooling::future_driver::poll_once;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     admission::authenticated_principal as auth, declaration::authentication::*,
     WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest,
@@ -109,11 +110,31 @@ fn seed_graph(
             Node::reference(),
             WorthQueryApplicationEntityKey::new("root").unwrap(),
         )
-        .field(Key::at("Key"), "root".to_string())
-        .field(ParentName::at("ParentName"), String::new())
-        .field(Value::at("Value"), 1)
-        .field(Width::at("Width"), width)
-        .field(Produced::at("Produced"), 0),
+        .field(
+            select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "Key"),
+            "root".to_string(),
+        )
+        .field(
+            select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "ParentName"),
+            String::new(),
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Value"),
+            1,
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width"),
+            width,
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(
+                DispatchModel,
+                Node,
+                crate::dependent_dispatch::schema::storage_model::OutputFacts,
+                "Produced",
+            ),
+            0,
+        ),
     )?;
     if self_supersede {
         graph.bind_entity(
@@ -121,7 +142,15 @@ fn seed_graph(
                 producer_cell::ProducerCell::reference(),
                 WorthQueryApplicationEntityKey::new("cell:root.0").unwrap(),
             )
-            .field(producer_cell::CellKey::at("CellKey"), "root.0".to_string()),
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    DispatchModel,
+                    crate::dependent_dispatch::producer_cell::ProducerCell,
+                    crate::dependent_dispatch::schema::storage_model::CellIdentity,
+                    "CellKey",
+                ),
+                "root.0".to_string(),
+            ),
         )?;
     }
     Ok(())

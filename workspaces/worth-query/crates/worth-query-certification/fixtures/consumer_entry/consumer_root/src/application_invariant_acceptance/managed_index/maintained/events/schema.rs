@@ -164,16 +164,16 @@ impl CatalogPrincipal {
             "CatalogPrincipal",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    select_external_identity_field(),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatusField::at("MappingStatusField"),
+                    select_mapping_status_field(),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentityField::at("PrincipalIdentityField"),
+                    select_principal_identity_field(),
                 ),
             },
         )

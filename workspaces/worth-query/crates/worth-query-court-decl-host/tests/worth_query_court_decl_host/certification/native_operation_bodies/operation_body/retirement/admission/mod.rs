@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 pub(crate) use worth_query_testkit_certification_operation::facade::certification::native_operation_bodies::operation_body::retirement::admission::*;
 
@@ -23,14 +24,14 @@ fn typed_finish_rejects_a_structurally_valid_selection_that_would_delete_the_roo
     let result = SetRetention::reference::<DocumentRetentionSchema<120>>()
         .body()
         .assign_input(
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::BodyModel, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::DocumentFacts, "DocumentRetentionField"),
             InputMember::required("retention_days", |input: &SetRetentionInput| {
                 &input.retention_days
             }),
         )
         .unwrap()
         .retire_owned_selections_on_input_change(
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::BodyModel, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::DocumentFacts, "DocumentRetentionField"),
             "retention_days",
             OwnedRows::reference(),
             relation,
@@ -161,14 +162,14 @@ fn typed_finish_requires_the_exact_source_write_not_an_independent_input_read() 
     let result = SetRetention::reference::<DocumentRetentionSchema<120>>()
         .body()
         .retire_owned_selections_on_input_change(
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::BodyModel, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::DocumentFacts, "DocumentRetentionField"),
             "retention_days",
             OwnedRows::reference(),
             CurrentSelection::reference(),
             std::num::NonZeroUsize::new(2).unwrap(),
         )
         .unwrap()
-        .assign(DocumentRetentionField::at("DocumentRetentionField"), 8)
+        .assign(select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::BodyModel, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::DocumentFacts, "DocumentRetentionField"), 8)
         .unwrap()
         .finish();
     assert!(matches!(

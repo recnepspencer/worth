@@ -1,5 +1,7 @@
 //! The first pair read carries the identity that admits its second read's scope.
 pub use super::super::{opaque::SwallowingValue, query, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_host::facade::{
     declaration::{application_query::*, application_schema::*},
     primary_graph::*,
@@ -21,16 +23,32 @@ pub fn identity(
 {
     ApplicationQueryResultFieldRef::new(
         "identity",
-        DocumentIdentityField::at("DocumentIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            StorageModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        ),
     )
 }
 pub fn value(
 ) -> ApplicationQueryResultFieldRef<FirstQuery, ValueSlot, AdmissionSchema, DocumentValueField> {
-    ApplicationQueryResultFieldRef::new("value", DocumentValueField::at("DocumentValueField"))
+    ApplicationQueryResultFieldRef::new(
+        "value",
+        select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(
+            StorageModel,
+            Document,
+            DocumentFacts,
+            "DocumentValueField",
+        ),
+    )
 }
 pub fn counter(
 ) -> ApplicationQueryResultFieldRef<FirstQuery, CounterSlot, AdmissionSchema, CounterField> {
-    ApplicationQueryResultFieldRef::new("counter", CounterField::at("CounterField"))
+    ApplicationQueryResultFieldRef::new(
+        "counter",
+        select_field::<_, _, _, u64, _, _>(StorageModel, Document, DocumentFacts, "CounterField"),
+    )
 }
 
 pub fn definition() -> ApplicationQueryDefinitionBuilder<

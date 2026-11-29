@@ -4,6 +4,8 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 #[path = "planar_invariant/evaluation.rs"]
 mod evaluation;
@@ -39,10 +41,24 @@ pub(crate) fn resolve_rule<Schema: TopologyModelBinding>(
         return Err("relation binding accepted forged endpoint names".to_owned());
     }
     let x = resolver
-        .typed_field(PositionX::at("PositionX"))
+        .typed_field(select_field::<
+            _,
+            _,
+            _,
+            <PositionX as RecordSelection>::Value,
+            _,
+            _,
+        >(TopologyRecords, Body, PlanarPosition, "PositionX"))
         .ok_or("missing position x")?;
     let y = resolver
-        .typed_field(PositionY::at("PositionY"))
+        .typed_field(select_field::<
+            _,
+            _,
+            _,
+            <PositionY as RecordSelection>::Value,
+            _,
+            _,
+        >(TopologyRecords, Body, PlanarPosition, "PositionY"))
         .ok_or("missing position y")?;
     let successor = resolver
         .typed_relation(declared_successor)

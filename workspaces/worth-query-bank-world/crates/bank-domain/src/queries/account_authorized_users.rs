@@ -1,8 +1,10 @@
+use crate::schema::{AccountRecords, Identity};
 use worth_query_decl::facade::application_query::{
     ApplicationQueryBasisSupport, ApplicationQueryCardinality, ApplicationQueryDefinitionBuilder,
     ApplicationQueryDisclosureContract, ApplicationQueryLaneEligibility,
     ApplicationQueryOrderingDirection,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{worth_query_application_query, WorthQueryProjection};
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationProjection, WorthQueryApplicationProjectionDenial,
@@ -74,7 +76,7 @@ worth_query_decl::facade::worth_query_query_binding!(
     parameters AccountAuthorizedUsersQueryParametersBinding => |_| worth_query_decl::facade::application_query::ApplicationQueryParameterSet::new(),
     result AccountAuthorizedUsersQueryResultBinding,
     scope crate::schema::AccountIdentity,
-    field crate::schema::AccountIdentity::at("AccountIdentity"),
+    field select_field::<_, _, _, <crate::schema::AccountIdentity as RecordSelection>::Value, _, _>(AccountRecords, Account, Identity, "AccountIdentity"),
     value AccountAuthorizedUsersRequest::account,
     limits results 1_024
 

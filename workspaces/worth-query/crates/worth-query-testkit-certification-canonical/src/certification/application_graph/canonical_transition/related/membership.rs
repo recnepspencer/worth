@@ -1,5 +1,6 @@
 //! Real root/child membership, with no canonical value decoded during its census.
 pub use super::{derived_query as query, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::{application_query::*, application_schema::*},
     primary_graph::*,
@@ -30,7 +31,12 @@ pub fn identity() -> ApplicationQueryResultFieldRef<
 > {
     ApplicationQueryResultFieldRef::new(
         "identity",
-        DerivedIdentityField::at("DerivedIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            StorageModel,
+            Derived,
+            DerivedFacts,
+            "DerivedIdentityField",
+        ),
     )
 }
 
@@ -55,7 +61,12 @@ pub fn child_identity() -> ApplicationQueryResultFieldRef<
 > {
     ApplicationQueryResultFieldRef::new(
         "child_identity",
-        DerivedIdentityField::at("DerivedIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            StorageModel,
+            Derived,
+            DerivedFacts,
+            "DerivedIdentityField",
+        ),
     )
 }
 
@@ -123,7 +134,12 @@ impl ApplicationQueryBinding<CanonicalSchema> for MembershipBinding {
     const IDENTITY: &'static str = "canonical-related.paired.membership-binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> DerivedIdentityField {
-        DerivedIdentityField::at("DerivedIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            StorageModel,
+            Derived,
+            DerivedFacts,
+            "DerivedIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         CanonicalSchema,

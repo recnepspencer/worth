@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::authentication::WorthQueryPrincipalMappingStatus;
 use worth_query_installation::facade::WorthQueryInstallationAdmissionProfile;
 use worth_query_installation::facade::WorthQueryInstallationGeneration;
@@ -43,7 +44,7 @@ fn authenticated_bootstrap_registers_the_exact_installed_native_contract() {
             .native_contracts()
             .aspect(
                 "Principal",
-                worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalIdentityField::at("PrincipalIdentityField").aspect(),
+                select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Principal, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalIdentity, "PrincipalIdentityField").aspect(),
             )
             .unwrap();
         let maximum_application_identity = schema
@@ -58,7 +59,7 @@ fn authenticated_bootstrap_registers_the_exact_installed_native_contract() {
             .registered_entity_aspect_for_test(
                 &active_phase.borrowed_request_for_test(),
                 "Principal",
-                worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalIdentityField::at("PrincipalIdentityField").aspect(),
+                select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Principal, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalIdentity, "PrincipalIdentityField").aspect(),
             )
             .unwrap();
 

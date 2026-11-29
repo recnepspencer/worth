@@ -1,5 +1,6 @@
 //! Exact lifecycle roles and binding-indexed authored scope selection.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::*;
 
 macro_rules! binding {
@@ -66,7 +67,7 @@ macro_rules! binding {
                 concat!("collection-lifecycle-command-", $id);
 
             fn scope_field() -> BodyKey {
-                BodyKey::at("BodyKey")
+                select_field(TopologyRecords, Body, PlanarPosition, "BodyKey")
             }
             fn principal_binding() -> ApplicationPrincipalBindingRef<
                 Schema,
@@ -126,14 +127,20 @@ impl ApplicationMutationInputScope<CheckpointSchema, InitialBinding<CheckpointSc
     for RegionOutputInput
 {
     fn scope_for_binding(&self) -> PlanarMutationScope {
-        PlanarMutationScope::new(BodyKey::at("BodyKey"), self.scope_key.clone())
+        PlanarMutationScope::new(
+            select_field(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.scope_key.clone(),
+        )
     }
 }
 impl ApplicationMutationInputScope<CheckpointSchema, PreserveBinding<CheckpointSchema>>
     for RegionOutputInput
 {
     fn scope_for_binding(&self) -> PlanarMutationScope {
-        PlanarMutationScope::new(BodyKey::at("BodyKey"), self.scope_key.clone())
+        PlanarMutationScope::new(
+            select_field(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.scope_key.clone(),
+        )
     }
 }
 // compiled-example: end

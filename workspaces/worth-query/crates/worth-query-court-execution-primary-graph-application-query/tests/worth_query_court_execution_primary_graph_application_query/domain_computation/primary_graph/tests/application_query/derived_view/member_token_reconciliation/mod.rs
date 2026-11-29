@@ -1,5 +1,5 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_query::derived_view::*;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountMembershipTag;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PublicAccountMembershipQuery;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::application_queries::public_membership::PublicAccountMembershipResult;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PublicScopedAccountSummaryQuery;
@@ -61,7 +61,7 @@ fn changed_member_token_for_same_entity_refreshes_entry_and_duplicate_members_fa
                 let scope = current
                     .resolve_entity(
                         &host_custody.phase_for_application_for_test(&world.application),
-                        AccountStatus::at("AccountStatus"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                         "open".to_string(),
                         &request,
                         WorthQueryPrincipalResolutionMode::Ordinary,
@@ -100,7 +100,7 @@ fn changed_member_token_for_same_entity_refreshes_entry_and_duplicate_members_fa
                 let scope = current
                     .resolve_entity(
                         &host_custody.phase_for_application_for_test(&world.application),
-                        AccountStatus::at("AccountStatus"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                         token.split('-').next().unwrap().to_string(),
                         &request,
                         WorthQueryPrincipalResolutionMode::Ordinary,
@@ -142,7 +142,7 @@ fn changed_member_token_for_same_entity_refreshes_entry_and_duplicate_members_fa
             let pair_scope = selected
                 .resolve_entity(
                     &host_custody.phase_for_application_for_test(&world.application),
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     "open".to_string(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -250,7 +250,7 @@ fn changed_member_token_for_same_entity_refreshes_entry_and_duplicate_members_fa
                     .unwrap()
             ));
             let graph = (*world.application.runtime_for_test()).primary_graph_for_test().unwrap();
-            let tag_field = AccountMembershipTag::at("AccountMembershipTag");
+            let tag_field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountMembership, "AccountMembershipTag");
             let tag_locator = (*graph
                 .layout_for_test())
                 .field_locator_for_test(tag_field.entity(), tag_field.aspect(), tag_field.field())

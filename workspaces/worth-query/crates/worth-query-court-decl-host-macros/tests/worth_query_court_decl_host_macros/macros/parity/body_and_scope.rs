@@ -79,7 +79,7 @@ mod written {
         fields: [required("expected", expected: String), required("title", title: String)]
     });
     worth_query_operation!(pub PinInboxTask for Schema, input PinInboxInput;
-        access { read_fields: [TaskKey::at("TaskKey")]; };
+        access { read_fields: [TaskFactsValue::select_key()]; };
         reads [Task]
     );
     worth_query_mutation_binding!(pub PinInboxBinding for WrittenPinInboxTitle, schema Schema,
@@ -92,7 +92,7 @@ mod written {
         handler identity worth_query_identity!(FIXED_ACTION, body),
         program required,
         outputs NoApplicationMutationOutputs,
-        scope TaskKey, field TaskKey::at("TaskKey"), value written_inbox_task_key,
+        scope TaskKey, field TaskFactsValue::select_key(), value written_inbox_task_key,
     );
     pub struct PinnedInbox;
     impl ApplicationActionDelivery<Schema, PinInboxBinding> for PinnedInbox {
@@ -104,11 +104,23 @@ mod written {
     ) -> ApplicationOperationDefinition<Schema, PinInboxTask, WrittenPinInboxTitle> {
         let body = PinInboxTask::reference()
             .body()
-            .expect_input(Title::at("Title"), worth_query_host::facade::declaration::application_schema::InputMember::required("expected", |input: &WrittenPinInboxTitle| &input.expected))
+            .expect_input(
+                TaskFactsValue::select_title(),
+                worth_query_host::facade::declaration::application_schema::InputMember::required(
+                    "expected",
+                    |input: &WrittenPinInboxTitle| &input.expected,
+                ),
+            )
             .unwrap()
-            .assign_input(Title::at("Title"), worth_query_host::facade::declaration::application_schema::InputMember::required("title", |input: &WrittenPinInboxTitle| &input.title))
+            .assign_input(
+                TaskFactsValue::select_title(),
+                worth_query_host::facade::declaration::application_schema::InputMember::required(
+                    "title",
+                    |input: &WrittenPinInboxTitle| &input.title,
+                ),
+            )
             .unwrap()
-            .assign_optional_input(Due::at("Due"), "due")
+            .assign_optional_input(TaskFactsValue::select_due(), "due")
             .unwrap()
             .finish()
             .unwrap();
@@ -124,26 +136,29 @@ mod written {
 
 #[test]
 fn zero_string_selectors_match_manual_at_selections() {
-    assert_eq!(TaskFacts::title().path(), Title::at("Title").path());
+    assert_eq!(
+        TaskFacts::title().path(),
+        TaskFactsValue::select_title().path()
+    );
     assert_eq!(
         TaskFacts::TITLE.binding_recipe(),
-        Title::at("Title").binding_recipe()
+        TaskFactsValue::select_title().binding_recipe()
     );
     assert_eq!(
         TaskFactsValue::select_title().binding_recipe(),
-        Title::at("Title").binding_recipe()
+        TaskFactsValue::select_title().binding_recipe()
     );
     assert_eq!(
         TaskFactsValue::TITLE.binding_recipe(),
-        Title::at("Title").binding_recipe()
+        TaskFactsValue::select_title().binding_recipe()
     );
     assert_eq!(
         TaskFacts::due().binding_recipe(),
-        Due::at("Due").binding_recipe()
+        TaskFactsValue::select_due().binding_recipe()
     );
     assert_eq!(
         TaskFactsValue::select_key().binding_recipe(),
-        TaskKey::at("TaskKey").binding_recipe()
+        TaskFactsValue::select_key().binding_recipe()
     );
 }
 

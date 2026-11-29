@@ -1,4 +1,5 @@
 use std::time::Duration;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 use worth_query_declaration::facade::application_query::ApplicationQueryParameterSet;
 
@@ -59,7 +60,7 @@ fn path_bound_ordering_mechanism_opens_exact_plan_authority() {
                 .expect("the selected product branch remains admitted")
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     "open".to_string(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

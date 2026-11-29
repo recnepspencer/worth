@@ -6,6 +6,7 @@ use crate::authentication::{
     WorthQueryExternalPrincipalIdentity, WorthQueryExternalPrincipalIdentityBinding,
     WorthQueryPrincipalMappingStatus, WorthQueryPrincipalMappingStatusBinding,
 };
+use crate::facade::application_schema::fragment::select_field;
 
 pub struct IdentitySchema;
 impl Fragment for IdentitySchema {
@@ -125,10 +126,20 @@ impl Registration<IdentitySchema> for Contracts {
             "IdentityBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    IdentityField::at("identity"),
+                    select_field::<_, _, _, WorthQueryExternalPrincipalIdentity, _, _>(
+                        IdentityModel,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "identity",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    StatusField::at("status"),
+                    select_field::<_, _, _, WorthQueryPrincipalMappingStatus, _, _>(
+                        IdentityModel,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "status",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(relation(
                     IdentityModel,
@@ -136,7 +147,12 @@ impl Registration<IdentitySchema> for Contracts {
                     MappingTarget,
                 )),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalField::at("value"),
+                    select_field::<_, _, _, u64, _, _>(
+                        IdentityModel,
+                        Principal,
+                        PrincipalIdentity,
+                        "value",
+                    ),
                 ),
             },
         )))

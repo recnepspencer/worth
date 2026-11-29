@@ -3,6 +3,7 @@ use super::{
     retention,
     schema::{data::RetentionEdit, *},
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_capability::*, application_schema::*, *};
 mod contract;
 pub mod grants;
@@ -27,7 +28,12 @@ impl ApplicationCapabilityRequest<Schema, EditRetention> for RetentionEdit {
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                ModelName::at("ModelName"),
+                select_field::<_, _, _, String, _, _>(
+                    ProposalRecords,
+                    Model,
+                    crate::proposal_acceptance::schema::storage_model::ModelFacts,
+                    "ModelName",
+                ),
                 ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new(
                     self.model.label.clone(),
                 )

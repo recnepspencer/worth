@@ -1,4 +1,6 @@
 use std::num::NonZeroU64;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 use worth_query_consumer_values::PositiveCount;
 use worth_query_decl::facade::application_schema::{
@@ -57,7 +59,19 @@ pub(crate) fn resolve_rule<Schema: ParameterSchemaBinding>(
 ) -> Result<PositiveParameterCountRule<Schema>, String> {
     Ok(PositiveParameterCountRule {
         count: resolver
-            .typed_field(Count::at("value"))
+            .typed_field(select_field::<
+                _,
+                _,
+                _,
+                <Count as RecordSelection>::Value,
+                _,
+                _,
+            >(
+                super::ParameterModel,
+                Parameter,
+                super::ParameterValue,
+                "value",
+            ))
             .ok_or("missing parameter count")?,
     })
 }

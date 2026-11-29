@@ -174,8 +174,8 @@ match home.close(&request) {
   acquires an owned serial `ExecutionResourceLease` from an
   `ExecutionRequestPolicy`, removing manual lease setup while preserving the
   exact owner on `WorthQueryHomeClosePolicyRefused::Admission`.
-- `home.primary_graph()` lends the installed primary graph directly without
-  calling `home.runtime().runtime()`.
+- The program runtime borrowed from `home.runtime()` dereferences to the
+  installed primary graph.
 - The `ExecutionRequest` for direct `close(&request)` comes from a lease built with
   `host::runtime::{ExecutionResourceLease, LeaseRequest, CancellationToken}`; the
   [shared-execution example's `home.rs`](../workspaces/worth-query/crates/worth-query-certification/fixtures/consumer_entry/topology_entry/examples/shared_execution/home.rs)

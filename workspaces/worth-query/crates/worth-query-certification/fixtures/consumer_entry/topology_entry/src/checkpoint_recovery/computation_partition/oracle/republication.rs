@@ -1,6 +1,8 @@
 //! A real suspended producer output republishes facts without computation state.
 
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::application_contribution::{
     WorthQueryPartitionedComputationFullCause as Cause,
     WorthQueryPartitionedComputationRunForTest as Run,
@@ -64,16 +66,52 @@ pub(super) fn republish(application: &Application<false, TOTALS_WORK, 1, 2>, tot
             panic!("the ring is generated");
         };
         reconstruction
-            .field(&entity, BodyKey::at("BodyKey"), key.clone())
+            .field(
+                &entity,
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
+                key.clone(),
+            )
             .unwrap();
         reconstruction
-            .field(&entity, PositionX::at("PositionX"), length(x))
+            .field(
+                &entity,
+                select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "PositionX",
+                ),
+                length(x),
+            )
             .unwrap();
         reconstruction
-            .field(&entity, PositionY::at("PositionY"), length(y))
+            .field(
+                &entity,
+                select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "PositionY",
+                ),
+                length(y),
+            )
             .unwrap();
         reconstruction
-            .field(&entity, Length::at("Length"), value)
+            .field(
+                &entity,
+                select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    Geometry,
+                    "Length",
+                ),
+                value,
+            )
             .unwrap();
         entities.push(entity);
     }

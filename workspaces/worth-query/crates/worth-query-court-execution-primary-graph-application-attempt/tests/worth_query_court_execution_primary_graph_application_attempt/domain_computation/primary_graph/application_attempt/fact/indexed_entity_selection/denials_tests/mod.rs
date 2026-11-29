@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::ApplicationScalarValueBinding;
 use worth_query_declaration::facade::application_schema::StringApplicationValueBinding;
 
@@ -6,8 +7,6 @@ use worth_relational::facade::indexes::DerivedIndexId;
 use worth_query_execution::facade::application_inspection::IndexedSelectionReobserveDenial;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::fact::indexed_entity_selection::observe_checked;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountIdentity;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountNote;
 
 #[test]
 fn indexed_reobservation_preserves_native_request_and_lookup_denials() {
@@ -27,13 +26,13 @@ fn indexed_reobservation_preserves_native_request_and_lookup_denials() {
     let graph = (*world.application.runtime_for_test())
         .primary_graph_for_test()
         .unwrap();
-    let field = AccountNote::at("AccountNote");
+    let field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountNote");
     let locator = (*graph.layout_for_test())
         .field_locator_for_test(field.entity(), field.aspect(), field.field())
         .unwrap()
         .clone();
     let kind = (*graph.layout_for_test())
-        .entity_kind_for_test(AccountIdentity::at("AccountIdentity").entity())
+        .entity_kind_for_test(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity").entity())
         .unwrap();
     let value = StringApplicationValueBinding::encode(&"reviewed".to_owned()).unwrap();
     world

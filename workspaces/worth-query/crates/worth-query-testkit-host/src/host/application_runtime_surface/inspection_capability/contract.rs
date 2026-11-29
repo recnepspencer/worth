@@ -1,5 +1,6 @@
 //! Complete ordinary capability contract; no implicit diagnostic grant.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::{
     fragment::Registration, ApplicationSchemaDeclarationDenial,
 };
@@ -42,7 +43,7 @@ impl Registration<HostIdentitySchema> for InspectAccountOperation {
                     .finish(),
             )
             .operation_projection_work_budget(Self::reference(), 32)
-            .operation_read_field(Self::reference(), AccountNumber::at("AccountNumber")))
+            .operation_read_field(Self::reference(), select_field::<_, _, _, String, _, _>(IdentityModel, Account, crate::facade::host::application_runtime_surface::storage_model::AccountIdentity, "AccountNumber")))
     }
 }
 impl Registration<HostIdentitySchema> for InspectAccountCapability {
@@ -71,12 +72,12 @@ fn definition() -> ApplicationCapabilityContract<
         InspectionGrant::reference(),
     )
     .target(ApplicationCapabilityTargetDefinition::new(
-        ApplicationCapabilityValueBinding::new(GrantAction::at("GrantAction"), text("inspect"))
+        ApplicationCapabilityValueBinding::new(select_field::<_, _, _, String, _, _>(InspectionGrants, InspectionGrant, InspectionGrantFacts, "GrantAction"), text("inspect"))
             .unwrap(),
         ApplicationCapabilityRelationBinding::from_reference(GrantResource::reference()),
         ApplicationCapabilityRelationDimension::not_applicable(),
-        ApplicationCapabilityFieldDimension::bound(GrantDisclosure::at("GrantDisclosure")).unwrap(),
-        ApplicationCapabilityValueBinding::new(GrantPurpose::at("GrantPurpose"), text("audit"))
+        ApplicationCapabilityFieldDimension::bound(select_field::<_, _, _, String, _, _>(InspectionGrants, InspectionGrant, InspectionGrantFacts, "GrantDisclosure")).unwrap(),
+        ApplicationCapabilityValueBinding::new(select_field::<_, _, _, String, _, _>(InspectionGrants, InspectionGrant, InspectionGrantFacts, "GrantPurpose"), text("audit"))
             .unwrap(),
     ))
     .constraints(ApplicationCapabilityConstraintDefinition::new(
@@ -84,30 +85,22 @@ fn definition() -> ApplicationCapabilityContract<
         ApplicationCapabilityCardinalityDimension::One,
         ApplicationCapabilityCurrentnessDefinition::new(
             ApplicationCapabilityValueBinding::new(
-                GrantActive::at("GrantActive"),
+                select_field::<_, _, _, bool, _, _>(InspectionGrants, InspectionGrant, InspectionGrantFacts, "GrantActive"),
                 ApplicationEncodedScalarValue::<BoolApplicationValueBinding>::try_new(true)
                     .unwrap(),
             )
             .unwrap(),
             ApplicationCapabilityWorkflowDefinition::new(
-                ApplicationCapabilityFieldBinding::from_reference(GrantWorkflow::at(
-                    "GrantWorkflow",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, String, _, _>(InspectionGrants, InspectionGrant, InspectionGrantFacts, "GrantWorkflow"))
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(AccountNumber::at(
-                    "AccountNumber",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, String, _, _>(IdentityModel, Account, crate::facade::host::application_runtime_surface::storage_model::AccountIdentity, "AccountNumber"))
                 .unwrap(),
             ),
             ApplicationCapabilityValidityDefinition::new(
                 ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                ApplicationCapabilityFieldBinding::from_reference(GrantNotBefore::at(
-                    "GrantNotBefore",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(InspectionGrants, InspectionGrant, InspectionGrantFacts, "GrantNotBefore"))
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(GrantNotAfter::at(
-                    "GrantNotAfter",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(InspectionGrants, InspectionGrant, InspectionGrantFacts, "GrantNotAfter"))
                 .unwrap(),
             ),
         ),
@@ -117,9 +110,7 @@ fn definition() -> ApplicationCapabilityContract<
         ApplicationCapabilityRelationBinding::from_reference(GrantParent::reference()),
         ApplicationCapabilityRelationBinding::from_reference(Grantor::reference()),
         ApplicationCapabilityRelationBinding::from_reference(Grantee::reference()),
-        ApplicationCapabilityFieldBinding::from_reference(GrantDelegationLimit::at(
-            "GrantDelegationLimit",
-        ))
+        ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(InspectionGrants, InspectionGrant, InspectionGrantFacts, "GrantDelegationLimit"))
         .unwrap(),
         InspectionProvenance::reference(),
     ))
@@ -141,7 +132,7 @@ fn definition() -> ApplicationCapabilityContract<
             ApplicationCapabilityDisclosureRule::permit([
                 ApplicationCapabilityScopeGuard::requiring([
                     ApplicationCapabilityAcceptedValues::one_of(
-                        GrantDisclosure::at("GrantDisclosure"),
+                        select_field::<_, _, _, String, _, _>(InspectionGrants, InspectionGrant, InspectionGrantFacts, "GrantDisclosure"),
                         [text("number")],
                     )
                     .unwrap(),

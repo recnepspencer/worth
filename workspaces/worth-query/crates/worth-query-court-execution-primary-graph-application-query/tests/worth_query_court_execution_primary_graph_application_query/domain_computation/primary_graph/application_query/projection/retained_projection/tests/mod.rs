@@ -1,4 +1,5 @@
 //! Existing World, real query completion and real Native field publications.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub use std::sync::Arc;
 pub use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_query::projection::retained_projection::body::OriginalProjection;
 pub use worth_query_execution::facade::domain_computation::WorthQueryApplicationOneShotDenial;
@@ -27,7 +28,7 @@ fn original_projection_moves_disclosed_rows_and_shares_original_funding_until_fi
         .installed_query_binding::<TestAccountSourceBinding>()
         .unwrap()
         .into_query();
-    let label_field = AccountLabel::at("AccountLabel");
+    let label_field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
     let label = query
         .read_graph()
         .projections()

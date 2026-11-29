@@ -1,9 +1,17 @@
+#![allow(
+    clippy::result_large_err,
+    reason = "The court observes native Query projection and attempt refusals directly"
+)]
 //! Native uniqueness protects a child grant ID even when the delegation
 //! decides without reading it.
 
 use super::prepared_currentness::grants_named;
 use super::*;
 use crate::estate_progression::delegation::command_courts::CommandCourtOutcome;
+use bank_domain::schema::{
+    AccountRecords, Branch, BranchIdentity, EstateRecords, Institution, InstitutionIdentity,
+};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 #[test]
 fn concurrent_delegations_that_do_not_read_their_child_id_conflict() {
@@ -125,12 +133,16 @@ fn assert_unique_value_taken(outcome: WorthQueryApplicationCommitOutcome) {
         denial.kind(),
         WorthQueryApplicationCommitDenialKind::UniqueValueTaken
     );
-    let keyed = denial.keyed_entity().expect("the declared key remains available");
+    let keyed = denial
+        .keyed_entity()
+        .expect("the declared key remains available");
     assert_eq!(keyed.entity(), "CapabilityGrant");
     assert_eq!(keyed.field(), "CapabilityGrantIdentityField");
     assert_eq!(
         keyed.key(),
-        Some(&worth_foundational::facade::AspectValue::UInt64(CHILD.get())),
+        Some(&worth_foundational::facade::AspectValue::UInt64(
+            CHILD.get()
+        )),
     );
 }
 
@@ -165,11 +177,28 @@ fn materialize_unread(
             &admission,
             |reader, estate| {
                 let branch = reader.resolve_entity(
-                    BranchIdentityField::at("BranchIdentityField"),
+                    select_field::<_, _, _, <BranchIdentityField as RecordSelection>::Value, _, _>(
+                        EstateRecords,
+                        Branch,
+                        BranchIdentity,
+                        "BranchIdentityField",
+                    ),
                     child.scope.branch,
                 )?;
                 let institution = reader.resolve_entity(
-                    InstitutionIdentityField::at("InstitutionIdentityField"),
+                    select_field::<
+                        _,
+                        _,
+                        _,
+                        <InstitutionIdentityField as RecordSelection>::Value,
+                        _,
+                        _,
+                    >(
+                        AccountRecords,
+                        Institution,
+                        InstitutionIdentity,
+                        "InstitutionIdentityField",
+                    ),
                     child.scope.institution,
                 )?;
                 reader.require_decision_relation(EstateBranch::reference(), estate, &branch)?;

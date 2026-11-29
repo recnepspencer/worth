@@ -1,4 +1,5 @@
 //! later grant extension cannot extend the original approval.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::authorization::workflow_approval_revalidation::*;
 use worth_query_execution::facade::domain_computation::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
@@ -40,7 +41,7 @@ fn later_grant_extension_cannot_extend_the_original_approval() {
                 "capability-1",
                 field(
                     &world,
-                    worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityNotAfterField::at("CapabilityNotAfterField"),
+                    select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::GrantRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityFacts, "CapabilityNotAfterField"),
                 ),
                 worth_foundational::facade::AspectValue::UInt64(500),
             )

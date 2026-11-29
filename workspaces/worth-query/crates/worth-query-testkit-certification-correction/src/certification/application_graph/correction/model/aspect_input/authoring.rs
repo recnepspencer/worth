@@ -4,6 +4,7 @@ use super::super::{
     schema::*,
 };
 use super::{query, Bias, InputFacts, Sibling};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::worth_query_mutation_binding;
 use worth_query_host::facade::{
     declaration::{application_operation::*, application_query::*, application_schema::*},
@@ -48,7 +49,7 @@ worth_query_mutation_binding!(
     principal ActorBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope Key,
-    field Key::at("Key"), value key,
+    field select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"), value key,
 );
 
 pub struct Disclosure;
@@ -78,20 +79,27 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(EditInputAspect::reference(), 8)
-        .operation_read_field(EditInputAspect::reference(), Key::at("Key"))
-        .operation_read_field(EditInputAspect::reference(), Ceiling::at("Ceiling"))
-        .operation_read_field(EditInputAspect::reference(), Bias::at("Bias"))
-        .operation_read_field(EditInputAspect::reference(), Sibling::at("Sibling"))
-        .operation_write(EditInputAspect::reference(), Bias::at("Bias"))
-        .operation_write(EditInputAspect::reference(), Sibling::at("Sibling"))
+        .operation_read_field(
+            EditInputAspect::reference(),
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+        )
+        .operation_read_field(
+            EditInputAspect::reference(),
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"),
+        )
+        .operation_read_field(EditInputAspect::reference(), select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Bias"))
+        .operation_read_field(EditInputAspect::reference(), select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Sibling"))
+        .operation_write(EditInputAspect::reference(), select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Bias"))
+        .operation_write(EditInputAspect::reference(), select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Sibling"))
         .operation_remove_aspect(EditInputAspect::reference(), InputFacts::reference())
         .application_mutation_binding::<Binding>()
 }
 
 pub struct Handler;
 impl OperationHandler<NumericSchema, Binding> for Handler {
-    fn declared_durable_capabilities(
-    ) -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> {
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
         Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
     }
 
@@ -99,22 +107,31 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         &self,
         input: &AspectEdit,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Number>, HandlerFailure<MissingValue>> {
-        let root = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
+    ) -> Result<
+        WorthQueryInvariantMutationTarget<NumericSchema, Number>,
+        HandlerFailure<MissingValue>,
+    > {
+        let root = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            input.key.clone(),
+        ) {
             Ok(root) => root,
             Err(error) => return Err(HandlerFailure::Execution(error)),
         };
-        match reader.field(&root, Ceiling::at("Ceiling")) {
+        match reader.field(
+            &root,
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"),
+        ) {
             Ok(Some(_)) => {}
             Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
             Err(error) => return Err(HandlerFailure::Execution(error)),
         }
         // Complete the actual optional read before writing; propagate unavailable reads.
-        if let Err(error) = reader.field(&root, Bias::at("Bias")) {
+        if let Err(error) = reader.field(&root, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Bias")) {
             return Err(HandlerFailure::Execution(error));
         }
         if !matches!(input.action, Action::IncompleteRemoval)
-            && let Err(error) = reader.field(&root, Sibling::at("Sibling"))
+            && let Err(error) = reader.field(&root, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Sibling"))
         {
             return Err(HandlerFailure::Execution(error));
         }
@@ -132,27 +149,31 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         let target = match writer.projected_entity(&target) {
             Ok(target) => target,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         };
         let effect = match input.action {
             Action::Set { bias, sibling } => writer
-                .write_field(&target, Bias::at("Bias"), bias)
-                .and_then(|()| writer.write_field(&target, Sibling::at("Sibling"), sibling)),
+                .write_field(&target, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Bias"), bias)
+                .and_then(|()| writer.write_field(&target, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Sibling"), sibling)),
             Action::Remove | Action::IncompleteRemoval => {
                 writer.remove_aspect(&target, InputFacts::reference())
             }
             Action::ClearThenWrite => writer
                 .remove_aspect(&target, InputFacts::reference())
-                .and_then(|()| writer.write_field(&target, Bias::at("Bias"), 99)),
+                .and_then(|()| writer.write_field(&target, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Bias"), 99)),
             Action::WrongAspect => writer.remove_aspect(&target, NumberFacts::reference()),
             Action::WriteThenClear => writer
-                .write_field(&target, Bias::at("Bias"), 99)
+                .write_field(&target, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Bias"), 99)
                 .and_then(|()| writer.remove_aspect(&target, InputFacts::reference())),
         };
         match effect {
             Ok(()) => Ok(Edited),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

@@ -1,26 +1,23 @@
 use bank_domain::model::{
-    AccountId, AccountJournalRevision, AccountName, BankPrincipalId, BankSnapshotVersion,
-    InstitutionId, Money,
+    AccountId, AccountJournalRevision, AccountName, BankPrincipalId, BankSnapshotVersion, InstitutionId, Money,
 };
 use bank_domain::proposals::{
-    BankIdempotencyKey, BankOperationScopeBinding, BankProposalEngine, BankSnapshot,
-    BankSnapshotBuilder,
+    BankIdempotencyKey, BankOperationScopeBinding, BankProposalEngine, BankSnapshot, BankSnapshotBuilder,
 };
+use bank_domain::schema::{Account, AccountRecords, Identity};
 use bank_domain::schema::{
-    AccountIdentity, ApplyOpeningFunding, BankPrincipalBinding, BankSchema, CreatePersonalAccount,
-    PersonalOwner, Principal, SendMoney, SendMoneyOperation,
+    AccountIdentity, ApplyOpeningFunding, BankPrincipalBinding, BankSchema, CreatePersonalAccount, PersonalOwner,
+    Principal, SendMoney, SendMoneyOperation,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::application_installation::ApplicationBuildIdentity;
-use worth_query_host::facade::application_installation::{
-    in_memory_program, WorthQueryProgramApplicationRuntime,
-};
+use worth_query_host::facade::application_installation::{in_memory_program, WorthQueryProgramApplicationRuntime};
 use worth_query_host::facade::declaration::authentication::{
     WorthQueryExternalPrincipalIdentity, WorthQueryPrincipalMappingStatus,
 };
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationEntityKey, WorthQueryApplicationInvariantProjectionAuthority,
-    WorthQueryApplicationPrincipalKey, WorthQueryApplicationRelationSeed,
-    WorthQueryPrimaryGraphBootstrap,
+    WorthQueryApplicationPrincipalKey, WorthQueryApplicationRelationSeed, WorthQueryPrimaryGraphBootstrap,
 };
 use worth_query_host::facade::runtime::ExecutionAllocationPolicy;
 
@@ -55,7 +52,15 @@ fn bounded_send_projection_rejects_accounting_revision_drift() {
                 phase,
                 |reader| {
                     let source_entity = reader
-                        .resolve_entity(AccountIdentity::at("AccountIdentity"), source)
+                        .resolve_entity(
+                            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                                AccountRecords,
+                                Account,
+                                Identity,
+                                "AccountIdentity",
+                            ),
+                            source,
+                        )
                         .unwrap();
                     project_send_money_decision(reader, &source_entity, &send(source))
                 },
@@ -86,7 +91,15 @@ fn bounded_send_projection_carries_the_authoritative_starting_balance() {
                 phase,
                 |reader| {
                     let source_entity = reader
-                        .resolve_entity(AccountIdentity::at("AccountIdentity"), source)
+                        .resolve_entity(
+                            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                                AccountRecords,
+                                Account,
+                                Identity,
+                                "AccountIdentity",
+                            ),
+                            source,
+                        )
                         .unwrap();
                     project_send_money_decision(reader, &source_entity, &send(source))
                 },
@@ -111,7 +124,48 @@ fn bounded_send_projection_carries_the_authoritative_starting_balance() {
                 phase,
                 |reader| {
                     let source_entity = reader
-                        .resolve_entity(AccountIdentity::at("AccountIdentity"), source)
+                        .resolve_entity(
+                            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                                AccountRecords,
+                                Account,
+                                Identity,
+                                "AccountIdentity",
+                            ),
+                            source,
+                        )
+                        .unwrap();
+                    project_send_money_decision(reader, &source_entity, &send(source))
+                },
+                ExecutionAllocationPolicy::SystemAllocation,
+            )
+            .map_err(Box::new)
+    })
+    .unwrap();
+    assert_eq!(warm.output().as_ref().unwrap().starting_balance(source), Some(expected));
+    assert_eq!(warm.work().aggregate_lookups(), 2);
+    assert_eq!(warm.work().aggregate_cache_hits(), 2);
+    assert_eq!(warm.work().aggregate_rebuild_input_rows(), 0);
+
+    drop(harness);
+    let rebuilt = ProjectionHarness::install(&snapshot, |graph| {
+        bind_bank_world_with_estate(graph, &snapshot, &[], &[], None).unwrap();
+    });
+    let rebuilt_projection = crate::test_host_policy::with_phase(rebuilt._runtime.runtime(), |phase| {
+        rebuilt
+            .projection
+            .project_operation::<SendMoneyOperation, _>(
+                phase,
+                |reader| {
+                    let source_entity = reader
+                        .resolve_entity(
+                            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                                AccountRecords,
+                                Account,
+                                Identity,
+                                "AccountIdentity",
+                            ),
+                            source,
+                        )
                         .unwrap();
                     project_send_money_decision(reader, &source_entity, &send(source))
                 },
@@ -121,40 +175,7 @@ fn bounded_send_projection_carries_the_authoritative_starting_balance() {
     })
     .unwrap();
     assert_eq!(
-        warm.output().as_ref().unwrap().starting_balance(source),
-        Some(expected)
-    );
-    assert_eq!(warm.work().aggregate_lookups(), 2);
-    assert_eq!(warm.work().aggregate_cache_hits(), 2);
-    assert_eq!(warm.work().aggregate_rebuild_input_rows(), 0);
-
-    drop(harness);
-    let rebuilt = ProjectionHarness::install(&snapshot, |graph| {
-        bind_bank_world_with_estate(graph, &snapshot, &[], &[], None).unwrap();
-    });
-    let rebuilt_projection =
-        crate::test_host_policy::with_phase(rebuilt._runtime.runtime(), |phase| {
-            rebuilt
-                .projection
-                .project_operation::<SendMoneyOperation, _>(
-                    phase,
-                    |reader| {
-                        let source_entity = reader
-                            .resolve_entity(AccountIdentity::at("AccountIdentity"), source)
-                            .unwrap();
-                        project_send_money_decision(reader, &source_entity, &send(source))
-                    },
-                    ExecutionAllocationPolicy::SystemAllocation,
-                )
-                .map_err(Box::new)
-        })
-        .unwrap();
-    assert_eq!(
-        rebuilt_projection
-            .output()
-            .as_ref()
-            .unwrap()
-            .starting_balance(source),
+        rebuilt_projection.output().as_ref().unwrap().starting_balance(source),
         Some(expected)
     );
     assert_eq!(rebuilt_projection.work().aggregate_cache_hits(), 0);
@@ -184,7 +205,15 @@ fn bounded_send_projection_rejects_ambiguous_recipient_ownership() {
                 phase,
                 |reader| {
                     let source_entity = reader
-                        .resolve_entity(AccountIdentity::at("AccountIdentity"), source)
+                        .resolve_entity(
+                            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                                AccountRecords,
+                                Account,
+                                Identity,
+                                "AccountIdentity",
+                            ),
+                            source,
+                        )
                         .unwrap();
                     project_send_money_decision(reader, &source_entity, &send(source))
                 },
@@ -212,10 +241,7 @@ impl ProjectionHarness {
         let mut projection = None;
         let runtime = in_memory_program(
             validated_bank_application().unwrap(),
-            worth_query_host::facade::declaration::application_schema::fragment::declare(
-                BankSchema,
-            )
-            .unwrap(),
+            worth_query_host::facade::declaration::application_schema::fragment::declare(BankSchema).unwrap(),
             (Default::default(), (), ()),
             ApplicationBuildIdentity::parse("11111111-1111-1111-1111-111111111111").unwrap(),
             crate::identity_runtime::application_limits::bank_application_limits(
@@ -233,10 +259,8 @@ impl ProjectionHarness {
                     .unwrap();
                     graph.bind_principal(
                         &binding,
-                        WorthQueryApplicationPrincipalKey::<BankSchema, Principal>::new(
-                            principal_key(principal.get()),
-                        )
-                        .unwrap(),
+                        WorthQueryApplicationPrincipalKey::<BankSchema, Principal>::new(principal_key(principal.get()))
+                            .unwrap(),
                         principal,
                         identity,
                         WorthQueryPrincipalMappingStatus::Enabled,
@@ -282,11 +306,7 @@ fn funded_world() -> BankSnapshot {
     .clone()
 }
 
-fn create_personal_account(
-    snapshot: BankSnapshot,
-    owner: u64,
-    operation_key: &str,
-) -> BankSnapshot {
+fn create_personal_account(snapshot: BankSnapshot, owner: u64, operation_key: &str) -> BankSnapshot {
     BankProposalEngine::prepare_create_personal_account(
         &snapshot,
         binding(),
@@ -311,9 +331,7 @@ fn send(source: AccountId) -> SendMoney {
 }
 
 fn source_account(snapshot: &BankSnapshot) -> AccountId {
-    snapshot
-        .primary_account(id(BankPrincipalId::new, 1))
-        .unwrap()
+    snapshot.primary_account(id(BankPrincipalId::new, 1)).unwrap()
 }
 
 pub(super) fn binding() -> BankOperationScopeBinding {
@@ -334,8 +352,6 @@ pub(super) fn id<T>(constructor: impl FnOnce(u64) -> Option<T>, value: u64) -> T
     constructor(value).unwrap()
 }
 
-pub(super) fn entity_key<Schema, Entity>(
-    value: String,
-) -> WorthQueryApplicationEntityKey<Schema, Entity> {
+pub(super) fn entity_key<Schema, Entity>(value: String) -> WorthQueryApplicationEntityKey<Schema, Entity> {
     WorthQueryApplicationEntityKey::new(value).unwrap()
 }

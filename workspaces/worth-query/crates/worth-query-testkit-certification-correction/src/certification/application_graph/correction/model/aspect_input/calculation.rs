@@ -1,6 +1,7 @@
 //! Required arithmetic output published by an ordinary installed producer.
 use super::super::schema::*;
 use super::{producer_input, Bias};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     application_contribution::*,
     declaration::{application_operation::*, application_schema::*},
@@ -62,7 +63,7 @@ impl ApplicationMutationBinding<NumericSchema> for Binding {
     const HANDLER_IDENTITY: &'static str = "numeric-aspect.calculation-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "numeric-aspect.calculation-key.v1";
     fn scope_field() -> Key {
-        Key::at("Key")
+        select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         NumericSchema,
@@ -81,13 +82,17 @@ impl ApplicationMutationIntent<NumericSchema> for Calculate {
         self
     }
     fn scope_binding(&self) -> Scope {
-        Scope::new(Key::at("Key"), self.key.clone())
+        Scope::new(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            self.key.clone(),
+        )
     }
 }
 pub struct Handler;
 impl OperationHandler<NumericSchema, Binding> for Handler {
-    fn declared_durable_capabilities(
-    ) -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> {
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
         Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
     }
 
@@ -95,23 +100,34 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         &self,
         input: &Calculate,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Number>, HandlerFailure<SourceChanged>>
-    {
-        let target = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
+    ) -> Result<
+        WorthQueryInvariantMutationTarget<NumericSchema, Number>,
+        HandlerFailure<SourceChanged>,
+    > {
+        let target = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            input.key.clone(),
+        ) {
             Ok(target) => target,
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
-        match reader.field(&target, Primary::at("Primary")) {
+        match reader.field(
+            &target,
+            select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"),
+        ) {
             Ok(Some(value)) if value.0 == input.primary => {}
             Ok(_) => return Err(HandlerFailure::Domain(SourceChanged)),
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         }
-        match reader.field(&target, Bias::at("Bias")) {
+        match reader.field(&target, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Bias")) {
             Ok(value) if value == input.bias => {}
             Ok(_) => return Err(HandlerFailure::Domain(SourceChanged)),
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         }
-        match reader.field(&target, Calculated::at("Calculated")) {
+        match reader.field(
+            &target,
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
+        ) {
             Ok(Some(_)) => {}
             Ok(None) => return Err(HandlerFailure::Domain(SourceChanged)),
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
@@ -131,14 +147,16 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             let target = writer.projected_entity(&target)?;
             writer.write_field(
                 &target,
-                Calculated::at("Calculated"),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
                 input.primary * 2 + 1 + input.bias.unwrap_or(0),
             )?;
             writer.preserve_output::<CalculatedNumber>(&target)
         };
         match build(writer) {
             Ok(()) => Ok(Published),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }
@@ -212,16 +230,22 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(CalculateAspectNumber::reference(), 8)
-        .operation_read_field(CalculateAspectNumber::reference(), Key::at("Key"))
-        .operation_read_field(CalculateAspectNumber::reference(), Primary::at("Primary"))
         .operation_read_field(
             CalculateAspectNumber::reference(),
-            Calculated::at("Calculated"),
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
         )
-        .operation_read_field(CalculateAspectNumber::reference(), Bias::at("Bias"))
+        .operation_read_field(
+            CalculateAspectNumber::reference(),
+            select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"),
+        )
+        .operation_read_field(
+            CalculateAspectNumber::reference(),
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
+        )
+        .operation_read_field(CalculateAspectNumber::reference(), select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Bias"))
         .operation_write(
             CalculateAspectNumber::reference(),
-            Calculated::at("Calculated"),
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
         )
         .application_mutation_binding::<Binding>()
 }

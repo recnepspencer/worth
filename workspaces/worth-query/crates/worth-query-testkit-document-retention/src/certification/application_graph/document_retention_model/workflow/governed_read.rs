@@ -3,6 +3,7 @@ pub use super::super::schema::{
     Document, DocumentIdentityField, DocumentPrincipalBinding, DocumentRetentionSchema,
     ExternalMapping, Principal,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{
     application_capability::*, application_program::*, application_schema::*,
     worth_query_capability, worth_query_capability_context, worth_query_capability_provenance,
@@ -86,7 +87,12 @@ impl<C: ReadCapability> ApplicationCapabilityRequest<DocumentRetentionSchema, C>
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(
+                    super::super::schema::RetentionModel,
+                    Document,
+                    super::super::schema::DocumentFacts,
+                    "DocumentIdentityField",
+                ),
                 encoded(self.document_identity.clone()),
             )
             .unwrap(),
@@ -199,13 +205,29 @@ pub fn declare(
     let schema = schema
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 512)
-        .operation_read_field(op, DocumentIdentityField::at("DocumentIdentityField"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                super::super::schema::RetentionModel,
+                Document,
+                super::super::schema::DocumentFacts,
+                "DocumentIdentityField",
+            ),
+        )
         .capability(subject_contract(SubjectReadCapability::reference(), op));
     let op = DefinitionReadOperation::reference();
     let schema = schema
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 512)
-        .operation_read_field(op, DocumentIdentityField::at("DocumentIdentityField"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                super::super::schema::RetentionModel,
+                Document,
+                super::super::schema::DocumentFacts,
+                "DocumentIdentityField",
+            ),
+        )
         .capability(contract::read::<
             DefinitionReadCapability,
             DefinitionReadOperation,
@@ -214,7 +236,15 @@ pub fn declare(
     let schema = schema
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 512)
-        .operation_read_field(op, DocumentIdentityField::at("DocumentIdentityField"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                super::super::schema::RetentionModel,
+                Document,
+                super::super::schema::DocumentFacts,
+                "DocumentIdentityField",
+            ),
+        )
         .capability(contract::read::<
             MetadataReadCapability,
             MetadataReadOperation,
@@ -223,7 +253,15 @@ pub fn declare(
     schema
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 512)
-        .operation_read_field(op, DocumentIdentityField::at("DocumentIdentityField"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                super::super::schema::RetentionModel,
+                Document,
+                super::super::schema::DocumentFacts,
+                "DocumentIdentityField",
+            ),
+        )
         .capability(contract::read::<AuditReadCapability, AuditReadOperation>(
             AuditReadCapability::reference(),
             op,

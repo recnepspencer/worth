@@ -2,6 +2,7 @@
 use super::*;
 use binding::{PreservedExtra, PreservedSupport, PreservedTotal};
 use members::{SupportKey, SupportValue, TotalSupport};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{application_entry::*, primary_graph::*};
 
 #[cfg(test)]
@@ -114,12 +115,12 @@ mod serial {
         reconstruction
             .field(
                 &extra,
-                SupportKey::at("SupportKey"),
+                select_field::<_, _, _, String, _, _>(crate::checkpoint_recovery::computation_partition::oracle::collection::lifecycle::members::SupportRecords, crate::checkpoint_recovery::computation_partition::oracle::collection::lifecycle::members::GeneratedSupport, crate::checkpoint_recovery::computation_partition::oracle::collection::lifecycle::members::SupportPayload, "SupportKey"),
                 members::key(&output_key(SCOPE)),
             )
             .unwrap();
         reconstruction
-            .field(&extra, SupportValue::at("SupportValue"), value)
+            .field(&extra, select_field::<_, _, _, u64, _, _>(crate::checkpoint_recovery::computation_partition::oracle::collection::lifecycle::members::SupportRecords, crate::checkpoint_recovery::computation_partition::oracle::collection::lifecycle::members::GeneratedSupport, crate::checkpoint_recovery::computation_partition::oracle::collection::lifecycle::members::SupportPayload, "SupportValue"), value)
             .unwrap();
         reconstruction
             .relation_from_retained(TotalSupport::reference(), &total, &extra)

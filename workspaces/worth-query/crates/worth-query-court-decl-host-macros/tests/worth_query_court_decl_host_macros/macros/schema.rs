@@ -1,6 +1,7 @@
 //! The board's schema: derived markers and records, with the principal
 //! record, principal binding and binding context written by hand beside them.
 use worth_query_decl::facade::application_identity::ApplicationIdentityNamespace;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::fragment::*;
 use worth_query_decl::facade::{application_schema::*, authentication::*};
 use worth_query_decl::facade::{
@@ -129,16 +130,21 @@ impl PrincipalBinding {
             "PrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    ExternalIdentityValue::select_identity(),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatus::at("MappingStatus"),
+                    ExternalIdentityValue::select_status(),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentity::at("PrincipalIdentity"),
+                    select_field::<_, _, _, u64, _, _>(
+                        Board,
+                        Principal,
+                        PrincipalFacts,
+                        "PrincipalIdentity",
+                    ),
                 ),
             },
         )

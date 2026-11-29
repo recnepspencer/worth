@@ -7,7 +7,7 @@ use worth_query_host::facade::primary_graph::{
 
 #[derive(Debug)]
 pub enum BankCapabilityDelegationProjectionDenial {
-    EntityResolution(WorthQueryEntityResolutionDenial),
+    EntityResolution(Box<WorthQueryEntityResolutionDenial>),
     DecisionPlan(WorthQueryInvariantDecisionPlanDenial),
     Traversal(WorthQueryInvariantProjectionTraversalDenial),
     /// The requested child id already names a capability grant.
@@ -48,13 +48,12 @@ pub(super) fn child_selection_denial(
 
 impl From<WorthQueryEntityResolutionDenial> for BankCapabilityDelegationProjectionDenial {
     fn from(value: WorthQueryEntityResolutionDenial) -> Self {
-        Self::EntityResolution(value)
+        Self::EntityResolution(Box::new(value))
     }
 }
 
 crate::bank_projection::projection_sources!(
     BankCapabilityDelegationProjectionDenial,
     InvalidInput,
-    worth_query_host::facade::Disposition::CorrectInput,
-    EntityResolution
+    worth_query_host::facade::Disposition::CorrectInput; EntityResolution
 );

@@ -1,4 +1,5 @@
 //! Exact issued-body custody and failed-call veto at actual admitted read sealing.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::fact::WorthQueryApplicationObservedFact as Fact;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationAttemptDenialKind;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::fact::WorthQueryApplicationFactKey;
@@ -44,7 +45,7 @@ fn sealing_keeps_the_one_original_issued_body_and_requires_explicit_relation_fac
             completed.facts_for_test(),worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::retained_decision_facts::control::StorageControl::new_for_test(Allocation::SystemAllocation,Some(&request))).is_err(),
             "live walk facts deliberately have no checkpoint reconstruction door");
         let selected=world.application.select_product_branch_for_test(&execution,world.application.product_runtime().default_branch_for_test()).unwrap();
-        let target=selected.resolve_entity(&phase,NodeKey::at("NodeKey"),1,&request,WorthQueryPrincipalResolutionMode::Ordinary).unwrap();
+        let target=selected.resolve_entity(&phase,select_field::<_, _, _, u64, _, _>(WalkSchemaRecords, Node, NodeData, "NodeKey"),1,&request,WorthQueryPrincipalResolutionMode::Ordinary).unwrap();
         let denied=completed.projected_relation(Next::reference(),&root,&target).err().unwrap();
         assert_eq!(denied.kind(),WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact,
             "physical walk metadata does not manufacture the explicit pair fact");
@@ -184,7 +185,19 @@ fn failed_calls_veto_sealing_before_a_key_exists_and_after_a_successful_duplicat
                 .invariant
                 .project(
                     &phase,
-                    |reader| reader.resolve_entity(NodeKey::at("NodeKey"), 0).unwrap(),
+                    |reader| {
+                        reader
+                            .resolve_entity(
+                                select_field::<_, _, _, u64, _, _>(
+                                    WalkSchemaRecords,
+                                    Node,
+                                    NodeData,
+                                    "NodeKey",
+                                ),
+                                0,
+                            )
+                            .unwrap()
+                    },
                     Allocation::SystemAllocation,
                 )
                 .unwrap()

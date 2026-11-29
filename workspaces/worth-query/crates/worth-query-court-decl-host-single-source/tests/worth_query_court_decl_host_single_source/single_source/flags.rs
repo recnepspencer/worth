@@ -5,12 +5,13 @@ use super::schema::*;
 use std::marker::PhantomData;
 use worth_foundational::facade::WorthValue;
 use worth_query_decl::facade::application_identity::ApplicationIdentityNamespace;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
-    application_operation::*, application_program::*, application_schema::*,
-    worth_query_identity, worth_query_identity_namespace, worth_query_mutation_binding,
-    worth_query_operation, worth_query_structured_value_binding,
+    application_operation::*, application_program::*, application_schema::*, worth_query_identity,
+    worth_query_identity_namespace, worth_query_mutation_binding, worth_query_operation,
+    worth_query_structured_value_binding,
 };
-use worth_query_host::facade::{primary_graph::*, worth_query_application_contribution};
+use worth_query_host::facade::{primary_graph::*, worth_query_application_program};
 
 /// What one flag operation contributes to its family member.
 pub trait FlagOperation<S: ApplicationSchema>: 'static {
@@ -38,7 +39,7 @@ impl<S: ApplicationSchema, O: FlagOperation<S>> ApplicationFeature<S> for FlagFe
     const IDENTITY: &'static str = O::FEATURE;
 }
 
-worth_query_application_contribution! {
+worth_query_application_program! {
     pub feature FlagFamily<S: ApplicationSchema, O: Send> for FlagFeature<O> => FlagRuntime
     where
         O: FlagOperation<S>,
@@ -72,7 +73,7 @@ macro_rules! flag {
             fields: [required("value", value: bool)]
         });
         worth_query_operation!(pub $Operation for Schema, input $InputBinding;
-            access { read_fields: [TaskKey::at("TaskKey")]; };
+            access { read_fields: [select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey")]; };
             reads [Task]
         );
         worth_query_mutation_binding!(pub $Binding for $Input, schema Schema, context BoardContext,
@@ -81,7 +82,7 @@ macro_rules! flag {
             decision WorthQueryOperationBodyDecision<Schema, Task>,
             handler identity worth_query_identity!($NAMESPACE, body), program required,
             outputs NoApplicationMutationOutputs,
-            scope TaskKey, field TaskKey::at("TaskKey"), value $Input::scope,
+            scope TaskKey, field select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"), value $Input::scope,
         );
         pub struct $Delivery;
         impl ApplicationActionDelivery<Schema, $Binding> for $Delivery {
@@ -115,7 +116,23 @@ macro_rules! flag {
         }
     };
 }
-flag!(Archive, SetArchived, ArchiveInput, ArchiveTask, ArchiveBinding, ArchiveDelivery,
-    Archived, ARCHIVE = "single-source.flags.archive.v1");
-flag!(Pin, SetPinned, PinInput, PinTask, PinBinding, PinDelivery,
-    Pinned, PIN = "single-source.flags.pin.v1");
+flag!(
+    Archive,
+    SetArchived,
+    ArchiveInput,
+    ArchiveTask,
+    ArchiveBinding,
+    ArchiveDelivery,
+    Archived,
+    ARCHIVE = "single-source.flags.archive.v1"
+);
+flag!(
+    Pin,
+    SetPinned,
+    PinInput,
+    PinTask,
+    PinBinding,
+    PinDelivery,
+    Pinned,
+    PIN = "single-source.flags.pin.v1"
+);

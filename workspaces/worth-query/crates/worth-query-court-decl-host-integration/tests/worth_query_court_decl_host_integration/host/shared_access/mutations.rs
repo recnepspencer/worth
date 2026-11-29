@@ -1,5 +1,6 @@
 //! Durable mutation inputs, bindings, intents, and schema registrations.
 
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*, application_schema::*,
     authentication::WorthQueryExternalPrincipalIdentity, worth_query_operation,
@@ -102,7 +103,12 @@ impl ApplicationMutationBinding<SharedProjectSchema> for WriteProjectVersionBind
     const IDEMPOTENCY_IDENTITY: &'static str =
         "worth.query.court.shared_access.write_project_cmd.v1";
     fn scope_field() -> ProjectKeyField {
-        ProjectKeyField::at("ProjectKey")
+        select_field::<_, _, _, String, _, _>(
+            super::schema::SharedModel,
+            Project,
+            super::schema::ProjectStateAspect,
+            "ProjectKey",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         SharedProjectSchema,
@@ -125,7 +131,12 @@ impl ApplicationMutationIntent<SharedProjectSchema> for WriteProjectIntent {
     }
     fn scope_binding(&self) -> ProjectFieldScope {
         ProjectFieldScope::new(
-            ProjectKeyField::at("ProjectKey"),
+            select_field::<_, _, _, String, _, _>(
+                super::schema::SharedModel,
+                Project,
+                super::schema::ProjectStateAspect,
+                "ProjectKey",
+            ),
             self.0.project_key.clone(),
         )
     }
@@ -193,7 +204,12 @@ impl ApplicationMutationBinding<SharedProjectSchema> for GrantProjectAccessBindi
     const IDEMPOTENCY_IDENTITY: &'static str =
         "worth.query.court.shared_access.grant_access_cmd.v1";
     fn scope_field() -> ProjectKeyField {
-        ProjectKeyField::at("ProjectKey")
+        select_field::<_, _, _, String, _, _>(
+            super::schema::SharedModel,
+            Project,
+            super::schema::ProjectStateAspect,
+            "ProjectKey",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         SharedProjectSchema,
@@ -216,7 +232,12 @@ impl ApplicationMutationIntent<SharedProjectSchema> for GrantProjectIntent {
     }
     fn scope_binding(&self) -> ProjectFieldScope {
         ProjectFieldScope::new(
-            ProjectKeyField::at("ProjectKey"),
+            select_field::<_, _, _, String, _, _>(
+                super::schema::SharedModel,
+                Project,
+                super::schema::ProjectStateAspect,
+                "ProjectKey",
+            ),
             self.0.project_key.clone(),
         )
     }
@@ -263,7 +284,12 @@ impl ApplicationMutationBinding<SharedProjectSchema> for RevokeProjectAccessBind
     const IDEMPOTENCY_IDENTITY: &'static str =
         "worth.query.court.shared_access.revoke_access_cmd.v1";
     fn scope_field() -> GrantIdField {
-        GrantIdField::at("GrantId")
+        select_field::<_, _, _, String, _, _>(
+            super::schema::SharedModel,
+            ProjectGrant,
+            super::schema::ProjectGrantAspect,
+            "GrantId",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         SharedProjectSchema,
@@ -285,6 +311,14 @@ impl ApplicationMutationIntent<SharedProjectSchema> for RevokeProjectIntent {
         &self.0
     }
     fn scope_binding(&self) -> GrantFieldScope {
-        GrantFieldScope::new(GrantIdField::at("GrantId"), self.0.grant_id.clone())
+        GrantFieldScope::new(
+            select_field::<_, _, _, String, _, _>(
+                super::schema::SharedModel,
+                ProjectGrant,
+                super::schema::ProjectGrantAspect,
+                "GrantId",
+            ),
+            self.0.grant_id.clone(),
+        )
     }
 }

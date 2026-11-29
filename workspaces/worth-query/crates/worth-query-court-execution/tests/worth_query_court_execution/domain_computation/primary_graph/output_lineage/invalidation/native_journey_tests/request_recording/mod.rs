@@ -1,4 +1,5 @@
 //! A request that compares a retained output in full pays to record its row.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::output_binding_identity::OutputBindingIdentity;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::output_lineage::source_facts::RetainedSourceFacts;
 
@@ -63,7 +64,7 @@ let recorded = || {
             assert_eq!(stopped.kind(), worth_query_execution::facade::domain_computation::WorthQueryOutputDemandDenialKind::Superseded);
             assert!(!recorded(), "factless refusal cannot establish a verified row");
         }
-        let label = AccountLabel::at("AccountLabel");
+        let label = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
         let locator = graph.layout_for_test().field_locator_for_test(label.entity(), label.aspect(), label.field()).unwrap().clone();
         let fact = field_fact(&host_custody.borrowed_request_for_test(), runtime, snapshot, entity, locator);
         (*read.facts_mut_for_test()) = RetainedSourceFacts::for_test_for_test(false, Arc::from([fact])).for_comparison();
@@ -224,7 +225,7 @@ pub fn primed_output(
         .selected_product(&(phase_custody).test_host_request_for_test())
         .resolve_entity(
             phase_custody,
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
             "open".to_owned(),
             &live_scope(),
             WorthQueryPrincipalResolutionMode::Ordinary,
@@ -234,7 +235,7 @@ pub fn primed_output(
     let graph = (*world.application.runtime_for_test())
         .primary_graph_for_test()
         .unwrap();
-    let label_ref = AccountLabel::at("AccountLabel");
+    let label_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
     let label = graph
         .layout_for_test()
         .field_locator_for_test(label_ref.entity(), label_ref.aspect(), label_ref.field())

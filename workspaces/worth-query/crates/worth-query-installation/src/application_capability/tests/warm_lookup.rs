@@ -1,4 +1,6 @@
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 mod resource_access;
 use crate::facade::{
     WorthQueryInstallationAdmissionProfile, WorthQueryInstallationGeneration,
@@ -39,13 +41,28 @@ fn principal_binding() -> ApplicationPrincipalBindingRef<
     u64,
     U64ApplicationValueBinding,
 > {
-    let mapping_identity = MappingIdentity::at("MappingIdentity");
-    let mapping_status = MappingStatus::at("MappingStatus");
+    let mapping_identity = select_field::<_, _, _, <MappingIdentity as RecordSelection>::Value, _, _>(
+        super::field_references::CapabilityFields,
+        Grant,
+        Facts,
+        "MappingIdentity",
+    );
+    let mapping_status = select_field::<_, _, _, <MappingStatus as RecordSelection>::Value, _, _>(
+        super::field_references::CapabilityFields,
+        Grant,
+        Facts,
+        "MappingStatus",
+    );
     let target = ApplicationRelationRef::<Schema, MapsToPrincipal, Grant, Principal>::
         from_schema_identifiers("MapsToPrincipal", "Grant", "Principal",
                 worth_query_declaration::facade::application_schema::ApplicationRelationIntegrity::same_context_unbounded_retain_dangling(),
             );
-    let principal_identity = PrincipalIdentity::at("PrincipalIdentity");
+    let principal_identity = select_field::<_, _, _, u64, _, _>(
+        super::field_references::CapabilityFields,
+        Principal,
+        PrincipalFacts,
+        "PrincipalIdentity",
+    );
     ApplicationPrincipalBindingRef::from_requirements(
         "PrincipalBinding",
         ApplicationPrincipalBindingRequirements {
@@ -102,7 +119,12 @@ impl ApplicationSchema for Schema {
 }
 
 fn principal_identity_field() -> PrincipalIdentity {
-    PrincipalIdentity::at("PrincipalIdentity")
+    select_field::<_, _, _, u64, _, _>(
+        super::field_references::CapabilityFields,
+        Principal,
+        PrincipalFacts,
+        "PrincipalIdentity",
+    )
 }
 
 #[test]

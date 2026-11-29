@@ -1,5 +1,6 @@
 //! Ordinary committed-refusal custody retries the actual original carrier without another effect.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 #[test]
 fn discovered_owning_committed_retention_retry_preserves_fresh_result_and_source() {
@@ -98,7 +99,12 @@ fn discovered_owning_committed_retention_retry_preserves_fresh_result_and_source
             .preconditions(
                 TypedMutationPreconditions::new()
                     .expect_fact(
-                        BodyKey::at("BodyKey"),
+                        select_field::<_, _, _, String, _, _>(
+                            worth_query_topology_entry::TopologyRecords,
+                            worth_query_topology_entry::Body,
+                            worth_query_topology_entry::PlanarPosition,
+                            "BodyKey",
+                        ),
                         ApplicationEncodedScalarValue::try_new("anchor-a".to_owned()).unwrap(),
                     )
                     .expect("record field contract"),

@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_query::{
     ApplicationQueryOrderingDirection, ApplicationQueryParameterRef,
     ApplicationQueryWhereFilterOperands,
 };
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::{
     ApplicationEncodedScalarValue, U64ApplicationValueBinding,
 };
@@ -15,7 +16,15 @@ fn compile(filtered: bool) -> super::super::WorthQueryInstalledGraphReadContract
         .parameter(account_parameter());
     if filtered {
         let filter = ApplicationQueryWhereFilterOperands::new()
-            .field("id", AccountId::at("AccountId"))
+            .field(
+                "id",
+                select_field::<_, _, _, u64, _, _>(
+                    super::QueryTestSchema,
+                    super::Account,
+                    super::AccountFacts,
+                    "AccountId",
+                ),
+            )
             .unwrap()
             .parameter("account", account_parameter())
             .unwrap()
@@ -37,7 +46,12 @@ fn the_installed_filter_lowers_exact_field_reads_and_changes_graph_identity() {
     let filtered = compile(true);
     assert!(unfiltered.where_filter().is_none());
     let filter = filtered.where_filter().expect("the filter is installed");
-    let field = AccountId::at("AccountId");
+    let field = select_field::<_, _, _, u64, _, _>(
+        super::QueryTestSchema,
+        super::Account,
+        super::AccountFacts,
+        "AccountId",
+    );
     assert_eq!(
         filter
             .fields()
@@ -75,7 +89,15 @@ fn optional_filter_parameters_literals_and_value_predicates_join_graph_and_plann
         ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(8).unwrap();
 
     let opt_filter = ApplicationQueryWhereFilterOperands::new()
-        .field("id", AccountId::at("AccountId"))
+        .field(
+            "id",
+            select_field::<_, _, _, u64, _, _>(
+                super::QueryTestSchema,
+                super::Account,
+                super::AccountFacts,
+                "AccountId",
+            ),
+        )
         .unwrap()
         .parameter("account", opt_param)
         .unwrap()
@@ -93,7 +115,15 @@ fn optional_filter_parameters_literals_and_value_predicates_join_graph_and_plann
     )
     .unwrap();
     let opt_filter_b = ApplicationQueryWhereFilterOperands::new()
-        .field("id", AccountId::at("AccountId"))
+        .field(
+            "id",
+            select_field::<_, _, _, u64, _, _>(
+                super::QueryTestSchema,
+                super::Account,
+                super::AccountFacts,
+                "AccountId",
+            ),
+        )
         .unwrap()
         .parameter("account", opt_param)
         .unwrap()
@@ -123,7 +153,12 @@ fn optional_filter_parameters_literals_and_value_predicates_join_graph_and_plann
     let pred_a = super::super::WorthQueryInstalledGraphReadContract::compile(
         &definition(ApplicationQueryOrderingDirection::Descending, "sequence")
             .where_equal_value(
-                AccountId::at("AccountId"),
+                select_field::<_, _, _, u64, _, _>(
+                    super::QueryTestSchema,
+                    super::Account,
+                    super::AccountFacts,
+                    "AccountId",
+                ),
                 ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(7).unwrap(),
             )
             .into_erased(),
@@ -134,7 +169,12 @@ fn optional_filter_parameters_literals_and_value_predicates_join_graph_and_plann
     let pred_b = super::super::WorthQueryInstalledGraphReadContract::compile(
         &definition(ApplicationQueryOrderingDirection::Descending, "sequence")
             .where_equal_value(
-                AccountId::at("AccountId"),
+                select_field::<_, _, _, u64, _, _>(
+                    super::QueryTestSchema,
+                    super::Account,
+                    super::AccountFacts,
+                    "AccountId",
+                ),
                 ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(8).unwrap(),
             )
             .into_erased(),

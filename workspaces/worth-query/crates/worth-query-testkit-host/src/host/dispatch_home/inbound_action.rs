@@ -6,6 +6,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*,
     application_schema::{
@@ -27,13 +28,15 @@ type Number = FieldSelection<
 pub struct InboundNoticeBinding<Op = InboundNotice>(std::marker::PhantomData<Op>);
 impl<Op> ApplicationMutationAdmissionBinding<DispatchHomeSchema> for InboundNoticeBinding<Op>
 where
-    Op: ApplicationOperationMarkerIdentity<DispatchHomeSchema, InputBinding = BalanceValueBinding> + 'static,
+    Op: ApplicationOperationMarkerIdentity<DispatchHomeSchema, InputBinding = BalanceValueBinding>
+        + 'static,
 {
     type Admission = ApplicationConventionalAdmission;
 }
 impl<Op> ApplicationMutationBinding<DispatchHomeSchema> for InboundNoticeBinding<Op>
 where
-    Op: ApplicationOperationMarkerIdentity<DispatchHomeSchema, InputBinding = BalanceValueBinding> + 'static,
+    Op: ApplicationOperationMarkerIdentity<DispatchHomeSchema, InputBinding = BalanceValueBinding>
+        + 'static,
 {
     type Input = u64;
     type InputBinding = BalanceValueBinding;
@@ -57,7 +60,12 @@ where
         "worth.query.host.dispatch-home.inbound-notice-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = Op::IDENTIFIER;
     fn scope_field() -> Number {
-        Number::at("AccountNumber")
+        select_field::<_, _, _, String, _, _>(
+            super::schema::HomeRecords,
+            super::schema::Account,
+            super::schema::AccountIdentity,
+            "AccountNumber",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         DispatchHomeSchema,
@@ -72,7 +80,8 @@ where
 }
 impl<Op> Registration<DispatchHomeSchema> for InboundNoticeBinding<Op>
 where
-    Op: ApplicationOperationMarkerIdentity<DispatchHomeSchema, InputBinding = BalanceValueBinding> + 'static,
+    Op: ApplicationOperationMarkerIdentity<DispatchHomeSchema, InputBinding = BalanceValueBinding>
+        + 'static,
 {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<DispatchHomeSchema>,
@@ -106,14 +115,23 @@ impl ApplicationMutationIntent<DispatchHomeSchema> for InboundNoticeIntent {
         &self.0
     }
     fn scope_binding(&self) -> NotifyScope {
-        NotifyScope::new(Number::at("AccountNumber"), "account-001".to_owned())
+        NotifyScope::new(
+            select_field::<_, _, _, String, _, _>(
+                super::schema::HomeRecords,
+                super::schema::Account,
+                super::schema::AccountIdentity,
+                "AccountNumber",
+            ),
+            "account-001".to_owned(),
+        )
     }
 }
 
 pub struct InboundNoticeHandler(pub Arc<AtomicUsize>);
 impl<Op> OperationHandler<DispatchHomeSchema, InboundNoticeBinding<Op>> for InboundNoticeHandler
 where
-    Op: ApplicationOperationMarkerIdentity<DispatchHomeSchema, InputBinding = BalanceValueBinding> + 'static,
+    Op: ApplicationOperationMarkerIdentity<DispatchHomeSchema, InputBinding = BalanceValueBinding>
+        + 'static,
     BalanceNoticeEffect: OperationEmits<Op>,
 {
     fn declared_durable_capabilities() -> Option<&'static [WorthQueryOperationDurableCapability]> {
@@ -139,7 +157,9 @@ where
     ) -> Result<u64, HandlerFailure<()>> {
         match writer.emit_external(BalanceNoticeEffect::reference(), *value) {
             Ok(()) => Ok(*value),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

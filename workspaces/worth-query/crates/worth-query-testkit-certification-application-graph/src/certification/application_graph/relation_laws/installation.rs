@@ -1,6 +1,7 @@
 //! Ordinary installation, bootstrap authority and authenticated native mutations.
 pub use super::{operation::*, program::GraphProgram, schema::*};
 pub use std::marker::PhantomData;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryRequestScope, application_entry::*,
     application_installation::*, declaration::application_program::*,
@@ -75,8 +76,10 @@ pub(super) fn seed_graph<L: LawPolicy>(
     }
     for leaf in 0..leaves {
         graph.bind_entity(
-            WorthQueryApplicationEntitySeed::new(Leaf::reference(), leaf_key::<L>(leaf))
-                .field(LeafKey::at("LeafKey"), leaf),
+            WorthQueryApplicationEntitySeed::new(Leaf::reference(), leaf_key::<L>(leaf)).field(
+                select_field::<_, _, _, u64, _, _>(UnrestrictedRecords, Leaf, LeafFacts, "LeafKey"),
+                leaf,
+            ),
         )?;
     }
     for (index, &(source, target)) in feeds.iter().enumerate() {

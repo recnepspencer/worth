@@ -1,6 +1,8 @@
 //! Source and indexed query project the same required child of an optional parent.
 use super::super::query::{Parameters, ParametersBinding};
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Row {
     pub key: String,
@@ -15,10 +17,26 @@ pub struct ProbeSlot;
 worth_query_portable_type!(KeySlot=>"optional-content.key-slot.v1");
 worth_query_portable_type!(ContentSlot=>"optional-content.content-slot.v1");
 pub fn key<Q>() -> ApplicationQueryResultFieldRef<Q, KeySlot, Schema, Key> {
-    ApplicationQueryResultFieldRef::new("key", Key::at("Key"))
+    ApplicationQueryResultFieldRef::new(
+        "key",
+        select_field::<_, _, _, String, _, _>(
+            ContentModel,
+            Record,
+            crate::content_door::Identity,
+            "Key",
+        ),
+    )
 }
 pub fn content<Q>() -> ApplicationQueryOptionalAspectFieldRef<Q, ContentSlot, Schema, Values> {
-    ApplicationQueryOptionalAspectFieldRef::new("samples", Values::at("Values"))
+    ApplicationQueryOptionalAspectFieldRef::new(
+        "samples",
+        select_field::<_, _, _, <Values as RecordSelection>::Value, _, _>(
+            ContentModel,
+            Record,
+            Samples,
+            "Values",
+        ),
+    )
 }
 fn base<Q: ApplicationQueryMarkerIdentity<Schema, ResultBinding = RowBinding>>(
     reference: ApplicationQueryReference<Schema, Q, Parameters, Row, Record>,
@@ -88,7 +106,7 @@ fn find_root(input: Find) -> String {
 }
 worth_query_query_binding!(pub SourceBinding for ReadSource,schema Schema,identity "optional-content.source-binding.v1",input SourceInput,query OptionalSourceQuery,parameters ParametersBinding=>|_|ApplicationQueryParameterSet::new(),result RowBinding,
  principal Actor,mapping Mapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,
- scope Key,field Key::at("Key"),value source_root,limits results 32);
+ scope Key,field select_field::<_, _, _, String, _, _>(ContentModel, Record, crate::content_door::Identity, "Key"),value source_root,limits results 32);
 worth_query_query_binding!(pub FindBinding for Find,schema Schema,identity "optional-content.find-binding.v1",input FindInput,query OptionalFindQuery,parameters ParametersBinding=>|_|ApplicationQueryParameterSet::new().bind(probe(),0u64).unwrap(),result RowBinding,
  principal Actor,mapping Mapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,
- scope Key,field Key::at("Key"),value find_root,limits results 32);
+ scope Key,field select_field::<_, _, _, String, _, _>(ContentModel, Record, crate::content_door::Identity, "Key"),value find_root,limits results 32);

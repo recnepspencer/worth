@@ -1,6 +1,8 @@
 //! Exclusive holders survive retirement of their optional current snapshots.
 pub use super::super::schema::*;
 pub use std::num::NonZeroUsize;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_decl::facade::{
     worth_query_operation_creates, worth_query_operation_deletes, worth_query_operation_links,
     worth_query_operation_unlinks,
@@ -51,7 +53,12 @@ pub fn declare<const M: u64>(
                         .create_in_scope(Snapshot::reference(), "snapshot")
                         .unwrap()
                         .initialize_input(
-                            SnapshotIdentity::at("SnapshotIdentity"),
+                            select_field::<_, _, _, u64, _, _>(
+                                BodyModel,
+                                Snapshot,
+                                SnapshotFacts,
+                                "SnapshotIdentity",
+                            ),
                             "retention_days",
                         )
                         .unwrap()
@@ -64,7 +71,12 @@ pub fn declare<const M: u64>(
         )
         .operation_read_field(
             ReplaceSelection::reference(),
-            AuditIdentityField::at("AuditIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                BodyModel,
+                Audit,
+                AuditFacts,
+                "AuditIdentityField",
+            ),
         )
         .operation_projection_work_budget(ReplaceSelection::reference(), 64)
         .application_mutation_binding::<super::binding::ReplaceBinding<M>>()
@@ -77,12 +89,22 @@ pub fn body<const M: u64>(
     let body = SetRetention::reference::<DocumentRetentionSchema<M>>().body();
     let body = if M == 124 {
         body.set_optional_input(
-            DocumentDraftNoteField::at("DocumentDraftNoteField"),
+            select_field::<_, _, _, <DocumentDraftNoteField as RecordSelection>::Value, _, _>(
+                BodyModel,
+                Document,
+                DocumentDraftFacts,
+                "DocumentDraftNoteField",
+            ),
             "identity",
         )
         .unwrap()
         .retire_owned_selections_on_input_change(
-            DocumentDraftNoteField::at("DocumentDraftNoteField"),
+            select_field::<_, _, _, <DocumentDraftNoteField as RecordSelection>::Value, _, _>(
+                BodyModel,
+                Document,
+                DocumentDraftFacts,
+                "DocumentDraftNoteField",
+            ),
             "identity",
             OwnedRows::reference(),
             CurrentSelection::reference(),
@@ -91,7 +113,12 @@ pub fn body<const M: u64>(
         .unwrap()
     } else {
         body.retire_owned_selections_on_input_change(
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(
+                BodyModel,
+                Document,
+                DocumentFacts,
+                "DocumentRetentionField",
+            ),
             "retention_days",
             OwnedRows::reference(),
             CurrentSelection::reference(),
@@ -101,7 +128,12 @@ pub fn body<const M: u64>(
     };
     let body = if M == 122 {
         body.retire_owned_selections_on_input_change(
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(
+                BodyModel,
+                Document,
+                DocumentFacts,
+                "DocumentRetentionField",
+            ),
             "retention_days",
             OwnedRows::reference(),
             AlternateSelection::reference(),
@@ -112,22 +144,43 @@ pub fn body<const M: u64>(
         body
     };
     body.assign_input(
-        DocumentRetentionField::at("DocumentRetentionField"),
-        worth_query_host::facade::declaration::application_schema::InputMember::required("retention_days", |input: &SetRetentionInput| &input.retention_days),
+        select_field::<_, _, _, u64, _, _>(
+            BodyModel,
+            Document,
+            DocumentFacts,
+            "DocumentRetentionField",
+        ),
+        worth_query_host::facade::declaration::application_schema::InputMember::required(
+            "retention_days",
+            |input: &SetRetentionInput| &input.retention_days,
+        ),
     )
     .unwrap()
     .create_in_scope(Audit::reference(), "audit")
     .unwrap()
-    .initialize_input(AuditIdentityField::at("AuditIdentityField"), "identity")
+    .initialize_input(
+        select_field::<_, _, _, String, _, _>(BodyModel, Audit, AuditFacts, "AuditIdentityField"),
+        "identity",
+    )
     .unwrap()
     .initialize_input(
-        AuditRetentionField::at("AuditRetentionField"),
+        select_field::<_, _, _, u64, _, _>(BodyModel, Audit, AuditFacts, "AuditRetentionField"),
         "retention_days",
     )
     .unwrap()
     .initialize_from_scope(
-        DocumentRetentionField::at("DocumentRetentionField"),
-        AuditPriorRetentionField::at("AuditPriorRetentionField"),
+        select_field::<_, _, _, u64, _, _>(
+            BodyModel,
+            Document,
+            DocumentFacts,
+            "DocumentRetentionField",
+        ),
+        select_field::<_, _, _, u64, _, _>(
+            BodyModel,
+            Audit,
+            AuditFacts,
+            "AuditPriorRetentionField",
+        ),
     )
     .unwrap()
     .link_from_scope(DocumentMembers::reference(), "audit-owner")

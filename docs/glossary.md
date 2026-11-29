@@ -204,7 +204,7 @@ explained). Rust names are given where a type embodies the term.
 **Contribution**
 : One named slice of an application schema, plus the host setup it needs:
   handlers, invariants, and conditional nodes
-  (`worth_query_application_contribution!`, `WorthQueryApplicationContribution`).
+  (`worth_query_application_program!`, `WorthQueryApplicationContribution`).
   A program lists the contributions it installs.
   **See** [Build an Application §2](build-an-application.md#2-declare-the-schema-and-its-contributions).
 

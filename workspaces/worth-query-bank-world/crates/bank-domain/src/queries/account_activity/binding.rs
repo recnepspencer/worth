@@ -1,4 +1,6 @@
+use crate::schema::{Account, AccountRecords, Identity};
 use crate::schema::{AccountIdentity, BankSchema};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use super::{
     AccountActivityLiveCause, AccountActivityQuery, AccountActivityQueryParametersBinding,
@@ -19,7 +21,7 @@ worth_query_decl::facade::worth_query_query_binding!(
     parameters AccountActivityQueryParametersBinding => |_| worth_query_decl::facade::application_query::ApplicationQueryParameterSet::new(),
     result AccountActivityQueryResultBinding,
     scope AccountIdentity,
-    field AccountIdentity::at("AccountIdentity"),
+    field select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(AccountRecords, Account, Identity, "AccountIdentity"),
     value AccountActivityRequest::account,
     limits results 1_024
 );

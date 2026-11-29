@@ -11,6 +11,8 @@ use bank_domain::schema::{
     BankSchema, JournalEntry, JournalPosting, JournalPurpose, Posting, PostingAccount,
     PostingAmount, Purpose,
 };
+use bank_domain::schema::{JournalState, PaymentRecords, PostingValue};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::application_invariants::{
     CustomInvariantLeaseBudget, WorthQueryApplicationInvariantContext,
     WorthQueryApplicationInvariantEntity, WorthQueryApplicationInvariantEntityBinding,
@@ -28,16 +30,46 @@ pub(super) fn resolve_rule(
             .typed_entity(JournalEntry::reference())
             .ok_or("missing bank journal entity")?,
         journal_purpose: resolver
-            .typed_field(JournalPurpose::at("JournalPurpose"))
+            .typed_field(select_field::<
+                _,
+                _,
+                _,
+                <JournalPurpose as RecordSelection>::Value,
+                _,
+                _,
+            >(
+                PaymentRecords,
+                JournalEntry,
+                JournalState,
+                "JournalPurpose",
+            ))
             .ok_or("missing bank journal purpose field")?,
         journal_posting: resolver
             .typed_relation(JournalPosting::reference())
             .ok_or("missing bank journal-posting relation")?,
         posting_amount: resolver
-            .typed_field(PostingAmount::at("PostingAmount"))
+            .typed_field(select_field::<
+                _,
+                _,
+                _,
+                <PostingAmount as RecordSelection>::Value,
+                _,
+                _,
+            >(
+                PaymentRecords, Posting, PostingValue, "PostingAmount"
+            ))
             .ok_or("missing bank posting amount field")?,
         posting_purpose: resolver
-            .typed_field(Purpose::at("Purpose"))
+            .typed_field(select_field::<
+                _,
+                _,
+                _,
+                <Purpose as RecordSelection>::Value,
+                _,
+                _,
+            >(
+                PaymentRecords, Posting, PostingValue, "Purpose"
+            ))
             .ok_or("missing bank posting purpose field")?,
         posting_account: resolver
             .typed_relation(PostingAccount::reference())

@@ -1,4 +1,5 @@
 //! Schema and source query for Directory Home optional-aspect absence reopen courts.
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::{
     fragment::{self, *},
     *,
@@ -262,16 +263,31 @@ impl OperatorPrincipalBinding {
             "OperatorPrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, WorthQueryExternalPrincipalIdentity, _, _>(
+                        Records,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatusField::at("MappingStatusField"),
+                    select_field::<_, _, _, WorthQueryPrincipalMappingStatus, _, _>(
+                        Records,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatusField",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentityField::at("PrincipalIdentityField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        Records,
+                        Principal,
+                        PrincipalFacts,
+                        "PrincipalIdentityField",
+                    ),
                 ),
             },
         )
@@ -289,7 +305,10 @@ worth_query_application_query!(pub AnchorQuery for OptionalAspectSchema, identit
     parameters QueryParamsBinding, result KeyRowBinding, scope Anchor => "Anchor", name "anchor_key");
 pub fn key_field(
 ) -> ApplicationQueryResultFieldRef<AnchorQuery, KeySlot, OptionalAspectSchema, AnchorKey> {
-    ApplicationQueryResultFieldRef::new("key", AnchorKey::at("AnchorKey"))
+    ApplicationQueryResultFieldRef::new(
+        "key",
+        select_field::<_, _, _, String, _, _>(Records, Anchor, AnchorFacts, "AnchorKey"),
+    )
 }
 pub fn anchor_query_definition(
 ) -> ApplicationQueryDefinitionBuilder<OptionalAspectSchema, AnchorQuery, QueryParams, KeyRow, Anchor>
@@ -342,7 +361,7 @@ impl ApplicationQueryBinding<OptionalAspectSchema> for AnchorReadBinding {
     const IDENTITY: &'static str = "optional-aspect-reopen.anchor-read-binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> AnchorKey {
-        AnchorKey::at("AnchorKey")
+        select_field::<_, _, _, String, _, _>(Records, Anchor, AnchorFacts, "AnchorKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         OptionalAspectSchema,
@@ -361,6 +380,9 @@ impl ApplicationQueryIntent<OptionalAspectSchema> for ReadAnchor {
         ApplicationQueryParameterSet::new()
     }
     fn into_scope(self) -> AnchorScope {
-        AnchorScope::new(AnchorKey::at("AnchorKey"), self.key)
+        AnchorScope::new(
+            select_field::<_, _, _, String, _, _>(Records, Anchor, AnchorFacts, "AnchorKey"),
+            self.key,
+        )
     }
 }

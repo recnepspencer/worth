@@ -1,6 +1,8 @@
 //! A touched-record rule exercises proposed content independently of Source scope.
 use super::super::*;
 use std::sync::{atomic::Ordering, Arc};
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::application_invariants::*;
 pub struct CheckContent;
 impl ApplicationInvariantMarkerIdentity<Schema> for CheckContent {
@@ -37,7 +39,14 @@ pub fn resolve(
         entity: resolver
             .typed_entity(Record::reference())
             .ok_or("missing content record")?,
-        key: resolver.typed_field(Key::at("Key")).ok_or("missing key")?,
+        key: resolver
+            .typed_field(select_field::<_, _, _, String, _, _>(
+                ContentModel,
+                Record,
+                crate::content_door::Identity,
+                "Key",
+            ))
+            .ok_or("missing key")?,
         calls,
     })
 }
@@ -92,7 +101,18 @@ impl WorthQueryApplicationInvariantRule<Schema> for Rule {
 
             if self.calls.reader_impostor.load(Ordering::SeqCst) != 0 {
                 assert!(matches!(
-                    view.content(entity, content_field(Values::at("Values"), codec::Impostor)),
+                    view.content(
+                        entity,
+                        content_field(
+                            select_field::<_, _, _, <Values as RecordSelection>::Value, _, _>(
+                                ContentModel,
+                                Record,
+                                Samples,
+                                "Values"
+                            ),
+                            codec::Impostor
+                        )
+                    ),
                     Err(ContentReadDenial::BindingContractMismatch)
                 ));
                 return Ok(WorthQueryApplicationInvariantVerdict::Pass);

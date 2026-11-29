@@ -27,7 +27,7 @@ worth_query_mutation_binding!(pub Binding for Mode, schema Schema,
     idempotency u64, identity "class-read-cost.command.v1", decision Decision, denial Refusal,
     handler identity "class-read-cost.handler.v1", program required, outputs NoApplicationMutationOutputs,
     principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope Key, field Key::at("Key"), value scope,
+    scope Key, field select_field::<_, _, _, String, _, _>(ClassModel, Record, Identity, "Key"), value scope,
 );
 pub struct Decision {
     target: WorthQueryInvariantMutationTarget<Schema, Record>,
@@ -39,9 +39,18 @@ impl ApplicationDeclaredOperation<Schema> for CopySelected {
     ) -> ApplicationSchemaDeclarationBuilder<Schema> {
         schema = schema
             .operation_projection_work_budget(Self::reference(), 32)
-            .operation_read_field(Self::reference(), Key::at("Key"))
-            .operation_read_field(Self::reference(), Sink::at("Sink"))
-            .operation_write(Self::reference(), Sink::at("Sink"));
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(ClassModel, Record, Identity, "Key"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(ClassModel, Record, Identity, "Sink"),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(ClassModel, Record, Identity, "Sink"),
+            );
         schema = class_access::grant(schema);
         schema
     }
@@ -54,10 +63,29 @@ impl OperationHandler<Schema, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
     ) -> Result<Decision, HandlerFailure<Denial>> {
         let result = (|| {
-            let root = reader.resolve_entity(Key::at("Key"), "record".to_owned())?;
+            let root = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(ClassModel, Record, Identity, "Key"),
+                "record".to_owned(),
+            )?;
             let value = match mode {
-                Mode::Present => reader.field(&root, Value3::at("value"))?,
-                Mode::Absent => reader.field(&root, Value1::at("value"))?,
+                Mode::Present => reader.field(
+                    &root,
+                    select_field::<_, _, _, u64, _, _>(
+                        ClassModel,
+                        Record,
+                        classes::Class3,
+                        "value",
+                    ),
+                )?,
+                Mode::Absent => reader.field(
+                    &root,
+                    select_field::<_, _, _, u64, _, _>(
+                        ClassModel,
+                        Record,
+                        classes::Class1,
+                        "value",
+                    ),
+                )?,
                 Mode::Discover => {
                     let mut found = None;
                     let mut count = 0;
@@ -71,7 +99,10 @@ impl OperationHandler<Schema, Binding> for Handler {
             let Some(value) = value else {
                 return Ok(Err(Denial::Absent));
             };
-            reader.field(&root, Sink::at("Sink"))?;
+            reader.field(
+                &root,
+                select_field::<_, _, _, u64, _, _>(ClassModel, Record, Identity, "Sink"),
+            )?;
             Ok(Ok(Decision {
                 target: reader.mutation_target(&root)?,
                 value,
@@ -89,12 +120,18 @@ impl OperationHandler<Schema, Binding> for Handler {
         decision: Decision,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
     ) -> Result<Copied, HandlerFailure<Denial>> {
-        let result = writer
-            .projected_entity(&decision.target)
-            .and_then(|root| writer.write_field(&root, Sink::at("Sink"), decision.value));
+        let result = writer.projected_entity(&decision.target).and_then(|root| {
+            writer.write_field(
+                &root,
+                select_field::<_, _, _, u64, _, _>(ClassModel, Record, Identity, "Sink"),
+                decision.value,
+            )
+        });
         match result {
             Ok(()) => Ok(Copied(decision.value)),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

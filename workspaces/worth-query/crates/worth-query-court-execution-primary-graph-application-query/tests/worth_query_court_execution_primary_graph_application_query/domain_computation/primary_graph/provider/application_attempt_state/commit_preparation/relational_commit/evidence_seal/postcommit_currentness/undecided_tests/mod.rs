@@ -4,6 +4,7 @@ use worth_foundational::facade::AspectFieldLocator;
 use worth_foundational::facade::CanonicalFieldPath;
 use worth_foundational::facade::FieldKey;
 use worth_foundational::facade::LocatorAuthority;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 use crate::domain_computation::primary_graph::provider::application_attempt_state::commit_preparation::relational_commit::evidence_seal::postcommit_currentness::tests::account_note;
 use crate::domain_computation::primary_graph::provider::application_attempt_state::commit_preparation::relational_commit::evidence_seal::postcommit_currentness::tests::planned;
@@ -16,7 +17,6 @@ use worth_query_execution::facade::application_inspection::OwnEffectOnReads;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::provider::application_attempt_state::commit_preparation::relational_commit::evidence_seal::postcommit_currentness::RebasedSourceFacts;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::fact::WorthQueryApplicationObservedFact;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountIdentity;
 
 /// A source read's comparison is granted the most it can cost, so only one
 /// that cannot answer leaves the commit's own effect undecidable.
@@ -34,7 +34,7 @@ fn only_a_comparison_that_cannot_answer_is_undecidable() {
         .primary_graph_for_test()
         .unwrap()
         .layout_for_test())
-    .entity_kind_for_test(AccountIdentity::at("AccountIdentity").entity())
+    .entity_kind_for_test(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity").entity())
     .unwrap();
     let read = world
         .application

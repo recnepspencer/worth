@@ -74,7 +74,11 @@ pub fn initial<S: Scenario>(
         Occurrence::<S::Boundary>::reference(),
         WorthQueryApplicationEntityKey::new("own-orbit-member").unwrap(),
     )?;
-    writer.initialize_field(&own, Number::<S::Boundary>::at("Number"), 0)?;
+    writer.initialize_field(
+        &own,
+        crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+        0,
+    )?;
     writer.link(Next::reference(), "own-self-loop", &own, &own)?;
     writer.create_member::<InitialNodes<S>>("0", &own)
 }
@@ -101,7 +105,10 @@ pub fn read<S: Scenario>(
             own.map(|own| reader.mutation_target(own)).transpose()?,
         ));
     }
-    let foreign = reader.resolve_entity(Number::<S::Boundary>::at("Number"), 1)?;
+    let foreign = reader.resolve_entity(
+        crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+        1,
+    )?;
     let join = value == Some(JOIN_ORBIT);
     if !join {
         let orbit = reader

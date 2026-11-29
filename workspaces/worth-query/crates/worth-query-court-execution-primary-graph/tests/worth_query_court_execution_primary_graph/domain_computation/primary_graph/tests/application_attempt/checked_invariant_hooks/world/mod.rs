@@ -1,4 +1,5 @@
 //! Install the proof's declared application rule and seed its authorized account.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::checked_invariant_hooks::accounting_rule::AccountingRule;
 use crate::domain_computation::primary_graph::tests::application_attempt::checked_invariant_hooks::accounting_rule::HookAccounting;
 use crate::domain_computation::primary_graph::tests::application_attempt::checked_invariant_hooks::schema::*;
@@ -84,10 +85,23 @@ pub fn install<const CHECKED: bool>(rule: AccountingRule<CHECKED>) -> World {
                     WorthQueryApplicationEntityKey::new("account-1").unwrap(),
                 )
                 .field(
-                    AccountIdentity::at("AccountIdentity"),
+                    select_field::<_, _, _, String, _, _>(
+                        HookSchemaRecords,
+                        Account,
+                        AccountPolicy,
+                        "AccountIdentity",
+                    ),
                     "account-1".to_owned(),
                 )
-                .field(AccountStatus::at("AccountStatus"), "open".to_owned()),
+                .field(
+                    select_field::<_, _, _, String, _, _>(
+                        HookSchemaRecords,
+                        Account,
+                        AccountPolicy,
+                        "AccountStatus",
+                    ),
+                    "open".to_owned(),
+                ),
             )
             .unwrap();
         bootstrap

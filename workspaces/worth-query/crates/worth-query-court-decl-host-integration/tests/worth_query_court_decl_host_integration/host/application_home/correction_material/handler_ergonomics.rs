@@ -5,6 +5,8 @@ use super::*;
 use worth_foundational::facade::{
     DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{application_program::*, application_schema::*};
 use worth_query_host::facade::{
     application_contribution::*, application_entry::WorthQueryApplicationRequestExt,
@@ -29,8 +31,8 @@ impl QuestionMarkEditHandler {
         WorthQueryInvariantMutationTarget<model::schema::NumericSchema, model::schema::Number>,
         HandlerExecutionDenial,
     > {
-        let entity = reader.resolve_entity(model::schema::Key::at("Key"), input.key.clone())?;
-        let _previous = reader.field(&entity, model::schema::Primary::at("Primary"))?;
+        let entity = reader.resolve_entity(select_field::<_, _, _, String, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumberFacts, "Key"), input.key.clone())?;
+        let _previous = reader.field(&entity, select_field::<_, _, _, <model::schema::Primary as RecordSelection>::Value, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumberFacts, "Primary"))?;
         let _outgoing = reader.relations_from(
             model::authored_identity_model::AuthoredReference::reference(),
             &entity,
@@ -53,7 +55,7 @@ impl QuestionMarkEditHandler {
         };
         writer.write_field(
             &entity,
-            model::schema::Primary::at("Primary"),
+            select_field::<_, _, _, <model::schema::Primary as RecordSelection>::Value, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumberFacts, "Primary"),
             model::schema::Counter(next),
         )?;
         Ok(model::edit::Edited)
@@ -79,7 +81,8 @@ impl OperationHandler<model::schema::NumericSchema, model::edit::EditBinding>
         WorthQueryInvariantMutationTarget<model::schema::NumericSchema, model::schema::Number>,
         HandlerFailure<model::edit::MissingValue>,
     > {
-        self.decide_target(input, reader).map_err(|cause| HandlerFailure::Execution(cause.into()))
+        self.decide_target(input, reader)
+            .map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 
     fn build_candidate(
@@ -91,7 +94,8 @@ impl OperationHandler<model::schema::NumericSchema, model::edit::EditBinding>
         >,
         writer: &mut CandidateWriter<'_, model::schema::NumericSchema, model::edit::EditBinding>,
     ) -> Result<model::edit::Edited, HandlerFailure<model::edit::MissingValue>> {
-        self.apply_write(input, decision, writer).map_err(|cause| HandlerFailure::Execution(cause.into()))
+        self.apply_write(input, decision, writer)
+            .map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 }
 

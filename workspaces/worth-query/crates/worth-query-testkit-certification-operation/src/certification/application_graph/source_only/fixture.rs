@@ -1,5 +1,6 @@
 //! A separately authored no-output program preserves the canonical retention programs.
 pub use super::{host, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     application_entry::*, declaration::application_operation::*,
     declaration::application_program::*, declaration::application_schema::*,
@@ -24,7 +25,7 @@ impl ApplicationMutationIntent<SourceOnlyRetentionSchema> for OriginalRetention 
         &self,
     ) -> <SetRetentionBinding as ApplicationMutationBinding<SourceOnlyRetentionSchema>>::ScopeBinding
     {
-        <SetRetentionBinding as ApplicationMutationBinding<SourceOnlyRetentionSchema>>::ScopeBinding::new(DocumentIdentityField::at("DocumentIdentityField"), self.input.identity.clone())
+        <SetRetentionBinding as ApplicationMutationBinding<SourceOnlyRetentionSchema>>::ScopeBinding::new(select_field::<_, _, _, String, _, _>(RetentionModel, Document, DocumentFacts, "DocumentIdentityField"), self.input.identity.clone())
     }
 }
 pub struct RetentionCompletion;
@@ -91,7 +92,12 @@ pub fn operation_with_expected(
 ) -> Operation {
     let conditions = TypedMutationPreconditions::new()
         .expect_fact(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             ApplicationEncodedScalarValue::try_new(expected.to_owned()).unwrap(),
         )
         .unwrap();

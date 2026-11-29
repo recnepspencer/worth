@@ -1,5 +1,7 @@
 //! Installs the real literal-body fixture and retains its projection owner.
 pub use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 #[path = "installation/admission_time.rs"]
 
 pub fn install<const DESTINATION: u64>() -> WorthQueryProgramApplicationRuntime<
@@ -118,7 +120,15 @@ fn seed_body_graph<const DESTINATION: u64>(
                 genesis::declaration::Tenant::reference(),
                 WorthQueryApplicationEntityKey::new("static-tenant").unwrap(),
             )
-            .field(genesis::declaration::TenantIdentity::at("TenantIdentity"), 1),
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    BodyModel,
+                    Tenant,
+                    TenantFacts,
+                    "TenantIdentity",
+                ),
+                1,
+            ),
         )?;
         return Ok(());
     }
@@ -127,24 +137,60 @@ fn seed_body_graph<const DESTINATION: u64>(
         WorthQueryApplicationEntityKey::new("body-document").unwrap(),
     )
     .field(
-        DocumentIdentityField::at("DocumentIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            BodyModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        ),
         DOCUMENT_IDENTITY.to_owned(),
     )
-    .field(DocumentRetentionField::at("DocumentRetentionField"), 7)
-    .field(DocumentAuditSourceField::at("DocumentAuditSourceField"), 7);
+    .field(
+        select_field::<_, _, _, u64, _, _>(
+            BodyModel,
+            Document,
+            DocumentFacts,
+            "DocumentRetentionField",
+        ),
+        7,
+    )
+    .field(
+        select_field::<_, _, _, u64, _, _>(
+            BodyModel,
+            Document,
+            DocumentFacts,
+            "DocumentAuditSourceField",
+        ),
+        7,
+    );
     let document = if matches!(DESTINATION, 113 | 116) {
         document.field(
-            DocumentDraftNoteField::at("DocumentDraftNoteField"),
+            select_field::<_, _, _, <DocumentDraftNoteField as RecordSelection>::Value, _, _>(
+                BodyModel,
+                Document,
+                DocumentDraftFacts,
+                "DocumentDraftNoteField",
+            ),
             DOCUMENT_IDENTITY.to_owned().into(),
         )
     } else if matches!(DESTINATION, 25 | 26 | 29) {
         document.field(
-            DocumentDraftNoteField::at("DocumentDraftNoteField"),
+            select_field::<_, _, _, <DocumentDraftNoteField as RecordSelection>::Value, _, _>(
+                BodyModel,
+                Document,
+                DocumentDraftFacts,
+                "DocumentDraftNoteField",
+            ),
             "active".to_owned().into(),
         )
     } else if DESTINATION == 28 {
         document.field(
-            DocumentDraftNoteField::at("DocumentDraftNoteField"),
+            select_field::<_, _, _, <DocumentDraftNoteField as RecordSelection>::Value, _, _>(
+                BodyModel,
+                Document,
+                DocumentDraftFacts,
+                "DocumentDraftNoteField",
+            ),
             String::new().into(),
         )
     } else {

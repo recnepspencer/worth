@@ -1,4 +1,8 @@
+use crate::schema::{
+    CapabilityGrant, CapabilityGrantRecord, EstateCase, EstateCaseRecord, EstateRecords,
+};
 use std::num::NonZeroU64;
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use worth_foundational::facade::{BoundaryProtocolIdentity, BoundaryProtocolVersion};
 use worth_query_decl::facade::{
@@ -41,7 +45,17 @@ macro_rules! relation_dimension {
 
 macro_rules! field_dimension {
     (field) => {
-        ApplicationCapabilityFieldDimension::bound(CapabilityDisclosureField::at(
+        ApplicationCapabilityFieldDimension::bound(select_field::<
+            _,
+            _,
+            _,
+            <CapabilityDisclosureField as RecordSelection>::Value,
+            _,
+            _,
+        >(
+            EstateRecords,
+            CapabilityGrant,
+            CapabilityGrantRecord,
             "CapabilityDisclosureField",
         ))
         .unwrap()
@@ -53,7 +67,17 @@ macro_rules! field_dimension {
 
 macro_rules! magnitude_dimension {
     (magnitude) => {
-        ApplicationCapabilityMagnitudeDimension::bound(CapabilityAmountCeilingField::at(
+        ApplicationCapabilityMagnitudeDimension::bound(select_field::<
+            _,
+            _,
+            _,
+            <CapabilityAmountCeilingField as RecordSelection>::Value,
+            _,
+            _,
+        >(
+            EstateRecords,
+            CapabilityGrant,
+            CapabilityGrantRecord,
             "CapabilityAmountCeilingField",
         ))
         .expect("owned record selection is valid")
@@ -276,7 +300,12 @@ fn target(
 ) -> ApplicationCapabilityTargetDefinition {
     ApplicationCapabilityTargetDefinition::new(
         ApplicationCapabilityValueBinding::new(
-            CapabilityOperationField::at("CapabilityOperationField"),
+            select_field::<_, _, _, <CapabilityOperationField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                CapabilityGrant,
+                CapabilityGrantRecord,
+                "CapabilityOperationField",
+            ),
             crate::schema::encoded_bank_value(action),
         )
         .unwrap(),
@@ -284,7 +313,12 @@ fn target(
         relation,
         field,
         ApplicationCapabilityValueBinding::new(
-            CapabilityPurposeField::at("CapabilityPurposeField"),
+            select_field::<_, _, _, <CapabilityPurposeField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                CapabilityGrant,
+                CapabilityGrantRecord,
+                "CapabilityPurposeField",
+            ),
             crate::schema::encoded_bank_value(purpose),
         )
         .unwrap(),
@@ -299,29 +333,23 @@ fn constraints(
         ApplicationCapabilityCardinalityDimension::One,
         ApplicationCapabilityCurrentnessDefinition::new(
             ApplicationCapabilityValueBinding::new(
-                CapabilityGrantStatusField::at("CapabilityGrantStatusField"),
+                select_field::<_, _, _, <CapabilityGrantStatusField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityGrantStatusField"),
                 crate::schema::encoded_bank_value(CapabilityGrantStatus::Active),
             )
             .unwrap(),
             ApplicationCapabilityWorkflowDefinition::new(
                 ApplicationCapabilityFieldBinding::from_reference(
-                    CapabilityWorkflowStageField::at("CapabilityWorkflowStageField"),
+                    select_field::<_, _, _, <CapabilityWorkflowStageField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityWorkflowStageField"),
                 )
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(EstateWorkflowStageField::at(
-                    "EstateWorkflowStageField",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, <EstateWorkflowStageField as RecordSelection>::Value, _, _>(EstateRecords, EstateCase, EstateCaseRecord, "EstateWorkflowStageField"))
                 .unwrap(),
             ),
             ApplicationCapabilityValidityDefinition::new(
                 ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                ApplicationCapabilityFieldBinding::from_reference(CapabilityValidFromField::at(
-                    "CapabilityValidFromField",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, <CapabilityValidFromField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityValidFromField"))
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(CapabilityValidThroughField::at(
-                    "CapabilityValidThroughField",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, <CapabilityValidThroughField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityValidThroughField"))
                 .unwrap(),
             ),
         ),
@@ -335,14 +363,14 @@ fn delegation() -> ApplicationCapabilityDelegationDefinition {
         ApplicationCapabilityRelationBinding::from_reference(CapabilityGrantor::reference()),
         ApplicationCapabilityRelationBinding::from_reference(CapabilityGrantee::reference()),
         ApplicationCapabilityFieldBinding::from_reference(
-            CapabilityDelegationLimitField::at("CapabilityDelegationLimitField"),
+            select_field::<_, _, _, <CapabilityDelegationLimitField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityDelegationLimitField"),
         ).unwrap(),
         EstateGrantChainProvenance::reference(),
     )
     .with_activation(ApplicationCapabilityDelegationActivationDefinition::new(
         DelegateEstateCapabilityOperation::reference(),
         ApplicationCapabilityFieldBinding::from_reference(
-            CapabilityGrantIdentityField::at("CapabilityGrantIdentityField"),
+            select_field::<_, _, _, <CapabilityGrantIdentityField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityGrantIdentityField"),
         ).unwrap(),
     )
     .with_context_relations([
@@ -354,10 +382,10 @@ fn delegation() -> ApplicationCapabilityDelegationDefinition {
     .with_revocation(ApplicationCapabilityRevocationDefinition::new(
         RevokeEstateCapabilityOperation::reference(),
         ApplicationCapabilityFieldBinding::from_reference(
-            CapabilityGrantIdentityField::at("CapabilityGrantIdentityField"),
+            select_field::<_, _, _, <CapabilityGrantIdentityField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityGrantIdentityField"),
         ).unwrap(),
         ApplicationCapabilityValueBinding::new(
-            CapabilityGrantStatusField::at("CapabilityGrantStatusField"),
+            select_field::<_, _, _, <CapabilityGrantStatusField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityGrantStatusField"),
             crate::schema::encoded_bank_value(CapabilityGrantStatus::Revoked),
         ).unwrap(),
     ))

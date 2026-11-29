@@ -3,12 +3,15 @@
 use super::*;
 
 mod posting {
+    use super::{AccessModel, Facts, Record};
+    use crate::facade::application_schema::fragment::select_field;
+
     crate::worth_query_access_fragment! {
         /// Every posting reads the record and reads and writes its value.
         value_posting {
             read_entities: [crate::application_schema::declared_operation::tests::Record];
-            read_fields: [crate::application_schema::declared_operation::tests::Value::at("Value")];
-            writes: [crate::application_schema::declared_operation::tests::Value::at("Value")];
+            read_fields: [select_field::<_, _, _, u64, _, _>(AccessModel, Record, Facts, "Value")];
+            writes: [select_field::<_, _, _, u64, _, _>(AccessModel, Record, Facts, "Value")];
         }
     }
     pub(crate) use value_posting;
@@ -17,7 +20,7 @@ mod posting {
         /// A nested include plus an expectation on the value it already reads.
         guarded_posting {
             include: [crate::application_schema::declared_operation::tests::fragments::posting::value_posting];
-            expects_version: [crate::application_schema::declared_operation::tests::Value::at("Value")];
+            expects_version: [select_field::<_, _, _, u64, _, _>(AccessModel, Record, Facts, "Value")];
         }
     }
     pub(crate) use guarded_posting;
@@ -26,10 +29,10 @@ mod posting {
         /// Overlaps `value_posting` on its field read and write.
         value_audit {
             read_fields: [
-                crate::application_schema::declared_operation::tests::Value::at("Value"),
-                crate::application_schema::declared_operation::tests::InheritedValue::at("InheritedValue"),
+                select_field::<_, _, _, u64, _, _>(AccessModel, Record, Facts, "Value"),
+                select_field::<_, _, _, u64, _, _>(AccessModel, Record, Facts, "InheritedValue"),
             ];
-            writes: [crate::application_schema::declared_operation::tests::Value::at("Value")];
+            writes: [select_field::<_, _, _, u64, _, _>(AccessModel, Record, Facts, "Value")];
             links: [crate::application_schema::declared_operation::tests::Children];
         }
     }
@@ -37,11 +40,12 @@ mod posting {
 }
 
 mod moves {
-    use super::super::{generic::Bound, Input, Record, Schema, Value};
+    use super::super::{generic::Bound, AccessModel, Facts, Input, Record, Schema};
+    use crate::facade::application_schema::fragment::select_field;
     crate::worth_query_operation!(pub(in super::super) Restock for Schema, input Input;
         access {
             include: [super::posting::guarded_posting, super::posting::value_audit];
-            read_fields: [Value::at("Value")];
+            read_fields: [select_field::<_, _, _, u64, _, _>(AccessModel, Record, Facts, "Value")];
             creates: [Record];
         }
     );

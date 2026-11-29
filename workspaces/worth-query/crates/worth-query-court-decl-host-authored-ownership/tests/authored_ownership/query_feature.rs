@@ -43,7 +43,7 @@ impl<S: Scenario, const INVALID: bool> ApplicationFeatureDefinition<S> for Manua
         Vec::new()
     }
 }
-worth_query_host::facade::worth_query_application_contribution! {
+worth_query_host::facade::worth_query_application_program! {
     feature Complete<S: Scenario> for program::Entry => Runtime {
         schema: |schema| { schema.application_query(definition::<S, true>()) };
     }

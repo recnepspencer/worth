@@ -6,6 +6,7 @@ pub use super::super::schema::{
     SetRetentionInputBinding,
 };
 pub use super::{DocumentRetentionWrittenBinding, SetRetentionDenialBinding};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{
     application_operation::{
         ApplicationWorkflowExecutionRequirements, NoApplicationMutationOutputs,
@@ -33,6 +34,6 @@ worth_query_decl::facade::worth_query_mutation_binding!(
     principal DocumentPrincipalBinding, mapping ExternalMapping, principal_entity Principal,
         principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DocumentIdentityField,
-    field DocumentIdentityField::at("DocumentIdentityField"),
+    field select_field::<_, _, _, String, _, _>(super::super::schema::RetentionModel, Document, DocumentFacts, "DocumentIdentityField"),
     value document_identity,
 );

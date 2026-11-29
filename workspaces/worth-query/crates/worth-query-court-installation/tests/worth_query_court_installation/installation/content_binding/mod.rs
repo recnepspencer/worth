@@ -1,6 +1,8 @@
 //! Typed content recipes cross the real Decl-to-Installation boundary.
 use worth_foundational::facade::{CanonicalDigestId, ContentRefId};
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_declaration::facade::application_schema::*;
 use worth_query_installation::facade::{
     WorthQueryInstallationAdmissionProfile, WorthQueryInstallationGeneration,
@@ -101,7 +103,17 @@ fn content_installed_recipe_matches_the_actual_field_type_and_full_meaning_alias
     let installed = bind::<0>().unwrap();
     let binding = installed
         .value_bindings()
-        .field("Entity", Values::at("Values").aspect(), "Values")
+        .field(
+            "Entity",
+            select_field::<ContentRecords<0>, _, _, <Values as RecordSelection>::Value, _, _>(
+                ContentRecords::<0>,
+                Entity,
+                Samples,
+                "Values",
+            )
+            .aspect(),
+            "Values",
+        )
         .unwrap();
     assert!(binding.matches_content::<Good>());
     assert!(!binding.matches_content::<Impostor>());
@@ -126,7 +138,17 @@ fn content_binding_set_owns_its_codec_even_when_descriptors_are_equal() {
     let installed = bind::<1>().unwrap();
     let binding = installed
         .value_bindings()
-        .field("Entity", Values::at("Values").aspect(), "Values")
+        .field(
+            "Entity",
+            select_field::<ContentRecords<0>, _, _, <Values as RecordSelection>::Value, _, _>(
+                ContentRecords::<0>,
+                Entity,
+                Samples,
+                "Values",
+            )
+            .aspect(),
+            "Values",
+        )
         .unwrap();
     assert!(binding.matches_content::<Impostor>());
     assert!(!binding.matches_content::<Good>());

@@ -13,7 +13,7 @@ macro_rules! readiness {
         pub struct Readiness;
         type Contract = WorthQueryOutputReadinessContract<ReadyDomain, ReadyOperation, ReadyFamily>;
         fn value() -> MemberValue {
-            MemberValue::at("MemberValue")
+            worth_query_decl::facade::application_schema::fragment::select_field(Storage, Member, MemberFacts, "MemberValue")
         }
         fn readiness_contract(
             declaration: &ErasedApplicationSchemaDeclaration,

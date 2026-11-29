@@ -1,3 +1,7 @@
+use crate::schema::{
+    CapabilityGrant, CapabilityGrantRecord, EmergencyAccess, EmergencyAccessRecord,
+    EstateCaseRecord, EstateRecords, MandatoryReview, MandatoryReviewRecord,
+};
 use worth_query_decl::facade::application_capability::{
     ApplicationCapabilityElevationRequest, ApplicationCapabilityElevationRequestProjection,
     ApplicationCapabilityElevationRequestProjectionDenial, ApplicationCapabilityEntitySelector,
@@ -5,6 +9,7 @@ use worth_query_decl::facade::application_capability::{
     ApplicationCapabilityRequestProjection, ApplicationCapabilityRequestProjectionDenial,
     ApplicationCapabilityValueBinding,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use crate::{
     estate::{EstateAction, EstateCapabilityOperation, EstateCapabilityPurpose},
@@ -106,7 +111,19 @@ impl ApplicationCapabilityRequest<BankSchema, CompleteEstateMandatoryReviewCapab
         let context = elevation_context(access).entity(
             EstateMandatoryReviewSlot::reference(),
             ApplicationCapabilityEntitySelector::new(
-                MandatoryReviewIdentityField::at("MandatoryReviewIdentityField"),
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <MandatoryReviewIdentityField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    EstateRecords,
+                    MandatoryReview,
+                    MandatoryReviewRecord,
+                    "MandatoryReviewIdentityField",
+                ),
                 crate::schema::encoded_bank_value::<crate::schema::MandatoryReviewIdBinding>(
                     review,
                 ),
@@ -148,13 +165,13 @@ impl ApplicationCapabilityElevationRequest<BankSchema, RequestEstateEmergencyAcc
         ApplicationCapabilityElevationRequestProjection::new(
             elevation_target_request(estate, field),
             ApplicationCapabilityEntitySelector::new(
-                CapabilityGrantIdentityField::at("CapabilityGrantIdentityField"),
+                select_field::<_, _, _, <CapabilityGrantIdentityField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityGrantIdentityField"),
                 crate::schema::encoded_bank_value::<crate::schema::CapabilityGrantIdBinding>(grant),
             )
             .unwrap(),
             format!("estate-emergency-access-{}", access.get()),
             ApplicationCapabilityValueBinding::new(
-                EmergencyAccessIdentityField::at("EmergencyAccessIdentityField"),
+                select_field::<_, _, _, <EmergencyAccessIdentityField as RecordSelection>::Value, _, _>(EstateRecords, EmergencyAccess, EmergencyAccessRecord, "EmergencyAccessIdentityField"),
                 crate::schema::encoded_bank_value::<crate::schema::EmergencyAccessIdBinding>(
                     access,
                 ),
@@ -162,14 +179,14 @@ impl ApplicationCapabilityElevationRequest<BankSchema, RequestEstateEmergencyAcc
             .unwrap(),
             format!("estate-mandatory-review-{}", review.get()),
             ApplicationCapabilityValueBinding::new(
-                MandatoryReviewIdentityField::at("MandatoryReviewIdentityField"),
+                select_field::<_, _, _, <MandatoryReviewIdentityField as RecordSelection>::Value, _, _>(EstateRecords, MandatoryReview, MandatoryReviewRecord, "MandatoryReviewIdentityField"),
                 crate::schema::encoded_bank_value::<crate::schema::MandatoryReviewIdBinding>(
                     review,
                 ),
             )
             .unwrap(),
             ApplicationCapabilityValueBinding::new(
-                EmergencyAccessReasonField::at("EmergencyAccessReasonField"),
+                select_field::<_, _, _, <EmergencyAccessReasonField as RecordSelection>::Value, _, _>(EstateRecords, EmergencyAccess, EmergencyAccessRecord, "EmergencyAccessReasonField"),
                 crate::schema::encoded_bank_value::<crate::schema::EmergencyAccessReasonBinding>(
                     reason,
                 ),
@@ -186,7 +203,12 @@ fn elevation_context(
     ApplicationCapabilityRequestContext::new(EstateActionContext::reference()).entity(
         EstateEmergencyAccessSlot::reference(),
         ApplicationCapabilityEntitySelector::new(
-            EmergencyAccessIdentityField::at("EmergencyAccessIdentityField"),
+            select_field::<_, _, _, <EmergencyAccessIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EmergencyAccess,
+                EmergencyAccessRecord,
+                "EmergencyAccessIdentityField",
+            ),
             crate::schema::encoded_bank_value::<crate::schema::EmergencyAccessIdBinding>(access),
         )
         .unwrap(),
@@ -200,7 +222,12 @@ fn estate_transition_request(
 ) -> ApplicationCapabilityRequestProjection<BankSchema, EstateCase, EstateActionContext> {
     ApplicationCapabilityRequestProjection::new(
         ApplicationCapabilityEntitySelector::new(
-            EstateCaseIdentityField::at("EstateCaseIdentityField"),
+            select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EstateCase,
+                EstateCaseRecord,
+                "EstateCaseIdentityField",
+            ),
             crate::schema::encoded_bank_value::<crate::schema::EstateCaseIdBinding>(estate),
         )
         .unwrap(),
@@ -220,7 +247,12 @@ fn elevation_target_request(
 ) -> ApplicationCapabilityRequestProjection<BankSchema, EstateCase, EstateActionContext> {
     ApplicationCapabilityRequestProjection::new(
         ApplicationCapabilityEntitySelector::new(
-            EstateCaseIdentityField::at("EstateCaseIdentityField"),
+            select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EstateCase,
+                EstateCaseRecord,
+                "EstateCaseIdentityField",
+            ),
             crate::schema::encoded_bank_value::<crate::schema::EstateCaseIdBinding>(estate),
         )
         .unwrap(),

@@ -4,6 +4,7 @@ use super::super::{
     schema::{data::Coordinates, *},
 };
 use super::{data::*, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_query::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 
@@ -22,10 +23,26 @@ pub struct DataSlot;
 worth_query_portable_type!(KeySlot=>"proposal-application.claims-key-slot.v1");
 worth_query_portable_type!(DataSlot=>"proposal-application.claims-data-slot.v1");
 fn key() -> ApplicationQueryResultFieldRef<ClaimQuery, KeySlot, Schema, ClaimName> {
-    ApplicationQueryResultFieldRef::new("key", ClaimName::at("ClaimName"))
+    ApplicationQueryResultFieldRef::new(
+        "key",
+        select_field::<_, _, _, String, _, _>(
+            ProposalRecords,
+            AcceptanceClaim,
+            crate::proposal_acceptance::schema::storage_model::ClaimFacts,
+            "ClaimName",
+        ),
+    )
 }
 fn data() -> ApplicationQueryResultFieldRef<ClaimQuery, DataSlot, Schema, ClaimData> {
-    ApplicationQueryResultFieldRef::new("data", ClaimData::at("ClaimData"))
+    ApplicationQueryResultFieldRef::new(
+        "data",
+        select_field::<_, _, _, StoredClaim, _, _>(
+            ProposalRecords,
+            AcceptanceClaim,
+            crate::proposal_acceptance::schema::storage_model::ClaimFacts,
+            "ClaimData",
+        ),
+    )
 }
 impl WorthQueryApplicationProjection<Schema, ClaimQuery> for ClaimRow {
     fn project(
@@ -57,7 +74,7 @@ worth_query_query_binding!(pub Binding for ReadClaims,schema Schema,
     principal PrincipalBinding,mapping ExternalMapping,principal_entity Principal,
     principal_identity u64,identity_binding U64ApplicationValueBinding,
     scope ModelName,
-    field ModelName::at("ModelName"),value scope,limits results 32);
+    field select_field::<_, _, _, String, _, _>(ProposalRecords, Model, crate::proposal_acceptance::schema::storage_model::ModelFacts, "ModelName"),value scope,limits results 32);
 pub fn declare(
     builder: ApplicationSchemaDeclarationBuilder<Schema>,
 ) -> ApplicationSchemaDeclarationBuilder<Schema> {
@@ -68,13 +85,23 @@ pub fn declare(
         access::ReadDomain::reference(),
     )
     .use_field_by(
-        ModelName::at("ModelName"),
+        select_field::<_, _, _, String, _, _>(
+            ProposalRecords,
+            Model,
+            crate::proposal_acceptance::schema::storage_model::ModelFacts,
+            "ModelName",
+        ),
         access::encoded(1),
         influence.clone(),
     )
     .expect("owned record field matches its declaration")
     .use_field_by(
-        ClaimName::at("ClaimName"),
+        select_field::<_, _, _, String, _, _>(
+            ProposalRecords,
+            AcceptanceClaim,
+            crate::proposal_acceptance::schema::storage_model::ClaimFacts,
+            "ClaimName",
+        ),
         access::encoded(1),
         influence.clone(),
     )

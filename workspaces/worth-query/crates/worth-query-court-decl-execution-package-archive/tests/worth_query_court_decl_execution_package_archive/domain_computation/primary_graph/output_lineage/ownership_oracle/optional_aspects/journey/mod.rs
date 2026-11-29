@@ -1,4 +1,6 @@
 //! Actual Query reads and installed producer completion.
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::installation::Application;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::installation::ANCHOR;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::*;
@@ -92,7 +94,7 @@ pub fn demand_expected<Schema: BirthSchema>(
             let entity = selected
                 .resolve_entity(
                     &phase,
-                    BodyKey::at("BodyKey"),
+                    select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
                     ANCHOR.to_owned(),
                     &scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -104,7 +106,7 @@ pub fn demand_expected<Schema: BirthSchema>(
                 let principal = selected.resolve_authenticated_principal(
                     &phase, &principal_binding, &external, &scope,
                     WorthQueryPrincipalResolutionMode::Ordinary).unwrap();
-                let entity = selected.resolve_entity(&phase, BodyKey::at("BodyKey"), ANCHOR.to_owned(), &scope,
+                let entity = selected.resolve_entity(&phase, select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"), ANCHOR.to_owned(), &scope,
                     WorthQueryPrincipalResolutionMode::Ordinary).unwrap();
                 let access = WorthQueryApplicationQueryAccessContext::new(&principal, &entity);
                 let plan = selected
@@ -149,7 +151,7 @@ pub fn demand_expected<Schema: BirthSchema>(
             let mut original_output_revision = None;
             if matches!(expected, Expected::Materialized | Expected::RequiredAdmission) {
                 assert!(matches!(advanced, WorthQueryOutputDemandAdvance::Progressed), "the original born-stale publication progressed without settling current");
-                let locator = (*(*runtime.runtime_for_test().primary_provider_for_test().graph_for_test()).layout_for_test()).field_locator_for_test("Body", SourceContent::at("SourceContent").aspect(), "SourceSelection").unwrap();
+                let locator = (*(*runtime.runtime_for_test().primary_provider_for_test().graph_for_test()).layout_for_test()).field_locator_for_test("Body", select_field::<_, _, _, <SourceContent as RecordSelection>::Value, _, _>(TopologyRecords, Body, SourceNotes, "SourceContent").aspect(), "SourceSelection").unwrap();
                 demand.assert_born_stale_absence_for_test(runtime, &phase, &execution, root, locator, |receipt| {
                     original_roster = Some(crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::court::own_effect::observe_performed_receipt(runtime, &phase, receipt, WorthQueryApplicationOutputPosture::Create));
                     if matches!(expected, Expected::Materialized) {
@@ -220,13 +222,18 @@ pub fn materialize_source_in_phase<Schema: BirthSchema>(
         .unwrap()
         .resolve_entity(
             phase,
-            BodyKey::at("BodyKey"),
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
             ANCHOR.to_owned(),
             &scope,
             WorthQueryPrincipalResolutionMode::Ordinary,
         )
         .unwrap();
-    let field = SourceContent::at("SourceContent");
+    let field = select_field::<_, _, _, <SourceContent as RecordSelection>::Value, _, _>(
+        TopologyRecords,
+        Body,
+        SourceNotes,
+        "SourceContent",
+    );
     let native = runtime
         .installed_schema()
         .native_contracts()

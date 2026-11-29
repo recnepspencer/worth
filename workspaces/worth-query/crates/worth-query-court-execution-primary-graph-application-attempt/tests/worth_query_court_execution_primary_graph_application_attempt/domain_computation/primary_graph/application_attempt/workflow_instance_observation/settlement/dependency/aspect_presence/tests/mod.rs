@@ -1,4 +1,6 @@
 //! A reconstructed presence obligation moves even when its field stays absent.
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::fact::WorthQueryApplicationObservedFact;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::workflow_instance_observation::settlement::dependency::aspect_presence::decode;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::workflow::evidence_dependency::WorkflowEvidenceDependencyKind;
@@ -28,7 +30,7 @@ fn optional_aspect_initialization_reconstructed_presence_detects_present_empty()
         let entity = account.entity_id_for_test();
         let kind = account.entity_kind_for_test();
         let graph = (*world.application.runtime_for_test()).primary_graph_for_test().unwrap();
-        let field = worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountAnnotation::at("AccountAnnotation");
+        let field = select_field::<_, _, _, <worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountAnnotation as RecordSelection>::Value, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountAnnotations, "AccountAnnotation");
         let locator = (*graph.layout_for_test()).field_locator_for_test(field.entity(), field.aspect(), field.field()).unwrap();
         let aspect = locator.aspect().aspect_key().clone();
         let contract = (*graph.layout_for_test()).aspect_contract(field.entity(), &aspect).unwrap();

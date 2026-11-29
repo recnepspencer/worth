@@ -1,3 +1,5 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_execution::facade::primary_graph::{
     WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
     WorthQueryApplicationRelationSeed, WorthQueryPrimaryGraphBootstrap,
@@ -19,15 +21,30 @@ pub fn bind_resource(graph: &mut WorthQueryPrimaryGraphBootstrap<PublicationAuth
                 WorthQueryApplicationEntityKey::new("resource-1").unwrap(),
             )
             .field(
-                ResourceIdentityField::at("ResourceIdentityField"),
+                select_field::<_, _, _, String, _, _>(
+                    PublicationRecords,
+                    Resource,
+                    ResourceFacts,
+                    "ResourceIdentityField",
+                ),
                 "resource-1".to_owned(),
             )
             .field(
-                ResourceWorkflowField::at("ResourceWorkflowField"),
+                select_field::<_, _, _, String, _, _>(
+                    PublicationRecords,
+                    Resource,
+                    ResourceFacts,
+                    "ResourceWorkflowField",
+                ),
                 "open".to_owned(),
             )
             .field(
-                ResourceLabelField::at("ResourceLabelField"),
+                select_field::<_, _, _, String, _, _>(
+                    PublicationRecords,
+                    Resource,
+                    ResourceFacts,
+                    "ResourceLabelField",
+                ),
                 "protected".to_owned(),
             ),
         )
@@ -42,29 +59,75 @@ pub fn bind_grant(graph: &mut WorthQueryPrimaryGraphBootstrap<PublicationAuthori
                 WorthQueryApplicationEntityKey::new("grant-1").unwrap(),
             )
             .field(
-                GrantIdentityField::at("GrantIdentityField"),
+                select_field::<_, _, _, <GrantIdentityField as RecordSelection>::Value, _, _>(
+                    GrantRecords,
+                    CapabilityGrant,
+                    GrantFacts,
+                    "GrantIdentityField",
+                ),
                 "grant-1".to_owned().into(),
             )
             .field(
-                GrantActionField::at("GrantActionField"),
+                select_field::<_, _, _, String, _, _>(
+                    GrantRecords,
+                    CapabilityGrant,
+                    GrantFacts,
+                    "GrantActionField",
+                ),
                 "inspect".to_owned(),
             )
             .field(
-                GrantPurposeField::at("GrantPurposeField"),
+                select_field::<_, _, _, String, _, _>(
+                    GrantRecords,
+                    CapabilityGrant,
+                    GrantFacts,
+                    "GrantPurposeField",
+                ),
                 "publication-proof".to_owned(),
             )
             .field(
-                GrantStatusField::at("GrantStatusField"),
+                select_field::<_, _, _, String, _, _>(
+                    GrantRecords,
+                    CapabilityGrant,
+                    GrantFacts,
+                    "GrantStatusField",
+                ),
                 "active".to_owned(),
             )
             .field(
-                GrantWorkflowField::at("GrantWorkflowField"),
+                select_field::<_, _, _, String, _, _>(
+                    GrantRecords,
+                    CapabilityGrant,
+                    GrantFacts,
+                    "GrantWorkflowField",
+                ),
                 "open".to_owned(),
             )
-            .field(GrantNotBeforeField::at("GrantNotBeforeField"), 0_u64)
-            .field(GrantNotAfterField::at("GrantNotAfterField"), u64::MAX)
             .field(
-                GrantDelegationLimitField::at("GrantDelegationLimitField"),
+                select_field::<_, _, _, u64, _, _>(
+                    GrantRecords,
+                    CapabilityGrant,
+                    GrantFacts,
+                    "GrantNotBeforeField",
+                ),
+                0_u64,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    GrantRecords,
+                    CapabilityGrant,
+                    GrantFacts,
+                    "GrantNotAfterField",
+                ),
+                u64::MAX,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    GrantRecords,
+                    CapabilityGrant,
+                    GrantFacts,
+                    "GrantDelegationLimitField",
+                ),
                 0_u64,
             ),
         )
@@ -109,7 +172,12 @@ pub fn bind_action_records(
             .bind_entity(
                 WorthQueryApplicationEntitySeed::new(ActionRecord::reference(), entity_key(record))
                     .field(
-                        ActionRecordIdentityField::at("ActionRecordIdentityField"),
+                        select_field::<_, _, _, String, _, _>(
+                            PublicationRecords,
+                            ActionRecord,
+                            ActionRecordFacts,
+                            "ActionRecordIdentityField",
+                        ),
                         record.to_owned(),
                     ),
             )

@@ -1,4 +1,5 @@
 //! The first native row selects a different root without eager reconstruction reads.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_query::derived_view::native_collection::*;
 use std::cell::Cell;
 use std::cell::RefCell;
@@ -21,14 +22,14 @@ fn dependent_second_scope_reconstructs_atomically_with_original_read_results() {
             let root = selected
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     "open".to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,
                 )
                 .unwrap();
             let graph = (*world.application.runtime_for_test()).primary_graph_for_test().unwrap();
-            let field = AccountLabel::at("AccountLabel");
+            let field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
             let locator = (*graph
                 .layout_for_test())
                 .field_locator_for_test(field.entity(), field.aspect(), field.field())
@@ -59,7 +60,7 @@ fn dependent_second_scope_reconstructs_atomically_with_original_read_results() {
             WorthQueryPrincipalResolutionMode::Ordinary,
         ).unwrap();
         let first_scope = selected.resolve_entity(
-            &phase, AccountStatus::at("AccountStatus"), "open".to_owned(), &request,
+            &phase, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), "open".to_owned(), &request,
             WorthQueryPrincipalResolutionMode::Ordinary,
         ).unwrap();
         let access = WorthQueryApplicationQueryAccessContext::new(&principal, &first_scope);
@@ -86,7 +87,7 @@ fn dependent_second_scope_reconstructs_atomically_with_original_read_results() {
         let projections = Cell::new(0);
 let first = |selector: &String| {
             let root = selected.resolve_entity(
-                &phase, AccountStatus::at("AccountStatus"), selector.clone(), &request,
+                &phase, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), selector.clone(), &request,
                 WorthQueryPrincipalResolutionMode::Ordinary,
             ).unwrap();
             let access = WorthQueryApplicationQueryAccessContext::new(&principal, &root);
@@ -108,7 +109,7 @@ let first = |selector: &String| {
 let second = |row: &AccountSummaryResult| {
             assert_eq!(row.label(), "unrelated");
             let root = selected.resolve_entity(
-                &phase, AccountStatus::at("AccountStatus"), row.label().to_owned(), &request,
+                &phase, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), row.label().to_owned(), &request,
                 WorthQueryPrincipalResolutionMode::Ordinary,
             ).unwrap();
             assert_ne!(root.entity_id_for_test(), first_scope.entity_id_for_test());

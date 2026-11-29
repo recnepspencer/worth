@@ -5,6 +5,7 @@ use super::super::super::{
     schema::*,
 };
 use super::super::{ScalarResult, Total};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::worth_query_query_binding;
 use worth_query_host::facade::{
     declaration::{application_query::*, application_schema::*},
@@ -23,7 +24,7 @@ worth_query_structured_value_binding!(pub ResultBinding for Row { identity: "num
 worth_query_application_query!(pub Query for NumericSchema, identity "numeric-scalar.output-query.v1",
     parameters ParametersBinding, result ResultBinding, scope Number => "Number", name "scalar-output");
 fn output() -> ApplicationQueryOptionalAspectFieldRef<Query, Slot, NumericSchema, Total> {
-    ApplicationQueryOptionalAspectFieldRef::new("total", Total::at("Total"))
+    ApplicationQueryOptionalAspectFieldRef::new("total", select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarResult, "Total"))
 }
 pub fn definition(
 ) -> ApplicationQueryDefinitionBuilder<NumericSchema, Query, Parameters, Row, Number> {
@@ -78,4 +79,4 @@ worth_query_query_binding!(pub Binding for Read, schema NumericSchema, identity 
     input InputBinding, query Query, parameters ParametersBinding => |_| ApplicationQueryParameterSet::new(), result ResultBinding,
     principal ActorBinding, mapping ExternalMapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope Key,
-    field Key::at("Key"), value Read::into_key, limits results 1);
+    field select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"), value Read::into_key, limits results 1);

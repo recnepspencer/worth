@@ -1,4 +1,5 @@
 //! Swap two observed successors in one ordinary, law-preserving commit proposal.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::*;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::world::World;
 use worth_query_execution::facade::domain_computation::WorthQueryAdmittedApplicationOperation;
@@ -48,7 +49,12 @@ pub fn swap_successors<const O: bool>(
                     selected
                         .resolve_entity(
                             &phase,
-                            NodeKey::at("NodeKey"),
+                            select_field::<_, _, _, u64, _, _>(
+                                OrbitRecords,
+                                Node,
+                                NodeData,
+                                "NodeKey",
+                            ),
                             key,
                             request,
                             WorthQueryPrincipalResolutionMode::Ordinary,
@@ -63,14 +69,42 @@ pub fn swap_successors<const O: bool>(
                     &admission,
                     |reader, _| {
                         for (from, to) in pairs {
-                            let from = reader.resolve_entity(NodeKey::at("NodeKey"), from).unwrap();
-                            let to = reader.resolve_entity(NodeKey::at("NodeKey"), to).unwrap();
+                            let from = reader
+                                .resolve_entity(
+                                    select_field::<_, _, _, u64, _, _>(
+                                        OrbitRecords,
+                                        Node,
+                                        NodeData,
+                                        "NodeKey",
+                                    ),
+                                    from,
+                                )
+                                .unwrap();
+                            let to = reader
+                                .resolve_entity(
+                                    select_field::<_, _, _, u64, _, _>(
+                                        OrbitRecords,
+                                        Node,
+                                        NodeData,
+                                        "NodeKey",
+                                    ),
+                                    to,
+                                )
+                                .unwrap();
                             for entity in [&from, &to] {
                                 reader
                                     .require_decision_entity(entity, Node::reference())
                                     .unwrap();
                                 reader
-                                    .require_decision_field(entity, NodeKey::at("NodeKey"))
+                                    .require_decision_field(
+                                        entity,
+                                        select_field::<_, _, _, u64, _, _>(
+                                            OrbitRecords,
+                                            Node,
+                                            NodeData,
+                                            "NodeKey",
+                                        ),
+                                    )
                                     .unwrap();
                             }
                             reader
@@ -170,7 +204,7 @@ where
     let subject = selected
         .resolve_entity(
             phase,
-            NodeKey::at("NodeKey"),
+            select_field::<_, _, _, u64, _, _>(OrbitRecords, Node, NodeData, "NodeKey"),
             key,
             request,
             WorthQueryPrincipalResolutionMode::Ordinary,

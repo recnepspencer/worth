@@ -1,5 +1,7 @@
 //! The approved-payment workflow's control steps: authoring, instance start,
 //! advance and approval, each a `WORKFLOW_CONTROL` binding over `ApprovePayment`.
+use crate::schema::{PaymentIdentity, PaymentRecords};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{
     application_operation::ApplicationMutationIntent, worth_query_workflow_controls,
 };
@@ -18,7 +20,7 @@ worth_query_workflow_controls! {
     input: ApprovePayment => ApprovePaymentInputBinding,
     result: PaymentDecisionResult => PaymentDecisionResultBinding,
     denial: BankProposalDenial => PaymentDecisionDenialBinding,
-    scope: PaymentIntent, field PaymentIdentityField = PaymentIdentityField::at("PaymentIdentityField"), input.payment,
+    scope: PaymentIntent, field PaymentIdentityField = select_field::<_, _, _, <PaymentIdentityField as RecordSelection>::Value, _, _>(PaymentRecords, PaymentIntent, PaymentIdentity, "PaymentIdentityField"), input.payment,
     capability_context: pub ApprovedBusinessPaymentControlContext = "worth.bank.approved-business-payment-control-context.v1",
     grant: "manage-approved-business-payment-workflow" for "business-payment-approval",
     controls: [
@@ -64,7 +66,12 @@ impl ApplicationMutationIntent<BankSchema> for ApprovedBusinessPaymentApplyInten
         PaymentIdentityField,
     > {
         worth_query_decl::facade::application_operation::ApplicationMutationFieldScope::new(
-            PaymentIdentityField::at("PaymentIdentityField"),
+            select_field::<_, _, _, <PaymentIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentIdentity,
+                "PaymentIdentityField",
+            ),
             self.input.payment,
         )
     }

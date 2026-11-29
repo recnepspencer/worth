@@ -8,6 +8,8 @@ pub use declarations::{mutations, BankMutationContract};
 use super::BankMutationControls;
 use crate::{BankAuthenticatedPrincipal, BankIdentityRuntime};
 use bank_domain::schema::BankSchema;
+use bank_domain::schema::{Account, AccountRecords, AccountState};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::declaration::application_schema::{
     ApplicationEncodedScalarValue, ApplicationValueEncodeDenial, OperationExpectsFact,
     OperationExpectsVersion, TypedMutationPreconditions,
@@ -87,7 +89,7 @@ impl<'runtime, 'principal, Mutation, Operation, Scope>
     ///     runtime
     ///         .mutate(mutations::send_money(input))
     ///         .as_principal(principal)
-    ///         .expect_version(Status::at("Status"), AccountStatus::Open);
+    ///         .expect_version(select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(AccountRecords, Account, AccountState, "Status"), AccountStatus::Open);
     /// }
     /// ```
     ///
@@ -107,7 +109,7 @@ impl<'runtime, 'principal, Mutation, Operation, Scope>
     ///         .mutate(mutations::deposit(input))
     ///         .as_principal(principal)
     ///         .expect_version(
-    ///             AccountingRevision::at("AccountingRevision"),
+    ///             select_field::<_, _, _, <AccountingRevision as RecordSelection>::Value, _, _>(AccountRecords, Account, AccountState, "AccountingRevision"),
     ///             AccountJournalRevision::default(),
     ///         );
     /// }
@@ -162,7 +164,6 @@ impl<'runtime, 'principal, Mutation, Operation, Scope>
     }
 }
 
-use worth_query_host::facade::declaration::application_schema::fragment::RecordSelection;
 #[derive(Debug)]
 pub enum BankMutationPreconditionDenial {
     Encoding(ApplicationValueEncodeDenial),

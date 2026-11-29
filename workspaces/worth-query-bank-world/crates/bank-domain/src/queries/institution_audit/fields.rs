@@ -1,4 +1,9 @@
+use crate::schema::{
+    Account, AccountRecords, Identity, Institution, InstitutionIdentity, JournalEntry,
+    JournalIdentity, JournalState, PaymentRecords, Posting, PostingIdentity, PostingValue,
+};
 use worth_query_decl::facade::application_query::ApplicationQueryResultFieldRef;
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use crate::schema::{
     AccountIdentity, BankSchema, InstitutionIdentityField, JournalIdentityField, JournalPurpose,
@@ -34,7 +39,12 @@ pub(super) fn institution_identity() -> ApplicationQueryResultFieldRef<
 > {
     ApplicationQueryResultFieldRef::new(
         "institution",
-        InstitutionIdentityField::at("InstitutionIdentityField"),
+        select_field::<_, _, _, <InstitutionIdentityField as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Institution,
+            InstitutionIdentity,
+            "InstitutionIdentityField",
+        ),
     )
 }
 
@@ -44,7 +54,15 @@ pub(super) fn account_identity() -> ApplicationQueryResultFieldRef<
     BankSchema,
     AccountIdentity,
 > {
-    ApplicationQueryResultFieldRef::new("account", AccountIdentity::at("AccountIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "account",
+        select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            Identity,
+            "AccountIdentity",
+        ),
+    )
 }
 
 pub(super) fn posting_sequence() -> ApplicationQueryResultFieldRef<
@@ -55,7 +73,12 @@ pub(super) fn posting_sequence() -> ApplicationQueryResultFieldRef<
 > {
     ApplicationQueryResultFieldRef::new(
         "sequence",
-        PostingAccountSequence::at("PostingAccountSequence"),
+        select_field::<_, _, _, <PostingAccountSequence as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            Posting,
+            PostingValue,
+            "PostingAccountSequence",
+        ),
     )
 }
 
@@ -65,7 +88,15 @@ pub(super) fn posting_identity() -> ApplicationQueryResultFieldRef<
     BankSchema,
     PostingIdentityField,
 > {
-    ApplicationQueryResultFieldRef::new("posting", PostingIdentityField::at("PostingIdentityField"))
+    ApplicationQueryResultFieldRef::new(
+        "posting",
+        select_field::<_, _, _, <PostingIdentityField as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            Posting,
+            PostingIdentity,
+            "PostingIdentityField",
+        ),
+    )
 }
 
 pub(super) fn posting_amount() -> ApplicationQueryResultFieldRef<
@@ -74,19 +105,43 @@ pub(super) fn posting_amount() -> ApplicationQueryResultFieldRef<
     BankSchema,
     PostingAmount,
 > {
-    ApplicationQueryResultFieldRef::new("amount", PostingAmount::at("PostingAmount"))
+    ApplicationQueryResultFieldRef::new(
+        "amount",
+        select_field::<_, _, _, <PostingAmount as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            Posting,
+            PostingValue,
+            "PostingAmount",
+        ),
+    )
 }
 
 pub(super) fn posting_purpose(
 ) -> ApplicationQueryResultFieldRef<InstitutionAuditQuery, PostingPurposeSlot, BankSchema, Purpose>
 {
-    ApplicationQueryResultFieldRef::new("purpose", Purpose::at("Purpose"))
+    ApplicationQueryResultFieldRef::new(
+        "purpose",
+        select_field::<_, _, _, <Purpose as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            Posting,
+            PostingValue,
+            "Purpose",
+        ),
+    )
 }
 
 pub(super) fn journal_identity<Slot: 'static>(
     name: &'static str,
 ) -> ApplicationQueryResultFieldRef<InstitutionAuditQuery, Slot, BankSchema, JournalIdentityField> {
-    ApplicationQueryResultFieldRef::new(name, JournalIdentityField::at("JournalIdentityField"))
+    ApplicationQueryResultFieldRef::new(
+        name,
+        select_field::<_, _, _, <JournalIdentityField as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            JournalEntry,
+            JournalIdentity,
+            "JournalIdentityField",
+        ),
+    )
 }
 
 pub(super) fn journal_purpose() -> ApplicationQueryResultFieldRef<
@@ -95,5 +150,13 @@ pub(super) fn journal_purpose() -> ApplicationQueryResultFieldRef<
     BankSchema,
     JournalPurpose,
 > {
-    ApplicationQueryResultFieldRef::new("purpose", JournalPurpose::at("JournalPurpose"))
+    ApplicationQueryResultFieldRef::new(
+        "purpose",
+        select_field::<_, _, _, <JournalPurpose as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            JournalEntry,
+            JournalState,
+            "JournalPurpose",
+        ),
+    )
 }

@@ -15,6 +15,7 @@ use worth_query_decl::facade::application_identity::ApplicationIdentityNamespace
 use worth_query_decl::facade::application_naming::{
     NameSelection, NamedTarget, ResolvedName, WorthQueryName,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{worth_query_identity_namespace, WorthQueryAction};
 use worth_query_host::facade::runtime::ExecutionAllocationPolicy;
 
@@ -50,10 +51,10 @@ const RETARGET: ApplicationIdentityNamespace =
     input = RetargetInput, operation = RetargetMember, binding = Binding,
     result = edit::ResultBinding, decision = Decision,
     access(read_entities: [Model, Member];
-        read_fields: [ModelKey::at("ModelKey"), HeldTarget::at("HeldTarget"),
-            HeldAnchor::at("HeldAnchor"), MemberKey::at("MemberKey")];
+        read_fields: [ModelFactsRow::select_modelkey(), ModelFactsRow::select_held_target(),
+            ModelFactsRow::select_held_anchor(), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey")];
         read_relations: [ModelMember];
-        writes: [HeldTarget::at("HeldTarget"), HeldAnchor::at("HeldAnchor")];))]
+        writes: [ModelFactsRow::select_held_target(), ModelFactsRow::select_held_anchor()];))]
 pub struct Retarget {
     #[worth_query(scope = ModelKey)]
     pub model: String,
@@ -86,9 +87,10 @@ impl OperationHandler<Schema, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
     ) -> Result<Decision, HandlerFailure<edit::Denial>> {
         let result = (|| {
-            let model = reader.resolve_entity(ModelKey::at("ModelKey"), input.model.clone())?;
-            reader.field(&model, HeldTarget::at("HeldTarget"))?;
-            reader.field(&model, HeldAnchor::at("HeldAnchor"))?;
+            let model =
+                reader.resolve_entity(ModelFactsRow::select_modelkey(), input.model.clone())?;
+            reader.field(&model, ModelFactsRow::select_held_target())?;
+            reader.field(&model, ModelFactsRow::select_held_anchor())?;
             let names = reader.reader();
             let answer = names
                 .resolve(&input.target.name(), input.target.selection())
@@ -128,13 +130,15 @@ impl OperationHandler<Schema, Binding> for Handler {
     ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
         let result = writer.projected_entity(&decision.model).and_then(|model| {
             let target = Some(input.target.clone());
-            writer.write_optional_field(&model, HeldTarget::at("HeldTarget"), target)?;
+            writer.write_optional_field(&model, ModelFactsRow::select_held_target(), target)?;
             let anchor = Some(decision.anchor);
-            writer.write_optional_field(&model, HeldAnchor::at("HeldAnchor"), anchor)
+            writer.write_optional_field(&model, ModelFactsRow::select_held_anchor(), anchor)
         });
         match result {
             Ok(()) => Ok(edit::Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

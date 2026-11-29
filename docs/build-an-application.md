@@ -210,7 +210,7 @@ uses the document-retention certification model or a runnable example.
 | Thing | What it is | Where it lives | Rust name |
 |---|---|---|---|
 | **Schema** | The shape of the application graph: entities, aspects, fields, relations, operations, queries | Declared once, installed once | `worth_query_application!`, `ApplicationSchemaDeclaration` |
-| **Contribution** | One named slice of the schema, plus the host setup it needs (handlers, invariants, conditional nodes) | Declared and configured at install | `worth_query_application_contribution!`, `WorthQueryApplicationContribution` |
+| **Contribution** | One named slice of the schema, plus the host setup it needs (handlers, invariants, conditional nodes) | Declared and configured at install | `worth_query_application_program!`, `WorthQueryApplicationContribution` |
 | **Feature** | A named unit of application meaning that *owns* actions (mutations, operations) and may have typed input and output ports | Part of a program | `ApplicationFeature`, `ApplicationFeatureSpec` |
 | **Program** | A content-addressed revision of the application's authored meaning: its contributions, features, connections, output graph, and rules | Validated before install; rostered on a host | `ApplicationProgramDefinition`, `ValidatedApplicationProgram`, `ApplicationProgramRevision` |
 | **Workflow** | A branch-local, versioned graph of governed steps, authored against a vocabulary the host installed | Data on a branch, published at run time | `ApplicationWorkflowSpec`, `ValidatedWorkflowDefinition` |
@@ -248,30 +248,22 @@ for contribution-wide invariants, host setup and standalone conditionals.
 ```rust,ignore
 // Illustrative: not compiled.
 // workspaces/worth-query/crates/worth-query-testkit-certification/src/certification/program_example_authority/product_workflow_support/schema.rs (abridged)
-worth_query_application! {
-    pub TemporalHostSchema {
-        owner: "temporal_host_courtroom",
-        version: (1, 0),
-        contributions: [TemporalHostContribution],
-    }
-}
+#[derive(WorthQuerySchema)]
+#[worth_query(schema, owner = "temporal_host_courtroom", members(TemporalHostContribution))]
+pub struct TemporalHostSchema;
 
-worth_query_application_contribution! {
-    pub contribution TemporalHostContribution in TemporalHostSchema {
-        identity: "temporal_host_courtroom.example.v1",
-        members: |schema| {
-            let schema = schema
-                .entity(TemporalIntent::reference())
-                .aspect(TemporalIntent::reference(), IntentFacts::reference())
-                .field(TemporalIntent::reference(), IntentRevisionField::reference())
-                // ... more fields, relations, a principal binding ...
-                // ... operations use declared_operation with their typed access (§2.1) ...
-                .invariant(integrity::definition());
-            super::application_entry::declare(schema)
-        }
-    }
+pub struct TemporalHostContribution;
+
+impl ApplicationSchemaContribution<TemporalHostSchema> for TemporalHostContribution {
+    const IDENTITY: ApplicationSchemaContributionIdentity =
+        ApplicationSchemaContributionIdentity::new("temporal_host_courtroom.example.v1");
+    type Members = (TemporalModel, Contracts);
 }
 ```
+
+Here, the `TemporalModel` fragment declares the stored records and `Contracts`
+implements `Registration<TemporalHostSchema>` for the principal binding,
+effect and operation contracts, and invariants.
 
 The host side of the same contribution registers what runs: handlers,
 invariants, and conditional nodes.
@@ -1167,7 +1159,7 @@ resolver authority. The 16 MiB content frame limit refuses at admission before
 effects; it never redirects the value to InlineBytes. Representation follows
 meaning and authority, never a size threshold.
 
-The typed content door is `content(entity, content_field(Field::at("Field"), Format))`.
+The typed content door is `content(entity, content_field(Row::COL.field, Format))`.
 It returns `Result<Option<AdmittedContent<Format>>, ContentReadDenial>` on
 `DecisionReader`, `WorthQueryApplicationInvariantProjectionReader`,
 `WorthQueryApplicationOperationInvariantProjectionReader`,
@@ -1528,7 +1520,7 @@ which you may override.
 
 ### Complete feature definitions
 
-Use `worth_query_host::facade::worth_query_application_contribution!` with its
+Use `worth_query_host::facade::worth_query_application_program!` with its
 `pub feature` form for an ordinary installed feature. Keep genuine schema
 members in its `schema` clause, source actions in `action` members and paired
 production in `required_pair` members. A source-only feature declares its actions;
@@ -1577,7 +1569,7 @@ the invariant and installs its rule, so no hand-written feature definition is
 needed:
 
 ```rust,ignore
-worth_query_application_contribution! {
+worth_query_application_program! {
     pub feature StockActions<StockSchema> for StockFeature => StockRuntime {
         action ship(ShipLotBinding, LotShipped, ShipLotHandler) {};
         invariant(BinCapacity) {
@@ -1630,13 +1622,13 @@ pub type PlanarFinalFeatureRoles<Schema, Feature = PlanarFinalOutputFeature> =
 ```
 
 Select a complete feature definition through the Host facade's existing
-`worth_query_application_contribution!` macro. The same typed members supply
+`worth_query_application_program!` macro. The same typed members supply
 schema operations and access, feature declarations, runtime slots, contracts and
 output roots. The runnable consumer uses this definition:
 
 <!-- compiled: final_output/definition.rs -->
 ```rust
-worth_query_host::facade::worth_query_application_contribution! {
+worth_query_host::facade::worth_query_application_program! {
     pub feature PlanarFinalFeatureDefinition<Schema: TopologySchemaBinding>
         for PlanarFinalOutputFeature => CompletePlanarFinalRuntime {
         schema: |schema| { schema };
@@ -1703,7 +1695,7 @@ generated impl, so one declaration covers a family:
 
 <!-- illustrative -->
 ```rust,ignore
-worth_query_application_contribution! {
+worth_query_application_program! {
     pub feature FlagFamily<S: ApplicationSchema, O: Send> for FlagFeature<O> => FlagRuntime
     where O: FlagOperation<S>,
     {
@@ -1771,8 +1763,8 @@ also names `::worth_query_host`.
   for `bindings = Codecs`. With `fragment = F, entity = E` it also declares one
   `FieldSelection` alias per column, named after the column, plus zero-string
   const selectors on the row (`Row::select_<field>()`, `Row::<FIELD>`) and its
-  aspect (`Aspect::<field>()`, `Aspect::<FIELD>`) while keeping `Alias::at(..)`
-  working. Columns default to the field name in PascalCase; `column = ".."`,
+  aspect (`Aspect::<field>()`, `Aspect::<FIELD>`). Use `Row::COL.<field>`
+  to select a column in an expression. Columns default to the field name in PascalCase; `column = ".."`,
   `equality`, `read_only` and `unique` are per field, and `Option<T>` is an
   optional column.
 - `WorthQueryProjection` on a result row declares a `<row>_slots` module of
@@ -1835,7 +1827,7 @@ also names `::worth_query_host`.
   `#[worth_query(probe)]` (plus struct-level `scope = Selection` paired with
   field-level `#[worth_query(scope)]`) to wire the probe parameter, fallible
   `prepare_parameters`, and `.managed_index(..)` in one derive.
-- On the host side, `worth_query_application_contribution!` accepts
+- On the host side, `worth_query_application_program!` accepts
   `query(Binding) { definition: expr; };` to register a query and its binding
   together, optional `as ActionAlias` on action entries to declare typed
   `ApplicationActionReference` aliases, and implements `Registration<Schema>`
@@ -1868,7 +1860,7 @@ pub struct TaskRow {
 #[worth_query(schema = Schema, context = BoardContext, namespace = RENAME,
     input = RenameInput, operation = RenameTask, binding = RenameBinding, delivery = Renamed,
     result = BodyResultBinding, decision = WorthQueryOperationBodyDecision<Schema, Task>,
-    body, program, access(read_fields: [TaskKey::at("TaskKey")];), reads(Task),
+    body, program, access(read_fields: [TaskRow::COL.task_key];), reads(Task),
     validate = titled)]
 pub struct Rename {
     #[worth_query(scope = TaskKey)]
@@ -2578,14 +2570,20 @@ impl ApplicationMutationInputScope<CheckpointSchema, InitialBinding<CheckpointSc
     for RegionOutputInput
 {
     fn scope_for_binding(&self) -> PlanarMutationScope {
-        PlanarMutationScope::new(BodyKey::at("BodyKey"), self.scope_key.clone())
+        PlanarMutationScope::new(
+            select_field(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.scope_key.clone(),
+        )
     }
 }
 impl ApplicationMutationInputScope<CheckpointSchema, PreserveBinding<CheckpointSchema>>
     for RegionOutputInput
 {
     fn scope_for_binding(&self) -> PlanarMutationScope {
-        PlanarMutationScope::new(BodyKey::at("BodyKey"), self.scope_key.clone())
+        PlanarMutationScope::new(
+            select_field(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.scope_key.clone(),
+        )
     }
 }
 ```
@@ -2964,17 +2962,39 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
         &self,
         input: &RegionTotalsDemand,
         reader: &mut Decision<'_, '_, '_, Schema>,
-    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Body>, HandlerFailure<PlanarMutationDenial>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Body>, HandlerFailure<PlanarMutationDenial>>
+    {
         let decided = (|| {
-            let scope = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
-            if reader.field(&scope, PositionY::at("PositionY"))?.is_none() {
+            let scope = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
+                input.scope_key.clone(),
+            )?;
+            if reader
+                .field(
+                    &scope,
+                    select_field::<_, _, _, PositiveLength, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "PositionY",
+                    ),
+                )?
+                .is_none()
+            {
                 return Ok(None);
             }
             reader.mutation_target(&scope).map(Some)
         })();
         match decided {
             Ok(Some(target)) => Ok(target),
-            Ok(None) => Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate)),
+            Ok(None) => Err(HandlerFailure::Domain(
+                PlanarMutationDenial::MissingCoordinate,
+            )),
             Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
@@ -2986,9 +3006,15 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
     ) -> WorthQueryDecisionPlan<WorthQueryInvariantMutationTarget<Schema, Body>, PlanarMutationDenial>
     {
         let plan = if let Some(run) = &self.0 {
-            let set = match reader
-                .resolve_entity(EntrySetKey::at("EntrySetKey"), input.entries.clone())
-            {
+            let set = match reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    FactsRecords,
+                    EntrySet,
+                    EntrySetFacts,
+                    "EntrySetKey",
+                ),
+                input.entries.clone(),
+            ) {
                 Ok(set) => set,
                 Err(error) => {
                     return WorthQueryDecisionPlan::immediate(HandlerResult::ExecutionDenied(error))
@@ -3009,16 +3035,28 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
         writer: &mut CandidateWriter<'_, Schema, RegionTotalsDemandBinding<Schema>>,
     ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let written = writer.projected_entity(&target).and_then(|entity| {
-            writer.write_field(&entity, PositionY::at("PositionY"), input.replacement_y)
+            writer.write_field(
+                &entity,
+                select_field::<_, _, _, PositiveLength, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "PositionY",
+                ),
+                input.replacement_y,
+            )
         });
         match written {
             Ok(()) => Ok(PlanarAdjustmentResult {
                 changed_vertices: 1,
             }),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }
+
 ```
 
 ---
@@ -4082,7 +4120,7 @@ impl ApplicationMutationIntent<TemporalHostSchema> for AmendTemporalIntent {
     type Binding = AmendTemporalBinding;
     fn input(&self) -> &AmendTemporalInput { &self.amendment }
     fn scope_binding(&self) -> AmendTemporalScope {
-        AmendTemporalScope::new(IntentIdentityField::at("IntentIdentityField"), self.amendment.identity.clone())
+        AmendTemporalScope::new(select_field(TemporalModel, TemporalIntent, IntentFacts, "IntentIdentityField"), self.amendment.identity.clone())
     }
 }
 
@@ -5897,7 +5935,7 @@ let source = reader.scope().clone();
 let previous = reader.predecessor_observation(ReadInputs::reference(), |old| {
     let source = old.entity(Source::reference(), &source)
         .map_err(HandlerExecutionDenial::new)?;
-    old.field(&source, InputValue::at("InputValue"))
+    old.field(&source, SourceRow::COL.input_value)
         .map_err(HandlerExecutionDenial::new)
 });
 ```
@@ -7086,7 +7124,7 @@ let workflow = WorthQueryApplicationWorkflowSpecInstallation::<
     ApprovedBusinessPaymentWorkflow,
     BankApplication,
 >::begin(
-    runtime.runtime().installed_schema(),
+    runtime.installed_schema(),
     runtime.installed_program(),
     payment_workflow_resources(),          // WorthQueryApplicationWorkflowResourceCeiling
 )
@@ -7160,7 +7198,7 @@ worth_query_workflow_controls! {
     input: ApprovePayment => ApprovePaymentInputBinding,
     result: PaymentDecisionResult => PaymentDecisionResultBinding,
     denial: BankProposalDenial => PaymentDecisionDenialBinding,
-    scope: PaymentIntent, field PaymentIdentityField = PaymentIdentityField::at("PaymentIdentityField"), input.payment,
+    scope: PaymentIntent, field PaymentIdentityField = select_field(PaymentRecords, PaymentIntent, PaymentIdentity, "PaymentIdentityField"), input.payment,
     capability_context: pub ApprovedBusinessPaymentControlContext = "worth.bank.approved-business-payment-control-context.v1",
     grant: "manage-approved-business-payment-workflow" for "business-payment-approval",
     controls: [

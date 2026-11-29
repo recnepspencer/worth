@@ -2,6 +2,7 @@
 use super::super::schema::*;
 use super::calculation::{Calculate, CalculateScalar, Producer};
 use super::Total;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     application_contribution::*,
     declaration::{
@@ -39,7 +40,7 @@ fn contract(
 ) -> Result<Contract, WorthQueryOutputReadinessContractDenial> {
     WorthQueryOutputReadinessContractBuilder::for_field(
         declaration,
-        Total::at("Total"),
+        select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarResult, "Total"),
         domain::WorthQueryDomainOperationIdentity::new("numeric-scalar-readiness", 1),
         "numeric-scalar-ready",
         canonical_query(),
@@ -49,12 +50,12 @@ fn contract(
     )?
     .field_dependency(
         declaration,
-        Total::at("Total"),
+        select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarResult, "Total"),
         WorthQueryReadinessFieldUse::DeliveryAndEligibility,
     )?
     .field_dependency(
         declaration,
-        Calculated::at("Calculated"),
+        select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
         WorthQueryReadinessFieldUse::Eligibility,
     )?
     .build_typed()
@@ -99,7 +100,7 @@ impl WorthQueryApplicationConditionalBinding<NumericSchema> for Readiness {
             .delivery_ordinal(
                 installation.installed_schema(),
                 node.declaration(),
-                Total::at("Total"),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarResult, "Total"),
             )
             .unwrap();
         installation.bind_output_readiness::<Producer, _, _, _, _, _, _>(node, ordinal)

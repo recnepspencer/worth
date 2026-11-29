@@ -1,4 +1,5 @@
 //! A genuine all-Create publication under the same actual installed owner.
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::installation::Application;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::*;
 use worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::publication_denial::WorthQueryProductPublicationOutcome as PublicationOutcome;
@@ -44,7 +45,7 @@ pub fn admit_genuine_all_create(runtime: &Application) {
                 .unwrap()
                 .resolve_entity(
                     &phase,
-                    BodyKey::at("BodyKey"),
+                    select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
                     crate::domain_computation::primary_graph::output_lineage::ownership_oracle::installation::ANCHOR.to_owned(),
                     &scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -68,7 +69,7 @@ pub fn admit_genuine_all_create(runtime: &Application) {
                 let fields = AspectFieldPatch::from(BTreeMap::from([
                     (
                         layout
-                            .field_locator_for_test("EntrySet", facts::EntrySetWeight::at("EntrySetWeight").aspect(), "EntrySetKey")
+                            .field_locator_for_test("EntrySet", facts::select_entry_set_weight().aspect(), "EntrySetKey")
                             .unwrap()
                             .clone(),
                         StringApplicationValueBinding::encode(&"genuine-owner-birth".to_owned())
@@ -76,7 +77,7 @@ pub fn admit_genuine_all_create(runtime: &Application) {
                     ),
                     (
                         layout
-                            .field_locator_for_test("EntrySet", facts::EntrySetWeight::at("EntrySetWeight").aspect(), "EntrySetWeight")
+                            .field_locator_for_test("EntrySet", facts::select_entry_set_weight().aspect(), "EntrySetWeight")
                             .unwrap()
                             .clone(),
                         U64ApplicationValueBinding::encode(&9).unwrap(),

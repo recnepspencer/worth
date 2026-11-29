@@ -15,6 +15,8 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc, Barrier,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{application_program::*, application_schema::*};
 use worth_query_host::facade::{
     application_contribution::{
@@ -45,11 +47,14 @@ impl OperationHandler<NumericSchema, EditBinding> for RacingEditHandler {
         &self,
         input: &Edit,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, EditBinding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Number>, HandlerFailure<MissingValue>> {
+    ) -> Result<
+        WorthQueryInvariantMutationTarget<NumericSchema, Number>,
+        HandlerFailure<MissingValue>,
+    > {
         self.contacts.fetch_add(1, Ordering::SeqCst);
         let result: Result<_, HandlerExecutionDenial> = (|| {
-            let entity = reader.resolve_entity(Key::at("Key"), input.key.clone())?;
-            let _ = reader.field(&entity, Primary::at("Primary"))?;
+            let entity = reader.resolve_entity(select_field::<_, _, _, String, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumberFacts, "Key"), input.key.clone())?;
+            let _ = reader.field(&entity, select_field::<_, _, _, <Primary as RecordSelection>::Value, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumberFacts, "Primary"))?;
             reader.mutation_target(&entity)
         })();
         if matches!(input.value, Value::Primary(v) if v == self.pause_value) {
@@ -72,7 +77,7 @@ impl OperationHandler<NumericSchema, EditBinding> for RacingEditHandler {
             let entity = writer.projected_entity(&target)?;
             writer.write_field(
                 &entity,
-                Primary::at("Primary"),
+                select_field::<_, _, _, <Primary as RecordSelection>::Value, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumberFacts, "Primary"),
                 model::schema::Counter(next),
             )?;
             Ok(Edited)

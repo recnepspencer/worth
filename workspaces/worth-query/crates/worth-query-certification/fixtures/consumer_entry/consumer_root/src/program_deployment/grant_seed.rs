@@ -3,6 +3,7 @@ use super::*;
 use worth_query_decl::facade::application_program::{
     ApplicationProgramAuthoring, ApplicationProgramDefinition, ApplicationProgramRevision,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
     WorthQueryApplicationRelationSeed, WorthQueryPrimaryGraphBootstrap,
@@ -40,37 +41,75 @@ impl ConsumerDeploymentGrantSeed {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(ProgramDeploymentGrant::reference(), key(&grant))
                 .field(
-                    ProgramDeploymentGrantIdentity::at("ProgramDeploymentGrantIdentity"),
+                    select_field::<_, _, _, String, _, _>(
+                        DeploymentRecords,
+                        ProgramDeploymentGrant,
+                        ProgramDeploymentGrantFacts,
+                        "ProgramDeploymentGrantIdentity",
+                    ),
                     grant.clone(),
                 )
                 .field(
-                    ProgramDeploymentGrantSourceRevision::at(
+                    select_field::<_, _, _, String, _, _>(
+                        DeploymentRecords,
+                        ProgramDeploymentGrant,
+                        ProgramDeploymentGrantFacts,
                         "ProgramDeploymentGrantSourceRevision",
                     ),
                     self.source.to_string(),
                 )
                 .field(
-                    ProgramDeploymentGrantAction::at("ProgramDeploymentGrantAction"),
+                    select_field::<_, _, _, String, _, _>(
+                        DeploymentRecords,
+                        ProgramDeploymentGrant,
+                        ProgramDeploymentGrantFacts,
+                        "ProgramDeploymentGrantAction",
+                    ),
                     "deploy-consumer-program".to_owned(),
                 )
                 .field(
-                    ProgramDeploymentGrantPurpose::at("ProgramDeploymentGrantPurpose"),
+                    select_field::<_, _, _, String, _, _>(
+                        DeploymentRecords,
+                        ProgramDeploymentGrant,
+                        ProgramDeploymentGrantFacts,
+                        "ProgramDeploymentGrantPurpose",
+                    ),
                     "program-deployment".to_owned(),
                 )
                 .field(
-                    ProgramDeploymentGrantStatus::at("ProgramDeploymentGrantStatus"),
+                    select_field::<_, _, _, String, _, _>(
+                        DeploymentRecords,
+                        ProgramDeploymentGrant,
+                        ProgramDeploymentGrantFacts,
+                        "ProgramDeploymentGrantStatus",
+                    ),
                     "active".to_owned(),
                 )
                 .field(
-                    ProgramDeploymentGrantNotBefore::at("ProgramDeploymentGrantNotBefore"),
+                    select_field::<_, _, _, u64, _, _>(
+                        DeploymentRecords,
+                        ProgramDeploymentGrant,
+                        ProgramDeploymentGrantFacts,
+                        "ProgramDeploymentGrantNotBefore",
+                    ),
                     0,
                 )
                 .field(
-                    ProgramDeploymentGrantNotAfter::at("ProgramDeploymentGrantNotAfter"),
+                    select_field::<_, _, _, u64, _, _>(
+                        DeploymentRecords,
+                        ProgramDeploymentGrant,
+                        ProgramDeploymentGrantFacts,
+                        "ProgramDeploymentGrantNotAfter",
+                    ),
                     u64::MAX,
                 )
                 .field(
-                    ProgramDeploymentGrantDepth::at("ProgramDeploymentGrantDepth"),
+                    select_field::<_, _, _, u64, _, _>(
+                        DeploymentRecords,
+                        ProgramDeploymentGrant,
+                        ProgramDeploymentGrantFacts,
+                        "ProgramDeploymentGrantDepth",
+                    ),
                     0,
                 ),
         )?;
@@ -108,7 +147,12 @@ pub(crate) fn bind_scope(
     graph.bind_entity(
         WorthQueryApplicationEntitySeed::new(ProgramDeploymentScope::reference(), key(&scope))
             .field(
-                ProgramDeploymentSourceRevision::at("ProgramDeploymentSourceRevision"),
+                select_field::<_, _, _, String, _, _>(
+                    DeploymentRecords,
+                    ProgramDeploymentScope,
+                    ProgramDeploymentScopeFacts,
+                    "ProgramDeploymentSourceRevision",
+                ),
                 source.to_string(),
             ),
     )

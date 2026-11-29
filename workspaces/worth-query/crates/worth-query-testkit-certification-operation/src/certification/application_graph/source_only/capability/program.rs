@@ -1,4 +1,5 @@
 pub use super::grants::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::application_operation::*, declaration::application_program::*,
 };
@@ -61,7 +62,12 @@ impl ApplicationMutationIntent<CapabilitySchema> for Original {
         &self,
     ) -> <SetRetentionBinding as ApplicationMutationBinding<CapabilitySchema>>::ScopeBinding {
         <SetRetentionBinding as ApplicationMutationBinding<CapabilitySchema>>::ScopeBinding::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                CapabilityModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.input.identity.clone(),
         )
     }

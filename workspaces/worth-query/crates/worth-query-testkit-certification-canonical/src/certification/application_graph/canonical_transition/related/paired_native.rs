@@ -1,4 +1,5 @@
 //! Actual pair reconstruction carries one request and publishes its image atomically.
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use super::{derived_query, host, membership, output, paired_query, projection, schema::*};
 pub use worth_query_testkit_document_retention::facade::document_retention_model::operator_identity::{
     authenticate_operator, request_scope,
@@ -64,7 +65,7 @@ pub fn reconstruct(host: &host::Host, expected: i64, exercise_stops: bool) -> Re
                 selected
                     .resolve_entity(
                         &phase,
-                        DerivedIdentityField::at("DerivedIdentityField"),
+                        select_field::<_, _, _, String, _, _>(StorageModel, Derived, DerivedFacts, "DerivedIdentityField"),
                         id.to_owned(),
                         &scope,
                         WorthQueryPrincipalResolutionMode::Ordinary,

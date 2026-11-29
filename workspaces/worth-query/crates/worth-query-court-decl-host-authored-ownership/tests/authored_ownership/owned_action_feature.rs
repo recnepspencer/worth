@@ -38,14 +38,14 @@ impl<S: Scenario> OperationHandler<S, CreateBinding<S>> for Handler {
         lifecycle_handlers::Handler.build_candidate(input, decision, writer)
     }
 }
-worth_query_host::facade::worth_query_application_contribution! {
+worth_query_host::facade::worth_query_application_program! {
     feature Definition<S: Scenario> for program::Entry => Runtime {
         schema: |schema| { schema };
         provides(program::Output);
         action_ref create(CreateBinding<S>, Delivery, Handler) {};
     }
 }
-worth_query_host::facade::worth_query_application_contribution! {
+worth_query_host::facade::worth_query_application_program! {
     feature Duplicate<S: Scenario> for program::Entry => DuplicateRuntime {
         schema: |schema| { schema };
         action create(CreateBinding<S>, Delivery, Handler) {
@@ -53,7 +53,7 @@ worth_query_host::facade::worth_query_application_contribution! {
         };
     }
 }
-worth_query_host::facade::worth_query_application_contribution! {
+worth_query_host::facade::worth_query_application_program! {
     feature OrdinaryDefinition<S: Scenario> for program::Entry => OrdinaryRuntime {
         schema: |schema| { schema };
         action_ref plain(PlainBinding<S>, Delivery, lifecycle_handlers::Handler) {};

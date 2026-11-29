@@ -1,3 +1,5 @@
+use crate::schema::{PaymentIntent, PaymentRecords, PaymentState};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::declaration::{
     authoring::{
         AspectFieldSelector, AuthoredQueryBundleRequest, AuthoredResultShapeField,
@@ -89,7 +91,12 @@ impl application_contribution::WorthQueryApplicationConditionalBinding<BankSchem
         let ordinal = contract.delivery_ordinal(
             installation.installed_schema(),
             &contract.definition().semantics().conditional_nodes[0],
-            PaymentStatusField::at("PaymentStatusField"),
+            select_field::<_, _, _, <PaymentStatusField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentState,
+                "PaymentStatusField",
+            ),
         )?;
         let operation = installation
             .installed_schema()
@@ -115,7 +122,12 @@ fn operation_definition(
 ) -> Result<ReadinessContract, application_contribution::WorthQueryOutputReadinessContractDenial> {
     application_contribution::WorthQueryOutputReadinessContractBuilder::for_field(
         declaration,
-        PaymentStatusField::at("PaymentStatusField"),
+        select_field::<_, _, _, <PaymentStatusField as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            PaymentIntent,
+            PaymentState,
+            "PaymentStatusField",
+        ),
         domain::WorthQueryDomainOperationIdentity::new("approved-payment-assessment-readiness", 1),
         "approved-payment-assessment-ready",
         canonical_query(),
@@ -126,7 +138,12 @@ fn operation_definition(
     )?
     .field_dependency(
         declaration,
-        PaymentStatusField::at("PaymentStatusField"),
+        select_field::<_, _, _, <PaymentStatusField as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            PaymentIntent,
+            PaymentState,
+            "PaymentStatusField",
+        ),
         application_contribution::WorthQueryReadinessFieldUse::DeliveryAndEligibility,
     )?
     .build_typed()
@@ -137,7 +154,13 @@ pub(super) fn canonical_query(
     let query = DetailQueryBuilder::new(RootEntityKey::new("PaymentIntent").unwrap())
         .project(
             AspectFieldSelector::new(
-                PaymentStatusField::at("PaymentStatusField").aspect(),
+                select_field::<_, _, _, <PaymentStatusField as RecordSelection>::Value, _, _>(
+                    PaymentRecords,
+                    PaymentIntent,
+                    PaymentState,
+                    "PaymentStatusField",
+                )
+                .aspect(),
                 "PaymentStatusField",
             )
             .unwrap(),
@@ -148,7 +171,13 @@ pub(super) fn canonical_query(
     let shape = DetailResultShapeBuilder::new()
         .field(
             AuthoredResultShapeField::new(
-                PaymentStatusField::at("PaymentStatusField").aspect(),
+                select_field::<_, _, _, <PaymentStatusField as RecordSelection>::Value, _, _>(
+                    PaymentRecords,
+                    PaymentIntent,
+                    PaymentState,
+                    "PaymentStatusField",
+                )
+                .aspect(),
                 "PaymentStatusField",
                 "payment_status",
             )

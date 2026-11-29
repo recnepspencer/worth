@@ -1,6 +1,7 @@
 use worth_query_declaration::facade::application_query::ApplicationQueryBinding;
 use worth_query_declaration::facade::application_query::ApplicationQueryBindingLimits;
 use worth_query_declaration::facade::application_query::ApplicationQueryFieldScope;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::U64ApplicationValueBinding;
 
 use crate::domain_computation::primary_graph::tests::fixture::application_queries::AccountSummaryParameters;
@@ -32,7 +33,12 @@ impl ApplicationQueryBinding<IdentityExecutionSchema> for TestAccountSourceBindi
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
 
     fn scope_field() -> AccountStatus {
-        AccountStatus::at("AccountStatus")
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            crate::domain_computation::primary_graph::tests::fixture::Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountStatus",
+        )
     }
 
     fn principal_binding(
@@ -68,7 +74,12 @@ impl ApplicationQueryBinding<IdentityExecutionSchema> for AlternateAccountSource
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
 
     fn scope_field() -> AccountStatus {
-        AccountStatus::at("AccountStatus")
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            crate::domain_computation::primary_graph::tests::fixture::Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountStatus",
+        )
     }
 
     fn principal_binding(

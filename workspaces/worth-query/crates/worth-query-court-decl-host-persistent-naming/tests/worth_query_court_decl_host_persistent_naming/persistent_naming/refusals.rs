@@ -1,6 +1,7 @@
 //! Fail-closed boundaries of installed persistent names: a schemed kind can
 //! neither be seeded nor created without a declared birth.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 #[derive(Clone, Debug, WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
 pub struct Intent {
@@ -8,8 +9,8 @@ pub struct Intent {
 }
 worth_query_structured_value_binding!(pub Input for Intent { identity: "persistent-naming.create-member.v1" });
 worth_query_operation!(pub CreateMember for Schema, input Input; access {
-    read_entities: [Model]; read_fields: [ModelKey::at("ModelKey")];
-    writes: [MemberKey::at("MemberKey"), MemberValue::at("MemberValue")]; creates: [Member];
+    read_entities: [Model]; read_fields: [ModelFactsRow::select_modelkey()];
+    writes: [select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")]; creates: [Member];
 });
 fn scope(_: &Intent) -> String {
     "a".into()
@@ -19,7 +20,7 @@ worth_query_mutation_binding!(pub Binding for Intent, schema Schema,
     idempotency String, identity "persistent-naming.create-member-key.v1", decision WorthQueryInvariantMutationTarget<Schema, Model>, denial edit::DenialBinding,
     handler identity "persistent-naming.create-member-handler.v1", program required, outputs NoApplicationMutationOutputs,
     principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope ModelKey, field ModelKey::at("ModelKey"), value scope,
+    scope ModelKey, field ModelFactsRow::select_modelkey(), value scope,
 );
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {
@@ -27,9 +28,10 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         _: &Intent,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<edit::Denial>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<edit::Denial>>
+    {
         let result = reader
-            .resolve_entity(ModelKey::at("ModelKey"), "a".to_owned())
+            .resolve_entity(ModelFactsRow::select_modelkey(), "a".to_owned())
             .and_then(|model| reader.mutation_target(&model));
         match result {
             Ok(model) => Ok(model),
@@ -49,13 +51,23 @@ impl OperationHandler<Schema, Binding> for Handler {
                 Member::reference(),
                 WorthQueryApplicationEntityKey::new(&input.key).unwrap(),
             )?;
-            writer.initialize_field(&created, MemberKey::at("MemberKey"), input.key.clone())?;
-            writer.initialize_field(&created, MemberValue::at("MemberValue"), 1)?;
+            writer.initialize_field(
+                &created,
+                select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"),
+                input.key.clone(),
+            )?;
+            writer.initialize_field(
+                &created,
+                select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),
+                1,
+            )?;
             Ok::<_, WorthQueryApplicationAttemptDenial>(())
         })();
         match result {
             Ok(()) => Ok(edit::Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

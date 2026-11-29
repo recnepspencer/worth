@@ -1,5 +1,7 @@
 //! Genuine installation, source seeding, authenticated reads and checkpoint recovery.
 pub use super::{model::NestedValue, query::ReadValue, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_host::facade::application_installation::ApplicationBuildIdentity;
 pub use worth_query_host::facade::{
     application_contribution::*,
@@ -66,10 +68,10 @@ pub fn install(value: NestedValue) -> Result<Host, WorthQueryApplicationPreparat
                     WorthQueryApplicationEntityKey::new("nested-row").unwrap(),
                 )
                 .field(
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(StorageModel, Document, DocumentFacts, "DocumentIdentityField"),
                     "authored-nested".to_owned(),
                 )
-                .field(DocumentValueField::at("DocumentValueField"), value),
+                .field(select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(StorageModel, Document, DocumentFacts, "DocumentValueField"), value),
             )?;
             Ok(())
         },
@@ -86,8 +88,10 @@ pub fn open_directory(
     >,
     worth_query_host::facade::WorthQueryApplicationHomeOpenRefused<CanonicalSchema, Program>,
 > {
-    let home = worth_query_testkit_document_retention::facade::directory_home::with_directory_bootstrap(|phase| {
-        worth_query_host::facade::WorthQueryApplicationHomeRequest::new(
+    let home =
+        worth_query_testkit_document_retention::facade::directory_home::with_directory_bootstrap(
+            |phase| {
+                worth_query_host::facade::WorthQueryApplicationHomeRequest::new(
             worth_query_host::facade::WorthQueryApplicationHomeLocation::Directory(directory.clone()),
             ApplicationProgramAuthoring::<CanonicalSchema, Program>::begin()
                 .validated_program()
@@ -114,16 +118,17 @@ pub fn open_directory(
                         WorthQueryApplicationEntityKey::new("nested-row").unwrap(),
                     )
                     .field(
-                        DocumentIdentityField::at("DocumentIdentityField"),
+                        select_field::<_, _, _, String, _, _>(StorageModel, Document, DocumentFacts, "DocumentIdentityField"),
                         "authored-nested".to_owned(),
                     )
-                    .field(DocumentValueField::at("DocumentValueField"), value),
+                    .field(select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(StorageModel, Document, DocumentFacts, "DocumentValueField"), value),
                 )?;
                 Ok(())
             },
         )
         .open_in_advancement(phase)
-    })?;
+            },
+        )?;
     Ok(
         worth_query_testkit_document_retention::facade::directory_home::DirectoryHomeGuard::wrap(
             home, directory,

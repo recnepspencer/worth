@@ -234,7 +234,7 @@ fn seed_negative(
                 entity(Board, Project),
                 neg_key("project", project),
             )
-            .field(ProjectKey::at("ProjectKey"), project),
+            .field(ProjectFactsValue::select_key(), project),
         )?;
     }
     for (task, project, title, notes, due) in TASKS {

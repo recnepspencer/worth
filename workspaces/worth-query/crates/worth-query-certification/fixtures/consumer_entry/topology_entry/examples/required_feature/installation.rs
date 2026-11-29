@@ -1,10 +1,12 @@
-use worth_harness::tooling::future_driver::poll_once;
 use super::*;
 use std::{
     pin::pin,
     task::Poll,
     time::{Duration, SystemTime},
 };
+use worth_harness::tooling::future_driver::poll_once;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::declaration::authentication::{
     WorthQueryExternalPrincipalIdentity, WorthQueryPrincipalMappingStatus,
 };
@@ -118,10 +120,42 @@ pub fn seed_graph(
                     Body::reference::<ExampleSchema>(),
                     entity_key(&key),
                 )
-                .field(BodyKey::at("BodyKey"), key.clone())
-                .field(Length::at("Length"), length(y + 1))
-                .field(PositionX::at("PositionX"), length(x))
-                .field(PositionY::at("PositionY"), length(y)),
+                .field(
+                    select_field::<_, _, _, String, _, _>(
+                        worth_query_topology_entry::TopologyRecords,
+                        worth_query_topology_entry::Body,
+                        worth_query_topology_entry::PlanarPosition,
+                        "BodyKey",
+                    ),
+                    key.clone(),
+                )
+                .field(
+                    select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                        worth_query_topology_entry::TopologyRecords,
+                        worth_query_topology_entry::Body,
+                        worth_query_topology_entry::Geometry,
+                        "Length",
+                    ),
+                    length(y + 1),
+                )
+                .field(
+                    select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                        worth_query_topology_entry::TopologyRecords,
+                        worth_query_topology_entry::Body,
+                        worth_query_topology_entry::PlanarPosition,
+                        "PositionX",
+                    ),
+                    length(x),
+                )
+                .field(
+                    select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                        worth_query_topology_entry::TopologyRecords,
+                        worth_query_topology_entry::Body,
+                        worth_query_topology_entry::PlanarPosition,
+                        "PositionY",
+                    ),
+                    length(y),
+                ),
             )?;
             graph.bind_relation(primary_graph::WorthQueryApplicationRelationSeed::new(
                 BodyEditor::reference::<ExampleSchema>(),

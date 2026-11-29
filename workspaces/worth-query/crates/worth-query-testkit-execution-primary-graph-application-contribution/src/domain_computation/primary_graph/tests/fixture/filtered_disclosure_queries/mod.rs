@@ -1,5 +1,6 @@
 //! Governed where filters: a filter field decides row presence and count,
 //! so its internal rule must permit every membership surface.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use super::invalid_disclosure_queries::{definition, encoded_disclosure, shape};
 use crate::domain_computation::primary_graph::tests::fixture::application_queries::parameter_reference::status_parameter;
 use crate::domain_computation::primary_graph::tests::fixture::application_queries::{
@@ -7,7 +8,7 @@ use crate::domain_computation::primary_graph::tests::fixture::application_querie
 };
 use crate::domain_computation::primary_graph::tests::fixture::capability::declaration::CapabilityDisclosure;
 use crate::domain_computation::primary_graph::tests::fixture::{
-    Account, AccountStatus, IdentityExecutionSchema, TouchAccountCapability,
+    Account, IdentityExecutionSchema, TouchAccountCapability,
 };
 use worth_query_declaration::facade::application_query::{
     ApplicationDisclosureClassification,
@@ -102,7 +103,12 @@ where
         TouchAccountCapability::reference(),
     )
     .use_field_by(
-        AccountStatus::at("AccountStatus"),
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountStatus",
+        ),
         encoded_disclosure(CapabilityDisclosure::AccountActivity),
         ApplicationQueryInfluenceContract::permit(influence),
     )
@@ -118,7 +124,15 @@ where
         ApplicationQueryInfluenceContract::permit_all(),
     );
     let filter = ApplicationQueryWhereFilterOperands::<Query>::new()
-        .field("account_status", AccountStatus::at("AccountStatus"))
+        .field(
+            "account_status",
+            select_field::<_, _, _, String, _, _>(
+                crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                Account,
+                crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                "AccountStatus",
+            ),
+        )
         .and_then(|operands| operands.parameter("status", status_parameter()))
         .and_then(|operands| operands.parse("account_status == status"))
         .expect("the governed filter admits statically");

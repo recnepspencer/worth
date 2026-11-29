@@ -1,5 +1,6 @@
 //! A present optional source denies an equal value after ABA.
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 #[test]
 fn present_optional_source_denies_equal_value_after_aba() {
@@ -20,7 +21,7 @@ fn present_optional_source_denies_equal_value_after_aba() {
     let graph = (*world.application.runtime_for_test())
         .primary_graph_for_test()
         .unwrap();
-    let note = AccountNote::at("AccountNote");
+    let note = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountNote");
     let locator = (*graph.layout_for_test())
         .field_locator_for_test(note.entity(), note.aspect(), note.field())
         .unwrap()

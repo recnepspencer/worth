@@ -1,4 +1,5 @@
 //! Real Query commits and selected-product readers expose Native historical truth.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::probe;
 pub use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::program;
 pub use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::*;
@@ -65,7 +66,17 @@ pub fn name(
             execution,
             product,
             |reader| {
-                let root = reader.resolve_entity(NodeKey::at("NodeKey"), key).unwrap();
+                let root = reader
+                    .resolve_entity(
+                        select_field::<OrbitRecords, _, _, u64, _, _>(
+                            OrbitRecords,
+                            Node,
+                            NodeData,
+                            "NodeKey",
+                        ),
+                        key,
+                    )
+                    .unwrap();
                 let orbit = reader.orbit(Next::reference(), &root).unwrap();
                 (
                     orbit.member(0).unwrap().entity_id(),

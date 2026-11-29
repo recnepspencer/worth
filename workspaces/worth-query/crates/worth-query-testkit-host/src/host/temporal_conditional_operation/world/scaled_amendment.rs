@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{primary_graph, product};
 
 pub use super::super::adapters::block_on;
@@ -26,7 +27,12 @@ impl CourtroomWorld {
                         selected
                             .resolve_entity(
                                 &phase,
-                                IntentIdentityField::at("IntentIdentityField"),
+                                select_field::<_, _, _, String, _, _>(
+                                    TemporalModel,
+                                    TemporalIntent,
+                                    IntentFacts,
+                                    "IntentIdentityField",
+                                ),
                                 format!("intent-{ordinal}"),
                                 &request,
                                 primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,
@@ -87,12 +93,12 @@ impl CourtroomWorld {
                     for ordinal in 1..=touched_records {
                         let target = reader
                             .resolve_entity(
-                                IntentIdentityField::at("IntentIdentityField"),
+                                select_field::<_, _, _, String, _, _>(TemporalModel, TemporalIntent, IntentFacts, "IntentIdentityField"),
                                 format!("intent-{ordinal}"),
                             )
                             .unwrap();
                         reader
-                            .decision_field(&target, IntentInputField::at("IntentInputField"))
+                            .decision_field(&target, select_field::<_, _, _, String, _, _>(TemporalModel, TemporalIntent, IntentFacts, "IntentInputField"))
                             .unwrap();
                     }
                 },
@@ -128,7 +134,12 @@ impl CourtroomWorld {
             effects
                 .write_field(
                     &target,
-                    IntentInputField::at("IntentInputField"),
+                    select_field::<_, _, _, String, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentInputField",
+                    ),
                     format!("scaled-input-{}", ordinal + 1),
                 )
                 .unwrap();

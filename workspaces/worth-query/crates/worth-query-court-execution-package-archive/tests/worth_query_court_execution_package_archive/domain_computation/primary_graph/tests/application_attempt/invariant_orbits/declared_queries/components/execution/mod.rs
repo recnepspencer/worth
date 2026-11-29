@@ -1,4 +1,5 @@
 //! Independent Native component truth protects row grouping and typed inspection.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::declared_queries::components::*;
 use worth_query_installation::facade::WorthQueryReadGraphPlanningContract;
 #[test]
@@ -121,7 +122,7 @@ pub fn native_oracle(
                         let mut groups = [0_u64, 1]
                             .map(|key| {
                                 let root =
-                                    reader.resolve_entity(NodeKey::at("NodeKey"), key).unwrap();
+                                    reader.resolve_entity(select_field::<worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::OrbitRecords, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::OrbitRecords, worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::Node, worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::NodeData, "NodeKey"), key).unwrap();
                                 let component =
                                     reader.component_of(Shells::reference(), &root).unwrap();
                                 (
@@ -129,7 +130,7 @@ pub fn native_oracle(
                                     component
                                         .members()
                                         .map(|member| {
-                                            reader.field(&member, NodeKey::at("NodeKey")).unwrap()
+                                            reader.field(&member, select_field::<worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::OrbitRecords, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::OrbitRecords, worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::Node, worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::NodeData, "NodeKey")).unwrap()
                                         })
                                         .collect::<Vec<_>>(),
                                 )
@@ -137,7 +138,7 @@ pub fn native_oracle(
                             .to_vec();
                         groups.sort_by_key(|(identity, _)| *identity.bytes());
                         let by_entity = (0_u64..5).map(|key| {
-                            let entity = reader.resolve_entity(NodeKey::at("NodeKey"),key).unwrap();
+                            let entity = reader.resolve_entity(select_field::<worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::OrbitRecords, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::OrbitRecords, worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::Node, worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::NodeData, "NodeKey"),key).unwrap();
                             (entity.entity_id(), key)
                         }).collect::<std::collections::BTreeMap<_,_>>();
                         assert_ne!(groups.iter().flat_map(|(_,keys)| keys.iter().copied()).collect::<Vec<_>>(), by_entity.into_values().collect::<Vec<_>>(), "the actual fixture must distinguish Native grouping from global entity sorting");
@@ -181,6 +182,9 @@ fn component_queries_refuse_partial_cohorts_and_limits_but_preserve_genuine_empt
         .unwrap()
         .is_empty());
     let body = crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::declared_queries::components::custody::body(&world, empty.result_set_observation().source(), &request);
-    assert!(body.physical_aggregates().expect("physical fixture").is_empty());
+    assert!(body
+        .physical_aggregates()
+        .expect("physical fixture")
+        .is_empty());
     assert!(body.operation_scope().is_none());
 }

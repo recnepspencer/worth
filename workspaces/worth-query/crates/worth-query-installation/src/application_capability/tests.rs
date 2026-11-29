@@ -1,29 +1,25 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::{
     application_capability::{
-        ApplicationCapabilityAcceptedValues, ApplicationCapabilityActorComposition,
-        ApplicationCapabilityAllowRule, ApplicationCapabilityCardinalityDimension,
-        ApplicationCapabilityComposition, ApplicationCapabilityConflictRule,
+        ApplicationCapabilityAcceptedValues, ApplicationCapabilityActorComposition, ApplicationCapabilityAllowRule,
+        ApplicationCapabilityCardinalityDimension, ApplicationCapabilityComposition, ApplicationCapabilityConflictRule,
         ApplicationCapabilityConstraintDefinition, ApplicationCapabilityContextEntitySlotRef,
-        ApplicationCapabilityContextRef, ApplicationCapabilityContract,
-        ApplicationCapabilityContractBuilder, ApplicationCapabilityCurrentnessDefinition,
-        ApplicationCapabilityDecisionComposition, ApplicationCapabilityDelegationDefinition,
-        ApplicationCapabilityDelegationRule, ApplicationCapabilityDenyRule,
+        ApplicationCapabilityContextRef, ApplicationCapabilityContract, ApplicationCapabilityContractBuilder,
+        ApplicationCapabilityCurrentnessDefinition, ApplicationCapabilityDecisionComposition,
+        ApplicationCapabilityDelegationDefinition, ApplicationCapabilityDelegationRule, ApplicationCapabilityDenyRule,
         ApplicationCapabilityDisclosureRule, ApplicationCapabilityDistinctActorRule,
-        ApplicationCapabilityElevationRule, ApplicationCapabilityFieldDimension,
-        ApplicationCapabilityGraphClause, ApplicationCapabilityGraphRequirement,
-        ApplicationCapabilityGraphRule, ApplicationCapabilityPathContextAnchor,
-        ApplicationCapabilityPropagationComposition, ApplicationCapabilityProvenanceRef,
-        ApplicationCapabilityRef, ApplicationCapabilityRelationBinding,
-        ApplicationCapabilityRelationDimension, ApplicationCapabilityScopeGuard,
+        ApplicationCapabilityElevationRule, ApplicationCapabilityFieldDimension, ApplicationCapabilityGraphClause,
+        ApplicationCapabilityGraphRequirement, ApplicationCapabilityGraphRule, ApplicationCapabilityPathContextAnchor,
+        ApplicationCapabilityPropagationComposition, ApplicationCapabilityProvenanceRef, ApplicationCapabilityRef,
+        ApplicationCapabilityRelationBinding, ApplicationCapabilityRelationDimension, ApplicationCapabilityScopeGuard,
         ApplicationCapabilitySeparationOfDutyRule, ApplicationCapabilityTargetDefinition,
         ApplicationCapabilityValidityDefinition, ApplicationCapabilityValidityTimeline,
         ApplicationCapabilityValueBinding, ApplicationCapabilityWorkflowDefinition,
         ErasedApplicationCapabilityContract,
     },
     application_schema::{
-        ApplicationAuthorizationPath, ApplicationAuthorizationPathBuilder,
-        ApplicationEncodedScalarValue, ApplicationEntityRef, ApplicationOperationRef,
-        ApplicationRelationRef, U64ApplicationValueBinding,
+        ApplicationAuthorizationPath, ApplicationAuthorizationPathBuilder, ApplicationEncodedScalarValue,
+        ApplicationEntityRef, ApplicationOperationRef, ApplicationRelationRef, U64ApplicationValueBinding,
     },
 };
 
@@ -70,14 +66,8 @@ fn typed_contract() -> ApplicationCapabilityContract<Schema, Capability, Operati
         ApplicationEntityRef::<Schema, Grant>::from_schema_identifier("Grant"),
     )
     .target(target(None))
-    .constraints(constraints(
-        None,
-        ApplicationCapabilityContextRef::<Schema, Context>::from_declaration(),
-    ))
-    .delegation(delegation(
-        None,
-        ApplicationCapabilityProvenanceRef::<Schema, Provenance>::from_declaration(),
-    ))
+    .constraints(constraints(None, ApplicationCapabilityContextRef::<Schema, Context>::from_declaration()))
+    .delegation(delegation(None, ApplicationCapabilityProvenanceRef::<Schema, Provenance>::from_declaration()))
     .composition(composition(None))
     .elevation(ApplicationCapabilityElevationRule::not_applicable())
     .build()
@@ -109,23 +99,15 @@ fn contract_with_axis<ContextMarker, ProvenanceMarker>(
     contract.erased().clone()
 }
 
-fn contract_with_resource_relation_name(
-    resource_name: &'static str,
-) -> ErasedApplicationCapabilityContract {
+fn contract_with_resource_relation_name(resource_name: &'static str) -> ErasedApplicationCapabilityContract {
     ApplicationCapabilityContractBuilder::new(
         ApplicationCapabilityRef::<Schema, Capability>::from_declaration(),
         ApplicationOperationRef::<Schema, Operation, ()>::from_declaration(),
         ApplicationEntityRef::<Schema, Grant>::from_schema_identifier("Grant"),
     )
     .target(target_with_resource_name(None, resource_name))
-    .constraints(constraints(
-        None,
-        ApplicationCapabilityContextRef::<Schema, Context>::from_declaration(),
-    ))
-    .delegation(delegation(
-        None,
-        ApplicationCapabilityProvenanceRef::<Schema, Provenance>::from_declaration(),
-    ))
+    .constraints(constraints(None, ApplicationCapabilityContextRef::<Schema, Context>::from_declaration()))
+    .delegation(delegation(None, ApplicationCapabilityProvenanceRef::<Schema, Provenance>::from_declaration()))
     .composition(composition(None))
     .elevation(ApplicationCapabilityElevationRule::not_applicable())
     .build()
@@ -134,46 +116,46 @@ fn contract_with_resource_relation_name(
 }
 
 fn target(axis: Option<Axis>) -> ApplicationCapabilityTargetDefinition {
-    let resource_name = if matches!(axis, Some(Axis::Resource)) {
-        "ChangedResourceRelation"
-    } else {
-        "ResourceRelation"
-    };
+    let resource_name =
+        if matches!(axis, Some(Axis::Resource)) { "ChangedResourceRelation" } else { "ResourceRelation" };
     target_with_resource_name(axis, resource_name)
 }
 
-fn target_with_resource_name(
-    axis: Option<Axis>,
-    resource_name: &'static str,
-) -> ApplicationCapabilityTargetDefinition {
-    let action_value = if matches!(axis, Some(Axis::Action)) {
-        2
-    } else {
-        1
-    };
-    let purpose_value = if matches!(axis, Some(Axis::Purpose)) {
-        2
-    } else {
-        1
-    };
+fn target_with_resource_name(axis: Option<Axis>, resource_name: &'static str) -> ApplicationCapabilityTargetDefinition {
+    let action_value = if matches!(axis, Some(Axis::Action)) { 2 } else { 1 };
+    let purpose_value = if matches!(axis, Some(Axis::Purpose)) { 2 } else { 1 };
     ApplicationCapabilityTargetDefinition::new(
-        ApplicationCapabilityValueBinding::new(Action::at("Action"), encoded_u64(action_value))
-            .unwrap(),
+        ApplicationCapabilityValueBinding::new(
+            select_field::<_, _, _, u64, _, _>(CapabilityFields, Grant, Facts, "Action"),
+            encoded_u64(action_value),
+        )
+        .unwrap(),
         relation::<ResourceRelation, Grant, Resource>(resource_name, "Grant", "Resource"),
         if matches!(axis, Some(Axis::Relation)) {
             ApplicationCapabilityRelationDimension::not_applicable()
         } else {
-            ApplicationCapabilityRelationDimension::Bound(
-                relation::<ScopedRelation, Grant, Resource>("ScopedRelation", "Grant", "Resource"),
-            )
+            ApplicationCapabilityRelationDimension::Bound(relation::<ScopedRelation, Grant, Resource>(
+                "ScopedRelation",
+                "Grant",
+                "Resource",
+            ))
         },
         if matches!(axis, Some(Axis::Field)) {
             ApplicationCapabilityFieldDimension::not_applicable()
         } else {
-            ApplicationCapabilityFieldDimension::bound(Field::at("Field")).unwrap()
+            ApplicationCapabilityFieldDimension::bound(select_field::<_, _, _, u64, _, _>(
+                CapabilityFields,
+                Grant,
+                Facts,
+                "Field",
+            ))
+            .unwrap()
         },
-        ApplicationCapabilityValueBinding::new(Purpose::at("Purpose"), encoded_u64(purpose_value))
-            .unwrap(),
+        ApplicationCapabilityValueBinding::new(
+            select_field::<_, _, _, u64, _, _>(CapabilityFields, Grant, Facts, "Purpose"),
+            encoded_u64(purpose_value),
+        )
+        .unwrap(),
     )
 }
 
@@ -182,25 +164,26 @@ fn constraints<ContextMarker>(
     context: ApplicationCapabilityContextRef<Schema, ContextMarker>,
 ) -> ApplicationCapabilityConstraintDefinition {
     let workflow = if matches!(axis, Some(Axis::Workflow)) {
-        field_binding(ChangedWorkflow::at("ChangedWorkflow"))
+        field_binding(select_field::<_, _, _, u64, _, _>(CapabilityFields, Grant, Facts, "ChangedWorkflow"))
     } else {
-        field_binding(Workflow::at("Workflow"))
+        field_binding(select_field::<_, _, _, u64, _, _>(CapabilityFields, Grant, Facts, "Workflow"))
     };
     let resource_workflow = if matches!(axis, Some(Axis::ResourceWorkflow)) {
-        field_binding(ChangedResourceWorkflow::at("ChangedResourceWorkflow"))
+        field_binding(select_field::<_, _, _, u64, _, _>(
+            CapabilityFields,
+            Resource,
+            ResourceFacts,
+            "ChangedResourceWorkflow",
+        ))
     } else {
-        field_binding(ResourceWorkflow::at("ResourceWorkflow"))
+        field_binding(select_field::<_, _, _, u64, _, _>(CapabilityFields, Resource, ResourceFacts, "ResourceWorkflow"))
     };
     let valid_from = if matches!(axis, Some(Axis::Validity)) {
-        field_binding(ChangedValidFrom::at("ChangedValidFrom"))
+        field_binding(select_field::<_, _, _, u64, _, _>(CapabilityFields, Grant, Facts, "ChangedValidFrom"))
     } else {
-        field_binding(ValidFrom::at("ValidFrom"))
+        field_binding(select_field::<_, _, _, u64, _, _>(CapabilityFields, Grant, Facts, "ValidFrom"))
     };
-    let status_value = if matches!(axis, Some(Axis::Status)) {
-        2
-    } else {
-        1
-    };
+    let status_value = if matches!(axis, Some(Axis::Status)) { 2 } else { 1 };
     let validity_timeline = if matches!(axis, Some(Axis::ValidityTimeline)) {
         ApplicationCapabilityValidityTimeline::UnixEpochMilliseconds
     } else {
@@ -210,7 +193,13 @@ fn constraints<ContextMarker>(
         if matches!(axis, Some(Axis::Magnitude)) {
             ApplicationCapabilityFieldDimension::not_applicable()
         } else {
-            ApplicationCapabilityFieldDimension::bound(Amount::at("Amount")).unwrap()
+            ApplicationCapabilityFieldDimension::bound(select_field::<_, _, _, u64, _, _>(
+                CapabilityFields,
+                Grant,
+                Facts,
+                "Amount",
+            ))
+            .unwrap()
         },
         if matches!(axis, Some(Axis::Cardinality)) {
             ApplicationCapabilityCardinalityDimension::Bounded(2)
@@ -218,13 +207,16 @@ fn constraints<ContextMarker>(
             ApplicationCapabilityCardinalityDimension::One
         },
         ApplicationCapabilityCurrentnessDefinition::new(
-            ApplicationCapabilityValueBinding::new(Status::at("Status"), encoded_u64(status_value))
-                .unwrap(),
+            ApplicationCapabilityValueBinding::new(
+                select_field::<_, _, _, u64, _, _>(CapabilityFields, Grant, Facts, "Status"),
+                encoded_u64(status_value),
+            )
+            .unwrap(),
             ApplicationCapabilityWorkflowDefinition::new(workflow, resource_workflow),
             ApplicationCapabilityValidityDefinition::new(
                 validity_timeline,
                 valid_from,
-                field_binding(ValidThrough::at("ValidThrough")),
+                field_binding(select_field::<_, _, _, u64, _, _>(CapabilityFields, Grant, Facts, "ValidThrough")),
             ),
         ),
         context,
@@ -240,17 +232,12 @@ fn delegation<ProvenanceMarker>(
         relation::<Parent, Grant, Grant>(parent, "Grant", "Grant"),
         relation::<Grantor, Principal, Grant>("Grantor", "Principal", "Grant"),
         relation::<Grantee, Principal, Grant>("Grantee", "Principal", "Grant"),
-        field_binding(DelegationLimit::at("DelegationLimit")),
+        field_binding(select_field::<_, _, _, u64, _, _>(CapabilityFields, Grant, Facts, "DelegationLimit")),
         provenance,
     )
 }
 
-fn changed_name(
-    axis: Option<Axis>,
-    changed_axis: Axis,
-    changed: &'static str,
-    baseline: &'static str,
-) -> &'static str {
+fn changed_name(axis: Option<Axis>, changed_axis: Axis, changed: &'static str, baseline: &'static str) -> &'static str {
     if axis == Some(changed_axis) {
         changed
     } else {
@@ -297,7 +284,7 @@ fn composition(axis: Option<Axis>) -> ApplicationCapabilityComposition {
             ApplicationCapabilityDisclosureRule::permit([
                 ApplicationCapabilityScopeGuard::requiring([
                     ApplicationCapabilityAcceptedValues::one_of(
-                        Field::at("Field"),
+                        select_field::<_, _, _, u64, _, _>(CapabilityFields, Grant, Facts, "Field"),
                         [encoded_u64(if changed(6) { 2_u64 } else { 1_u64 })],
                     ).unwrap(),
                 ]),
@@ -345,11 +332,7 @@ fn optional_distinct_actor_rule(changed: bool) -> ApplicationCapabilityDistinctA
 fn graph_rule(allow: bool, changed: bool) -> ApplicationCapabilityGraphRule {
     ApplicationCapabilityGraphRule::any([ApplicationCapabilityGraphClause::new(graph_path(
         allow,
-        if changed {
-            "ChangedPrincipalResource"
-        } else {
-            "PrincipalResource"
-        },
+        if changed { "ChangedPrincipalResource" } else { "PrincipalResource" },
     ))])
 }
 
@@ -358,12 +341,9 @@ fn graph_path(allow: bool, relation_name: &'static str) -> ApplicationAuthorizat
         from_schema_identifiers(relation_name, "Principal", "Resource",
                 worth_query_declaration::facade::application_schema::ApplicationRelationIntegrity::same_context_unbounded_retain_dangling(),
             );
-    let path = ApplicationAuthorizationPathBuilder::from_principal(ApplicationEntityRef::<
-        Schema,
-        Principal,
-    >::from_schema_identifier(
-        "Principal"
-    ))
+    let path = ApplicationAuthorizationPathBuilder::from_principal(
+        ApplicationEntityRef::<Schema, Principal>::from_schema_identifier("Principal"),
+    )
     .forward(relation);
     if allow {
         path.allow(ApplicationEntityRef::<Schema, Resource>::from_schema_identifier("Resource"))

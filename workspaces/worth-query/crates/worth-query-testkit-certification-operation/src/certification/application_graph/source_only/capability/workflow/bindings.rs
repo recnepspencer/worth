@@ -1,13 +1,16 @@
 //! Distinct guarded/control contracts over existing retention and revocation request contexts.
 pub use super::super::grants::*;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 
 pub use worth_query_host::facade::{declaration::application_operation::*, primary_graph};
 pub struct GuardedBinding;
 impl ApplicationMutationBinding<CapabilitySchema> for GuardedBinding {
-    const WORKFLOW_POSTURE: worth_query_host::facade::declaration::application_operation::WorkflowPosture<CapabilitySchema> =
-        worth_query_host::facade::declaration::application_operation::WorkflowPosture::guarded(|| {
-            ApplicationWorkflowExecutionRequirements::occurrence_only()
-        });
+    const WORKFLOW_POSTURE:
+        worth_query_host::facade::declaration::application_operation::WorkflowPosture<
+            CapabilitySchema,
+        > = worth_query_host::facade::declaration::application_operation::WorkflowPosture::guarded(
+        || ApplicationWorkflowExecutionRequirements::occurrence_only(),
+    );
     type Input = SetRetentionInput;
     type InputBinding = SetRetentionInputBinding;
     type Result = DocumentRetentionWritten;
@@ -30,7 +33,12 @@ impl ApplicationMutationBinding<CapabilitySchema> for GuardedBinding {
     const IDEMPOTENCY_IDENTITY: &'static str = "capability-workflow.key.GuardedBinding";
 
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            CapabilityModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         CapabilitySchema,
@@ -51,8 +59,10 @@ impl ApplicationMutationAdmissionBinding<CapabilitySchema> for GuardedBinding {
 }
 pub struct ControlBinding;
 impl ApplicationMutationBinding<CapabilitySchema> for ControlBinding {
-    const WORKFLOW_POSTURE: worth_query_host::facade::declaration::application_operation::WorkflowPosture<CapabilitySchema> =
-        worth_query_host::facade::declaration::application_operation::WorkflowPosture::Control;
+    const WORKFLOW_POSTURE:
+        worth_query_host::facade::declaration::application_operation::WorkflowPosture<
+            CapabilitySchema,
+        > = worth_query_host::facade::declaration::application_operation::WorkflowPosture::Control;
     type Input = SetRetentionInput;
     type InputBinding = SetRetentionInputBinding;
     type Result = DocumentRetentionWritten;
@@ -77,7 +87,12 @@ impl ApplicationMutationBinding<CapabilitySchema> for ControlBinding {
     // Reuse the finite small kernel profile; domain writer limits remain separate.
 
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            CapabilityModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         CapabilitySchema,

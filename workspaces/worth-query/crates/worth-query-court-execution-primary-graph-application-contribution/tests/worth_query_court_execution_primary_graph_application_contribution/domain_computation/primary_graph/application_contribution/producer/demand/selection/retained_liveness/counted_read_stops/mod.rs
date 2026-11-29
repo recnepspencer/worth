@@ -1,8 +1,8 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::producer::demand::selection::retained_liveness::denial;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::producer::demand::selection::retained_liveness::read;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountStatus;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
 #[test]
 fn retained_output_liveness_door_preserves_stops_at_every_consult() {
@@ -21,7 +21,7 @@ fn retained_output_liveness_door_preserves_stops_at_every_consult() {
                 .remove(0);
             let entity = account.entity_id();
             assert!(snapshot
-                .field(&execution, &account, AccountStatus::at("AccountStatus"))
+                .field(&execution, &account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                 .unwrap()
                 .is_some());
             let selected = world.selected_product(&phase.test_host_request_for_test());

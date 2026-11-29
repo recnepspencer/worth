@@ -1,3 +1,4 @@
+use bank_domain::schema::{DeathNotice, DeathNoticeRecord, EstateCaseRecord, EstateRecords};
 use bank_domain::{
     estate::{DeathNoticeId, DeathNoticeStatus, EstateAction, EstateCaseId, EstateCaseStatus},
     schema::{
@@ -5,6 +6,7 @@ use bank_domain::{
         EstateCaseIdentityField, EstateCaseStatusField, EstateDeathNotice, OpenEstateCaseOperation,
     },
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationOperationInvariantProjectionReader, WorthQueryEntityResolutionDenial,
     WorthQueryInvariantDecisionPlanDenial, WorthQueryInvariantEntityIdentity,
@@ -24,7 +26,7 @@ pub enum BankEstateCaseOpeningProjectionDenial {
     NoticeMismatch,
     MissingNoticeStatus,
     NoticeNotVerified,
-    EntityResolution(WorthQueryEntityResolutionDenial),
+    EntityResolution(Box<WorthQueryEntityResolutionDenial>),
     DecisionPlan(WorthQueryInvariantDecisionPlanDenial),
     Traversal(WorthQueryInvariantProjectionTraversalDenial),
 }
@@ -59,14 +61,27 @@ pub(crate) fn project_case_opening(
     let observed_estate = reader
         .decision_field(
             estate,
-            EstateCaseIdentityField::at("EstateCaseIdentityField"),
+            select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EstateCase,
+                EstateCaseRecord,
+                "EstateCaseIdentityField",
+            ),
         )?
         .ok_or(BankEstateCaseOpeningProjectionDenial::MissingEstateIdentity)?;
     if observed_estate != command.estate {
         return Err(BankEstateCaseOpeningProjectionDenial::EstateMismatch);
     }
     let status = reader
-        .decision_field(estate, EstateCaseStatusField::at("EstateCaseStatusField"))?
+        .decision_field(
+            estate,
+            select_field::<_, _, _, <EstateCaseStatusField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EstateCase,
+                EstateCaseRecord,
+                "EstateCaseStatusField",
+            ),
+        )?
         .ok_or(BankEstateCaseOpeningProjectionDenial::MissingCaseStatus)?;
     if status != EstateCaseStatus::PendingOpening {
         return Err(BankEstateCaseOpeningProjectionDenial::CaseNotPendingOpening);
@@ -84,14 +99,27 @@ pub(crate) fn project_case_opening(
     let observed_notice = reader
         .decision_field(
             notice,
-            DeathNoticeIdentityField::at("DeathNoticeIdentityField"),
+            select_field::<_, _, _, <DeathNoticeIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                DeathNotice,
+                DeathNoticeRecord,
+                "DeathNoticeIdentityField",
+            ),
         )?
         .ok_or(BankEstateCaseOpeningProjectionDenial::MissingNoticeIdentity)?;
     if observed_notice != command.notice {
         return Err(BankEstateCaseOpeningProjectionDenial::NoticeMismatch);
     }
     let notice_status = reader
-        .decision_field(notice, DeathNoticeStatusField::at("DeathNoticeStatusField"))?
+        .decision_field(
+            notice,
+            select_field::<_, _, _, <DeathNoticeStatusField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                DeathNotice,
+                DeathNoticeRecord,
+                "DeathNoticeStatusField",
+            ),
+        )?
         .ok_or(BankEstateCaseOpeningProjectionDenial::MissingNoticeStatus)?;
     if notice_status != DeathNoticeStatus::Verified {
         return Err(BankEstateCaseOpeningProjectionDenial::NoticeNotVerified);
@@ -101,15 +129,14 @@ pub(crate) fn project_case_opening(
 
 impl From<WorthQueryEntityResolutionDenial> for BankEstateCaseOpeningProjectionDenial {
     fn from(denial: WorthQueryEntityResolutionDenial) -> Self {
-        Self::EntityResolution(denial)
+        Self::EntityResolution(Box::new(denial))
     }
 }
 
 crate::bank_projection::projection_sources!(
     BankEstateCaseOpeningProjectionDenial,
     InvalidInput,
-    worth_query_host::facade::Disposition::CorrectInput,
-    EntityResolution
+    worth_query_host::facade::Disposition::CorrectInput; EntityResolution
 );
 
 impl std::fmt::Display for BankEstateCaseOpeningProjectionDenial {

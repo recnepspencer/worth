@@ -1,4 +1,5 @@
 //! Actual provider and installed-handler destruction preserves runtime custody order.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_operation::ApplicationMutationBinding;
 use worth_query_installation::facade::ApplicationSchema;
 use std::sync::Arc;
@@ -153,7 +154,7 @@ fn erased_slot_and_active_handler_aliases_refuse_while_the_same_query_serves() {
                     .selected_product(&phase.test_host_request_for_test())
                     .resolve_entity(
                         &phase,
-                        AccountStatus::at("AccountStatus"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                         "open".to_owned(),
                         &scope,
                         WorthQueryPrincipalResolutionMode::Ordinary,

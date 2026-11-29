@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub struct Program;
 pub struct Feature;
 impl ApplicationFeature<Schema> for Feature {
@@ -158,7 +159,10 @@ pub fn seed(
             Record::reference(),
             WorthQueryApplicationEntityKey::new("record").unwrap(),
         )
-        .field(Key::at("Key"), "record".to_owned()),
+        .field(
+            select_field::<_, _, _, String, _, _>(ContentModel, Record, super::Identity, "Key"),
+            "record".to_owned(),
+        ),
     )?;
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(
         MayEditRecord::reference(),
@@ -224,7 +228,11 @@ pub fn pin(
         .unwrap()
 }
 
-pub type DirHost = worth_query_testkit_document_retention::facade::directory_home::DirectoryHomeGuard<Schema, Program>;
+pub type DirHost =
+    worth_query_testkit_document_retention::facade::directory_home::DirectoryHomeGuard<
+        Schema,
+        Program,
+    >;
 
 pub fn open_directory(
     directory: std::path::PathBuf,

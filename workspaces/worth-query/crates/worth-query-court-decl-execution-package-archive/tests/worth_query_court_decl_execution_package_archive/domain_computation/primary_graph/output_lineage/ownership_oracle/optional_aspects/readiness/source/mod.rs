@@ -1,4 +1,5 @@
 //! Readiness follows the primary member's actual admitted Value contract.
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::readiness::*;
 use worth_query_decl::facade::authoring::AspectFieldSelector;
 use worth_query_decl::facade::authoring::AuthoredQueryBundleRequest;
@@ -35,7 +36,12 @@ pub fn meaning<Schema: BirthSchema>() -> (
     .unwrap()
     .bind_application_schema(Schema::declaration().unwrap())
     .unwrap();
-    let field = Value::at("Value");
+    let field = select_field::<NodeRecords, PresentNode, PresentFacts, String, _, _>(
+        NodeRecords,
+        PresentNode,
+        PresentFacts,
+        "Value",
+    );
     let native = installed
         .native_contracts()
         .aspect(field.entity(), field.aspect())

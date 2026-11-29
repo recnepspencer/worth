@@ -1,6 +1,8 @@
 //! Schema with one narrow (1-aspect) and one wide (8-aspect) entity sharing
 //! an identical single-field residual `where_filter`.
 use worth_query_decl::facade::application_query::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::application_schema::fragment::{self, *};
 use worth_query_decl::facade::application_schema::*;
 use worth_query_decl::facade::authentication::*;
@@ -212,10 +214,20 @@ impl RosterPrincipalBinding {
             "PrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExtField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, <ExtField as RecordSelection>::Value, _, _>(
+                        RosterBoard,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    StatusField::at("MappingStatus"),
+                    select_field::<_, _, _, <StatusField as RecordSelection>::Value, _, _>(
+                        RosterBoard,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatus",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(relation(
                     RosterBoard,
@@ -223,7 +235,12 @@ impl RosterPrincipalBinding {
                     MappingTarget,
                 )),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdField::at("PrincipalIdentity"),
+                    select_field::<_, _, _, u64, _, _>(
+                        RosterBoard,
+                        Principal,
+                        PrincipalFacts,
+                        "PrincipalIdentity",
+                    ),
                 ),
             },
         )
@@ -261,7 +278,8 @@ impl WorthQueryApplicationProjection<RosterSchema, NarrowQuery> for KeyRow {
             RosterSchema,
             NarrowKey,
         >::new(
-            "key", NarrowKey::at("ItemKey")
+            "key",
+            select_field::<_, _, _, u64, _, _>(RosterBoard, NarrowItem, ItemCore, "ItemKey"),
         ))?))
     }
 }
@@ -275,7 +293,8 @@ impl WorthQueryApplicationProjection<RosterSchema, WideQuery> for KeyRow {
             RosterSchema,
             WideKey,
         >::new(
-            "key", WideKey::at("ItemKey")
+            "key",
+            select_field::<_, _, _, u64, _, _>(RosterBoard, WideItem, ItemCore, "ItemKey"),
         ))?))
     }
 }
@@ -309,26 +328,29 @@ worth_query_query_binding!(pub NarrowBinding for RunNarrow, schema RosterSchema,
     query NarrowQuery, parameters ParamsBinding => |input: &RunNarrow| narrow_params(input),
     result KeyRowBinding, principal RosterPrincipalBinding, mapping ExternalMapping,
     principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope GroupKeyField, field GroupKeyField::at("GroupKey"), value narrow_group, limits results 64);
+    scope GroupKeyField, field select_field::<_, _, _, u64, _, _>(RosterBoard, Group, GroupFacts, "GroupKey"), value narrow_group, limits results 64);
 worth_query_query_binding!(pub WideBinding for RunWide, schema RosterSchema,
     identity "roster.wide-binding.v1", input RunWideInput,
     query WideQuery, parameters ParamsBinding => |input: &RunWide| wide_params(input),
     result KeyRowBinding, principal RosterPrincipalBinding, mapping ExternalMapping,
     principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope GroupKeyField, field GroupKeyField::at("GroupKey"), value wide_group, limits results 64);
+    scope GroupKeyField, field select_field::<_, _, _, u64, _, _>(RosterBoard, Group, GroupFacts, "GroupKey"), value wide_group, limits results 64);
 
 macro_rules! item_query {
-    ($query:ident, $item:ident, $rel:ident, $key:ident, $tag:ident) => {{
+    ($query:ident, $item:ident, $rel:ident, $key:ident) => {{
         let hit = ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new(
             "hit".to_owned(),
         )
         .expect("hit encodes");
         let key_ref = ApplicationQueryResultFieldRef::<$query, KeySlot, RosterSchema, $key>::new(
             "key",
-            $key::at("ItemKey"),
+            select_field(RosterBoard, $item, ItemCore, "ItemKey"),
         );
         let filter = ApplicationQueryWhereFilterOperands::new()
-            .field("tag", $tag::at("Tag"))
+            .field(
+                "tag",
+                select_field::<_, _, _, String, _, _>(RosterBoard, $item, ItemCore, "Tag"),
+            )
             .and_then(|o| o.literal("hit", hit))
             .and_then(|o| o.parse("tag == hit"))
             .expect("filter parses");
@@ -370,15 +392,9 @@ impl Registration<RosterSchema> for RosterQueries {
     ) -> Result<ApplicationSchemaDeclarationBuilder<RosterSchema>, ApplicationSchemaDeclarationDenial>
     {
         Ok(builder
-            .application_query(item_query!(
-                NarrowQuery,
-                NarrowItem,
-                HasNarrow,
-                NarrowKey,
-                NarrowTag
-            ))
+            .application_query(item_query!(NarrowQuery, NarrowItem, HasNarrow, NarrowKey))
             .application_query_binding::<NarrowBinding>()
-            .application_query(item_query!(WideQuery, WideItem, HasWide, WideKey, WideTag))
+            .application_query(item_query!(WideQuery, WideItem, HasWide, WideKey))
             .application_query_binding::<WideBinding>())
     }
 }

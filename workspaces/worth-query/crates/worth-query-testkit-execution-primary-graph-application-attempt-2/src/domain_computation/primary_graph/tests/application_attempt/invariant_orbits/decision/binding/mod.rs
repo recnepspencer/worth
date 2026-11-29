@@ -1,4 +1,5 @@
 //! A field-writing operation whose decision depends on a persistent orbit.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::*;
 use worth_query_declaration::facade::application_operation::*;
 use worth_query_declaration::facade::application_schema::*;
@@ -32,7 +33,7 @@ worth_query_mutation_binding!(pub CheckOrbitBinding for CheckOrbitInput,
     principal binding IdentityBinding::reference(),binding_type IdentityBinding,
     mapping ExternalMapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,
     scope NodeKey,
-    field NodeKey::at("NodeKey"),value_field root,
+    field select_field::<_, _, _, u64, _, _>(OrbitRecords, Node, NodeData, "NodeKey"),value_field root,
 );
 pub fn declare<S: OrbitModel>(
     schema: ApplicationSchemaDeclarationBuilder<S>,
@@ -47,11 +48,11 @@ pub fn declare<S: OrbitModel>(
                     .finish(),
             )
             .operation_read_entity(CheckOrbit::reference(), Node::reference())
-            .operation_read_field(CheckOrbit::reference(), NodeKey::at("NodeKey"))
-            .operation_read_field(CheckOrbit::reference(), Marked::at("Marked"))
+            .operation_read_field(CheckOrbit::reference(), select_field::<OrbitRecords, Node, NodeData, u64, _, _>(OrbitRecords, Node, NodeData, "NodeKey"))
+            .operation_read_field(CheckOrbit::reference(), select_field::<OrbitRecords, Node, NodeData, bool, _, _>(OrbitRecords, Node, NodeData, "Marked"))
             .operation_read_relation(CheckOrbit::reference(), Next::reference())
-            .operation_expected_fact(CheckOrbit::reference(), Marked::at("Marked"))
-            .operation_write(CheckOrbit::reference(), Marked::at("Marked"))
+            .operation_expected_fact(CheckOrbit::reference(), select_field::<OrbitRecords, Node, NodeData, bool, _, _>(OrbitRecords, Node, NodeData, "Marked"))
+            .operation_write(CheckOrbit::reference(), select_field::<OrbitRecords, Node, NodeData, bool, _, _>(OrbitRecords, Node, NodeData, "Marked"))
             .application_mutation_binding::<CheckOrbitBinding<S>>(),
     )
 }

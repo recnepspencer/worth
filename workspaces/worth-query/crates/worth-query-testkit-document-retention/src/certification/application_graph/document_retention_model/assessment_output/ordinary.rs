@@ -1,6 +1,7 @@
 //! Separate ordinary assessment action; the existing conditional operation stays exclusive.
 use super::super::workflow::operation_authorization;
 pub use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 worth_query_operation!(pub PublishOrdinaryRetentionAssessment for DocumentRetentionSchema, input RetentionAssessmentInputBinding);
 impl
@@ -13,7 +14,6 @@ worth_query_operation_reads!(PublishOrdinaryRetentionAssessment => [Document]);
 
 pub struct OrdinaryRetentionAssessmentBinding;
 impl ApplicationMutationBinding<DocumentRetentionSchema> for OrdinaryRetentionAssessmentBinding {
-
     type Input = RetentionAssessmentInput;
     type InputBinding = RetentionAssessmentInputBinding;
     type Result = RetentionAssessmentPublished;
@@ -40,7 +40,12 @@ impl ApplicationMutationBinding<DocumentRetentionSchema> for OrdinaryRetentionAs
         "worth.query.certification.ordinary-retention-assessment.command.v1";
 
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            super::super::record_history::RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -64,7 +69,12 @@ impl ApplicationMutationIntent<DocumentRetentionSchema> for OrdinaryRetentionAss
     }
     fn scope_binding(&self) -> RetentionAssessmentScope {
         RetentionAssessmentScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::record_history::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.0.identity.clone(),
         )
     }
@@ -96,7 +106,12 @@ impl OperationHandler<DocumentRetentionSchema, OrdinaryRetentionAssessmentBindin
         HandlerFailure<RetentionAssessmentDenial>,
     > {
         let document = match reader.resolve_entity(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::record_history::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             input.identity.clone(),
         ) {
             Ok(document) => document,
@@ -104,10 +119,19 @@ impl OperationHandler<DocumentRetentionSchema, OrdinaryRetentionAssessmentBindin
         };
         match reader.field(
             &document,
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(
+                super::super::record_history::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentRetentionField",
+            ),
         ) {
             Ok(Some(retention_days)) if retention_days == input.retention_days => {}
-            Ok(_) => return Err(HandlerFailure::Domain(RetentionAssessmentDenial::SourceChanged)),
+            Ok(_) => {
+                return Err(HandlerFailure::Domain(
+                    RetentionAssessmentDenial::SourceChanged,
+                ))
+            }
             Err(error) => return Err(HandlerFailure::Execution(error)),
         }
         match reader.mutation_target(&document) {
@@ -129,11 +153,15 @@ impl OperationHandler<DocumentRetentionSchema, OrdinaryRetentionAssessmentBindin
         let document = match writer.projected_entity(&target) {
             Ok(document) => document,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         };
         if let Err(error) = writer.preserve_output::<AssessmentOutput>(&document) {
-            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            )));
         }
         Ok(RetentionAssessmentPublished {
             retention_days: input.retention_days,
@@ -155,11 +183,21 @@ pub fn declare(
         .operation_projection_work_budget(PublishOrdinaryRetentionAssessment::reference(), 8)
         .operation_read_field(
             PublishOrdinaryRetentionAssessment::reference(),
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::record_history::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
         )
         .operation_read_field(
             PublishOrdinaryRetentionAssessment::reference(),
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(
+                super::super::record_history::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentRetentionField",
+            ),
         )
         .operation_requires_ability(
             PublishOrdinaryRetentionAssessment::reference(),

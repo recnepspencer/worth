@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::provider::decision_facts::comparison::indexed::PreparedSelections;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::retained_decision_facts::control::StorageControl;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::fact::indexed_entity_selection::observe_indexed_entity_selection;
@@ -5,7 +6,6 @@ use worth_query_execution::court_doors_for_test::domain_computation::primary_gra
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::product_publication::publish_relational_mutation_on_application;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountStatus;
 use worth_query_execution::facade::domain_computation::WorthQueryDecisionReadSetDenialKind;
 use std::collections::BTreeMap;
 use worth_execution::ExecutionAllocationPolicy;
@@ -44,7 +44,7 @@ fn scoped_indexed_comparison_preserves_pinned_absence_limits_and_foreign_affinit
             let graph = (*world.application.runtime_for_test())
                 .primary_graph_for_test()
                 .unwrap();
-            let field = AccountStatus::at("AccountStatus");
+            let field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
             let layout = (*graph.layout_for_test())
                 .equality_field_for_test(field.entity(), field.aspect(), field.field())
                 .unwrap();
@@ -232,7 +232,7 @@ fn prepared_indexed_comparison_keeps_a_native_cancellation() {
         let selected = world.selected_product(&phase.test_host_request_for_test());
         let snapshot = selected.application_basis_for_test().snapshot_handle();
         let graph = (*world.application.runtime_for_test()).primary_graph_for_test().unwrap();
-        let field = (*graph.layout_for_test()).equality_field_for_test("Account", worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountStatus::at("AccountStatus").aspect(), "AccountStatus").unwrap();
+        let field = (*graph.layout_for_test()).equality_field_for_test("Account", select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus").aspect(), "AccountStatus").unwrap();
         let (answer, seen) = graph.integration_handle_for_test().with_runtime(&execution, |runtime| {
             let fact = observe_indexed_entity_selection(runtime, &execution, snapshot,
                 (*field.equality_index_id_for_test()).unwrap(), *field.entity_kind_for_test(), (*field.locator_for_test()).clone(),

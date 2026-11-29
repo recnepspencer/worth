@@ -1,5 +1,6 @@
 use bank_domain::proposals::BankSnapshot;
 use bank_domain::schema::*;
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationEntitySeed, WorthQueryApplicationRelationSeed,
     WorthQueryPrimaryGraphBootstrap, WorthQueryPrimaryGraphInstallationDenial,
@@ -21,12 +22,30 @@ pub(super) fn bind_payments(
                 entity_key(payment_key(payment.id())),
             )
             .field(
-                PaymentIdentityField::at("PaymentIdentityField"),
+                select_field::<_, _, _, <PaymentIdentityField as RecordSelection>::Value, _, _>(
+                    PaymentRecords,
+                    PaymentIntent,
+                    PaymentIdentity,
+                    "PaymentIdentityField",
+                ),
                 payment.id(),
             )
-            .field(PaymentAmount::at("PaymentAmount"), payment.amount())
             .field(
-                PaymentStatusField::at("PaymentStatusField"),
+                select_field::<_, _, _, <PaymentAmount as RecordSelection>::Value, _, _>(
+                    PaymentRecords,
+                    PaymentIntent,
+                    PaymentValue,
+                    "PaymentAmount",
+                ),
+                payment.amount(),
+            )
+            .field(
+                select_field::<_, _, _, <PaymentStatusField as RecordSelection>::Value, _, _>(
+                    PaymentRecords,
+                    PaymentIntent,
+                    PaymentState,
+                    "PaymentStatusField",
+                ),
                 payment.status(),
             ),
         )?;
@@ -43,37 +62,113 @@ pub(super) fn bind_payments(
                     entity_key(payment_workflow_grant_key(payment.id(), grantee)),
                 )
                 .field(
-                    ApprovedBusinessPaymentGrantAction::at("ApprovedBusinessPaymentGrantAction"),
+                    select_field::<
+                        _,
+                        _,
+                        _,
+                        <ApprovedBusinessPaymentGrantAction as RecordSelection>::Value,
+                        _,
+                        _,
+                    >(
+                        ApprovalRecords,
+                        ApprovedBusinessPaymentGrant,
+                        ApprovedBusinessPaymentGrantFacts,
+                        "ApprovedBusinessPaymentGrantAction",
+                    ),
                     "manage-approved-business-payment-workflow".to_owned(),
                 )
                 .field(
-                    ApprovedBusinessPaymentGrantPurpose::at("ApprovedBusinessPaymentGrantPurpose"),
+                    select_field::<
+                        _,
+                        _,
+                        _,
+                        <ApprovedBusinessPaymentGrantPurpose as RecordSelection>::Value,
+                        _,
+                        _,
+                    >(
+                        ApprovalRecords,
+                        ApprovedBusinessPaymentGrant,
+                        ApprovedBusinessPaymentGrantFacts,
+                        "ApprovedBusinessPaymentGrantPurpose",
+                    ),
                     "business-payment-approval".to_owned(),
                 )
                 .field(
-                    ApprovedBusinessPaymentGrantStatus::at("ApprovedBusinessPaymentGrantStatus"),
+                    select_field::<
+                        _,
+                        _,
+                        _,
+                        <ApprovedBusinessPaymentGrantStatus as RecordSelection>::Value,
+                        _,
+                        _,
+                    >(
+                        ApprovalRecords,
+                        ApprovedBusinessPaymentGrant,
+                        ApprovedBusinessPaymentGrantFacts,
+                        "ApprovedBusinessPaymentGrantStatus",
+                    ),
                     "active".to_owned(),
                 )
                 .field(
-                    ApprovedBusinessPaymentGrantWorkflow::at(
+                    select_field::<
+                        _,
+                        _,
+                        _,
+                        <ApprovedBusinessPaymentGrantWorkflow as RecordSelection>::Value,
+                        _,
+                        _,
+                    >(
+                        ApprovalRecords,
+                        ApprovedBusinessPaymentGrant,
+                        ApprovedBusinessPaymentGrantFacts,
                         "ApprovedBusinessPaymentGrantWorkflow",
                     ),
                     payment.id(),
                 )
                 .field(
-                    ApprovedBusinessPaymentGrantNotBefore::at(
+                    select_field::<
+                        _,
+                        _,
+                        _,
+                        <ApprovedBusinessPaymentGrantNotBefore as RecordSelection>::Value,
+                        _,
+                        _,
+                    >(
+                        ApprovalRecords,
+                        ApprovedBusinessPaymentGrant,
+                        ApprovedBusinessPaymentGrantFacts,
                         "ApprovedBusinessPaymentGrantNotBefore",
                     ),
                     0,
                 )
                 .field(
-                    ApprovedBusinessPaymentGrantNotAfter::at(
+                    select_field::<
+                        _,
+                        _,
+                        _,
+                        <ApprovedBusinessPaymentGrantNotAfter as RecordSelection>::Value,
+                        _,
+                        _,
+                    >(
+                        ApprovalRecords,
+                        ApprovedBusinessPaymentGrant,
+                        ApprovedBusinessPaymentGrantFacts,
                         "ApprovedBusinessPaymentGrantNotAfter",
                     ),
                     u64::MAX,
                 )
                 .field(
-                    ApprovedBusinessPaymentGrantDelegationLimit::at(
+                    select_field::<
+                        _,
+                        _,
+                        _,
+                        <ApprovedBusinessPaymentGrantDelegationLimit as RecordSelection>::Value,
+                        _,
+                        _,
+                    >(
+                        ApprovalRecords,
+                        ApprovedBusinessPaymentGrant,
+                        ApprovedBusinessPaymentGrantFacts,
                         "ApprovedBusinessPaymentGrantDelegationLimit",
                     ),
                     0,

@@ -3,6 +3,8 @@
 
 use super::*;
 use worth_query_consumer_values::PositiveLength;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::application_entry::WorthQueryOutputSettlementPosture as Posture;
 use worth_query_host::facade::primary_graph::{
     WorthQueryGeneratedEntity, WorthQueryReconstructedOutputEntity,
@@ -140,16 +142,52 @@ fn reconstruct_ring(
                 .map(|closing| closing.expect("the suspended output bound its closing vertex")),
         });
         reconstruction
-            .field(&entity, BodyKey::at("BodyKey"), key.clone())
+            .field(
+                &entity,
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
+                key.clone(),
+            )
             .unwrap();
         reconstruction
-            .field(&entity, PositionX::at("PositionX"), *x)
+            .field(
+                &entity,
+                select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "PositionX",
+                ),
+                *x,
+            )
             .unwrap();
         reconstruction
-            .field(&entity, PositionY::at("PositionY"), *y)
+            .field(
+                &entity,
+                select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "PositionY",
+                ),
+                *y,
+            )
             .unwrap();
         reconstruction
-            .field(&entity, Length::at("Length"), *length)
+            .field(
+                &entity,
+                select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    Geometry,
+                    "Length",
+                ),
+                *length,
+            )
             .unwrap();
         entities.push(entity);
     }

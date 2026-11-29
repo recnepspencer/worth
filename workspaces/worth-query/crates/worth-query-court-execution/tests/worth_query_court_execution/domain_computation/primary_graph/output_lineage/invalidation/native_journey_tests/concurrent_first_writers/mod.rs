@@ -3,6 +3,7 @@ use crate::domain_computation::primary_graph::output_lineage::invalidation::nati
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_relational::facade::history::BranchId;
 use worth_relational::facade::mvcc::CompanionPreflightStop;
 use worth_relational::facade::mvcc::PreparedPublicationCompanionEffect;
@@ -97,7 +98,7 @@ fn two_first_candidates_cannot_orphan_the_performed_publications_cell() {
             selected
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     "open".to_owned(),
                     &live_scope(),
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -111,7 +112,7 @@ fn two_first_candidates_cannot_orphan_the_performed_publications_cell() {
         .unwrap();
     let handle = graph.integration_handle_for_test();
     let owner = Arc::clone((*handle.source_owner_for_test()).invalidation_owner_for_test());
-    let reference = AccountStatus::at("AccountStatus");
+    let reference = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
     let status = graph
         .layout_for_test()
         .field_locator_for_test(reference.entity(), reference.aspect(), reference.field())

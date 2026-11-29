@@ -1,6 +1,8 @@
 //! Read the published total independently of the immutable producer source.
 use super::*;
 use std::marker::PhantomData;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{
     application_query::*, worth_query_portable_type, worth_query_structured_value_binding,
 };
@@ -37,11 +39,27 @@ impl<S: TopologySchemaBinding> ApplicationQueryMarkerIdentity<S> for OutputQuery
 }
 fn key<S: TopologySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<OutputQuery, KeySlot, S, BodyKey> {
-    ApplicationQueryResultFieldRef::new("key", BodyKey::at("BodyKey"))
+    ApplicationQueryResultFieldRef::new(
+        "key",
+        select_field::<_, _, _, String, _, _>(
+            QuoteRecords,
+            Body,
+            crate::checkpoint_recovery::resource_quote::records::PlanarPosition,
+            "BodyKey",
+        ),
+    )
 }
 fn total<S: TopologySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<OutputQuery, TotalSlot, S, CountedTotal> {
-    ApplicationQueryResultFieldRef::new("total", CountedTotal::at("CountedTotal"))
+    ApplicationQueryResultFieldRef::new(
+        "total",
+        select_field::<_, _, _, <CountedTotal as RecordSelection>::Value, _, _>(
+            QuoteRecords,
+            Body,
+            crate::checkpoint_recovery::resource_quote::records::QuoteOutputFacts,
+            "CountedTotal",
+        ),
+    )
 }
 pub(super) fn definition<S: TopologySchemaBinding>(
 ) -> ApplicationQueryDefinitionBuilder<S, OutputQuery, Parameters, OutputTotal, Body> {
@@ -94,7 +112,12 @@ impl<S: TopologySchemaBinding> ApplicationQueryBinding<S> for OutputReadBinding<
     const IDENTITY: &'static str = "quote-total.read";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(
+            QuoteRecords,
+            Body,
+            crate::checkpoint_recovery::resource_quote::records::PlanarPosition,
+            "BodyKey",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         S,
@@ -113,6 +136,14 @@ impl<S: TopologySchemaBinding> ApplicationQueryIntent<S> for OutputRead {
         ApplicationQueryParameterSet::new()
     }
     fn into_scope(self) -> PlanarReadScope {
-        PlanarReadScope::new(BodyKey::at("BodyKey"), self.key)
+        PlanarReadScope::new(
+            select_field::<_, _, _, String, _, _>(
+                QuoteRecords,
+                Body,
+                crate::checkpoint_recovery::resource_quote::records::PlanarPosition,
+                "BodyKey",
+            ),
+            self.key,
+        )
     }
 }

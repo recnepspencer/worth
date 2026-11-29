@@ -1,11 +1,10 @@
 //! Residency and cloning of a genuinely projected entity identity.
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use std::sync::Arc;
 use worth_foundational::facade::ChargedBytes;
 use worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::{
-    AccountIdentity, world_installation::installed_authorization_world,
-};
+use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 
 #[test]
 fn projected_entity_identity_charges_and_shares_its_key_when_cloned() {
@@ -20,7 +19,7 @@ fn projected_entity_identity_charges_and_shares_its_key_when_cloned() {
                     |reader| {
                         reader
                             .resolve_entity(
-                                AccountIdentity::at("AccountIdentity"),
+                                select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"),
                                 "account-1".to_owned(),
                             )
                             .expect("the installed account is projected")

@@ -1,6 +1,7 @@
 //! Current numeric rows; a filtered-out subject cannot disclose its correction history.
 pub mod full;
 use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     declaration::{application_query::*, application_schema::*},
     primary_graph::*,
@@ -30,15 +31,24 @@ pub fn read_parameter(
 }
 pub fn primary_field(
 ) -> ApplicationQueryResultFieldRef<ReadQuery, PrimarySlot, NumericSchema, Primary> {
-    ApplicationQueryResultFieldRef::new("primary", Primary::at("Primary"))
+    ApplicationQueryResultFieldRef::new(
+        "primary",
+        select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"),
+    )
 }
 pub fn secondary_field(
 ) -> ApplicationQueryResultFieldRef<ReadQuery, SecondarySlot, NumericSchema, Secondary> {
-    ApplicationQueryResultFieldRef::new("secondary", Secondary::at("Secondary"))
+    ApplicationQueryResultFieldRef::new(
+        "secondary",
+        select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Secondary"),
+    )
 }
 fn operand(
 ) -> ApplicationQueryOptionalResultFieldRef<ReadQuery, OperandSlot, NumericSchema, Operand> {
-    ApplicationQueryOptionalResultFieldRef::new("operand", Operand::at("Operand"))
+    ApplicationQueryOptionalResultFieldRef::new(
+        "operand",
+        select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Operand"),
+    )
 }
 pub fn definition(
 ) -> ApplicationQueryDefinitionBuilder<NumericSchema, ReadQuery, Parameters, Row, Number> {
@@ -63,7 +73,10 @@ pub fn definition(
         .lanes(ApplicationQueryLaneEligibility::one_shot())
         .public()
         .parameter(read_parameter())
-        .where_equal(ReadEnabled::at("ReadEnabled"), read_parameter())
+        .where_equal(
+            select_field::<_, _, _, bool, _, _>(NumericModel, Number, NumberFacts, "ReadEnabled"),
+            read_parameter(),
+        )
 }
 pub fn parameters() -> ApplicationQueryParameterSet<ReadQuery> {
     ApplicationQueryParameterSet::new()
@@ -104,7 +117,7 @@ impl ApplicationQueryBinding<NumericSchema> for ReadBinding {
     // The unique key selects at most one numeric root.
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> Key {
-        Key::at("Key")
+        select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         NumericSchema,
@@ -123,6 +136,9 @@ impl ApplicationQueryIntent<NumericSchema> for Read {
         parameters()
     }
     fn into_scope(self) -> Scope {
-        Scope::new(Key::at("Key"), self.key)
+        Scope::new(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            self.key,
+        )
     }
 }

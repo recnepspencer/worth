@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub type Host = WorthQueryProgramApplicationRuntime<Schema, program::Program>;
 pub type Request<'a, 'p, 's> = WorthQueryApplicationRequest<'a, 'p, 's, Schema>;
 pub type Retained =
@@ -65,8 +66,8 @@ pub fn install(fault: Fault, hashes: Hashes) -> Host {
                         Source::reference(),
                         WorthQueryApplicationEntityKey::new(key).unwrap(),
                     )
-                    .field(SourceKey::at("SourceKey"), key.to_owned())
-                    .field(SourceValue::at("SourceValue"), value),
+                    .field(select_field::<_, _, _, String, _, _>(SourceFeature, Source, SourceFacts, "SourceKey"), key.to_owned())
+                    .field(select_field::<_, _, _, u64, _, _>(SourceFeature, Source, SourceFacts, "SourceValue"), value),
                 )?;
             }
             for key in ["left", "right"] {

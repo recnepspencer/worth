@@ -1,6 +1,7 @@
 //! General case transitions derive their inverse from captured fields and absence.
 use super::*;
 use worth_query_decl::facade::application_aftermath::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub(super) mod annotation;
 mod correction;
 mod handler;
@@ -113,7 +114,7 @@ worth_query_mutation_binding!(pub Binding for Input, schema Schema,
     program required, outputs Outputs,
     principal Actor, mapping Mapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope Key, field Key::at("Key"), value key,
+    scope Key, field select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"), value key,
 );
 impl ApplicationDeclaredOperation<Schema> for Edit {
     fn declare_access(
@@ -122,18 +123,54 @@ impl ApplicationDeclaredOperation<Schema> for Edit {
         schema
             .operation_projection_work_budget(Self::reference(), 32)
             .operation_read_entity(Self::reference(), Record::reference())
-            .operation_read_field(Self::reference(), Key::at("Key"))
-            .operation_read_field(Self::reference(), FirstValue::at("FirstValue"))
-            .operation_read_field(Self::reference(), SecondValue::at("SecondValue"))
-            .operation_read_field(Self::reference(), SecondRequired::at("SecondRequired"))
-            .operation_read_field(Self::reference(), ThirdValue::at("ThirdValue"))
-            .operation_write(Self::reference(), FirstValue::at("FirstValue"))
-            .operation_write(Self::reference(), SecondValue::at("SecondValue"))
-            .operation_write(Self::reference(), SecondRequired::at("SecondRequired"))
-            .operation_write(Self::reference(), ThirdValue::at("ThirdValue"))
-            .operation_read_field(Self::reference(), AnnotationValue::at("Value"))
-            .operation_read_field(Self::reference(), AnnotationNote::at("Note"))
-            .operation_write(Self::reference(), AnnotationValue::at("Value"))
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, First, "FirstValue"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondValue"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondRequired"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Third, "ThirdValue"),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, First, "FirstValue"),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondValue"),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondRequired"),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Third, "ThirdValue"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Annotation, "Value"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Annotation, "Note"),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Annotation, "Value"),
+            )
             .operation_remove_aspect(Self::reference(), Annotation::reference())
             .operation_remove_aspect(Self::reference(), First::reference())
             .operation_remove_aspect(Self::reference(), Second::reference())
@@ -145,11 +182,41 @@ impl ApplicationDeclaredOperation<Schema> for Edit {
 }
 pub fn loci() -> Vec<DeclaredPreImageLocus<Schema>> {
     vec![
-        DeclaredPreImageLocus::from_field(Key::at("Key")),
-        DeclaredPreImageLocus::from_field(AnnotationValue::at("Value")),
-        DeclaredPreImageLocus::from_field(FirstValue::at("FirstValue")),
-        DeclaredPreImageLocus::from_field(SecondValue::at("SecondValue")),
-        DeclaredPreImageLocus::from_field(SecondRequired::at("SecondRequired")),
-        DeclaredPreImageLocus::from_field(ThirdValue::at("ThirdValue")),
+        DeclaredPreImageLocus::from_field(select_field::<_, _, _, String, _, _>(
+            PatternModel,
+            Record,
+            Identity,
+            "Key",
+        )),
+        DeclaredPreImageLocus::from_field(select_field::<_, _, _, u64, _, _>(
+            PatternModel,
+            Record,
+            Annotation,
+            "Value",
+        )),
+        DeclaredPreImageLocus::from_field(select_field::<_, _, _, u64, _, _>(
+            PatternModel,
+            Record,
+            First,
+            "FirstValue",
+        )),
+        DeclaredPreImageLocus::from_field(select_field::<_, _, _, u64, _, _>(
+            PatternModel,
+            Record,
+            Second,
+            "SecondValue",
+        )),
+        DeclaredPreImageLocus::from_field(select_field::<_, _, _, u64, _, _>(
+            PatternModel,
+            Record,
+            Second,
+            "SecondRequired",
+        )),
+        DeclaredPreImageLocus::from_field(select_field::<_, _, _, u64, _, _>(
+            PatternModel,
+            Record,
+            Third,
+            "ThirdValue",
+        )),
     ]
 }

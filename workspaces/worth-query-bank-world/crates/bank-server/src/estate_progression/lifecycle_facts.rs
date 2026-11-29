@@ -1,3 +1,4 @@
+use bank_domain::schema::{EmergencyAccessRecord, EstateRecords, MandatoryReviewRecord};
 use bank_domain::{
     estate::{EmergencyAccessId, MandatoryReviewId},
     schema::{
@@ -11,6 +12,7 @@ use bank_domain::{
         RevokeEstateEmergencyAccessOperation,
     },
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::{
     declaration::application_schema::{ApplicationReadableScalarValueBinding, OperationReads},
     primary_graph::{
@@ -56,7 +58,12 @@ pub(super) fn seal_close_lifecycle_facts(
     estate: &EstateIdentity,
 ) -> Result<(), BankEstateLifecycleProjectionDenial> {
     let elevation = reader.resolve_entity(
-        EmergencyAccessIdentityField::at("EmergencyAccessIdentityField"),
+        select_field::<_, _, _, <EmergencyAccessIdentityField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            EmergencyAccess,
+            EmergencyAccessRecord,
+            "EmergencyAccessIdentityField",
+        ),
         access,
     )?;
     let review_relations =
@@ -72,7 +79,12 @@ pub(super) fn seal_close_lifecycle_facts(
     seal_lifecycle_fields(reader, &elevation, &review)?;
     reader.require_decision_field(
         &elevation,
-        EmergencyAccessClosedAtField::at("EmergencyAccessClosedAtField"),
+        select_field::<_, _, _, <EmergencyAccessClosedAtField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            EmergencyAccess,
+            EmergencyAccessRecord,
+            "EmergencyAccessClosedAtField",
+        ),
     )?;
     seal_remaining_lifecycle_relations(reader, &elevation, &review, estate)
 }
@@ -88,12 +100,22 @@ pub(super) fn seal_review_lifecycle_facts(
 ) -> Result<(), BankEstateLifecycleProjectionDenial> {
     seal_selected_lifecycle_facts(reader, access, review, estate)?;
     let review = reader.resolve_entity(
-        MandatoryReviewIdentityField::at("MandatoryReviewIdentityField"),
+        select_field::<_, _, _, <MandatoryReviewIdentityField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            MandatoryReview,
+            MandatoryReviewRecord,
+            "MandatoryReviewIdentityField",
+        ),
         review,
     )?;
     reader.require_decision_field(
         &review,
-        MandatoryReviewReviewedAtField::at("MandatoryReviewReviewedAtField"),
+        select_field::<_, _, _, <MandatoryReviewReviewedAtField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            MandatoryReview,
+            MandatoryReviewRecord,
+            "MandatoryReviewReviewedAtField",
+        ),
     )?;
     Ok(())
 }
@@ -114,11 +136,21 @@ where
     ReviewPrincipal: OperationReads<Operation>,
 {
     let elevation = reader.resolve_entity(
-        EmergencyAccessIdentityField::at("EmergencyAccessIdentityField"),
+        select_field::<_, _, _, <EmergencyAccessIdentityField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            EmergencyAccess,
+            EmergencyAccessRecord,
+            "EmergencyAccessIdentityField",
+        ),
         access,
     )?;
     let review = reader.resolve_entity(
-        MandatoryReviewIdentityField::at("MandatoryReviewIdentityField"),
+        select_field::<_, _, _, <MandatoryReviewIdentityField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            MandatoryReview,
+            MandatoryReviewRecord,
+            "MandatoryReviewIdentityField",
+        ),
         review,
     )?;
     seal_lifecycle_fields(reader, &elevation, &review)?;
@@ -135,35 +167,75 @@ where
 {
     reader.require_decision_field(
         elevation,
-        EmergencyAccessIdentityField::at("EmergencyAccessIdentityField"),
+        select_field::<_, _, _, <EmergencyAccessIdentityField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            EmergencyAccess,
+            EmergencyAccessRecord,
+            "EmergencyAccessIdentityField",
+        ),
     )?;
     reader.require_decision_field(
         elevation,
-        EmergencyAccessReasonField::at("EmergencyAccessReasonField"),
+        select_field::<_, _, _, <EmergencyAccessReasonField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            EmergencyAccess,
+            EmergencyAccessRecord,
+            "EmergencyAccessReasonField",
+        ),
     )?;
     reader.require_decision_field(
         elevation,
-        EmergencyAccessStatusField::at("EmergencyAccessStatusField"),
+        select_field::<_, _, _, <EmergencyAccessStatusField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            EmergencyAccess,
+            EmergencyAccessRecord,
+            "EmergencyAccessStatusField",
+        ),
     )?;
     reader.require_decision_field(
         elevation,
-        EmergencyAccessIssuedAtField::at("EmergencyAccessIssuedAtField"),
+        select_field::<_, _, _, <EmergencyAccessIssuedAtField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            EmergencyAccess,
+            EmergencyAccessRecord,
+            "EmergencyAccessIssuedAtField",
+        ),
     )?;
     reader.require_decision_field(
         elevation,
-        EmergencyAccessExpiresAtField::at("EmergencyAccessExpiresAtField"),
+        select_field::<_, _, _, <EmergencyAccessExpiresAtField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            EmergencyAccess,
+            EmergencyAccessRecord,
+            "EmergencyAccessExpiresAtField",
+        ),
     )?;
     reader.require_decision_field(
         review,
-        MandatoryReviewIdentityField::at("MandatoryReviewIdentityField"),
+        select_field::<_, _, _, <MandatoryReviewIdentityField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            MandatoryReview,
+            MandatoryReviewRecord,
+            "MandatoryReviewIdentityField",
+        ),
     )?;
     reader.require_decision_field(
         review,
-        MandatoryReviewKindField::at("MandatoryReviewKindField"),
+        select_field::<_, _, _, <MandatoryReviewKindField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            MandatoryReview,
+            MandatoryReviewRecord,
+            "MandatoryReviewKindField",
+        ),
     )?;
     reader.require_decision_field(
         review,
-        MandatoryReviewStatusField::at("MandatoryReviewStatusField"),
+        select_field::<_, _, _, <MandatoryReviewStatusField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            MandatoryReview,
+            MandatoryReviewRecord,
+            "MandatoryReviewStatusField",
+        ),
     )?;
     Ok(())
 }

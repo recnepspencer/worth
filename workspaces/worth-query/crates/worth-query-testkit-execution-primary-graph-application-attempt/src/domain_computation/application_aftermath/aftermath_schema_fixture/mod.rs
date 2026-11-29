@@ -1,5 +1,6 @@
 //! Minimal application schema that installs aftermath through the production door.
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::ApplicationOperationMarkerIdentity;
 use worth_query_declaration::facade::application_schema::ApplicationOperationRef;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
@@ -93,7 +94,7 @@ pub fn freeze_note() -> WorthQueryInstalledAftermathContract {
 }
 
 pub fn aspect_name() -> &'static str {
-    declaration::FrozenField::at("frozen").aspect()
+    select_field::<_, _, _, bool, _, _>(crate::domain_computation::application_aftermath::aftermath_schema_fixture::declaration::Fixture, crate::domain_computation::application_aftermath::aftermath_schema_fixture::declaration::FixtureEntity, crate::domain_computation::application_aftermath::aftermath_schema_fixture::declaration::IdentityAspect, "frozen").aspect()
 }
 
 pub fn freeze_account_fields_read_scope(field: &str) -> WorthQueryOperationGraphReadScope {

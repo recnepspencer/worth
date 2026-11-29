@@ -2,6 +2,7 @@
 pub use super::{program, request_scope, schema::*, DOCUMENT_IDENTITY};
 pub use serde::Serialize;
 pub use std::marker::PhantomData;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 
 pub use worth_query_host::facade::{
     application_entry::{
@@ -57,8 +58,10 @@ impl<const DESTINATION: u64, Operation>
 where
     Operation: DraftOperation<DocumentRetentionSchema<DESTINATION>>,
 {
-    const WORKFLOW_POSTURE: worth_query_host::facade::declaration::application_operation::WorkflowPosture<DocumentRetentionSchema<DESTINATION>> =
-        worth_query_host::facade::declaration::application_operation::WorkflowPosture::Program;
+    const WORKFLOW_POSTURE:
+        worth_query_host::facade::declaration::application_operation::WorkflowPosture<
+            DocumentRetentionSchema<DESTINATION>,
+        > = worth_query_host::facade::declaration::application_operation::WorkflowPosture::Program;
     type Input = DraftInput;
     type InputBinding = DraftInputBinding;
     type Result = ();
@@ -81,7 +84,12 @@ where
     const IDEMPOTENCY_IDENTITY: &'static str = Operation::IDEMPOTENCY_IDENTITY;
 
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            BodyModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         DocumentRetentionSchema<DESTINATION>,
@@ -127,7 +135,12 @@ where
     }
     fn scope_binding(&self) -> <Self::Binding as ApplicationMutationBinding<DocumentRetentionSchema<DESTINATION>>>::ScopeBinding{
         ApplicationMutationFieldScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                BodyModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.0.identity.clone(),
         )
     }

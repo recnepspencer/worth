@@ -1,3 +1,5 @@
+use crate::schema::{AccountRecords, Institution, InstitutionIdentity};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{
     application_operation::{
         ApplicationMutationOutputContract, ApplicationMutationOutputRoleDescriptor,
@@ -67,6 +69,6 @@ worth_query_mutation_binding!(
     program required,
     outputs CreateBusinessAccountOutputs,
     scope InstitutionIdentityField,
-    field InstitutionIdentityField::at("InstitutionIdentityField"),
+    field select_field::<_, _, _, <InstitutionIdentityField as RecordSelection>::Value, _, _>(AccountRecords, Institution, InstitutionIdentity, "InstitutionIdentityField"),
     value institution_scope,
 );

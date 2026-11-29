@@ -1,5 +1,6 @@
 //! The installed commit-boundary law evaluates proposed retention, not caller claims.
 use super::super::schema::{Retention, Schema, Target};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::*;
 use worth_query_host::facade::application_invariants::*;
 
@@ -33,7 +34,12 @@ pub fn resolve(
     resolver: &WorthQueryApplicationInvariantSchemaResolver<'_, Schema>,
 ) -> Result<Rule, String> {
     resolver
-        .typed_field(Retention::at("Retention"))
+        .typed_field(select_field::<_, _, _, u64, _, _>(
+            super::super::schema::ProposalRecords,
+            Target,
+            crate::proposal_acceptance::schema::storage_model::TargetFacts,
+            "Retention",
+        ))
         .map(|field| Rule { field })
         .ok_or_else(|| "the declared target retention field is not installed".to_owned())
 }

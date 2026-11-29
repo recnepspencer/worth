@@ -1,4 +1,5 @@
 //! An active group's path must not reach a blocked member.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::facade::application_invariants::CustomInvariantLeaseBudget;
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantError;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::observation::Entity;
@@ -80,13 +81,28 @@ pub fn resolve(
     Ok(Rule {
         observation,
         key: resolver
-            .typed_field(NodeKey::at("NodeKey"))
+            .typed_field(select_field::<_, _, _, u64, _, _>(
+                WalkSchemaRecords,
+                Node,
+                NodeData,
+                "NodeKey",
+            ))
             .ok_or("node key missing")?,
         active: resolver
-            .typed_field(Active::at("Active"))
+            .typed_field(select_field::<_, _, _, bool, _, _>(
+                WalkSchemaRecords,
+                Node,
+                NodeData,
+                "Active",
+            ))
             .ok_or("activation missing")?,
         blocked: resolver
-            .typed_field(Blocked::at("Blocked"))
+            .typed_field(select_field::<_, _, _, bool, _, _>(
+                WalkSchemaRecords,
+                Node,
+                NodeData,
+                "Blocked",
+            ))
             .ok_or("blocked state missing")?,
         membership: resolver
             .typed_relation(GroupRoot::reference())

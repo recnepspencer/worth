@@ -1,6 +1,8 @@
 use super::*;
 use std::marker::PhantomData;
 use worth_query_consumer_values::PositiveLength;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{
     application_query::*, application_schema::*, worth_query_portable_type,
     worth_query_structured_value_binding,
@@ -98,7 +100,15 @@ pub fn successor_query_definition<Schema: TopologySchemaBinding>(
 }
 fn successor_position_y_result<Schema: TopologySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<SuccessorQuery, SuccessorPositionYSlot, Schema, PositionY> {
-    ApplicationQueryResultFieldRef::new("successor_y", PositionY::at("PositionY"))
+    ApplicationQueryResultFieldRef::new(
+        "successor_y",
+        select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+            TopologyRecords,
+            Body,
+            PlanarPosition,
+            "PositionY",
+        ),
+    )
 }
 fn planar_successor_result<Schema: TopologySchemaBinding>() -> ApplicationQueryResultRelationRef<
     SuccessorQuery,
@@ -127,11 +137,27 @@ fn second_successor_result<Schema: TopologySchemaBinding>() -> ApplicationQueryR
 fn second_successor_position_y_result<Schema: TopologySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<SuccessorQuery, SecondSuccessorPositionYSlot, Schema, PositionY>
 {
-    ApplicationQueryResultFieldRef::new("second_successor_y", PositionY::at("PositionY"))
+    ApplicationQueryResultFieldRef::new(
+        "second_successor_y",
+        select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+            TopologyRecords,
+            Body,
+            PlanarPosition,
+            "PositionY",
+        ),
+    )
 }
 fn position_y_result<Schema: TopologySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<SuccessorQuery, PositionYSlot, Schema, PositionY> {
-    ApplicationQueryResultFieldRef::new("y", PositionY::at("PositionY"))
+    ApplicationQueryResultFieldRef::new(
+        "y",
+        select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+            TopologyRecords,
+            Body,
+            PlanarPosition,
+            "PositionY",
+        ),
+    )
 }
 impl<Schema: TopologySchemaBinding> WorthQueryApplicationProjection<Schema, SuccessorQuery>
     for SuccessorReadResult
@@ -149,7 +175,10 @@ impl<Schema: TopologySchemaBinding> WorthQueryApplicationProjection<Schema, Succ
 }
 fn body_key_result<Schema: TopologySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<SuccessorQuery, BodyKeySlot, Schema, BodyKey> {
-    ApplicationQueryResultFieldRef::new("body_key", BodyKey::at("BodyKey"))
+    ApplicationQueryResultFieldRef::new(
+        "body_key",
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+    )
 }
 pub struct SuccessorReadBinding<Schema>(PhantomData<fn() -> Schema>);
 pub type SuccessorReadScope = ApplicationQueryFieldScope<BodyKey>;
@@ -170,7 +199,7 @@ impl<Schema: TopologySchemaBinding> ApplicationQueryBinding<Schema>
     const IDENTITY: &'static str = "worth.query.certification.courtroom-successor-read.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -189,6 +218,9 @@ impl<Schema: TopologySchemaBinding> ApplicationQueryIntent<Schema> for Successor
         ApplicationQueryParameterSet::new()
     }
     fn into_scope(self) -> SuccessorReadScope {
-        SuccessorReadScope::new(BodyKey::at("BodyKey"), self.body_key)
+        SuccessorReadScope::new(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.body_key,
+        )
     }
 }

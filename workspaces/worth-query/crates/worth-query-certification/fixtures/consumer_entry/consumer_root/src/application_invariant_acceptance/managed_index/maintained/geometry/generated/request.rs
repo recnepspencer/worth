@@ -1,6 +1,7 @@
 //! This actual source action owns the generated feature's fixed output discharge.
 use super::super::super::schema::*;
 use crate::application_invariant_acceptance::catalog_authorization;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 #[derive(Clone, Debug, serde::Serialize)]
@@ -32,7 +33,7 @@ worth_query_mutation_binding!(pub Binding for RequestEdge, schema Catalog, ident
     principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value scope,
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value scope,
 );
 pub struct Handler;
 impl OperationHandler<Catalog, Binding> for Handler {
@@ -43,10 +44,23 @@ impl OperationHandler<Catalog, Binding> for Handler {
     ) -> Result<WorthQueryInvariantMutationTarget<Catalog, Directory>, HandlerFailure<Denial>> {
         (|| {
             let directory = reader.resolve_entity(
-                DirectoryIdentity::at("DirectoryIdentity"),
+                select_field::<_, _, _, String, _, _>(
+                    CatalogRecords,
+                    Directory,
+                    DirectoryFacts,
+                    "DirectoryIdentity",
+                ),
                 input.directory.clone(),
             )?;
-            reader.field(&directory, DirectoryNote::at("DirectoryNote"))?;
+            reader.field(
+                &directory,
+                select_field::<_, _, _, String, _, _>(
+                    CatalogRecords,
+                    Directory,
+                    DirectoryFacts,
+                    "DirectoryNote",
+                ),
+            )?;
             Ok(reader.mutation_target(&directory)?)
         })()
     }
@@ -63,7 +77,12 @@ impl OperationHandler<Catalog, Binding> for Handler {
             writer
                 .write_field(
                     &directory,
-                    DirectoryNote::at("DirectoryNote"),
+                    select_field::<_, _, _, String, _, _>(
+                        CatalogRecords,
+                        Directory,
+                        DirectoryFacts,
+                        "DirectoryNote",
+                    ),
                     "generated-geometry".to_owned(),
                 )
                 .map_err(HandlerExecutionDenial::new)?;
@@ -85,8 +104,32 @@ pub(in super::super) fn declare(
         )
         .operation_projection_work_budget(operation, 64)
         .operation_read_entity(operation, Directory::reference())
-        .operation_read_field(operation, DirectoryIdentity::at("DirectoryIdentity"))
-        .operation_read_field(operation, DirectoryNote::at("DirectoryNote"))
-        .operation_write(operation, DirectoryNote::at("DirectoryNote"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryIdentity",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryNote",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryNote",
+            ),
+        )
         .application_mutation_binding::<Binding>()
 }

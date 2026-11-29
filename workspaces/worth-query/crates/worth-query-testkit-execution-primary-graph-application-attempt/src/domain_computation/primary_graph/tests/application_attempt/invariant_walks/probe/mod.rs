@@ -1,4 +1,5 @@
 //! Diagnostic reads have their own installed rule and frozen admission frame.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::facade::application_invariants::CustomInvariantLeaseBudget;
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantError;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::observation::Entity;
@@ -124,7 +125,12 @@ pub fn resolve(
             .typed_entity(Node::reference())
             .ok_or("node kind missing")?,
         key: resolver
-            .typed_field(NodeKey::at("NodeKey"))
+            .typed_field(select_field::<_, _, _, u64, _, _>(
+                WalkSchemaRecords,
+                Node,
+                NodeData,
+                "NodeKey",
+            ))
             .ok_or("node key missing")?,
         membership: resolver
             .typed_relation(GroupRoot::reference())

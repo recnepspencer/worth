@@ -11,6 +11,7 @@ use worth_query_declaration::facade::application_query::{
     ApplicationQueryOrderingDirection, ApplicationQueryRelatedPolarity,
     ApplicationQueryRelatedPredicate,
 };
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::{
     ApplicationEncodedScalarValue, U64ApplicationValueBinding,
 };
@@ -26,7 +27,15 @@ fn compile_related(
         if with_target_literal {
             let ten = ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(10)
                 .expect("10 encodes");
-            pred = pred.where_equal_value(ActivitySequence::at("ActivitySequence"), ten);
+            pred = pred.where_equal_value(
+                select_field::<_, _, _, u64, _, _>(
+                    super::QueryTestSchema,
+                    super::Activity,
+                    super::ActivityFacts,
+                    "ActivitySequence",
+                ),
+                ten,
+            );
         }
         builder = match polarity {
             ApplicationQueryRelatedPolarity::Absent => builder.where_no_related(pred),

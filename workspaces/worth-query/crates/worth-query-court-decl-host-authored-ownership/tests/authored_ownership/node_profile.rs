@@ -30,7 +30,7 @@ pub trait NodeProfile<S>: 'static {
     >;
     type Value: RecordSelection<
         WriteMarker: OperationWrites<parameter_inverse::EditOp>
-            + OperationWrites<coupled::producer::Operation>,
+                         + OperationWrites<coupled::producer::Operation>,
         Entity = Self::Node,
         Aspect = Values,
         Value = u64,
@@ -62,10 +62,20 @@ macro_rules! profile {
                 fragment::entity(OwnershipModel::<$content>, NativeNode::<$content>)
             }
             fn id() -> Self::Id {
-                RawId::<$content>::at("Id")
+                fragment::select_field(
+                    OwnershipModel::<$content>,
+                    NativeNode::<$content>,
+                    Facts,
+                    "Id",
+                )
             }
             fn value() -> Self::Value {
-                RawValue::<$content>::at("Value")
+                fragment::select_field(
+                    OwnershipModel::<$content>,
+                    NativeNode::<$content>,
+                    Values,
+                    "Value",
+                )
             }
             fn word() -> Option<Self::Word> {
                 $word
@@ -74,7 +84,15 @@ macro_rules! profile {
     };
 }
 profile!(false, None);
-profile!(true, Some(content::RawWord::<true>::at("Word")));
+profile!(
+    true,
+    Some(fragment::select_field(
+        OwnershipModel::<true>,
+        NativeNode::<true>,
+        content::Payload,
+        "Word"
+    ))
+);
 pub type Node<S> = <<S as Scenario>::NodeProfile as NodeProfile<S>>::Node;
 pub type Id<S> = <<S as Scenario>::NodeProfile as NodeProfile<S>>::Id;
 pub type Value<S> = <<S as Scenario>::NodeProfile as NodeProfile<S>>::Value;

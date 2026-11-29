@@ -1,5 +1,7 @@
 //! Static schema meaning, principal mapping and native body ownership.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::application_contribution::{
     WorthQueryApplicationContribution, WorthQueryApplicationContributionSetup,
 };
@@ -24,11 +26,7 @@ pub struct Contribution;
 impl ApplicationSchemaContribution<Schema> for Contribution {
     const IDENTITY: ApplicationSchemaContributionIdentity =
         ApplicationSchemaContributionIdentity::new("durable-workflow.output-model.v1");
-    type Members = (
-        RetentionModel,
-        WorkflowGrants,
-        Declaration,
-    );
+    type Members = (RetentionModel, WorkflowGrants, Declaration);
 }
 impl WorthQueryApplicationContribution<Schema> for Contribution {
     type Configuration = ();
@@ -67,7 +65,7 @@ impl fragment::Registration<Schema> for Declaration {
             .operation_projection_work_budget(OutputOperation::reference(), 8)
             .operation_read_field(
                 OutputOperation::reference(),
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentIdentityField"),
             )
             .application_mutation_binding::<Binding>()
             .operation(
@@ -80,7 +78,7 @@ impl fragment::Registration<Schema> for Declaration {
             .operation_projection_work_budget(ControlOperation::reference(), 512)
             .operation_read_field(
                 ControlOperation::reference(),
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentIdentityField"),
             )
             .application_mutation_binding::<ControlBinding>()
             .application_mutation_binding::<ControlBinding<StartCapability>>()
@@ -105,10 +103,10 @@ pub fn authentication() -> ApplicationPrincipalBindingRef<
         "output-principal",
         ApplicationPrincipalBindingRequirements {
             mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                ExternalIdentityField::at("ExternalIdentityField"),
+                select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::ExternalMapping, worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::ExternalIdentity, "ExternalIdentityField"),
             ),
             mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                MappingStatusField::at("MappingStatusField"),
+                select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::ExternalMapping, worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::ExternalIdentity, "MappingStatusField"),
             ),
             target: ApplicationPrincipalTargetRequirement::from_relation(fragment::relation(
                 RetentionModel,
@@ -116,7 +114,7 @@ pub fn authentication() -> ApplicationPrincipalBindingRef<
                 MappingTarget,
             )),
             principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                PrincipalIdentityField::at("PrincipalIdentityField"),
+                select_field::<_, _, _, u64, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::Principal, worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::PrincipalFacts, "PrincipalIdentityField"),
             ),
         },
     )

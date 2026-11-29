@@ -2,6 +2,8 @@
 mod storage_model;
 use std::num::NonZeroU64;
 pub use storage_model::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 
 use worth_foundational::facade::BoundaryProtocolIdentity;
 use worth_foundational::facade::BoundaryProtocolVersion;
@@ -34,16 +36,31 @@ impl IdentityBinding {
             "IdentityBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    MappingIdentity::at("MappingIdentity"),
+                    select_field::<_, _, _, <MappingIdentity as RecordSelection>::Value, _, _>(
+                        InboundModel,
+                        Mapping,
+                        MappingFacts,
+                        "MappingIdentity",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatus::at("MappingStatus"),
+                    select_field::<_, _, _, <MappingStatus as RecordSelection>::Value, _, _>(
+                        InboundModel,
+                        Mapping,
+                        MappingFacts,
+                        "MappingStatus",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentity::at("PrincipalIdentity"),
+                    select_field::<_, _, _, u64, _, _>(
+                        InboundModel,
+                        Principal,
+                        PrincipalFacts,
+                        "PrincipalIdentity",
+                    ),
                 ),
             },
         )
@@ -163,10 +180,11 @@ impl Registration<InboundTestSchema> for Contracts {
         ApplicationSchemaDeclarationDenial,
     > {
         let principal = entity(InboundModel, Principal);
-        let ability = ApplicationAbilityRef::<InboundTestSchema, Self, Target>::from_schema_identifiers(
-            "NotifyTarget",
-            <Target as Entity>::NAME,
-        );
+        let ability =
+            ApplicationAbilityRef::<InboundTestSchema, Self, Target>::from_schema_identifiers(
+                "NotifyTarget",
+                <Target as Entity>::NAME,
+            );
         let policy = ApplicationPolicyRef::<InboundTestSchema, Self>::from_schema_identifier(
             "NotificationTargetPolicy",
         );
@@ -178,9 +196,11 @@ impl Registration<InboundTestSchema> for Contracts {
                 .ability_policy(
                     ability,
                     policy,
-                    [ApplicationAuthorizationPathBuilder::from_principal(principal)
-                        .forward(NotificationTarget::reference())
-                        .allow(Target::reference())],
+                    [
+                        ApplicationAuthorizationPathBuilder::from_principal(principal)
+                            .forward(NotificationTarget::reference())
+                            .allow(Target::reference()),
+                    ],
                 )
                 .effect(NoticeEffect::reference())
                 .operation(

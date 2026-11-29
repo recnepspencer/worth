@@ -1,11 +1,12 @@
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Control {
     pub key: String,
     pub width: u64,
 }
 worth_query_structured_value_binding!(pub Input for Control { identity: "succession.control.input" });
-worth_query_operation!(pub ControlSource for Schema, input Input; access { read_entities: [Node]; read_fields: [Key::at("Key"), Width::at("Width")]; writes: [Width::at("Width")]; });
+worth_query_operation!(pub ControlSource for Schema, input Input; access { read_entities: [Node]; read_fields: [super::schema::storage_model::select_key(), super::schema::storage_model::select_width()]; writes: [super::schema::storage_model::select_width()]; });
 pub fn scope(input: &Control) -> String {
     input.key.clone()
 }
@@ -14,7 +15,7 @@ worth_query_mutation_binding!(pub Binding for Control, schema Schema,
  idempotency u64, identity "succession.control.command", decision Target, denial DenialBinding,
  handler identity "succession.control.handler", outputs Outputs,
  principal PrincipalBinding, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
- scope Key, field Key::at("Key"), value scope,
+ scope Key, field super::schema::storage_model::select_key(), value scope,
 );
 pub struct Outputs;
 impl ApplicationMutationOutputContract<Schema> for Outputs {
@@ -33,8 +34,11 @@ impl OperationHandler<Schema, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
     ) -> Result<Target, HandlerFailure<Denial>> {
         let result = (|| {
-            let node = reader.resolve_entity(Key::at("Key"), input.key.clone())?;
-            reader.field(&node, Width::at("Width"))?;
+            let node = reader.resolve_entity(
+                super::schema::storage_model::select_key(),
+                input.key.clone(),
+            )?;
+            reader.field(&node, super::schema::storage_model::select_width())?;
             reader.mutation_target(&node)
         })();
         match result {
@@ -50,11 +54,17 @@ impl OperationHandler<Schema, Binding> for Handler {
     ) -> Result<(), HandlerFailure<Denial>> {
         let result = (|| {
             let node = writer.projected_entity(&target)?;
-            writer.write_field(&node, Width::at("Width"), input.width)
+            writer.write_field(
+                &node,
+                super::schema::storage_model::select_width(),
+                input.width,
+            )
         })();
         match result {
             Ok(()) => Ok(()),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

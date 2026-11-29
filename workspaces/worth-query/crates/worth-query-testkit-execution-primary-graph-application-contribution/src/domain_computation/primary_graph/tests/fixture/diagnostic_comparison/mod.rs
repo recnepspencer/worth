@@ -1,4 +1,5 @@
 //! Real governed tree declarations for original-output inspection journeys.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::fixture::application_queries::parameter_reference::status_parameter;
 use crate::domain_computation::primary_graph::tests::fixture::application_queries::AccountSummaryParameters;
 use crate::domain_computation::primary_graph::tests::fixture::Account;
@@ -124,7 +125,12 @@ where
         TouchAccountCapability::reference(),
     )
     .use_field_by(
-        AccountStatus::at("AccountStatus"),
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountStatus",
+        ),
         value(),
         if policy == DiagnosticPolicy::DenyInternal {
             without_explanation()
@@ -133,7 +139,16 @@ where
         },
     )
     .expect("record field contract")
-    .use_field_by(ActivitySequence::at("ActivitySequence"), value(), all())
+    .use_field_by(
+        select_field::<_, _, _, u64, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivitySequence",
+        ),
+        value(),
+        all(),
+    )
     .expect("record field contract")
     .disclose_field_by(
         label::<Q>(),
@@ -166,7 +181,15 @@ where
         .lanes(ApplicationQueryLaneEligibility::one_shot())
         .public()
         .parameter(status_parameter())
-        .where_equal(AccountStatus::at("AccountStatus"), status_parameter())
+        .where_equal(
+            select_field::<_, _, _, String, _, _>(
+                crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                Account,
+                crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                "AccountStatus",
+            ),
+            status_parameter(),
+        )
         .order_by(sequence(), ApplicationQueryOrderingDirection::Ascending)
 }
 

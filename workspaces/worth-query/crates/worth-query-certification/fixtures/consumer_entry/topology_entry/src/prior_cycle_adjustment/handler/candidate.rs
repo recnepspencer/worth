@@ -1,4 +1,6 @@
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::primary_graph::HandlerExecutionDenial;
 
 pub(super) fn adjust_prior_cycle<Schema: TopologySchemaBinding>(
@@ -12,7 +14,16 @@ pub(super) fn adjust_prior_cycle<Schema: TopologySchemaBinding>(
             .projected_entity(&member.target)
             .map_err(HandlerExecutionDenial::new)?;
         writer
-            .write_field(&entity, PositionY::at("PositionY"), member.replacement_y)
+            .write_field(
+                &entity,
+                select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                    crate::storage_model::TopologyRecords,
+                    Body,
+                    crate::storage_model::PlanarPosition,
+                    "PositionY",
+                ),
+                member.replacement_y,
+            )
             .map_err(HandlerExecutionDenial::new)?;
         adjusted_roles.push(member.role);
     }

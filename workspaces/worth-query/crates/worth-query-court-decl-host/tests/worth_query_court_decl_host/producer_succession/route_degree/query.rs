@@ -93,4 +93,4 @@ fn scope(input: ReadRoute) -> String {
 worth_query_query_binding!(pub Binding for ReadRoute, schema Schema, identity "dispatch.parameter.read", input RouteInput,
     query RouteQuery, parameters Parameters => |input:&ReadRoute| ApplicationQueryParameterSet::new().bind(partition(),input.partition).unwrap(), result RowBinding,
     principal PrincipalBinding, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope Key, field Key::at("Key"), value scope, limits results 1);
+    scope Key, field super::schema::storage_model::select_key(), value scope, limits results 1);

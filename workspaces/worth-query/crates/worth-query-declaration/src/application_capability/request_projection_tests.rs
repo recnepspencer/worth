@@ -1,3 +1,4 @@
+use crate::facade::application_schema::fragment::select_field;
 use worth_foundational::facade::AspectValue;
 
 use crate::application_schema::ApplicationRelationRef;
@@ -131,11 +132,11 @@ fn operation_variant_mismatch_is_explicit_input_projection_denial() {
 }
 
 fn scope_identity() -> ScopeIdentity {
-    ScopeIdentity::at("id")
+    select_field::<_, _, _, u64, _, _>(QueryModel, Scope, IdentityAspect, "id")
 }
 
 fn account_identity() -> AccountIdentity {
-    AccountIdentity::at("id")
+    select_field::<_, _, _, u64, _, _>(QueryModel, Account, IdentityAspect, "id")
 }
 
 fn context() -> ApplicationCapabilityContextRef<Schema, Context> {

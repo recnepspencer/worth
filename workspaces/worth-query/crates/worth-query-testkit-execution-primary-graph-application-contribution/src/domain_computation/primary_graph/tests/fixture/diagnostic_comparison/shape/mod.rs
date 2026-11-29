@@ -9,6 +9,7 @@ use worth_query_declaration::facade::application_query::ApplicationQueryResultFi
 use worth_query_declaration::facade::application_query::ApplicationQueryResultRelationRef;
 use worth_query_declaration::facade::application_query::ForwardResultTraversal;
 use worth_query_declaration::facade::application_query::ManyResults;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationProjection;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationProjectionDenial;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationProjectionRow;
@@ -43,7 +44,15 @@ pub fn label<Q>() -> ApplicationQueryResultFieldRef<
 
 pub fn note<Q>(
 ) -> ApplicationQueryOptionalResultFieldRef<Q, NoteSlot, IdentityExecutionSchema, AccountNote> {
-    ApplicationQueryOptionalResultFieldRef::new("note", AccountNote::at("AccountNote"))
+    ApplicationQueryOptionalResultFieldRef::new(
+        "note",
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountNote",
+        ),
+    )
 }
 
 pub fn activities<Q>() -> ApplicationQueryResultRelationRef<
@@ -61,12 +70,28 @@ pub fn activities<Q>() -> ApplicationQueryResultRelationRef<
 
 pub fn activity_identity<Q>(
 ) -> ApplicationQueryResultFieldRef<Q, IdentitySlot, IdentityExecutionSchema, ActivityIdentity> {
-    ApplicationQueryResultFieldRef::new("identity", ActivityIdentity::at("ActivityIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "identity",
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivityIdentity",
+        ),
+    )
 }
 
 pub fn sequence<Q>(
 ) -> ApplicationQueryResultFieldRef<Q, SequenceSlot, IdentityExecutionSchema, ActivitySequence> {
-    ApplicationQueryResultFieldRef::new("sequence", ActivitySequence::at("ActivitySequence"))
+    ApplicationQueryResultFieldRef::new(
+        "sequence",
+        select_field::<_, _, _, u64, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivitySequence",
+        ),
+    )
 }
 
 impl<Q: ApplicationQueryMarkerIdentity<IdentityExecutionSchema>>

@@ -1,10 +1,12 @@
 //! Native instance-start command selects its separately installed capability.
 pub use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 pub struct StartBinding;
 impl ApplicationMutationBinding<CapabilitySchema> for StartBinding {
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<CapabilitySchema> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::Control;
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        CapabilitySchema,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::Control;
     type Input = SetRetentionInput;
     type InputBinding = SetRetentionInputBinding;
     type Result = DocumentRetentionWritten;
@@ -29,7 +31,12 @@ impl ApplicationMutationBinding<CapabilitySchema> for StartBinding {
     // Reuse the finite small kernel profile; domain writer limits remain separate.
 
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            CapabilityModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         CapabilitySchema,

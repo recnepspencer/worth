@@ -4,12 +4,13 @@ use super::read;
 use super::schema::*;
 use worth_foundational::facade::WorthValue;
 use worth_query_decl::facade::application_identity::ApplicationIdentityNamespace;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
-    application_operation::*, application_program::*, application_schema::*,
-    worth_query_identity, worth_query_identity_namespace, worth_query_mutation_binding,
-    worth_query_operation, worth_query_structured_value_binding,
+    application_operation::*, application_program::*, application_schema::*, worth_query_identity,
+    worth_query_identity_namespace, worth_query_mutation_binding, worth_query_operation,
+    worth_query_structured_value_binding,
 };
-use worth_query_host::facade::{primary_graph::*, worth_query_application_contribution};
+use worth_query_host::facade::{primary_graph::*, worth_query_application_program};
 
 pub const RENAME: ApplicationIdentityNamespace =
     worth_query_identity_namespace!("single-source.tasks.rename.v1");
@@ -25,7 +26,7 @@ worth_query_structured_value_binding!(pub RenameInputBinding for Rename {
     fields: [required("title", title: String)]
 });
 worth_query_operation!(pub RenameTask for Schema, input RenameInputBinding;
-    access { read_fields: [TaskKey::at("TaskKey")]; };
+    access { read_fields: [select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey")]; };
     reads [Task]
 );
 fn rename_scope(input: &Rename) -> u64 {
@@ -37,7 +38,7 @@ worth_query_mutation_binding!(pub RenameBinding for Rename, schema Schema, conte
     decision WorthQueryOperationBodyDecision<Schema, Task>,
     handler identity worth_query_identity!(RENAME, body), program required,
     outputs NoApplicationMutationOutputs,
-    scope TaskKey, field TaskKey::at("TaskKey"), value rename_scope,
+    scope TaskKey, field select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"), value rename_scope,
 );
 pub struct Renamed;
 impl ApplicationActionDelivery<Schema, RenameBinding> for Renamed {
@@ -62,7 +63,7 @@ pub fn rename_definition() -> ApplicationOperationDefinition<Schema, RenameTask,
     let body = RenameTask::reference()
         .body()
         .assign_input(
-            Title::at("Title"),
+            select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Title"),
             InputMember::required("title", |input: &Rename| &input.title),
         )
         .expect("the title is writable")
@@ -79,7 +80,7 @@ impl ApplicationFeature<Schema> for TaskFeature {
     const IDENTITY: &'static str = "single-source.tasks.feature.v1";
 }
 
-worth_query_application_contribution! {
+worth_query_application_program! {
     pub feature TasksDefinition<Schema> for TaskFeature => TasksRuntime {
         schema: |schema| {
             schema

@@ -199,7 +199,7 @@
 //!     query_parameters = resource_parameters)]
 //! pub struct TaskResource;
 //! fn resource_scope(key: &u64) -> ApplicationQueryFieldScope<K> {
-//!     ApplicationQueryFieldScope::new(K::at("K"), *key)
+//!     ApplicationQueryFieldScope::new(TaskRowRec::select_k(), *key)
 //! }
 //! fn resource_parameters(_: &u64) -> ApplicationQueryParameterSet<HygienicLiveQueryQuery<(), 4>> {
 //!     ApplicationQueryParameterSet::new()

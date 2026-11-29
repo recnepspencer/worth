@@ -5,11 +5,12 @@
 use super::super::{
     actor_generation, host, model_lifecycle, programs,
     retention_entry::{ReviewedSetRetentionIntent, DOCUMENT_IDENTITY},
-    schema::{DocumentRetentionField, DocumentRetentionSchema as Schema, SetRetentionInput},
+    schema::{DocumentRetentionSchema as Schema, SetRetentionInput},
 };
 use super::governed_read::GovernedDocumentWorkflow;
 use super::{authoring_intent, WorkflowInstanceStartInput, WorkflowInstanceStartIntent};
 use worth_query_decl::facade::application_program::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     application_entry::*,
     application_installation::ApplicationBuildIdentity,
@@ -19,19 +20,19 @@ use worth_query_host::facade::{
         WorthQueryHomeProgramTransitionReadSource, WorthQueryHomeProgramTransitionTarget,
     },
     primary_graph::WorthQueryPrimaryGraphInstallationDenial,
-    WorthQueryApplicationHomeLocation as Location, WorthQueryApplicationHomeRequest,
-    WorthQueryHomeProgramTransitionPlan as Plan, WorthQueryHomeProgramTransitionStep as Step,
-    WorthQueryApplicationHome,
+    WorthQueryApplicationHome, WorthQueryApplicationHomeLocation as Location,
+    WorthQueryApplicationHomeRequest, WorthQueryHomeProgramTransitionPlan as Plan,
+    WorthQueryHomeProgramTransitionStep as Step,
 };
 #[path = "home_transition/reviewed.rs"]
 mod reviewed;
 pub use reviewed::reviewed;
 
 /// A Home serving workflows under one of the programs below.
-pub type WorkflowHome<Program> =
-    WorthQueryApplicationHome<Schema, Program>;
+pub type WorkflowHome<Program> = WorthQueryApplicationHome<Schema, Program>;
 /// The guarded operation node a proposal captures its target input for.
-pub type TargetNode = ApplicationWorkflowNodeRef<GovernedDocumentWorkflow, ApplicationWorkflowOperationNode>;
+pub type TargetNode =
+    ApplicationWorkflowNodeRef<GovernedDocumentWorkflow, ApplicationWorkflowOperationNode>;
 
 /// The workflow-holding predecessor; it has no authored Signal programme.
 pub struct SourceProgram;
@@ -114,7 +115,13 @@ pub fn plan(
     let field = target
         .planned_field(
             "Document",
-            DocumentRetentionField::at("DocumentRetentionField").aspect(),
+            select_field::<_, _, _, u64, _, _>(
+                super::super::schema::RetentionModel,
+                super::governed_read::Document,
+                super::super::retention_entry::DocumentFacts,
+                "DocumentRetentionField",
+            )
+            .aspect(),
             "DocumentRetentionField",
         )
         .unwrap();
@@ -166,7 +173,8 @@ pub fn publish_with<Program: ApplicationProgramDefinition<Schema>>(
         .runtime()
         .with_host_advancement(|phase| {
             application
-                .workflow_vocabulary::<GovernedDocumentWorkflow>().unwrap()
+                .workflow_vocabulary::<GovernedDocumentWorkflow>()
+                .unwrap()
                 .workflow_spec_on(&phase, runtime.current_world())
                 .unwrap()
         })
@@ -207,7 +215,12 @@ pub fn start<Program: ApplicationProgramDefinition<Schema>>(
         })
         .without_source()
         .idempotency(&idempotency)
-        .prepare_workflow_instance_start(application.workflow_vocabulary::<GovernedDocumentWorkflow>().unwrap(), definition)
+        .prepare_workflow_instance_start(
+            application
+                .workflow_vocabulary::<GovernedDocumentWorkflow>()
+                .unwrap(),
+            definition,
+        )
         .unwrap();
     let original = prepared.discovery_intent();
     match prepared.execute() {
@@ -247,7 +260,13 @@ pub fn propose<Program: ApplicationProgramDefinition<Schema>>(
         .mutate(authoring_intent())
         .without_source()
         .idempotency(&idempotency)
-        .prepare_workflow_proposal_with_inputs(application.workflow_vocabulary::<GovernedDocumentWorkflow>().unwrap(), instance, &inputs)
+        .prepare_workflow_proposal_with_inputs(
+            application
+                .workflow_vocabulary::<GovernedDocumentWorkflow>()
+                .unwrap(),
+            instance,
+            &inputs,
+        )
         .unwrap()
         .execute();
     assert!(

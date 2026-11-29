@@ -3,6 +3,7 @@ use super::*;
 use crate::application_query::requirements::derive_graph_read_access_requirements_for_contract_admitted;
 use crate::graph_read_access::*;
 use worth_query_declaration::facade::application_query::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 worth_query_application_query!(pub(super) ClosureQuery for PlanningTestSchema, identity "planning-complete-closure", parameters ActivityParametersBinding, result ActivityResultBinding, scope Account => "Account", name "planning_complete_closure");
 worth_query_application_query!(pub(super) ReverseClosureQuery for PlanningTestSchema, identity "planning-reverse-complete-closure", parameters ActivityParametersBinding, result ActivityResultBinding, scope Account => "Account", name "planning_reverse_complete_closure");
@@ -60,7 +61,12 @@ where
 {
     let field = ApplicationQueryResultFieldRef::<Q, AccountIdSlot, _, _>::new(
         "account_id",
-        AccountId::at("AccountId"),
+        select_field::<_, _, _, u64, _, _>(
+            PlanningModel,
+            Account,
+            super::storage_model::AccountFacts,
+            "AccountId",
+        ),
     );
     let shape = ApplicationQueryResultShapeBuilder::<
         PlanningTestSchema,

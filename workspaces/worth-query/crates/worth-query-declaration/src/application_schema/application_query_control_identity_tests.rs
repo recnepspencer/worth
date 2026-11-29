@@ -6,6 +6,7 @@ use crate::application_query::{
     ErasedApplicationQueryDefinition,
 };
 use crate::archive_decode_authority::ARCHIVE_DECODE;
+use crate::facade::application_schema::fragment::select_field;
 
 use super::ApplicationEntityRef;
 
@@ -113,7 +114,7 @@ fn every_scalar_query_control_is_identity_bearing() {
 fn definition(fixture: &QueryControlFixture) -> ErasedApplicationQueryDefinition {
     let root = ApplicationEntityRef::<Schema, Entity>::from_schema_identifier("Entity");
     let scope = ApplicationEntityRef::<Schema, Entity>::from_schema_identifier(fixture.scope);
-    let field = Field::at("Field");
+    let field = select_field::<_, _, _, u64, _, _>(QueryModel, Entity, Aspect, "Field");
     let result = ApplicationQueryResultFieldRef::<Query, ResultSlot, Schema, Field>::new(
         fixture.output,
         field,

@@ -4,6 +4,8 @@ use super::super::model::write_admission::{
     DelegatedBinding, DelegatedCounter, Encoding, Write,
 };
 use super::*;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
+use worth_query_host::facade::declaration::application_schema::fragment::RecordSelection;
 mod controls;
 use worth_foundational::facade::{InternedString, ValueCodecDenial};
 use worth_query_host::facade::{
@@ -123,10 +125,7 @@ fn refuse_and_retry(
         ),
         "{retry:?}"
     );
-    assert_ne!(
-        super::head(&application),
-        before
-    );
+    assert_ne!(super::head(&application), before);
     assert_eq!(read(&application, &authority, &encoding), 7);
 }
 fn read(
@@ -142,24 +141,24 @@ fn read(
                 &phase,
                 |reader| {
                     let entity = reader
-                        .resolve_entity(Key::at("Key"), "numeric".to_owned())
+                        .resolve_entity(select_field::<_, _, _, String, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumberFacts, "Key"), "numeric".to_owned())
                         .unwrap();
                     match encoding {
                         Encoding::Binary => {
                             reader
-                                .field(&entity, fixture::Binary::at("Binary"))
+                                .field(&entity, select_field::<_, _, _, <fixture::Binary as RecordSelection>::Value, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::write_admission::WriteFacts, "Binary"))
                                 .unwrap()
                                 .0
                         }
                         Encoding::Canonical => {
                             reader
-                                .field(&entity, fixture::Canonical::at("Canonical"))
+                                .field(&entity, select_field::<_, _, _, <fixture::Canonical as RecordSelection>::Value, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::write_admission::WriteFacts, "Canonical"))
                                 .unwrap()
                                 .0
                         }
                         Encoding::Delegated => {
                             reader
-                                .field(&entity, fixture::Delegated::at("Delegated"))
+                                .field(&entity, select_field::<_, _, _, <fixture::Delegated as RecordSelection>::Value, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::write_admission::WriteFacts, "Delegated"))
                                 .unwrap()
                                 .0
                         }

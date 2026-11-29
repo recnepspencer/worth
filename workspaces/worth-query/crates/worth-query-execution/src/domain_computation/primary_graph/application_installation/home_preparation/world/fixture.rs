@@ -1,6 +1,8 @@
 //! Installed source query and configured provider for the attachment custody proof.
 use super::*;
 use worth_foundational::facade::WorthValue;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_declaration::facade::application_schema::fragment::{self, *};
 use worth_query_declaration::facade::{
     application_query::*, application_schema::*, authentication::*,
@@ -44,15 +46,30 @@ fn principal_binding() -> ApplicationPrincipalBindingRef<
         "PrincipalBinding",
         ApplicationPrincipalBindingRequirements {
             mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                External::at("External"),
+                select_field::<_, _, _, <External as RecordSelection>::Value, _, _>(
+                    IdentityRecords,
+                    records::Mapping,
+                    MappingFacts,
+                    "External",
+                ),
             ),
-            mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(Status::at(
-                "Status",
-            )),
+            mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
+                select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+                    IdentityRecords,
+                    records::Mapping,
+                    MappingFacts,
+                    "Status",
+                ),
+            ),
             target: ApplicationPrincipalTargetRequirement::from_relation(Target::reference()),
-            principal_identity: ApplicationPrincipalIdentityRequirement::from_field(Value::at(
-                "Value",
-            )),
+            principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
+                select_field::<_, _, _, u64, _, _>(
+                    IdentityRecords,
+                    records::Principal,
+                    Facts,
+                    "Value",
+                ),
+            ),
         },
     )
 }
@@ -72,7 +89,7 @@ fn source() -> ApplicationQueryDefinitionBuilder<Catalog, SourceQuery, (), Row, 
         .scope(Principal::reference())
         .result_shape(
             ApplicationQueryResultShapeBuilder::<Catalog, SourceQuery, Principal, Row, RowBinding>::new(Principal::reference())
-                .field(ApplicationQueryResultFieldRef::<SourceQuery, ValueSlot, Catalog, Value>::new("value", Value::at("Value")))
+                .field(ApplicationQueryResultFieldRef::<SourceQuery, ValueSlot, Catalog, Value>::new("value", select_field::<_, _, _, u64, _, _>(IdentityRecords, records::Principal, Facts, "Value")))
                 .build(),
         )
         .cardinality(ApplicationQueryCardinality::ExactlyOne)
@@ -97,7 +114,7 @@ impl ApplicationQueryBinding<Catalog> for SourceBinding {
     const IDENTITY: &'static str = "worth.query.home-custody.source-binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(8);
     fn scope_field() -> Value {
-        Value::at("Value")
+        select_field::<_, _, _, u64, _, _>(IdentityRecords, records::Principal, Facts, "Value")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Catalog,

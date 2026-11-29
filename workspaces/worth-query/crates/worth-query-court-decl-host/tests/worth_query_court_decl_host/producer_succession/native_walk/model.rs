@@ -2,6 +2,7 @@
 use super::*;
 use worth_execution::PartitionItemId;
 use worth_query_decl::facade::application_program::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_program::PartitionedComputation;
 pub type Root = WorthQueryInvariantEntityIdentity<Schema, Node>;
 pub struct Input;
@@ -76,7 +77,9 @@ impl WorthQueryPartitionedComputationOwner<Schema, program::SplitParent, Computa
         root: &Root,
     ) -> Result<WorthQueryComputationPartitionPlan<Part>, WorthQueryComputationInputDenial<u32>>
     {
-        let width = reader.field(root, Width::at("Width"))?.unwrap();
+        let width = reader
+            .field(root, super::super::schema::storage_model::select_width())?
+            .unwrap();
         Ok(WorthQueryComputationPartitionPlan::keyed(
             (0..(1 + u64::from(width >= 2))).map(Part),
             |p| PartitionItemId(p.0),
@@ -105,7 +108,9 @@ impl WorthQueryPartitionedComputationOwner<Schema, program::SplitParent, Computa
                 .len() as u64)
         } else {
             // A fresh owner call must not rescue missing issuance for the carried walk.
-            Ok(reader.field(root, Value::at("Value"))?.unwrap())
+            Ok(reader
+                .field(root, super::super::schema::storage_model::select_value())?
+                .unwrap())
         }
     }
     fn compute_partition(

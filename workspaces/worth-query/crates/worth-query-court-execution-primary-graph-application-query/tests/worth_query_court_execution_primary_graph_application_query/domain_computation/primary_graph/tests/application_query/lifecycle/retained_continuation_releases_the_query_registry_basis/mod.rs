@@ -1,5 +1,6 @@
 //! retained continuation releases the query registry basis.
 use crate::domain_computation::primary_graph::tests::application_query::lifecycle::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 #[test]
 fn retained_continuation_releases_the_query_registry_basis() {
@@ -49,7 +50,7 @@ fn retained_continuation_releases_the_query_registry_basis() {
                 .expect("the selected product branch remains admitted")
                 .resolve_entity(
                     &phase,
-                    AccountIdentity::at("AccountIdentity"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"),
                     "account-1".to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

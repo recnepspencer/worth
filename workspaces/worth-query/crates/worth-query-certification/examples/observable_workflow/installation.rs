@@ -9,10 +9,12 @@ use worth_query_host::facade::application_contribution::WorthQueryBootstrapAdvan
 use worth_query_host::facade::application_installation::ApplicationBuildIdentity;
 use worth_query_host::facade::application_installation::WorthQueryApplicationProgramRoster;
 use worth_query_host::facade::domain::WorthQueryInstalledApplicationSchema;
-use worth_query_host::facade::{declaration, primary_graph::{self, WorthQueryRuntimeClock}};
 use worth_query_host::facade::{
-    WorthQueryApplicationHome, WorthQueryApplicationHomeLocation,
-    WorthQueryApplicationHomeRequest,
+    declaration,
+    primary_graph::{self, WorthQueryRuntimeClock},
+};
+use worth_query_host::facade::{
+    WorthQueryApplicationHome, WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest,
 };
 
 pub type Home = WorthQueryApplicationHome<DocumentRetentionSchema, crate::program::MixedProgram>;
@@ -177,11 +179,35 @@ fn seed_document(
                     .expect("the row key is valid"),
             )
             .field(
-                DocumentIdentityField::at("DocumentIdentityField"),
+                worth_query_decl::facade::application_schema::fragment::select_field::<
+                    _,
+                    _,
+                    _,
+                    String,
+                    _,
+                    _,
+                >(
+                    crate::document_retention_model::schema::RetentionModel,
+                    crate::document_retention_model::schema::Document,
+                    crate::document_retention_model::schema::DocumentFacts,
+                    "DocumentIdentityField",
+                ),
                 DOCUMENT_IDENTITY.to_owned(),
             )
             .field(
-                DocumentRetentionField::at("DocumentRetentionField"),
+                worth_query_decl::facade::application_schema::fragment::select_field::<
+                    _,
+                    _,
+                    _,
+                    u64,
+                    _,
+                    _,
+                >(
+                    crate::document_retention_model::schema::RetentionModel,
+                    crate::document_retention_model::schema::Document,
+                    crate::document_retention_model::schema::DocumentFacts,
+                    "DocumentRetentionField",
+                ),
                 SEED_RETENTION,
             ),
         )
@@ -194,11 +220,35 @@ fn seed_document(
                     .expect("the related row key is valid"),
             )
             .field(
-                DocumentIdentityField::at("DocumentIdentityField"),
+                worth_query_decl::facade::application_schema::fragment::select_field::<
+                    _,
+                    _,
+                    _,
+                    String,
+                    _,
+                    _,
+                >(
+                    crate::document_retention_model::schema::RetentionModel,
+                    crate::document_retention_model::schema::Document,
+                    crate::document_retention_model::schema::DocumentFacts,
+                    "DocumentIdentityField",
+                ),
                 RELATED_DOCUMENT_IDENTITY.to_owned(),
             )
             .field(
-                DocumentRetentionField::at("DocumentRetentionField"),
+                worth_query_decl::facade::application_schema::fragment::select_field::<
+                    _,
+                    _,
+                    _,
+                    u64,
+                    _,
+                    _,
+                >(
+                    crate::document_retention_model::schema::RetentionModel,
+                    crate::document_retention_model::schema::Document,
+                    crate::document_retention_model::schema::DocumentFacts,
+                    "DocumentRetentionField",
+                ),
                 SEED_RETENTION,
             ),
         )

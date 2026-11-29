@@ -1,4 +1,5 @@
 //! Install a real schema and rule, then publish one complete authored graph.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::invariant_walks::observation::Observation;
 use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::invariant_walks::schema::*;
 use worth_query_execution::facade::domain_computation::WorthQueryExecutionRuntimeInstaller;
@@ -193,11 +194,29 @@ impl World {
                     .map(|edge| {
                         (
                             snapshot
-                                .field(&execution, edge.from(), NodeKey::at("NodeKey"))
+                                .field(
+                                    &execution,
+                                    edge.from(),
+                                    select_field::<_, _, _, u64, _, _>(
+                                        WalkSchemaRecords,
+                                        Node,
+                                        NodeData,
+                                        "NodeKey",
+                                    ),
+                                )
                                 .unwrap()
                                 .unwrap(),
                             snapshot
-                                .field(&execution, edge.to(), NodeKey::at("NodeKey"))
+                                .field(
+                                    &execution,
+                                    edge.to(),
+                                    select_field::<_, _, _, u64, _, _>(
+                                        WalkSchemaRecords,
+                                        Node,
+                                        NodeData,
+                                        "NodeKey",
+                                    ),
+                                )
                                 .unwrap()
                                 .unwrap(),
                         )

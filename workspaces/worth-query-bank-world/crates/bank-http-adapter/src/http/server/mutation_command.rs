@@ -34,15 +34,11 @@ pub(super) struct AdmittedMutationCommand {
     pub(super) deadline: Instant,
     pub(super) command: MutationCommand,
 }
-#[allow(
-    clippy::result_large_err,
-    reason = "Admission preserves the by-value protocol refusal without a wrapper allocation"
-)]
 pub(super) fn admit(
     request: BankHttpMutationRequest,
     maximum_deadline: Duration,
     clock: &worth_execution::MonotonicClock,
-) -> Result<AdmittedMutationCommand, BankHttpMutationOutcome> {
+) -> Result<AdmittedMutationCommand, Box<BankHttpMutationOutcome>> {
     let (protocol, request_id, credential, custody_id, sequence, deadline, command) = match request
     {
         BankHttpMutationRequest::Create {
@@ -107,22 +103,22 @@ pub(super) fn admit(
                 }),
             }
             .ok_or_else(|| {
-                reject(
+                Box::new(reject(
                     Some(request_id.clone()),
                     BankHttpDenialKind::MalformedRequest,
-                )
+                ))
             })?;
             let key = BankIdempotencyKey::new(idempotency_key).map_err(|_| {
-                reject(
+                Box::new(reject(
                     Some(request_id.clone()),
                     BankHttpDenialKind::MalformedRequest,
-                )
+                ))
             })?;
             let history = NonZeroUsize::new(controls.maximum_history_work).ok_or_else(|| {
-                reject(
+                Box::new(reject(
                     Some(request_id.clone()),
                     BankHttpDenialKind::MalformedRequest,
-                )
+                ))
             })?;
             (
                 protocol,
@@ -147,10 +143,10 @@ pub(super) fn admit(
             controls,
         } => {
             let history = NonZeroUsize::new(controls.maximum_history_work).ok_or_else(|| {
-                reject(
+                Box::new(reject(
                     Some(request_id.clone()),
                     BankHttpDenialKind::MalformedRequest,
-                )
+                ))
             })?;
             (
                 protocol,
@@ -173,16 +169,16 @@ pub(super) fn admit(
         } => {
             let account = bank_domain::model::AccountId::parse_canonical_text(&account)
                 .ok_or_else(|| {
-                    reject(
+                    Box::new(reject(
                         Some(request_id.clone()),
                         BankHttpDenialKind::MalformedRequest,
-                    )
+                    ))
                 })?;
             if controls.maximum_results == 0 {
-                return Err(reject(
+                return Err(Box::new(reject(
                     Some(request_id),
                     BankHttpDenialKind::MalformedRequest,
-                ));
+                )));
             }
             (
                 protocol,
@@ -252,19 +248,21 @@ pub(super) fn admit(
         deadline_milliseconds: deadline,
     }
     .admit(maximum_deadline, clock)
-    .map_err(|error| BankHttpMutationOutcome::Rejected {
-        request_id: error.request_id,
-        denial: error.denial,
+    .map_err(|error| {
+        Box::new(BankHttpMutationOutcome::Rejected {
+            request_id: error.request_id,
+            denial: error.denial,
+        })
     })?;
     if custody_id.is_empty()
         || custody_id.len() > 128
         || custody_id.chars().any(char::is_control)
         || sequence == 0
     {
-        return Err(reject(
+        return Err(Box::new(reject(
             Some(basis.request_id),
             BankHttpDenialKind::MalformedRequest,
-        ));
+        )));
     }
     Ok(AdmittedMutationCommand {
         request_id: basis.request_id,

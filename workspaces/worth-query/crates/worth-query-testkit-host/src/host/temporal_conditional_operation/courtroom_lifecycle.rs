@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::primary_graph;
 
 pub use super::courtroom_support::{assert_authoritative_value, observe, wake_evidence};
@@ -58,7 +59,12 @@ pub fn reinstallation_reconstructs_active_authoritative_work(
     );
     assert_authoritative_value(
         &world,
-        IntentEffectField::at("IntentEffectField"),
+        select_field::<_, _, _, String, _, _>(
+            super::super::schema::TemporalModel,
+            super::super::adapters::TemporalIntent,
+            super::super::schema::IntentFacts,
+            "IntentEffectField",
+        ),
         "payload".to_string(),
     );
 }
@@ -142,7 +148,12 @@ pub fn reinstallation_after_commit_cannot_duplicate_effect(
     assert_eq!(world.contacts.snapshot(), contacts);
     assert_authoritative_value(
         &world,
-        IntentEffectField::at("IntentEffectField"),
+        select_field::<_, _, _, String, _, _>(
+            super::super::schema::TemporalModel,
+            super::super::adapters::TemporalIntent,
+            super::super::schema::IntentFacts,
+            "IntentEffectField",
+        ),
         "payload".to_string(),
     );
 }

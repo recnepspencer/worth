@@ -1,5 +1,6 @@
 //! Ordinary authored deletion after a producer route has been codec-retired.
 pub use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::{application_operation::*, application_schema::*},
     primary_graph::*,
@@ -45,7 +46,12 @@ impl ApplicationMutationBinding<CanonicalSchema> for RetireBinding {
     const HANDLER_IDENTITY: &'static str = "canonical-transition.retire-source.handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "canonical-transition.retire-source.command.v1";
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            StorageModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         CanonicalSchema,
@@ -65,7 +71,12 @@ impl ApplicationMutationIntent<CanonicalSchema> for Input {
     }
     fn scope_binding(&self) -> Scope {
         Scope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                StorageModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.identity.clone(),
         )
     }
@@ -79,16 +90,24 @@ impl OperationHandler<CanonicalSchema, RetireBinding> for Handler {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, CanonicalSchema, RetireBinding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<CanonicalSchema, Document>, HandlerFailure<Denied>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<CanonicalSchema, Document>, HandlerFailure<Denied>>
+    {
         let root = match reader.resolve_entity(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                StorageModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             input.identity.clone(),
         ) {
             Ok(root) => root,
             Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         if let Err(error) = reader.entity(&root, Document::reference()) {
-            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            )));
         }
         match reader.mutation_target(&root) {
             Ok(target) => Ok(target),
@@ -104,12 +123,16 @@ impl OperationHandler<CanonicalSchema, RetireBinding> for Handler {
         let target = match writer.projected_entity(&target) {
             Ok(target) => target,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         };
         match writer.delete_entity(Document::reference(), &target) {
             Ok(()) => Ok(Retired),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

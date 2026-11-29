@@ -7,6 +7,7 @@ use super::{
     composite_definition_runtime::Clock,
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmittedAuthenticationAdapter,
     declaration::application_schema::{StringApplicationValueBinding, TypedMutationPreconditions},
@@ -112,10 +113,16 @@ impl WorthQueryTemporalOperationInvoker<NumericSchema, Tick, Change, Number> for
         scope: &WorthQueryInvariantEntityIdentity<NumericSchema, Number>,
     ) -> Result<Self::Projection, WorthQueryTemporalInvocationFailure> {
         reader
-            .require_decision_field(scope, Key::at("Key"))
+            .require_decision_field(
+                scope,
+                select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            )
             .map_err(invocation_failure)?;
         reader
-            .decision_field(scope, Secondary::at("Secondary"))
+            .decision_field(
+                scope,
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Secondary"),
+            )
             .map_err(invocation_failure)?;
         reader.mutation_target(scope).map_err(invocation_failure)
     }
@@ -134,7 +141,11 @@ impl WorthQueryTemporalOperationInvoker<NumericSchema, Tick, Change, Number> for
             .projected_entity(&target)
             .map_err(invocation_failure)?;
         effects
-            .write_field(&target, Secondary::at("Secondary"), input.value)
+            .write_field(
+                &target,
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Secondary"),
+                input.value,
+            )
             .map_err(invocation_failure)
     }
 }

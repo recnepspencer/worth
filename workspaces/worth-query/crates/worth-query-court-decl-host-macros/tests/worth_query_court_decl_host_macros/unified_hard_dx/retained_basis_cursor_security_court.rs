@@ -3,20 +3,19 @@
 //! 1. Page-1 and resume binding against mismatched Query or Snapshot receipts.
 //! 2. Shared boundary-codec field limit rejecting >2048-byte text sort keys before checkpoint.
 
-use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use std::fmt::Write as _;
 use std::num::NonZeroUsize;
 use std::path::Path;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 
 use worth_foundational::facade::CanonicalDate;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock,
     historical_cursor::{
-        AdmittedQueryWindowBinding, AdmittedQueryWindowPage, AdmittedQueryWindowSource,
-        CancellationSource, CanonicalKeyDomain, ExecutionRequest, HistoricalBasisRetentionKind,
-        HistoricalQueryContract, HistoricalReadDenial, KnownProjectedHeapBytes, ResidencyBudget,
-        SchemaId, SchemaVersionId, SchemaVersionIdentity, SerialMemoryBudget, SerialRequest,
-        PROJECTION_QUERY_ROWS,
+        AdmittedQueryWindowBinding, AdmittedQueryWindowPage, AdmittedQueryWindowSource, CancellationSource,
+        CanonicalKeyDomain, ExecutionRequest, HistoricalBasisRetentionKind, HistoricalQueryContract,
+        HistoricalReadDenial, KnownProjectedHeapBytes, ResidencyBudget, SchemaId, SchemaVersionId,
+        SchemaVersionIdentity, SerialMemoryBudget, SerialRequest, PROJECTION_QUERY_ROWS,
     },
     primary_graph::*,
     WorthQueryApplicationHome, WorthQueryHomeConfig, WorthQuerySessionQuery,
@@ -41,15 +40,14 @@ pub(super) fn open_custom_daymark(
                 seed(graph, installed)?;
                 let due = CanonicalDate::parse_iso("2026-12-01").unwrap();
                 for (task, title) in &tasks {
-                    let task_key =
-                        || WorthQueryApplicationEntityKey::new(format!("task-{task}")).unwrap();
+                    let task_key = || WorthQueryApplicationEntityKey::new(format!("task-{task}")).unwrap();
                     graph.bind_entity(
                         WorthQueryApplicationEntitySeed::new(Task::reference(), task_key())
-                            .field(TaskKey::at("TaskKey"), *task)
-                            .field(Title::at("Title"), title.clone())
-                            .field(State::at("State"), "OPEN".to_owned())
-                            .field(Priority::at("Priority"), task % 3)
-                            .field(DueDate::at("DueDate"), due),
+                            .field(TaskFactsValue::select_task_key(), *task)
+                            .field(TaskFactsValue::select_title(), title.clone())
+                            .field(TaskFactsValue::select_state(), "OPEN".to_owned())
+                            .field(TaskFactsValue::select_priority(), task % 3)
+                            .field(TaskFactsValue::select_due_date(), due),
                     )?;
                     graph.bind_relation(WorthQueryApplicationRelationSeed::new(
                         Contains::reference(),
@@ -103,9 +101,7 @@ fn expected_contract<Intent: WorthQuerySessionQuery<DaymarkSchema> + Clone>(
 
 struct OneShotPageSource<Row>(Option<WorthQueryApplicationRootWindowPage<Row>>);
 
-impl<Row: KnownProjectedHeapBytes + Send> AdmittedQueryWindowSource<Row>
-    for OneShotPageSource<Row>
-{
+impl<Row: KnownProjectedHeapBytes + Send> AdmittedQueryWindowSource<Row> for OneShotPageSource<Row> {
     fn read_window(
         &mut self,
         _execution: &ExecutionRequest<'_, '_>,
@@ -122,11 +118,7 @@ fn retained_basis_cursor_rejects_mismatched_query_and_snapshot_receipts_on_page_
     let clock = WorthQueryAdmissionClock::system();
     let schema = security_schema_version();
     let budget = budget_with_window(16 * 1024);
-    let serial = SerialRequest::from_memory(
-        SerialMemoryBudget::new(None),
-        CancellationSource::new().token(),
-        None,
-    );
+    let serial = SerialRequest::from_memory(SerialMemoryBudget::new(None), CancellationSource::new().token(), None);
     let exec = ExecutionRequest::serial(&serial);
     let tasks: Vec<(u64, String)> = (100..106).map(|k| (k, format!("Task {k}"))).collect();
 
@@ -196,10 +188,7 @@ fn retained_basis_cursor_rejects_mismatched_query_and_snapshot_receipts_on_page_
         .unwrap();
     assert_ne!(wrong_snapshot_page_1.progress().snapshot_version(), snap_a);
 
-    let store = home
-        .durable_historical_basis_store(budget)
-        .unwrap()
-        .unwrap();
+    let store = home.durable_historical_basis_store(budget).unwrap().unwrap();
     let backlog = BacklogTasks { project: 2 };
     let backlog_contract = expected_contract(&session, &backlog, &schema);
     let backlog_binding = AdmittedQueryWindowBinding {
@@ -256,11 +245,7 @@ fn retained_basis_cursor_rejects_mismatched_query_and_snapshot_receipts_on_page_
             budget,
         )
         .unwrap();
-    let p1_token = legit
-        .next_page(&exec, 2)
-        .unwrap()
-        .checkpoint_token()
-        .clone();
+    let p1_token = legit.next_page(&exec, 2).unwrap().checkpoint_token().clone();
     drop(legit);
 
     // 3. Resume MUST reject a receipt from a different query.
@@ -282,14 +267,9 @@ fn retained_basis_cursor_rejects_mismatched_query_and_snapshot_receipts_on_page_
 
     // 4. Resume MUST reject a receipt from a different snapshot.
     let mut res_wrong_s = store
-        .resume_admitted_query_cursor(
-            &exec,
-            &p1_token,
-            backlog_contract,
-            backlog_binding,
-            &schema,
-            |_| Ok(Box::new(OneShotPageSource(Some(wrong_snapshot_page_2)))),
-        )
+        .resume_admitted_query_cursor(&exec, &p1_token, backlog_contract, backlog_binding, &schema, |_| {
+            Ok(Box::new(OneShotPageSource(Some(wrong_snapshot_page_2))))
+        })
         .unwrap();
     assert!(matches!(
         res_wrong_s.next_page(&exec, 2).unwrap_err(),
@@ -308,11 +288,7 @@ fn retained_basis_cursor_paginates_large_text_sort_keys_with_compact_sealed_posi
     let clock = WorthQueryAdmissionClock::system();
     let schema = security_schema_version();
     let budget = budget_with_window(64 * 1024);
-    let serial = SerialRequest::from_memory(
-        SerialMemoryBudget::new(None),
-        CancellationSource::new().token(),
-        None,
-    );
+    let serial = SerialRequest::from_memory(SerialMemoryBudget::new(None), CancellationSource::new().token(), None);
     let exec = ExecutionRequest::serial(&serial);
     // Task 100 sorts first ('A' < 'B' < 'C') and has a 2500-byte title.
     // Because cursors seal only the anchor EntityId inside Store (never serializing
@@ -368,14 +344,7 @@ fn retained_basis_cursor_paginates_large_text_sort_keys_with_compact_sealed_posi
         let me = owner(&home, &clock);
         let session = home.session(&me);
         let mut resumed = home
-            .resume_historical_query_cursor_wire(
-                &session,
-                &exec,
-                &wire,
-                TasksByTitle { project: 2 },
-                &schema,
-                budget,
-            )
+            .resume_historical_query_cursor_wire(&session, &exec, &wire, TasksByTitle { project: 2 }, &schema, budget)
             .unwrap();
         let p2 = resumed.next_page(&exec, 4).unwrap();
         let keys: Vec<u64> = p2.rows().iter().map(|r| r.task_key).collect();

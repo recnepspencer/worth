@@ -4,6 +4,7 @@ use super::application::*;
 use crate::principal::*;
 pub use occurrences::Connection;
 use std::marker::PhantomData;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_query::*, application_schema::*, worth_query_portable_type,
     worth_query_structured_value_binding,
@@ -70,10 +71,16 @@ fn children<S: SchemaBinding>() -> ApplicationQueryResultRelationRef<
     ApplicationQueryResultRelationRef::reverse_many("children", Prerequisite::reference())
 }
 fn parent_key<S: SchemaBinding>() -> ApplicationQueryResultFieldRef<Query, ParentKey, S, NodeKey> {
-    ApplicationQueryResultFieldRef::new("parent-key", NodeKey::at("NodeKey"))
+    ApplicationQueryResultFieldRef::new(
+        "parent-key",
+        select_field::<_, _, _, String, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey"),
+    )
 }
 fn child_key<S: SchemaBinding>() -> ApplicationQueryResultFieldRef<Query, ChildKey, S, NodeKey> {
-    ApplicationQueryResultFieldRef::new("child-key", NodeKey::at("NodeKey"))
+    ApplicationQueryResultFieldRef::new(
+        "child-key",
+        select_field::<_, _, _, String, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey"),
+    )
 }
 impl<S: SchemaBinding> WorthQueryApplicationProjection<S, Query> for Parent {
     fn project(
@@ -148,7 +155,7 @@ impl<S: SchemaBinding> ApplicationQueryBinding<S> for Binding<S> {
     const IDENTITY: &'static str = "matrix.topology";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> NodeKey {
-        NodeKey::at("NodeKey")
+        select_field::<_, _, _, String, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         S,
@@ -167,6 +174,9 @@ impl<S: SchemaBinding> ApplicationQueryIntent<S> for Read {
         ApplicationQueryParameterSet::new()
     }
     fn into_scope(self) -> Scope {
-        Scope::new(NodeKey::at("NodeKey"), format!("member-{:03}", self.0))
+        Scope::new(
+            select_field::<_, _, _, String, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey"),
+            format!("member-{:03}", self.0),
+        )
     }
 }

@@ -15,6 +15,8 @@ pub use worth_query_declaration::{
     worth_query_operation, worth_query_operation_reads, worth_query_operation_writes,
 };
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_declaration::facade::application_schema::{
     fragment::{self, *},
     *,
@@ -67,19 +69,39 @@ impl Registration<PublicationAuthorizationSchema> for Contracts {
                 .operation_projection_work_budget(PublicationOperation::reference(), 16)
                 .operation_read_field(
                     PublicationOperation::reference(),
-                    ResourceIdentityField::at("ResourceIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        PublicationRecords,
+                        Resource,
+                        ResourceFacts,
+                        "ResourceIdentityField",
+                    ),
                 )
                 .operation_read_field(
                     PublicationOperation::reference(),
-                    ActionRecordIdentityField::at("ActionRecordIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        PublicationRecords,
+                        ActionRecord,
+                        ActionRecordFacts,
+                        "ActionRecordIdentityField",
+                    ),
                 )
                 .operation_read_field(
                     PublicationOperation::reference(),
-                    ResourceLabelField::at("ResourceLabelField"),
+                    select_field::<_, _, _, String, _, _>(
+                        PublicationRecords,
+                        Resource,
+                        ResourceFacts,
+                        "ResourceLabelField",
+                    ),
                 )
                 .operation_write(
                     PublicationOperation::reference(),
-                    ResourceLabelField::at("ResourceLabelField"),
+                    select_field::<_, _, _, String, _, _>(
+                        PublicationRecords,
+                        Resource,
+                        ResourceFacts,
+                        "ResourceLabelField",
+                    ),
                 );
             super::contract::install(schema)
         })
@@ -100,16 +122,31 @@ impl PublicationIdentityBinding {
             "PublicationIdentityBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+                        PublicationRecords,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatusField::at("MappingStatusField"),
+                    select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                        PublicationRecords,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatusField",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentityField::at("PrincipalIdentityField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        PublicationRecords,
+                        Principal,
+                        PrincipalFacts,
+                        "PrincipalIdentityField",
+                    ),
                 ),
             },
         )
@@ -147,7 +184,12 @@ impl ApplicationCapabilityRequest<PublicationAuthorizationSchema, PublicationCap
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                ResourceIdentityField::at("ResourceIdentityField"),
+                select_field::<_, _, _, String, _, _>(
+                    PublicationRecords,
+                    Resource,
+                    ResourceFacts,
+                    "ResourceIdentityField",
+                ),
                 encoded_string("resource-1"),
             )
             .unwrap(),
@@ -157,7 +199,12 @@ impl ApplicationCapabilityRequest<PublicationAuthorizationSchema, PublicationCap
                 .entity(
                     RequestActorSlot::reference(),
                     ApplicationCapabilityEntitySelector::new(
-                        ActionRecordIdentityField::at("ActionRecordIdentityField"),
+                        select_field::<_, _, _, String, _, _>(
+                            PublicationRecords,
+                            ActionRecord,
+                            ActionRecordFacts,
+                            "ActionRecordIdentityField",
+                        ),
                         encoded_string("selected-request"),
                     )
                     .unwrap(),
@@ -165,7 +212,12 @@ impl ApplicationCapabilityRequest<PublicationAuthorizationSchema, PublicationCap
                 .entity(
                     PriorActorSlot::reference(),
                     ApplicationCapabilityEntitySelector::new(
-                        ActionRecordIdentityField::at("ActionRecordIdentityField"),
+                        select_field::<_, _, _, String, _, _>(
+                            PublicationRecords,
+                            ActionRecord,
+                            ActionRecordFacts,
+                            "ActionRecordIdentityField",
+                        ),
                         encoded_string("selected-prior"),
                     )
                     .unwrap(),

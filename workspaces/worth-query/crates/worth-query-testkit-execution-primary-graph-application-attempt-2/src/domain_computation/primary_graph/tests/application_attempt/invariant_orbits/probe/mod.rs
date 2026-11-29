@@ -1,4 +1,5 @@
 //! One installed orbit policy and a read-only, receiver-owned observer.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantError;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::*;
 use worth_foundational::facade::RelationDirection;
@@ -163,7 +164,7 @@ pub fn resolve<const O: bool>(
             .typed_component_set(crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::component_invariants::declaration::Spares::reference())
             .map_err(|denial| format!("spares missing read/applicability: {denial}"))?,
         key: resolver
-            .typed_field(NodeKey::at("NodeKey"))
+            .typed_field(select_field::<_, _, _, u64, _, _>(OrbitRecords, Node, NodeData, "NodeKey"))
             .ok_or("key missing")?,
         next: resolver
             .typed_relation(Next::reference())

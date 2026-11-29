@@ -2,6 +2,8 @@
 //! Literal encodings are independent oracles; these are not raw-source observations.
 use super::super::model::schema::Counter;
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::{
     declaration::application_schema::ApplicationScalarValueBinding,
     runtime::ExecutionAllocationPolicy,
@@ -25,7 +27,7 @@ impl CertifiedObservation {
                     &phase,
                     |reader| {
                         reader
-                            .resolve_entity(Key::at("Key"), key.to_owned())
+                            .resolve_entity(select_field::<_, _, _, String, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumberFacts, "Key"), key.to_owned())
                             .unwrap()
                     },
                     ExecutionAllocationPolicy::SystemAllocation,
@@ -46,7 +48,7 @@ impl CertifiedObservation {
                     .unwrap();
                 self.snapshot
                     .read_fields(&execution, |reader| {
-                        reader.field(&self.identity, Primary::at("Primary"))
+                        reader.field(&self.identity, select_field::<_, _, _, <Primary as RecordSelection>::Value, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumberFacts, "Primary"))
                     })
                     .unwrap()
                     .unwrap()
@@ -66,7 +68,7 @@ impl CertifiedObservation {
                     .unwrap();
                 self.snapshot
                     .read_fields(&execution, |reader| {
-                        reader.field(&self.identity, DefinitionRevision::at("DefinitionRevision"))
+                        reader.field(&self.identity, select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::composite_definition_model::DefinitionRevisionFacts, "DefinitionRevision"))
                     })
                     .unwrap()
                     .unwrap()

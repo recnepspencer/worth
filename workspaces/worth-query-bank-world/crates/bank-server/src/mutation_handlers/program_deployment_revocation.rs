@@ -1,5 +1,6 @@
 //! Authenticated issuer revocation through the ordinary production candidate owner.
 use bank_domain::schema::*;
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::primary_graph::{
     CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryInvariantMutationTarget,
@@ -24,19 +25,39 @@ impl OperationHandler<BankSchema, ProgramDeploymentRevocationBinding>
         WorthQueryInvariantMutationTarget<BankSchema, ProgramDeploymentGrant>,
         HandlerFailure<ProgramDeploymentRevocationDenial>,
     > {
-        let grant = match reader.resolve_entity(
-            ProgramDeploymentGrantIdentity::at("ProgramDeploymentGrantIdentity"),
-            input.grant_identity.clone(),
-        ) {
-            Ok(grant) => grant,
-            Err(error) => return Err(HandlerFailure::Execution(error)),
-        };
+        let grant =
+            match reader.resolve_entity(
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <ProgramDeploymentGrantIdentity as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    DeploymentRecords,
+                    ProgramDeploymentGrant,
+                    ProgramDeploymentGrantFacts,
+                    "ProgramDeploymentGrantIdentity",
+                ),
+                input.grant_identity.clone(),
+            ) {
+                Ok(grant) => grant,
+                Err(error) => return Err(HandlerFailure::Execution(error)),
+            };
         match reader.field(
             &grant,
-            ProgramDeploymentGrantStatus::at("ProgramDeploymentGrantStatus"),
+            select_field::<_, _, _, <ProgramDeploymentGrantStatus as RecordSelection>::Value, _, _>(
+                DeploymentRecords,
+                ProgramDeploymentGrant,
+                ProgramDeploymentGrantFacts,
+                "ProgramDeploymentGrantStatus",
+            ),
         ) {
             Ok(Some(current)) if current == "revoked" => {
-                return Err(HandlerFailure::Domain(ProgramDeploymentRevocationDenial::Unchanged))
+                return Err(HandlerFailure::Domain(
+                    ProgramDeploymentRevocationDenial::Unchanged,
+                ))
             }
             Ok(_) => {}
             Err(error) => return Err(HandlerFailure::Execution(error)),
@@ -52,19 +73,29 @@ impl OperationHandler<BankSchema, ProgramDeploymentRevocationBinding>
         _input: &ProgramDeploymentRevocationInput,
         target: WorthQueryInvariantMutationTarget<BankSchema, ProgramDeploymentGrant>,
         writer: &mut CandidateWriter<'_, BankSchema, ProgramDeploymentRevocationBinding>,
-    ) -> Result<ProgramDeploymentRevocationChanged, HandlerFailure<ProgramDeploymentRevocationDenial>> {
+    ) -> Result<ProgramDeploymentRevocationChanged, HandlerFailure<ProgramDeploymentRevocationDenial>>
+    {
         let grant = match writer.projected_entity(&target) {
             Ok(grant) => grant,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         };
         if let Err(error) = writer.write_field(
             &grant,
-            ProgramDeploymentGrantStatus::at("ProgramDeploymentGrantStatus"),
+            select_field::<_, _, _, <ProgramDeploymentGrantStatus as RecordSelection>::Value, _, _>(
+                DeploymentRecords,
+                ProgramDeploymentGrant,
+                ProgramDeploymentGrantFacts,
+                "ProgramDeploymentGrantStatus",
+            ),
             "revoked".to_owned(),
         ) {
-            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            )));
         }
         Ok(ProgramDeploymentRevocationChanged)
     }

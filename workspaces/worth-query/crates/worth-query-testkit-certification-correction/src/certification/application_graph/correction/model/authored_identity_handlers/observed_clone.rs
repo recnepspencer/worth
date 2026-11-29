@@ -1,10 +1,12 @@
 //! The snapshot payload is read from the same parent later edited by the court.
 use super::super::observed_clone::{Binding, CloneNumber, Snapshot};
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 impl OperationHandler<NumericSchema, Binding> for Handler {
-    fn declared_durable_capabilities(
-    ) -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> {
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
         Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
     }
 
@@ -13,7 +15,10 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         input: &CloneNumber,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
     ) -> Result<Snapshot, HandlerFailure<MissingValue>> {
-        let parent = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
+        let parent = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            input.key.clone(),
+        ) {
             Ok(parent) => parent,
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };

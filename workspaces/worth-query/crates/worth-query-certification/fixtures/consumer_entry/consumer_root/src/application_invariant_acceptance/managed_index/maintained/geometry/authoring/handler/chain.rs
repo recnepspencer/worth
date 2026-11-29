@@ -1,6 +1,8 @@
 //! Compact input authors every real endpoint, edge and membership through verbs.
 use super::super::super::super::bounds::Coordinates;
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 pub(super) fn apply(
     edit: &Edit,
@@ -38,7 +40,16 @@ pub(super) fn apply(
             )
             .map_err(HandlerExecutionDenial::new)?;
         writer
-            .initialize_field(&vertex, VertexIdentity::at("VertexIdentity"), identity)
+            .initialize_field(
+                &vertex,
+                select_field::<_, _, _, String, _, _>(
+                    GeometryRecords,
+                    Vertex,
+                    VertexFacts,
+                    "VertexIdentity",
+                ),
+                identity,
+            )
             .map_err(HandlerExecutionDenial::new)?;
         // u32 counts times two fit i64; checked origin keeps authoring exact.
         let x = origin.checked_add(i64::from(index) * 2).ok_or_else(|| {
@@ -49,7 +60,12 @@ pub(super) fn apply(
         writer
             .initialize_field(
                 &vertex,
-                VertexRegion::at("VertexRegion"),
+                select_field::<_, _, _, <VertexRegion as RecordSelection>::Value, _, _>(
+                    GeometryRecords,
+                    Vertex,
+                    VertexFacts,
+                    "VertexRegion",
+                ),
                 Coordinates::new(x, 0, x, 0),
             )
             .map_err(HandlerExecutionDenial::new)?;
@@ -64,7 +80,16 @@ pub(super) fn apply(
                 )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&edge, EdgeIdentity::at("EdgeIdentity"), identity.clone())
+                .initialize_field(
+                    &edge,
+                    select_field::<_, _, _, String, _, _>(
+                        GeometryRecords,
+                        Edge,
+                        EdgeFacts,
+                        "EdgeIdentity",
+                    ),
+                    identity.clone(),
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
                 .link(

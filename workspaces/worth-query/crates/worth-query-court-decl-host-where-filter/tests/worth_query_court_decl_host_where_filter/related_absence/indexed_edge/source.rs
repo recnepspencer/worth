@@ -1,6 +1,7 @@
 //! Source expectation exercising the same installed indexed query and MVCC comparison.
 use super::super::{queries::*, schema::*};
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*, application_query::*, application_schema::*, *,
 };
@@ -24,7 +25,7 @@ worth_query_structured_value_binding!(pub ObserveStrengthInput for ObserveStreng
 worth_query_structured_value_binding!(pub ObserveStrengthResult for StrengthObserved { identity: "related-absence.observe-strength.result.v1" });
 worth_query_structured_value_binding!(pub ObserveStrengthDenial for StrengthObservationDenied { identity: "related-absence.observe-strength.denial.v1" });
 worth_query_operation!(pub ObserveStrengthOp for Schema, input ObserveStrengthInput;
-    access { read_fields: [ProjectKey::at("ProjectKey")]; });
+    access { read_fields: [select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey")]; });
 
 pub struct ObserveStrengthBinding;
 impl ApplicationMutationAdmissionBinding<Schema> for ObserveStrengthBinding {
@@ -51,10 +52,11 @@ impl ApplicationMutationBinding<Schema> for ObserveStrengthBinding {
     const IDENTITY: &'static str = "related-absence.observe-strength.v1";
     const HANDLER_IDENTITY: &'static str = "related-absence.observe-strength-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "related-absence.observe-strength-key.v1";
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        Schema,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::Program;
     fn scope_field() -> ProjectKey {
-        ProjectKey::at("ProjectKey")
+        select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -83,7 +85,10 @@ impl ApplicationMutationIntent<Schema> for ObserveStrength {
     fn scope_binding(
         &self,
     ) -> <ObserveStrengthBinding as ApplicationMutationBinding<Schema>>::ScopeBinding {
-        ApplicationMutationFieldScope::new(ProjectKey::at("ProjectKey"), self.project)
+        ApplicationMutationFieldScope::new(
+            select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey"),
+            self.project,
+        )
     }
 }
 pub struct ObserveStrengthHandler;

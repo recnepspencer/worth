@@ -1,5 +1,6 @@
 //! Ordinary committed projections expose issued model and target coordinates.
 use super::schema::{data::Coordinates, *};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_query::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 mod disclosure;
@@ -30,14 +31,38 @@ worth_query_portable_type!(ModelNameSlot => "proposal-application.model-name-slo
 worth_query_portable_type!(TargetNameSlot => "proposal-application.target-name-slot.v1");
 worth_query_portable_type!(DaysSlot => "proposal-application.days-slot.v1");
 fn model_name() -> ApplicationQueryResultFieldRef<ModelQuery, ModelNameSlot, Schema, ModelName> {
-    ApplicationQueryResultFieldRef::new("name", ModelName::at("ModelName"))
+    ApplicationQueryResultFieldRef::new(
+        "name",
+        select_field::<_, _, _, String, _, _>(
+            ProposalRecords,
+            Model,
+            crate::proposal_acceptance::schema::storage_model::ModelFacts,
+            "ModelName",
+        ),
+    )
 }
 fn target_name() -> ApplicationQueryResultFieldRef<TargetQuery, TargetNameSlot, Schema, TargetName>
 {
-    ApplicationQueryResultFieldRef::new("name", TargetName::at("TargetName"))
+    ApplicationQueryResultFieldRef::new(
+        "name",
+        select_field::<_, _, _, String, _, _>(
+            ProposalRecords,
+            Target,
+            crate::proposal_acceptance::schema::storage_model::TargetFacts,
+            "TargetName",
+        ),
+    )
 }
 fn days() -> ApplicationQueryResultFieldRef<TargetQuery, DaysSlot, Schema, Retention> {
-    ApplicationQueryResultFieldRef::new("days", Retention::at("Retention"))
+    ApplicationQueryResultFieldRef::new(
+        "days",
+        select_field::<_, _, _, u64, _, _>(
+            ProposalRecords,
+            Target,
+            crate::proposal_acceptance::schema::storage_model::TargetFacts,
+            "Retention",
+        ),
+    )
 }
 impl WorthQueryApplicationProjection<Schema, ModelQuery> for ModelRow {
     fn project(
@@ -92,14 +117,14 @@ worth_query_query_binding!(pub ModelBinding for ReadModel, schema Schema,
     principal PrincipalBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope ModelName,
-    field ModelName::at("ModelName"), value model_scope, limits results 1);
+    field select_field::<_, _, _, String, _, _>(ProposalRecords, Model, crate::proposal_acceptance::schema::storage_model::ModelFacts, "ModelName"), value model_scope, limits results 1);
 worth_query_query_binding!(pub TargetBinding for ReadTarget, schema Schema,
     identity "proposal-application.target-binding.v1", input ReadTargetInput,
     query TargetQuery, parameters ParametersBinding => |_| ApplicationQueryParameterSet::new(), result TargetRowBinding,
     principal PrincipalBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope ModelName,
-    field ModelName::at("ModelName"), value target_scope, limits results 1);
+    field select_field::<_, _, _, String, _, _>(ProposalRecords, Model, crate::proposal_acceptance::schema::storage_model::ModelFacts, "ModelName"), value target_scope, limits results 1);
 
 pub fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,

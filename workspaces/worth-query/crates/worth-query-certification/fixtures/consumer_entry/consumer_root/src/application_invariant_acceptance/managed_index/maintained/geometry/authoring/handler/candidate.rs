@@ -1,6 +1,8 @@
 //! Ordinary candidate verbs preserve the prepared target and relation observations.
 use super::super::super::super::bounds::Coordinates;
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub(super) fn apply(
     edit: &Edit,
     decision: Decision,
@@ -31,14 +33,24 @@ pub(super) fn apply(
             writer
                 .initialize_field(
                     &entity,
-                    VertexIdentity::at("VertexIdentity"),
+                    select_field::<_, _, _, String, _, _>(
+                        GeometryRecords,
+                        Vertex,
+                        VertexFacts,
+                        "VertexIdentity",
+                    ),
                     identity.clone(),
                 )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
                 .initialize_field(
                     &entity,
-                    VertexRegion::at("VertexRegion"),
+                    select_field::<_, _, _, <VertexRegion as RecordSelection>::Value, _, _>(
+                        GeometryRecords,
+                        Vertex,
+                        VertexFacts,
+                        "VertexRegion",
+                    ),
                     Coordinates::new(*x, *y, *x, *y),
                 )
                 .map_err(HandlerExecutionDenial::new)?;
@@ -73,7 +85,16 @@ pub(super) fn apply(
                 )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&edge, EdgeIdentity::at("EdgeIdentity"), identity.clone())
+                .initialize_field(
+                    &edge,
+                    select_field::<_, _, _, String, _, _>(
+                        GeometryRecords,
+                        Edge,
+                        EdgeFacts,
+                        "EdgeIdentity",
+                    ),
+                    identity.clone(),
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
                 .link(
@@ -102,7 +123,12 @@ pub(super) fn apply(
             writer
                 .write_field(
                     &vertex,
-                    VertexRegion::at("VertexRegion"),
+                    select_field::<_, _, _, <VertexRegion as RecordSelection>::Value, _, _>(
+                        GeometryRecords,
+                        Vertex,
+                        VertexFacts,
+                        "VertexRegion",
+                    ),
                     Coordinates::new(*x, *y, *x, *y),
                 )
                 .map_err(HandlerExecutionDenial::new)?;

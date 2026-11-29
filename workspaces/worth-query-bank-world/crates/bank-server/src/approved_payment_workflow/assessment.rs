@@ -84,6 +84,10 @@ impl BankApprovedPaymentAssessmentDemand {
         self.settlement
     }
 
+    #[allow(
+        clippy::result_large_err,
+        reason = "Closing an assessment can return the original Query demand owner and refusal"
+    )]
     pub fn close(
         self,
         request: &worth_query_host::facade::application_entry::WorthQueryApplicationRequest<
@@ -126,7 +130,7 @@ impl<'runtime> BankApprovedPaymentWorkflow<'runtime, '_, '_> {
             .without_source()
             .idempotency(command_key)
             .prepare_workflow_advance(self.runtime.approved_payment_workflow_runtime(), instance)
-            .map_err(BankApprovedPaymentWorkflowError::Advance)?
+            .map_err(|cause| BankApprovedPaymentWorkflowError::Advance(Box::new(cause)))?
             .into_assessment_demand(ApprovedPaymentAssessmentDemand::new(payment_id))
             .map_err(BankApprovedPaymentWorkflowError::AssessmentPreparation)?
             .controls(
@@ -180,8 +184,10 @@ impl<'runtime> BankApprovedPaymentWorkflow<'runtime, '_, '_> {
             .without_source()
             .idempotency(command_key)
             .prepare_workflow_advance(self.runtime.approved_payment_workflow_runtime(), instance)
-            .map_err(BankApprovedPaymentWorkflowError::Advance)?
+            .map_err(|cause| BankApprovedPaymentWorkflowError::Advance(Box::new(cause)))?
             .accept_assessment(assessment)
-            .map_err(BankApprovedPaymentWorkflowError::AssessmentAcceptance)
+            .map_err(|cause| {
+                BankApprovedPaymentWorkflowError::AssessmentAcceptance(Box::new(cause))
+            })
     }
 }

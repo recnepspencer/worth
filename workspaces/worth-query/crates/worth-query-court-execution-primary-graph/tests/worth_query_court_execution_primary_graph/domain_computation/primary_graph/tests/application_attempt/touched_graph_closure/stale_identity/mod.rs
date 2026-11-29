@@ -1,4 +1,5 @@
 //! A later-resolved identity cannot enter an earlier read basis or contact its value provider.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::touched_graph_closure::*;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::observation::take_native_field_contacts;
 
@@ -68,7 +69,7 @@ fn stale_identity_is_refused_before_counted_native_field_provider_work() {
                     &admission,
                     |reader, _| {
                         reader
-                            .resolve_entity(AccountStatus::at("AccountStatus"), "open".to_owned())
+                            .resolve_entity(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), "open".to_owned())
                             .unwrap();
                     },
                     AllocationPolicy::SystemAllocation,
@@ -122,7 +123,7 @@ fn stale_identity_is_refused_before_counted_native_field_provider_work() {
                 .observe_field(
                     &host_custody.borrowed_request_for_test(),
                     &other,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                 )
                 .unwrap();
             assert_eq!(
@@ -134,7 +135,7 @@ fn stale_identity_is_refused_before_counted_native_field_provider_work() {
                 .observe_field(
                     &host_custody.borrowed_request_for_test(),
                     &newer,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                 )
                 .unwrap_err()
         })

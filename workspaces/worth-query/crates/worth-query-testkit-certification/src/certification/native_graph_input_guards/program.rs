@@ -1,5 +1,6 @@
 //! Native declaration and installation are the only operation implementation.
 pub use super::actions::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     application_contribution::{
         WorthQueryApplicationContribution, WorthQueryApplicationContributionSetup,
@@ -135,7 +136,15 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Schema
                         .with_body(
                             Change::reference()
                                 .body()
-                                .set_optional_input(Company::at("Company"), "company")
+                                .set_optional_input(
+                                    select_field::<_, _, _, String, _, _>(
+                                        InputModel,
+                                        Parent,
+                                        ParentFacts,
+                                        "Company",
+                                    ),
+                                    "company",
+                                )
                                 .unwrap()
                                 .finish()
                                 .unwrap(),
@@ -155,14 +164,35 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Schema
                                 .unwrap()
                                 .create_in_scope(Parent::reference(), "parent")
                                 .unwrap()
-                                .initialize_input(ParentIdentity::at("ParentIdentity"), "identity")
+                                .initialize_input(
+                                    select_field::<_, _, _, String, _, _>(
+                                        InputModel,
+                                        Parent,
+                                        ParentFacts,
+                                        "ParentIdentity",
+                                    ),
+                                    "identity",
+                                )
                                 .unwrap()
                                 .initialize_optional_input(
-                                    Company::at("Company"),
+                                    select_field::<_, _, _, String, _, _>(
+                                        InputModel,
+                                        Parent,
+                                        ParentFacts,
+                                        "Company",
+                                    ),
                                     "optional_company",
                                 )
                                 .unwrap()
-                                .initialize(ParentRevision::at("ParentRevision"), 1)
+                                .initialize(
+                                    select_field::<_, _, _, u64, _, _>(
+                                        InputModel,
+                                        Parent,
+                                        ParentFacts,
+                                        "ParentRevision",
+                                    ),
+                                    1,
+                                )
                                 .unwrap()
                                 .link_to_scope(ParentRows::reference(), "parent-row")
                                 .unwrap()
@@ -171,8 +201,19 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Schema
                         )
                         .unwrap(),
                 )
-                .operation_read_field(Change::reference(), ParentIdentity::at("ParentIdentity"))
-                .operation_read_field(Introduce::reference(), RowIdentity::at("RowIdentity"))
+                .operation_read_field(
+                    Change::reference(),
+                    select_field::<_, _, _, String, _, _>(
+                        InputModel,
+                        Parent,
+                        ParentFacts,
+                        "ParentIdentity",
+                    ),
+                )
+                .operation_read_field(
+                    Introduce::reference(),
+                    select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),
+                )
                 .operation_projection_work_budget(Save::reference(), 128)
                 .operation_projection_work_budget(Change::reference(), 32)
                 .operation_projection_work_budget(Introduce::reference(), 32)
@@ -201,7 +242,7 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Schema
                 .operation_projection_work_budget(super::path_value::Bump::reference(), 256)
                 .operation_read_field(
                     super::path_value::Bump::reference(),
-                    RowIdentity::at("RowIdentity"),
+                    select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),
                 )
                 .application_mutation_binding::<super::path_value_binding::BumpBinding>()
                 .application_query(super::snapshot_query::definition())

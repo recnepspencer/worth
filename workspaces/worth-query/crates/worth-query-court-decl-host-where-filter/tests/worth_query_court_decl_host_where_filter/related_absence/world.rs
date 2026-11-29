@@ -4,6 +4,8 @@ use worth_execution::{ExecutionAllocationPolicy, ExecutionResourceLease, LeaseRe
 use worth_foundational::{
     DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{application_program::*, authentication::*};
 use worth_query_host::facade::admission::authenticated_principal::WorthQueryRequestScope;
 use worth_query_host::facade::application_entry::{
@@ -122,7 +124,10 @@ pub(super) fn seed_board(
                 Project::reference(),
                 entity_key!("project", project),
             )
-            .field(ProjectKey::at("ProjectKey"), project),
+            .field(
+                select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey"),
+                project,
+            ),
         )?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             BoardEditor::reference(),
@@ -134,15 +139,35 @@ pub(super) fn seed_board(
     for task in tasks {
         let mut seed =
             WorthQueryApplicationEntitySeed::new(Task::reference(), entity_key!("task", task.key))
-                .field(TaskKey::at("TaskKey"), task.key)
-                .field(Title::at("Title"), task.title.clone())
-                .field(Status::at("Status"), task.status.clone())
-                .field(Rank::at("Rank"), task.rank);
+                .field(
+                    select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"),
+                    task.key,
+                )
+                .field(
+                    select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Title"),
+                    task.title.clone(),
+                )
+                .field(
+                    select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Status"),
+                    task.status.clone(),
+                )
+                .field(
+                    select_field::<_, _, _, i64, _, _>(Board, Task, TaskFacts, "Rank"),
+                    task.rank,
+                );
         if let Some(notes) = &task.notes {
-            seed = seed.field(Notes::at("Notes"), notes.clone());
+            seed = seed.field(
+                select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Notes"),
+                notes.clone(),
+            );
         }
         if let Some(days) = task.due_days {
-            seed = seed.field(Due::at("Due"), date(days));
+            seed = seed.field(
+                select_field::<_, _, _, <Due as RecordSelection>::Value, _, _>(
+                    Board, Task, TaskFacts, "Due",
+                ),
+                date(days),
+            );
         }
         graph.bind_entity(seed)?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(

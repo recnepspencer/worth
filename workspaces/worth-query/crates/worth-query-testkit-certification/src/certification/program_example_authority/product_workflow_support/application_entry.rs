@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     declaration::{
         application_operation::{
@@ -21,9 +22,8 @@ use worth_query_host::facade::{
 };
 
 use super::schema::{
-    AmendTemporal, AmendTemporalInput, AmendTemporalInputBinding, ExternalMapping, IntentDueField,
-    IntentGateField, IntentIdentityField, IntentInputField, IntentLifecycleField,
-    IntentQueryParametersBinding, IntentQueryResultBinding, IntentRevisionField, Principal,
+    AmendTemporal, AmendTemporalInput, AmendTemporalInputBinding, ExternalMapping,
+    IntentIdentityField, IntentQueryParametersBinding, IntentQueryResultBinding, Principal,
     TemporalHostSchema, TemporalIntent, TemporalIntentQuery, TemporalPrincipalBinding,
 };
 
@@ -57,7 +57,12 @@ impl ApplicationQueryBinding<TemporalHostSchema> for TemporalIntentQueryBinding 
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
 
     fn scope_field() -> IntentIdentityField {
-        IntentIdentityField::at("IntentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            super::schema::TemporalModel,
+            TemporalIntent,
+            super::schema::IntentFacts,
+            "IntentIdentityField",
+        )
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -81,7 +86,12 @@ impl ApplicationQueryIntent<TemporalHostSchema> for TemporalIntentRead {
 
     fn into_scope(self) -> TemporalIntentQueryScope {
         TemporalIntentQueryScope::new(
-            IntentIdentityField::at("IntentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::schema::TemporalModel,
+                TemporalIntent,
+                super::schema::IntentFacts,
+                "IntentIdentityField",
+            ),
             self.identity,
         )
     }
@@ -117,7 +127,6 @@ impl worth_query_host::facade::declaration::application_operation::ApplicationMu
 pub type AmendTemporalScope = ApplicationMutationFieldScope<IntentIdentityField>;
 
 impl ApplicationMutationBinding<TemporalHostSchema> for AmendTemporalBinding {
-
     type Input = AmendTemporalInput;
     type InputBinding = AmendTemporalInputBinding;
     type Result = AmendTemporalResult;
@@ -141,7 +150,12 @@ impl ApplicationMutationBinding<TemporalHostSchema> for AmendTemporalBinding {
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.example.temporal-amend-command.v1";
 
     fn scope_field() -> IntentIdentityField {
-        IntentIdentityField::at("IntentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            super::schema::TemporalModel,
+            TemporalIntent,
+            super::schema::IntentFacts,
+            "IntentIdentityField",
+        )
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -176,7 +190,12 @@ impl
 {
     fn scope_for_binding(&self) -> AmendTemporalScope {
         AmendTemporalScope::new(
-            IntentIdentityField::at("IntentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::schema::TemporalModel,
+                TemporalIntent,
+                super::schema::IntentFacts,
+                "IntentIdentityField",
+            ),
             self.identity.clone(),
         )
     }
@@ -198,29 +217,78 @@ impl OperationHandler<TemporalHostSchema, AmendTemporalBinding> for AmendTempora
         HandlerFailure<AmendTemporalDenial>,
     > {
         let entity = match reader.resolve_entity(
-            IntentIdentityField::at("IntentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::schema::TemporalModel,
+                TemporalIntent,
+                super::schema::IntentFacts,
+                "IntentIdentityField",
+            ),
             input.identity.clone(),
         ) {
             Ok(entity) => entity,
             Err(error) => return Err(HandlerFailure::Execution(error)),
         };
-        match reader.field(&entity, IntentRevisionField::at("IntentRevisionField")) {
+        match reader.field(
+            &entity,
+            select_field::<_, _, _, u64, _, _>(
+                super::schema::TemporalModel,
+                TemporalIntent,
+                super::schema::IntentFacts,
+                "IntentRevisionField",
+            ),
+        ) {
             Ok(Some(revision)) if input.revision > revision => {}
-            Ok(_) => return Err(HandlerFailure::Domain(AmendTemporalDenial::RevisionMustAdvance)),
+            Ok(_) => {
+                return Err(HandlerFailure::Domain(
+                    AmendTemporalDenial::RevisionMustAdvance,
+                ))
+            }
             Err(error) => return Err(HandlerFailure::Execution(error)),
         }
         for read in [
             reader
-                .field(&entity, IntentDueField::at("IntentDueField"))
+                .field(
+                    &entity,
+                    select_field::<_, _, _, u64, _, _>(
+                        super::schema::TemporalModel,
+                        TemporalIntent,
+                        super::schema::IntentFacts,
+                        "IntentDueField",
+                    ),
+                )
                 .map(|_| ()),
             reader
-                .field(&entity, IntentLifecycleField::at("IntentLifecycleField"))
+                .field(
+                    &entity,
+                    select_field::<_, _, _, String, _, _>(
+                        super::schema::TemporalModel,
+                        TemporalIntent,
+                        super::schema::IntentFacts,
+                        "IntentLifecycleField",
+                    ),
+                )
                 .map(|_| ()),
             reader
-                .field(&entity, IntentInputField::at("IntentInputField"))
+                .field(
+                    &entity,
+                    select_field::<_, _, _, String, _, _>(
+                        super::schema::TemporalModel,
+                        TemporalIntent,
+                        super::schema::IntentFacts,
+                        "IntentInputField",
+                    ),
+                )
                 .map(|_| ()),
             reader
-                .field(&entity, IntentGateField::at("IntentGateField"))
+                .field(
+                    &entity,
+                    select_field::<_, _, _, String, _, _>(
+                        super::schema::TemporalModel,
+                        TemporalIntent,
+                        super::schema::IntentFacts,
+                        "IntentGateField",
+                    ),
+                )
                 .map(|_| ()),
         ] {
             if let Err(error) = read {
@@ -242,34 +310,67 @@ impl OperationHandler<TemporalHostSchema, AmendTemporalBinding> for AmendTempora
         let entity = match writer.projected_entity(&target) {
             Ok(entity) => entity,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )));
             }
         };
         for result in [
             writer.write_field(
                 &entity,
-                IntentRevisionField::at("IntentRevisionField"),
+                select_field::<_, _, _, u64, _, _>(
+                    super::schema::TemporalModel,
+                    TemporalIntent,
+                    super::schema::IntentFacts,
+                    "IntentRevisionField",
+                ),
                 input.revision,
             ),
-            writer.write_field(&entity, IntentDueField::at("IntentDueField"), input.due),
             writer.write_field(
                 &entity,
-                IntentLifecycleField::at("IntentLifecycleField"),
+                select_field::<_, _, _, u64, _, _>(
+                    super::schema::TemporalModel,
+                    TemporalIntent,
+                    super::schema::IntentFacts,
+                    "IntentDueField",
+                ),
+                input.due,
+            ),
+            writer.write_field(
+                &entity,
+                select_field::<_, _, _, String, _, _>(
+                    super::schema::TemporalModel,
+                    TemporalIntent,
+                    super::schema::IntentFacts,
+                    "IntentLifecycleField",
+                ),
                 input.lifecycle.clone(),
             ),
             writer.write_field(
                 &entity,
-                IntentInputField::at("IntentInputField"),
+                select_field::<_, _, _, String, _, _>(
+                    super::schema::TemporalModel,
+                    TemporalIntent,
+                    super::schema::IntentFacts,
+                    "IntentInputField",
+                ),
                 input.input.clone(),
             ),
             writer.write_field(
                 &entity,
-                IntentGateField::at("IntentGateField"),
+                select_field::<_, _, _, String, _, _>(
+                    super::schema::TemporalModel,
+                    TemporalIntent,
+                    super::schema::IntentFacts,
+                    "IntentGateField",
+                ),
                 input.gate.clone(),
             ),
         ] {
             if let Err(error) = result {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )));
             }
         }
         Ok(AmendTemporalResult {

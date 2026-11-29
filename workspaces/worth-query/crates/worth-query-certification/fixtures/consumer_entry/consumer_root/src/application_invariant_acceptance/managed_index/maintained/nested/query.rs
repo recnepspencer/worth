@@ -39,25 +39,25 @@ worth_query_portable_type!(NameSlot => "nested-catalog.name-slot.v1");
 worth_query_portable_type!(EnabledSlot => "nested-catalog.enabled-slot.v1");
 
 pub fn identity<Q>() -> ApplicationQueryResultFieldRef<Q, IdentitySlot, Catalog, ItemIdentity> {
-    ApplicationQueryResultFieldRef::new("identity", ItemIdentity::at("ItemIdentity"))
+    ApplicationQueryResultFieldRef::new("identity", select_item_identity())
 }
 pub fn name<Q>() -> ApplicationQueryResultFieldRef<Q, NameSlot, Catalog, ItemName> {
-    ApplicationQueryResultFieldRef::new("name", ItemName::at("ItemName"))
+    ApplicationQueryResultFieldRef::new("name", select_item_name())
 }
 pub(super) fn badge<
     Q,
     Slot: worth_query_decl::facade::portable_identity::WorthQueryPortableType,
 >() -> ApplicationQueryOptionalAspectFieldRef<Q, Slot, Catalog, BadgeFlag> {
-    ApplicationQueryOptionalAspectFieldRef::new("badge", BadgeFlag::at("BadgeFlag"))
+    ApplicationQueryOptionalAspectFieldRef::new("badge", select_badge_flag())
 }
 pub(super) fn detail<
     Q,
     Slot: worth_query_decl::facade::portable_identity::WorthQueryPortableType,
 >() -> ApplicationQueryOptionalResultFieldRef<Q, Slot, Catalog, BadgeDetail> {
-    ApplicationQueryOptionalResultFieldRef::new("detail", BadgeDetail::at("BadgeDetail"))
+    ApplicationQueryOptionalResultFieldRef::new("detail", select_badge_detail())
 }
 pub fn enabled<Q>() -> ApplicationQueryResultFieldRef<Q, EnabledSlot, Catalog, ItemEnabled> {
-    ApplicationQueryResultFieldRef::new("enabled", ItemEnabled::at("ItemEnabled"))
+    ApplicationQueryResultFieldRef::new("enabled", select_item_enabled())
 }
 pub(super) fn base<Q: ApplicationQueryMarkerIdentity<Catalog, ResultBinding = ResultBinding>>(
     reference: ApplicationQueryReference<Catalog, Q, Parameters, ItemRow, Directory>,
@@ -105,7 +105,7 @@ pub fn prefix_definition(
     )
     .managed_index(PrefixIndex::reference(), probe())
     .parameter(enabled_parameter())
-    .where_equal(ItemEnabled::at("ItemEnabled"), enabled_parameter())
+    .where_equal(select_item_enabled(), enabled_parameter())
     .order_by(identity(), ApplicationQueryOrderingDirection::Ascending)
 }
 impl<Q: ApplicationQueryMarkerIdentity<Catalog>> WorthQueryApplicationProjection<Catalog, Q>
@@ -168,7 +168,7 @@ worth_query_query_binding!(pub SourceBinding for ReadSource, schema Catalog,
     result ResultBinding, principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value source_scope, limits results super::SOURCE_MAX_RESULTS
+    field select_directory_identity(), value source_scope, limits results super::SOURCE_MAX_RESULTS
 );
 worth_query_query_binding!(pub PrefixBinding for FindPrefix, schema Catalog,
     identity "nested-catalog.prefix-binding.v1", input PrefixInputBinding,
@@ -179,5 +179,5 @@ worth_query_query_binding!(pub PrefixBinding for FindPrefix, schema Catalog,
     result ResultBinding, principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value prefix_scope, limits results 16
+    field select_directory_identity(), value prefix_scope, limits results 16
 );

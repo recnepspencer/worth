@@ -2,6 +2,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 use worth_query_decl::facade::{
     application_program::{
@@ -46,10 +47,7 @@ use super::mutations::{
     ALICE_PRINCIPAL_ID, BOB_PRINCIPAL_ID, OWNER_PRINCIPAL_ID,
 };
 use super::query::{ProjectQueryParams, ProjectStateRead, ProjectStateRow};
-use super::schema::{
-    Project, ProjectAliasField, ProjectKeyField, ProjectLiveSelf, ProjectVersionField,
-    SharedProjectSchema, SharedProjectSurface,
-};
+use super::schema::{Project, ProjectLiveSelf, SharedProjectSchema, SharedProjectSurface};
 
 worth_query_decl::facade::worth_query_authentication_audience!(DaymarkLocalAudience);
 worth_query_decl::facade::worth_query_authentication_method!(LocalProcessMethod);
@@ -267,10 +265,31 @@ fn seed_shared_home(
         graph
             .bind_entity(
                 WorthQueryApplicationEntitySeed::new(Project::reference(), mk_key())
-                    .field(ProjectKeyField::at("ProjectKey"), project_key.to_owned())
-                    .field(ProjectVersionField::at("ProjectVersion"), 0_u64)
                     .field(
-                        ProjectAliasField::at("ProjectAlias"),
+                        select_field::<_, _, _, String, _, _>(
+                            super::schema::SharedModel,
+                            Project,
+                            super::schema::ProjectStateAspect,
+                            "ProjectKey",
+                        ),
+                        project_key.to_owned(),
+                    )
+                    .field(
+                        select_field::<_, _, _, u64, _, _>(
+                            super::schema::SharedModel,
+                            Project,
+                            super::schema::ProjectStateAspect,
+                            "ProjectVersion",
+                        ),
+                        0_u64,
+                    )
+                    .field(
+                        select_field::<_, _, _, String, _, _>(
+                            super::schema::SharedModel,
+                            Project,
+                            super::schema::ProjectStateAspect,
+                            "ProjectAlias",
+                        ),
                         project_key.to_owned(),
                     ),
             )

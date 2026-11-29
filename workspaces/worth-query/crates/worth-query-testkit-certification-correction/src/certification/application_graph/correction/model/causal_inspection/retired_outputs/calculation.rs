@@ -1,5 +1,6 @@
 //! A genuine source entity produces the declared output on a different entity.
 use super::super::super::{query, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     application_contribution::*,
     declaration::{application_operation::*, application_schema::*},
@@ -60,7 +61,7 @@ impl ApplicationMutationBinding<NumericSchema> for Binding {
     const HANDLER_IDENTITY: &'static str = "retired-output.calculation-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "retired-output.calculation-key.v1";
     fn scope_field() -> Key {
-        Key::at("Key")
+        select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         NumericSchema,
@@ -79,13 +80,17 @@ impl ApplicationMutationIntent<NumericSchema> for Calculate {
         self
     }
     fn scope_binding(&self) -> Scope {
-        Scope::new(Key::at("Key"), self.key.clone())
+        Scope::new(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            self.key.clone(),
+        )
     }
 }
 pub struct Handler;
 impl OperationHandler<NumericSchema, Binding> for Handler {
-    fn declared_durable_capabilities(
-    ) -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> {
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
         Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
     }
 
@@ -93,28 +98,45 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         &self,
         input: &Calculate,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Number>, HandlerFailure<SourceChanged>>
-    {
-        let target = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
+    ) -> Result<
+        WorthQueryInvariantMutationTarget<NumericSchema, Number>,
+        HandlerFailure<SourceChanged>,
+    > {
+        let target = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            input.key.clone(),
+        ) {
             Ok(target) => target,
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
-        match reader.field(&target, Primary::at("Primary")) {
+        match reader.field(
+            &target,
+            select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"),
+        ) {
             Ok(Some(value)) if value.0 == input.primary => {}
             Ok(_) => return Err(HandlerFailure::Domain(SourceChanged)),
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         }
-        match reader.field(&target, Operand::at("Operand")) {
+        match reader.field(
+            &target,
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Operand"),
+        ) {
             Ok(value) if value == input.operand => {}
             Ok(_) => return Err(HandlerFailure::Domain(SourceChanged)),
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         }
         // The output is resolved independently; the source identity cannot stand in for it.
-        let target = match reader.resolve_entity(Key::at("Key"), "observer".to_owned()) {
+        let target = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            "observer".to_owned(),
+        ) {
             Ok(target) => target,
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
-        match reader.field(&target, Calculated::at("Calculated")) {
+        match reader.field(
+            &target,
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
+        ) {
             Ok(Some(_)) => {}
             Ok(None) => return Err(HandlerFailure::Domain(SourceChanged)),
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
@@ -134,14 +156,16 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             let target = writer.projected_entity(&target)?;
             writer.write_field(
                 &target,
-                Calculated::at("Calculated"),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
                 input.primary * 2 + 1 + input.operand.unwrap_or(0),
             )?;
             writer.preserve_output::<RetainedNumber>(&target)
         };
         match build(writer) {
             Ok(()) => Ok(Published),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }
@@ -178,7 +202,15 @@ impl WorthQueryApplicationProducerBinding<NumericSchema> for Producer {
     const REUSE_POLICY: &'static str = "exact-source";
     fn output_equivalence(
     ) -> Option<WorthQueryProducerOutputEquivalence<NumericSchema, Self::OutputRole>> {
-        Some(WorthQueryProducerOutputEquivalence::exact_u64(Calculated::at("Calculated")).unwrap())
+        Some(
+            WorthQueryProducerOutputEquivalence::exact_u64(select_field::<_, _, _, u64, _, _>(
+                NumericModel,
+                Number,
+                NumberFacts,
+                "Calculated",
+            ))
+            .unwrap(),
+        )
     }
 }
 impl WorthQueryApplicationProducerProvider<NumericSchema, Producer> for Provider {
@@ -207,16 +239,25 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(CalculateRetainedNumber::reference(), 8)
-        .operation_read_field(CalculateRetainedNumber::reference(), Key::at("Key"))
-        .operation_read_field(CalculateRetainedNumber::reference(), Primary::at("Primary"))
         .operation_read_field(
             CalculateRetainedNumber::reference(),
-            Calculated::at("Calculated"),
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
         )
-        .operation_read_field(CalculateRetainedNumber::reference(), Operand::at("Operand"))
+        .operation_read_field(
+            CalculateRetainedNumber::reference(),
+            select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"),
+        )
+        .operation_read_field(
+            CalculateRetainedNumber::reference(),
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
+        )
+        .operation_read_field(
+            CalculateRetainedNumber::reference(),
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Operand"),
+        )
         .operation_write(
             CalculateRetainedNumber::reference(),
-            Calculated::at("Calculated"),
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
         )
         .application_mutation_binding::<Binding>()
 }

@@ -137,14 +137,10 @@ fn pending_read_mints_no_authority_and_decided_continuation_cannot_be_decided_ag
         );
     assert!(
         matches!(
-            unauthorized,
-            Err(
-                bank_server::BankApprovedPaymentWorkflowError::DefinitionPublication(
-                    WorthQueryWorkflowDefinitionPublicationPreparationDenial::RequestAdmission(
+            &unauthorized,
+            Err(bank_server::BankApprovedPaymentWorkflowError::DefinitionPublication(cause)) if matches!(cause.as_ref(), WorthQueryWorkflowDefinitionPublicationPreparationDenial::RequestAdmission(
                         WorthQueryApplicationRequestMutationDenial::Authorization(_)
-                    )
-                )
-            )
+                    ))
         ),
         "a copied continuation gives the owner no approval authority: {unauthorized:?}"
     );

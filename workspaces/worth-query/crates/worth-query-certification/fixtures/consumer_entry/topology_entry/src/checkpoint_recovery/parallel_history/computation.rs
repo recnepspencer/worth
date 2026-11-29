@@ -1,6 +1,7 @@
 //! Actual pure partition kernels; only gathering may read committed upstream facts.
 use super::{application::*, expected_history::Partition, operation::Apply};
 use worth_query_decl::facade::application_program::PartitionedComputation;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::application_computation_partition_identity, application_program::*,
 };
@@ -109,7 +110,17 @@ impl WorthQueryPartitionedComputationOwner<Schema, Feature, Computation> for Own
         // Add the declared upstream values once, in the first semantic partition.
         if part.key == 0 {
             for upstream in &input.upstream {
-                value += reader.field(upstream, Value::at("Value"))?.unwrap();
+                value += reader
+                    .field(
+                        upstream,
+                        select_field::<_, _, _, u64, _, _>(
+                            HistoryRecords,
+                            Node,
+                            NodeFacts,
+                            "Value",
+                        ),
+                    )?
+                    .unwrap();
             }
         }
         Ok(vec![part.key, value, part.work, u64::from(part.fails)])

@@ -1,7 +1,9 @@
-use worth_query_host::facade::primary_graph::HandlerResult;
 use super::*;
 use worth_query_consumer_values::PositiveLength;
 use worth_query_decl::facade::application_operation::WorthQueryCreateOutput;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
+use worth_query_host::facade::primary_graph::HandlerResult;
 use worth_query_host::facade::primary_graph::WorthQueryInvariantMutationTarget;
 
 pub struct PriorCycleDecisionMember<Schema: TopologySchemaBinding> {
@@ -46,7 +48,15 @@ pub(super) fn observe_prior_cycle<Schema: TopologySchemaBinding>(
     }
     let mut members = Vec::with_capacity(prior.len());
     for (role, identity) in prior {
-        let current_y = match reader.field(&identity, PositionY::at("PositionY")) {
+        let current_y = match reader.field(
+            &identity,
+            select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                crate::storage_model::TopologyRecords,
+                Body,
+                crate::storage_model::PlanarPosition,
+                "PositionY",
+            ),
+        ) {
             Ok(Some(value)) => value,
             Ok(None) => {
                 return HandlerResult::DomainDenied(PriorCycleAdjustmentDenial::MissingCoordinate)

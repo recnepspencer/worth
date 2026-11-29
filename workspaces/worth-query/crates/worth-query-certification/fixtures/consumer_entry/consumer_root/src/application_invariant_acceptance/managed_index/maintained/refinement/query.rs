@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 worth_query_application_query!(pub ExactQuery for Catalog, identity "maintained-catalog.exact-name.v1", parameters source::ParametersBinding, result source::ResultBinding, scope Directory => "Directory", name "catalog_exact_name");
 pub fn probe(
 ) -> ApplicationQueryParameterRef<ExactQuery, source::ProbeParameter, source::ProbeBinding> {
@@ -41,5 +42,5 @@ worth_query_query_binding!(pub ExactBinding for FindExact, schema Catalog,
     result source::ResultBinding, principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value scope, limits results 16
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value scope, limits results 16
 );

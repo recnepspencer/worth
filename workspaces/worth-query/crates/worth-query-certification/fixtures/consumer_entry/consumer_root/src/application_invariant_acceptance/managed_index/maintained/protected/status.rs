@@ -3,6 +3,7 @@
 use super::super::schema::*;
 use super::access::grants::*;
 use crate::application_invariant_acceptance::catalog_authorization;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*, application_schema::*, worth_query_mutation_binding,
     worth_query_operation, worth_query_operation_reads, worth_query_operation_writes,
@@ -45,7 +46,7 @@ worth_query_mutation_binding!(
     principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
         principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope GrantIdentity,
-    field GrantIdentity::at("GrantIdentity"), value identity,
+    field select_field::<_, _, _, String, _, _>(BoxGrantRecords, BoxGrant, BoxGrantFacts, "GrantIdentity"), value identity,
 );
 pub struct Handler;
 impl OperationHandler<Catalog, Binding> for Handler {
@@ -55,10 +56,33 @@ impl OperationHandler<Catalog, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Catalog, Binding>,
     ) -> Result<WorthQueryInvariantMutationTarget<Catalog, BoxGrant>, HandlerFailure<Denial>> {
         let mut observe = || -> Result<_, HandlerExecutionDenial> {
-            let grant = reader
-                .resolve_entity(GrantIdentity::at("GrantIdentity"), input.identity.clone())?;
-            let active = reader.field(&grant, GrantStatus::at("GrantStatus"))?;
-            let readable = reader.field(&grant, GrantReadStatus::at("GrantReadStatus"))?;
+            let grant = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    BoxGrantRecords,
+                    BoxGrant,
+                    BoxGrantFacts,
+                    "GrantIdentity",
+                ),
+                input.identity.clone(),
+            )?;
+            let active = reader.field(
+                &grant,
+                select_field::<_, _, _, u64, _, _>(
+                    BoxGrantRecords,
+                    BoxGrant,
+                    BoxGrantFacts,
+                    "GrantStatus",
+                ),
+            )?;
+            let readable = reader.field(
+                &grant,
+                select_field::<_, _, _, u64, _, _>(
+                    BoxGrantRecords,
+                    BoxGrant,
+                    BoxGrantFacts,
+                    "GrantReadStatus",
+                ),
+            )?;
             if active == Some(u64::from(input.active))
                 && readable == Some(u64::from(input.readable))
             {
@@ -85,14 +109,24 @@ impl OperationHandler<Catalog, Binding> for Handler {
             writer
                 .write_field(
                     &grant,
-                    GrantStatus::at("GrantStatus"),
+                    select_field::<_, _, _, u64, _, _>(
+                        BoxGrantRecords,
+                        BoxGrant,
+                        BoxGrantFacts,
+                        "GrantStatus",
+                    ),
                     u64::from(input.active),
                 )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
                 .write_field(
                     &grant,
-                    GrantReadStatus::at("GrantReadStatus"),
+                    select_field::<_, _, _, u64, _, _>(
+                        BoxGrantRecords,
+                        BoxGrant,
+                        BoxGrantFacts,
+                        "GrantReadStatus",
+                    ),
                     u64::from(input.readable),
                 )
                 .map_err(HandlerExecutionDenial::new)
@@ -116,10 +150,40 @@ pub fn declare(
     )
     .operation(op.definition().no_external_effect().no_aftermath().finish())
     .operation_projection_work_budget(op, 16)
-    .operation_read_field(op, GrantIdentity::at("GrantIdentity"))
-    .operation_read_field(op, GrantStatus::at("GrantStatus"))
-    .operation_read_field(op, GrantReadStatus::at("GrantReadStatus"))
-    .operation_write(op, GrantStatus::at("GrantStatus"))
-    .operation_write(op, GrantReadStatus::at("GrantReadStatus"))
+    .operation_read_field(
+        op,
+        select_field::<_, _, _, String, _, _>(
+            BoxGrantRecords,
+            BoxGrant,
+            BoxGrantFacts,
+            "GrantIdentity",
+        ),
+    )
+    .operation_read_field(
+        op,
+        select_field::<_, _, _, u64, _, _>(BoxGrantRecords, BoxGrant, BoxGrantFacts, "GrantStatus"),
+    )
+    .operation_read_field(
+        op,
+        select_field::<_, _, _, u64, _, _>(
+            BoxGrantRecords,
+            BoxGrant,
+            BoxGrantFacts,
+            "GrantReadStatus",
+        ),
+    )
+    .operation_write(
+        op,
+        select_field::<_, _, _, u64, _, _>(BoxGrantRecords, BoxGrant, BoxGrantFacts, "GrantStatus"),
+    )
+    .operation_write(
+        op,
+        select_field::<_, _, _, u64, _, _>(
+            BoxGrantRecords,
+            BoxGrant,
+            BoxGrantFacts,
+            "GrantReadStatus",
+        ),
+    )
     .application_mutation_binding::<Binding>()
 }

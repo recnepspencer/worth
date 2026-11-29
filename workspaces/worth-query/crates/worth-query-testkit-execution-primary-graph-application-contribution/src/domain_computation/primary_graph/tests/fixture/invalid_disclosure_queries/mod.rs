@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_query::ApplicationQueryInfluenc
 use worth_query_declaration::facade::application_query::ApplicationQueryLaneEligibility;
 use worth_query_declaration::facade::application_query::ApplicationQueryResultShapeBuilder;
 use worth_query_declaration::facade::application_query::TypedApplicationQueryResultShape;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::ApplicationEncodedScalarValue;
 use worth_query_declaration::facade::application_schema::ApplicationStructuredValueBinding;
 use worth_query_declaration::worth_query_application_query;
@@ -16,7 +17,6 @@ use crate::domain_computation::primary_graph::tests::fixture::application_querie
 use crate::domain_computation::primary_graph::tests::fixture::application_queries::AccountSummaryParameters;
 use crate::domain_computation::primary_graph::tests::fixture::application_queries::AccountSummaryResult;
 use crate::domain_computation::primary_graph::tests::fixture::Account;
-use crate::domain_computation::primary_graph::tests::fixture::AccountStatus;
 use crate::domain_computation::primary_graph::tests::fixture::capability::declaration::CapabilityDisclosure;
 use crate::domain_computation::primary_graph::tests::fixture::CapabilityDisclosureBinding;
 use crate::domain_computation::primary_graph::tests::fixture::IdentityExecutionSchema;
@@ -97,7 +97,12 @@ pub fn forbidden_influence_definition() -> ApplicationQueryDefinitionBuilder<
         TouchAccountCapability::reference(),
     )
     .use_field_by(
-        AccountStatus::at("AccountStatus"),
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountStatus",
+        ),
         encoded_disclosure(CapabilityDisclosure::AccountActivity),
         ApplicationQueryInfluenceContract::forbid_all(),
     )
@@ -216,9 +221,15 @@ where
         .lanes(ApplicationQueryLaneEligibility::one_shot())
         .public();
     if predicate {
-        builder
-            .parameter(status_parameter())
-            .where_equal(AccountStatus::at("AccountStatus"), status_parameter())
+        builder.parameter(status_parameter()).where_equal(
+            select_field::<_, _, _, String, _, _>(
+                crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                Account,
+                crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                "AccountStatus",
+            ),
+            status_parameter(),
+        )
     } else {
         builder
     }

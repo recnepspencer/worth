@@ -1,5 +1,7 @@
 //! Contract compilation only: inert capture records never represent signing authority.
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 #[path = "tests/records.rs"]
 mod storage_model;
 use super::*;
@@ -42,7 +44,12 @@ impl Fixture {
         let catalog =
             crate::application_schema::compile_native_contract_catalog(&binding, &native, work)
                 .unwrap();
-        let field = Locus::new("Parent", Revision::at("Revision").aspect(), "Revision");
+        let field = Locus::new(
+            "Parent",
+            select_field::<_, _, _, u64, _, _>(LifecycleRecords, Parent, ParentFacts, "Revision")
+                .aspect(),
+            "Revision",
+        );
         let source = ApplicationOperationBodyPathFieldSource {
             path: ApplicationQueryRootPathMeaning::from_untrusted_parts(ARCHIVE_DECODE,
                 WorthQueryPortableApplicationQueryRootPathParts {
@@ -66,7 +73,16 @@ impl Fixture {
                 binding.clone(),
                 "Parent".into(),
                 catalog
-                    .aspect("Parent", Revision::at("Revision").aspect())
+                    .aspect(
+                        "Parent",
+                        select_field::<_, _, _, u64, _, _>(
+                            LifecycleRecords,
+                            Parent,
+                            ParentFacts,
+                            "Revision",
+                        )
+                        .aspect(),
+                    )
                     .unwrap(),
                 CanonicalFieldPath::single(FieldKey::new("Revision").unwrap()),
             ))],
@@ -107,7 +123,17 @@ impl Fixture {
             current_relation: "Current".into(),
             source_entity: "Row".into(),
             consequence_relation: "Consequences".into(),
-            consequence_field: Locus::new("Consequence", Record::at("Record").aspect(), "Record"),
+            consequence_field: Locus::new(
+                "Consequence",
+                select_field::<_, _, _, <Record as RecordSelection>::Value, _, _>(
+                    LifecycleRecords,
+                    Consequence,
+                    ConsequenceFacts,
+                    "Record",
+                )
+                .aspect(),
+                "Record",
+            ),
             maximum_evidence: 2,
         }))
         .with_untrusted_subject_impact_bound(maximum_subjects);

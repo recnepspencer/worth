@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::decision_adjacency::assert_membership_absent;
 use crate::domain_computation::primary_graph::tests::application_attempt::decision_adjacency::authenticated;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
@@ -89,10 +90,10 @@ fn reused_relation_key_is_denied_during_public_authoring() {
                             .decision_relations_from(AccountOwner::reference(), principal)
                             .unwrap();
                         let account = reader
-                            .resolve_entity(AccountStatus::at("AccountStatus"), "open".to_owned())
+                            .resolve_entity(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::AccountPolicy, "AccountStatus"), "open".to_owned())
                             .unwrap();
                         reader
-                            .require_decision_field(&account, AccountStatus::at("AccountStatus"))
+                            .require_decision_field(&account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::AccountPolicy, "AccountStatus"))
                             .unwrap();
                     },
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,

@@ -7,6 +7,7 @@ use crate::domain_computation::primary_graph::tests::fixture::capability::declar
 use crate::domain_computation::primary_graph::tests::fixture::*;
 use worth_query_declaration::facade::application_operation::ApplicationCapabilityMutationBinding;
 use worth_query_declaration::facade::application_operation::NoApplicationMutationOutputs;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::U64ApplicationValueBinding;
 use worth_query_execution::facade::domain_computation::CandidateWriter;
 use worth_query_execution::facade::domain_computation::DecisionReader;
@@ -31,7 +32,7 @@ worth_query_declaration::worth_query_mutation_binding!(
         principal_identity u64,
         identity_binding U64ApplicationValueBinding,
     scope AccountStatus,
-    field AccountStatus::at("AccountStatus"),
+    field select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus"),
     value touch_scope,
 );
 

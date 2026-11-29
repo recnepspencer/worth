@@ -2,13 +2,22 @@
 //! the schema declaration boundary.
 use super::queries::*;
 use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_query::*, application_schema::*};
 
 fn refused(source: &str) -> ApplicationQueryWhereFilterDenial {
     let q = parameter::<RefusedQuery, SearchText, StringApplicationValueBinding>("q");
     ApplicationQueryWhereFilterOperands::<RefusedQuery>::new()
-        .field("title", Title::at("Title"))
-        .and_then(|operands| operands.field("rank", Rank::at("Rank")))
+        .field(
+            "title",
+            select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Title"),
+        )
+        .and_then(|operands| {
+            operands.field(
+                "rank",
+                select_field::<_, _, _, i64, _, _>(Board, Task, TaskFacts, "Rank"),
+            )
+        })
         .and_then(|operands| operands.parameter("q", q))
         .and_then(|operands| operands.parse(source))
         .err()
@@ -38,7 +47,10 @@ fn non_bool_mismatched_unknown_and_unused_filters_refuse_statically() {
         ApplicationQueryWhereFilterDenial::UnusedOperand
     );
     let ghost = ApplicationQueryWhereFilterOperands::<RefusedQuery>::new()
-        .field("ghost", Title::at("Ghost"))
+        .field(
+            "ghost",
+            select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Ghost"),
+        )
         .err();
     assert!(matches!(
         ghost,
@@ -64,7 +76,10 @@ fn undeclared_parameters_and_foreign_fields_refuse_at_schema_declaration() {
     let undeclared = cause(declaration_with(|builder| {
         let q = parameter::<RefusedQuery, SearchText, StringApplicationValueBinding>("q");
         let filter = ApplicationQueryWhereFilterOperands::new()
-            .field("title", Title::at("Title"))
+            .field(
+                "title",
+                select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Title"),
+            )
             .and_then(|operands| operands.parameter("q", q))
             .and_then(|operands| operands.parse("title == q"))
             .unwrap();
@@ -76,7 +91,10 @@ fn undeclared_parameters_and_foreign_fields_refuse_at_schema_declaration() {
     );
     let foreign = cause(declaration_with(|builder| {
         let filter = ApplicationQueryWhereFilterOperands::new()
-            .field("project", ProjectKey::at("ProjectKey"))
+            .field(
+                "project",
+                select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey"),
+            )
             .and_then(|operands| operands.parse("project >= project"))
             .unwrap();
         builder.application_query(tasks(RefusedQuery::reference()).where_filter(filter))
@@ -96,7 +114,10 @@ fn undeclared_parameters_and_foreign_fields_refuse_at_schema_declaration() {
             true,
         >::optional("q");
         let filter = ApplicationQueryWhereFilterOperands::new()
-            .field("title", Title::at("Title"))
+            .field(
+                "title",
+                select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Title"),
+            )
             .and_then(|operands| operands.parameter("q", opt_q))
             .and_then(|operands| operands.parse("!is_some(q) || title == unwrap(q)"))
             .unwrap();
@@ -116,9 +137,10 @@ fn undeclared_parameters_and_foreign_fields_refuse_at_schema_declaration() {
         let title_val =
             ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new("x".into())
                 .unwrap();
-        builder.application_query(
-            tasks(RefusedQuery::reference()).where_equal_value(Title::at("Title"), title_val),
-        )
+        builder.application_query(tasks(RefusedQuery::reference()).where_equal_value(
+            select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Title"),
+            title_val,
+        ))
     });
     assert_eq!(
         non_eq_value.err(),
@@ -130,7 +152,10 @@ fn undeclared_parameters_and_foreign_fields_refuse_at_schema_declaration() {
 fn literal_type_mismatch_and_unit_bearing_literal_refuse_at_filter_admission() {
     let rank_lit = ApplicationEncodedScalarValue::<I64ApplicationValueBinding>::try_new(5).unwrap();
     let mismatch = ApplicationQueryWhereFilterOperands::<RefusedQuery>::new()
-        .field("title", Title::at("Title"))
+        .field(
+            "title",
+            select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Title"),
+        )
         .and_then(|operands| operands.literal("five", rank_lit))
         .and_then(|operands| operands.parse("title == five"))
         .err()
@@ -239,9 +264,12 @@ fn literal_type_mismatch_and_unit_bearing_literal_refuse_at_filter_admission() {
     {
         fn register(
             builder: ApplicationSchemaDeclarationBuilder<UnitSchema>,
-        ) -> Result<ApplicationSchemaDeclarationBuilder<UnitSchema>, ApplicationSchemaDeclarationDenial>
-        {
-            let beam = worth_query_decl::facade::application_schema::fragment::entity(UnitModel, Beam);
+        ) -> Result<
+            ApplicationSchemaDeclarationBuilder<UnitSchema>,
+            ApplicationSchemaDeclarationDenial,
+        > {
+            let beam =
+                worth_query_decl::facade::application_schema::fragment::entity(UnitModel, Beam);
             let ten_meters =
                 ApplicationEncodedScalarValue::<MeterBinding>::try_new(Meter(10)).unwrap();
             let shape = ApplicationQueryResultShapeBuilder::<
@@ -256,7 +284,10 @@ fn literal_type_mismatch_and_unit_bearing_literal_refuse_at_filter_admission() {
                 SpanSlot,
                 UnitSchema,
                 SpanField,
-            >::new("span", SpanField::at("Span")))
+            >::new(
+                "span",
+                select_field::<_, _, _, Meter, _, _>(UnitModel, Beam, BeamFacts, "Span"),
+            ))
             .build();
             Ok(builder.application_query(
                 ApplicationQueryDefinitionBuilder::declare(UnitLiteralQuery::reference())
@@ -268,7 +299,10 @@ fn literal_type_mismatch_and_unit_bearing_literal_refuse_at_filter_admission() {
                     .basis_support(ApplicationQueryBasisSupport::current_and_pinned())
                     .lanes(ApplicationQueryLaneEligibility::one_shot())
                     .public()
-                    .where_equal_value(SpanField::at("Span"), ten_meters),
+                    .where_equal_value(
+                        select_field::<_, _, _, Meter, _, _>(UnitModel, Beam, BeamFacts, "Span"),
+                        ten_meters,
+                    ),
             ))
         }
     }
@@ -286,14 +320,21 @@ fn literal_type_mismatch_and_unit_bearing_literal_refuse_at_filter_admission() {
         const OWNER: &'static str = "worth.query.where-filter";
         const NAME: &'static str = "unit_schema";
         fn declaration(
-        ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
+        ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial>
+        {
             worth_query_decl::facade::application_schema::fragment::declare(Self)
         }
     }
     match UnitSchema::declaration() {
         Err(ApplicationSchemaDeclarationDenial::InvalidQueryDefinition { cause, .. }) => {
-            assert_eq!(cause, ApplicationQueryDefinitionDenial::InvalidPredicateValue);
+            assert_eq!(
+                cause,
+                ApplicationQueryDefinitionDenial::InvalidPredicateValue
+            );
         }
-        other => panic!("unit-bearing where_equal_value must refuse: {:?}", other.err()),
+        other => panic!(
+            "unit-bearing where_equal_value must refuse: {:?}",
+            other.err()
+        ),
     }
 }

@@ -4,6 +4,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicUsize},
     Arc, Mutex,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 mod seed;
 
 pub(super) struct World {
@@ -156,7 +157,15 @@ impl World {
                     (
                         key.clone(),
                         reader
-                            .resolve_entity(BodyKey::at("BodyKey"), key.clone())
+                            .resolve_entity(
+                                select_field::<_, _, _, String, _, _>(
+                                    TopologyRecords,
+                                    Body,
+                                    PlanarPosition,
+                                    "BodyKey",
+                                ),
+                                key.clone(),
+                            )
                             .unwrap(),
                     )
                 })
@@ -170,7 +179,15 @@ impl World {
             let mut groups = Vec::new();
             for key in keys {
                 let member = reader
-                    .resolve_entity(BodyKey::at("BodyKey"), key.clone())
+                    .resolve_entity(
+                        select_field::<_, _, _, String, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "BodyKey",
+                        ),
+                        key.clone(),
+                    )
                     .unwrap();
                 if covered.contains(&member) {
                     continue;

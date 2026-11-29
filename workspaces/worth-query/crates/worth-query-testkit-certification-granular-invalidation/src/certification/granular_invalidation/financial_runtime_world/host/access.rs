@@ -1,4 +1,5 @@
 pub use std::sync::Arc;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 
 pub use worth_query_host::facade::{declaration, domain, primary_graph};
 
@@ -27,9 +28,24 @@ pub fn execution(
     primary_graph::WorthQueryTemporalOperationExecution::with_authorization(
         invariant,
         FinancialInvoker,
-        MarketIdentityField::at("MarketIdentityField"),
-        MarketRevisionField::at("MarketRevisionField"),
-        MarketLifecycleField::at("MarketLifecycleField"),
+        select_field::<_, _, _, String, _, _>(
+            FinancialModel,
+            MarketObservation,
+            MarketIdentity,
+            "MarketIdentityField",
+        ),
+        select_field::<_, _, _, u64, _, _>(
+            FinancialModel,
+            MarketObservation,
+            MarketIdentity,
+            "MarketRevisionField",
+        ),
+        select_field::<_, _, _, String, _, _>(
+            FinancialModel,
+            MarketObservation,
+            MarketIdentity,
+            "MarketLifecycleField",
+        ),
         "active".to_string(),
         "completed".to_string(),
         primary_graph::WorthQueryPublicTemporalOperationAuthorization,
@@ -64,7 +80,12 @@ pub fn reconstruction(
     primary_graph::WorthQueryTemporalReconstructionAccess::new(
         principal_binding,
         FinancialPrincipalSource(authentication),
-        MarketIdentityField::at("MarketIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            FinancialModel,
+            MarketObservation,
+            MarketIdentity,
+            "MarketIdentityField",
+        ),
         record_identity.to_string(),
     )
     .unwrap()

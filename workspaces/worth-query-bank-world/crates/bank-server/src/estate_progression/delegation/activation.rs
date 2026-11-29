@@ -1,3 +1,7 @@
+use bank_domain::schema::{
+    Account, AccountRecords, Branch, BranchIdentity, CapabilityGrant, CapabilityGrantRecord,
+    EstateRecords, Identity, Institution, InstitutionIdentity,
+};
 use bank_domain::{
     estate::{
         EstateAction, EstateCapabilityDelegationRequest, EstateCapabilityOperation,
@@ -6,6 +10,7 @@ use bank_domain::{
     proposals::BankIdempotencyKey,
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryRequestScope,
     application_entry::WorthQueryApplicationCapabilityDelegationDenial,
@@ -301,24 +306,47 @@ fn project_delegation(
     child: EstateCapabilityDelegationRequest,
 ) -> Result<(), BankCapabilityDelegationProjectionDenial> {
     let branch = reader.resolve_entity(
-        BranchIdentityField::at("BranchIdentityField"),
+        select_field::<_, _, _, <BranchIdentityField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            Branch,
+            BranchIdentity,
+            "BranchIdentityField",
+        ),
         child.scope.branch,
     )?;
     let institution = reader.resolve_entity(
-        InstitutionIdentityField::at("InstitutionIdentityField"),
+        select_field::<_, _, _, <InstitutionIdentityField as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Institution,
+            InstitutionIdentity,
+            "InstitutionIdentityField",
+        ),
         child.scope.institution,
     )?;
     reader.require_decision_relation(EstateBranch::reference(), estate, &branch)?;
     reader.require_decision_relation(BranchInstitution::reference(), &branch, &institution)?;
     if let Some(account) = child.scope.account {
-        let account = reader.resolve_entity(AccountIdentity::at("AccountIdentity"), account)?;
+        let account = reader.resolve_entity(
+            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                Identity,
+                "AccountIdentity",
+            ),
+            account,
+        )?;
         reader.require_decision_relation(EstateAccount::reference(), estate, &account)?;
     }
     // The child id names no grant. Its absence is a fact of the decision, so
     // a delegation prepared beside one that committed the same id goes stale.
     let named = reader
         .decision_select_entities(
-            CapabilityGrantIdentityField::at("CapabilityGrantIdentityField"),
+            select_field::<_, _, _, <CapabilityGrantIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                CapabilityGrant,
+                CapabilityGrantRecord,
+                "CapabilityGrantIdentityField",
+            ),
             child.id,
             1,
         )

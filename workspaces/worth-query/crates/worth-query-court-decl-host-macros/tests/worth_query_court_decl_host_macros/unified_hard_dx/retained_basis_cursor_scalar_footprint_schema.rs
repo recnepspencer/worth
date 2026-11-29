@@ -3,6 +3,8 @@
 
 use worth_foundational::facade::{AspectValue, InlineBytes, InternedString, ScalarAspectType};
 use worth_query_decl::facade::application_identity::ApplicationIdentityNamespace;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::application_schema::fragment::{self, *};
 use worth_query_decl::facade::application_schema::*;
 use worth_query_decl::facade::authentication::*;
@@ -40,14 +42,11 @@ impl ApplicationScalarValueBinding for ExpandedTagBinding {
 impl ApplicationReadableScalarValueBinding for ExpandedTagBinding {
     fn decode(value: &AspectValue) -> Result<Self::Value, ApplicationValueDecodeDenial> {
         match value {
-            AspectValue::String(InternedString::Raw(s)) => {
-                Ok(ExpandedTagScalar(format!("{s}-{}", "H".repeat(4096))))
-            }
+            AspectValue::String(InternedString::Raw(s)) => Ok(ExpandedTagScalar(format!("{s}-{}", "H".repeat(4096)))),
             _ => Err(ApplicationValueDecodeDenial::CodecRejected {
-                binding_identity:
-                    worth_query_decl::facade::portable_identity::WorthQueryPortableTypeIdentity::declared(
-                        Self::IDENTITY_NAME,
-                    ),
+                binding_identity: worth_query_decl::facade::portable_identity::WorthQueryPortableTypeIdentity::declared(
+                    Self::IDENTITY_NAME,
+                ),
             }),
         }
     }
@@ -83,10 +82,9 @@ impl ApplicationReadableScalarValueBinding for OverAllocatedInlineBytesBinding {
                 Ok(AspectValue::InlineBytes(wrapped))
             }
             _ => Err(ApplicationValueDecodeDenial::CodecRejected {
-                binding_identity:
-                    worth_query_decl::facade::portable_identity::WorthQueryPortableTypeIdentity::declared(
-                        Self::IDENTITY_NAME,
-                    ),
+                binding_identity: worth_query_decl::facade::portable_identity::WorthQueryPortableTypeIdentity::declared(
+                    Self::IDENTITY_NAME,
+                ),
             }),
         }
     }
@@ -96,8 +94,7 @@ worth_query_principal_issuer!(pub ScalarBudgetIssuer);
 worth_query_authentication_audience!(pub ScalarBudgetAudience);
 worth_query_authentication_method!(pub ScalarBudgetMethod);
 
-const SCALAR_NS: ApplicationIdentityNamespace =
-    worth_query_identity_namespace!("worth.custom-scalar-budget.ns.v1");
+const SCALAR_NS: ApplicationIdentityNamespace = worth_query_identity_namespace!("worth.custom-scalar-budget.ns.v1");
 const OVERALLOC_NS: ApplicationIdentityNamespace =
     worth_query_identity_namespace!("worth.custom-scalar-budget.overalloc-ns.v1");
 
@@ -111,8 +108,7 @@ impl Fragment for ScalarSchema {
 impl ApplicationSchema for ScalarSchema {
     const OWNER: &'static str = "worth.query.custom-scalar-budget";
     const NAME: &'static str = <Self as Fragment>::NAME;
-    fn declaration(
-    ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
+    fn declaration() -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
         fragment::declare(Self)
     }
 }
@@ -129,10 +125,7 @@ impl Fragment for ScalarFrag {
 pub struct ScalarBindings;
 impl BindingSet for ScalarBindings {
     type Work<'a> = ValueDecodeAdmission<'a>;
-    fn with_admission<T>(
-        w: &mut Self::Work<'_>,
-        run: impl FnOnce(&mut ValueDecodeAdmission<'_>) -> T,
-    ) -> T {
+    fn with_admission<T>(w: &mut Self::Work<'_>, run: impl FnOnce(&mut ValueDecodeAdmission<'_>) -> T) -> T {
         run(w)
     }
 }
@@ -175,10 +168,7 @@ ent!(SBox, (SBoxFacts,), (SContains,));
 ent!(SItem, (SItemFacts,), ());
 
 pub struct SExtId;
-pub type SExtRow = (
-    WorthQueryExternalPrincipalIdentity,
-    WorthQueryPrincipalMappingStatus,
-);
+pub type SExtRow = (WorthQueryExternalPrincipalIdentity, WorthQueryPrincipalMappingStatus);
 impl Aspect for SExtId {
     const NAME: &'static str = "SExtId";
     type Row = SExtRow;
@@ -189,9 +179,7 @@ impl Record<SExtRow> for ScalarBindings {
             .equality_queryable(true)
             .and("SMapStatus", |r: &SExtRow| r.1)
             .equality_queryable(true)
-            .build(|a, b, _: &mut ValueDecodeAdmission<'_>| {
-                Ok::<_, std::convert::Infallible>((a, b))
-            })
+            .build(|a, b, _: &mut ValueDecodeAdmission<'_>| Ok::<_, std::convert::Infallible>((a, b)))
     }
 }
 pub struct SPrinFacts;
@@ -205,9 +193,7 @@ impl Record<SPrinRow> for ScalarBindings {
         field("SPrinId", |r: &SPrinRow| r.0)
             .equality_queryable(true)
             .read_only()
-            .build(|a, _: &mut ValueDecodeAdmission<'_>| {
-                Ok::<_, std::convert::Infallible>(SPrinRow(a))
-            })
+            .build(|a, _: &mut ValueDecodeAdmission<'_>| Ok::<_, std::convert::Infallible>(SPrinRow(a)))
     }
 }
 pub struct SBoxFacts;
@@ -220,9 +206,7 @@ impl Record<SBoxRow> for ScalarBindings {
     fn record() -> impl Shape<SBoxRow, Self> {
         field("SBoxKey", |r: &SBoxRow| r.0)
             .equality_queryable(true)
-            .build(|a, _: &mut ValueDecodeAdmission<'_>| {
-                Ok::<_, std::convert::Infallible>(SBoxRow(a))
-            })
+            .build(|a, _: &mut ValueDecodeAdmission<'_>| Ok::<_, std::convert::Infallible>(SBoxRow(a)))
     }
 }
 pub struct SItemFacts;
@@ -237,9 +221,7 @@ impl Record<SItemRow> for ScalarBindings {
             .equality_queryable(true)
             .and("SItemTag", |r: &SItemRow| r.1.clone())
             .and("SItemBlob", |r: &SItemRow| r.2.clone())
-            .build(|a, b, c, _: &mut ValueDecodeAdmission<'_>| {
-                Ok::<_, std::convert::Infallible>(SItemRow(a, b, c))
-            })
+            .build(|a, b, c, _: &mut ValueDecodeAdmission<'_>| Ok::<_, std::convert::Infallible>(SItemRow(a, b, c)))
     }
 }
 macro_rules! rel {
@@ -259,8 +241,7 @@ macro_rules! rel {
 rel!(SMapTarget, SExtMap -> SPrin);
 rel!(SContains, SBox -> SItem);
 
-pub type SExtIdField =
-    FieldSelection<ScalarFrag, SExtMap, SExtId, WorthQueryExternalPrincipalIdentity>;
+pub type SExtIdField = FieldSelection<ScalarFrag, SExtMap, SExtId, WorthQueryExternalPrincipalIdentity>;
 pub type SMapStatus = FieldSelection<ScalarFrag, SExtMap, SExtId, WorthQueryPrincipalMappingStatus>;
 pub type SPrinId = FieldSelection<ScalarFrag, SPrin, SPrinFacts, u64>;
 pub type SBoxKey = FieldSelection<ScalarFrag, SBox, SBoxFacts, u64>;
@@ -270,29 +251,48 @@ pub type SItemBlob = FieldSelection<ScalarFrag, SItem, SItemFacts, AspectValue>;
 
 pub struct ScalarPrincipal;
 impl ScalarPrincipal {
-    pub fn reference() -> ApplicationPrincipalBindingRef<
-        ScalarSchema,
-        Self,
-        SExtMap,
-        SPrin,
-        u64,
-        U64ApplicationValueBinding,
-    > {
+    pub fn reference(
+    ) -> ApplicationPrincipalBindingRef<ScalarSchema, Self, SExtMap, SPrin, u64, U64ApplicationValueBinding> {
         ApplicationPrincipalBindingRef::from_requirements(
             "ScalarPrincipal",
             ApplicationPrincipalBindingRequirements {
-                mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    SExtIdField::at("SExtIdField"),
-                ),
-                mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    SMapStatus::at("SMapStatus"),
-                ),
-                target: ApplicationPrincipalTargetRequirement::from_relation(
-                    SMapTarget::reference(),
-                ),
-                principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    SPrinId::at("SPrinId"),
-                ),
+                mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(select_field::<
+                    _,
+                    _,
+                    _,
+                    <SExtIdField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    ScalarFrag,
+                    SExtMap,
+                    SExtId,
+                    "SExtIdField",
+                )),
+                mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(select_field::<
+                    _,
+                    _,
+                    _,
+                    <SMapStatus as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    ScalarFrag,
+                    SExtMap,
+                    SExtId,
+                    "SMapStatus",
+                )),
+                target: ApplicationPrincipalTargetRequirement::from_relation(SMapTarget::reference()),
+                principal_identity: ApplicationPrincipalIdentityRequirement::from_field(select_field::<
+                    _,
+                    _,
+                    _,
+                    u64,
+                    _,
+                    _,
+                >(
+                    ScalarFrag, SPrin, SPrinFacts, "SPrinId",
+                )),
             },
         )
     }
@@ -300,8 +300,7 @@ impl ScalarPrincipal {
 impl Registration<ScalarSchema> for ScalarPrincipal {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<ScalarSchema>,
-    ) -> Result<ApplicationSchemaDeclarationBuilder<ScalarSchema>, ApplicationSchemaDeclarationDenial>
-    {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<ScalarSchema>, ApplicationSchemaDeclarationDenial> {
         Ok(builder.principal_binding(Self::reference()))
     }
 }
@@ -316,14 +315,9 @@ impl ApplicationBindingContext<ScalarSchema> for ScalarCtx {
     type IdempotencyKey = u64;
     type DenialBinding = UnitApplicationValueBinding;
     const IDEMPOTENCY_IDENTITY: &'static str = worth_query_identity!(SCALAR_NS, idempotency);
-    fn principal_binding() -> ApplicationPrincipalBindingRef<
-        ScalarSchema,
-        ScalarPrincipal,
-        SExtMap,
-        SPrin,
-        u64,
-        U64ApplicationValueBinding,
-    > {
+    fn principal_binding(
+    ) -> ApplicationPrincipalBindingRef<ScalarSchema, ScalarPrincipal, SExtMap, SPrin, u64, U64ApplicationValueBinding>
+    {
         ScalarPrincipal::reference()
     }
 }

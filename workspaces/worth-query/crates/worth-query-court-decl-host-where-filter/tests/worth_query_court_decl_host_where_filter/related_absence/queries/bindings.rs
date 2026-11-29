@@ -1,6 +1,7 @@
 //! Query intent bindings and schema registration for the related-absence court.
 use super::*;
 use worth_foundational::facade::CanonicalDate;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 #[derive(Clone, Debug, WorthValue)]
 pub struct ProjectScope {
@@ -75,7 +76,7 @@ macro_rules! project_binding {
             input $input, query $query, parameters ParametersBinding => |input: &$intent| empty_params(&input.0),
             result RowBinding, principal PrincipalBinding, mapping ExternalMapping,
             principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-            scope ProjectKey, field ProjectKey::at("ProjectKey"), value $scope_fn, limits results 64);
+            scope ProjectKey, field select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey"), value $scope_fn, limits results 64);
     };
 }
 project_binding!(
@@ -116,14 +117,14 @@ worth_query_query_binding!(pub ReadyFilteredBinding for ReadyFilteredIntent, sch
     query ReadyFilteredQuery, parameters ParametersBinding => |input: &ReadyFilteredIntent| rf_params(input),
     result RowBinding, principal PrincipalBinding, mapping ExternalMapping,
     principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope ProjectKey, field ProjectKey::at("ProjectKey"), value rf_project, limits results 64);
+    scope ProjectKey, field select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey"), value rf_project, limits results 64);
 
 worth_query_query_binding!(pub ExactReadyBinding for ExactReadyIntent, schema Schema,
     identity "related-absence.exact-ready-bind.v1", input ExactReadyInput,
     query ExactReadyTaskQuery, parameters ParametersBinding => |input: &ExactReadyIntent| exact_params(input),
     result RowBinding, principal PrincipalBinding, mapping ExternalMapping,
     principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope TaskKey, field TaskKey::at("TaskKey"), value exact_task_id, limits results 64);
+    scope TaskKey, field select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"), value exact_task_id, limits results 64);
 
 #[derive(Clone, Debug, WorthValue)]
 pub struct StrengthIntent {
@@ -139,7 +140,7 @@ worth_query_query_binding!(pub StrengthBinding for StrengthIntent, schema Schema
     query StrengthQuery, parameters ParametersBinding => |input: &StrengthIntent| ApplicationQueryParameterSet::new().bind(strength_param(), input.strength).unwrap(),
     result RowBinding, principal PrincipalBinding, mapping ExternalMapping,
     principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope ProjectKey, field ProjectKey::at("ProjectKey"), value strength_project, limits results 64);
+    scope ProjectKey, field select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey"), value strength_project, limits results 64);
 
 pub struct Registered;
 impl worth_query_decl::facade::application_schema::fragment::Registration<Schema> for Registered {

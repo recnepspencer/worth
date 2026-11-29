@@ -20,8 +20,8 @@ where
     ) -> Result<WorthQueryInvariantMutationTarget<Catalog, Item>, HandlerFailure<Denial>> {
         let mut observe = || -> Result<_, HandlerExecutionDenial> {
             let item =
-                reader.resolve_entity(ItemIdentity::at("ItemIdentity"), input.item.clone())?;
-            if reader.field(&item, ItemName::at("ItemName"))?.is_none() {
+                reader.resolve_entity(select_item_identity(), input.item.clone())?;
+            if reader.field(&item, select_item_name())?.is_none() {
                 return Ok(None);
             }
             reader.mutation_target(&item).map(Some)
@@ -45,7 +45,7 @@ where
             writer
                 .write_field(
                     &item,
-                    ItemName::at("ItemName"),
+                    select_item_name(),
                     input.replacement.clone().into(),
                 )
                 .map_err(HandlerExecutionDenial::new)

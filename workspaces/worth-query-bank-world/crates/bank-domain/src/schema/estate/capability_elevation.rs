@@ -1,3 +1,6 @@
+use crate::schema::{
+    EmergencyAccess, EmergencyAccessRecord, EstateRecords, MandatoryReview, MandatoryReviewRecord,
+};
 use worth_query_decl::facade::application_capability::{
     ApplicationCapabilityContextEntitySlotBinding, ApplicationCapabilityElevationDefinition,
     ApplicationCapabilityElevationLifecycleDefinition, ApplicationCapabilityElevationRule,
@@ -6,6 +9,7 @@ use worth_query_decl::facade::application_capability::{
     ApplicationCapabilityTransitionBinding, ApplicationCapabilityValidityDefinition,
     ApplicationCapabilityValidityTimeline, ApplicationCapabilityValueBinding,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use super::*;
 use crate::estate::{
@@ -24,19 +28,59 @@ pub(super) fn rule(
     }
     ApplicationCapabilityElevationRule::governed(
         ApplicationCapabilityElevationDefinition::new(
-            ApplicationCapabilityFieldBinding::from_reference(EmergencyAccessIdentityField::at(
+            ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                _,
+                _,
+                _,
+                <EmergencyAccessIdentityField as RecordSelection>::Value,
+                _,
+                _,
+            >(
+                EstateRecords,
+                EmergencyAccess,
+                EmergencyAccessRecord,
                 "EmergencyAccessIdentityField",
             ))
             .unwrap(),
-            ApplicationCapabilityFieldBinding::from_reference(EmergencyAccessReasonField::at(
+            ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                _,
+                _,
+                _,
+                <EmergencyAccessReasonField as RecordSelection>::Value,
+                _,
+                _,
+            >(
+                EstateRecords,
+                EmergencyAccess,
+                EmergencyAccessRecord,
                 "EmergencyAccessReasonField",
             ))
             .unwrap(),
-            ApplicationCapabilityFieldBinding::from_reference(EmergencyAccessStatusField::at(
+            ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                _,
+                _,
+                _,
+                <EmergencyAccessStatusField as RecordSelection>::Value,
+                _,
+                _,
+            >(
+                EstateRecords,
+                EmergencyAccess,
+                EmergencyAccessRecord,
                 "EmergencyAccessStatusField",
             ))
             .unwrap(),
-            ApplicationCapabilityFieldBinding::from_reference(EmergencyAccessClosedAtField::at(
+            ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                _,
+                _,
+                _,
+                <EmergencyAccessClosedAtField as RecordSelection>::Value,
+                _,
+                _,
+            >(
+                EstateRecords,
+                EmergencyAccess,
+                EmergencyAccessRecord,
                 "EmergencyAccessClosedAtField",
             ))
             .unwrap(),
@@ -48,13 +92,33 @@ pub(super) fn rule(
             ),
             ApplicationCapabilityValidityDefinition::new(
                 ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                ApplicationCapabilityFieldBinding::from_reference(
-                    EmergencyAccessIssuedAtField::at("EmergencyAccessIssuedAtField"),
-                )
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    _,
+                    _,
+                    _,
+                    <EmergencyAccessIssuedAtField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    EstateRecords,
+                    EmergencyAccess,
+                    EmergencyAccessRecord,
+                    "EmergencyAccessIssuedAtField",
+                ))
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(
-                    EmergencyAccessExpiresAtField::at("EmergencyAccessExpiresAtField"),
-                )
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    _,
+                    _,
+                    _,
+                    <EmergencyAccessExpiresAtField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    EstateRecords,
+                    EmergencyAccess,
+                    EmergencyAccessRecord,
+                    "EmergencyAccessExpiresAtField",
+                ))
                 .unwrap(),
             ),
             std::time::Duration::from_secs(20 * 60),
@@ -87,24 +151,66 @@ pub(super) fn rule(
             ),
             ApplicationCapabilityMandatoryReviewDefinition::new(
                 ApplicationCapabilityRelationBinding::from_reference(EmergencyReview::reference()),
-                ApplicationCapabilityFieldBinding::from_reference(
-                    MandatoryReviewIdentityField::at("MandatoryReviewIdentityField"),
-                )
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    _,
+                    _,
+                    _,
+                    <MandatoryReviewIdentityField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    EstateRecords,
+                    MandatoryReview,
+                    MandatoryReviewRecord,
+                    "MandatoryReviewIdentityField",
+                ))
                 .unwrap(),
                 ApplicationCapabilityValueBinding::new(
-                    MandatoryReviewKindField::at("MandatoryReviewKindField"),
+                    select_field::<
+                        _,
+                        _,
+                        _,
+                        <MandatoryReviewKindField as RecordSelection>::Value,
+                        _,
+                        _,
+                    >(
+                        EstateRecords,
+                        MandatoryReview,
+                        MandatoryReviewRecord,
+                        "MandatoryReviewKindField",
+                    ),
                     crate::schema::encoded_bank_value(MandatoryReviewKind::EmergencyAccess),
                 )
                 .unwrap(),
                 ApplicationCapabilityRelationBinding::from_reference(ReviewEstate::reference()),
                 ApplicationCapabilityRelationBinding::from_reference(ReviewPrincipal::reference()),
-                ApplicationCapabilityFieldBinding::from_reference(MandatoryReviewStatusField::at(
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    _,
+                    _,
+                    _,
+                    <MandatoryReviewStatusField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    EstateRecords,
+                    MandatoryReview,
+                    MandatoryReviewRecord,
                     "MandatoryReviewStatusField",
                 ))
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(
-                    MandatoryReviewReviewedAtField::at("MandatoryReviewReviewedAtField"),
-                )
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    _,
+                    _,
+                    _,
+                    <MandatoryReviewReviewedAtField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    EstateRecords,
+                    MandatoryReview,
+                    MandatoryReviewRecord,
+                    "MandatoryReviewReviewedAtField",
+                ))
                 .unwrap(),
                 review_status(MandatoryReviewStatus::Required),
                 review_status(MandatoryReviewStatus::Completed),
@@ -118,7 +224,12 @@ pub(super) fn rule(
 
 fn elevation_status(status: EmergencyAccessStatus) -> ApplicationCapabilityValueBinding {
     ApplicationCapabilityValueBinding::new(
-        EmergencyAccessStatusField::at("EmergencyAccessStatusField"),
+        select_field::<_, _, _, <EmergencyAccessStatusField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            EmergencyAccess,
+            EmergencyAccessRecord,
+            "EmergencyAccessStatusField",
+        ),
         crate::schema::encoded_bank_value(status),
     )
     .unwrap()
@@ -126,7 +237,12 @@ fn elevation_status(status: EmergencyAccessStatus) -> ApplicationCapabilityValue
 
 fn review_status(status: MandatoryReviewStatus) -> ApplicationCapabilityValueBinding {
     ApplicationCapabilityValueBinding::new(
-        MandatoryReviewStatusField::at("MandatoryReviewStatusField"),
+        select_field::<_, _, _, <MandatoryReviewStatusField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            MandatoryReview,
+            MandatoryReviewRecord,
+            "MandatoryReviewStatusField",
+        ),
         crate::schema::encoded_bank_value(status),
     )
     .unwrap()

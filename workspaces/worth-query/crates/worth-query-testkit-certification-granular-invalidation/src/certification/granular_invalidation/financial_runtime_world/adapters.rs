@@ -3,6 +3,7 @@ pub use std::pin::pin;
 pub use std::sync::Arc;
 pub use std::task::{Context, Poll, Waker};
 pub use std::time::Duration;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 
 pub use worth_query_host::facade::{admission, declaration, domain, primary_graph};
 
@@ -146,7 +147,15 @@ impl
         >,
     ) -> Result<Self::Projection, primary_graph::WorthQueryTemporalInvocationFailure> {
         reader
-            .decision_field(scope, RiskValueField::at("RiskValueField"))
+            .decision_field(
+                scope,
+                select_field::<_, _, _, u64, _, _>(
+                    super::schema::FinancialModel,
+                    MarketObservation,
+                    super::schema::RiskFacts,
+                    "RiskValueField",
+                ),
+            )
             .map_err(|denial| {
                 primary_graph::WorthQueryTemporalInvocationFailure::new(
                     primary_graph::WorthQueryTemporalInvocationFailureKind::ProjectionRejected,
@@ -177,7 +186,16 @@ impl
             .map_err(invocation_failure)?;
         let value = input.0.parse::<u64>().unwrap_or_default();
         effects
-            .write_field(&target, RiskValueField::at("RiskValueField"), value)
+            .write_field(
+                &target,
+                select_field::<_, _, _, u64, _, _>(
+                    super::schema::FinancialModel,
+                    MarketObservation,
+                    super::schema::RiskFacts,
+                    "RiskValueField",
+                ),
+                value,
+            )
             .map_err(invocation_failure)?;
         Ok(())
     }
@@ -283,4 +301,7 @@ impl primary_graph::WorthQueryTemporalPrincipalSource<FinancialHostSchema>
     }
 }
 
-impl worth_query_host::facade::declaration::application_schema::OperationWrites<ExecuteFinancial> for RiskValueField {}
+impl worth_query_host::facade::declaration::application_schema::OperationWrites<ExecuteFinancial>
+    for RiskValueField
+{
+}

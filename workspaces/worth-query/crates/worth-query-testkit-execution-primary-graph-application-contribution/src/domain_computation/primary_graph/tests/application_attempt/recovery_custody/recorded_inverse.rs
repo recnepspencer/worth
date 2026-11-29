@@ -6,8 +6,9 @@ use crate::domain_computation::primary_graph::tests::fixture::schema_types::{
     live_scope, MultiFieldRetentionInput,
 };
 use crate::domain_computation::primary_graph::tests::fixture::{
-    Account, AccountLabel, AccountStatus, IdentityExecutionSchema, MultiFieldRetentionOperation,
+    Account, AccountStatus, IdentityExecutionSchema, MultiFieldRetentionOperation,
 };
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::TypedMutationPreconditions;
 use worth_query_execution::facade::domain_computation::{
     WorthQueryAdmittedApplicationOperation, WorthQueryApplicationCommitOutcome,
@@ -104,10 +105,10 @@ pub fn commit_same_record(
                     &admission,
                     |reader, projected| {
                         reader
-                            .require_decision_field(projected, AccountStatus::at("AccountStatus"))
+                            .require_decision_field(projected, select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                             .unwrap();
                         reader
-                            .require_decision_field(projected, AccountLabel::at("AccountLabel"))
+                            .require_decision_field(projected, select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"))
                             .unwrap();
                     },
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -140,14 +141,24 @@ pub fn commit_same_record(
     effects
         .write_field(
             &account,
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(
+                crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                Account,
+                crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                "AccountStatus",
+            ),
             "frozen".to_owned(),
         )
         .unwrap();
     effects
         .write_field(
             &account,
-            AccountLabel::at("AccountLabel"),
+            select_field::<_, _, _, String, _, _>(
+                crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                Account,
+                crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                "AccountLabel",
+            ),
             "renamed".to_owned(),
         )
         .unwrap();
@@ -158,4 +169,9 @@ pub fn commit_same_record(
     )
 }
 
-impl worth_query_declaration::facade::application_schema::OperationWrites<MultiFieldRetentionOperation> for AccountStatus {}
+impl
+    worth_query_declaration::facade::application_schema::OperationWrites<
+        MultiFieldRetentionOperation,
+    > for AccountStatus
+{
+}

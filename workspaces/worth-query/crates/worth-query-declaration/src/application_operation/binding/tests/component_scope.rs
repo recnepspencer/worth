@@ -7,6 +7,7 @@ use crate::application_query::{
 };
 use crate::application_schema::*;
 use crate::archive_decode_authority::ARCHIVE_DECODE;
+use crate::facade::application_schema::fragment::select_field;
 struct Accounts;
 impl OperationReads<RenameOperation> for Accounts {}
 struct Coupled;
@@ -14,7 +15,12 @@ fn typed_scope() -> ApplicationOperationComponentReadMeaning {
     let path = || {
         ApplicationQueryRootPath::from(Account::reference())
             .where_equal(
-                AccountIdField::at("AccountIdField"),
+                select_field::<_, _, _, u64, _, _>(
+                    MutationModel,
+                    Account,
+                    AccountIdentity,
+                    "AccountIdField",
+                ),
                 ApplicationEncodedScalarValue::try_new(7).unwrap(),
             )
             .unwrap()

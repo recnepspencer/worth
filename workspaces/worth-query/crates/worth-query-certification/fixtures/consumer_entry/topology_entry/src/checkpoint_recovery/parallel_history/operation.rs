@@ -2,6 +2,7 @@
 use super::{application::*, computation, expected_history::Partition};
 use crate::principal::*;
 use std::marker::PhantomData;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 use worth_query_decl::facade::{
     application_operation::*, application_schema::*, worth_query_operation,
@@ -39,7 +40,6 @@ pub struct Decision<S> {
     computation_work: u64,
 }
 impl<S: SchemaBinding> ApplicationMutationBinding<S> for Binding<S> {
-
     type Input = Input;
     type InputBinding = InputBinding;
     type Result = Outcome;
@@ -62,7 +62,7 @@ impl<S: SchemaBinding> ApplicationMutationBinding<S> for Binding<S> {
     const IDEMPOTENCY_IDENTITY: &'static str = "neutral.apply.command";
 
     fn scope_field() -> NodeKey {
-        NodeKey::at("NodeKey")
+        select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         S,
@@ -81,7 +81,10 @@ impl<S: SchemaBinding> ApplicationMutationIntent<S> for Input {
         self
     }
     fn scope_binding(&self) -> Scope {
-        Scope::new(NodeKey::at("NodeKey"), self.key)
+        Scope::new(
+            select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey"),
+            self.key,
+        )
     }
 }
 pub struct Handler(
@@ -104,9 +107,22 @@ impl OperationHandler<Schema, Binding<Schema>> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding<Schema>>,
     ) -> Result<Decision<Schema>, HandlerFailure<Denied>> {
         let decided = (|| {
-            let node = reader.resolve_entity(NodeKey::at("NodeKey"), input.key)?;
-            let value = reader.field(&node, Value::at("Value"))?.unwrap();
-            let applied = reader.field(&node, Applied::at("Applied"))?.unwrap();
+            let node = reader.resolve_entity(
+                select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey"),
+                input.key,
+            )?;
+            let value = reader
+                .field(
+                    &node,
+                    select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Value"),
+                )?
+                .unwrap();
+            let applied = reader
+                .field(
+                    &node,
+                    select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Applied"),
+                )?
+                .unwrap();
             Ok(Decision {
                 target: reader.mutation_target(&node)?,
                 value,
@@ -127,7 +143,12 @@ impl OperationHandler<Schema, Binding<Schema>> for Handler {
         let upstream = match input
             .upstream
             .iter()
-            .map(|key| reader.resolve_entity(NodeKey::at("NodeKey"), *key))
+            .map(|key| {
+                reader.resolve_entity(
+                    select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey"),
+                    *key,
+                )
+            })
             .collect::<Result<Vec<_>, _>>()
         {
             Ok(upstream) => upstream,
@@ -185,15 +206,25 @@ impl OperationHandler<Schema, Binding<Schema>> for Handler {
         writer: &mut CandidateWriter<'_, Schema, Binding<Schema>>,
     ) -> Result<Outcome, HandlerFailure<Denied>> {
         let written = writer.projected_entity(&decision.target).and_then(|node| {
-            writer.write_field(&node, Value::at("Value"), decision.value)?;
-            writer.write_field(&node, Applied::at("Applied"), decision.applied)
+            writer.write_field(
+                &node,
+                select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Value"),
+                decision.value,
+            )?;
+            writer.write_field(
+                &node,
+                select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Applied"),
+                decision.applied,
+            )
         });
         match written {
             Ok(()) => Ok(Outcome {
                 value: decision.value,
                 computation_work: decision.computation_work,
             }),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }
@@ -215,10 +246,25 @@ pub fn declare<S: SchemaBinding>(
         )
         .operation_projection_work_budget(operation, 4096)
         .operation_read_entity(operation, Node::reference())
-        .operation_read_field(operation, NodeKey::at("NodeKey"))
-        .operation_read_field(operation, Value::at("Value"))
-        .operation_read_field(operation, Applied::at("Applied"))
-        .operation_write(operation, Value::at("Value"))
-        .operation_write(operation, Applied::at("Applied"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey"),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Value"),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Applied"),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Value"),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Applied"),
+        )
         .application_mutation_binding::<Binding<S>>()
 }

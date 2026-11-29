@@ -3,6 +3,7 @@
 //! the very birth the producer's primary takes, so the envelope's composed
 //! plan mints one name twice.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 #[derive(Clone, Debug, WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
@@ -13,8 +14,8 @@ pub struct Intent {
 }
 worth_query_structured_value_binding!(pub Input for Intent { identity: "persistent-naming.shape.v1" });
 worth_query_operation!(pub Shape for Schema, input Input; access {
-    read_fields: [ModelKey::at("ModelKey"), ModelValue::at("ModelValue")];
-    writes: [ModelValue::at("ModelValue"), MemberKey::at("MemberKey"), MemberValue::at("MemberValue")];
+    read_fields: [ModelFactsRow::select_modelkey(), ModelFactsRow::select_modelvalue()];
+    writes: [ModelFactsRow::select_modelvalue(), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
     creates: [Member]; links: [ModelMember];
 });
 fn scope(input: &Intent) -> String {
@@ -27,7 +28,7 @@ worth_query_mutation_binding!(pub Binding for Intent, schema Schema,
     coupled_outputs |visitor| { visitor.required::<super::StartPieces>(); },
     outputs NoApplicationMutationOutputs,
     principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope ModelKey, field ModelKey::at("ModelKey"), value scope,
+    scope ModelKey, field ModelFactsRow::select_modelkey(), value scope,
 );
 impl WorthQueryApplicationRequiredOutputSource<Schema, super::StartPieces> for Binding {
     fn demand_from_source(
@@ -64,10 +65,12 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Intent,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<edit::Denial>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<edit::Denial>>
+    {
         let result = (|| {
-            let model = reader.resolve_entity(ModelKey::at("ModelKey"), input.key.clone())?;
-            reader.field(&model, ModelValue::at("ModelValue"))?;
+            let model =
+                reader.resolve_entity(ModelFactsRow::select_modelkey(), input.key.clone())?;
+            reader.field(&model, ModelFactsRow::select_modelvalue())?;
             reader.mutation_target(&model)
         })();
         match result {
@@ -84,15 +87,28 @@ impl OperationHandler<Schema, Binding> for Handler {
     ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
         let result = (|| {
             let model = writer.projected_entity(&model)?;
-            writer.write_field(&model, ModelValue::at("ModelValue"), input.value)?;
+            writer.write_field(&model, ModelFactsRow::select_modelvalue(), input.value)?;
             if let Some((key, occurrence)) = borne(input.value) {
                 let member = writer.create_entity_in_context(
                     &model,
                     Member::reference(),
                     WorthQueryApplicationEntityKey::new(key.clone()).unwrap(),
                 )?;
-                writer.initialize_field(&member, MemberKey::at("MemberKey"), key.clone())?;
-                writer.initialize_field(&member, MemberValue::at("MemberValue"), 1)?;
+                writer.initialize_field(
+                    &member,
+                    select_field::<_, _, _, String, _, _>(
+                        Storage,
+                        Member,
+                        MemberFacts,
+                        "MemberKey",
+                    ),
+                    key.clone(),
+                )?;
+                writer.initialize_field(
+                    &member,
+                    select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),
+                    1,
+                )?;
                 writer.link(
                     ModelMember::reference(),
                     format!("owns:{key}"),
@@ -108,8 +124,21 @@ impl OperationHandler<Schema, Binding> for Handler {
                     Member::reference(),
                     WorthQueryApplicationEntityKey::new(key.clone()).unwrap(),
                 )?;
-                writer.initialize_field(&member, MemberKey::at("MemberKey"), key.clone())?;
-                writer.initialize_field(&member, MemberValue::at("MemberValue"), 1)?;
+                writer.initialize_field(
+                    &member,
+                    select_field::<_, _, _, String, _, _>(
+                        Storage,
+                        Member,
+                        MemberFacts,
+                        "MemberKey",
+                    ),
+                    key.clone(),
+                )?;
+                writer.initialize_field(
+                    &member,
+                    select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),
+                    1,
+                )?;
                 writer.link(
                     ModelMember::reference(),
                     format!("owns:{key}"),
@@ -125,7 +154,9 @@ impl OperationHandler<Schema, Binding> for Handler {
         })();
         match result {
             Ok(()) => Ok(edit::Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

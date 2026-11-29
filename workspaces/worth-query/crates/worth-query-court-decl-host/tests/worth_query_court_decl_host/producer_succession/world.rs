@@ -1,4 +1,3 @@
-use worth_harness::tooling::future_driver::poll_once;
 use super::*;
 use std::{
     path::PathBuf,
@@ -6,6 +5,8 @@ use std::{
     task::Poll,
     time::{Duration, SystemTime},
 };
+use worth_harness::tooling::future_driver::poll_once;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     admission::authenticated_principal as auth, declaration::authentication::*,
     WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeOpenRefused,
@@ -59,16 +60,10 @@ pub fn native_head(app: &RuntimeApp) -> (u64, Vec<u64>) {
     .unwrap()
 }
 pub fn reopen(directory: PathBuf, selections: Selections) -> App {
-    try_open_program_with_sources::<Program>(
-        directory,
-        1,
-        selections,
-        Fault::None,
-        1,
-        false,
-        &[],
-    )
-    .unwrap_or_else(|refused| panic!("producer_succession directory reopen refused: {refused:?}"))
+    try_open_program_with_sources::<Program>(directory, 1, selections, Fault::None, 1, false, &[])
+        .unwrap_or_else(|refused| {
+            panic!("producer_succession directory reopen refused: {refused:?}")
+        })
 }
 pub fn try_reopen(
     directory: PathBuf,
@@ -187,11 +182,17 @@ fn seed_entities(
             Node::reference(),
             WorthQueryApplicationEntityKey::new("root").unwrap(),
         )
-        .field(Key::at("Key"), "root".to_string())
-        .field(ParentName::at("ParentName"), String::new())
-        .field(Value::at("Value"), 1)
-        .field(Width::at("Width"), width)
-        .field(Produced::at("Produced"), 0),
+        .field(
+            super::schema::storage_model::select_key(),
+            "root".to_string(),
+        )
+        .field(
+            super::schema::storage_model::select_parent_name(),
+            String::new(),
+        )
+        .field(super::schema::storage_model::select_value(), 1)
+        .field(super::schema::storage_model::select_width(), width)
+        .field(super::schema::storage_model::select_produced(), 0),
     )?;
     for key in others {
         graph.bind_entity(
@@ -199,11 +200,17 @@ fn seed_entities(
                 Node::reference(),
                 WorthQueryApplicationEntityKey::new(*key).unwrap(),
             )
-            .field(Key::at("Key"), (*key).to_owned())
-            .field(ParentName::at("ParentName"), String::new())
-            .field(Value::at("Value"), 1)
-            .field(Width::at("Width"), 0)
-            .field(Produced::at("Produced"), 0),
+            .field(
+                super::schema::storage_model::select_key(),
+                (*key).to_owned(),
+            )
+            .field(
+                super::schema::storage_model::select_parent_name(),
+                String::new(),
+            )
+            .field(super::schema::storage_model::select_value(), 1)
+            .field(super::schema::storage_model::select_width(), 0)
+            .field(super::schema::storage_model::select_produced(), 0),
         )?;
     }
     if super::PRIVATE_AGGREGATES {
@@ -212,11 +219,17 @@ fn seed_entities(
                 Node::reference(),
                 WorthQueryApplicationEntityKey::new("observer").unwrap(),
             )
-            .field(Key::at("Key"), "observer".to_owned())
-            .field(ParentName::at("ParentName"), String::new())
-            .field(Value::at("Value"), 8)
-            .field(Width::at("Width"), 0)
-            .field(Produced::at("Produced"), 0),
+            .field(
+                super::schema::storage_model::select_key(),
+                "observer".to_owned(),
+            )
+            .field(
+                super::schema::storage_model::select_parent_name(),
+                String::new(),
+            )
+            .field(super::schema::storage_model::select_value(), 8)
+            .field(super::schema::storage_model::select_width(), 0)
+            .field(super::schema::storage_model::select_produced(), 0),
         )?;
     }
     if matches!(fault, Fault::Extra | Fault::HiddenDeletion) {
@@ -226,10 +239,10 @@ fn seed_entities(
                 WorthQueryApplicationEntityKey::new("unrelated").unwrap(),
             )
             .field(
-                realization::RealizationKey::at("RealizationKey"),
+                super::schema::storage_model::select_realization_key(),
                 "unrelated".to_owned(),
             )
-            .field(realization::RealizedValue::at("RealizedValue"), 1),
+            .field(super::schema::storage_model::select_realized_value(), 1),
         )?;
     }
     Ok(())
@@ -265,40 +278,41 @@ where
         ),
         SignalConditionalEvaluationBudget::development(),
     );
-    let home = worth_query_testkit_document_retention::facade::directory_home::with_directory_bootstrap(
-        |phase| {
-            WorthQueryApplicationHomeRequest::new(
-                WorthQueryApplicationHomeLocation::Directory(directory.clone()),
-                program,
-                installation::WorthQueryApplicationProgramRoster::new(),
-                schema,
-                (Configuration {
-                    selections,
-                    fault,
-                    child_width,
-                    read_predecessor_orbits,
-                },),
-                installation::ApplicationBuildIdentity::parse(
-                    "11111111-1111-4111-8111-111111111111",
+    let home =
+        worth_query_testkit_document_retention::facade::directory_home::with_directory_bootstrap(
+            |phase| {
+                WorthQueryApplicationHomeRequest::new(
+                    WorthQueryApplicationHomeLocation::Directory(directory.clone()),
+                    program,
+                    installation::WorthQueryApplicationProgramRoster::new(),
+                    schema,
+                    (Configuration {
+                        selections,
+                        fault,
+                        child_width,
+                        read_predecessor_orbits,
+                    },),
+                    installation::ApplicationBuildIdentity::parse(
+                        "11111111-1111-4111-8111-111111111111",
+                    )
+                    .unwrap(),
+                    limits,
+                    |_, graph, installed| {
+                        graph.bind_principal(
+                            &installed
+                                .principal_binding(PrincipalBinding::reference())
+                                .unwrap(),
+                            WorthQueryApplicationPrincipalKey::new("operator").unwrap(),
+                            1,
+                            identity(),
+                            WorthQueryPrincipalMappingStatus::Enabled,
+                        )?;
+                        seed_entities(graph, width, fault, others)
+                    },
                 )
-                .unwrap(),
-                limits,
-                |_, graph, installed| {
-                    graph.bind_principal(
-                        &installed
-                            .principal_binding(PrincipalBinding::reference())
-                            .unwrap(),
-                        WorthQueryApplicationPrincipalKey::new("operator").unwrap(),
-                        1,
-                        identity(),
-                        WorthQueryPrincipalMappingStatus::Enabled,
-                    )?;
-                    seed_entities(graph, width, fault, others)
-                },
-            )
-            .open_in_advancement(phase)
-        },
-    )?;
+                .open_in_advancement(phase)
+            },
+        )?;
     Ok(DirectoryHomeGuard::wrap(home, directory))
 }
 pub struct Local;

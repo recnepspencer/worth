@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub use worth_query_declaration::facade::{
     application_capability::{
         ApplicationCapabilityActorComposition, ApplicationCapabilityAllowRule,
@@ -53,7 +54,12 @@ pub fn publication_capability_contract() -> ApplicationCapabilityContract<
 pub fn target() -> ApplicationCapabilityTargetDefinition {
     ApplicationCapabilityTargetDefinition::new(
         ApplicationCapabilityValueBinding::new(
-            GrantActionField::at("GrantActionField"),
+            select_field::<_, _, _, String, _, _>(
+                GrantRecords,
+                CapabilityGrant,
+                GrantFacts,
+                "GrantActionField",
+            ),
             encoded_string("inspect"),
         )
         .unwrap(),
@@ -61,7 +67,12 @@ pub fn target() -> ApplicationCapabilityTargetDefinition {
         ApplicationCapabilityRelationDimension::not_applicable(),
         ApplicationCapabilityFieldDimension::not_applicable(),
         ApplicationCapabilityValueBinding::new(
-            GrantPurposeField::at("GrantPurposeField"),
+            select_field::<_, _, _, String, _, _>(
+                GrantRecords,
+                CapabilityGrant,
+                GrantFacts,
+                "GrantPurposeField",
+            ),
             encoded_string("publication-proof"),
         )
         .unwrap(),
@@ -74,29 +85,64 @@ pub fn constraints() -> ApplicationCapabilityConstraintDefinition {
         ApplicationCapabilityCardinalityDimension::One,
         ApplicationCapabilityCurrentnessDefinition::new(
             ApplicationCapabilityValueBinding::new(
-                GrantStatusField::at("GrantStatusField"),
+                select_field::<_, _, _, String, _, _>(
+                    GrantRecords,
+                    CapabilityGrant,
+                    GrantFacts,
+                    "GrantStatusField",
+                ),
                 encoded_string("active"),
             )
             .unwrap(),
             ApplicationCapabilityWorkflowDefinition::new(
-                ApplicationCapabilityFieldBinding::from_reference(GrantWorkflowField::at(
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    _,
+                    _,
+                    _,
+                    String,
+                    _,
+                    _,
+                >(
+                    GrantRecords,
+                    CapabilityGrant,
+                    GrantFacts,
                     "GrantWorkflowField",
                 ))
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(ResourceWorkflowField::at(
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    _,
+                    _,
+                    _,
+                    String,
+                    _,
+                    _,
+                >(
+                    PublicationRecords,
+                    Resource,
+                    ResourceFacts,
                     "ResourceWorkflowField",
                 ))
                 .unwrap(),
             ),
             ApplicationCapabilityValidityDefinition::new(
                 ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                ApplicationCapabilityFieldBinding::from_reference(GrantNotBeforeField::at(
-                    "GrantNotBeforeField",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(
+                    select_field::<_, _, _, u64, _, _>(
+                        GrantRecords,
+                        CapabilityGrant,
+                        GrantFacts,
+                        "GrantNotBeforeField",
+                    ),
+                )
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(GrantNotAfterField::at(
-                    "GrantNotAfterField",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(
+                    select_field::<_, _, _, u64, _, _>(
+                        GrantRecords,
+                        CapabilityGrant,
+                        GrantFacts,
+                        "GrantNotAfterField",
+                    ),
+                )
                 .unwrap(),
             ),
         ),
@@ -114,7 +160,10 @@ pub fn delegation() -> ApplicationCapabilityDelegationDefinition {
         ApplicationCapabilityRelationBinding::from_reference(GrantParent::reference()),
         ApplicationCapabilityRelationBinding::from_reference(GrantGrantor::reference()),
         ApplicationCapabilityRelationBinding::from_reference(GrantGrantee::reference()),
-        ApplicationCapabilityFieldBinding::from_reference(GrantDelegationLimitField::at(
+        ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(
+            GrantRecords,
+            CapabilityGrant,
+            GrantFacts,
             "GrantDelegationLimitField",
         ))
         .unwrap(),

@@ -1,4 +1,5 @@
 //! An absent position policy retains real, funded native source history.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_relational::facade::publication::{CommitTouchEntities, CommitTouchInterest, CommitTouchWindow};
 use crate::domain_computation::primary_graph::output_lineage::invalidation::native_journey_tests::retained_headroom::*;
 use worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::product_world_resources_for_test;
@@ -43,16 +44,16 @@ fn no_position_policy_preserves_funded_history_and_original_reader_currentness()
     world.application.with_host_advancement(|phase| {
         let custody = phase.test_host_request_for_test();
         let selected = world.selected_product(&custody);
-        let entity = selected.resolve_entity(&phase, AccountStatus::at("AccountStatus"),
+        let entity = selected.resolve_entity(&phase, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
             "open".into(), &live_scope(), WorthQueryPrincipalResolutionMode::Ordinary).unwrap().entity_id_for_test();
         let (_, product, _) = selected.into_parts_for_test();
         let coordinate = ProductCoordinate::new_for_test(product.observation_for_test().lifecycle_incarnation(), product.observation_for_test().reference_generation().get());
         let source = SemanticSource::new_for_test((*world.application.runtime_for_test()).authority_identity_for_test().as_u64(), (*world.application.installed_schema_for_test()).binding_identity(), worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(entity), OutputBindingIdentity::declared_for_test("StatusOutput"));
         let row = RecordedSettlementIdentity::retain_for_test(&source, coordinate, 0);
         let graph = (*world.application.runtime_for_test()).primary_graph_for_test().unwrap();
-        let status_ref = AccountStatus::at("AccountStatus");
+        let status_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
         let status = graph.layout_for_test().field_locator_for_test(status_ref.entity(), status_ref.aspect(), status_ref.field()).unwrap().clone();
-        let label_ref = AccountLabel::at("AccountLabel");
+        let label_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
         let label = graph.layout_for_test().field_locator_for_test(label_ref.entity(), label_ref.aspect(), label_ref.field()).unwrap().clone();
         let handle = graph.integration_handle_for_test();
         let owner = (*handle.source_owner_for_test()).invalidation_owner_for_test();

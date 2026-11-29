@@ -1,5 +1,6 @@
 //! admitted projection budget exhaustion mints no snapshot authority.
 use crate::domain_computation::primary_graph::tests::invariant_projection::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 #[test]
 fn admitted_projection_budget_exhaustion_mints_no_snapshot_authority() {
@@ -52,7 +53,7 @@ fn admitted_projection_budget_exhaustion_mints_no_snapshot_authority() {
                 .expect("the selected product branch remains admitted")
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     "open".to_string(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -96,10 +97,10 @@ fn admitted_projection_budget_exhaustion_mints_no_snapshot_authority() {
                     &admission,
                     |reader, _| {
                         let account = reader
-                            .resolve_entity(AccountStatus::at("AccountStatus"), "open".to_string())
+                            .resolve_entity(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), "open".to_string())
                             .unwrap();
                         for _ in 0..31 {
-                            let _ = reader.field(&account, AccountStatus::at("AccountStatus"));
+                            let _ = reader.field(&account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"));
                         }
                     },
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,

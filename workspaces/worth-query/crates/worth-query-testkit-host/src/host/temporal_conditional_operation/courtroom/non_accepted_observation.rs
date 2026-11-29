@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::primary_graph;
 
 pub use super::super::courtroom_support::{observe, outcome_kind, wake_evidence};
@@ -145,7 +146,12 @@ pub fn write_gate(world: &CourtroomWorld, gate: String) {
         .publish_native_field_write_for_test(
             world.application.current_world(),
             world.intent_record_identity(),
-            IntentGateField::at("IntentGateField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::super::schema::TemporalModel,
+                super::super::super::adapters::TemporalIntent,
+                super::super::super::schema::IntentFacts,
+                "IntentGateField",
+            ),
             gate,
             &request_scope(),
         )

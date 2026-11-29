@@ -1,5 +1,6 @@
 //! Same-name scope replacement uses ordinary declared entity lifecycle effects.
 pub use super::super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{
     application_operation::*, application_schema::*, worth_query_mutation_binding,
     worth_query_operation, worth_query_operation_creates, worth_query_operation_deletes,
@@ -40,7 +41,7 @@ worth_query_mutation_binding!(
     principal DocumentPrincipalBinding, mapping ExternalMapping, principal_entity Principal,
         principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope PrincipalIdentityField,
-    principal_field PrincipalIdentityField::at("PrincipalIdentityField"),
+    principal_field select_field::<_, _, _, u64, _, _>(CapabilityModel, super::super::schema::Principal, PrincipalFacts, "PrincipalIdentityField"),
 );
 pub struct Handler;
 impl OperationHandler<CapabilitySchema, Binding> for Handler {
@@ -50,10 +51,22 @@ impl OperationHandler<CapabilitySchema, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, CapabilitySchema, Binding>,
     ) -> Result<Targets, HandlerFailure<Denial>> {
         let mut observe = || -> Result<Option<Targets>, HandlerExecutionDenial> {
-            let principal =
-                reader.resolve_entity(PrincipalIdentityField::at("PrincipalIdentityField"), 1)?;
+            let principal = reader.resolve_entity(
+                select_field::<_, _, _, u64, _, _>(
+                    CapabilityModel,
+                    super::super::schema::Principal,
+                    PrincipalFacts,
+                    "PrincipalIdentityField",
+                ),
+                1,
+            )?;
             let document = reader.resolve_optional_entity(
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(
+                    CapabilityModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentIdentityField",
+                ),
                 DOCUMENT_IDENTITY.to_owned(),
             )?;
             if input.restore == document.is_some() {
@@ -66,7 +79,12 @@ impl OperationHandler<CapabilitySchema, Binding> for Handler {
                     .map_err(HandlerExecutionDenial::new)?;
                 reader.field(
                     document,
-                    DocumentRetentionField::at("DocumentRetentionField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        CapabilityModel,
+                        Document,
+                        DocumentFacts,
+                        "DocumentRetentionField",
+                    ),
                 )?;
             }
             Ok(Some(Targets {
@@ -111,14 +129,24 @@ impl OperationHandler<CapabilitySchema, Binding> for Handler {
                 writer
                     .initialize_field(
                         &document,
-                        DocumentIdentityField::at("DocumentIdentityField"),
+                        select_field::<_, _, _, String, _, _>(
+                            CapabilityModel,
+                            Document,
+                            DocumentFacts,
+                            "DocumentIdentityField",
+                        ),
                         DOCUMENT_IDENTITY.to_owned(),
                     )
                     .map_err(HandlerExecutionDenial::new)?;
                 writer
                     .initialize_field(
                         &document,
-                        DocumentRetentionField::at("DocumentRetentionField"),
+                        select_field::<_, _, _, u64, _, _>(
+                            CapabilityModel,
+                            Document,
+                            DocumentFacts,
+                            "DocumentRetentionField",
+                        ),
                         8,
                     )
                     .map_err(HandlerExecutionDenial::new)?;
@@ -140,12 +168,52 @@ pub fn declare(
         .operation_projection_work_budget(op, 64)
         .operation_read_entity(op, Principal::reference())
         .operation_read_entity(op, Document::reference())
-        .operation_read_field(op, PrincipalIdentityField::at("PrincipalIdentityField"))
-        .operation_read_field(op, DocumentIdentityField::at("DocumentIdentityField"))
-        .operation_read_field(op, DocumentRetentionField::at("DocumentRetentionField"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                CapabilityModel,
+                super::super::schema::Principal,
+                PrincipalFacts,
+                "PrincipalIdentityField",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                CapabilityModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                CapabilityModel,
+                Document,
+                DocumentFacts,
+                "DocumentRetentionField",
+            ),
+        )
         .operation_create(op, Document::reference())
         .operation_delete(op, Document::reference())
-        .operation_write(op, DocumentIdentityField::at("DocumentIdentityField"))
-        .operation_write(op, DocumentRetentionField::at("DocumentRetentionField"))
+        .operation_write(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                CapabilityModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                CapabilityModel,
+                Document,
+                DocumentFacts,
+                "DocumentRetentionField",
+            ),
+        )
         .application_mutation_binding::<Binding>()
 }

@@ -1,4 +1,6 @@
 use super::{TopologyModelBinding, TopologyRecords};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::application_schema::*;
 use worth_query_decl::facade::application_schema::{
     fragment, ApplicationRelationCardinality, ApplicationRelationDeletionPolicy,
@@ -35,16 +37,26 @@ impl ConsumerPrincipalBinding {
             "ConsumerPrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        ExternalPrincipalMapping,
+                        super::ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatusField::at("MappingStatusField"),
+                    select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        ExternalPrincipalMapping,
+                        super::ExternalIdentity,
+                        "MappingStatusField",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference::<Schema>(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentity::at("PrincipalIdentity"),
+                    super::storage_model::principal_identity(),
                 ),
             },
         )

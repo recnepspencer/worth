@@ -15,6 +15,7 @@ test = false
 doctest = false
 
 [dependencies]
+worth-harness = { path = "../../../../crates/worth-harness" }
 bank-domain = { workspace = true }
 bank-external-rail = { workspace = true }
 bank-server = { workspace = true }

@@ -1,5 +1,6 @@
 //! One project-scoped edit rewrites a task's filter-only notes.
 use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 
@@ -36,7 +37,7 @@ worth_query_mutation_binding!(pub Binding for EditNotes, schema Schema,
     principal PrincipalBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope ProjectKey,
-    field ProjectKey::at("ProjectKey"), value project,
+    field select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey"), value project,
 );
 
 pub struct Handler;
@@ -48,8 +49,14 @@ impl OperationHandler<Schema, Binding> for Handler {
     ) -> Result<WorthQueryInvariantMutationTarget<Schema, Task>, HandlerFailure<Denied>> {
         let project = reader.scope().clone();
         let target = (|| -> Result<_, HandlerExecutionDenial> {
-            reader.field(&project, ProjectKey::at("ProjectKey"))?;
-            let Some(task) = reader.resolve_optional_entity(TaskKey::at("TaskKey"), input.task)?
+            reader.field(
+                &project,
+                select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey"),
+            )?;
+            let Some(task) = reader.resolve_optional_entity(
+                select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"),
+                input.task,
+            )?
             else {
                 return Ok(None);
             };
@@ -58,7 +65,10 @@ impl OperationHandler<Schema, Binding> for Handler {
                 .map_err(HandlerExecutionDenial::new)?
             {
                 if relation.from().entity_id() == project.entity_id() {
-                    reader.field(&task, Notes::at("Notes"))?;
+                    reader.field(
+                        &task,
+                        select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Notes"),
+                    )?;
                     return reader.mutation_target(&task).map(Some);
                 }
             }
@@ -82,7 +92,11 @@ impl OperationHandler<Schema, Binding> for Handler {
             .map_err(HandlerExecutionDenial::new)
             .and_then(|task| {
                 writer
-                    .write_field(&task, Notes::at("Notes"), input.notes.clone())
+                    .write_field(
+                        &task,
+                        select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Notes"),
+                        input.notes.clone(),
+                    )
                     .map_err(HandlerExecutionDenial::new)
             });
         match effect {
@@ -107,13 +121,28 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Schema
                     .finish(),
             )
             .operation_projection_work_budget(operation, 32)
-            .operation_read_field(operation, ProjectKey::at("ProjectKey"))
+            .operation_read_field(
+                operation,
+                select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey"),
+            )
             .operation_read_relation(operation, Contains::reference())
-            .operation_read_field(operation, TaskKey::at("TaskKey"))
-            .operation_read_field(operation, Notes::at("Notes"))
+            .operation_read_field(
+                operation,
+                select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"),
+            )
+            .operation_read_field(
+                operation,
+                select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Notes"),
+            )
             .operation_create(operation, Project::reference())
-            .operation_write(operation, ProjectKey::at("ProjectKey"))
-            .operation_write(operation, Notes::at("Notes"))
+            .operation_write(
+                operation,
+                select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey"),
+            )
+            .operation_write(
+                operation,
+                select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Notes"),
+            )
             .application_mutation_binding::<Binding>())
     }
 }

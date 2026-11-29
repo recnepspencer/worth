@@ -1,8 +1,8 @@
 //! Operations, handlers, and producers for Directory Home optional-aspect reopen courts.
 use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
-    application_operation::*, application_schema::*, worth_query_operation_creates,
-    worth_query_operation_reads,
+    application_operation::*, application_schema::*, worth_query_operation_creates, worth_query_operation_reads,
 };
 use worth_query_host::facade::{application_contribution::*, primary_graph::*, *};
 
@@ -89,7 +89,7 @@ macro_rules! mut_binding {
             const HANDLER_IDENTITY: &'static str = $id;
             const IDEMPOTENCY_IDENTITY: &'static str = $id;
             fn scope_field() -> AnchorKey {
-                AnchorKey::at("AnchorKey")
+                select_field::<_, _, _, String, _, _>(Records, Anchor, AnchorFacts, "AnchorKey")
             }
             fn principal_binding() -> ApplicationPrincipalBindingRef<
                 OptionalAspectSchema,
@@ -108,7 +108,10 @@ macro_rules! mut_binding {
                 self
             }
             fn scope_binding(&self) -> MutScope {
-                MutScope::new(AnchorKey::at("AnchorKey"), self.key.clone())
+                MutScope::new(
+                    select_field::<_, _, _, String, _, _>(Records, Anchor, AnchorFacts, "AnchorKey"),
+                    self.key.clone(),
+                )
             }
         }
     };
@@ -128,10 +131,7 @@ mut_binding!(
     PreserveInput,
     PreserveInputBinding,
     PreserveProduce,
-    (
-        String,
-        WorthQueryInvariantMutationTarget<OptionalAspectSchema, Derived>
-    ),
+    (String, WorthQueryInvariantMutationTarget<OptionalAspectSchema, Derived>),
     PreserveOutputs,
     ApplicationQueryMutationSource<AnchorQuery>,
     "optional-aspect-reopen.preserve.v1"
@@ -151,11 +151,17 @@ impl OperationHandler<OptionalAspectSchema, InitialBinding> for Handler {
         input: &InitialInput,
         reader: &mut DecisionReader<'_, '_, '_, OptionalAspectSchema, InitialBinding>,
     ) -> Result<String, HandlerFailure<Done>> {
-        let anchor = match reader.resolve_entity(AnchorKey::at("AnchorKey"), input.key.clone()) {
+        let anchor = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(Records, Anchor, AnchorFacts, "AnchorKey"),
+            input.key.clone(),
+        ) {
             Ok(anchor) => anchor,
             Err(e) => return Err(HandlerFailure::Execution(e)),
         };
-        let selection = match reader.field(&anchor, SourceSelection::at("SourceSelection")) {
+        let selection = match reader.field(
+            &anchor,
+            select_field::<_, _, _, String, _, _>(Records, Anchor, OptionalSource, "SourceSelection"),
+        ) {
             Ok(value) => value,
             Err(e) => return Err(HandlerFailure::Execution(e)),
         };
@@ -172,8 +178,16 @@ impl OperationHandler<OptionalAspectSchema, InitialBinding> for Handler {
                 Derived::reference(),
                 WorthQueryApplicationEntityKey::new(format!("derived:{}", input.key)).unwrap(),
             )?;
-            writer.initialize_field(&derived, DerivedKey::at("DerivedKey"), input.key.clone())?;
-            writer.initialize_field(&derived, DerivedTag::at("DerivedTag"), tag)?;
+            writer.initialize_field(
+                &derived,
+                select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedKey"),
+                input.key.clone(),
+            )?;
+            writer.initialize_field(
+                &derived,
+                select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedTag"),
+                tag,
+            )?;
             writer.create_output::<BornDerived>(&derived)
         })();
         match res {
@@ -190,18 +204,18 @@ impl OperationHandler<OptionalAspectSchema, PreserveBinding> for Handler {
         &self,
         input: &PreserveInput,
         reader: &mut DecisionReader<'_, '_, '_, OptionalAspectSchema, PreserveBinding>,
-    ) -> Result<
-        (
-            String,
-            WorthQueryInvariantMutationTarget<OptionalAspectSchema, Derived>,
-        ),
-        HandlerFailure<Done>,
-    > {
-        let anchor = match reader.resolve_entity(AnchorKey::at("AnchorKey"), input.key.clone()) {
+    ) -> Result<(String, WorthQueryInvariantMutationTarget<OptionalAspectSchema, Derived>), HandlerFailure<Done>> {
+        let anchor = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(Records, Anchor, AnchorFacts, "AnchorKey"),
+            input.key.clone(),
+        ) {
             Ok(anchor) => anchor,
             Err(e) => return Err(HandlerFailure::Execution(e)),
         };
-        let selection = match reader.field(&anchor, SourceSelection::at("SourceSelection")) {
+        let selection = match reader.field(
+            &anchor,
+            select_field::<_, _, _, String, _, _>(Records, Anchor, OptionalSource, "SourceSelection"),
+        ) {
             Ok(value) => value,
             Err(e) => return Err(HandlerFailure::Execution(e)),
         };
@@ -211,7 +225,10 @@ impl OperationHandler<OptionalAspectSchema, PreserveBinding> for Handler {
             Ok(prior) => prior,
             Err(e) => return Err(HandlerFailure::Execution(e)),
         };
-        if let Err(e) = reader.field(&prior, DerivedTag::at("DerivedTag")) {
+        if let Err(e) = reader.field(
+            &prior,
+            select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedTag"),
+        ) {
             return Err(HandlerFailure::Execution(e));
         }
         let target = match reader.mutation_target(&prior) {
@@ -223,15 +240,16 @@ impl OperationHandler<OptionalAspectSchema, PreserveBinding> for Handler {
     fn build_candidate(
         &self,
         _: &PreserveInput,
-        (tag, target): (
-            String,
-            WorthQueryInvariantMutationTarget<OptionalAspectSchema, Derived>,
-        ),
+        (tag, target): (String, WorthQueryInvariantMutationTarget<OptionalAspectSchema, Derived>),
         writer: &mut CandidateWriter<'_, OptionalAspectSchema, PreserveBinding>,
     ) -> Result<Done, HandlerFailure<Done>> {
         let res = (|| {
             let derived = writer.projected_entity(&target)?;
-            writer.write_field(&derived, DerivedTag::at("DerivedTag"), tag)?;
+            writer.write_field(
+                &derived,
+                select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedTag"),
+                tag,
+            )?;
             writer.preserve_output::<KeptDerived>(&derived)
         })();
         match res {
@@ -249,11 +267,17 @@ impl OperationHandler<OptionalAspectSchema, MaterializeBinding> for Handler {
         input: &MaterializeInput,
         reader: &mut DecisionReader<'_, '_, '_, OptionalAspectSchema, MaterializeBinding>,
     ) -> Result<WorthQueryInvariantMutationTarget<OptionalAspectSchema, Anchor>, HandlerFailure<Done>> {
-        let anchor = match reader.resolve_entity(AnchorKey::at("AnchorKey"), input.key.clone()) {
+        let anchor = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(Records, Anchor, AnchorFacts, "AnchorKey"),
+            input.key.clone(),
+        ) {
             Ok(anchor) => anchor,
             Err(e) => return Err(HandlerFailure::Execution(e)),
         };
-        if let Err(e) = reader.field(&anchor, SourceContent::at("SourceContent")) {
+        if let Err(e) = reader.field(
+            &anchor,
+            select_field::<_, _, _, String, _, _>(Records, Anchor, OptionalSource, "SourceContent"),
+        ) {
             return Err(HandlerFailure::Execution(e));
         }
         match reader.mutation_target(&anchor) {
@@ -273,7 +297,7 @@ impl OperationHandler<OptionalAspectSchema, MaterializeBinding> for Handler {
             // SourceSelection unset so invalidation must come from whole-aspect presence.
             writer.write_field(
                 &anchor,
-                SourceContent::at("SourceContent"),
+                select_field::<_, _, _, String, _, _>(Records, Anchor, OptionalSource, "SourceContent"),
                 "complete-required-content".to_owned(),
             )
         })();
@@ -303,9 +327,7 @@ pub struct Demand(pub String);
 impl WorthQueryApplicationOutputDemand<OptionalAspectSchema> for Demand {
     type OutputFamily = Family;
     fn source_intent(&self) -> ReadAnchor {
-        ReadAnchor {
-            key: self.0.clone(),
-        }
+        ReadAnchor { key: self.0.clone() }
     }
 }
 pub struct InitialProducer;

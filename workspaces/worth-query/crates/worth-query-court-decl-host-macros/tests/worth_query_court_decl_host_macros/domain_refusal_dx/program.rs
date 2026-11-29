@@ -17,8 +17,7 @@ use worth_query_host::facade::{
     application_installation::ApplicationBuildIdentity,
     domain::WorthQueryInstalledApplicationSchema,
     primary_graph::*,
-    worth_query_application_contribution, worth_query_application_program,
-    WorthQueryApplicationHome, WorthQueryHomeConfig,
+    worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
 };
 
 use super::handler::ShipLotHandler;
@@ -36,7 +35,7 @@ impl ApplicationFeature<StockSchema> for StockFeature {
     const IDENTITY: &'static str = "domain-refusal.dx.feature.v1";
 }
 
-worth_query_application_contribution! {
+worth_query_application_program! {
     pub feature StockActions<StockSchema> for StockFeature => StockRuntime {
         query(ReadLotBinding) { definition: ReadLotQuery::definition(); };
         body_action(ReceiveLotBinding, LotReceived) as ReceiveLotAction {

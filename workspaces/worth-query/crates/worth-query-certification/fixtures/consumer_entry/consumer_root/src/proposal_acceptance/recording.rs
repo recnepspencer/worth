@@ -3,6 +3,7 @@ use super::schema::{
     data::{Coordinates, StoredProposal},
     *,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 
@@ -38,7 +39,7 @@ worth_query_mutation_binding!(pub Binding for RecordProposal, schema Schema,
     principal PrincipalBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope ModelName,
-    field ModelName::at("ModelName"), value model,
+    field select_field::<_, _, _, String, _, _>(ProposalRecords, Model, crate::proposal_acceptance::schema::storage_model::ModelFacts, "ModelName"), value model,
 );
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {
@@ -48,8 +49,24 @@ impl OperationHandler<Schema, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
     ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<Denial>> {
         let observed = (|| -> Result<_, HandlerExecutionDenial> {
-            let model = reader.resolve_entity(ModelName::at("ModelName"), input.model.clone())?;
-            reader.field(&model, ModelName::at("ModelName"))?;
+            let model = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    ProposalRecords,
+                    Model,
+                    crate::proposal_acceptance::schema::storage_model::ModelFacts,
+                    "ModelName",
+                ),
+                input.model.clone(),
+            )?;
+            reader.field(
+                &model,
+                select_field::<_, _, _, String, _, _>(
+                    ProposalRecords,
+                    Model,
+                    crate::proposal_acceptance::schema::storage_model::ModelFacts,
+                    "ModelName",
+                ),
+            )?;
             let id = model.entity_id();
             let coordinate = Coordinates {
                 partition: id.partition_value(),
@@ -88,14 +105,14 @@ impl OperationHandler<Schema, Binding> for Handler {
             writer
                 .initialize_field(
                     &proposal,
-                    ProposalName::at("ProposalName"),
+                    select_field::<_, _, _, String, _, _>(ProposalRecords, Proposal, crate::proposal_acceptance::schema::storage_model::ProposalFacts, "ProposalName"),
                     input.key.clone(),
                 )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
                 .initialize_field(
                     &proposal,
-                    ProposalData::at("ProposalData"),
+                    select_field::<_, _, _, StoredProposal, _, _>(ProposalRecords, Proposal, crate::proposal_acceptance::schema::storage_model::ProposalFacts, "ProposalData"),
                     input.data.clone(),
                 )
                 .map_err(HandlerExecutionDenial::new)?;
@@ -122,10 +139,34 @@ pub fn declare(
     schema
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 16)
-        .operation_read_field(op, ModelName::at("ModelName"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                ProposalRecords,
+                Model,
+                crate::proposal_acceptance::schema::storage_model::ModelFacts,
+                "ModelName",
+            ),
+        )
         .operation_create(op, Proposal::reference())
-        .operation_write(op, ProposalName::at("ProposalName"))
-        .operation_write(op, ProposalData::at("ProposalData"))
+        .operation_write(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                ProposalRecords,
+                Proposal,
+                crate::proposal_acceptance::schema::storage_model::ProposalFacts,
+                "ProposalName",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, StoredProposal, _, _>(
+                ProposalRecords,
+                Proposal,
+                crate::proposal_acceptance::schema::storage_model::ProposalFacts,
+                "ProposalData",
+            ),
+        )
         .operation_link(op, ModelProposal::reference())
         .application_mutation_binding::<Binding>()
 }

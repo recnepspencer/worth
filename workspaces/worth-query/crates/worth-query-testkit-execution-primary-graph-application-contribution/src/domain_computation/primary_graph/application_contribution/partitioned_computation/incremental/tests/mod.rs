@@ -3,6 +3,7 @@
 //! and keeps the run seal retains; a moved fact is the retained fact standing
 //! in for an older one.
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use std::sync::Arc;
 use std::sync::Mutex;
 use worth_execution::PartitionItemId;
@@ -39,8 +40,6 @@ use crate::domain_computation::primary_graph::tests::application_attempt::resolv
 use crate::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 use crate::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
 use crate::domain_computation::primary_graph::tests::fixture::Account;
-use crate::domain_computation::primary_graph::tests::fixture::AccountLabel;
-use crate::domain_computation::primary_graph::tests::fixture::AccountStatus;
 use crate::domain_computation::primary_graph::tests::fixture::authorization_world_installation::AuthorizationWorld;
 use crate::domain_computation::primary_graph::tests::fixture::IdentityExecutionSchema as Schema;
 use crate::domain_computation::primary_graph::tests::fixture::TouchAccountOperation;
@@ -100,7 +99,15 @@ impl WorthQueryPartitionedComputationOwner<Schema, Feature, Computation> for Own
     ) -> Result<Parity, WorthQueryComputationInputDenial<u32>> {
         self.calls.lock().unwrap()[1] += 1;
         if matches!(self.status, StatusRead::ItemKeys) {
-            reader.field(account, AccountStatus::at("AccountStatus"))?;
+            reader.field(
+                account,
+                select_field::<_, _, _, String, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                    Account,
+                    crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                    "AccountStatus",
+                ),
+            )?;
         }
         Ok(Parity(item.0 % self.modulus))
     }
@@ -112,11 +119,27 @@ impl WorthQueryPartitionedComputationOwner<Schema, Feature, Computation> for Own
         partition: WorthQueryComputationPartitionMembers<'_, Parity, Number>,
     ) -> Result<u64, WorthQueryComputationInputDenial<u32>> {
         self.calls.lock().unwrap()[2] += 1;
-        reader.field(account, AccountLabel::at("AccountLabel"))?;
+        reader.field(
+            account,
+            select_field::<_, _, _, String, _, _>(
+                crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                Account,
+                crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                "AccountLabel",
+            ),
+        )?;
         let parity = partition.key().0;
         let mut sum = partition.items().map(|(_, item)| item.0).sum::<u64>();
         if matches!(self.status, StatusRead::Gather(status) if status == parity) {
-            reader.field(account, AccountStatus::at("AccountStatus"))?;
+            reader.field(
+                account,
+                select_field::<_, _, _, String, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                    Account,
+                    crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                    "AccountStatus",
+                ),
+            )?;
             sum += *self.bump.lock().unwrap();
         }
         self.gathered.lock().unwrap().push(parity);

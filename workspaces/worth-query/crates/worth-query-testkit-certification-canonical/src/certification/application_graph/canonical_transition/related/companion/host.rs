@@ -1,4 +1,6 @@
 //! Ordinary installed hosts and producers used by the companion transition proof.
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use super::{super::schema::*, model::NestedValue, producer};
 pub use worth_query_testkit_document_retention::facade::document_retention_model::operator_identity::*;
 pub use worth_query_host::facade::application_installation::ApplicationBuildIdentity;
@@ -61,10 +63,23 @@ where
                     WorthQueryApplicationEntityKey::new("nested-row").unwrap(),
                 )
                 .field(
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        super::super::schema::StorageModel,
+                        super::super::schema::Document,
+                        super::super::schema::DocumentFacts,
+                        "DocumentIdentityField",
+                    ),
                     "authored-nested".to_owned(),
                 )
-                .field(DocumentValueField::at("DocumentValueField"), value),
+                .field(
+                    select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(
+                        super::super::schema::StorageModel,
+                        super::super::schema::Document,
+                        super::super::schema::DocumentFacts,
+                        "DocumentValueField",
+                    ),
+                    value,
+                ),
             )?;
             Ok(())
         },

@@ -1,5 +1,6 @@
 //! Native occurrence-owner evidence; producer entry propagation is tested separately.
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::provider_execution::program_occurrence_gate::require_occurrence_acts_through;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::provider_execution::program_occurrence_gate::resolve_occurrence_program;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_operation;
@@ -10,7 +11,6 @@ use worth_query_testkit_execution_primary_graph_application_contribution::domain
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::program_roster::rostered_program_revision;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::program_activation::seed_program_activation;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountStatus;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::TouchAccountOperation;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitDenialKind;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitDenialStage;
@@ -63,7 +63,7 @@ let principal = authenticated_principal(
                 &admission,
                 |reader, projected| {
                     reader
-                        .require_decision_field(projected, AccountStatus::at("AccountStatus"))
+                        .require_decision_field(projected, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                         .unwrap();
                 },
                 worth_execution::ExecutionAllocationPolicy::SystemAllocation,

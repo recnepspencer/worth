@@ -201,16 +201,16 @@ impl DaymarkPrincipal {
             "DaymarkPrincipal",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    ExternalIdentityValue::select_identity(),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatus::at("MappingStatus"),
+                    ExternalIdentityValue::select_status(),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentity::at("PrincipalIdentity"),
+                    PrincipalFactsValue::select_principal_id(),
                 ),
             },
         )

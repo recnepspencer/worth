@@ -2,6 +2,7 @@ pub mod clock;
 pub mod predicate;
 
 use std::sync::Arc;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 use std::time::Duration;
 
@@ -9,9 +10,8 @@ use worth_query_host::facade::{admission, declaration, domain, primary_graph};
 
 use super::contract::TemporalReadyNode;
 use super::schema::{
-    ExecuteTemporal, IntentEffectField, IntentIdentityField, IntentQueryResult,
-    TemporalExecutionEffect, TemporalExecutionNotice, TemporalHostSchema, TemporalInput,
-    TemporalIntent,
+    ExecuteTemporal, IntentQueryResult, TemporalExecutionEffect, TemporalExecutionNotice,
+    TemporalHostSchema, TemporalInput, TemporalIntent,
 };
 
 pub use clock::{ClockController, ClockSource, ExampleClock};
@@ -118,10 +118,26 @@ impl
         >,
     ) -> Result<Self::Projection, primary_graph::WorthQueryTemporalInvocationFailure> {
         reader
-            .require_decision_field(scope, IntentIdentityField::at("IntentIdentityField"))
+            .require_decision_field(
+                scope,
+                select_field::<_, _, _, String, _, _>(
+                    super::schema::TemporalModel,
+                    TemporalIntent,
+                    super::schema::IntentFacts,
+                    "IntentIdentityField",
+                ),
+            )
             .map_err(invocation_projection_failure)?;
         let identity = reader
-            .decision_field(scope, IntentIdentityField::at("IntentIdentityField"))
+            .decision_field(
+                scope,
+                select_field::<_, _, _, String, _, _>(
+                    super::schema::TemporalModel,
+                    TemporalIntent,
+                    super::schema::IntentFacts,
+                    "IntentIdentityField",
+                ),
+            )
             .map_err(invocation_projection_failure)?
             .ok_or_else(|| {
                 primary_graph::WorthQueryTemporalInvocationFailure::new(
@@ -130,7 +146,15 @@ impl
                 )
             })?;
         reader
-            .decision_field(scope, IntentEffectField::at("IntentEffectField"))
+            .decision_field(
+                scope,
+                select_field::<_, _, _, String, _, _>(
+                    super::schema::TemporalModel,
+                    TemporalIntent,
+                    super::schema::IntentFacts,
+                    "IntentEffectField",
+                ),
+            )
             .map_err(invocation_projection_failure)?;
         let target = reader.mutation_target(scope).map_err(|detail| {
             primary_graph::WorthQueryTemporalInvocationFailure::new(
@@ -156,7 +180,16 @@ impl
             .projected_entity(&target)
             .map_err(invocation_execution_failure)?;
         effects
-            .write_field(&target, IntentEffectField::at("IntentEffectField"), input.0)
+            .write_field(
+                &target,
+                select_field::<_, _, _, String, _, _>(
+                    super::schema::TemporalModel,
+                    TemporalIntent,
+                    super::schema::IntentFacts,
+                    "IntentEffectField",
+                ),
+                input.0,
+            )
             .map_err(invocation_execution_failure)?;
         effects
             .emit(

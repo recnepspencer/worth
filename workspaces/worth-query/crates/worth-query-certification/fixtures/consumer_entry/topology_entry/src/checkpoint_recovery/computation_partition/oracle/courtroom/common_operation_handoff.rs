@@ -2,6 +2,7 @@
 use super::super::super::entry_correction::EntryCorrection;
 use super::super::source_delivery::CorrectEntryAction;
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::{
     ApplicationEncodedScalarValue, TypedMutationPreconditions,
 };
@@ -54,7 +55,12 @@ mod serial {
             .preconditions(
                 TypedMutationPreconditions::new()
                     .expect_fact(
-                        BodyKey::at("BodyKey"),
+                        select_field::<_, _, _, String, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "BodyKey",
+                        ),
                         ApplicationEncodedScalarValue::try_new("wrong-original-fact".to_owned())
                             .unwrap(),
                     )
@@ -146,7 +152,12 @@ mod serial {
             .preconditions(
                 TypedMutationPreconditions::new()
                     .expect_fact(
-                        BodyKey::at("BodyKey"),
+                        select_field::<_, _, _, String, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "BodyKey",
+                        ),
                         ApplicationEncodedScalarValue::try_new(SCOPE.to_owned()).unwrap(),
                     )
                     .expect("declared retained body-key precondition"),

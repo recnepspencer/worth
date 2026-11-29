@@ -152,15 +152,19 @@ async fn callback_settled_cancellation_survives_late_exact_duplicate() {
             )
         });
         match denied {
-            Err(BankApprovedPaymentWorkflowError::Advance(
-                WorthQueryWorkflowAdvancePreparationDenial::TransitionPreparation(
+            Err(BankApprovedPaymentWorkflowError::Advance(cause)) => {
+                let WorthQueryWorkflowAdvancePreparationDenial::TransitionPreparation(
                     WorkflowTransitionPreparationDenial::Attempt(attempt),
-                ),
-            )) => assert_eq!(
-                attempt.kind(),
-                WorthQueryApplicationAttemptDenialKind::WorkflowInstanceCancelled,
-                "duplicate callback cannot reopen a cancelled instance"
-            ),
+                ) = cause.as_ref()
+                else {
+                    panic!("expected the workflow attempt refusal");
+                };
+                assert_eq!(
+                    attempt.kind(),
+                    WorthQueryApplicationAttemptDenialKind::WorkflowInstanceCancelled,
+                    "duplicate callback cannot reopen a cancelled instance"
+                );
+            }
             other => panic!("cancelled instance must name its terminal denial: {other:?}"),
         }
         let after_duplicate = tokio::task::block_in_place(|| {

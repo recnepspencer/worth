@@ -4,6 +4,7 @@
 //! current.
 use super::super::named_read::grouped_member;
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::primary_graph::WorthQueryObservedSource;
 use worth_query_host::facade::runtime::ExecutionAllocationPolicy;
 use GroupRole::{Host, Member as Plain};
@@ -15,7 +16,7 @@ pub struct ObserveGrouped {
 }
 worth_query_structured_value_binding!(pub Input for ObserveGrouped { identity: "persistent-naming.observe-grouped.v1" });
 worth_query_operation!(pub ObserveGroupedOp for Schema, input Input; access {
-    read_fields: [MemberKey::at("MemberKey")];
+    read_fields: [select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey")];
 });
 
 pub struct Binding;
@@ -43,10 +44,11 @@ impl ApplicationMutationBinding<Schema> for Binding {
     const IDENTITY: &'static str = "persistent-naming.observe-grouped.v1";
     const HANDLER_IDENTITY: &'static str = "persistent-naming.observe-grouped-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "persistent-naming.observe-grouped-key.v1";
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        Schema,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::Program;
     fn scope_field() -> MemberKey {
-        MemberKey::at("MemberKey")
+        select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -73,7 +75,10 @@ impl ApplicationMutationIntent<Schema> for ObserveGrouped {
         self
     }
     fn scope_binding(&self) -> ApplicationMutationFieldScope<MemberKey> {
-        ApplicationMutationFieldScope::new(MemberKey::at("MemberKey"), self.key.clone())
+        ApplicationMutationFieldScope::new(
+            select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"),
+            self.key.clone(),
+        )
     }
 }
 
@@ -197,7 +202,9 @@ fn envelope_after_regroup(
     source: &WorthQueryObservedSource<grouped_member::Query>,
 ) -> String {
     let funding = worth_query_host::facade::historical_cursor::SerialRequest::from_memory(
-        worth_query_host::facade::historical_cursor::SerialMemoryBudget::new(Some(256 * 1024 * 1024)),
+        worth_query_host::facade::historical_cursor::SerialMemoryBudget::new(Some(
+            256 * 1024 * 1024,
+        )),
         worth_query_host::facade::historical_cursor::CancellationSource::new().token(),
         None,
     );
@@ -217,16 +224,16 @@ fn envelope_after_regroup(
     let regroup = super::super::outputs::sculpt::Intent {
         token: format!("{token}-regroup"),
     };
-    envelope
-        .push_stage::<ApplicationNoOutputGraph, _>(regroup);
-    envelope
-        .push_stage_with_source::<ApplicationNoOutputGraph, _, _>(
-            ObserveGrouped { key: "x".into() },
-            source.clone(),
-        );
+    envelope.push_stage::<ApplicationNoOutputGraph, _>(regroup);
+    envelope.push_stage_with_source::<ApplicationNoOutputGraph, _, _>(
+        ObserveGrouped { key: "x".into() },
+        source.clone(),
+    );
     format!(
         "{:?}",
-        envelope.execute_performed(worth_query_host::facade::historical_cursor::ExecutionRequest::serial(&funding))
+        envelope.execute_performed(
+            worth_query_host::facade::historical_cursor::ExecutionRequest::serial(&funding)
+        )
     )
 }
 

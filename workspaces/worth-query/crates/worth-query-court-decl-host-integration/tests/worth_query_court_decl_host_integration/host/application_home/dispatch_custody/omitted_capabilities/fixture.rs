@@ -1,6 +1,7 @@
 //! Minimal external and inbound schema fixture for omitted capability admission tests.
 use std::num::NonZeroU64;
 use worth_foundational::facade::{BoundaryProtocolIdentity, BoundaryProtocolVersion};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*,
     application_schema::{
@@ -8,23 +9,21 @@ use worth_query_decl::facade::{
         *,
     },
     authentication::{WorthQueryExternalPrincipalIdentity, WorthQueryPrincipalMappingStatus},
-    worth_query_effect, worth_query_operation, worth_query_operation_emits,
-    worth_query_operation_reads, worth_query_operation_writes,
-    worth_query_structured_value_binding,
+    worth_query_effect, worth_query_operation, worth_query_operation_emits, worth_query_operation_reads,
+    worth_query_operation_writes, worth_query_structured_value_binding,
 };
 use worth_query_host::facade::{
     domain::WorthQueryInstalledApplicationSchema,
     primary_graph::{
-        WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
-        WorthQueryApplicationPrincipalKey, WorthQueryInvariantMutationTarget,
-        WorthQueryPrimaryGraphBootstrap, WorthQueryPrimaryGraphInstallationDenial,
+        WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed, WorthQueryApplicationPrincipalKey,
+        WorthQueryInvariantMutationTarget, WorthQueryPrimaryGraphBootstrap, WorthQueryPrimaryGraphInstallationDenial,
     },
 };
 use worth_query_testkit_host::facade::host::application_home::{
     native_mutation::{BalanceDenialBinding, BalanceValueBinding},
     schema::{
-        Account, AccountIdentity, ExternalIdentity, ExternalMapping, HomeRecords, MappingTarget,
-        Principal, PrincipalIdentity,
+        Account, AccountIdentity, ExternalIdentity, ExternalMapping, HomeRecords, MappingTarget, Principal,
+        PrincipalIdentity,
     },
 };
 
@@ -43,8 +42,7 @@ impl Fragment for OmittedSchema {
 impl ApplicationSchema for OmittedSchema {
     const OWNER: &'static str = "host_omitted_external_capability_test";
     const NAME: &'static str = <Self as Fragment>::NAME;
-    fn declaration(
-    ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
+    fn declaration() -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
         fragment::declare(Self)
     }
 }
@@ -54,43 +52,41 @@ impl ApplicationSchemaComposition for OmittedSchema {
 
 pub(super) struct OmittedIdentityBinding;
 impl OmittedIdentityBinding {
-    pub(super) fn reference() -> ApplicationPrincipalBindingRef<
-        OmittedSchema,
-        Self,
-        ExternalMapping,
-        Principal,
-        u64,
-        U64ApplicationValueBinding,
-    > {
+    pub(super) fn reference(
+    ) -> ApplicationPrincipalBindingRef<OmittedSchema, Self, ExternalMapping, Principal, u64, U64ApplicationValueBinding>
+    {
         ApplicationPrincipalBindingRef::from_requirements(
             "OmittedIdentityBinding",
             ApplicationPrincipalBindingRequirements {
-                mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    FieldSelection::<
-                        HomeRecords,
-                        ExternalMapping,
-                        ExternalIdentity,
-                        WorthQueryExternalPrincipalIdentity,
-                    >::at("ExternalIdentityField"),
-                ),
-                mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    FieldSelection::<
-                        HomeRecords,
-                        ExternalMapping,
-                        ExternalIdentity,
-                        WorthQueryPrincipalMappingStatus,
-                    >::at("MappingStatusField"),
-                ),
+                mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(FieldSelection::<
+                    HomeRecords,
+                    ExternalMapping,
+                    ExternalIdentity,
+                    WorthQueryExternalPrincipalIdentity,
+                >::at(
+                    "ExternalIdentityField"
+                )),
+                mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(FieldSelection::<
+                    HomeRecords,
+                    ExternalMapping,
+                    ExternalIdentity,
+                    WorthQueryPrincipalMappingStatus,
+                >::at(
+                    "MappingStatusField"
+                )),
                 target: ApplicationPrincipalTargetRequirement::from_relation(fragment::relation(
                     HomeRecords,
                     ExternalMapping,
                     MappingTarget,
                 )),
-                principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    FieldSelection::<HomeRecords, Principal, PrincipalIdentity, u64>::at(
-                        "PrincipalIdentityField",
-                    ),
-                ),
+                principal_identity: ApplicationPrincipalIdentityRequirement::from_field(FieldSelection::<
+                    HomeRecords,
+                    Principal,
+                    PrincipalIdentity,
+                    u64,
+                >::at(
+                    "PrincipalIdentityField"
+                )),
             },
         )
     }
@@ -98,10 +94,7 @@ impl OmittedIdentityBinding {
 impl Registration<OmittedSchema> for OmittedIdentityBinding {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<OmittedSchema>,
-    ) -> Result<
-        ApplicationSchemaDeclarationBuilder<OmittedSchema>,
-        ApplicationSchemaDeclarationDenial,
-    > {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<OmittedSchema>, ApplicationSchemaDeclarationDenial> {
         Ok(builder.principal_binding(Self::reference()))
     }
 }
@@ -128,26 +121,31 @@ worth_query_operation_emits!(OmittedNotifyOp => [OmittedNoticeEffect]);
 impl Registration<OmittedSchema> for OmittedNotifyOp {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<OmittedSchema>,
-    ) -> Result<
-        ApplicationSchemaDeclarationBuilder<OmittedSchema>,
-        ApplicationSchemaDeclarationDenial,
-    > {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<OmittedSchema>, ApplicationSchemaDeclarationDenial> {
         let op = Self::reference();
         Ok(builder
             .operation(
                 op.definition()
                     .external_effect(
                         OmittedNoticeEffect::reference(),
-                        WorthQueryExternalEffectCorrelationFamily::new("omitted-notify-family")
-                            .unwrap(),
+                        WorthQueryExternalEffectCorrelationFamily::new("omitted-notify-family").unwrap(),
                     )
                     .no_aftermath()
                     .finish(),
             )
             .operation_projection_work_budget(op, 4)
-            .operation_read_field(op, Number::at("AccountNumber"))
-            .operation_read_field(op, Balance::at("Balance"))
-            .operation_write(op, Balance::at("Balance"))
+            .operation_read_field(
+                op,
+                select_field::<_, _, _, String, _, _>(HomeRecords, Account, AccountIdentity, "AccountNumber"),
+            )
+            .operation_read_field(
+                op,
+                select_field::<_, _, _, u64, _, _>(HomeRecords, Account, AccountIdentity, "Balance"),
+            )
+            .operation_write(
+                op,
+                select_field::<_, _, _, u64, _, _>(HomeRecords, Account, AccountIdentity, "Balance"),
+            )
             .operation_emit(op, OmittedNoticeEffect::reference()))
     }
 }
@@ -157,10 +155,7 @@ worth_query_operation_emits!(PartialInboundOp => [OmittedNoticeEffect]);
 impl Registration<OmittedSchema> for PartialInboundOp {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<OmittedSchema>,
-    ) -> Result<
-        ApplicationSchemaDeclarationBuilder<OmittedSchema>,
-        ApplicationSchemaDeclarationDenial,
-    > {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<OmittedSchema>, ApplicationSchemaDeclarationDenial> {
         let op = Self::reference();
         let n = |v| NonZeroU64::new(v).unwrap();
         let inbound = ApplicationInboundOccurrenceBinding::new(
@@ -188,8 +183,7 @@ impl Registration<OmittedSchema> for PartialInboundOp {
                 op.definition()
                     .external_effect_with_inbound(
                         OmittedNoticeEffect::reference(),
-                        WorthQueryExternalEffectCorrelationFamily::new("omitted-inbound-family")
-                            .unwrap(),
+                        WorthQueryExternalEffectCorrelationFamily::new("omitted-inbound-family").unwrap(),
                         inbound,
                     )
                     .no_aftermath()
@@ -226,7 +220,7 @@ impl ApplicationMutationBinding<OmittedSchema> for OmittedNotifyBinding {
     const HANDLER_IDENTITY: &'static str = "worth.query.host.omitted.notify-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.host.omitted.notify-command.v1";
     fn scope_field() -> Number {
-        Number::at("AccountNumber")
+        select_field::<_, _, _, String, _, _>(HomeRecords, Account, AccountIdentity, "AccountNumber")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         OmittedSchema,
@@ -242,10 +236,7 @@ impl ApplicationMutationBinding<OmittedSchema> for OmittedNotifyBinding {
 impl Registration<OmittedSchema> for OmittedNotifyBinding {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<OmittedSchema>,
-    ) -> Result<
-        ApplicationSchemaDeclarationBuilder<OmittedSchema>,
-        ApplicationSchemaDeclarationDenial,
-    > {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<OmittedSchema>, ApplicationSchemaDeclarationDenial> {
         Ok(builder.application_mutation_binding::<Self>())
     }
 }
@@ -276,7 +267,7 @@ impl ApplicationMutationBinding<OmittedSchema> for PartialInboundBinding {
     const HANDLER_IDENTITY: &'static str = "worth.query.host.omitted.inbound-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.host.omitted.inbound-command.v1";
     fn scope_field() -> Number {
-        Number::at("AccountNumber")
+        select_field::<_, _, _, String, _, _>(HomeRecords, Account, AccountIdentity, "AccountNumber")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         OmittedSchema,
@@ -292,10 +283,7 @@ impl ApplicationMutationBinding<OmittedSchema> for PartialInboundBinding {
 impl Registration<OmittedSchema> for PartialInboundBinding {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<OmittedSchema>,
-    ) -> Result<
-        ApplicationSchemaDeclarationBuilder<OmittedSchema>,
-        ApplicationSchemaDeclarationDenial,
-    > {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<OmittedSchema>, ApplicationSchemaDeclarationDenial> {
         Ok(builder.application_mutation_binding::<Self>())
     }
 }
@@ -308,7 +296,10 @@ impl ApplicationMutationIntent<OmittedSchema> for OmittedNotifyIntent {
         &self.0
     }
     fn scope_binding(&self) -> Scope {
-        Scope::new(Number::at("AccountNumber"), "account-001".to_owned())
+        Scope::new(
+            select_field::<_, _, _, String, _, _>(HomeRecords, Account, AccountIdentity, "AccountNumber"),
+            "account-001".to_owned(),
+        )
     }
 }
 
@@ -320,7 +311,10 @@ impl ApplicationMutationIntent<OmittedSchema> for PartialInboundIntent {
         &self.0
     }
     fn scope_binding(&self) -> Scope {
-        Scope::new(Number::at("AccountNumber"), "account-001".to_owned())
+        Scope::new(
+            select_field::<_, _, _, String, _, _>(HomeRecords, Account, AccountIdentity, "AccountNumber"),
+            "account-001".to_owned(),
+        )
     }
 }
 
@@ -328,9 +322,7 @@ pub(super) fn seed(
     graph: &mut WorthQueryPrimaryGraphBootstrap<OmittedSchema>,
     schema: &WorthQueryInstalledApplicationSchema<OmittedSchema>,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
-    let binding = schema
-        .principal_binding(OmittedIdentityBinding::reference())
-        .unwrap();
+    let binding = schema.principal_binding(OmittedIdentityBinding::reference()).unwrap();
     graph.bind_principal(
         &binding,
         WorthQueryApplicationPrincipalKey::new("host-principal").unwrap(),
@@ -343,8 +335,14 @@ pub(super) fn seed(
             fragment::entity(HomeRecords, Account),
             WorthQueryApplicationEntityKey::new("account-row").unwrap(),
         )
-        .field(Number::at("AccountNumber"), "account-001".to_owned())
-        .field(Balance::at("Balance"), 7_u64),
+        .field(
+            select_field::<_, _, _, String, _, _>(HomeRecords, Account, AccountIdentity, "AccountNumber"),
+            "account-001".to_owned(),
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(HomeRecords, Account, AccountIdentity, "Balance"),
+            7_u64,
+        ),
     )?;
     Ok(())
 }

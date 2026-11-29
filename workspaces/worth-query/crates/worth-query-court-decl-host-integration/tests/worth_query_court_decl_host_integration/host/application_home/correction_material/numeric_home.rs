@@ -1,6 +1,8 @@
 //! Shared Directory Home builders for NumericSchema correction kill courts.
 //! Uses a Directory-admissible contribution without the testkit's MemoryOnly wake rules.
 pub(in crate::host) mod contribution;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use self::contribution::DirectoryNumericContribution;
 use super::*;
 use worth_query_decl::facade::{application_program::*, authentication::*};
@@ -107,26 +109,26 @@ pub(in crate::host) fn seed_numbers(
                 Number::reference(),
                 WorthQueryApplicationEntityKey::new(key).unwrap(),
             )
-            .field(Key::at("Key"), key.to_owned())
-            .field(Primary::at("Primary"), Counter(5_u64))
-            .field(Secondary::at("Secondary"), 7_u64)
-            .field(ReadEnabled::at("ReadEnabled"), true)
-            .field(Ceiling::at("Ceiling"), 100_u64)
-            .field(Calculated::at("Calculated"), 0_u64)
+            .field(select_field::<_, _, _, String, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumberFacts, "Key"), key.to_owned())
+            .field(select_field::<_, _, _, <Primary as RecordSelection>::Value, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumberFacts, "Primary"), Counter(5_u64))
+            .field(select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumberFacts, "Secondary"), 7_u64)
+            .field(select_field::<_, _, _, bool, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumberFacts, "ReadEnabled"), true)
+            .field(select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumberFacts, "Ceiling"), 100_u64)
+            .field(select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumberFacts, "Calculated"), 0_u64)
             .field(
-                model::write_admission::Binary::at("Binary"),
+                select_field::<_, _, _, <model::write_admission::Binary as RecordSelection>::Value, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::write_admission::WriteFacts, "Binary"),
                 BinaryCounter(5_u64),
             )
             .field(
-                model::write_admission::Canonical::at("Canonical"),
+                select_field::<_, _, _, <model::write_admission::Canonical as RecordSelection>::Value, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::write_admission::WriteFacts, "Canonical"),
                 model::write_admission::CanonicalCounter(5),
             )
             .field(
-                model::write_admission::Delegated::at("Delegated"),
+                select_field::<_, _, _, <model::write_admission::Delegated as RecordSelection>::Value, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::write_admission::WriteFacts, "Delegated"),
                 DelegatedCounter(5_u64),
             )
             .field(
-                model::composite_definition_model::DefinitionRevision::at("DefinitionRevision"),
+                select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::composite_definition_model::DefinitionRevisionFacts, "DefinitionRevision"),
                 5_u64,
             ),
         )?;

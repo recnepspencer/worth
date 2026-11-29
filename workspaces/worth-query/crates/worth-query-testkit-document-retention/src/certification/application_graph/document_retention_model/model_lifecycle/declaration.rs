@@ -1,5 +1,6 @@
 use super::super::workflow::operation_authorization;
 use super::super::{schema::*, workflow::WorkflowDocumentOwner};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*, application_schema::*, worth_query_mutation_binding,
     worth_query_operation, worth_query_operation_creates, worth_query_operation_deletes,
@@ -58,24 +59,49 @@ pub fn declare(
         .operation_read_entity(operation, Principal::reference())
         .operation_read_field(
             operation,
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
         )
         .operation_read_field(
             operation,
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(
+                RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentRetentionField",
+            ),
         )
         .operation_read_field(
             operation,
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, u64, _, _>(
+                RetentionModel,
+                Principal,
+                PrincipalFacts,
+                "PrincipalIdentityField",
+            ),
         )
         .operation_read_relation(operation, WorkflowDocumentOwner::reference())
         .operation_write(
             operation,
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
         )
         .operation_write(
             operation,
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(
+                RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentRetentionField",
+            ),
         )
         .operation_create(operation, Document::reference())
         .operation_delete(operation, Document::reference())
@@ -99,7 +125,7 @@ worth_query_mutation_binding!(
     principal DocumentPrincipalBinding, mapping ExternalMapping, principal_entity Principal,
         principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DocumentIdentityField,
-    field DocumentIdentityField::at("DocumentIdentityField"), value context,
+    field select_field::<_, _, _, String, _, _>(RetentionModel, Document, DocumentFacts, "DocumentIdentityField"), value context,
 );
 #[derive(Clone)]
 pub struct ModelLifecycleIntent {
@@ -114,7 +140,12 @@ impl ApplicationMutationIntent<DocumentRetentionSchema> for ModelLifecycleIntent
         &self,
     ) -> <Self::Binding as ApplicationMutationBinding<DocumentRetentionSchema>>::ScopeBinding {
         ApplicationMutationFieldScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.input.context.clone(),
         )
     }

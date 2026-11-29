@@ -4,6 +4,7 @@ pub use super::super::{
     schema::*,
 };
 pub use super::declaration::*;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 
 pub use worth_query_host::facade::{
     declaration::{application_operation::*, application_schema::*},
@@ -30,8 +31,10 @@ pub struct CreateBinding<const MODE: u64>;
 impl<const MODE: u64> ApplicationMutationBinding<DocumentRetentionSchema<MODE>>
     for CreateBinding<MODE>
 {
-    const WORKFLOW_POSTURE: worth_query_host::facade::declaration::application_operation::WorkflowPosture<DocumentRetentionSchema<MODE>> =
-        worth_query_host::facade::declaration::application_operation::WorkflowPosture::Program;
+    const WORKFLOW_POSTURE:
+        worth_query_host::facade::declaration::application_operation::WorkflowPosture<
+            DocumentRetentionSchema<MODE>,
+        > = worth_query_host::facade::declaration::application_operation::WorkflowPosture::Program;
     type Input = CreateInput;
     type InputBinding = CreateInputBinding;
     type Result = ();
@@ -54,7 +57,7 @@ impl<const MODE: u64> ApplicationMutationBinding<DocumentRetentionSchema<MODE>>
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.body-court.create-command.v1";
 
     fn scope_field() -> TenantIdentity {
-        TenantIdentity::at("TenantIdentity")
+        select_field::<_, _, _, u64, _, _>(BodyModel, Tenant, TenantFacts, "TenantIdentity")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         DocumentRetentionSchema<MODE>,
@@ -78,6 +81,9 @@ impl<const MODE: u64> ApplicationMutationIntent<DocumentRetentionSchema<MODE>> f
         &self,
     ) -> <Self::Binding as ApplicationMutationBinding<DocumentRetentionSchema<MODE>>>::ScopeBinding
     {
-        ApplicationMutationFieldScope::new(TenantIdentity::at("TenantIdentity"), self.0.tenant)
+        ApplicationMutationFieldScope::new(
+            select_field::<_, _, _, u64, _, _>(BodyModel, Tenant, TenantFacts, "TenantIdentity"),
+            self.0.tenant,
+        )
     }
 }

@@ -1,4 +1,5 @@
 //! Native graph values drive item edits, routing and membership without an invoice.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::application_contribution::partitioned_computation::incremental::tests::worker_only::*;
 use std::collections::BTreeMap;
 use worth_query_declaration::facade::application_schema::ApplicationScalarValueBinding;
@@ -27,7 +28,7 @@ impl WorthQueryPartitionedComputationOwner<Schema, Feature, Computation> for Sou
     ) -> Result<WorthQueryComputationPartitionPlan<Number>, WorthQueryComputationInputDenial<u32>>
     {
         let source = reader
-            .field(input, AccountLabel::at("AccountLabel"))?
+            .field(input, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"))?
             .expect("seeded authored label");
         Ok(WorthQueryComputationPartitionPlan::keyed(
             source.chars().enumerate().map(|(index, character)| {
@@ -110,7 +111,7 @@ fn native_value_key_and_membership_edits_carry_unaffected_partitions() {
         ("urimary", vec![0]),    // remove that member
         ("urimar", vec![1]),     // remove an odd member
     ] {
-        let field = AccountLabel::at("AccountLabel");
+        let field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
         let locator = (*(*(*(*world.application.runtime_for_test()).primary_provider_for_test())
             .graph_for_test())
         .layout_for_test())

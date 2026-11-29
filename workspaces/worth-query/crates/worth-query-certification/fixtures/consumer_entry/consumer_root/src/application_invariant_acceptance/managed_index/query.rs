@@ -1,5 +1,7 @@
 //! Source ordering and Parent final refinement remain ordinary authored queries.
 use super::{prefix::PrefixIndex, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{application_query::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationProjection, WorthQueryApplicationProjectionDenial,
@@ -31,13 +33,27 @@ worth_query_portable_type!(NameSlot => "managed-catalog.name-slot.v1");
 worth_query_portable_type!(EnabledSlot => "managed-catalog.enabled-slot.v1");
 
 pub fn identity<Q>() -> ApplicationQueryResultFieldRef<Q, IdentitySlot, Catalog, ItemIdentity> {
-    ApplicationQueryResultFieldRef::new("identity", ItemIdentity::at("ItemIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "identity",
+        select_field::<_, _, _, String, _, _>(CatalogRecords, Item, ItemFacts, "ItemIdentity"),
+    )
 }
 pub fn name<Q>() -> ApplicationQueryResultFieldRef<Q, NameSlot, Catalog, ItemName> {
-    ApplicationQueryResultFieldRef::new("name", ItemName::at("ItemName"))
+    ApplicationQueryResultFieldRef::new(
+        "name",
+        select_field::<_, _, _, <ItemName as RecordSelection>::Value, _, _>(
+            CatalogRecords,
+            Item,
+            ItemFacts,
+            "ItemName",
+        ),
+    )
 }
 pub fn enabled<Q>() -> ApplicationQueryResultFieldRef<Q, EnabledSlot, Catalog, ItemEnabled> {
-    ApplicationQueryResultFieldRef::new("enabled", ItemEnabled::at("ItemEnabled"))
+    ApplicationQueryResultFieldRef::new(
+        "enabled",
+        select_field::<_, _, _, bool, _, _>(CatalogRecords, Item, ItemFacts, "ItemEnabled"),
+    )
 }
 pub(super) fn base<Q: ApplicationQueryMarkerIdentity<Catalog, ResultBinding = ResultBinding>>(
     reference: ApplicationQueryReference<Catalog, Q, Parameters, ItemRow, Directory>,
@@ -87,7 +103,12 @@ pub fn guarded_source_definition(
             ApplicationQueryRootPath::from(Directory::reference())
                 .forward(Contains::reference())
                 .where_equal(
-                    ItemEnabled::at("ItemEnabled"),
+                    select_field::<_, _, _, bool, _, _>(
+                        CatalogRecords,
+                        Item,
+                        ItemFacts,
+                        "ItemEnabled",
+                    ),
                     ApplicationEncodedScalarValue::try_new(enabled).unwrap(),
                 )
                 .expect("record field contract"),
@@ -105,7 +126,10 @@ pub fn prefix_definition(
     )
     .managed_index(PrefixIndex::reference(), probe())
     .parameter(enabled_parameter())
-    .where_equal(ItemEnabled::at("ItemEnabled"), enabled_parameter())
+    .where_equal(
+        select_field::<_, _, _, bool, _, _>(CatalogRecords, Item, ItemFacts, "ItemEnabled"),
+        enabled_parameter(),
+    )
     .order_by(identity(), ApplicationQueryOrderingDirection::Ascending)
 }
 impl<Q: ApplicationQueryMarkerIdentity<Catalog>> WorthQueryApplicationProjection<Catalog, Q>
@@ -166,7 +190,7 @@ worth_query_query_binding!(pub SourceBinding for ReadSource, schema Catalog,
     result ResultBinding, principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value source_scope, limits results super::SOURCE_MAX_RESULTS
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value source_scope, limits results super::SOURCE_MAX_RESULTS
 );
 worth_query_query_binding!(pub PrefixBinding for FindPrefix, schema Catalog,
     identity "managed-catalog.prefix-binding.v1", input PrefixInputBinding,
@@ -177,7 +201,7 @@ worth_query_query_binding!(pub PrefixBinding for FindPrefix, schema Catalog,
     result ResultBinding, principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value prefix_scope, limits results 16
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value prefix_scope, limits results 16
 );
 // A genuine second nominal binding to the same compiled Parent Query.
 worth_query_query_binding!(pub PrefixAliasBinding for FindPrefixAlias, schema Catalog,
@@ -189,5 +213,5 @@ worth_query_query_binding!(pub PrefixAliasBinding for FindPrefixAlias, schema Ca
     result ResultBinding, principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value FindPrefixAlias::scope, limits results 16
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value FindPrefixAlias::scope, limits results 16
 );

@@ -4,6 +4,8 @@ use bank_domain::schema::{
     ApprovePayment, ApprovePaymentOperation, InitiateBusinessPayment,
     InitiateBusinessPaymentOperation, RejectPayment, RejectPaymentOperation,
 };
+use bank_domain::schema::{PaymentRecords, Posting, PostingValue};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use super::bounded::{BoundedProjectionState, BusinessEntity, PaymentEntity, ProjectionReader};
 use super::{account_balance::validated_account_balance, BankProjectionDenial};
@@ -41,7 +43,14 @@ pub(crate) fn project_payment_approval<const MUTABLE: bool>(
         accounts.source_revision(),
         reader.summarize_exclusive_incoming(
             bank_domain::schema::PostingAccount::reference(),
-            bank_domain::schema::PostingAmount::at("PostingAmount"),
+            select_field::<
+                _,
+                _,
+                _,
+                <bank_domain::schema::PostingAmount as RecordSelection>::Value,
+                _,
+                _,
+            >(PaymentRecords, Posting, PostingValue, "PostingAmount"),
             accounts.source(),
         )?,
     )?;

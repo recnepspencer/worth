@@ -1,4 +1,6 @@
 //! A completed real operation read cannot commit past a competing source publication.
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::*;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::installation::OptionalSchema as Schema;
 use std::time::Duration;
@@ -34,7 +36,7 @@ fn absent_aspect_read_stales_when_other_field_materializes_before_commit() {
             let source = selected
                 .resolve_entity(
                     &phase,
-                    BodyKey::at("BodyKey"),
+                    select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
                     crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::installation::ANCHOR.to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -62,7 +64,7 @@ fn absent_aspect_read_stales_when_other_field_materializes_before_commit() {
                     |reader, root| {
                         assert_eq!(
                             reader
-                                .decision_field(root, SourceSelection::at("SourceSelection"))
+                                .decision_field(root, select_field::<_, _, _, <SourceSelection as RecordSelection>::Value, _, _>(TopologyRecords, Body, SourceNotes, "SourceSelection"))
                                 .unwrap(),
                             None
                         );
@@ -71,7 +73,7 @@ fn absent_aspect_read_stales_when_other_field_materializes_before_commit() {
                             reader
                                 .decision_field_with_predecode_admission_for_test(
                                     root,
-                                    SourceSelection::at("SourceSelection"),
+                                    select_field::<_, _, _, <SourceSelection as RecordSelection>::Value, _, _>(TopologyRecords, Body, SourceNotes, "SourceSelection"),
                                     |_, _| {
                                         called.set(true);
                                         Ok::<_, ()>(())

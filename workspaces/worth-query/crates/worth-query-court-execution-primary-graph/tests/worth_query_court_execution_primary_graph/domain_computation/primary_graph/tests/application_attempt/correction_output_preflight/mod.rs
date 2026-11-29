@@ -1,4 +1,5 @@
 //! Owner logic only: public correction courts separately prove actual source material.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::*;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::product_operation::correction_source::material::finish_derivation;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::product_operation::correction_source::material::source_outputs::read_checked;
@@ -53,7 +54,8 @@ impl ApplicationMutationBinding<S> for CreatedSource {
     const IDENTITY: &'static str = "correction-output.preflight-source.v1";
     const HANDLER_IDENTITY: &'static str = Base::HANDLER_IDENTITY;
     const IDEMPOTENCY_IDENTITY: &'static str = Base::IDEMPOTENCY_IDENTITY;
-    const WORKFLOW_POSTURE: worth_query_declaration::facade::application_operation::WorkflowPosture<S> =
+    const WORKFLOW_POSTURE:
+        worth_query_declaration::facade::application_operation::WorkflowPosture<S> =
         Base::WORKFLOW_POSTURE;
     fn scope_field() -> AccountStatus {
         Base::scope_field()
@@ -155,7 +157,19 @@ impl fragment::Record<AccountPolicyValue> for HostileBindings {
     }
 }
 pub fn field() -> ApplicationCorrectionOutputField<S> {
-    ApplicationCorrectionOutput::<CreatedSource, Created>::field(AccountStatus::at("AccountStatus"))
+    ApplicationCorrectionOutput::<CreatedSource, Created>::field(select_field::<
+        _,
+        _,
+        _,
+        String,
+        _,
+        _,
+    >(
+        ExecutionRecords,
+        Account,
+        AccountPolicy,
+        "AccountStatus",
+    ))
 }
 pub fn other_codec() -> ApplicationCorrectionOutputField<S> {
     ApplicationCorrectionOutput::<CreatedSource, Created>::field(FieldSelection::<
@@ -181,9 +195,19 @@ fn correction_output_preflight_checks_source_manifest_and_native_codec() {
         validate_witness(TypeId::of::<Base>(), &manifest, catalog, &field),
         Err(D::ForeignWitness)
     ));
-    let undeclared = ApplicationCorrectionOutput::<CreatedSource, Created>::field(
-        AccountLabel::at("AccountLabel"),
-    );
+    let undeclared = ApplicationCorrectionOutput::<CreatedSource, Created>::field(select_field::<
+        _,
+        _,
+        _,
+        String,
+        _,
+        _,
+    >(
+        ExecutionRecords,
+        Account,
+        AccountPolicy,
+        "AccountLabel",
+    ));
     assert!(matches!(
         validate_witness(source, &manifest, catalog, &undeclared),
         Err(D::UndeclaredField)

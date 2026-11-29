@@ -6,6 +6,8 @@ use worth_query_declaration::facade::application_query::ApplicationQueryLaneElig
 use worth_query_declaration::facade::application_query::ApplicationQueryOptionalResultFieldRef;
 use worth_query_declaration::facade::application_query::ApplicationQueryResultFieldRef;
 use worth_query_declaration::facade::application_query::ApplicationQueryResultShapeBuilder;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_declaration::worth_query_application_query;
 
 use crate::domain_computation::primary_graph::tests::fixture::application_queries::AccountSummaryParameters;
@@ -121,7 +123,15 @@ pub fn account() -> ApplicationQueryResultFieldRef<
     IdentityExecutionSchema,
     AccountIdentity,
 > {
-    ApplicationQueryResultFieldRef::new("account", AccountIdentity::at("AccountIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "account",
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountIdentity",
+        ),
+    )
 }
 
 pub fn note() -> ApplicationQueryOptionalResultFieldRef<
@@ -130,7 +140,15 @@ pub fn note() -> ApplicationQueryOptionalResultFieldRef<
     IdentityExecutionSchema,
     AccountNote,
 > {
-    ApplicationQueryOptionalResultFieldRef::new("note", AccountNote::at("AccountNote"))
+    ApplicationQueryOptionalResultFieldRef::new(
+        "note",
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountNote",
+        ),
+    )
 }
 
 pub fn score() -> ApplicationQueryOptionalResultFieldRef<
@@ -139,7 +157,15 @@ pub fn score() -> ApplicationQueryOptionalResultFieldRef<
     IdentityExecutionSchema,
     AccountScore,
 > {
-    ApplicationQueryOptionalResultFieldRef::new("score", AccountScore::at("AccountScore"))
+    ApplicationQueryOptionalResultFieldRef::new(
+        "score",
+        select_field::<_, _, _, u64, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountScore",
+        ),
+    )
 }
 
 pub fn annotation() -> ApplicationQueryOptionalResultFieldRef<
@@ -150,6 +176,11 @@ pub fn annotation() -> ApplicationQueryOptionalResultFieldRef<
 > {
     ApplicationQueryOptionalResultFieldRef::new(
         "annotation",
-        AccountAnnotation::at("AccountAnnotation"),
+        select_field::<_, _, _, <AccountAnnotation as RecordSelection>::Value, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountAnnotations,
+            "AccountAnnotation",
+        ),
     )
 }

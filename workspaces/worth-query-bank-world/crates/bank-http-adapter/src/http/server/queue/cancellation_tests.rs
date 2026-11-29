@@ -52,10 +52,7 @@ async fn abandoned_response_cancels_before_closing_worker_reply() {
         deadline: worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system().now() + Duration::from_secs(60),
     };
     let mut pending = Box::pin(queue.execute(request));
-    assert!(pending
-        .as_mut()
-        .poll(&mut Context::from_waker(Waker::noop()))
-        .is_pending());
+    assert!(worth_harness::tooling::future_driver::poll_once(pending.as_mut()).is_pending());
     let mut job = receiver
         .try_recv()
         .expect("the real queue accepted the job");

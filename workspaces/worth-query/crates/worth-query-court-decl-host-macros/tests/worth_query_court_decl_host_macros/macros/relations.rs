@@ -103,5 +103,5 @@ fn outline_project(input: Outline) -> u64 {
 worth_query_query_binding!(pub OutlineQueryBinding for Outline, schema Schema, context BoardContext,
     identity worth_query_identity!(OUTLINE, binding), input OutlineInput, query OutlineQuery,
     parameters ParametersBinding => |_| ApplicationQueryParameterSet::new(), result OutlineBinding,
-    scope ProjectKey, field ProjectKey::at("ProjectKey"), value outline_project, limits results 1
+    scope ProjectKey, field ProjectFactsValue::select_key(), value outline_project, limits results 1
 );

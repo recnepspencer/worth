@@ -1,5 +1,7 @@
 //! Ordered native child pages keep admitted nested values through finalization.
 pub use super::{output::DerivedValue, query, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_host::facade::{
     declaration::{application_query::*, application_schema::*},
     primary_graph::*,
@@ -24,7 +26,12 @@ pub fn root_identity() -> ApplicationQueryResultFieldRef<
 > {
     ApplicationQueryResultFieldRef::new(
         "root_identity",
-        DerivedIdentityField::at("DerivedIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            StorageModel,
+            Derived,
+            DerivedFacts,
+            "DerivedIdentityField",
+        ),
     )
 }
 worth_query_portable_type!(ChildIdentitySlot => "canonical-related.continuation.child-identity-slot.v1");
@@ -44,12 +51,25 @@ pub fn child_identity() -> ApplicationQueryResultFieldRef<
 > {
     ApplicationQueryResultFieldRef::new(
         "identity",
-        DerivedIdentityField::at("DerivedIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            StorageModel,
+            Derived,
+            DerivedFacts,
+            "DerivedIdentityField",
+        ),
     )
 }
 pub fn child_value(
 ) -> ApplicationQueryResultFieldRef<PageQuery, ChildValueSlot, CanonicalSchema, DerivedValueField> {
-    ApplicationQueryResultFieldRef::new("value", DerivedValueField::at("DerivedValueField"))
+    ApplicationQueryResultFieldRef::new(
+        "value",
+        select_field::<_, _, _, <DerivedValueField as RecordSelection>::Value, _, _>(
+            StorageModel,
+            Derived,
+            DerivedFacts,
+            "DerivedValueField",
+        ),
+    )
 }
 pub fn children() -> ApplicationQueryResultRelationRef<
     PageQuery,
@@ -153,7 +173,12 @@ impl ApplicationQueryBinding<CanonicalSchema> for PageBinding {
     const IDENTITY: &'static str = "canonical-related.continuation.binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> DerivedIdentityField {
-        DerivedIdentityField::at("DerivedIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            StorageModel,
+            Derived,
+            DerivedFacts,
+            "DerivedIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         CanonicalSchema,
@@ -173,7 +198,12 @@ impl ApplicationQueryIntent<CanonicalSchema> for ReadPage {
     }
     fn into_scope(self) -> ReadScope {
         ReadScope::new(
-            DerivedIdentityField::at("DerivedIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                StorageModel,
+                Derived,
+                DerivedFacts,
+                "DerivedIdentityField",
+            ),
             self.identity,
         )
     }

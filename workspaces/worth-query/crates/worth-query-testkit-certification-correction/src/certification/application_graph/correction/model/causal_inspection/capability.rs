@@ -1,5 +1,6 @@
 //! Ordinary independently admitted field disclosure for causal inspection.
 use super::super::{adoption::*, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{worth_query_capability, worth_query_operation_reads};
 use worth_query_host::facade::{
     declaration::{application_capability::*, application_schema::*},
@@ -32,7 +33,11 @@ impl ApplicationCapabilityRequest<NumericSchema, Inspect> for Input {
         ApplicationCapabilityRequestProjectionDenial,
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
-            ApplicationCapabilityEntitySelector::new(Key::at("Key"), text(&self.key)).unwrap(),
+            ApplicationCapabilityEntitySelector::new(
+                select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+                text(&self.key),
+            )
+            .unwrap(),
             text("inspect"),
             text("audit"),
             ApplicationCapabilityRequestContext::new(AdoptContext::reference()),
@@ -55,7 +60,10 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(InspectCausalEvidence::reference(), 512)
-        .operation_read_field(InspectCausalEvidence::reference(), Key::at("Key"))
+        .operation_read_field(
+            InspectCausalEvidence::reference(),
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+        )
         .capability(contract::definition())
 }
 pub fn seed(graph: &mut WorthQueryPrimaryGraphBootstrap<NumericSchema>) {
@@ -65,17 +73,17 @@ pub fn seed(graph: &mut WorthQueryPrimaryGraphBootstrap<NumericSchema>) {
         .bind_entity(
             WorthQueryApplicationEntitySeed::new(Grant::reference(), grant())
                 .field(
-                    GrantIdentity::at("GrantIdentity"),
+                    select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantIdentity"),
                     "inspection-grant".to_owned(),
                 )
-                .field(GrantAction::at("GrantAction"), "inspect".to_owned())
-                .field(GrantPurpose::at("GrantPurpose"), "audit".to_owned())
-                .field(Disclosure::at("Disclosure"), "calculation".to_owned())
-                .field(GrantStatus::at("GrantStatus"), "active".to_owned())
-                .field(GrantScopeKey::at("GrantScopeKey"), "numeric".to_owned())
-                .field(GrantNotBefore::at("GrantNotBefore"), 0_u64)
-                .field(GrantNotAfter::at("GrantNotAfter"), u64::MAX)
-                .field(GrantDepth::at("GrantDepth"), 0_u64),
+                .field(select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantAction"), "inspect".to_owned())
+                .field(select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantPurpose"), "audit".to_owned())
+                .field(select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "Disclosure"), "calculation".to_owned())
+                .field(select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantStatus"), "active".to_owned())
+                .field(select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantScopeKey"), "numeric".to_owned())
+                .field(select_field::<_, _, _, u64, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantNotBefore"), 0_u64)
+                .field(select_field::<_, _, _, u64, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantNotAfter"), u64::MAX)
+                .field(select_field::<_, _, _, u64, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantDepth"), 0_u64),
         )
         .unwrap();
     graph

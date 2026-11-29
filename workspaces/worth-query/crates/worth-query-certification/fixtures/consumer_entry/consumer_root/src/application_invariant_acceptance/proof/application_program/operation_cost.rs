@@ -3,6 +3,7 @@ use crate::application_invariant_acceptance::membership::{
     Fanout, FanoutRoot, MembershipProgram, MembershipSchema as Schema,
 };
 use crate::application_invariant_acceptance::{authentication, resources, seed::length};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*, application_program::*, application_schema::*,
 };
@@ -56,7 +57,12 @@ fn retain(application: &Runtime, request: &Request<'_>, body: &str, key: u64) ->
         .preconditions(
             TypedMutationPreconditions::new()
                 .expect_fact(
-                    BodyKey::at("BodyKey"),
+                    select_field::<_, _, _, String, _, _>(
+                        worth_query_topology_entry::TopologyRecords,
+                        worth_query_topology_entry::Body,
+                        worth_query_topology_entry::PlanarPosition,
+                        "BodyKey",
+                    ),
                     ApplicationEncodedScalarValue::try_new(body.to_owned()).unwrap(),
                 )
                 .expect("record field contract"),

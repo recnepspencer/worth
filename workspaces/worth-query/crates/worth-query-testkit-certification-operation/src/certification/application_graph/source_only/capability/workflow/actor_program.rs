@@ -1,6 +1,7 @@
 //! Dedicated actor-policy program leaves the original completion court unchanged.
 pub use super::super::{program::Feature, schema::*};
 pub use super::{actor_binding::ActorBinding, bindings::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::application_capability::ApplicationWorkflowRecordedActorSource,
     declaration::application_operation::*, declaration::application_program::*,
@@ -65,7 +66,12 @@ impl ApplicationMutationIntent<CapabilitySchema> for Effect {
         &self,
     ) -> <ActorBinding as ApplicationMutationBinding<CapabilitySchema>>::ScopeBinding {
         <ActorBinding as ApplicationMutationBinding<CapabilitySchema>>::ScopeBinding::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                CapabilityModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.0.identity.clone(),
         )
     }

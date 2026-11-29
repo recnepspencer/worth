@@ -146,16 +146,16 @@ mod hygiene_collision {
                 "HygPrincipal",
                 ApplicationPrincipalBindingRequirements {
                     mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                        HygExtId::at("HygExtId"),
+                        HygMapValue::select_identity(),
                     ),
                     mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                        HygMapStatus::at("HygMapStatus"),
+                        HygMapValue::select_status(),
                     ),
                     target: ApplicationPrincipalTargetRequirement::from_relation(
                         HygMapTarget::reference(),
                     ),
                     principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                        HygPersonId::at("HygPersonId"),
+                        HygPersonValue::select_person_id(),
                     ),
                 },
             )

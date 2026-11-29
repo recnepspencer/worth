@@ -1,3 +1,7 @@
+use crate::schema::{
+    AccountRecords, Identity, JournalIdentity, JournalState, PaymentRecords, PostingIdentity,
+    PostingValue,
+};
 use worth_query_decl::facade::application_query::{
     ApplicationQueryBasisSupport, ApplicationQueryCardinality, ApplicationQueryDefinitionBuilder,
     ApplicationQueryDisclosureContract, ApplicationQueryLaneEligibility,
@@ -5,6 +9,7 @@ use worth_query_decl::facade::application_query::{
     ApplicationQueryResultRelationRef, ApplicationQueryResultShapeBuilder, ExactlyOneResult,
     ManyResults, OptionalOneResult, ReverseResultTraversal,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::worth_query_application_query;
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationProjection, WorthQueryApplicationProjectionDenial,
@@ -252,41 +257,99 @@ fn project_posting(
 }
 
 fn account_identity() -> AccountIdentitySelector {
-    ApplicationQueryResultFieldRef::new("account", AccountIdentity::at("AccountIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "account",
+        select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            Identity,
+            "AccountIdentity",
+        ),
+    )
 }
 
 fn posting_sequence() -> PostingSequenceSelector {
     ApplicationQueryResultFieldRef::new(
         "sequence",
-        PostingAccountSequence::at("PostingAccountSequence"),
+        select_field::<_, _, _, <PostingAccountSequence as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            Posting,
+            PostingValue,
+            "PostingAccountSequence",
+        ),
     )
 }
 
 fn posting_identity() -> PostingIdentitySelector {
-    ApplicationQueryResultFieldRef::new("posting", PostingIdentityField::at("PostingIdentityField"))
+    ApplicationQueryResultFieldRef::new(
+        "posting",
+        select_field::<_, _, _, <PostingIdentityField as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            Posting,
+            PostingIdentity,
+            "PostingIdentityField",
+        ),
+    )
 }
 
 fn posting_amount() -> PostingAmountSelector {
-    ApplicationQueryResultFieldRef::new("amount", PostingAmount::at("PostingAmount"))
+    ApplicationQueryResultFieldRef::new(
+        "amount",
+        select_field::<_, _, _, <PostingAmount as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            Posting,
+            PostingValue,
+            "PostingAmount",
+        ),
+    )
 }
 
 fn posting_purpose() -> PostingPurposeSelector {
-    ApplicationQueryResultFieldRef::new("purpose", Purpose::at("Purpose"))
+    ApplicationQueryResultFieldRef::new(
+        "purpose",
+        select_field::<_, _, _, <Purpose as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            Posting,
+            PostingValue,
+            "Purpose",
+        ),
+    )
 }
 
 fn journal_identity() -> JournalIdentitySelector<JournalIdentitySlot> {
-    ApplicationQueryResultFieldRef::new("journal", JournalIdentityField::at("JournalIdentityField"))
+    ApplicationQueryResultFieldRef::new(
+        "journal",
+        select_field::<_, _, _, <JournalIdentityField as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            JournalEntry,
+            JournalIdentity,
+            "JournalIdentityField",
+        ),
+    )
 }
 
 fn reversal_identity() -> JournalIdentitySelector<ReversalIdentitySlot> {
     ApplicationQueryResultFieldRef::new(
         "reversal_of",
-        JournalIdentityField::at("JournalIdentityField"),
+        select_field::<_, _, _, <JournalIdentityField as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            JournalEntry,
+            JournalIdentity,
+            "JournalIdentityField",
+        ),
     )
 }
 
 fn journal_purpose() -> JournalPurposeSelector {
-    ApplicationQueryResultFieldRef::new("purpose", JournalPurpose::at("JournalPurpose"))
+    ApplicationQueryResultFieldRef::new(
+        "purpose",
+        select_field::<_, _, _, <JournalPurpose as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            JournalEntry,
+            JournalState,
+            "JournalPurpose",
+        ),
+    )
 }
 
 fn account_postings() -> ApplicationQueryResultRelationRef<

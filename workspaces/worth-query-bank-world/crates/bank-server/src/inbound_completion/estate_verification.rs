@@ -1,5 +1,7 @@
 //! Maps Query-admitted estate completions to a service mutation.
+use bank_domain::schema::{DeathNoticeRecord, EstateRecords};
 use std::{sync::Arc, time::Duration};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use bank_domain::{
     estate::{DeathNoticeId, DeathNoticeStatus, EstateAction},
@@ -131,7 +133,12 @@ impl OperationHandler<BankSchema, VerifyDeathNoticeBinding> for VerifyDeathNotic
         writer
             .write_field(
                 &notice,
-                DeathNoticeStatusField::at("DeathNoticeStatusField"),
+                select_field::<_, _, _, <DeathNoticeStatusField as RecordSelection>::Value, _, _>(
+                    EstateRecords,
+                    DeathNotice,
+                    DeathNoticeRecord,
+                    "DeathNoticeStatusField",
+                ),
                 DeathNoticeStatus::Verified,
             )
             .map_err(execution)

@@ -4,6 +4,7 @@ use super::{
 };
 use worth_foundational::facade::{AspectContractRevision, AspectIdentity, ScalarAspectType};
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::*;
 mod model;
 pub(super) use model::*;
@@ -100,11 +101,29 @@ fn same_rendered_aspect_and_field_names_remain_distinct_across_entities() {
     let installed = index.bind_application_schema(declaration).unwrap();
     let first = installed
         .native_contracts()
-        .aspect("FirstNamedEntity", FirstField::at("SameField").aspect())
+        .aspect(
+            "FirstNamedEntity",
+            select_field::<_, _, _, u64, _, _>(
+                CollisionRecords,
+                FirstNamedEntity,
+                NamedAspect,
+                "SameField",
+            )
+            .aspect(),
+        )
         .unwrap();
     let second = installed
         .native_contracts()
-        .aspect("SecondNamedEntity", SecondField::at("SameField").aspect())
+        .aspect(
+            "SecondNamedEntity",
+            select_field::<_, _, _, u64, _, _>(
+                CollisionRecords,
+                SecondNamedEntity,
+                NamedAspect,
+                "SameField",
+            )
+            .aspect(),
+        )
         .unwrap();
     assert_ne!(first.contract().identity(), second.contract().identity());
     assert_eq!(

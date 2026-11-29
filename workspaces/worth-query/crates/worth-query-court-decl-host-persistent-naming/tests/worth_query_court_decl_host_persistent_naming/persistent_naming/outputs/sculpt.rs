@@ -9,6 +9,7 @@
 //! decision reader and candidate writer.
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 use super::super::*;
 use worth_query_host::facade::application_naming::{
@@ -241,8 +242,8 @@ pub struct Intent {
 }
 worth_query_structured_value_binding!(pub Input for Intent { identity: "persistent-naming.sculpt.v1" });
 worth_query_operation!(pub Sculpt for Schema, input Input; access {
-    read_entities: [Model, Member]; read_fields: [ModelKey::at("ModelKey"), MemberKey::at("MemberKey")];
-    read_relations: [Seam, ModelMember]; writes: [MemberKey::at("MemberKey"), MemberValue::at("MemberValue")];
+    read_entities: [Model, Member]; read_fields: [ModelFactsRow::select_modelkey(), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey")];
+    read_relations: [Seam, ModelMember]; writes: [select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
     creates: [Member]; deletes: [Member]; links: [ModelMember, Seam]; unlinks: [Seam, ModelMember];
 });
 fn scope(_: &Intent) -> String {
@@ -253,7 +254,7 @@ worth_query_mutation_binding!(pub Binding for Intent, schema Schema,
     idempotency String, identity "persistent-naming.sculpt-key.v1", decision WorthQueryInvariantMutationTarget<Schema, Model>, denial edit::DenialBinding,
     handler identity "persistent-naming.sculpt-handler.v1", program required, outputs NoApplicationMutationOutputs,
     principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope ModelKey, field ModelKey::at("ModelKey"), value scope,
+    scope ModelKey, field ModelFactsRow::select_modelkey(), value scope,
 );
 
 pub struct Handler;
@@ -262,25 +263,34 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Intent,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<edit::Denial>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<edit::Denial>>
+    {
         let plan = runs().get(&input.token).map(|run| run.plan.clone());
         let plan = plan.unwrap_or_default();
         let result = (|| {
-            let model = reader.resolve_entity(ModelKey::at("ModelKey"), "a".to_owned())?;
+            let model = reader.resolve_entity(ModelFactsRow::select_modelkey(), "a".to_owned())?;
             for (_, owner) in &plan.owners {
-                reader.resolve_entity(ModelKey::at("ModelKey"), owner.clone())?;
+                reader.resolve_entity(ModelFactsRow::select_modelkey(), owner.clone())?;
             }
             for (_, from, to) in &plan.moves {
-                let from = reader.resolve_entity(ModelKey::at("ModelKey"), from.clone())?;
+                let from = reader.resolve_entity(ModelFactsRow::select_modelkey(), from.clone())?;
                 reader
                     .relations_from(ModelMember::reference(), &from)
                     .map_err(HandlerExecutionDenial::new)?;
-                reader.resolve_entity(ModelKey::at("ModelKey"), to.clone())?;
+                reader.resolve_entity(ModelFactsRow::select_modelkey(), to.clone())?;
             }
             let mut names = BTreeMap::new();
             let mut members = BTreeMap::new();
             for key in plan.reads {
-                let member = reader.resolve_entity(MemberKey::at("MemberKey"), key.clone())?;
+                let member = reader.resolve_entity(
+                    select_field::<_, _, _, String, _, _>(
+                        Storage,
+                        Member,
+                        MemberFacts,
+                        "MemberKey",
+                    ),
+                    key.clone(),
+                )?;
                 reader.entity(&member, Member::reference())?;
                 if plan.unlinks.iter().any(|(from, _)| *from == key) {
                     reader
@@ -295,7 +305,15 @@ impl OperationHandler<Schema, Binding> for Handler {
                 members.insert(key, member);
             }
             for key in plan.plain_reads {
-                let member = reader.resolve_entity(MemberKey::at("MemberKey"), key)?;
+                let member = reader.resolve_entity(
+                    select_field::<_, _, _, String, _, _>(
+                        Storage,
+                        Member,
+                        MemberFacts,
+                        "MemberKey",
+                    ),
+                    key,
+                )?;
                 reader.entity(&member, Member::reference())?;
             }
             let mut seam_names = BTreeMap::new();
@@ -347,7 +365,9 @@ impl OperationHandler<Schema, Binding> for Handler {
                 if let Some(run) = runs().get_mut(&input.token) {
                     run.refused = cause.persistent_name_denial().map(Refusal::of);
                 }
-                Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
+                Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    cause,
+                )))
             }
         }
     }

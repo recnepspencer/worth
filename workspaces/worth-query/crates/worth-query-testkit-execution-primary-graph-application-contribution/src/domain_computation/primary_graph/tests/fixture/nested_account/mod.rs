@@ -12,6 +12,7 @@ use worth_query_declaration::facade::application_query::ForwardResultTraversal;
 use worth_query_declaration::facade::application_query::ManyResults;
 use worth_query_declaration::facade::application_query::OptionalOneResult;
 use worth_query_declaration::facade::application_query::ReverseResultTraversal;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::worth_query_application_query;
 
 use crate::domain_computation::primary_graph::tests::fixture::application_queries::parameter_reference::status_parameter;
@@ -20,7 +21,6 @@ use crate::domain_computation::primary_graph::tests::fixture::Account;
 use crate::domain_computation::primary_graph::tests::fixture::AccountAllActivity;
 use crate::domain_computation::primary_graph::tests::fixture::AccountPrimaryActivity;
 use crate::domain_computation::primary_graph::tests::fixture::AccountSecondaryActivity;
-use crate::domain_computation::primary_graph::tests::fixture::AccountStatus;
 use crate::domain_computation::primary_graph::tests::fixture::Activity;
 use crate::domain_computation::primary_graph::tests::fixture::ActivityAccount;
 use crate::domain_computation::primary_graph::tests::fixture::ActivitySequence;
@@ -187,7 +187,15 @@ pub fn nested_account_definition() -> ApplicationQueryDefinitionBuilder<
         .lanes(ApplicationQueryLaneEligibility::one_shot())
         .public()
         .parameter(status_parameter())
-        .where_equal(AccountStatus::at("AccountStatus"), status_parameter())
+        .where_equal(
+            select_field::<_, _, _, String, _, _>(
+                crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                Account,
+                crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                "AccountStatus",
+            ),
+            status_parameter(),
+        )
         .order_by(all_sequence(), ApplicationQueryOrderingDirection::Ascending)
 }
 
@@ -216,7 +224,15 @@ pub fn primary_sequence() -> ApplicationQueryResultFieldRef<
     IdentityExecutionSchema,
     ActivitySequence,
 > {
-    ApplicationQueryResultFieldRef::new("sequence", ActivitySequence::at("ActivitySequence"))
+    ApplicationQueryResultFieldRef::new(
+        "sequence",
+        select_field::<_, _, _, u64, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivitySequence",
+        ),
+    )
 }
 
 pub fn secondary_sequence() -> ApplicationQueryResultFieldRef<
@@ -225,7 +241,15 @@ pub fn secondary_sequence() -> ApplicationQueryResultFieldRef<
     IdentityExecutionSchema,
     ActivitySequence,
 > {
-    ApplicationQueryResultFieldRef::new("sequence", ActivitySequence::at("ActivitySequence"))
+    ApplicationQueryResultFieldRef::new(
+        "sequence",
+        select_field::<_, _, _, u64, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivitySequence",
+        ),
+    )
 }
 
 pub fn all_sequence() -> ApplicationQueryResultFieldRef<
@@ -234,7 +258,15 @@ pub fn all_sequence() -> ApplicationQueryResultFieldRef<
     IdentityExecutionSchema,
     ActivitySequence,
 > {
-    ApplicationQueryResultFieldRef::new("sequence", ActivitySequence::at("ActivitySequence"))
+    ApplicationQueryResultFieldRef::new(
+        "sequence",
+        select_field::<_, _, _, u64, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivitySequence",
+        ),
+    )
 }
 
 pub fn reverse_sequence() -> ApplicationQueryResultFieldRef<
@@ -243,7 +275,15 @@ pub fn reverse_sequence() -> ApplicationQueryResultFieldRef<
     IdentityExecutionSchema,
     ActivitySequence,
 > {
-    ApplicationQueryResultFieldRef::new("sequence", ActivitySequence::at("ActivitySequence"))
+    ApplicationQueryResultFieldRef::new(
+        "sequence",
+        select_field::<_, _, _, u64, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivitySequence",
+        ),
+    )
 }
 
 pub fn primary_activity() -> ApplicationQueryResultRelationRef<

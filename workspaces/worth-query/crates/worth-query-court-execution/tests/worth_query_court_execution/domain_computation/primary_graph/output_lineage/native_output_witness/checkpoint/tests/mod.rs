@@ -1,4 +1,5 @@
 //! Recovered output expectations survive a change outside the source field.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub use std::sync::Arc;
 pub use worth_relational::facade::identity::EntityId;
 pub use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::fact::WorthQueryApplicationObservedFact as Fact;
@@ -56,7 +57,7 @@ fn recovered_witness_requires_complete_unambiguous_original_aspects() {
             selected
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     "open".to_owned(),
                     &live_scope(),
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -112,8 +113,8 @@ fn recovered_witness_requires_complete_unambiguous_original_aspects() {
             ),
         )
         .unwrap();
-    let status_ref = AccountStatus::at("AccountStatus");
-    let label_ref = AccountLabel::at("AccountLabel");
+    let status_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
+    let label_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
     let planned_status = layout
         .field_locator_for_test(status_ref.entity(), status_ref.aspect(), status_ref.field())
         .unwrap();

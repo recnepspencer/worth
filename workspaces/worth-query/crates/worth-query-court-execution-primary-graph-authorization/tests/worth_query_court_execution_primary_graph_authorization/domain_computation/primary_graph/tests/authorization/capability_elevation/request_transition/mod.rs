@@ -1,5 +1,7 @@
 pub use std::time::Duration;
 pub use worth_execution::ExecutionAllocationPolicy as AllocationPolicy;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_execution::facade::domain_computation::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
 pub use worth_foundational::facade::AspectValue;
@@ -227,7 +229,7 @@ pub fn request_reads(
             &admission,
             |reader, account| {
                 reader
-                    .require_decision_field(account, AccountLabel::at("AccountLabel"))
+                    .require_decision_field(account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"))
                     .unwrap();
             },
             AllocationPolicy::SystemAllocation,
@@ -336,7 +338,7 @@ pub fn resolve_created_identities(
         .expect("the selected product branch remains admitted")
         .resolve_entity(
             &phase_custody.phase_for_application_for_test(&world.application),
-            CapabilityElevationIdentity::at("CapabilityElevationIdentity"),
+            select_field::<_, _, _, <CapabilityElevationIdentity as RecordSelection>::Value, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ElevationRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityElevation, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationIdentity"),
             "elevation-2".into(),
             request,
             WorthQueryPrincipalResolutionMode::Ordinary,
@@ -354,7 +356,7 @@ pub fn resolve_created_identities(
         .expect("the selected product branch remains admitted")
         .resolve_entity(
             &phase_custody.phase_for_application_for_test(&world.application),
-            CapabilityReviewIdentity::at("CapabilityReviewIdentity"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityReview, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityReviewFacts, "CapabilityReviewIdentity"),
             "review-2".to_owned(),
             request,
             WorthQueryPrincipalResolutionMode::Ordinary,

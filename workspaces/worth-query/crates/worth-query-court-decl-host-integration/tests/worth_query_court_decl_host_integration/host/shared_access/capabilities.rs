@@ -1,26 +1,28 @@
 //! WORTH capability contracts (`ReadProjectCapability` and `WatchProjectCapability`).
 
+use super::schema::{
+    ExternalIdentityAspect, PrincipalIdentityAspect, ProjectGrantAspect, ProjectStateAspect, SharedModel,
+};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_capability::*,
     application_schema::{
         fragment::{RecordSelection, Registration},
         *,
     },
-    worth_query_capability, worth_query_capability_context, worth_query_capability_provenance,
-    worth_query_operation, worth_query_operation_reads, worth_query_structured_value_binding,
+    worth_query_capability, worth_query_capability_context, worth_query_capability_provenance, worth_query_operation,
+    worth_query_operation_reads, worth_query_structured_value_binding,
 };
 
 use worth_query_host::facade::shared_access::{
-    scope_grant_value, ScopeAccess, ScopeGrantAction, ScopeGrantDisclosure,
-    ScopeGrantDisclosureBinding, ScopeGrantPurpose,
+    scope_grant_value, ScopeAccess, ScopeGrantAction, ScopeGrantDisclosure, ScopeGrantDisclosureBinding,
+    ScopeGrantPurpose,
 };
 
 use super::schema::{
-    ExternalIdentityField, ExternalMapping, GrantActionField, GrantActiveField,
-    GrantDelegationLimitField, GrantDisclosureField, GrantModeField, GrantNotAfterField,
-    GrantNotBeforeField, GrantParent, GrantPurposeField, GrantResource, GrantWorkflowField,
-    Grantee, Grantor, MappingStatusField, MappingTarget, Principal, PrincipalIdField, Project,
-    ProjectGrant, ProjectKeyField, ProjectVersionField, SharedProjectSchema,
+    ExternalIdentityField, ExternalMapping, GrantModeField, GrantParent, GrantResource, Grantee, Grantor,
+    MappingStatusField, MappingTarget, Principal, Project, ProjectGrant, ProjectKeyField, ProjectVersionField,
+    SharedProjectSchema,
 };
 
 pub struct SharedPrincipalBinding;
@@ -36,18 +38,46 @@ impl SharedPrincipalBinding {
         ApplicationPrincipalBindingRef::from_requirements(
             "SharedPrincipalBinding",
             ApplicationPrincipalBindingRequirements {
-                mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
-                ),
-                mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatusField::at("MappingStatusField"),
-                ),
-                target: ApplicationPrincipalTargetRequirement::from_relation(
-                    MappingTarget::reference(),
-                ),
-                principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdField::at("PrincipalIdField"),
-                ),
+                mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(select_field::<
+                    _,
+                    _,
+                    _,
+                    <ExternalIdentityField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    SharedModel,
+                    ExternalMapping,
+                    ExternalIdentityAspect,
+                    "ExternalIdentityField",
+                )),
+                mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(select_field::<
+                    _,
+                    _,
+                    _,
+                    <MappingStatusField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    SharedModel,
+                    ExternalMapping,
+                    ExternalIdentityAspect,
+                    "MappingStatusField",
+                )),
+                target: ApplicationPrincipalTargetRequirement::from_relation(MappingTarget::reference()),
+                principal_identity: ApplicationPrincipalIdentityRequirement::from_field(select_field::<
+                    _,
+                    _,
+                    _,
+                    u64,
+                    _,
+                    _,
+                >(
+                    SharedModel,
+                    Principal,
+                    PrincipalIdentityAspect,
+                    "PrincipalIdField",
+                )),
             },
         )
     }
@@ -56,10 +86,7 @@ impl SharedPrincipalBinding {
 impl Registration<SharedProjectSchema> for SharedPrincipalBinding {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<SharedProjectSchema>,
-    ) -> Result<
-        ApplicationSchemaDeclarationBuilder<SharedProjectSchema>,
-        ApplicationSchemaDeclarationDenial,
-    > {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<SharedProjectSchema>, ApplicationSchemaDeclarationDenial> {
         Ok(builder.principal_binding(Self::reference()))
     }
 }
@@ -94,7 +121,7 @@ fn project_capability_request<Dimension: ApplicationScalarValueBinding>(
 > {
     Ok(ApplicationCapabilityRequestProjection::new(
         ApplicationCapabilityEntitySelector::new(
-            ProjectKeyField::at("ProjectKey"),
+            select_field::<_, _, _, String, _, _>(SharedModel, Project, ProjectStateAspect, "ProjectKey"),
             text(project_key),
         )
         .unwrap(),
@@ -134,10 +161,7 @@ impl ApplicationCapabilityRequest<SharedProjectSchema, WatchProjectCapability> f
 impl Registration<SharedProjectSchema> for SharedAccessContext {
     fn register(
         schema: ApplicationSchemaDeclarationBuilder<SharedProjectSchema>,
-    ) -> Result<
-        ApplicationSchemaDeclarationBuilder<SharedProjectSchema>,
-        ApplicationSchemaDeclarationDenial,
-    > {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<SharedProjectSchema>, ApplicationSchemaDeclarationDenial> {
         Ok(schema.capability_context(Self::reference()))
     }
 }
@@ -145,10 +169,7 @@ impl Registration<SharedProjectSchema> for SharedAccessContext {
 impl Registration<SharedProjectSchema> for SharedAccessProvenance {
     fn register(
         schema: ApplicationSchemaDeclarationBuilder<SharedProjectSchema>,
-    ) -> Result<
-        ApplicationSchemaDeclarationBuilder<SharedProjectSchema>,
-        ApplicationSchemaDeclarationDenial,
-    > {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<SharedProjectSchema>, ApplicationSchemaDeclarationDenial> {
         Ok(schema.capability_provenance(Self::reference()))
     }
 }
@@ -156,10 +177,7 @@ impl Registration<SharedProjectSchema> for SharedAccessProvenance {
 impl Registration<SharedProjectSchema> for ReadProjectOperation {
     fn register(
         schema: ApplicationSchemaDeclarationBuilder<SharedProjectSchema>,
-    ) -> Result<
-        ApplicationSchemaDeclarationBuilder<SharedProjectSchema>,
-        ApplicationSchemaDeclarationDenial,
-    > {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<SharedProjectSchema>, ApplicationSchemaDeclarationDenial> {
         Ok(schema
             .operation(
                 Self::reference()
@@ -169,18 +187,21 @@ impl Registration<SharedProjectSchema> for ReadProjectOperation {
                     .finish(),
             )
             .operation_projection_work_budget(Self::reference(), 64)
-            .operation_read_field(Self::reference(), ProjectKeyField::at("ProjectKey"))
-            .operation_read_field(Self::reference(), ProjectVersionField::at("ProjectVersion")))
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(SharedModel, Project, ProjectStateAspect, "ProjectKey"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(SharedModel, Project, ProjectStateAspect, "ProjectVersion"),
+            ))
     }
 }
 
 impl Registration<SharedProjectSchema> for WatchProjectOperation {
     fn register(
         schema: ApplicationSchemaDeclarationBuilder<SharedProjectSchema>,
-    ) -> Result<
-        ApplicationSchemaDeclarationBuilder<SharedProjectSchema>,
-        ApplicationSchemaDeclarationDenial,
-    > {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<SharedProjectSchema>, ApplicationSchemaDeclarationDenial> {
         Ok(schema
             .operation(
                 Self::reference()
@@ -190,22 +211,30 @@ impl Registration<SharedProjectSchema> for WatchProjectOperation {
                     .finish(),
             )
             .operation_projection_work_budget(Self::reference(), 64)
-            .operation_read_field(Self::reference(), ProjectKeyField::at("ProjectKey"))
-            .operation_read_field(Self::reference(), ProjectVersionField::at("ProjectVersion")))
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(SharedModel, Project, ProjectStateAspect, "ProjectKey"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(SharedModel, Project, ProjectStateAspect, "ProjectVersion"),
+            ))
     }
 }
 
 impl Registration<SharedProjectSchema> for ReadProjectCapability {
     fn register(
         schema: ApplicationSchemaDeclarationBuilder<SharedProjectSchema>,
-    ) -> Result<
-        ApplicationSchemaDeclarationBuilder<SharedProjectSchema>,
-        ApplicationSchemaDeclarationDenial,
-    > {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<SharedProjectSchema>, ApplicationSchemaDeclarationDenial> {
         Ok(schema.capability(build_capability_contract(
             ReadProjectCapability::reference(),
             ReadProjectOperation::reference(),
-            GrantDisclosureField::at("GrantDisclosure"),
+            select_field::<_, _, _, ScopeGrantDisclosure, _, _>(
+                SharedModel,
+                ProjectGrant,
+                ProjectGrantAspect,
+                "GrantDisclosure",
+            ),
             vec![scope_view()],
         )))
     }
@@ -214,149 +243,20 @@ impl Registration<SharedProjectSchema> for ReadProjectCapability {
 impl Registration<SharedProjectSchema> for WatchProjectCapability {
     fn register(
         schema: ApplicationSchemaDeclarationBuilder<SharedProjectSchema>,
-    ) -> Result<
-        ApplicationSchemaDeclarationBuilder<SharedProjectSchema>,
-        ApplicationSchemaDeclarationDenial,
-    > {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<SharedProjectSchema>, ApplicationSchemaDeclarationDenial> {
         Ok(schema.capability(build_capability_contract(
             WatchProjectCapability::reference(),
             WatchProjectOperation::reference(),
-            GrantModeField::at("GrantMode"),
+            select_field::<_, _, _, <GrantModeField as RecordSelection>::Value, _, _>(
+                SharedModel,
+                ProjectGrant,
+                ProjectGrantAspect,
+                "GrantMode",
+            ),
             vec![scope_grant_value(ScopeAccess::ReadAndWatch)],
         )))
     }
 }
 
-pub(super) fn build_capability_contract<Cap, Op, Dimension>(
-    capability: ApplicationCapabilityRef<SharedProjectSchema, Cap>,
-    operation: ApplicationOperationRef<SharedProjectSchema, Op, String>,
-    field_dimension: Dimension,
-    accepted_values: Vec<ApplicationEncodedScalarValue<Dimension::Binding>>,
-) -> ApplicationCapabilityContract<SharedProjectSchema, Cap, Op, String>
-where
-    Dimension: RecordSelection<Entity = ProjectGrant> + Copy + 'static,
-    Cap: ApplicationCapabilityMarkerIdentity + 'static,
-    Op: ApplicationOperationMarkerIdentity<SharedProjectSchema> + 'static,
-    Op::InputBinding: ApplicationStructuredValueBinding<Value = String>,
-    String: ApplicationCapabilityRequest<SharedProjectSchema, Cap>,
-{
-    let allow = ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
-        .forward(Grantee::reference())
-        .forward(GrantResource::reference())
-        .allow(Project::reference());
-    ApplicationCapabilityContractBuilder::new(capability, operation, ProjectGrant::reference())
-        .target(capability_target(field_dimension))
-        .constraints(capability_constraints())
-        .delegation(capability_delegation())
-        .composition(capability_composition(
-            allow,
-            field_dimension,
-            accepted_values,
-        ))
-        .elevation(ApplicationCapabilityElevationRule::not_applicable())
-        .build()
-}
-
-fn capability_target<Dimension>(field_dimension: Dimension) -> ApplicationCapabilityTargetDefinition
-where
-    Dimension: RecordSelection<Entity = ProjectGrant> + Copy + 'static,
-{
-    ApplicationCapabilityTargetDefinition::new(
-        ApplicationCapabilityValueBinding::new(
-            GrantActionField::at("GrantAction"),
-            scope_grant_value(ScopeGrantAction::Access),
-        )
-        .unwrap(),
-        ApplicationCapabilityRelationBinding::from_reference(GrantResource::reference()),
-        ApplicationCapabilityRelationDimension::not_applicable(),
-        ApplicationCapabilityFieldDimension::bound(field_dimension).unwrap(),
-        ApplicationCapabilityValueBinding::new(
-            GrantPurposeField::at("GrantPurpose"),
-            scope_grant_value(ScopeGrantPurpose::Shared),
-        )
-        .unwrap(),
-    )
-}
-
-fn capability_constraints() -> ApplicationCapabilityConstraintDefinition {
-    ApplicationCapabilityConstraintDefinition::new(
-        ApplicationCapabilityMagnitudeDimension::not_applicable(),
-        ApplicationCapabilityCardinalityDimension::One,
-        ApplicationCapabilityCurrentnessDefinition::new(
-            ApplicationCapabilityValueBinding::new(
-                GrantActiveField::at("GrantActive"),
-                ApplicationEncodedScalarValue::<BoolApplicationValueBinding>::try_new(true)
-                    .unwrap(),
-            )
-            .unwrap(),
-            ApplicationCapabilityWorkflowDefinition::new(
-                ApplicationCapabilityFieldBinding::from_reference(GrantWorkflowField::at(
-                    "GrantWorkflow",
-                ))
-                .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(ProjectKeyField::at(
-                    "ProjectKey",
-                ))
-                .unwrap(),
-            ),
-            ApplicationCapabilityValidityDefinition::new(
-                ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                ApplicationCapabilityFieldBinding::from_reference(GrantNotBeforeField::at(
-                    "GrantNotBefore",
-                ))
-                .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(GrantNotAfterField::at(
-                    "GrantNotAfter",
-                ))
-                .unwrap(),
-            ),
-        ),
-        SharedAccessContext::reference(),
-    )
-}
-
-fn capability_delegation() -> ApplicationCapabilityDelegationDefinition {
-    ApplicationCapabilityDelegationDefinition::new(
-        ApplicationCapabilityRelationBinding::from_reference(GrantParent::reference()),
-        ApplicationCapabilityRelationBinding::from_reference(Grantor::reference()),
-        ApplicationCapabilityRelationBinding::from_reference(Grantee::reference()),
-        ApplicationCapabilityFieldBinding::from_reference(GrantDelegationLimitField::at(
-            "GrantDelegationLimit",
-        ))
-        .unwrap(),
-        SharedAccessProvenance::reference(),
-    )
-}
-
-fn capability_composition<Dimension>(
-    allow: ApplicationAuthorizationPath,
-    field_dimension: Dimension,
-    accepted_values: Vec<ApplicationEncodedScalarValue<Dimension::Binding>>,
-) -> ApplicationCapabilityComposition
-where
-    Dimension: RecordSelection<Entity = ProjectGrant> + Copy + 'static,
-{
-    ApplicationCapabilityComposition::new(
-        ApplicationCapabilityDecisionComposition::new(
-            ApplicationCapabilityAllowRule::new(ApplicationCapabilityGraphRule::any([
-                ApplicationCapabilityGraphClause::new(allow),
-            ])),
-            ApplicationCapabilityDenyRule::not_applicable(),
-            ApplicationCapabilityConflictRule::not_applicable(),
-        ),
-        ApplicationCapabilityActorComposition::new(
-            ApplicationCapabilitySeparationOfDutyRule::not_applicable(),
-            ApplicationCapabilityDistinctActorRule::not_applicable(),
-            ApplicationCapabilityRecordedActorRule::not_applicable(),
-        ),
-        ApplicationCapabilityPropagationComposition::new(
-            ApplicationCapabilityDelegationRule::forbidden(),
-            ApplicationCapabilityDisclosureRule::permit([
-                ApplicationCapabilityScopeGuard::requiring([
-                    ApplicationCapabilityAcceptedValues::one_of(field_dimension, accepted_values)
-                        .unwrap(),
-                ]),
-            ]),
-        ),
-    )
-}
+mod contract;
+pub(super) use contract::build_capability_contract;

@@ -5,6 +5,7 @@ use worth_query_declaration::facade::application_query::{
     ApplicationQueryResultFieldRef, ApplicationQueryResultRelationRef,
     ApplicationQueryResultShapeBuilder, ForwardResultTraversal, ManyResults,
 };
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::{
     ApplicationEntityRef, U64ApplicationValueBinding,
 };
@@ -158,7 +159,12 @@ where
 {
     let sequence = ApplicationQueryResultFieldRef::<Query, SequenceSlot, _, _>::new(
         output_name,
-        ActivitySequence::at("ActivitySequence"),
+        select_field::<_, _, _, u64, _, _>(
+            QueryTestSchema,
+            Activity,
+            ActivityFacts,
+            "ActivitySequence",
+        ),
     );
     let nested = ApplicationQueryResultShapeBuilder::<
         QueryTestSchema,
@@ -178,7 +184,7 @@ where
     .field(
         ApplicationQueryResultFieldRef::<Query, AccountIdSlot, _, _>::new(
             "account_id",
-            AccountId::at("AccountId"),
+            select_field::<_, _, _, u64, _, _>(QueryTestSchema, Account, AccountFacts, "AccountId"),
         ),
     )
     .relation(
@@ -207,7 +213,10 @@ where
         .lanes(ApplicationQueryLaneEligibility::one_shot().with_historical())
         .public()
         .parameter(account_parameter::<Query>())
-        .where_equal(AccountId::at("AccountId"), account_parameter::<Query>())
+        .where_equal(
+            select_field::<_, _, _, u64, _, _>(QueryTestSchema, Account, AccountFacts, "AccountId"),
+            account_parameter::<Query>(),
+        )
         .order_by(sequence, direction)
 }
 

@@ -1,6 +1,7 @@
 //! Retained governed reads use the actual selected Host query owners.
 use super::output_query as query;
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::application_entry::WorthQueryApplicationReadObservation;
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationQueryAccessContext, WorthQueryProductQueryControls,
@@ -47,7 +48,7 @@ pub(in super::super::super) fn read_parameters(
             let entity = selected
                 .resolve_entity(
                     &phase,
-                    Key::at("Key"),
+                    select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
                     "numeric".to_owned(),
                     scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,

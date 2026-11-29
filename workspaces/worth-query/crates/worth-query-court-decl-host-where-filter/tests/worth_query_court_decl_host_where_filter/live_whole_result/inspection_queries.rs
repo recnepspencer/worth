@@ -4,6 +4,8 @@ use super::{
     queries::{self, EmptyParams, EmptyParamsBinding, RowBinding, TaskRow},
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::application_schema::fragment::Registration;
 use worth_query_decl::facade::{application_query::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
@@ -28,7 +30,7 @@ macro_rules! inspection_read {
             parameters EmptyParamsBinding => |_: &$intent| ApplicationQueryParameterSet::new(),
             result RowBinding, principal PrincipalBinding, mapping ExternalMapping,
             principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-            scope ProjectKey, field ProjectKey::at("ProjectKey"), value $scope, limits results 64);
+            scope ProjectKey, field select_field::<_, _, _, String, _, _>(Board, Project, ProjectFacts, "ProjectKey"), value $scope, limits results 64);
         impl WorthQueryApplicationProjection<Schema, $query> for TaskRow {
             fn project(row: &WorthQueryApplicationProjectionRow<'_, Schema, $query>) -> Result<Self, WorthQueryApplicationProjectionDenial> {
                 Ok(Self {
@@ -101,13 +103,31 @@ where
         BoardInspectionDisclosure,
         ReadBoard::reference(),
     )
-    .use_field_by(TaskKey::at("TaskKey"), tag(1), all.clone())
+    .use_field_by(
+        select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"),
+        tag(1),
+        all.clone(),
+    )
     .unwrap()
-    .use_field_by(Title::at("Title"), tag(1), all.clone())
+    .use_field_by(
+        select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Title"),
+        tag(1),
+        all.clone(),
+    )
     .unwrap()
-    .use_field_by(Status::at("Status"), tag(1), all.clone())
+    .use_field_by(
+        select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Status"),
+        tag(1),
+        all.clone(),
+    )
     .unwrap()
-    .use_field_by(Due::at("Due"), tag(1), all.clone())
+    .use_field_by(
+        select_field::<_, _, _, <Due as RecordSelection>::Value, _, _>(
+            Board, Task, TaskFacts, "Due",
+        ),
+        tag(1),
+        all.clone(),
+    )
     .unwrap()
     .disclose_field_by(queries::key::<Q>(), tag(1), all.clone())
     .disclose_field_by(queries::title::<Q>(), tag(1), all.clone())

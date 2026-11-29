@@ -4,11 +4,6 @@
 //! adapter. The callback crosses a separate OS process and the production HTTP
 //! verifier; this court does not claim an OIDC payment entry route.
 
-#![allow(
-    clippy::result_large_err,
-    reason = "Transport payment courts retain complete native workflow and cleanup refusal owners"
-)]
-
 pub use std::time::{Duration, Instant};
 pub use worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 

@@ -1,5 +1,7 @@
 //! All actual generated roles and retained memberships reconstruct through custody.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub(super) fn complete(
     world: &host::Host,
     suspended: WorthQuerySuspendedGeneratedOutput,
@@ -35,7 +37,7 @@ pub(super) fn complete(
     reconstruction
         .field(
             &edge,
-            EdgeIdentity::at("EdgeIdentity"),
+            select_field::<_, _, _, String, _, _>(GeometryRecords, Edge, EdgeFacts, "EdgeIdentity"),
             "generated-edge".to_owned(),
         )
         .unwrap();
@@ -46,14 +48,24 @@ pub(super) fn complete(
         reconstruction
             .field(
                 vertex,
-                VertexIdentity::at("VertexIdentity"),
+                select_field::<_, _, _, String, _, _>(
+                    GeometryRecords,
+                    Vertex,
+                    VertexFacts,
+                    "VertexIdentity",
+                ),
                 identity.to_owned(),
             )
             .unwrap();
         reconstruction
             .field(
                 vertex,
-                VertexRegion::at("VertexRegion"),
+                select_field::<_, _, _, <VertexRegion as RecordSelection>::Value, _, _>(
+                    GeometryRecords,
+                    Vertex,
+                    VertexFacts,
+                    "VertexRegion",
+                ),
                 Coordinates::new(x, 0, x, 0),
             )
             .unwrap();

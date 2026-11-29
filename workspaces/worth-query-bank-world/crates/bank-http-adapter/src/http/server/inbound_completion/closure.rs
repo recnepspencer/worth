@@ -45,7 +45,7 @@ pub struct BankRailCompletionClose {
 
 pub struct BankRailCompletionCloseFailure {
     error: io::Error,
-    close: BankRailCompletionClose,
+    close: Box<BankRailCompletionClose>,
 }
 
 impl BankRailCompletionContinuation {
@@ -111,7 +111,10 @@ impl BankRailCompletionClose {
 
 impl BankRailCompletionCloseFailure {
     pub(super) fn new(error: io::Error, close: BankRailCompletionClose) -> Self {
-        Self { error, close }
+        Self {
+            error,
+            close: Box::new(close),
+        }
     }
 
     pub fn error(&self) -> &io::Error {
@@ -119,7 +122,7 @@ impl BankRailCompletionCloseFailure {
     }
 
     pub fn into_close(self) -> BankRailCompletionClose {
-        self.close
+        *self.close
     }
 }
 

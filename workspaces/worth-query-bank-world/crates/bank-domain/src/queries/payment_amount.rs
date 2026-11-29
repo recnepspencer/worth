@@ -1,6 +1,7 @@
 //! A payment's amount as a single typed result, the operand of the
 //! approved-payment workflow's limit condition.
 
+use crate::schema::{PaymentIdentity, PaymentRecords};
 use worth_foundational::expression_api::{ExpressionDenial, ExpressionType, ExpressionValue};
 use worth_query_decl::facade::application_program::ApplicationExpressionOperandValue;
 use worth_query_decl::facade::application_query::{
@@ -8,6 +9,7 @@ use worth_query_decl::facade::application_query::{
     ApplicationQueryDisclosureContract, ApplicationQueryLaneEligibility,
     ApplicationQueryResultShapeBuilder,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::worth_query_application_query;
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationProjection, WorthQueryApplicationProjectionDenial,
@@ -61,7 +63,7 @@ worth_query_decl::facade::worth_query_query_binding!(
     parameters PaymentAmountQueryParametersBinding => |_| worth_query_decl::facade::application_query::ApplicationQueryParameterSet::new(),
     result PaymentAmountQueryResultBinding,
     scope crate::schema::PaymentIdentityField,
-    field crate::schema::PaymentIdentityField::at("PaymentIdentityField"),
+    field select_field::<_, _, _, <crate::schema::PaymentIdentityField as RecordSelection>::Value, _, _>(PaymentRecords, PaymentIntent, PaymentIdentity, "PaymentIdentityField"),
     value PaymentAmountRequest::payment,
     limits results 1
 

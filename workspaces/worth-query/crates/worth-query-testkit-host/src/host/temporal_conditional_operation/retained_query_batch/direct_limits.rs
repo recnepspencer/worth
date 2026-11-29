@@ -1,5 +1,6 @@
 //! Genuine direct plans must preserve the finite batch contract too.
 pub use super::super::{product_query_support, schema::*, world::CourtroomWorld};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::application_query::ApplicationQueryParameterSet,
     primary_graph::{
@@ -59,7 +60,12 @@ pub fn execute(
             selected
                 .resolve_entity(
                     &phase,
-                    IntentIdentityField::at("IntentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        super::super::super::schema::TemporalModel,
+                        super::super::super::adapters::TemporalIntent,
+                        super::super::super::schema::IntentFacts,
+                        "IntentIdentityField",
+                    ),
                     "intent-1".to_owned(),
                     &request,
                     primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,

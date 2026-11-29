@@ -1,5 +1,6 @@
 //! Verified footprint registration checks each installed Parent.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_query::*, worth_query_application_query, worth_query_query_binding,
     worth_query_structured_value_binding,
@@ -55,7 +56,7 @@ worth_query_query_binding!(pub UntrackedTitleBinding for UntrackedTitle, schema 
         .bind(extra(), "ignored".into()).unwrap(),
     result TaskRowBinding, principal PrincipalBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope WorkspaceKeyField, field WorkspaceKeyField::at("WorkspaceKey"), value UntrackedTitle::into_workspace,
+    scope WorkspaceKeyField, field select_field::<_, _, _, String, _, _>(Daymark, Workspace, WorkspaceFacts, "WorkspaceKey"), value UntrackedTitle::into_workspace,
     limits results 64);
 
 #[test]

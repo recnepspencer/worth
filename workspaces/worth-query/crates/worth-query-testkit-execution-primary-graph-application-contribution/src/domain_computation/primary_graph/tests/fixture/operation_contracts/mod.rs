@@ -1,4 +1,5 @@
 use crate::domain_computation::primary_graph::tests::fixture::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 pub fn install(
     schema: worth_query_declaration::facade::application_schema::ApplicationSchemaDeclarationBuilder<
@@ -23,11 +24,11 @@ pub fn install(
         )
         .operation_write(
             ProgramRequiredOperation::reference(),
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus"),
         )
         .operation_read_field(
             ProgramRequiredOperation::reference(),
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus"),
         )
         .operation(
             TouchAccountOperation::reference()
@@ -42,11 +43,11 @@ pub fn install(
         .operation_requires_ability(TouchAccountOperation::reference(), ViewAccount::reference())
         .operation_write(
             TouchAccountOperation::reference(),
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus"),
         )
         .operation_write(
             TouchAccountOperation::reference(),
-            AccountLabel::at("AccountLabel"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountLabel"),
         )
         .operation_delete(TouchAccountOperation::reference(), Account::reference())
         .operation_emit(
@@ -59,15 +60,15 @@ pub fn install(
         )
         .operation_read_field(
             TouchAccountOperation::reference(),
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus"),
         )
         .operation_read_field(
             TouchAccountOperation::reference(),
-            AccountLabel::at("AccountLabel"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountLabel"),
         )
         .operation_expected_fact(
             TouchAccountOperation::reference(),
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus"),
         )
         .operation(
             PatchAccountDraftOperation::reference()
@@ -84,19 +85,19 @@ pub fn install(
         )
         .operation_write(
             PatchAccountDraftOperation::reference(),
-            AccountNote::at("AccountNote"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountNote"),
         )
         .operation_write(
             PatchAccountDraftOperation::reference(),
-            AccountScore::at("AccountScore"),
+            select_field::<_, _, _, u64, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountScore"),
         )
         .operation_read_field(
             PatchAccountDraftOperation::reference(),
-            AccountNote::at("AccountNote"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountNote"),
         )
         .operation_read_field(
             PatchAccountDraftOperation::reference(),
-            AccountScore::at("AccountScore"),
+            select_field::<_, _, _, u64, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountScore"),
         )
         .operation(
             WrongFieldRetentionOperation::reference()
@@ -113,15 +114,15 @@ pub fn install(
         )
         .operation_write(
             WrongFieldRetentionOperation::reference(),
-            AccountLabel::at("AccountLabel"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountLabel"),
         )
         .operation_read_field(
             WrongFieldRetentionOperation::reference(),
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus"),
         )
         .operation_read_field(
             WrongFieldRetentionOperation::reference(),
-            AccountLabel::at("AccountLabel"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountLabel"),
         )
         .operation(
             ExactStatusRetentionOperation::reference()
@@ -144,19 +145,19 @@ pub fn install(
         )
         .operation_write(
             ExactStatusRetentionOperation::reference(),
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus"),
         )
         .operation_write(
             ExactStatusRetentionOperation::reference(),
-            AccountLabel::at("AccountLabel"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountLabel"),
         )
         .operation_read_field(
             ExactStatusRetentionOperation::reference(),
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus"),
         )
         .operation_read_field(
             ExactStatusRetentionOperation::reference(),
-            AccountLabel::at("AccountLabel"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountLabel"),
         )
         .operation_emit(
             ExactStatusRetentionOperation::reference(),
@@ -177,19 +178,19 @@ pub fn install(
         )
         .operation_write(
             MultiFieldRetentionOperation::reference(),
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus"),
         )
         .operation_write(
             MultiFieldRetentionOperation::reference(),
-            AccountLabel::at("AccountLabel"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountLabel"),
         )
         .operation_read_field(
             MultiFieldRetentionOperation::reference(),
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus"),
         )
         .operation_read_field(
             MultiFieldRetentionOperation::reference(),
-            AccountLabel::at("AccountLabel"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountLabel"),
         )
         .operation(
             MultiTouchOperation::reference()
@@ -202,8 +203,8 @@ pub fn install(
         .operation_projection_work_budget(MultiTouchOperation::reference(), 32)
         .operation_requires_ability(MultiTouchOperation::reference(), ViewAccount::reference())
         .operation_requires_ability(MultiTouchOperation::reference(), EditAccount::reference())
-        .operation_write(MultiTouchOperation::reference(), AccountStatus::at("AccountStatus"))
-        .operation_read_field(MultiTouchOperation::reference(), AccountStatus::at("AccountStatus"))
+        .operation_write(MultiTouchOperation::reference(), select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus"))
+        .operation_read_field(MultiTouchOperation::reference(), select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus"))
         .operation(
             ChangeOwnershipOperation::reference()
                 .definition()
@@ -223,7 +224,7 @@ pub fn install(
         )
         .operation_read_field(
             ChangeOwnershipOperation::reference(),
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus"),
         )
         .operation_link(
             ChangeOwnershipOperation::reference(),

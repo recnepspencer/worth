@@ -30,7 +30,9 @@ pub(super) async fn notify_death(
     };
     let admitted = match admit_notification(request, state.maximum_deadline, &state.clock) {
         Ok(admitted) => admitted,
-        Err(outcome) => return notification_response(outcome),
+        Err((request_id, denial)) => {
+            return notification_response(notification_denied(request_id, denial))
+        }
     };
     let outcome = state.recovery.notify(admitted).await;
     if matches!(&outcome, BankHttpEstateNotificationOutcome::Owning { outcome: super::super::protocol::BankHttpMutationOutcome::Completed { commit, .. } } if commit.emitted_effect_count > 0)
@@ -78,26 +80,22 @@ pub(super) async fn safe_retry(
     safe_retry_response(outcome)
 }
 
-#[allow(
-    clippy::result_large_err,
-    reason = "Admission preserves the by-value protocol refusal without a wrapper allocation"
-)]
 fn admit_notification(
     request: BankHttpEstateNotificationRequest,
     maximum_deadline: Duration,
     clock: &worth_execution::MonotonicClock,
-) -> Result<AdmittedBankHttpNotificationRequest, BankHttpEstateNotificationOutcome> {
+) -> Result<AdmittedBankHttpNotificationRequest, (Option<String>, BankHttpDenial)> {
     let controls = UnadmittedBankHttpControls {
         protocol: request.protocol,
         request_id: request.request_id,
         deadline_milliseconds: request.controls.deadline_milliseconds,
     }
     .admit(maximum_deadline, clock)
-    .map_err(|rejected| notification_denied(rejected.request_id, rejected.denial))?;
+    .map_err(|rejected| (rejected.request_id, rejected.denial))?;
     let action = parse_action(&request.estate, &request.notice, &request.subject)
-        .ok_or_else(|| notification_denied(Some(controls.request_id.clone()), malformed()))?;
+        .ok_or_else(|| (Some(controls.request_id.clone()), malformed()))?;
     let idempotency_key = BankIdempotencyKey::new(request.idempotency_key)
-        .map_err(|_| notification_denied(Some(controls.request_id.clone()), malformed()))?;
+        .map_err(|_| (Some(controls.request_id.clone()), malformed()))?;
     Ok(AdmittedBankHttpNotificationRequest {
         request_id: controls.request_id,
         credential: request.credential,

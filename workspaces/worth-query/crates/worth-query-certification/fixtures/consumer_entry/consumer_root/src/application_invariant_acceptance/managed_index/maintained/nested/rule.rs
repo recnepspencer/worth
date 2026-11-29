@@ -1,6 +1,7 @@
 //! Actual committed/proposed Source rows judge descendant content atomically.
 use super::{prefix, query, schema::*};
 use std::sync::{Arc, Mutex};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_query::{ApplicationManagedIndexBinding, ApplicationManagedIndexColdSource},
     application_schema::*,
@@ -97,7 +98,12 @@ pub(super) fn resolve(
             .typed_entity(Directory::reference())
             .ok_or("Directory")?,
         directory_identity: resolver
-            .typed_field(DirectoryIdentity::at("DirectoryIdentity"))
+            .typed_field(select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryIdentity",
+            ))
             .ok_or("DirectoryIdentity")?,
         calls,
     })

@@ -4,6 +4,7 @@ pub use super::super::{
     schema::*,
 };
 pub use super::cause::{Changed, ChangedBinding, ValueChanged};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::{application_operation::*, application_schema::*},
     primary_graph::*,
@@ -39,7 +40,12 @@ impl ApplicationMutationBinding<AdmissionSchema> for PublishBinding {
     const HANDLER_IDENTITY: &'static str = "canonical-admission.publish-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "canonical-admission.publish-command.v1";
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            StorageModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         AdmissionSchema,
@@ -64,7 +70,12 @@ impl ApplicationMutationIntent<AdmissionSchema> for Publish {
     }
     fn scope_binding(&self) -> Scope {
         Scope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                StorageModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.changed.identity.clone(),
         )
     }
@@ -86,7 +97,9 @@ impl OperationHandler<AdmissionSchema, PublishBinding> for Handler {
     ) -> Result<Written, HandlerFailure<Denied>> {
         match writer.emit(ValueChanged::reference(), input.clone()) {
             Ok(()) => Ok(Written { counter: 0 }),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

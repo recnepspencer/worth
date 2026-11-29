@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 #[derive(Clone, Debug, worth_foundational::facade::WorthValue)]
 pub struct Input {
     pub id: u64,
@@ -14,7 +15,15 @@ worth_query_application_query!(pub Query for Schema: Scenario, identity "authore
 pub struct Slot;
 worth_query_portable_type!(Slot => "authored-ownership.body.id-slot.v1");
 fn id<S: Scenario>() -> ApplicationQueryResultFieldRef<Query, Slot, S, BodyKey> {
-    ApplicationQueryResultFieldRef::new("id", BodyKey::at("BodyKey"))
+    ApplicationQueryResultFieldRef::new(
+        "id",
+        select_field::<OwnershipModel, _, _, u64, _, _>(
+            OwnershipModel,
+            Body,
+            BodyIdentity,
+            "BodyKey",
+        ),
+    )
 }
 pub fn definition<S: Scenario>() -> ApplicationQueryDefinitionBuilder<S, Query, (), Row, Body> {
     ApplicationQueryDefinitionBuilder::declare(Query::reference())
@@ -56,7 +65,12 @@ impl<S: Scenario> ApplicationQueryScopeBinding<S> for Scope<S> {
 impl<S: Scenario> ApplicationQueryScopeResolution<S, u64> for Scope<S> {
     fn into_field_parts(self, principal: &u64) -> (BodyKey, u64) {
         (
-            BodyKey::at("BodyKey"),
+            select_field::<OwnershipModel, _, _, u64, _, _>(
+                OwnershipModel,
+                Body,
+                BodyIdentity,
+                "BodyKey",
+            ),
             if S::MODE == 1 { *principal } else { self.0 },
         )
     }
@@ -77,7 +91,12 @@ impl<S: Scenario> ApplicationQueryBinding<S> for Binding<S> {
     const IDENTITY: &'static str = "authored-ownership.body.source.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(16);
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<OwnershipModel, _, _, u64, _, _>(
+            OwnershipModel,
+            Body,
+            BodyIdentity,
+            "BodyKey",
+        )
     }
     fn principal_binding(
     ) -> ApplicationPrincipalBindingRef<S, Actor, Mapping, Node<S>, u64, U64ApplicationValueBinding>

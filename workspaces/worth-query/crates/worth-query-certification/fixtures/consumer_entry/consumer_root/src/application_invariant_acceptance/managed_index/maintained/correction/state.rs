@@ -1,5 +1,6 @@
 //! Fresh ordinary note disclosure and final-state observation in the same Catalog.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_query::*, *};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Row {
@@ -12,7 +13,15 @@ worth_query_application_query!(pub NoteQuery for Catalog,
 pub struct NoteSlot;
 worth_query_portable_type!(NoteSlot => "maintained-catalog.note-state.slot.v1");
 fn note() -> ApplicationQueryResultFieldRef<NoteQuery, NoteSlot, Catalog, DirectoryNote> {
-    ApplicationQueryResultFieldRef::new("note", DirectoryNote::at("DirectoryNote"))
+    ApplicationQueryResultFieldRef::new(
+        "note",
+        select_field::<_, _, _, String, _, _>(
+            CatalogRecords,
+            Directory,
+            DirectoryFacts,
+            "DirectoryNote",
+        ),
+    )
 }
 impl WorthQueryApplicationProjection<Catalog, NoteQuery> for Row {
     fn project(
@@ -37,7 +46,7 @@ worth_query_query_binding!(pub Binding for Read, schema Catalog,
     result ResultBinding, principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value scope, limits results 1
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value scope, limits results 1
 );
 pub(super) fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Catalog>,

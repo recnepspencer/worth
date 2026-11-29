@@ -1,6 +1,7 @@
 //! Conditional readiness bound to the real existing-family producer.
 pub use super::super::producer::preserve::{Input, PreserveCompanion, Producer};
 pub use super::*;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 
 worth_query_host::facade::worth_query_conditional_node!(
     pub PreserveReadyNode in CompanionReadinessDomain,
@@ -73,7 +74,12 @@ impl application_contribution::WorthQueryApplicationConditionalBinding<Canonical
             .delivery_ordinal(
                 installation.installed_schema(),
                 node.declaration(),
-                CompanionValueField::at("CompanionValueField"),
+                select_field::<_, _, _, String, _, _>(
+                    super::super::producer::preserve::CompanionModel,
+                    super::super::producer::preserve::Companion,
+                    super::super::producer::preserve::CompanionFacts,
+                    "CompanionValueField",
+                ),
             )
             .unwrap();
         installation.bind_output_readiness::<Producer, _, _, _, _, _, _>(node, ordinal)
@@ -84,7 +90,12 @@ pub fn readiness_contract(
 ) -> Result<Contract, application_contribution::WorthQueryOutputReadinessContractDenial> {
     application_contribution::WorthQueryOutputReadinessContractBuilder::for_field(
         declaration,
-        CompanionValueField::at("CompanionValueField"),
+        select_field::<_, _, _, String, _, _>(
+            super::super::producer::preserve::CompanionModel,
+            super::super::producer::preserve::Companion,
+            super::super::producer::preserve::CompanionFacts,
+            "CompanionValueField",
+        ),
         domain::WorthQueryDomainOperationIdentity::new("canonical-companion-preserve-readiness", 1),
         "canonical-companion-preserve-ready",
         canonical_query(),
@@ -95,7 +106,12 @@ pub fn readiness_contract(
     )?
     .field_dependency(
         declaration,
-        CompanionValueField::at("CompanionValueField"),
+        select_field::<_, _, _, String, _, _>(
+            super::super::producer::preserve::CompanionModel,
+            super::super::producer::preserve::Companion,
+            super::super::producer::preserve::CompanionFacts,
+            "CompanionValueField",
+        ),
         application_contribution::WorthQueryReadinessFieldUse::DeliveryAndEligibility,
     )?
     .build_typed()

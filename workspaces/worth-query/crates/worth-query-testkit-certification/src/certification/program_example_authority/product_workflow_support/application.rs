@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::application_installation::ApplicationBuildIdentity;
 
 use worth_query_host::facade::admission;
@@ -138,22 +139,66 @@ pub fn seed_graph(
                     .expect("the row key is valid"),
             )
             .field(
-                IntentIdentityField::at("IntentIdentityField"),
+                select_field::<_, _, _, String, _, _>(
+                    TemporalModel,
+                    TemporalIntent,
+                    IntentFacts,
+                    "IntentIdentityField",
+                ),
                 "intent-1".to_owned(),
             )
-            .field(IntentRevisionField::at("IntentRevisionField"), 1_u64)
-            .field(IntentDueField::at("IntentDueField"), 5_u64)
             .field(
-                IntentLifecycleField::at("IntentLifecycleField"),
+                select_field::<_, _, _, u64, _, _>(
+                    TemporalModel,
+                    TemporalIntent,
+                    IntentFacts,
+                    "IntentRevisionField",
+                ),
+                1_u64,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    TemporalModel,
+                    TemporalIntent,
+                    IntentFacts,
+                    "IntentDueField",
+                ),
+                5_u64,
+            )
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    TemporalModel,
+                    TemporalIntent,
+                    IntentFacts,
+                    "IntentLifecycleField",
+                ),
                 "active".to_owned(),
             )
             .field(
-                IntentInputField::at("IntentInputField"),
+                select_field::<_, _, _, String, _, _>(
+                    TemporalModel,
+                    TemporalIntent,
+                    IntentFacts,
+                    "IntentInputField",
+                ),
                 "payload".to_owned(),
             )
-            .field(IntentGateField::at("IntentGateField"), gate.to_owned())
             .field(
-                IntentEffectField::at("IntentEffectField"),
+                select_field::<_, _, _, String, _, _>(
+                    TemporalModel,
+                    TemporalIntent,
+                    IntentFacts,
+                    "IntentGateField",
+                ),
+                gate.to_owned(),
+            )
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    TemporalModel,
+                    TemporalIntent,
+                    IntentFacts,
+                    "IntentEffectField",
+                ),
                 "pending".to_owned(),
             ),
         )

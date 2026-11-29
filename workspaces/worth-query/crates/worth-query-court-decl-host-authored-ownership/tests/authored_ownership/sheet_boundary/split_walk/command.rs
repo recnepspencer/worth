@@ -1,5 +1,6 @@
 //! A separate authored publication changes only the second region's outgoing adjacency.
 use super::*;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 #[derive(Clone, Debug, worth_foundational::facade::WorthValue)]
 pub struct Extend {
     pub id: u64,
@@ -49,7 +50,8 @@ impl<S: Scenario> OperationHandler<S, ExtendBinding<S>> for Handler {
     ) -> Result<Targets<S>, HandlerFailure<()>> {
         let result = (|| {
             let source = reader.resolve_entity(schema::id::<S>(), input.id)?;
-            let second = reader.resolve_entity(ForkNumber::at("ForkNumber"), 2)?;
+            let second =
+                reader.resolve_entity(super::super::super::native_boundary::fork_number(), 2)?;
             reader
                 .relations_from(Branch::reference(), &second)
                 .map_err(HandlerExecutionDenial::new)?;
@@ -77,13 +79,19 @@ impl<S: Scenario> OperationHandler<S, ExtendBinding<S>> for Handler {
                 Fork::reference(),
                 WorthQueryApplicationEntityKey::new("external-region-extension").unwrap(),
             )?;
-            writer.initialize_field(&added, ForkNumber::at("ForkNumber"), 3)?;
+            writer.initialize_field(
+                &added,
+                super::super::super::native_boundary::fork_number(),
+                3,
+            )?;
             writer.link(Branch::reference(), "extend-second-region", &second, &added)?;
             writer.create_output::<Created<S>>(&added)
         })();
         match result {
             Ok(()) => Ok(()),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }
@@ -94,10 +102,10 @@ pub fn declare<S: Scenario>(
     schema
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_read_field(op, schema::id::<S>())
-        .operation_read_field(op, ForkNumber::at("ForkNumber"))
+        .operation_read_field(op, super::super::super::native_boundary::fork_number())
         .operation_read_relation(op, Branch::reference())
         .operation_create(op, Fork::reference())
-        .operation_write(op, ForkNumber::at("ForkNumber"))
+        .operation_write(op, super::super::super::native_boundary::fork_number())
         .operation_link(op, Branch::reference())
         .application_mutation_binding::<ExtendBinding<S>>()
 }

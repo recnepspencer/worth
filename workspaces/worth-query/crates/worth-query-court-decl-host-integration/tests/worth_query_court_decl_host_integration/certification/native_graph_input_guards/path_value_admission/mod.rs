@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 pub(crate) use worth_query_testkit_certification::facade::certification::native_graph_input_guards::path_value_admission::*;
 
@@ -11,7 +12,7 @@ fn typed_finish_refuses_duplicate_declared_path_destinations() {
     let op = Copy::reference();
     let operands = op
         .requirement_operands()
-        .field("value", RowValue::at("RowValue"))
+        .field("value", select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification::facade::certification::native_graph_input_guards::actions::InputModel, worth_query_testkit_certification::facade::certification::native_graph_input_guards::actions::Row, worth_query_testkit_certification::facade::certification::native_graph_input_guards::actions::RowFacts, "RowValue"))
         .unwrap();
     let expression = worth_foundational::expression_api::expressions()
         .reading_within(ApplicationOperationBodyExpression::PROFILE)
@@ -24,9 +25,9 @@ fn typed_finish_refuses_duplicate_declared_path_destinations() {
     let path = || ApplicationQueryRootPath::from(Row::reference()).reverse(ParentRows::reference());
     let body = op
         .body()
-        .assign_value_at_path(path(), ParentRevision::at("ParentRevision"), &value)
+        .assign_value_at_path(path(), select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification::facade::certification::native_graph_input_guards::actions::InputModel, worth_query_testkit_certification::facade::certification::peer_audit::Parent, worth_query_testkit_certification::facade::certification::native_graph_input_guards::actions::ParentFacts, "ParentRevision"), &value)
         .unwrap()
-        .assign_value_at_path(path(), ParentRevision::at("ParentRevision"), &value)
+        .assign_value_at_path(path(), select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification::facade::certification::native_graph_input_guards::actions::InputModel, worth_query_testkit_certification::facade::certification::peer_audit::Parent, worth_query_testkit_certification::facade::certification::native_graph_input_guards::actions::ParentFacts, "ParentRevision"), &value)
         .unwrap()
         .finish();
     assert!(matches!(

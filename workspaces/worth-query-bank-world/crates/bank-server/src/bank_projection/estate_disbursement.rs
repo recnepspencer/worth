@@ -1,13 +1,17 @@
+use bank_domain::schema::{
+    Account, AccountRecords, EstateCase, EstateCaseRecord, EstateRecords, Identity, LegalAuthority,
+    LegalAuthorityRecord, PaymentRecords, Posting, PostingValue, Principal, PrincipalIdentity,
+};
 use bank_domain::{
     estate::{EstateCaseId, EstateCaseStatus, EstateDisbursement, LegalAuthorityId},
     model::BankPrincipalId,
     proposals::BankDecisionSnapshot,
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::primary_graph::{
-    WorthQueryEntityResolutionDenial, WorthQueryInvariantAggregateDenial,
-    WorthQueryInvariantDecisionPlanDenial, WorthQueryInvariantEntityIdentity,
-    WorthQueryInvariantProjectionTraversalDenial,
+    WorthQueryEntityResolutionDenial, WorthQueryInvariantAggregateDenial, WorthQueryInvariantDecisionPlanDenial,
+    WorthQueryInvariantEntityIdentity, WorthQueryInvariantProjectionTraversalDenial,
 };
 
 use super::{
@@ -35,10 +39,7 @@ pub enum BankEstateDisbursementProjectionDenial {
     LegalAuthorityHolderCardinality(usize),
     LegalAuthorityHolderIdentityMissing,
     LegalAuthorityHolderIdentityMismatch,
-    WitnessRelationCardinality {
-        relation: &'static str,
-        observed: usize,
-    },
+    WitnessRelationCardinality { relation: &'static str, observed: usize },
     Projection(BankProjectionDenial),
 }
 
@@ -62,13 +63,17 @@ pub(crate) fn project_estate_disbursement(
     project_estate(reader, estate, input.estate)?;
     let source = project_estate_source(reader, estate, input)?;
     let destination = reader.resolve_entity(
-        AccountIdentity::at("AccountIdentity"),
+        select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            Identity,
+            "AccountIdentity",
+        ),
         input.destination_account,
     )?;
     let mut state = BoundedProjectionState::new(reader)?;
     let source_revision = state.project_admitted_account(reader, &source, input.source_account)?;
-    let destination_revision =
-        state.project_admitted_account(reader, &destination, input.destination_account)?;
+    let destination_revision = state.project_admitted_account(reader, &destination, input.destination_account)?;
     project_beneficiary(reader, &mut state, estate, &destination, input)?;
     let (authority, executor) = require_recognized_executor_authority(reader, estate)?;
     let source_balance = validated_account_balance(
@@ -76,7 +81,12 @@ pub(crate) fn project_estate_disbursement(
         source_revision,
         reader.summarize_exclusive_incoming(
             PostingAccount::reference(),
-            PostingAmount::at("PostingAmount"),
+            select_field::<_, _, _, <PostingAmount as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                Posting,
+                PostingValue,
+                "PostingAmount",
+            ),
             &source,
         )?,
     )?;
@@ -85,7 +95,12 @@ pub(crate) fn project_estate_disbursement(
         destination_revision,
         reader.summarize_exclusive_incoming(
             PostingAccount::reference(),
-            PostingAmount::at("PostingAmount"),
+            select_field::<_, _, _, <PostingAmount as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                Posting,
+                PostingValue,
+                "PostingAmount",
+            ),
             &destination,
         )?,
     )?;
@@ -114,19 +129,30 @@ fn project_estate(
     let identity = reader
         .decision_field(
             estate,
-            EstateCaseIdentityField::at("EstateCaseIdentityField"),
+            select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EstateCase,
+                EstateCaseRecord,
+                "EstateCaseIdentityField",
+            ),
         )?
         .ok_or(BankEstateDisbursementProjectionDenial::EstateIdentityMissing)?;
     if identity != expected {
         return Err(BankEstateDisbursementProjectionDenial::EstateIdentityMismatch);
     }
     let status = reader
-        .decision_field(estate, EstateCaseStatusField::at("EstateCaseStatusField"))?
+        .decision_field(
+            estate,
+            select_field::<_, _, _, <EstateCaseStatusField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EstateCase,
+                EstateCaseRecord,
+                "EstateCaseStatusField",
+            ),
+        )?
         .ok_or(BankEstateDisbursementProjectionDenial::EstateStatusMissing)?;
     if status != EstateCaseStatus::Open {
-        return Err(BankEstateDisbursementProjectionDenial::EstateNotOpen(
-            status,
-        ));
+        return Err(BankEstateDisbursementProjectionDenial::EstateNotOpen(status));
     }
     Ok(())
 }
@@ -138,12 +164,19 @@ fn project_estate_source(
 ) -> Result<super::bounded::AccountEntity, BankEstateDisbursementProjectionDenial> {
     let relations = reader.decision_relations_from(EstateAccount::reference(), estate)?;
     let [relation] = relations.as_slice() else {
-        return Err(
-            BankEstateDisbursementProjectionDenial::EstateAccountCardinality(relations.len()),
-        );
+        return Err(BankEstateDisbursementProjectionDenial::EstateAccountCardinality(
+            relations.len(),
+        ));
     };
-    let source =
-        reader.resolve_entity(AccountIdentity::at("AccountIdentity"), input.source_account)?;
+    let source = reader.resolve_entity(
+        select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Account,
+            Identity,
+            "AccountIdentity",
+        ),
+        input.source_account,
+    )?;
     if relation.to() != &source {
         return Err(BankEstateDisbursementProjectionDenial::EstateAccountMismatch);
     }
@@ -190,7 +223,12 @@ fn require_recognized_executor_authority(
         let recognized = reader
             .decision_field(
                 authority,
-                LegalAuthorityRecognizedField::at("LegalAuthorityRecognizedField"),
+                select_field::<_, _, _, <LegalAuthorityRecognizedField as RecordSelection>::Value, _, _>(
+                    EstateRecords,
+                    LegalAuthority,
+                    LegalAuthorityRecord,
+                    "LegalAuthorityRecognizedField",
+                ),
             )?
             .ok_or(BankEstateDisbursementProjectionDenial::LegalAuthorityRecognitionMissing)?;
         if !recognized {
@@ -199,22 +237,30 @@ fn require_recognized_executor_authority(
         validate_authority_estate(reader, authority, estate)?;
         let (holder, executor_id) = exact_authority_holder(reader, authority)?;
         let executor_relations = reader.relations_from(EstateExecutor::reference(), &holder)?;
-        if executor_relations
-            .iter()
-            .any(|executor| executor.to() == estate)
+        if executor_relations.iter().any(|executor| executor.to() == estate)
             && selected.is_none_or(|(selected_authority, _)| authority_id < selected_authority)
         {
             selected = Some((authority_id, executor_id));
         }
     }
-    let (authority_id, executor_id) = selected
-        .ok_or(BankEstateDisbursementProjectionDenial::RecognizedExecutorAuthorityMissing)?;
+    let (authority_id, executor_id) =
+        selected.ok_or(BankEstateDisbursementProjectionDenial::RecognizedExecutorAuthorityMissing)?;
     let authority = reader.resolve_entity(
-        LegalAuthorityIdentityField::at("LegalAuthorityIdentityField"),
+        select_field::<_, _, _, <LegalAuthorityIdentityField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            LegalAuthority,
+            LegalAuthorityRecord,
+            "LegalAuthorityIdentityField",
+        ),
         authority_id,
     )?;
     let executor = reader.resolve_entity(
-        PrincipalIdentityField::at("PrincipalIdentityField"),
+        select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Principal,
+            PrincipalIdentity,
+            "PrincipalIdentityField",
+        ),
         executor_id,
     )?;
     reader.require_decision_relation(LegalAuthorityEstate::reference(), &authority, estate)?;
@@ -230,11 +276,21 @@ fn validate_authority_identity(
     let identity = reader
         .decision_field(
             authority,
-            LegalAuthorityIdentityField::at("LegalAuthorityIdentityField"),
+            select_field::<_, _, _, <LegalAuthorityIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                LegalAuthority,
+                LegalAuthorityRecord,
+                "LegalAuthorityIdentityField",
+            ),
         )?
         .ok_or(BankEstateDisbursementProjectionDenial::LegalAuthorityIdentityMissing)?;
     let canonical = reader.resolve_entity(
-        LegalAuthorityIdentityField::at("LegalAuthorityIdentityField"),
+        select_field::<_, _, _, <LegalAuthorityIdentityField as RecordSelection>::Value, _, _>(
+            EstateRecords,
+            LegalAuthority,
+            LegalAuthorityRecord,
+            "LegalAuthorityIdentityField",
+        ),
         identity,
     )?;
     if &canonical != authority {
@@ -250,9 +306,9 @@ fn validate_authority_estate(
 ) -> Result<(), BankEstateDisbursementProjectionDenial> {
     let estates = reader.decision_relations_from(LegalAuthorityEstate::reference(), authority)?;
     let [relation] = estates.as_slice() else {
-        return Err(
-            BankEstateDisbursementProjectionDenial::LegalAuthorityEstateCardinality(estates.len()),
-        );
+        return Err(BankEstateDisbursementProjectionDenial::LegalAuthorityEstateCardinality(
+            estates.len(),
+        ));
     };
     if relation.to() != estate {
         return Err(BankEstateDisbursementProjectionDenial::LegalAuthorityEstateMismatch);
@@ -272,19 +328,29 @@ fn exact_authority_holder(
 > {
     let holders = reader.decision_relations_from(LegalAuthorityHolder::reference(), authority)?;
     let [holder] = holders.as_slice() else {
-        return Err(
-            BankEstateDisbursementProjectionDenial::LegalAuthorityHolderCardinality(holders.len()),
-        );
+        return Err(BankEstateDisbursementProjectionDenial::LegalAuthorityHolderCardinality(
+            holders.len(),
+        ));
     };
     let holder = holder.to().clone();
     let identity = reader
         .decision_field(
             &holder,
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Principal,
+                PrincipalIdentity,
+                "PrincipalIdentityField",
+            ),
         )?
         .ok_or(BankEstateDisbursementProjectionDenial::LegalAuthorityHolderIdentityMissing)?;
     let canonical = reader.resolve_entity(
-        PrincipalIdentityField::at("PrincipalIdentityField"),
+        select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Principal,
+            PrincipalIdentity,
+            "PrincipalIdentityField",
+        ),
         identity,
     )?;
     if canonical != holder {

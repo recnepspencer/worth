@@ -4,28 +4,27 @@
 //! a single plaintext byte of the hidden ordering value into the `whc1_...`
 //! wire token, its decoded payload, `canonical_key_position()`, or `Debug`.
 
-use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use std::num::NonZeroUsize;
 use std::time::Duration;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 
 use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::admission::authenticated_principal::*;
 use worth_query_host::facade::historical_cursor::{
-    AdmittedQueryWindowBinding, AdmittedQueryWindowPage, AdmittedQueryWindowSource,
-    CancellationSource, CanonicalCursorKey, CanonicalKeyDomain, ExecutionRequest,
-    HistoricalBasisRetentionKind, HistoricalQueryContract, HistoricalReadDenial, ResidencyBudget,
-    SchemaId, SchemaVersionId, SchemaVersionIdentity, SerialMemoryBudget, SerialRequest,
-    PROJECTION_QUERY_ROWS, RETAINED_BASIS_TOKEN_PREFIX,
+    AdmittedQueryWindowBinding, AdmittedQueryWindowPage, AdmittedQueryWindowSource, CancellationSource,
+    CanonicalCursorKey, CanonicalKeyDomain, ExecutionRequest, HistoricalBasisRetentionKind, HistoricalQueryContract,
+    HistoricalReadDenial, ResidencyBudget, SchemaId, SchemaVersionId, SchemaVersionIdentity, SerialMemoryBudget,
+    SerialRequest, PROJECTION_QUERY_ROWS, RETAINED_BASIS_TOKEN_PREFIX,
 };
 use worth_query_host::facade::{
-    application_installation::ApplicationBuildIdentity, primary_graph::*,
-    WorthQueryApplicationHome, WorthQueryHomeConfig, WorthQueryHostSession, WorthQuerySessionQuery,
+    application_installation::ApplicationBuildIdentity, primary_graph::*, WorthQueryApplicationHome,
+    WorthQueryHomeConfig, WorthQueryHostSession, WorthQuerySessionQuery,
 };
 
 use super::courts::temp_home_path;
 use super::retained_basis_cursor_disclosure_query::{
-    HiddenOrderProgram, HiddenOrderRuntime, InspectVault, RankedItemRow, RankedItemsIntent,
-    ReadVault, ReadVaultAccess,
+    HiddenOrderProgram, HiddenOrderRuntime, InspectVault, RankedItemRow, RankedItemsIntent, ReadVault, ReadVaultAccess,
 };
 use super::retained_basis_cursor_disclosure_schema::*;
 
@@ -44,21 +43,15 @@ impl AdmittedQueryWindowSource<RankedItemRow> for GovernedWindowSource<'_> {
         let published = self
             .session
             .request(&scope)
-            .query(RankedItemsIntent {
-                vault: self.vault.clone(),
-            })
+            .query(RankedItemsIntent { vault: self.vault.clone() })
             .window(window)
             .execute_governed(
                 ReadVault::reference(),
                 InspectVault::reference(),
-                ReadVaultAccess {
-                    vault: self.vault.clone(),
-                },
+                ReadVaultAccess { vault: self.vault.clone() },
             )
             .expect("governed hidden-ordering window executes");
-        let page = published
-            .into_root_window_page()
-            .expect("governed window emits sealed page");
+        let page = published.into_root_window_page().expect("governed window emits sealed page");
         AdmittedQueryWindowPage::from_executed_page(page)
     }
 }
@@ -101,9 +94,7 @@ fn retained_basis_cursor_hides_governed_ordering_values_in_wire_token_and_resume
             WorthQueryHomeConfig::new(build, (HiddenOrderRuntime::new(),))
                 .with_clock(clock.clone())
                 .with_initial_state(move |_, graph, installed| {
-                    let pb = installed
-                        .principal_binding(HiddenPrincipal::reference())
-                        .unwrap();
+                    let pb = installed.principal_binding(HiddenPrincipal::reference()).unwrap();
                     graph.bind_principal(
                         &pb,
                         WorthQueryApplicationPrincipalKey::new("reader-1").unwrap(),
@@ -118,25 +109,44 @@ fn retained_basis_cursor_hides_governed_ordering_values_in_wire_token_and_resume
                         admin_id,
                         WorthQueryPrincipalMappingStatus::Enabled,
                     )?;
-                    let vkey =
-                        || WorthQueryApplicationEntityKey::new("vault-v1".to_owned()).unwrap();
-                    let gkey =
-                        || WorthQueryApplicationEntityKey::new("grant-v1".to_owned()).unwrap();
-                    graph.bind_entity(
-                        WorthQueryApplicationEntitySeed::new(Vault::reference(), vkey())
-                            .field(VaultKey::at("VaultKey"), "v1".to_owned()),
-                    )?;
+                    let vkey = || WorthQueryApplicationEntityKey::new("vault-v1".to_owned()).unwrap();
+                    let gkey = || WorthQueryApplicationEntityKey::new("grant-v1".to_owned()).unwrap();
+                    graph.bind_entity(WorthQueryApplicationEntitySeed::new(Vault::reference(), vkey()).field(
+                        select_field::<_, _, _, String, _, _>(VaultFrag, Vault, VaultFacts, "VaultKey"),
+                        "v1".to_owned(),
+                    ))?;
                     graph.bind_entity(
                         WorthQueryApplicationEntitySeed::new(VaultGrant::reference(), gkey())
-                            .field(GId::at("GId"), "g-v1".to_owned())
-                            .field(GAct::at("GAct"), 1_u64)
-                            .field(GPurp::at("GPurp"), 1_u64)
-                            .field(GStat::at("GStat"), 1_u64)
-                            .field(GScope::at("GScope"), "v1".to_owned())
-                            .field(GNb::at("GNb"), 0_u64)
-                            .field(GNa::at("GNa"), u64::MAX / 2)
-                            .field(GDepth::at("GDepth"), 0_u64)
-                            .field(GDisc::at("GDisc"), 1_u64),
+                            .field(
+                                select_field::<_, _, _, String, _, _>(VaultFrag, VaultGrant, GrantFacts, "GId"),
+                                "g-v1".to_owned(),
+                            )
+                            .field(select_field::<_, _, _, u64, _, _>(VaultFrag, VaultGrant, GrantFacts, "GAct"), 1_u64)
+                            .field(
+                                select_field::<_, _, _, u64, _, _>(VaultFrag, VaultGrant, GrantFacts, "GPurp"),
+                                1_u64,
+                            )
+                            .field(
+                                select_field::<_, _, _, u64, _, _>(VaultFrag, VaultGrant, GrantFacts, "GStat"),
+                                1_u64,
+                            )
+                            .field(
+                                select_field::<_, _, _, String, _, _>(VaultFrag, VaultGrant, GrantFacts, "GScope"),
+                                "v1".to_owned(),
+                            )
+                            .field(select_field::<_, _, _, u64, _, _>(VaultFrag, VaultGrant, GrantFacts, "GNb"), 0_u64)
+                            .field(
+                                select_field::<_, _, _, u64, _, _>(VaultFrag, VaultGrant, GrantFacts, "GNa"),
+                                u64::MAX / 2,
+                            )
+                            .field(
+                                select_field::<_, _, _, u64, _, _>(VaultFrag, VaultGrant, GrantFacts, "GDepth"),
+                                0_u64,
+                            )
+                            .field(
+                                select_field::<_, _, _, u64, _, _>(VaultFrag, VaultGrant, GrantFacts, "GDisc"),
+                                1_u64,
+                            ),
                     )?;
                     graph.bind_relation(WorthQueryApplicationRelationSeed::new(
                         GrGrantee::reference(),
@@ -158,14 +168,21 @@ fn retained_basis_cursor_hides_governed_ordering_values_in_wire_token_and_resume
                     ))?;
                     for (idx, item_key) in (1_u64..=6).enumerate() {
                         let rank = format!("CLASSIFIED-OMEGA-RANK-{:02}", 60 - idx * 10);
-                        let ikey = || {
-                            WorthQueryApplicationEntityKey::new(format!("item-{item_key}")).unwrap()
-                        };
+                        let ikey = || WorthQueryApplicationEntityKey::new(format!("item-{item_key}")).unwrap();
                         graph.bind_entity(
                             WorthQueryApplicationEntitySeed::new(Item::reference(), ikey())
-                                .field(ItemKey::at("ItemKey"), item_key)
-                                .field(Label::at("Label"), format!("Public {item_key}"))
-                                .field(SecretRank::at("SecretRank"), rank),
+                                .field(
+                                    select_field::<_, _, _, u64, _, _>(VaultFrag, Item, ItemFacts, "ItemKey"),
+                                    item_key,
+                                )
+                                .field(
+                                    select_field::<_, _, _, String, _, _>(VaultFrag, Item, ItemFacts, "Label"),
+                                    format!("Public {item_key}"),
+                                )
+                                .field(
+                                    select_field::<_, _, _, String, _, _>(VaultFrag, Item, ItemFacts, "SecretRank"),
+                                    rank,
+                                ),
                         )?;
                         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
                             Holds::reference(),
@@ -180,11 +197,7 @@ fn retained_basis_cursor_hides_governed_ordering_values_in_wire_token_and_resume
         .expect("open governed hidden-ordering home")
     };
     let auth_reader = |home: &WorthQueryApplicationHome<HiddenSchema, HiddenOrderProgram>| {
-        let scope = WorthQueryRequestScope::new(
-            None,
-            WorthQueryCancellationSource::new().token(),
-            clock.clone(),
-        );
+        let scope = WorthQueryRequestScope::new(None, WorthQueryCancellationSource::new().token(), clock.clone());
         let local = WorthQueryLocalProcessPrincipal::new(
             reader_id.clone(),
             HiddenAudience,
@@ -205,12 +218,8 @@ fn retained_basis_cursor_hides_governed_ordering_values_in_wire_token_and_resume
         .authenticate_local(&scope)
         .unwrap()
     };
-    let schema = SchemaVersionIdentity::new(
-        SchemaId("hidden.order.schema".into()),
-        SchemaVersionId(1),
-        [0x6B; 32],
-    )
-    .unwrap();
+    let schema =
+        SchemaVersionIdentity::new(SchemaId("hidden.order.schema".into()), SchemaVersionId(1), [0x6B; 32]).unwrap();
     let contract = HistoricalQueryContract::new(
         schema.clone(),
         CanonicalKeyDomain::Entity,
@@ -224,11 +233,7 @@ fn retained_basis_cursor_hides_governed_ordering_values_in_wire_token_and_resume
         max_in_flight_fill_bytes: 32 * 1024,
         streaming_window_bytes: 16 * 1024,
     };
-    let serial = SerialRequest::from_memory(
-        SerialMemoryBudget::new(None),
-        CancellationSource::new().token(),
-        None,
-    );
+    let serial = SerialRequest::from_memory(SerialMemoryBudget::new(None), CancellationSource::new().token(), None);
     let exec = ExecutionRequest::serial(&serial);
 
     let (p1_keys, wire, binding) = {
@@ -251,28 +256,16 @@ fn retained_basis_cursor_hides_governed_ordering_values_in_wire_token_and_resume
         let snap_ver = session
             .request(&probe_scope)
             .query(intent)
-            .window(WorthQueryApplicationRootWindow::first(
-                NonZeroUsize::new(1).unwrap(),
-            ))
-            .execute_governed(
-                ReadVault::reference(),
-                InspectVault::reference(),
-                ReadVaultAccess { vault: "v1".into() },
-            )
+            .window(WorthQueryApplicationRootWindow::first(NonZeroUsize::new(1).unwrap()))
+            .execute_governed(ReadVault::reference(), InspectVault::reference(), ReadVaultAccess { vault: "v1".into() })
             .unwrap()
             .into_root_window_page()
             .unwrap()
             .progress()
             .snapshot_version();
-        let binding = AdmittedQueryWindowBinding {
-            contract_digest,
-            request_binding_digest,
-            snapshot_version: snap_ver,
-        };
-        let store = home
-            .durable_historical_basis_store(budget)
-            .unwrap()
-            .unwrap();
+        let binding =
+            AdmittedQueryWindowBinding { contract_digest, request_binding_digest, snapshot_version: snap_ver };
+        let store = home.durable_historical_basis_store(budget).unwrap().unwrap();
         let mut cursor = store
             .open_admitted_query_cursor(
                 &exec,
@@ -281,12 +274,7 @@ fn retained_basis_cursor_hides_governed_ordering_values_in_wire_token_and_resume
                 contract.clone(),
                 binding,
                 &schema,
-                |_| {
-                    Ok(Box::new(GovernedWindowSource {
-                        session: home.session(&me),
-                        vault: "v1".into(),
-                    }))
-                },
+                |_| Ok(Box::new(GovernedWindowSource { session: home.session(&me), vault: "v1".into() })),
             )
             .expect("open governed hidden-ordering cursor");
         let p1 = cursor.next_page(&exec, 2).expect("page 1");
@@ -299,39 +287,27 @@ fn retained_basis_cursor_hides_governed_ordering_values_in_wire_token_and_resume
             CanonicalCursorKey::Start => &[],
             CanonicalCursorKey::After { logical_key, .. } => logical_key.as_slice(),
         };
-        assert_eq!(
-            key_bytes.len(),
-            84,
-            "sealed query cursor key must be fixed 84-byte authenticated ciphertext"
-        );
+        assert_eq!(key_bytes.len(), 84, "sealed query cursor key must be fixed 84-byte authenticated ciphertext");
         let debug_str = format!("{token:?}");
         for forbidden in ["CLASSIFIED", "OMEGA", "RANK-20", "RANK-10"] {
             assert!(!wire.contains(forbidden), "wire leaked {forbidden}");
             assert!(!debug_str.contains(forbidden), "Debug leaked {forbidden}");
             assert!(
-                !wire_payload
-                    .windows(forbidden.len())
-                    .any(|w| w == forbidden.as_bytes()),
+                !wire_payload.windows(forbidden.len()).any(|w| w == forbidden.as_bytes()),
                 "decoded wire payload leaked {forbidden}"
             );
             assert!(
-                !key_bytes
-                    .windows(forbidden.len())
-                    .any(|w| w == forbidden.as_bytes()),
+                !key_bytes.windows(forbidden.len()).any(|w| w == forbidden.as_bytes()),
                 "canonical_key_position leaked {forbidden}"
             );
         }
         let rows = p1.into_rows();
-        assert!(rows
-            .iter()
-            .all(|r| matches!(r.secret_rank, WorthQueryApplicationDisclosed::Omitted(_))));
+        assert!(rows.iter().all(|r| matches!(r.secret_rank, WorthQueryApplicationDisclosed::Omitted(_))));
         let p1_keys: Vec<u64> = rows.iter().map(|r| r.item_key).collect();
         assert_eq!(p1_keys, vec![6, 5]);
         drop(cursor);
         drop((store, session, me));
-        home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
-            .expect("close clean before reopen")
-            .reclaim();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT).expect("close clean before reopen").reclaim();
         (p1_keys, wire, binding)
     };
 
@@ -339,16 +315,10 @@ fn retained_basis_cursor_hides_governed_ordering_values_in_wire_token_and_resume
     {
         let home = open_home();
         let me = auth_reader(&home);
-        let store = home
-            .durable_historical_basis_store(budget)
-            .unwrap()
-            .unwrap();
+        let store = home.durable_historical_basis_store(budget).unwrap().unwrap();
         let mut resumed = store
             .resume_admitted_query_cursor_wire(&exec, &wire, contract, binding, &schema, |_| {
-                Ok(Box::new(GovernedWindowSource {
-                    session: home.session(&me),
-                    vault: "v1".into(),
-                }))
+                Ok(Box::new(GovernedWindowSource { session: home.session(&me), vault: "v1".into() }))
             })
             .expect("resume governed hidden-ordering cursor after reopen");
         let mut all_keys = p1_keys;
@@ -356,10 +326,7 @@ fn retained_basis_cursor_hides_governed_ordering_values_in_wire_token_and_resume
             let page = resumed.next_page(&exec, 2).expect("resumed page");
             let more = page.has_more();
             for row in page.into_rows() {
-                assert!(matches!(
-                    row.secret_rank,
-                    WorthQueryApplicationDisclosed::Omitted(_)
-                ));
+                assert!(matches!(row.secret_rank, WorthQueryApplicationDisclosed::Omitted(_)));
                 all_keys.push(row.item_key);
             }
             if !more {
@@ -369,9 +336,7 @@ fn retained_basis_cursor_hides_governed_ordering_values_in_wire_token_and_resume
         assert_eq!(all_keys, vec![6, 5, 4, 3, 2, 1]);
         drop(resumed);
         drop((store, me));
-        home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
-            .expect("final close clean")
-            .reclaim();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT).expect("final close clean").reclaim();
     }
     let _ = std::fs::remove_dir_all(path);
 }

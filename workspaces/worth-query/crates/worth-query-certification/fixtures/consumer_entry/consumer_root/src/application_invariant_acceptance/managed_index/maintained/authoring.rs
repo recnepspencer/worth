@@ -2,6 +2,8 @@
 use super::protected::access::grants::{BoxGrant, GrantIdentity, GrantResource};
 use super::{bounds, ordered_decision::Entries, schema::*};
 use crate::application_invariant_acceptance::catalog_authorization;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 
@@ -97,7 +99,7 @@ worth_query_mutation_binding!(
     principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value scope,
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value scope,
 );
 
 pub(super) fn declare(
@@ -108,14 +110,44 @@ pub(super) fn declare(
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 64)
         .operation_read_entity(op, Directory::reference())
-        .operation_read_field(op, DirectoryIdentity::at("DirectoryIdentity"))
-        .operation_read_field(op, DirectoryNote::at("DirectoryNote"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryIdentity",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryNote",
+            ),
+        )
         .operation_read_entity(op, Item::reference())
-        .operation_read_field(op, ItemIdentity::at("ItemIdentity"))
-        .operation_read_field(op, ItemEnabled::at("ItemEnabled"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(CatalogRecords, Item, ItemFacts, "ItemIdentity"),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, bool, _, _>(CatalogRecords, Item, ItemFacts, "ItemEnabled"),
+        )
         .operation_read_relation(op, Contains::reference())
         .operation_read_entity(op, BoxGrant::reference())
-        .operation_read_field(op, GrantIdentity::at("GrantIdentity"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                super::protected::access::grants::BoxGrantRecords,
+                BoxGrant,
+                super::protected::access::grants::BoxGrantFacts,
+                "GrantIdentity",
+            ),
+        )
         .operation_link(op, GrantResource::reference())
         .operation_read_relation(op, GrantResource::reference())
         .operation_unlink(op, GrantResource::reference())
@@ -126,11 +158,44 @@ pub(super) fn declare(
         .operation_link(op, Contains::reference())
         .operation_link(op, Entries::reference())
         .operation_delete(op, Item::reference())
-        .operation_write(op, DirectoryIdentity::at("DirectoryIdentity"))
-        .operation_write(op, DirectoryNote::at("DirectoryNote"))
-        .operation_write(op, ItemIdentity::at("ItemIdentity"))
-        .operation_write(op, ItemName::at("ItemName"))
-        .operation_write(op, ItemEnabled::at("ItemEnabled"))
-        .operation_write(op, bounds::ItemBounds::at("ItemBounds"))
+        .operation_write(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryIdentity",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryNote",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, String, _, _>(CatalogRecords, Item, ItemFacts, "ItemIdentity"),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, CatalogName, _, _>(CatalogRecords, Item, ItemFacts, "ItemName"),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, bool, _, _>(CatalogRecords, Item, ItemFacts, "ItemEnabled"),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, <bounds::ItemBounds as RecordSelection>::Value, _, _>(
+                CatalogRecords,
+                Item,
+                ItemFacts,
+                "ItemBounds",
+            ),
+        )
         .application_mutation_binding::<Binding>()
 }

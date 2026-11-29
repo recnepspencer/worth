@@ -1,8 +1,3 @@
-#![allow(
-    clippy::result_large_err,
-    reason = "Authorization courts preserve complete native workflow refusal evidence"
-)]
-
 pub use worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 #[path = "business_authorization/fixture.rs"]
 pub mod business_authorization_fixture;
@@ -116,12 +111,9 @@ pub fn assert_authorization_denied(
     assert!(
         matches!(
             &result,
-            Err(BankApprovedPaymentWorkflowError::DefinitionPublication(
-                WorthQueryWorkflowDefinitionPublicationPreparationDenial::RequestAdmission(
+            Err(BankApprovedPaymentWorkflowError::DefinitionPublication(cause)) if matches!(cause.as_ref(), WorthQueryWorkflowDefinitionPublicationPreparationDenial::RequestAdmission(
                     WorthQueryApplicationRequestMutationDenial::Authorization(denial)
-                )
-            )) if denial.kind() == expected
-        ),
+                ) if denial.kind() == expected)),
         "expected {expected:?} from the real authorization graph, got {result:?}"
     );
 }

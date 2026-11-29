@@ -1,6 +1,7 @@
 use bank_domain::model::{AccountAuthorizationId, AccountId};
 use bank_domain::proposals::BankAccountAuthorization;
 use bank_domain::schema::*;
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::domain::OperationReads;
 
 use super::{
@@ -26,7 +27,12 @@ impl BoundedProjectionState {
         BusinessAccount: OperationReads<Operation>,
     {
         let authorization = reader.resolve_entity(
-            AccountAuthorizationIdentity::at("AccountAuthorizationIdentity"),
+            select_field::<_, _, _, <AccountAuthorizationIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                AccountAuthorization,
+                AuthorizationIdentity,
+                "AccountAuthorizationIdentity",
+            ),
             id,
         )?;
         reader.require_decision_entity(&authorization, AccountAuthorization::reference())?;
@@ -62,7 +68,12 @@ impl BoundedProjectionState {
             let account_id = missing_field(
                 reader.decision_field(
                     account_relation.to(),
-                    AccountIdentity::at("AccountIdentity"),
+                    select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                        AccountRecords,
+                        Account,
+                        Identity,
+                        "AccountIdentity",
+                    ),
                 )?,
                 "AccountIdentity",
             )?;
@@ -122,12 +133,29 @@ impl BoundedProjectionState {
         let id = missing_field(
             reader.decision_field(
                 authorization,
-                AccountAuthorizationIdentity::at("AccountAuthorizationIdentity"),
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <AccountAuthorizationIdentity as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    AccountRecords,
+                    AccountAuthorization,
+                    AuthorizationIdentity,
+                    "AccountAuthorizationIdentity",
+                ),
             )?,
             "AccountAuthorizationIdentity",
         )?;
         let canonical = reader.resolve_entity(
-            AccountAuthorizationIdentity::at("AccountAuthorizationIdentity"),
+            select_field::<_, _, _, <AccountAuthorizationIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                AccountAuthorization,
+                AuthorizationIdentity,
+                "AccountAuthorizationIdentity",
+            ),
             id,
         )?;
         if &canonical != authorization {
@@ -141,7 +169,12 @@ impl BoundedProjectionState {
         let principal_id = missing_field(
             reader.decision_field(
                 principal_relation.from(),
-                PrincipalIdentityField::at("PrincipalIdentityField"),
+                select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    Principal,
+                    PrincipalIdentity,
+                    "PrincipalIdentityField",
+                ),
             )?,
             "PrincipalIdentityField",
         )?;
@@ -150,13 +183,26 @@ impl BoundedProjectionState {
         let account_id = missing_field(
             reader.decision_field(
                 account_relation.to(),
-                AccountIdentity::at("AccountIdentity"),
+                select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    Account,
+                    Identity,
+                    "AccountIdentity",
+                ),
             )?,
             "AccountIdentity",
         )?;
         self.project_account(reader, account_relation.to())?;
         let role = missing_field(
-            reader.decision_field(authorization, AuthorizationRole::at("AuthorizationRole"))?,
+            reader.decision_field(
+                authorization,
+                select_field::<_, _, _, <AuthorizationRole as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    AccountAuthorization,
+                    AuthorizationScope,
+                    "AuthorizationRole",
+                ),
+            )?,
             "AuthorizationRole",
         )?;
         self.update_builder(|builder| {

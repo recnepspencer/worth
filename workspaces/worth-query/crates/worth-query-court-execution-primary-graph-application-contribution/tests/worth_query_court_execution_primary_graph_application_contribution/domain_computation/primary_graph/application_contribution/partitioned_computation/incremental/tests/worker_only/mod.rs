@@ -1,4 +1,5 @@
 //! The installed poll-only owner retains actual facts and canonical state without a bill.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub use worth_query_execution::facade::application_contribution::WorthQueryPartitionedTreeRun as TreeRun;
 pub use crate::domain_computation::primary_graph::application_contribution::partitioned_computation::incremental::tests::*;
 pub use worth_foundational::facade::DeterminismContract;
@@ -40,7 +41,7 @@ impl WorthQueryPartitionedComputationOwner<Schema, Feature, Computation> for Pol
         let sum = partition.items().map(|(_, item)| item.0).sum::<u64>();
         let extra = if partition.key().0 == 1 {
             reader
-                .field(input, AccountLabel::at("AccountLabel"))?
+                .field(input, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"))?
                 .expect("seeded label")
                 .len()
         } else {
@@ -273,7 +274,7 @@ fn worker_only_partition_run_retains_facts_reuses_and_observes_a_real_source_edi
             }
         })
         .unwrap();
-    let field = AccountLabel::at("AccountLabel");
+    let field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
     let locator = (*(*(*(*world.application.runtime_for_test()).primary_provider_for_test())
         .graph_for_test())
     .layout_for_test())

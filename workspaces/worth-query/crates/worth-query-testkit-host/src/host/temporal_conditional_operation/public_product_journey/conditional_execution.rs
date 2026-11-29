@@ -1,4 +1,5 @@
 pub use std::sync::Arc;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::application_query::ApplicationQueryParameterSet, primary_graph, runtime,
 };
@@ -60,7 +61,12 @@ pub fn publishes_delivers_executes_and_cleans_up(
             warm_product
                 .resolve_entity(
                     &phase,
-                    IntentIdentityField::at("IntentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        super::super::super::schema::TemporalModel,
+                        super::super::super::adapters::TemporalIntent,
+                        super::super::super::schema::IntentFacts,
+                        "IntentIdentityField",
+                    ),
                     "intent-1".to_string(),
                     &request,
                     primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,

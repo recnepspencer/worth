@@ -1,4 +1,5 @@
 //! Component fixtures share installed bindings while varying only the disputed contract.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::declared_queries::components::*;
 
 worth_query_declaration::worth_query_disclosure_classification!(ComponentQueryDisclosure);
@@ -110,7 +111,12 @@ pub fn declare<const O: bool>(
                 .root_path(
                     path()
                         .where_equal(
-                            Marked::at("Marked"),
+                            select_field::<OrbitRecords, Node, _, bool, _, _>(
+                                OrbitRecords,
+                                Node,
+                                NodeData,
+                                "Marked",
+                            ),
                             ApplicationEncodedScalarValue::<BoolApplicationValueBinding>::try_new(
                                 true,
                             )
@@ -152,7 +158,12 @@ pub fn declare<const O: bool>(
             .root_path(
                 path()
                     .where_equal(
-                        Marked::at("Marked"),
+                        select_field::<OrbitRecords, Node, _, bool, _, _>(
+                            OrbitRecords,
+                            Node,
+                            NodeData,
+                            "Marked",
+                        ),
                         ApplicationEncodedScalarValue::<BoolApplicationValueBinding>::try_new(true)
                             .unwrap(),
                     )
@@ -165,7 +176,12 @@ pub fn declare<const O: bool>(
                 GuardAllowed::reference(),
                 disclosure::<OrbitSchema<O>, GuardAllowed>(Some(0))
                     .use_field_by(
-                        Marked::at("Marked"),
+                        select_field::<OrbitRecords, Node, _, bool, _, _>(
+                            OrbitRecords,
+                            Node,
+                            NodeData,
+                            "Marked",
+                        ),
                         ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(0)
                             .unwrap(),
                         ApplicationQueryInfluenceContract::permit_all(),
@@ -175,7 +191,12 @@ pub fn declare<const O: bool>(
             .root_path(
                 path()
                     .where_equal(
-                        Marked::at("Marked"),
+                        select_field::<OrbitRecords, Node, _, bool, _, _>(
+                            OrbitRecords,
+                            Node,
+                            NodeData,
+                            "Marked",
+                        ),
                         ApplicationEncodedScalarValue::<BoolApplicationValueBinding>::try_new(true)
                             .unwrap(),
                     )

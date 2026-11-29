@@ -5,6 +5,8 @@ use bank_domain::schema::{
     BankSchema, JournalIdentityField, JournalReversal, MoneyMovementResult, ReverseJournal,
     ReverseJournalMutationBinding,
 };
+use bank_domain::schema::{JournalEntry, JournalIdentity, PaymentRecords};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use worth_query_host::facade::primary_graph::{
     CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
@@ -34,7 +36,9 @@ impl OperationHandler<BankSchema, ReverseJournalMutationBinding> for ReverseJour
             {
                 Ok(snapshot) => snapshot,
                 Err(error) => {
-                    return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                    return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                        error,
+                    )))
                 }
             };
         if let Some(journal) = snapshot.journal_entry(input.journal) {
@@ -44,7 +48,9 @@ impl OperationHandler<BankSchema, ReverseJournalMutationBinding> for ReverseJour
                     .is_some_and(|account| account.institution() == input.institution)
             });
             if !matches_scope {
-                return Err(HandlerFailure::Domain(BankProposalDenial::ScopeInputMismatch));
+                return Err(HandlerFailure::Domain(
+                    BankProposalDenial::ScopeInputMismatch,
+                ));
             }
         }
         match BankProposalEngine::prepare_reverse_journal(
@@ -74,12 +80,20 @@ impl OperationHandler<BankSchema, ReverseJournalMutationBinding> for ReverseJour
                 InvalidReverseJournalCandidate,
             )));
         }
-        let original = match candidate
-            .resolve_entity(JournalIdentityField::at("JournalIdentityField"), *original)
-        {
+        let original = match candidate.resolve_entity(
+            select_field::<_, _, _, <JournalIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                JournalEntry,
+                JournalIdentity,
+                "JournalIdentityField",
+            ),
+            *original,
+        ) {
             Ok(original) => original,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         };
         let reversal_entity =
@@ -93,7 +107,9 @@ impl OperationHandler<BankSchema, ReverseJournalMutationBinding> for ReverseJour
             &reversal_entity,
             &original,
         ) {
-            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            )));
         }
         Ok(MoneyMovementResult {
             journal: reversal.id(),

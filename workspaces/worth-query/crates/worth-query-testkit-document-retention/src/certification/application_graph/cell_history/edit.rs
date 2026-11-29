@@ -1,5 +1,6 @@
 //! One ordinary feature-scoped edit carries the observed cell into publication.
 use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 
@@ -35,7 +36,7 @@ worth_query_mutation_binding!(pub Binding for EditCell,schema Schema,
     principal PrincipalBinding,mapping ExternalMapping,principal_entity Principal,
     principal_identity u64,identity_binding U64ApplicationValueBinding,
     scope FeatureKey,
-    field FeatureKey::at("FeatureKey"),value feature,
+    field select_field::<_, _, _, u64, _, _>(CellModel, Feature, FeatureFacts, "FeatureKey"),value feature,
 );
 
 pub fn declare(
@@ -51,11 +52,23 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(operation, 32)
-        .operation_read_field(operation, FeatureKey::at("FeatureKey"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(CellModel, Feature, FeatureFacts, "FeatureKey"),
+        )
         .operation_read_relation(operation, OwnsCell::reference())
-        .operation_read_field(operation, CellKey::at("CellKey"))
-        .operation_read_field(operation, CellValue::at("CellValue"))
-        .operation_write(operation, CellValue::at("CellValue"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(CellModel, Cell, CellFacts, "CellKey"),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(CellModel, Cell, CellFacts, "CellValue"),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, u64, _, _>(CellModel, Cell, CellFacts, "CellValue"),
+        )
         .application_mutation_binding::<Binding>()
 }
 
@@ -73,8 +86,14 @@ impl OperationHandler<Schema, Binding> for Handler {
     ) -> Result<WorthQueryInvariantMutationTarget<Schema, Cell>, HandlerFailure<Denied>> {
         let feature = reader.scope().clone();
         let target = (|| -> Result<_, HandlerExecutionDenial> {
-            reader.field(&feature, FeatureKey::at("FeatureKey"))?;
-            let Some(cell) = reader.resolve_optional_entity(CellKey::at("CellKey"), input.cell)?
+            reader.field(
+                &feature,
+                select_field::<_, _, _, u64, _, _>(CellModel, Feature, FeatureFacts, "FeatureKey"),
+            )?;
+            let Some(cell) = reader.resolve_optional_entity(
+                select_field::<_, _, _, u64, _, _>(CellModel, Cell, CellFacts, "CellKey"),
+                input.cell,
+            )?
             else {
                 return Ok(None);
             };
@@ -83,7 +102,10 @@ impl OperationHandler<Schema, Binding> for Handler {
                 .map_err(HandlerExecutionDenial::new)?
             {
                 if relation.from().entity_id() == feature.entity_id() {
-                    reader.field(&cell, CellValue::at("CellValue"))?;
+                    reader.field(
+                        &cell,
+                        select_field::<_, _, _, u64, _, _>(CellModel, Cell, CellFacts, "CellValue"),
+                    )?;
                     return reader.mutation_target(&cell).map(Some);
                 }
             }
@@ -107,7 +129,11 @@ impl OperationHandler<Schema, Binding> for Handler {
             .map_err(HandlerExecutionDenial::new)
             .and_then(|cell| {
                 writer
-                    .write_field(&cell, CellValue::at("CellValue"), input.value)
+                    .write_field(
+                        &cell,
+                        select_field::<_, _, _, u64, _, _>(CellModel, Cell, CellFacts, "CellValue"),
+                        input.value,
+                    )
                     .map_err(HandlerExecutionDenial::new)
             });
         match effect {

@@ -1,5 +1,8 @@
 //! A standing grant over a temporal intent and the action that writes its summary.
 use super::schema::*;
+use crate::facade::host::adapters::TemporalIntent;
+use crate::facade::host::schema::IntentFacts;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*,
     application_schema::{fragment::*, *},
@@ -36,8 +39,7 @@ impl Relation for GrantIntent {
     type To = TemporalIntent;
 }
 impl GrantIntent {
-    fn reference(
-    ) -> ApplicationRelationRef<TemporalHostSchema, Self, WritebackGrant, TemporalIntent> {
+    fn reference() -> ApplicationRelationRef<TemporalHostSchema, Self, WritebackGrant, TemporalIntent> {
         relation(TemporalModel, WritebackGrant, Self)
     }
 }
@@ -63,16 +65,14 @@ impl Record<GrantRow> for TemporalModelBindings {
             .equality_queryable(true)
             .and("GrantStatus", |row: &GrantRow| row.status.clone())
             .equality_queryable(true)
-            .build(
-                |identity, role, purpose, status, _: &mut ValueDecodeAdmission<'_>| {
-                    Ok::<_, std::convert::Infallible>(GrantRow {
-                        identity,
-                        role,
-                        purpose,
-                        status,
-                    })
-                },
-            )
+            .build(|identity, role, purpose, status, _: &mut ValueDecodeAdmission<'_>| {
+                Ok::<_, std::convert::Infallible>(GrantRow {
+                    identity,
+                    role,
+                    purpose,
+                    status,
+                })
+            })
     }
 }
 type GrantField = FieldSelection<TemporalModel, WritebackGrant, GrantFacts, String>;
@@ -98,15 +98,15 @@ worth_query_standing_grants! {
     pub mod standing for TemporalHostSchema {
         principal: Principal,
         request: WriteSummary => SummaryInput, input.intent,
-        scope: TemporalIntent = IntentIdentityField::at("IntentIdentityField"),
+        scope: TemporalIntent = select_field::<_, _, _, String, _, _>(crate::facade::host::schema::TemporalModel, TemporalIntent, IntentFacts, "IntentIdentityField"),
         context: SummaryContext,
         provenance: SummaryProvenance,
         grant: WritebackGrant {
             holder: GrantHolder,
             resource: GrantIntent,
-            role: GrantField::at("GrantRole"),
-            purpose: GrantField::at("GrantPurpose") => PURPOSE,
-            active: GrantField::at("GrantStatus") => ACTIVE,
+            role: select_field::<_, _, _, String, _, _>(TemporalModel, WritebackGrant, GrantFacts, "GrantRole"),
+            purpose: select_field::<_, _, _, String, _, _>(TemporalModel, WritebackGrant, GrantFacts, "GrantPurpose") => PURPOSE,
+            active: select_field::<_, _, _, String, _, _>(TemporalModel, WritebackGrant, GrantFacts, "GrantStatus") => ACTIVE,
         },
         require_active: [],
         work_budget: 64,
@@ -148,154 +148,125 @@ worth_query_mutation_binding!(
     outputs NoApplicationMutationOutputs,
     principal TemporalPrincipalBinding, mapping ExternalMapping, principal_entity Principal,
         principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope IntentIdentityField, field IntentIdentityField::at("IntentIdentityField"), value scope,
+    scope IntentIdentityField, field select_field::<_, _, _, String, _, _>(crate::facade::host::schema::TemporalModel, TemporalIntent, IntentFacts, "IntentIdentityField"), value scope,
 );
 impl ApplicationCapabilityMutationBinding<TemporalHostSchema> for SummaryBinding {
     type Capability = WritebackCapability;
 }
 
 pub struct SummaryHandler;
-impl OperationHandler<TemporalHostSchema, SummaryBinding> for SummaryHandler {
-    fn declared_durable_capabilities() -> Option<&'static [WorthQueryOperationDurableCapability]> {
-        Some(&[WorthQueryOperationDurableCapability::RelationalMutation])
-    }
-
-    fn decide(
-        &self,
-        input: &WriteSummary,
-        reader: &mut DecisionReader<'_, '_, '_, TemporalHostSchema, SummaryBinding>,
-    ) -> Result<SummaryTarget, HandlerFailure<SummaryDenial>> {
-        let mut decide = || -> Result<_, HandlerExecutionDenial> {
-            if input.revoke {
-                let grant =
-                    reader.resolve_entity(GrantField::at("GrantIdentity"), GRANT.to_owned())?;
-                if reader
-                    .field(&grant, GrantField::at("GrantStatus"))?
-                    .as_deref()
-                    != Some(ACTIVE)
-                {
-                    return Ok(None);
-                }
-                return reader
-                    .mutation_target(&grant)
-                    .map(SummaryTarget::Grant)
-                    .map(Some);
-            }
-            let entity = reader.resolve_entity(
-                IntentIdentityField::at("IntentIdentityField"),
-                input.intent.clone(),
-            )?;
-            let same_summary = reader
-                .field(&entity, IntentInputField::at("IntentInputField"))?
-                .as_ref()
-                == Some(&input.text);
-            if input.gate.is_some() {
-                let _ = reader.field(&entity, IntentGateField::at("IntentGateField"))?;
-            }
-            if input.shared_gate.is_some() {
-                let _ =
-                    reader.field(&entity, IntentSharedGateField::at("IntentSharedGateField"))?;
-            }
-            if input.rearm_at_revision.is_some() {
-                let _ = reader.field(&entity, IntentRevisionField::at("IntentRevisionField"))?;
-                let _ = reader.field(&entity, IntentLifecycleField::at("IntentLifecycleField"))?;
-            }
-            if same_summary
-                && input.gate.is_none()
-                && input.shared_gate.is_none()
-                && input.rearm_at_revision.is_none()
-            {
-                return Ok(None);
-            }
-            reader
-                .mutation_target(&entity)
-                .map(SummaryTarget::Intent)
-                .map(Some)
-        };
-        match decide() {
-            Ok(Some(target)) => Ok(target),
-            Ok(None) => Err(HandlerFailure::Domain(SummaryDenial::Unchanged)),
-            Err(denial) => Err(HandlerFailure::Execution(denial)),
-        }
-    }
-
-    fn build_candidate(
-        &self,
-        input: &WriteSummary,
-        decision: SummaryTarget,
-        writer: &mut CandidateWriter<'_, TemporalHostSchema, SummaryBinding>,
-    ) -> Result<SummaryWritten, HandlerFailure<SummaryDenial>> {
-        let result = match decision {
-            SummaryTarget::Intent(target) => writer.projected_entity(&target).and_then(|entity| {
-                writer.write_field(
-                    &entity,
-                    IntentInputField::at("IntentInputField"),
-                    input.text.clone(),
-                )?;
-                if let Some(gate) = &input.gate {
-                    writer.write_field(
-                        &entity,
-                        IntentGateField::at("IntentGateField"),
-                        gate.clone(),
-                    )?;
-                }
-                if let Some(gate) = &input.shared_gate {
-                    writer.write_field(
-                        &entity,
-                        IntentSharedGateField::at("IntentSharedGateField"),
-                        gate.clone(),
-                    )?;
-                }
-                if let Some(revision) = input.rearm_at_revision {
-                    writer.write_field(
-                        &entity,
-                        IntentRevisionField::at("IntentRevisionField"),
-                        revision,
-                    )?;
-                    writer.write_field(
-                        &entity,
-                        IntentLifecycleField::at("IntentLifecycleField"),
-                        "active".to_owned(),
-                    )?;
-                }
-                Ok(())
-            }),
-            SummaryTarget::Grant(target) => writer.projected_entity(&target).and_then(|entity| {
-                writer.write_field(&entity, GrantField::at("GrantStatus"), "revoked".to_owned())
-            }),
-        };
-        match result {
-            Ok(()) => Ok(SummaryWritten),
-            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
-                denial,
-            ))),
-        }
-    }
-}
+#[path = "writeback_grant/handler.rs"]
+mod handler;
 
 pub struct WritebackAccess;
 impl Registration<TemporalHostSchema> for WritebackAccess {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<TemporalHostSchema>,
-    ) -> Result<
-        ApplicationSchemaDeclarationBuilder<TemporalHostSchema>,
-        ApplicationSchemaDeclarationDenial,
-    > {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<TemporalHostSchema>, ApplicationSchemaDeclarationDenial> {
         let op = SetSummary::reference();
         Ok(standing::members(builder)?
-            .operation_read_field(op, IntentInputField::at("IntentInputField"))
-            .operation_read_field(op, IntentGateField::at("IntentGateField"))
-            .operation_read_field(op, IntentSharedGateField::at("IntentSharedGateField"))
-            .operation_read_field(op, IntentRevisionField::at("IntentRevisionField"))
-            .operation_read_field(op, IntentLifecycleField::at("IntentLifecycleField"))
-            .operation_read_field(op, GrantField::at("GrantIdentity"))
-            .operation_read_field(op, GrantField::at("GrantStatus"))
-            .operation_write(op, IntentInputField::at("IntentInputField"))
-            .operation_write(op, IntentGateField::at("IntentGateField"))
-            .operation_write(op, IntentSharedGateField::at("IntentSharedGateField"))
-            .operation_write(op, IntentRevisionField::at("IntentRevisionField"))
-            .operation_write(op, IntentLifecycleField::at("IntentLifecycleField"))
-            .operation_write(op, GrantField::at("GrantStatus"))
+            .operation_read_field(
+                op,
+                select_field::<_, _, _, String, _, _>(
+                    crate::facade::host::schema::TemporalModel,
+                    TemporalIntent,
+                    IntentFacts,
+                    "IntentInputField",
+                ),
+            )
+            .operation_read_field(
+                op,
+                select_field::<_, _, _, String, _, _>(
+                    crate::facade::host::schema::TemporalModel,
+                    TemporalIntent,
+                    IntentFacts,
+                    "IntentGateField",
+                ),
+            )
+            .operation_read_field(
+                op,
+                select_field::<_, _, _, String, _, _>(
+                    crate::facade::host::schema::TemporalModel,
+                    TemporalIntent,
+                    IntentFacts,
+                    "IntentSharedGateField",
+                ),
+            )
+            .operation_read_field(
+                op,
+                select_field::<_, _, _, u64, _, _>(
+                    crate::facade::host::schema::TemporalModel,
+                    TemporalIntent,
+                    IntentFacts,
+                    "IntentRevisionField",
+                ),
+            )
+            .operation_read_field(
+                op,
+                select_field::<_, _, _, String, _, _>(
+                    crate::facade::host::schema::TemporalModel,
+                    TemporalIntent,
+                    IntentFacts,
+                    "IntentLifecycleField",
+                ),
+            )
+            .operation_read_field(
+                op,
+                select_field::<_, _, _, String, _, _>(TemporalModel, WritebackGrant, GrantFacts, "GrantIdentity"),
+            )
+            .operation_read_field(
+                op,
+                select_field::<_, _, _, String, _, _>(TemporalModel, WritebackGrant, GrantFacts, "GrantStatus"),
+            )
+            .operation_write(
+                op,
+                select_field::<_, _, _, String, _, _>(
+                    crate::facade::host::schema::TemporalModel,
+                    TemporalIntent,
+                    IntentFacts,
+                    "IntentInputField",
+                ),
+            )
+            .operation_write(
+                op,
+                select_field::<_, _, _, String, _, _>(
+                    crate::facade::host::schema::TemporalModel,
+                    TemporalIntent,
+                    IntentFacts,
+                    "IntentGateField",
+                ),
+            )
+            .operation_write(
+                op,
+                select_field::<_, _, _, String, _, _>(
+                    crate::facade::host::schema::TemporalModel,
+                    TemporalIntent,
+                    IntentFacts,
+                    "IntentSharedGateField",
+                ),
+            )
+            .operation_write(
+                op,
+                select_field::<_, _, _, u64, _, _>(
+                    crate::facade::host::schema::TemporalModel,
+                    TemporalIntent,
+                    IntentFacts,
+                    "IntentRevisionField",
+                ),
+            )
+            .operation_write(
+                op,
+                select_field::<_, _, _, String, _, _>(
+                    crate::facade::host::schema::TemporalModel,
+                    TemporalIntent,
+                    IntentFacts,
+                    "IntentLifecycleField",
+                ),
+            )
+            .operation_write(
+                op,
+                select_field::<_, _, _, String, _, _>(TemporalModel, WritebackGrant, GrantFacts, "GrantStatus"),
+            )
             .application_mutation_binding::<SummaryBinding>())
     }
 }
@@ -305,10 +276,22 @@ pub(super) fn seed(graph: &mut WorthQueryPrimaryGraphBootstrap<TemporalHostSchem
     graph
         .bind_entity(
             WorthQueryApplicationEntitySeed::new(WritebackGrant::reference(), key(GRANT))
-                .field(GrantField::at("GrantIdentity"), GRANT.to_owned())
-                .field(GrantField::at("GrantRole"), ROLE.to_owned())
-                .field(GrantField::at("GrantPurpose"), PURPOSE.to_owned())
-                .field(GrantField::at("GrantStatus"), ACTIVE.to_owned()),
+                .field(
+                    select_field::<_, _, _, String, _, _>(TemporalModel, WritebackGrant, GrantFacts, "GrantIdentity"),
+                    GRANT.to_owned(),
+                )
+                .field(
+                    select_field::<_, _, _, String, _, _>(TemporalModel, WritebackGrant, GrantFacts, "GrantRole"),
+                    ROLE.to_owned(),
+                )
+                .field(
+                    select_field::<_, _, _, String, _, _>(TemporalModel, WritebackGrant, GrantFacts, "GrantPurpose"),
+                    PURPOSE.to_owned(),
+                )
+                .field(
+                    select_field::<_, _, _, String, _, _>(TemporalModel, WritebackGrant, GrantFacts, "GrantStatus"),
+                    ACTIVE.to_owned(),
+                ),
         )
         .unwrap();
     graph
@@ -337,12 +320,6 @@ pub(super) fn grant_summary_scope(
         .unwrap();
 }
 
-impl worth_query_decl::facade::application_schema::OperationWrites<SetSummary>
-    for IntentInputField
-{
-}
-impl worth_query_decl::facade::application_schema::OperationWrites<SetSummary>
-    for IntentRevisionField
-{
-}
+impl worth_query_decl::facade::application_schema::OperationWrites<SetSummary> for IntentInputField {}
+impl worth_query_decl::facade::application_schema::OperationWrites<SetSummary> for IntentRevisionField {}
 impl worth_query_decl::facade::application_schema::OperationWrites<SetSummary> for GrantField {}

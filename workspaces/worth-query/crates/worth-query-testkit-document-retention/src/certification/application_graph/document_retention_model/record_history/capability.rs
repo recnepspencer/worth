@@ -4,6 +4,7 @@ pub use super::super::workflow::{
     governed_read::{WorkflowReadContext, WorkflowReadProvenance},
 };
 pub use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{
     application_capability::*, worth_query_capability, worth_query_operation,
     worth_query_operation_reads, worth_query_structured_value_binding,
@@ -45,7 +46,12 @@ impl<Capability: Role> ApplicationCapabilityRequest<DocumentRetentionSchema, Cap
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(
+                    RetentionModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentIdentityField",
+                ),
                 text(&self.identity),
             )
             .unwrap(),
@@ -80,7 +86,12 @@ where
             ApplicationCapabilityDisclosureRule::permit([
                 ApplicationCapabilityScopeGuard::requiring([
                     ApplicationCapabilityAcceptedValues::one_of(
-                        WorkflowGrantPurposeField::at("WorkflowGrantPurposeField"),
+                        select_field::<_, _, _, String, _, _>(
+                            WorkflowGrants,
+                            WorkflowAuthoringGrant,
+                            WorkflowAuthoringGrantFacts,
+                            "WorkflowGrantPurposeField",
+                        ),
                         [encoded()],
                     )
                     .unwrap(),
@@ -95,18 +106,31 @@ where
     )
     .target(ApplicationCapabilityTargetDefinition::new(
         ApplicationCapabilityValueBinding::new(
-            WorkflowGrantActionField::at("WorkflowGrantActionField"),
+            select_field::<_, _, _, String, _, _>(
+                WorkflowGrants,
+                WorkflowAuthoringGrant,
+                WorkflowAuthoringGrantFacts,
+                "WorkflowGrantActionField",
+            ),
             text(C::ACTION),
         )
         .unwrap(),
         ApplicationCapabilityRelationBinding::from_reference(WorkflowGrantResource::reference()),
         ApplicationCapabilityRelationDimension::not_applicable(),
-        ApplicationCapabilityFieldDimension::bound(WorkflowGrantPurposeField::at(
+        ApplicationCapabilityFieldDimension::bound(select_field::<_, _, _, String, _, _>(
+            WorkflowGrants,
+            WorkflowAuthoringGrant,
+            WorkflowAuthoringGrantFacts,
             "WorkflowGrantPurposeField",
         ))
         .unwrap(),
         ApplicationCapabilityValueBinding::new(
-            WorkflowGrantPurposeField::at("WorkflowGrantPurposeField"),
+            select_field::<_, _, _, String, _, _>(
+                WorkflowGrants,
+                WorkflowAuthoringGrant,
+                WorkflowAuthoringGrantFacts,
+                "WorkflowGrantPurposeField",
+            ),
             encoded(),
         )
         .unwrap(),
@@ -116,29 +140,64 @@ where
         ApplicationCapabilityCardinalityDimension::One,
         ApplicationCapabilityCurrentnessDefinition::new(
             ApplicationCapabilityValueBinding::new(
-                WorkflowGrantStatusField::at("WorkflowGrantStatusField"),
+                select_field::<_, _, _, String, _, _>(
+                    WorkflowGrants,
+                    WorkflowAuthoringGrant,
+                    WorkflowAuthoringGrantFacts,
+                    "WorkflowGrantStatusField",
+                ),
                 text("active"),
             )
             .unwrap(),
             ApplicationCapabilityWorkflowDefinition::new(
-                ApplicationCapabilityFieldBinding::from_reference(WorkflowGrantWorkflowField::at(
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    _,
+                    _,
+                    _,
+                    String,
+                    _,
+                    _,
+                >(
+                    WorkflowGrants,
+                    WorkflowAuthoringGrant,
+                    WorkflowAuthoringGrantFacts,
                     "WorkflowGrantWorkflowField",
                 ))
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(DocumentIdentityField::at(
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    _,
+                    _,
+                    _,
+                    String,
+                    _,
+                    _,
+                >(
+                    RetentionModel,
+                    Document,
+                    DocumentFacts,
                     "DocumentIdentityField",
                 ))
                 .unwrap(),
             ),
             ApplicationCapabilityValidityDefinition::new(
                 ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                ApplicationCapabilityFieldBinding::from_reference(WorkflowGrantNotBeforeField::at(
-                    "WorkflowGrantNotBeforeField",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(
+                    select_field::<_, _, _, u64, _, _>(
+                        WorkflowGrants,
+                        WorkflowAuthoringGrant,
+                        WorkflowAuthoringGrantFacts,
+                        "WorkflowGrantNotBeforeField",
+                    ),
+                )
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(WorkflowGrantNotAfterField::at(
-                    "WorkflowGrantNotAfterField",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(
+                    select_field::<_, _, _, u64, _, _>(
+                        WorkflowGrants,
+                        WorkflowAuthoringGrant,
+                        WorkflowAuthoringGrantFacts,
+                        "WorkflowGrantNotAfterField",
+                    ),
+                )
                 .unwrap(),
             ),
         ),
@@ -148,7 +207,10 @@ where
         ApplicationCapabilityRelationBinding::from_reference(WorkflowGrantParent::reference()),
         ApplicationCapabilityRelationBinding::from_reference(WorkflowGrantGrantor::reference()),
         ApplicationCapabilityRelationBinding::from_reference(WorkflowGrantGrantee::reference()),
-        ApplicationCapabilityFieldBinding::from_reference(WorkflowGrantDelegationLimitField::at(
+        ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(
+            WorkflowGrants,
+            WorkflowAuthoringGrant,
+            WorkflowAuthoringGrantFacts,
             "WorkflowGrantDelegationLimitField",
         ))
         .unwrap(),
@@ -172,7 +234,15 @@ pub fn declare(
                 .no_aftermath()
                 .finish(),
         )
-        .operation_read_field(payload, DocumentIdentityField::at("DocumentIdentityField"))
+        .operation_read_field(
+            payload,
+            select_field::<_, _, _, String, _, _>(
+                RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
+        )
         .capability(contract(PayloadCapability::reference(), payload))
         .operation(
             metadata
@@ -181,6 +251,14 @@ pub fn declare(
                 .no_aftermath()
                 .finish(),
         )
-        .operation_read_field(metadata, DocumentIdentityField::at("DocumentIdentityField"))
+        .operation_read_field(
+            metadata,
+            select_field::<_, _, _, String, _, _>(
+                RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
+        )
         .capability(contract(MetadataCapability::reference(), metadata))
 }

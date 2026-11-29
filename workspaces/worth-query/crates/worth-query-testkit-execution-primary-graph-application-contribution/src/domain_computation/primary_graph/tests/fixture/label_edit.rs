@@ -1,6 +1,7 @@
 //! Ordinary label editing for retained-operation custody courts.
 use crate::domain_computation::primary_graph::tests::fixture::*;
 use worth_query_declaration::facade::application_operation::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::*;
 use worth_query_execution::facade::domain_computation::CandidateWriter;
 use worth_query_execution::facade::domain_computation::DecisionReader;
@@ -44,7 +45,7 @@ worth_query_declaration::worth_query_mutation_binding!(
     principal IdentityBinding, mapping ExternalMapping, principal_entity Principal,
         principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope AccountStatus,
-    field AccountStatus::at("AccountStatus"), value label_scope,
+    field select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus"), value label_scope,
 );
 pub fn label_scope(input: &LabelEdit) -> String {
     input.status.clone()
@@ -56,9 +57,33 @@ impl ApplicationDeclaredOperation<IdentityExecutionSchema> for EditLabel {
         schema
             .operation_projection_work_budget(Self::reference(), 16)
             .operation_requires_ability(Self::reference(), ViewAccount::reference())
-            .operation_read_field(Self::reference(), AccountStatus::at("AccountStatus"))
-            .operation_read_field(Self::reference(), AccountLabel::at("AccountLabel"))
-            .operation_write(Self::reference(), AccountLabel::at("AccountLabel"))
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(
+                    ExecutionRecords,
+                    Account,
+                    AccountPolicy,
+                    "AccountStatus",
+                ),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(
+                    ExecutionRecords,
+                    Account,
+                    AccountPolicy,
+                    "AccountLabel",
+                ),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(
+                    ExecutionRecords,
+                    Account,
+                    AccountPolicy,
+                    "AccountLabel",
+                ),
+            )
     }
 }
 
@@ -73,12 +98,27 @@ impl OperationHandler<IdentityExecutionSchema, LabelBinding> for LabelHandler {
         input: &LabelEdit,
         reader: &mut DecisionReader<'_, '_, '_, IdentityExecutionSchema, LabelBinding>,
     ) -> Result<LabelEdit, HandlerFailure<LabelEdit>> {
-        let account =
-            match reader.resolve_entity(AccountStatus::at("AccountStatus"), input.status.clone()) {
-                Ok(account) => account,
-                Err(denial) => return Err(HandlerFailure::Execution(denial)),
-            };
-        match reader.field(&account, AccountLabel::at("AccountLabel")) {
+        let account = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(
+                ExecutionRecords,
+                Account,
+                AccountPolicy,
+                "AccountStatus",
+            ),
+            input.status.clone(),
+        ) {
+            Ok(account) => account,
+            Err(denial) => return Err(HandlerFailure::Execution(denial)),
+        };
+        match reader.field(
+            &account,
+            select_field::<_, _, _, String, _, _>(
+                ExecutionRecords,
+                Account,
+                AccountPolicy,
+                "AccountLabel",
+            ),
+        ) {
             Ok(Some(_)) => Ok(input.clone()),
             Ok(None) => Err(HandlerFailure::Domain(input.clone())),
             Err(denial) => Err(HandlerFailure::Execution(denial)),
@@ -91,19 +131,37 @@ impl OperationHandler<IdentityExecutionSchema, LabelBinding> for LabelHandler {
         writer: &mut CandidateWriter<'_, IdentityExecutionSchema, LabelBinding>,
     ) -> Result<LabelEdit, HandlerFailure<LabelEdit>> {
         let written = writer
-            .resolve_entity(AccountStatus::at("AccountStatus"), decision.status.clone())
+            .resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    ExecutionRecords,
+                    Account,
+                    AccountPolicy,
+                    "AccountStatus",
+                ),
+                decision.status.clone(),
+            )
             .and_then(|account| {
                 writer.write_field(
                     &account,
-                    AccountLabel::at("AccountLabel"),
+                    select_field::<_, _, _, String, _, _>(
+                        ExecutionRecords,
+                        Account,
+                        AccountPolicy,
+                        "AccountLabel",
+                    ),
                     decision.label.clone(),
                 )
             });
         match written {
             Ok(()) => Ok(decision),
-            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial))),
+            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                denial,
+            ))),
         }
     }
 }
 
-impl worth_query_declaration::facade::application_schema::OperationWrites<EditLabel> for AccountLabel {}
+impl worth_query_declaration::facade::application_schema::OperationWrites<EditLabel>
+    for AccountLabel
+{
+}

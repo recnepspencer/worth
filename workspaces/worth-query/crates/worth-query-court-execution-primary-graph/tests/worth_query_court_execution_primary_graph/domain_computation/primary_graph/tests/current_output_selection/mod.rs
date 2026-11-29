@@ -1,4 +1,5 @@
 pub use std::time::Duration;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
@@ -50,7 +51,7 @@ fn current_output_rejects_a_foreign_producer_identity_with_its_typed_cause() {
                     &phase,
                     |reader| {
                         reader
-                            .resolve_entity(AccountStatus::at("AccountStatus"), "open".to_owned())
+                            .resolve_entity(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), "open".to_owned())
                             .unwrap()
                     },
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -146,7 +147,7 @@ fn current_output_exhaustion_denies_the_admitted_projection() {
                 |reader, root| {
                     for _ in 0..31 {
                         reader
-                            .field(root, AccountStatus::at("AccountStatus"))
+                            .field(root, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                             .unwrap();
                     }
                     reader.current_output::<TestCurrentOutputFamily, Account>(root)
@@ -197,7 +198,7 @@ pub fn retire_open_account(
                             .require_decision_entity(account, Account::reference())
                             .unwrap();
                         reader
-                            .require_decision_field(account, AccountStatus::at("AccountStatus"))
+                            .require_decision_field(account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                             .unwrap();
                     },
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -291,7 +292,7 @@ pub fn admitted_touch_parts(
         .unwrap()
         .resolve_entity(
             phase_custody,
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
             "open".to_owned(),
             &request,
             WorthQueryPrincipalResolutionMode::Ordinary,

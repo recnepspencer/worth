@@ -1,5 +1,5 @@
 //! Native readiness contract for the installed retention-assessment producer.
-use super::schema::DocumentRetentionField;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 
 pub use worth_query_host::facade::declaration::{
     authoring::{
@@ -97,7 +97,12 @@ impl application_contribution::WorthQueryApplicationConditionalBinding<DocumentR
             .delivery_ordinal(
                 installation.installed_schema(),
                 node.declaration(),
-                DocumentRetentionField::at("DocumentRetentionField"),
+                select_field::<_, _, _, u64, _, _>(
+                    super::schema::RetentionModel,
+                    super::assessment_output::Document,
+                    super::assessment_output::DocumentFacts,
+                    "DocumentRetentionField",
+                ),
             )
             .unwrap();
         installation
@@ -115,7 +120,12 @@ pub fn readiness_contract(
 ) -> Result<Contract, application_contribution::WorthQueryOutputReadinessContractDenial> {
     application_contribution::WorthQueryOutputReadinessContractBuilder::for_field(
         declaration,
-        DocumentRetentionField::at("DocumentRetentionField"),
+        select_field::<_, _, _, u64, _, _>(
+            super::schema::RetentionModel,
+            super::assessment_output::Document,
+            super::assessment_output::DocumentFacts,
+            "DocumentRetentionField",
+        ),
         domain::WorthQueryDomainOperationIdentity::new("retention-assessment-readiness", 1),
         "retention-assessment-ready",
         canonical_query(),
@@ -125,7 +135,12 @@ pub fn readiness_contract(
     )?
     .field_dependency(
         declaration,
-        DocumentRetentionField::at("DocumentRetentionField"),
+        select_field::<_, _, _, u64, _, _>(
+            super::schema::RetentionModel,
+            super::assessment_output::Document,
+            super::assessment_output::DocumentFacts,
+            "DocumentRetentionField",
+        ),
         application_contribution::WorthQueryReadinessFieldUse::DeliveryAndEligibility,
     )?
     .build_typed()
@@ -146,7 +161,13 @@ pub fn canonical_query(
     let query = DetailQueryBuilder::new(RootEntityKey::new("Document").unwrap())
         .project(
             AspectFieldSelector::new(
-                DocumentRetentionField::at("DocumentRetentionField").aspect(),
+                select_field::<_, _, _, u64, _, _>(
+                    super::schema::RetentionModel,
+                    super::assessment_output::Document,
+                    super::assessment_output::DocumentFacts,
+                    "DocumentRetentionField",
+                )
+                .aspect(),
                 "DocumentRetentionField",
             )
             .unwrap(),
@@ -157,7 +178,13 @@ pub fn canonical_query(
     let shape = DetailResultShapeBuilder::new()
         .field(
             AuthoredResultShapeField::new(
-                DocumentRetentionField::at("DocumentRetentionField").aspect(),
+                select_field::<_, _, _, u64, _, _>(
+                    super::schema::RetentionModel,
+                    super::assessment_output::Document,
+                    super::assessment_output::DocumentFacts,
+                    "DocumentRetentionField",
+                )
+                .aspect(),
                 "DocumentRetentionField",
                 "document_retention",
             )

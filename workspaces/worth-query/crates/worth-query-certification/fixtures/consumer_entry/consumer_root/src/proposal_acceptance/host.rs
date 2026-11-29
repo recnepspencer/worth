@@ -4,6 +4,7 @@ use super::{
     access, attempts, authentication::Actor, creation, mutation_access, recording, resources,
     retention, revision, schema::*, target_replacement,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::ApplicationInvariantMarkerIdentity;
 use worth_query_decl::facade::{application_program::*, authentication::*};
 use worth_query_host::facade::{
@@ -139,7 +140,7 @@ pub fn install() -> Host {
                     Registry::reference(),
                     WorthQueryApplicationEntityKey::new("models").unwrap(),
                 )
-                .field(RegistryName::at("RegistryName"), "models".to_owned()),
+                .field(select_field::<_, _, _, String, _, _>(ProposalRecords, Registry, crate::proposal_acceptance::schema::storage_model::RegistryFacts, "RegistryName"), "models".to_owned()),
             )?;
             for actor in [Actor::Author, Actor::Reviewer] {
                 graph.bind_relation(WorthQueryApplicationRelationSeed::new(

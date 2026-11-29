@@ -1,5 +1,6 @@
 use super::*;
 use worth_query_declaration::facade::application_query::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 worth_query_declaration::worth_query_application_query!(
     pub(super) HistoryQuery for MutationSchema, identity "fixture.history.v1",
@@ -28,7 +29,12 @@ impl ApplicationQueryBinding<MutationSchema> for HistoryBinding {
         FixtureIdentityAspect,
         u64,
     > {
-        FixturePrincipalIdentityField::at("PrincipalIdentityField")
+        select_field::<_, _, _, u64, _, _>(
+            InstallationFields,
+            FixtureEntity,
+            FixtureIdentityAspect,
+            "PrincipalIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         MutationSchema,

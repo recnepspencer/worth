@@ -1,5 +1,6 @@
 //! Alice's principal and the open account, each resolved in its own installed host call.
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 pub fn alice_and_open_account(
     world: &worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::authorization_world_installation::AuthorizationWorld,
@@ -56,7 +57,7 @@ pub fn alice_and_open_account(
                 .expect("the selected product branch remains admitted")
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     "open".to_string(),
                     request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

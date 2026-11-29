@@ -6,6 +6,7 @@ pub use super::{
 };
 pub use std::sync::Arc;
 pub use worth_query_host::facade::application_installation::ApplicationBuildIdentity;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     application_contribution::*, application_installation::*, declaration::application_program::*,
     primary_graph::*,
@@ -69,7 +70,7 @@ where
         |_, graph, installed| {
             let binding = installed.principal_binding(DocumentPrincipalBinding::reference()).unwrap();
             graph.bind_principal(&binding, WorthQueryApplicationPrincipalKey::new("source-only-operator").unwrap(), 1_u64, worth_query_testkit_document_retention::facade::document_retention_model::operator_identity::operator_identity(), worth_query_host::facade::declaration::authentication::WorthQueryPrincipalMappingStatus::Enabled)?;
-            graph.bind_entity(WorthQueryApplicationEntitySeed::new(Document::reference(), WorthQueryApplicationEntityKey::new("document-row-1").unwrap()).field(DocumentIdentityField::at("DocumentIdentityField"), DOCUMENT_IDENTITY.to_owned()).field(DocumentRetentionField::at("DocumentRetentionField"), 7_u64))?;
+            graph.bind_entity(WorthQueryApplicationEntitySeed::new(Document::reference(), WorthQueryApplicationEntityKey::new("document-row-1").unwrap()).field(select_field::<_, _, _, String, _, _>(RetentionModel, Document, DocumentFacts, "DocumentIdentityField"), DOCUMENT_IDENTITY.to_owned()).field(select_field::<_, _, _, u64, _, _>(RetentionModel, Document, DocumentFacts, "DocumentRetentionField"), 7_u64))?;
             Ok(())
         },
     ).unwrap();

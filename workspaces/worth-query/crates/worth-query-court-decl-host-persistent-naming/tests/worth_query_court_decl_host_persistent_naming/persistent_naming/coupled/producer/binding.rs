@@ -16,7 +16,7 @@ macro_rules! producer_binding {
         worth_query_structured_value_binding!(pub InputBinding for Input { identity: $identity });
         type Scope = ApplicationMutationFieldScope<ModelKey>;
         fn model_key() -> ModelKey {
-            ModelKey::at("ModelKey")
+            ModelFactsRow::select_modelkey()
         }
         pub struct Binding;
         impl ApplicationMutationBinding<Schema> for Binding {

@@ -25,6 +25,7 @@ use worth_foundational::facade::{
     DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
 };
 use worth_query_decl::facade::application_query::ApplicationManagedIndexDefinition;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::fragment::Registration;
 use worth_query_decl::facade::{application_program::*, application_schema::*, authentication::*};
 use worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock;
@@ -253,7 +254,15 @@ pub(super) fn seed_workspace(
             Workspace::reference(),
             WorthQueryApplicationEntityKey::new("main").unwrap(),
         )
-        .field(WorkspaceKeyField::at("WorkspaceKey"), "main".to_owned()),
+        .field(
+            select_field::<_, _, _, String, _, _>(
+                Daymark,
+                Workspace,
+                WorkspaceFacts,
+                "WorkspaceKey",
+            ),
+            "main".to_owned(),
+        ),
     )?;
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(
         authorization::WorkspaceEditor::reference(),
@@ -268,10 +277,22 @@ pub(super) fn seed_workspace(
                 TaskItem::reference(),
                 WorthQueryApplicationEntityKey::new(id.clone()).unwrap(),
             )
-            .field(TaskKeyField::at("TaskKey"), key)
-            .field(TaskTitleField::at("TaskTitle"), title.to_owned())
-            .field(StartMinField::at("StartMin"), start_min)
-            .field(EndMinField::at("EndMin"), end_min),
+            .field(
+                select_field::<_, _, _, u64, _, _>(Daymark, TaskItem, TaskFacts, "TaskKey"),
+                key,
+            )
+            .field(
+                select_field::<_, _, _, String, _, _>(Daymark, TaskItem, TaskFacts, "TaskTitle"),
+                title.to_owned(),
+            )
+            .field(
+                select_field::<_, _, _, i64, _, _>(Daymark, TaskItem, TaskFacts, "StartMin"),
+                start_min,
+            )
+            .field(
+                select_field::<_, _, _, i64, _, _>(Daymark, TaskItem, TaskFacts, "EndMin"),
+                end_min,
+            ),
         )?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             ContainsTask::reference(),

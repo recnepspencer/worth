@@ -1,6 +1,7 @@
 //! The original maintained catalog contribution, configuration and program.
 use super::*;
 use crate::application_invariant_acceptance::managed_index::prefix_observation;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 worth_query_decl::facade::worth_query_operation_reads!(mutation::RenameItem => [ItemEnabled]);
 
 pub struct Contribution;
@@ -61,9 +62,9 @@ impl WorthQueryApplicationContribution<Catalog> for Contribution {
         };
         registration.install()?;
         setup
-            .managed_index_provider::<super::super::ordered_decision::Index, _>(
-                prefix::Provider(Arc::new(prefix_observation::Calls::default())),
-            )
+            .managed_index_provider::<super::super::ordered_decision::Index, _>(prefix::Provider(
+                Arc::new(prefix_observation::Calls::default()),
+            ))
             .with_predicate_routing()
             .install()?;
         correction::configure(setup)?;
@@ -217,14 +218,19 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Catalo
             )
             .operation_read_field(
                 super::super::authoring::AuthorCatalog::reference(),
-                ItemName::at("ItemName"),
+                select_field::<_, _, _, CatalogName, _, _>(
+                    CatalogRecords,
+                    Item,
+                    ItemFacts,
+                    "ItemName",
+                ),
             )
             .operation_managed_index_read::<super::super::refinement::ExactBinding, _, _>(
                 mutation::RenameItem::reference(),
             )
             .operation_read_field(
                 mutation::RenameItem::reference(),
-                ItemEnabled::at("ItemEnabled"),
+                select_field::<_, _, _, bool, _, _>(CatalogRecords, Item, ItemFacts, "ItemEnabled"),
             )
             .invariant(rule::definition()),
         )

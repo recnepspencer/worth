@@ -1,4 +1,5 @@
 //! Resolve real authentication and authorization before building the effect program.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::checked_invariant_hooks::schema::*;
 use crate::domain_computation::primary_graph::tests::application_attempt::checked_invariant_hooks::world::World;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationEffectProgram;
@@ -43,7 +44,7 @@ pub fn prepare(
             let account = selected
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(HookSchemaRecords, Account, AccountPolicy, "AccountStatus"),
                     "open".to_owned(),
                     scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -71,7 +72,7 @@ pub fn prepare(
                     &admission,
                     |reader, projected| {
                         reader
-                            .require_decision_field(projected, AccountStatus::at("AccountStatus"))
+                            .require_decision_field(projected, select_field::<_, _, _, String, _, _>(HookSchemaRecords, Account, AccountPolicy, "AccountStatus"))
                             .unwrap();
                     },
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -98,7 +99,7 @@ pub fn prepare(
             effects
                 .write_field(
                     &account,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(HookSchemaRecords, Account, AccountPolicy, "AccountStatus"),
                     "checked-rule".to_owned(),
                 )
                 .unwrap();

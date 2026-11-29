@@ -1,4 +1,5 @@
 //! Schema and source query for Directory Home indexed-selection reopen court.
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::{
     fragment::{self, *},
     *,
@@ -245,16 +246,31 @@ impl OperatorPrincipalBinding {
             "OperatorPrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, WorthQueryExternalPrincipalIdentity, _, _>(
+                        Records,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatusField::at("MappingStatusField"),
+                    select_field::<_, _, _, WorthQueryPrincipalMappingStatus, _, _>(
+                        Records,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatusField",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentityField::at("PrincipalIdentityField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        Records,
+                        Principal,
+                        PrincipalFacts,
+                        "PrincipalIdentityField",
+                    ),
                 ),
             },
         )
@@ -272,7 +288,10 @@ worth_query_application_query!(pub AccountQuery for IndexedSelectionSchema, iden
     parameters QueryParamsBinding, result KeyRowBinding, scope Account => "Account", name "account_key");
 pub fn key_field(
 ) -> ApplicationQueryResultFieldRef<AccountQuery, KeySlot, IndexedSelectionSchema, AccountKey> {
-    ApplicationQueryResultFieldRef::new("key", AccountKey::at("AccountKey"))
+    ApplicationQueryResultFieldRef::new(
+        "key",
+        select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountKey"),
+    )
 }
 pub fn account_query_definition() -> ApplicationQueryDefinitionBuilder<
     IndexedSelectionSchema,
@@ -329,7 +348,7 @@ impl ApplicationQueryBinding<IndexedSelectionSchema> for AccountReadBinding {
     const IDENTITY: &'static str = "indexed-selection-reopen.account-read-binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> AccountKey {
-        AccountKey::at("AccountKey")
+        select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         IndexedSelectionSchema,
@@ -348,6 +367,9 @@ impl ApplicationQueryIntent<IndexedSelectionSchema> for ReadAccount {
         ApplicationQueryParameterSet::new()
     }
     fn into_scope(self) -> AccountScope {
-        AccountScope::new(AccountKey::at("AccountKey"), self.key)
+        AccountScope::new(
+            select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountKey"),
+            self.key,
+        )
     }
 }

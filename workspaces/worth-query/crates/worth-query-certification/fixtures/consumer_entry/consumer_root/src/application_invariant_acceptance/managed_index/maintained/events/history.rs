@@ -76,7 +76,7 @@ worth_query_mutation_binding!(pub Binding for Edit,schema Catalog,identity "even
     decision Decision,denial DenialBinding,handler identity "event-catalog.history.handler.v1",program required,
     workflow_requirements ApplicationWorkflowExecutionRequirements::not_applicable(),outputs NoApplicationMutationOutputs,
     principal CatalogPrincipal,mapping ExternalMapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,
-    scope DirectoryIdentity, field DirectoryIdentity::at("DirectoryIdentity"),value scope,);
+    scope DirectoryIdentity, field select_directory_identity(),value scope,);
 pub(super) fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Catalog>,
 ) -> ApplicationSchemaDeclarationBuilder<Catalog> {
@@ -86,16 +86,16 @@ pub(super) fn declare(
         .operation_projection_work_budget(op, 128)
         .operation_read_entity(op, Directory::reference())
         .operation_read_entity(op, Item::reference())
-        .operation_read_field(op, DirectoryIdentity::at("DirectoryIdentity"))
-        .operation_read_field(op, ItemIdentity::at("ItemIdentity"))
-        .operation_read_field(op, ItemName::at("ItemName"))
+        .operation_read_field(op, select_directory_identity())
+        .operation_read_field(op, select_item_identity())
+        .operation_read_field(op, select_item_name())
         .operation_create(op, Directory::reference())
         .operation_link(op, Directory::parent())
         .operation_create(op, Item::reference())
-        .operation_write(op, DirectoryIdentity::at("DirectoryIdentity"))
-        .operation_write(op, ItemIdentity::at("ItemIdentity"))
-        .operation_write(op, ItemName::at("ItemName"))
-        .operation_write(op, ItemEnabled::at("ItemEnabled"))
+        .operation_write(op, select_directory_identity())
+        .operation_write(op, select_item_identity())
+        .operation_write(op, select_item_name())
+        .operation_write(op, select_item_enabled())
         .operation_read_relation(op, Previous::reference())
         .operation_read_relation(op, Retires::reference())
         .operation_read_relation(op, Contains::reference())

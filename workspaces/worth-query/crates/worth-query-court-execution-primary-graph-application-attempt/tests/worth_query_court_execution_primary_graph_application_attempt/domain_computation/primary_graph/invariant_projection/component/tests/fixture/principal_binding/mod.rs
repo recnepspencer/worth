@@ -1,5 +1,7 @@
 //! The application fixture installs and seeds its required real principal binding.
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 
 worth_query_declaration::worth_query_principal_issuer!(IssuerExampleIssuer);
 
@@ -30,14 +32,14 @@ fn reference() -> ApplicationPrincipalBindingRef<
         "IdentityBinding",
         ApplicationPrincipalBindingRequirements {
             mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                ExternalIdentity::at("ExternalIdentity"),
+                select_field::<_, _, _, <ExternalIdentity as RecordSelection>::Value, _, _>(ComponentRecords, Mapping, crate::domain_computation::primary_graph::invariant_projection::component::tests::fixture::storage_model::MappingData, "ExternalIdentity"),
             ),
             mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                MappingStatus::at("MappingStatus"),
+                select_field::<_, _, _, <MappingStatus as RecordSelection>::Value, _, _>(ComponentRecords, Mapping, crate::domain_computation::primary_graph::invariant_projection::component::tests::fixture::storage_model::MappingData, "MappingStatus"),
             ),
             target: ApplicationPrincipalTargetRequirement::from_relation(target()),
             principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                PrincipalKey::at("PrincipalKey"),
+                select_field::<_, _, _, u64, _, _>(ComponentRecords, Principal, crate::domain_computation::primary_graph::invariant_projection::component::tests::fixture::storage_model::PrincipalData, "PrincipalKey"),
             ),
         },
     )

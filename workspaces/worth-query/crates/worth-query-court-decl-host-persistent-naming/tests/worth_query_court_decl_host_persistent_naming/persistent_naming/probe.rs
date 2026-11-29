@@ -7,6 +7,7 @@
 //! facts must seal for the operation to complete.
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 use super::*;
 use worth_query_decl::facade::application_naming::{
@@ -161,9 +162,9 @@ pub struct Intent {
 }
 worth_query_structured_value_binding!(pub Input for Intent { identity: "persistent-naming.probe.v1" });
 worth_query_operation!(pub ProbeNames for Schema, input Input; access {
-    read_entities: [Model, Member]; read_fields: [ModelKey::at("ModelKey"), ModelValue::at("ModelValue"), MemberKey::at("MemberKey"),
-        HeldTarget::at("HeldTarget"), HeldAnchor::at("HeldAnchor")];
-    read_relations: [Seam, ModelMember]; writes: [ModelValue::at("ModelValue")];
+    read_entities: [Model, Member]; read_fields: [ModelFactsRow::select_modelkey(), ModelFactsRow::select_modelvalue(), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"),
+        ModelFactsRow::select_held_target(), ModelFactsRow::select_held_anchor()];
+    read_relations: [Seam, ModelMember]; writes: [ModelFactsRow::select_modelvalue()];
 });
 fn scope(_: &Intent) -> String {
     "a".into()
@@ -173,7 +174,7 @@ worth_query_mutation_binding!(pub Binding for Intent, schema Schema,
     idempotency String, identity "persistent-naming.probe-key.v1", decision WorthQueryInvariantMutationTarget<Schema, Model>, denial edit::DenialBinding,
     handler identity "persistent-naming.probe-handler.v1", program required, outputs NoApplicationMutationOutputs,
     principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope ModelKey, field ModelKey::at("ModelKey"), value scope,
+    scope ModelKey, field ModelFactsRow::select_modelkey(), value scope,
 );
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {
@@ -181,16 +182,24 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Intent,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<edit::Denial>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<edit::Denial>>
+    {
         let result = (|| {
-            let model = reader.resolve_entity(ModelKey::at("ModelKey"), "a".to_owned())?;
-            reader.field(&model, ModelValue::at("ModelValue"))?;
+            let model = reader.resolve_entity(ModelFactsRow::select_modelkey(), "a".to_owned())?;
+            reader.field(&model, ModelFactsRow::select_modelvalue())?;
             let mut observed = Vec::new();
             let mut refused = None;
             let mut live = Vec::new();
             for key in &input.keys {
-                let member =
-                    reader.resolve_optional_entity(MemberKey::at("MemberKey"), key.clone())?;
+                let member = reader.resolve_optional_entity(
+                    select_field::<_, _, _, String, _, _>(
+                        Storage,
+                        Member,
+                        MemberFacts,
+                        "MemberKey",
+                    ),
+                    key.clone(),
+                )?;
                 let Some(member) = member else {
                     observed.push(Observation::Absent { key: key.clone() });
                     continue;
@@ -214,7 +223,7 @@ impl OperationHandler<Schema, Binding> for Handler {
                 .map(|probe| probe.held.clone())
                 .unwrap_or_default();
             // What model `a`'s own record holds, resolved like any held name.
-            if let Some(target) = reader.field(&model, HeldTarget::at("HeldTarget"))? {
+            if let Some(target) = reader.field(&model, ModelFactsRow::select_held_target())? {
                 held.push(Held {
                     label: "stored-target".into(),
                     name: target.name(),
@@ -222,7 +231,7 @@ impl OperationHandler<Schema, Binding> for Handler {
                     scope: Scope::Anywhere,
                 });
             }
-            if let Some(anchor) = reader.field(&model, HeldAnchor::at("HeldAnchor"))? {
+            if let Some(anchor) = reader.field(&model, ModelFactsRow::select_held_anchor())? {
                 held.push(Held {
                     label: "stored-anchor".into(),
                     name: anchor,
@@ -235,7 +244,8 @@ impl OperationHandler<Schema, Binding> for Handler {
                 .iter()
                 .any(|held| !matches!(held.scope, Scope::Anywhere))
             {
-                let other = reader.resolve_entity(ModelKey::at("ModelKey"), "b".to_owned())?;
+                let other =
+                    reader.resolve_entity(ModelFactsRow::select_modelkey(), "b".to_owned())?;
                 models.insert("b".to_owned(), other);
             }
             let owned = |candidates: &[NameCandidate<Member, _>]| {
@@ -354,11 +364,13 @@ impl OperationHandler<Schema, Binding> for Handler {
         writer: &mut CandidateWriter<'_, Schema, Binding>,
     ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
         let result = writer.projected_entity(&model).and_then(|model| {
-            writer.write_field(&model, ModelValue::at("ModelValue"), input.value)
+            writer.write_field(&model, ModelFactsRow::select_modelvalue(), input.value)
         });
         match result {
             Ok(()) => Ok(edit::Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

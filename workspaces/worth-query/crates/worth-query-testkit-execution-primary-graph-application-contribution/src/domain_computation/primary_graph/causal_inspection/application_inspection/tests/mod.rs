@@ -1,7 +1,7 @@
 //! Original-observation acquisition for exact private post-admission tests.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::facade::application_inspection::WorthQueryApplicationQueryObservation;
 use crate::domain_computation::primary_graph::tests::fixture::application_queries::parameter_reference::status_parameter;
-use crate::domain_computation::primary_graph::tests::fixture::AccountStatus;
 use crate::domain_computation::primary_graph::tests::fixture::current_output_source::AlternateAccountSourceBinding;
 use crate::domain_computation::primary_graph::tests::fixture::authorization_world_installation::AuthorizationWorld;
 use crate::domain_computation::primary_graph::tests::fixture::IdentityExecutionSchema;
@@ -51,7 +51,12 @@ pub fn observe(
             let scope = selected
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(
+                        crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                        crate::domain_computation::primary_graph::tests::fixture::Account,
+                        crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                        "AccountStatus",
+                    ),
                     "open".to_owned(),
                     request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

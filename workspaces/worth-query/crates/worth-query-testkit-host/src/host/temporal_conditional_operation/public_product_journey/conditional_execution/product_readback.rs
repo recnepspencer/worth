@@ -1,5 +1,6 @@
 //! Reads the exact product occurrence through the installed query and its authority.
 pub use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub fn assert_product_input(
     world: &CourtroomWorld,
     request: &worth_query_host::facade::admission::authenticated_principal::WorthQueryRequestScope,
@@ -23,7 +24,12 @@ pub fn assert_product_input(
             selected
                 .resolve_entity(
                     &phase,
-                    IntentIdentityField::at("IntentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        super::super::super::super::schema::TemporalModel,
+                        super::super::super::super::adapters::TemporalIntent,
+                        super::super::super::super::schema::IntentFacts,
+                        "IntentIdentityField",
+                    ),
                     "intent-1".to_string(),
                     request,
                     primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,

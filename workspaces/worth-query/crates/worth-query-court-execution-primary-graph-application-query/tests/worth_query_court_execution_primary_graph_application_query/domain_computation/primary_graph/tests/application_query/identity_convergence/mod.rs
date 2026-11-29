@@ -1,4 +1,5 @@
 use crate::domain_computation::primary_graph::tests::application_query::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 #[test]
 fn request_controls_do_not_become_query_or_parameter_identity() {
@@ -38,7 +39,7 @@ fn request_controls_do_not_become_query_or_parameter_identity() {
                 .expect("the selected product branch remains admitted")
                 .resolve_entity(
                     &host_custody.phase_for_application_for_test(&world.application),
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     "open".to_string(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

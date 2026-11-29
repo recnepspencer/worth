@@ -1,8 +1,3 @@
-#![allow(
-    clippy::result_large_err,
-    reason = "Assessment history exercises complete native workflow refusals without narrowing their evidence"
-)]
-
 pub(crate) use worth_query_bank_testkit_server::facade::parallel_history::assessment_history::*;
 
 #[test]

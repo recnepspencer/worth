@@ -1,5 +1,6 @@
 //! Installed authorization-world fixture compiler and its population phases.
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::court_doors_for_test::equality_type_id::EqualityTypeId as TypeId;
 use crate::domain_computation::primary_graph::tests::fixture::authorization_world_installation::publication::publish_authorization_world;
 pub use crate::domain_computation::primary_graph::tests::fixture::authorization_world_installation::reclaiming::install_reclaiming_authorization_world;
@@ -339,8 +340,24 @@ pub fn bind_activity(
                 Activity::reference(),
                 WorthQueryApplicationEntityKey::new(key).unwrap(),
             )
-            .field(ActivityIdentity::at("ActivityIdentity"), key.to_owned())
-            .field(ActivitySequence::at("ActivitySequence"), sequence),
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    ExecutionRecords,
+                    Activity,
+                    ActivityFacts,
+                    "ActivityIdentity",
+                ),
+                key.to_owned(),
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    ExecutionRecords,
+                    Activity,
+                    ActivityFacts,
+                    "ActivitySequence",
+                ),
+                sequence,
+            ),
         )
         .unwrap();
 }

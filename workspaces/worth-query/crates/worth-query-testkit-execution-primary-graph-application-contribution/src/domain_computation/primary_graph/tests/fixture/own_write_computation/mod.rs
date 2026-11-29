@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_operation::WorthQueryApplicatio
 use worth_query_declaration::facade::application_operation::WorthQueryApplicationOutputRole;
 use worth_query_declaration::facade::application_operation::WorthQueryCreateOutput;
 use worth_query_declaration::facade::application_operation::WorthQueryExactlyOneOutput;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::worth_query_operation_creates;
 worth_query_operation!(pub OwnWriteComputation for IdentityExecutionSchema, input TouchAccountInputBinding);
 worth_query_operation_reads!(OwnWriteComputation => [AccountStatus]);
@@ -34,12 +35,60 @@ pub fn declare(
         )
         .operation_projection_work_budget(operation, 32)
         .operation_requires_ability(operation, ViewAccount::reference())
-        .operation_read_field(operation, AccountStatus::at("AccountStatus"))
-        .operation_read_field(operation, AccountLabel::at("AccountLabel"))
-        .operation_write(operation, AccountStatus::at("AccountStatus"))
-        .operation_write(operation, AccountLabel::at("AccountLabel"))
-        .operation_write(operation, AccountIdentity::at("AccountIdentity"))
-        .operation_write(operation, AccountMembershipTag::at("AccountMembershipTag"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(
+                ExecutionRecords,
+                Account,
+                AccountPolicy,
+                "AccountStatus",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(
+                ExecutionRecords,
+                Account,
+                AccountPolicy,
+                "AccountLabel",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, String, _, _>(
+                ExecutionRecords,
+                Account,
+                AccountPolicy,
+                "AccountStatus",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, String, _, _>(
+                ExecutionRecords,
+                Account,
+                AccountPolicy,
+                "AccountLabel",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, String, _, _>(
+                ExecutionRecords,
+                Account,
+                AccountPolicy,
+                "AccountIdentity",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, String, _, _>(
+                ExecutionRecords,
+                Account,
+                AccountMembership,
+                "AccountMembershipTag",
+            ),
+        )
         .operation_create(operation, Account::reference())
 }
 

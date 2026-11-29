@@ -1,12 +1,12 @@
 //! Real installed projection exercises the retained-key owner. No commit or
 //! downstream heap-closure claim is made by this proof.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::process::domain_computation::primary_graph::application_attempt::retained_decision_facts::tests::custody::isolated;
 use crate::process::domain_computation::primary_graph::application_attempt::retained_decision_facts::tests::custody::SERIAL;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::resolved_account;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountStatus;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::TouchAccountOperation;
 use worth_query_execution::facade::domain_computation::WorthQueryInvariantProjectionDenialKind;
 use worth_execution::ExecutionAllocationDenialClass;
@@ -80,7 +80,7 @@ fn installed_absence_projection_refuses_before_retention_and_releases_snapshot()
                 |reader, _| {
                     // Ignoring the local error must not seal a partial/empty projection.
                     let _ = reader.decision_select_entities(
-                        AccountStatus::at("AccountStatus"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                         "unseen-retained-key".to_owned(),
                         2,
                     );
@@ -127,7 +127,7 @@ fn installed_absence_projection_refuses_before_retention_and_releases_snapshot()
                     |reader, _| {
                         assert!(reader
                             .decision_select_entities(
-                                AccountStatus::at("AccountStatus"),
+                                select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                                 "unseen-retained-key".to_owned(),
                                 2
                             )

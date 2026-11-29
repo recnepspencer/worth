@@ -1,5 +1,6 @@
 //! Payload permission has its own authored capability and actual field masks.
 pub use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{
     worth_query_application_query, worth_query_structured_value_binding,
 };
@@ -41,7 +42,12 @@ pub fn identity() -> ApplicationQueryResultFieldRef<
 > {
     ApplicationQueryResultFieldRef::new(
         "identity",
-        DocumentIdentityField::at("DocumentIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        ),
     )
 }
 pub fn retention() -> ApplicationQueryResultFieldRef<
@@ -52,7 +58,12 @@ pub fn retention() -> ApplicationQueryResultFieldRef<
 > {
     ApplicationQueryResultFieldRef::new(
         "retention",
-        DocumentRetentionField::at("DocumentRetentionField"),
+        select_field::<_, _, _, u64, _, _>(
+            RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentRetentionField",
+        ),
     )
 }
 
@@ -65,7 +76,12 @@ impl ApplicationQueryIntent<DocumentRetentionSchema> for Input {
     }
     fn into_scope(self) -> Scope {
         Scope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.identity,
         )
     }
@@ -85,7 +101,12 @@ impl ApplicationQueryBinding<DocumentRetentionSchema> for Binding {
     const IDENTITY: &'static str = "worth.query.certification.record-history.governed-subject.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         DocumentRetentionSchema,
@@ -123,13 +144,23 @@ pub fn definition(
         super::capability::PayloadCapability::reference(),
     )
     .use_field_by(
-        DocumentIdentityField::at("DocumentIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        ),
         super::capability::encoded(),
         influence.clone(),
     )
     .unwrap()
     .use_field_by(
-        DocumentRetentionField::at("DocumentRetentionField"),
+        select_field::<_, _, _, u64, _, _>(
+            RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentRetentionField",
+        ),
         super::capability::encoded(),
         influence.clone(),
     )
@@ -157,7 +188,12 @@ pub fn definition(
         .public()
         .parameter(parameter())
         .where_equal(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             parameter(),
         )
 }

@@ -52,10 +52,10 @@ pub struct SiblingName;
 worth_query_portable_type!(SiblingName => "nested-catalog.sibling-name.v1");
 type Text<Q, Slot, Field> = ApplicationQueryResultFieldRef<Q, Slot, Catalog, Field>;
 fn identity<Q, Slot: WorthQueryPortableType>() -> Text<Q, Slot, ItemIdentity> {
-    ApplicationQueryResultFieldRef::new("identity", ItemIdentity::at("ItemIdentity"))
+    ApplicationQueryResultFieldRef::new("identity", select_item_identity())
 }
 fn name<Q, Slot: WorthQueryPortableType>() -> Text<Q, Slot, ItemName> {
-    ApplicationQueryResultFieldRef::new("name", ItemName::at("ItemName"))
+    ApplicationQueryResultFieldRef::new("name", select_item_name())
 }
 fn relation<Q, Slot: WorthQueryPortableType>() -> ApplicationQueryResultRelationRef<
     Q,

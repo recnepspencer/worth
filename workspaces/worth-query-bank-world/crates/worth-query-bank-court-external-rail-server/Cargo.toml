@@ -8,6 +8,7 @@ license.workspace = true
 publish = false
 
 [dev-dependencies]
+worth-harness = { path = "../../../../crates/worth-harness" }
 bank-domain = { workspace = true }
 bank-server = { workspace = true }
 worth-foundational = { workspace = true }

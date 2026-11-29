@@ -1,5 +1,7 @@
 //! Ordinary typed observations and output authoring supply actual manifest custody.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub struct Handler;
 impl OperationHandler<Catalog, Binding> for Handler {
     fn decide(
@@ -9,11 +11,23 @@ impl OperationHandler<Catalog, Binding> for Handler {
     ) -> Result<Decision, HandlerFailure<Denial>> {
         (|| {
             let a = reader.resolve_entity(
-                DirectoryIdentity::at("DirectoryIdentity"),
+                select_field::<_, _, _, String, _, _>(
+                    CatalogRecords,
+                    Directory,
+                    DirectoryFacts,
+                    "DirectoryIdentity",
+                ),
                 input.directory.clone(),
             )?;
-            let b = reader
-                .resolve_entity(DirectoryIdentity::at("DirectoryIdentity"), "B".to_owned())?;
+            let b = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    CatalogRecords,
+                    Directory,
+                    DirectoryFacts,
+                    "DirectoryIdentity",
+                ),
+                "B".to_owned(),
+            )?;
             Ok(Decision {
                 a: reader.mutation_target(&a)?,
                 b: reader.mutation_target(&b)?,
@@ -53,14 +67,24 @@ impl OperationHandler<Catalog, Binding> for Handler {
                 writer
                     .initialize_field(
                         vertex,
-                        VertexIdentity::at("VertexIdentity"),
+                        select_field::<_, _, _, String, _, _>(
+                            GeometryRecords,
+                            Vertex,
+                            VertexFacts,
+                            "VertexIdentity",
+                        ),
                         identity.to_owned(),
                     )
                     .map_err(HandlerExecutionDenial::new)?;
                 writer
                     .initialize_field(
                         vertex,
-                        VertexRegion::at("VertexRegion"),
+                        select_field::<_, _, _, <VertexRegion as RecordSelection>::Value, _, _>(
+                            GeometryRecords,
+                            Vertex,
+                            VertexFacts,
+                            "VertexRegion",
+                        ),
                         super::super::super::super::bounds::Coordinates::new(x, 0, x, 0),
                     )
                     .map_err(HandlerExecutionDenial::new)?;
@@ -75,7 +99,12 @@ impl OperationHandler<Catalog, Binding> for Handler {
             writer
                 .initialize_field(
                     &edge,
-                    EdgeIdentity::at("EdgeIdentity"),
+                    select_field::<_, _, _, String, _, _>(
+                        GeometryRecords,
+                        Edge,
+                        EdgeFacts,
+                        "EdgeIdentity",
+                    ),
                     "generated-edge".to_owned(),
                 )
                 .map_err(HandlerExecutionDenial::new)?;

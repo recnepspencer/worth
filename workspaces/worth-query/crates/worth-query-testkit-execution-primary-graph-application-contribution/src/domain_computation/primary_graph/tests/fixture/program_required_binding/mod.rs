@@ -1,6 +1,7 @@
 use crate::domain_computation::primary_graph::tests::fixture::*;
 use worth_query_declaration::facade::application_operation::ApplicationMutationBinding;
 use worth_query_declaration::facade::application_operation::NoApplicationMutationOutputs;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::U64ApplicationValueBinding;
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
@@ -68,7 +69,7 @@ worth_query_declaration::worth_query_mutation_binding!(
         principal_identity u64,
         identity_binding U64ApplicationValueBinding,
     scope AccountStatus,
-    field AccountStatus::at("AccountStatus"),
+    field select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus"),
     value program_required_scope,
 );
 
@@ -114,26 +115,43 @@ impl
         ProgramRequiredOutcome,
         worth_query_execution::facade::domain_computation::HandlerFailure<ProgramRequiredOutcome>,
     > {
-        let account = match candidate.resolve_entity(AccountStatus::at("AccountStatus"), decision.status) {
+        let account = match candidate.resolve_entity(
+            select_field::<_, _, _, String, _, _>(
+                ExecutionRecords,
+                Account,
+                AccountPolicy,
+                "AccountStatus",
+            ),
+            decision.status,
+        ) {
             Ok(account) => account,
-            Err(denial) => {
-                return Err(worth_query_execution::facade::domain_computation::HandlerFailure::Execution(
-                    worth_query_execution::facade::domain_computation::HandlerExecutionDenial::new(denial),
-                ))
-            }
+            Err(denial) => return Err(
+                worth_query_execution::facade::domain_computation::HandlerFailure::Execution(
+                    worth_query_execution::facade::domain_computation::HandlerExecutionDenial::new(
+                        denial,
+                    ),
+                ),
+            ),
         };
         if let Err(denial) = candidate.write_field(
             &account,
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(
+                ExecutionRecords,
+                Account,
+                AccountPolicy,
+                "AccountStatus",
+            ),
             "program-owned".to_owned(),
         ) {
-            return Err(worth_query_execution::facade::domain_computation::HandlerFailure::Execution(
-                worth_query_execution::facade::domain_computation::HandlerExecutionDenial::new(denial),
-            ));
+            return Err(
+                worth_query_execution::facade::domain_computation::HandlerFailure::Execution(
+                    worth_query_execution::facade::domain_computation::HandlerExecutionDenial::new(
+                        denial,
+                    ),
+                ),
+            );
         }
-        Ok(
-            ProgramRequiredOutcome("program-owned".to_owned()),
-        )
+        Ok(ProgramRequiredOutcome("program-owned".to_owned()))
     }
 }
 
@@ -146,7 +164,6 @@ pub struct ProgramRequiredSiblingBinding;
 pub type Sibling = ProgramRequiredMutationBinding;
 
 impl ApplicationMutationBinding<IdentityExecutionSchema> for ProgramRequiredSiblingBinding {
-
     type Input = <Sibling as ApplicationMutationBinding<IdentityExecutionSchema>>::Input;
     type InputBinding =
         <Sibling as ApplicationMutationBinding<IdentityExecutionSchema>>::InputBinding;

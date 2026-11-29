@@ -154,7 +154,5 @@ fn native_owner_recovery_preserves_the_completed_external_settlement() {
         "approved-payment:terminal-settlement:cancel-completed",
     );
     assert!(matches!(cancelled,
-        Err(bank_server::BankApprovedPaymentWorkflowError::InstanceCancellation(
-            WorthQueryWorkflowInstancePreparationDenial::InstancePreparation(WorkflowInstancePreparationDenial::Attempt(ref denial))))
-                if denial.kind() == WorthQueryApplicationAttemptDenialKind::WorkflowInstanceCompleted));
+        Err(bank_server::BankApprovedPaymentWorkflowError::InstanceCancellation(cause)) if matches!(cause.as_ref(), WorthQueryWorkflowInstancePreparationDenial::InstancePreparation(WorkflowInstancePreparationDenial::Attempt(denial)) if denial.kind() == WorthQueryApplicationAttemptDenialKind::WorkflowInstanceCompleted)));
 }

@@ -3,6 +3,7 @@ use super::{
     access::{self, grants::*},
     schema::{data::*, *},
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 
@@ -52,7 +53,7 @@ worth_query_mutation_binding!(pub Binding for ReplaceTarget,schema Schema,
     workflow_requirements ApplicationWorkflowExecutionRequirements::not_applicable(),outputs NoApplicationMutationOutputs,
     principal PrincipalBinding,mapping ExternalMapping,principal_entity Principal,
     principal_identity u64,identity_binding U64ApplicationValueBinding,
-    scope ModelName, field ModelName::at("ModelName"),value model,
+    scope ModelName, field select_field::<_, _, _, String, _, _>(ProposalRecords, Model, crate::proposal_acceptance::schema::storage_model::ModelFacts, "ModelName"),value model,
 );
 
 pub struct Handler;
@@ -75,7 +76,15 @@ impl OperationHandler<Schema, Binding> for Handler {
             return Err(HandlerFailure::Domain(Denial::ModelMismatch));
         }
         let observed = (|| -> Result<_, HandlerExecutionDenial> {
-            if reader.field(&model, ModelName::at("ModelName"))? != Some(input.model.label.clone())
+            if reader.field(
+                &model,
+                select_field::<_, _, _, String, _, _>(
+                    ProposalRecords,
+                    Model,
+                    crate::proposal_acceptance::schema::storage_model::ModelFacts,
+                    "ModelName",
+                ),
+            )? != Some(input.model.label.clone())
             {
                 return Ok(Err(Denial::ModelMismatch));
             }
@@ -92,7 +101,16 @@ impl OperationHandler<Schema, Binding> for Handler {
                 slot: id.local_slot_value(),
                 generation: id.generation_value(),
             };
-            let Some(name) = reader.field(target, TargetName::at("TargetName"))? else {
+            let Some(name) = reader.field(
+                target,
+                select_field::<_, _, _, String, _, _>(
+                    ProposalRecords,
+                    Target,
+                    crate::proposal_acceptance::schema::storage_model::TargetFacts,
+                    "TargetName",
+                ),
+            )?
+            else {
                 return Ok(Err(Denial::TargetMismatch));
             };
             if occurrence != input.target.occurrence || name != input.target.label {
@@ -140,10 +158,28 @@ impl OperationHandler<Schema, Binding> for Handler {
                 )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&replacement, TargetName::at("TargetName"), decision.name)
+                .initialize_field(
+                    &replacement,
+                    select_field::<_, _, _, String, _, _>(
+                        ProposalRecords,
+                        Target,
+                        crate::proposal_acceptance::schema::storage_model::TargetFacts,
+                        "TargetName",
+                    ),
+                    decision.name,
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&replacement, Retention::at("Retention"), input.days)
+                .initialize_field(
+                    &replacement,
+                    select_field::<_, _, _, u64, _, _>(
+                        ProposalRecords,
+                        Target,
+                        crate::proposal_acceptance::schema::storage_model::TargetFacts,
+                        "Retention",
+                    ),
+                    input.days,
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
                 .link(
@@ -175,7 +211,7 @@ pub fn declare(
             [
                 ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
                     .forward(GrantGrantor::reference())
-                    .where_equal(GrantStatus::at("GrantStatus"), access::encoded(1))
+                    .where_equal(select_field::<_, _, _, u64, _, _>(ProposalRecords, Grant, crate::proposal_acceptance::schema::storage_model::GrantFacts, "GrantStatus"), access::encoded(1))
                     .expect("owned record field matches its declaration")
                     .forward(GrantResource::reference())
                     .allow(Model::reference()),
@@ -186,14 +222,14 @@ pub fn declare(
         .operation_projection_work_budget(op, 32)
         .operation_read_entity(op, Model::reference())
         .operation_read_entity(op, Target::reference())
-        .operation_read_field(op, ModelName::at("ModelName"))
-        .operation_read_field(op, TargetName::at("TargetName"))
+        .operation_read_field(op, select_field::<_, _, _, String, _, _>(ProposalRecords, Model, crate::proposal_acceptance::schema::storage_model::ModelFacts, "ModelName"))
+        .operation_read_field(op, select_field::<_, _, _, String, _, _>(ProposalRecords, Target, crate::proposal_acceptance::schema::storage_model::TargetFacts, "TargetName"))
         .operation_read_relation(op, ModelTarget::reference())
         .operation_unlink(op, ModelTarget::reference())
         .operation_delete(op, Target::reference())
         .operation_create(op, Target::reference())
-        .operation_write(op, TargetName::at("TargetName"))
-        .operation_write(op, Retention::at("Retention"))
+        .operation_write(op, select_field::<_, _, _, String, _, _>(ProposalRecords, Target, crate::proposal_acceptance::schema::storage_model::TargetFacts, "TargetName"))
+        .operation_write(op, select_field::<_, _, _, u64, _, _>(ProposalRecords, Target, crate::proposal_acceptance::schema::storage_model::TargetFacts, "Retention"))
         .operation_link(op, ModelTarget::reference())
         .application_mutation_binding::<Binding>()
 }

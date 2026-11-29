@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{
     application_query::ApplicationQueryParameterSet, worth_query_query_binding,
     worth_query_structured_value_binding,
@@ -34,7 +35,7 @@ worth_query_query_binding!(
     principal TemporalPrincipalBinding, mapping ExternalMapping, principal_entity Principal,
         principal_identity u64, identity_binding worth_query_decl::facade::application_schema::U64ApplicationValueBinding,
     scope IntentIdentityField,
-    field IntentIdentityField::at("IntentIdentityField"),
+    field select_field::<_, _, _, String, _, _>(super::TemporalModel, TemporalIntent, IntentFacts, "IntentIdentityField"),
     value TemporalIntentReadRequest::into_identity,
     limits results 1
 );

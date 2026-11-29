@@ -4,6 +4,7 @@ use super::super::{
     schema::*,
 };
 use super::{Binding, Create, CreateModel};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 worth_query_operation_creates!(Create=>[MutationGrant]);
@@ -33,28 +34,28 @@ pub(super) fn issue(
             )
             .map_err(HandlerExecutionDenial::new)?;
         writer
-            .initialize_field(&grant, GrantIdentity::at("GrantIdentity"), key.clone())
+            .initialize_field(&grant, select_field::<_, _, _, String, _, _>(ProposalRecords, MutationGrant, crate::proposal_acceptance::schema::storage_model::MutationGrantFacts, "GrantIdentity"), key.clone())
             .map_err(HandlerExecutionDenial::new)?;
         writer
-            .initialize_field(&grant, GrantAction::at("GrantAction"), 2)
+            .initialize_field(&grant, select_field::<_, _, _, u64, _, _>(ProposalRecords, MutationGrant, crate::proposal_acceptance::schema::storage_model::MutationGrantFacts, "GrantAction"), 2)
             .map_err(HandlerExecutionDenial::new)?;
         writer
-            .initialize_field(&grant, GrantPurpose::at("GrantPurpose"), 1)
+            .initialize_field(&grant, select_field::<_, _, _, u64, _, _>(ProposalRecords, MutationGrant, crate::proposal_acceptance::schema::storage_model::MutationGrantFacts, "GrantPurpose"), 1)
             .map_err(HandlerExecutionDenial::new)?;
         writer
-            .initialize_field(&grant, GrantStatus::at("GrantStatus"), 1)
+            .initialize_field(&grant, select_field::<_, _, _, u64, _, _>(ProposalRecords, MutationGrant, crate::proposal_acceptance::schema::storage_model::MutationGrantFacts, "GrantStatus"), 1)
             .map_err(HandlerExecutionDenial::new)?;
         writer
-            .initialize_field(&grant, GrantScope::at("GrantScope"), input.name.clone())
+            .initialize_field(&grant, select_field::<_, _, _, String, _, _>(ProposalRecords, MutationGrant, crate::proposal_acceptance::schema::storage_model::MutationGrantFacts, "GrantScope"), input.name.clone())
             .map_err(HandlerExecutionDenial::new)?;
         writer
-            .initialize_field(&grant, GrantNotBefore::at("GrantNotBefore"), 0)
+            .initialize_field(&grant, select_field::<_, _, _, u64, _, _>(ProposalRecords, MutationGrant, crate::proposal_acceptance::schema::storage_model::MutationGrantFacts, "GrantNotBefore"), 0)
             .map_err(HandlerExecutionDenial::new)?;
         writer
-            .initialize_field(&grant, GrantNotAfter::at("GrantNotAfter"), u64::MAX)
+            .initialize_field(&grant, select_field::<_, _, _, u64, _, _>(ProposalRecords, MutationGrant, crate::proposal_acceptance::schema::storage_model::MutationGrantFacts, "GrantNotAfter"), u64::MAX)
             .map_err(HandlerExecutionDenial::new)?;
         writer
-            .initialize_field(&grant, GrantDepth::at("GrantDepth"), 0)
+            .initialize_field(&grant, select_field::<_, _, _, u64, _, _>(ProposalRecords, MutationGrant, crate::proposal_acceptance::schema::storage_model::MutationGrantFacts, "GrantDepth"), 0)
             .map_err(HandlerExecutionDenial::new)?;
         writer
             .link(
@@ -89,14 +90,78 @@ pub(super) fn declare(
     let op = Create::reference();
     schema
         .operation_create(op, MutationGrant::reference())
-        .operation_write(op, GrantIdentity::at("GrantIdentity"))
-        .operation_write(op, GrantAction::at("GrantAction"))
-        .operation_write(op, GrantPurpose::at("GrantPurpose"))
-        .operation_write(op, GrantStatus::at("GrantStatus"))
-        .operation_write(op, GrantScope::at("GrantScope"))
-        .operation_write(op, GrantNotBefore::at("GrantNotBefore"))
-        .operation_write(op, GrantNotAfter::at("GrantNotAfter"))
-        .operation_write(op, GrantDepth::at("GrantDepth"))
+        .operation_write(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                ProposalRecords,
+                MutationGrant,
+                crate::proposal_acceptance::schema::storage_model::MutationGrantFacts,
+                "GrantIdentity",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                ProposalRecords,
+                MutationGrant,
+                crate::proposal_acceptance::schema::storage_model::MutationGrantFacts,
+                "GrantAction",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                ProposalRecords,
+                MutationGrant,
+                crate::proposal_acceptance::schema::storage_model::MutationGrantFacts,
+                "GrantPurpose",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                ProposalRecords,
+                MutationGrant,
+                crate::proposal_acceptance::schema::storage_model::MutationGrantFacts,
+                "GrantStatus",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                ProposalRecords,
+                MutationGrant,
+                crate::proposal_acceptance::schema::storage_model::MutationGrantFacts,
+                "GrantScope",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                ProposalRecords,
+                MutationGrant,
+                crate::proposal_acceptance::schema::storage_model::MutationGrantFacts,
+                "GrantNotBefore",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                ProposalRecords,
+                MutationGrant,
+                crate::proposal_acceptance::schema::storage_model::MutationGrantFacts,
+                "GrantNotAfter",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                ProposalRecords,
+                MutationGrant,
+                crate::proposal_acceptance::schema::storage_model::MutationGrantFacts,
+                "GrantDepth",
+            ),
+        )
         .operation_link(op, MutationGrantResource::reference())
         .operation_link(op, MutationGrantGrantee::reference())
         .operation_link(op, MutationGrantGrantor::reference())

@@ -1,9 +1,10 @@
 //! Derived declarations, including explicit wire-identity overrides, lower
 //! to the same canonical schema as the same members written by hand.
 use super::schema::{
-    Board, BodyDenialBinding, ExternalIdentityField, ExternalMapping, MappingStatus, MappingTarget,
-    Principal, PrincipalBinding, PrincipalIdentity, Schema, BOARD,
+    Board, BodyDenialBinding, ExternalMapping, MappingTarget, Principal, PrincipalBinding,
+    PrincipalIdentity, Schema, BOARD,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::fragment::{relation, Registration};
 use worth_query_decl::facade::application_schema::*;
 use worth_query_decl::facade::worth_query_identity;
@@ -42,10 +43,10 @@ impl GenericBoardPrincipal {
             "PrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    super::schema::ExternalIdentityValue::select_identity(),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatus::at("MappingStatus"),
+                    super::schema::ExternalIdentityValue::select_status(),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(relation(
                     Board,
@@ -53,7 +54,12 @@ impl GenericBoardPrincipal {
                     MappingTarget,
                 )),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentity::at("PrincipalIdentity"),
+                    select_field::<_, _, _, u64, _, _>(
+                        Board,
+                        super::schema::Principal,
+                        super::schema::PrincipalFacts,
+                        "PrincipalIdentity",
+                    ),
                 ),
             },
         )

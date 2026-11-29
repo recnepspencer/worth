@@ -6,6 +6,7 @@ pub use worth_query_host::facade::declaration::application_query::{
     ApplicationQueryDisclosureContract, ApplicationQueryLaneEligibility,
     ApplicationQueryResultFieldRef, ApplicationQueryResultShapeBuilder,
 };
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{declaration, primary_graph};
 pub use worth_query_host::facade::{
     worth_query_application_query, worth_query_effect, worth_query_operation,
@@ -189,20 +190,57 @@ pub type ResultField<Slot, Field> =
     ApplicationQueryResultFieldRef<TemporalIntentQuery, Slot, TemporalHostSchema, Field>;
 
 pub fn identity_result() -> ResultField<IntentIdentitySlot, IntentIdentityField> {
-    ApplicationQueryResultFieldRef::new("identity", IntentIdentityField::at("IntentIdentityField"))
+    ApplicationQueryResultFieldRef::new(
+        "identity",
+        select_field::<_, _, _, String, _, _>(
+            TemporalModel,
+            TemporalIntent,
+            IntentFacts,
+            "IntentIdentityField",
+        ),
+    )
 }
 pub fn revision_result() -> ResultField<IntentRevisionSlot, IntentRevisionField> {
-    ApplicationQueryResultFieldRef::new("revision", IntentRevisionField::at("IntentRevisionField"))
+    ApplicationQueryResultFieldRef::new(
+        "revision",
+        select_field::<_, _, _, u64, _, _>(
+            TemporalModel,
+            TemporalIntent,
+            IntentFacts,
+            "IntentRevisionField",
+        ),
+    )
 }
 pub fn due_result() -> ResultField<IntentDueSlot, IntentDueField> {
-    ApplicationQueryResultFieldRef::new("due", IntentDueField::at("IntentDueField"))
+    ApplicationQueryResultFieldRef::new(
+        "due",
+        select_field::<_, _, _, u64, _, _>(
+            TemporalModel,
+            TemporalIntent,
+            IntentFacts,
+            "IntentDueField",
+        ),
+    )
 }
 pub fn lifecycle_result() -> ResultField<IntentLifecycleSlot, IntentLifecycleField> {
     ApplicationQueryResultFieldRef::new(
         "lifecycle",
-        IntentLifecycleField::at("IntentLifecycleField"),
+        select_field::<_, _, _, String, _, _>(
+            TemporalModel,
+            TemporalIntent,
+            IntentFacts,
+            "IntentLifecycleField",
+        ),
     )
 }
 pub fn input_result() -> ResultField<IntentInputSlot, IntentInputField> {
-    ApplicationQueryResultFieldRef::new("input", IntentInputField::at("IntentInputField"))
+    ApplicationQueryResultFieldRef::new(
+        "input",
+        select_field::<_, _, _, String, _, _>(
+            TemporalModel,
+            TemporalIntent,
+            IntentFacts,
+            "IntentInputField",
+        ),
+    )
 }

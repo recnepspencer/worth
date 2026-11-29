@@ -1,6 +1,7 @@
 //! Schema-bound fixture for candidate_index::boxes.
 //! Capability disclosure and READ policy share real scoped grant facts.
 use super::super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_capability::*, application_schema::*, *};
 mod contract;
 pub mod grants;
@@ -30,7 +31,12 @@ impl ApplicationCapabilityRequest<Catalog, ReadBoxes> for ReadAccess {
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                DirectoryIdentity::at("DirectoryIdentity"),
+                select_field::<_, _, _, String, _, _>(
+                    CatalogRecords,
+                    Directory,
+                    DirectoryFacts,
+                    "DirectoryIdentity",
+                ),
                 ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new(
                     self.directory.clone(),
                 )
@@ -58,7 +64,7 @@ pub fn declare(
             [
                 ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
                     .forward(GrantGrantee::reference())
-                    .where_equal(GrantReadStatus::at("GrantReadStatus"), encoded())
+                    .where_equal(select_field::<_, _, _, u64, _, _>(crate::application_invariant_acceptance::candidate_index::boxes::access::grants::BoxGrantRecords, crate::application_invariant_acceptance::candidate_index::boxes::access::grants::BoxGrant, crate::application_invariant_acceptance::candidate_index::boxes::access::grants::BoxGrantFacts, "GrantReadStatus"), encoded())
                     .expect("record field contract")
                     .forward(GrantResource::reference())
                     .allow(Directory::reference()),
@@ -74,7 +80,12 @@ pub fn declare(
         .operation_projection_work_budget(InspectBoxes::reference(), 32)
         .operation_read_field(
             InspectBoxes::reference(),
-            DirectoryIdentity::at("DirectoryIdentity"),
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryIdentity",
+            ),
         )
         .capability(contract::definition())
 }

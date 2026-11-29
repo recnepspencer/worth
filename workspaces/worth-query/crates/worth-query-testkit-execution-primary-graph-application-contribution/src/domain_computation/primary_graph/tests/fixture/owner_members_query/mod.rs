@@ -6,6 +6,7 @@ use crate::domain_computation::primary_graph::tests::fixture::AccountOwner;
 use crate::domain_computation::primary_graph::tests::fixture::IdentityExecutionSchema;
 use crate::domain_computation::primary_graph::tests::fixture::Principal;
 use worth_query_declaration::facade::application_query::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationProjection;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationProjectionDenial;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationProjectionRow;
@@ -45,7 +46,15 @@ pub fn label() -> ApplicationQueryResultFieldRef<
     IdentityExecutionSchema,
     AccountLabel,
 > {
-    ApplicationQueryResultFieldRef::new("label", AccountLabel::at("AccountLabel"))
+    ApplicationQueryResultFieldRef::new(
+        "label",
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountLabel",
+        ),
+    )
 }
 impl WorthQueryApplicationProjection<IdentityExecutionSchema, OwnerMembersQuery>
     for OwnerMembersResult

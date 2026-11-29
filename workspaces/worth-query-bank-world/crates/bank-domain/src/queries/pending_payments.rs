@@ -1,3 +1,8 @@
+use crate::schema::{
+    AccountAuthorization, AccountRecords, AuthorizationScope, PaymentRecords, PaymentState,
+    PrincipalIdentity,
+};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{
     application_query::{
         ApplicationQueryBasisSupport, ApplicationQueryCardinality,
@@ -54,7 +59,7 @@ worth_query_decl::facade::worth_query_query_binding!(
     parameters PendingPaymentsQueryParametersBinding => |_| worth_query_decl::facade::application_query::ApplicationQueryParameterSet::new(),
     result PendingPaymentsQueryResultBinding,
     scope crate::schema::PrincipalIdentityField,
-    principal_field crate::schema::PrincipalIdentityField::at("PrincipalIdentityField"),
+    principal_field select_field::<_, _, _, <crate::schema::PrincipalIdentityField as RecordSelection>::Value, _, _>(AccountRecords, Principal, PrincipalIdentity, "PrincipalIdentityField"),
     limits results 1_024
 
 );
@@ -87,14 +92,24 @@ pub fn pending_payments_definition() -> ApplicationQueryDefinitionBuilder<
             ApplicationQueryRootPath::from(Principal::reference())
                 .forward(AccountAuthorizedUser::reference())
                 .where_equal(
-                    AuthorizationRole::at("AuthorizationRole"),
+                    select_field::<_, _, _, <AuthorizationRole as RecordSelection>::Value, _, _>(
+                        AccountRecords,
+                        AccountAuthorization,
+                        AuthorizationScope,
+                        "AuthorizationRole",
+                    ),
                     crate::schema::encoded_bank_value(CustomerRole::Approver),
                 )
                 .expect("owned record selection is valid")
                 .forward(AuthorizationAccount::reference())
                 .reverse(PaymentSource::reference())
                 .where_equal(
-                    PaymentStatusField::at("PaymentStatusField"),
+                    select_field::<_, _, _, <PaymentStatusField as RecordSelection>::Value, _, _>(
+                        PaymentRecords,
+                        PaymentIntent,
+                        PaymentState,
+                        "PaymentStatusField",
+                    ),
                     crate::schema::encoded_bank_value(PaymentStatus::ApprovalRequired),
                 )
                 .expect("owned record selection is valid"),

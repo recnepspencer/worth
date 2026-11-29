@@ -1,6 +1,7 @@
 use bank_domain::model::{AccountId, AccountJournalRevision, PaymentId};
 use bank_domain::payments::{BusinessPayment, BusinessPaymentProjection};
 use bank_domain::schema::*;
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::domain::OperationReads;
 
 use super::{
@@ -84,11 +85,27 @@ impl BoundedProjectionState {
         let deciding_principal = self.project_payment_decision(reader, payment)?;
 
         let amount = missing_field(
-            reader.decision_field(payment, PaymentAmount::at("PaymentAmount"))?,
+            reader.decision_field(
+                payment,
+                select_field::<_, _, _, <PaymentAmount as RecordSelection>::Value, _, _>(
+                    PaymentRecords,
+                    PaymentIntent,
+                    PaymentValue,
+                    "PaymentAmount",
+                ),
+            )?,
             "PaymentAmount",
         )?;
         let status = missing_field(
-            reader.decision_field(payment, PaymentStatusField::at("PaymentStatusField"))?,
+            reader.decision_field(
+                payment,
+                select_field::<_, _, _, <PaymentStatusField as RecordSelection>::Value, _, _>(
+                    PaymentRecords,
+                    PaymentIntent,
+                    PaymentState,
+                    "PaymentStatusField",
+                ),
+            )?,
             "PaymentStatusField",
         )?;
         self.update_builder(|builder| {
@@ -161,7 +178,15 @@ impl BoundedProjectionState {
         let relations = reader.decision_relations_from(PaymentBusiness::reference(), payment)?;
         let business = exactly_one(&relations, "PaymentBusiness")?.to();
         let id = missing_field(
-            reader.decision_field(business, BusinessIdentityField::at("BusinessIdentityField"))?,
+            reader.decision_field(
+                business,
+                select_field::<_, _, _, <BusinessIdentityField as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    Business,
+                    BusinessIdentity,
+                    "BusinessIdentityField",
+                ),
+            )?,
             "BusinessIdentityField",
         )?;
         self.project_business(reader, id)?;
@@ -181,7 +206,12 @@ impl BoundedProjectionState {
         let id = missing_field(
             reader.decision_field(
                 initiator,
-                PrincipalIdentityField::at("PrincipalIdentityField"),
+                select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    Principal,
+                    PrincipalIdentity,
+                    "PrincipalIdentityField",
+                ),
             )?,
             "PrincipalIdentityField",
         )?;
@@ -197,7 +227,15 @@ impl BoundedProjectionState {
     ) -> Result<(), BankProjectionDenial>
 where {
         let actual = missing_field(
-            reader.decision_field(payment, PaymentIdentityField::at("PaymentIdentityField"))?,
+            reader.decision_field(
+                payment,
+                select_field::<_, _, _, <PaymentIdentityField as RecordSelection>::Value, _, _>(
+                    PaymentRecords,
+                    PaymentIntent,
+                    PaymentIdentity,
+                    "PaymentIdentityField",
+                ),
+            )?,
             "PaymentIdentityField",
         )?;
         if actual == expected {
@@ -231,7 +269,12 @@ where {
         let principal_id = missing_field(
             reader.decision_field(
                 principal,
-                PrincipalIdentityField::at("PrincipalIdentityField"),
+                select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    Principal,
+                    PrincipalIdentity,
+                    "PrincipalIdentityField",
+                ),
             )?,
             "PrincipalIdentityField",
         )?;
@@ -263,7 +306,15 @@ fn required_account_id<Operation, const MUTABLE: bool>(
 where
 {
     missing_field(
-        reader.decision_field(account, AccountIdentity::at("AccountIdentity"))?,
+        reader.decision_field(
+            account,
+            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                Identity,
+                "AccountIdentity",
+            ),
+        )?,
         "AccountIdentity",
     )
 }

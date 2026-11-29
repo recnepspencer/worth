@@ -3,6 +3,8 @@ use super::*;
 use members::{
     DemandKey, MemberKind, MemberNumber, PopulationMember, Quantity, QuantityKey, QuantitySnapshot,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub(super) struct Input {
     pub scope_key: String,
@@ -54,7 +56,12 @@ macro_rules! binding {
             const IDEMPOTENCY_IDENTITY: &'static str = concat!("availability-command-", $id);
 
             fn scope_field() -> BodyKey {
-                BodyKey::at("BodyKey")
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                )
             }
             fn principal_binding() -> ApplicationPrincipalBindingRef<
                 Schema,
@@ -81,7 +88,15 @@ macro_rules! binding {
         }
         impl ApplicationMutationInputScope<Schema, $binding> for Input {
             fn scope_for_binding(&self) -> PlanarMutationScope {
-                PlanarMutationScope::new(BodyKey::at("BodyKey"), self.scope_key.clone())
+                PlanarMutationScope::new(
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
+                    self.scope_key.clone(),
+                )
             }
         }
     };
@@ -111,17 +126,84 @@ pub(super) fn declare(
         .operation_projection_work_budget(op, 1_000_000)
         .operation_read_entity(op, Body::reference())
         .operation_read_entity(op, Quantity::reference())
-        .operation_read_field(op, BodyKey::at("BodyKey"))
-        .operation_read_field(op, Length::at("Length"))
-        .operation_read_field(op, MemberNumber::at("MemberNumber"))
-        .operation_read_field(op, DemandKey::at("DemandKey"))
-        .operation_read_field(op, MemberKind::at("MemberKind"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                Geometry,
+                "Length",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                TopologyRecords,
+                Body,
+                crate::checkpoint_recovery::output_availability::members::PopulationFacts,
+                "MemberNumber",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                TopologyRecords,
+                Body,
+                crate::checkpoint_recovery::output_availability::members::PopulationFacts,
+                "DemandKey",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, <MemberKind as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                crate::checkpoint_recovery::output_availability::members::PopulationFacts,
+                "MemberKind",
+            ),
+        )
         .operation_read_relation(op, PopulationMember::reference())
-        .operation_read_field(op, QuantityKey::at("QuantityKey"))
-        .operation_read_field(op, QuantitySnapshot::at("QuantitySnapshot"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                crate::checkpoint_recovery::output_availability::members::AvailabilityRecords,
+                crate::checkpoint_recovery::output_availability::members::Quantity,
+                crate::checkpoint_recovery::output_availability::members::QuantityFacts,
+                "QuantityKey",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, <QuantitySnapshot as RecordSelection>::Value, _, _>(
+                crate::checkpoint_recovery::output_availability::members::AvailabilityRecords,
+                crate::checkpoint_recovery::output_availability::members::Quantity,
+                crate::checkpoint_recovery::output_availability::members::QuantityFacts,
+                "QuantitySnapshot",
+            ),
+        )
         .operation_create(op, Quantity::reference())
-        .operation_write(op, QuantityKey::at("QuantityKey"))
-        .operation_write(op, QuantitySnapshot::at("QuantitySnapshot"))
+        .operation_write(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                crate::checkpoint_recovery::output_availability::members::AvailabilityRecords,
+                crate::checkpoint_recovery::output_availability::members::Quantity,
+                crate::checkpoint_recovery::output_availability::members::QuantityFacts,
+                "QuantityKey",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, <QuantitySnapshot as RecordSelection>::Value, _, _>(
+                crate::checkpoint_recovery::output_availability::members::AvailabilityRecords,
+                crate::checkpoint_recovery::output_availability::members::Quantity,
+                crate::checkpoint_recovery::output_availability::members::QuantityFacts,
+                "QuantitySnapshot",
+            ),
+        )
         .application_mutation_binding::<Initial>()
         .application_mutation_binding::<Preserve>()
 }

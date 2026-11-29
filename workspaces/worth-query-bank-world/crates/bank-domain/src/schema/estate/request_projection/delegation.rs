@@ -1,9 +1,15 @@
+use crate::schema::{
+    Account, AccountRecords, Branch, BranchIdentity, CapabilityGrant, CapabilityGrantRecord,
+    EstateCaseRecord, EstateRecords, Identity, Institution, InstitutionIdentity, Principal,
+    PrincipalIdentity,
+};
 use worth_query_decl::facade::application_capability::{
     ApplicationCapabilityDelegationRequest, ApplicationCapabilityDelegationRequestProjection,
     ApplicationCapabilityDelegationRequestProjectionDenial, ApplicationCapabilityEntitySelector,
     ApplicationCapabilityRelatedEntitySelector, ApplicationCapabilityRequestContext,
     ApplicationCapabilityRequestProjection, ApplicationCapabilityValueBinding,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use crate::{
     estate::EstateAction,
@@ -92,12 +98,12 @@ fn project(
     ApplicationCapabilityDelegationRequestProjection::new(
         target(scope),
         ApplicationCapabilityEntitySelector::new(
-            CapabilityGrantIdentityField::at("CapabilityGrantIdentityField"),
+            select_field::<_, _, _, <CapabilityGrantIdentityField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityGrantIdentityField"),
             crate::schema::encoded_bank_value::<crate::schema::CapabilityGrantIdBinding>(parent),
         )
         .unwrap(),
         ApplicationCapabilityEntitySelector::new(
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(AccountRecords, Principal, PrincipalIdentity, "PrincipalIdentityField"),
             crate::schema::encoded_bank_value::<crate::schema::BankPrincipalIdBinding>(
                 child.grantee,
             ),
@@ -105,33 +111,33 @@ fn project(
         .unwrap(),
         format!("bank-capability-grant:{}", child.id.get()),
         ApplicationCapabilityValueBinding::new(
-            CapabilityGrantIdentityField::at("CapabilityGrantIdentityField"),
+            select_field::<_, _, _, <CapabilityGrantIdentityField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityGrantIdentityField"),
             crate::schema::encoded_bank_value::<crate::schema::CapabilityGrantIdBinding>(child.id),
         )
         .unwrap(),
         ApplicationCapabilityValueBinding::new(
-            CapabilityWorkflowStageField::at("CapabilityWorkflowStageField"),
+            select_field::<_, _, _, <CapabilityWorkflowStageField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityWorkflowStageField"),
             crate::schema::encoded_bank_value::<crate::schema::EstateWorkflowStageBinding>(
                 scope.workflow_stage,
             ),
         )
         .unwrap(),
         ApplicationCapabilityValueBinding::new(
-            CapabilityValidFromField::at("CapabilityValidFromField"),
+            select_field::<_, _, _, <CapabilityValidFromField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityValidFromField"),
             crate::schema::encoded_bank_value::<crate::schema::EstateMomentBinding>(
                 scope.validity.not_before(),
             ),
         )
         .unwrap(),
         ApplicationCapabilityValueBinding::new(
-            CapabilityValidThroughField::at("CapabilityValidThroughField"),
+            select_field::<_, _, _, <CapabilityValidThroughField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityValidThroughField"),
             crate::schema::encoded_bank_value::<crate::schema::EstateMomentBinding>(
                 scope.validity.not_after(),
             ),
         )
         .unwrap(),
         ApplicationCapabilityValueBinding::new(
-            CapabilityDelegationLimitField::at("CapabilityDelegationLimitField"),
+            select_field::<_, _, _, <CapabilityDelegationLimitField as RecordSelection>::Value, _, _>(EstateRecords, CapabilityGrant, CapabilityGrantRecord, "CapabilityDelegationLimitField"),
             crate::schema::encoded_bank_value::<crate::schema::DelegationLimitBinding>(
                 scope.delegation,
             ),
@@ -141,7 +147,7 @@ fn project(
             ApplicationCapabilityRelatedEntitySelector::new(
                 CapabilityInstitution::reference(),
                 ApplicationCapabilityEntitySelector::new(
-                    InstitutionIdentityField::at("InstitutionIdentityField"),
+                    select_field::<_, _, _, <InstitutionIdentityField as RecordSelection>::Value, _, _>(AccountRecords, Institution, InstitutionIdentity, "InstitutionIdentityField"),
                     crate::schema::encoded_bank_value::<crate::schema::InstitutionIdBinding>(
                         scope.institution,
                     ),
@@ -151,7 +157,7 @@ fn project(
             ApplicationCapabilityRelatedEntitySelector::new(
                 CapabilityBranch::reference(),
                 ApplicationCapabilityEntitySelector::new(
-                    BranchIdentityField::at("BranchIdentityField"),
+                    select_field::<_, _, _, <BranchIdentityField as RecordSelection>::Value, _, _>(EstateRecords, Branch, BranchIdentity, "BranchIdentityField"),
                     crate::schema::encoded_bank_value::<crate::schema::BranchIdBinding>(
                         scope.branch,
                     ),
@@ -167,7 +173,12 @@ fn target(
 ) -> ApplicationCapabilityRequestProjection<BankSchema, EstateCase, EstateActionContext> {
     let mut target = ApplicationCapabilityRequestProjection::new(
         ApplicationCapabilityEntitySelector::new(
-            EstateCaseIdentityField::at("EstateCaseIdentityField"),
+            select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EstateCase,
+                EstateCaseRecord,
+                "EstateCaseIdentityField",
+            ),
             crate::schema::encoded_bank_value::<crate::schema::EstateCaseIdBinding>(scope.estate),
         )
         .unwrap(),
@@ -183,7 +194,12 @@ fn target(
         target = target.related_entity(ApplicationCapabilityRelatedEntitySelector::new(
             CapabilityAccount::reference(),
             ApplicationCapabilityEntitySelector::new(
-                AccountIdentity::at("AccountIdentity"),
+                select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    Account,
+                    Identity,
+                    "AccountIdentity",
+                ),
                 crate::schema::encoded_bank_value::<crate::schema::AccountIdBinding>(account),
             )
             .unwrap(),

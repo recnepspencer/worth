@@ -1,3 +1,4 @@
+use bank_domain::schema::{Account, AccountRecords, AccountState, Identity};
 use bank_domain::{
     estate::EstateAction,
     model::AccountId,
@@ -6,6 +7,7 @@ use bank_domain::{
         FreezeEstateAccountOperation, Status,
     },
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationOperationInvariantProjectionReader, WorthQueryInvariantDecisionPlanDenial,
     WorthQueryInvariantEntityIdentity, WorthQueryInvariantProjectionTraversalDenial,
@@ -52,13 +54,29 @@ pub(crate) fn project_freeze_account(
     };
     let account = relation.to().clone();
     let observed_account = reader
-        .decision_field(&account, AccountIdentity::at("AccountIdentity"))?
+        .decision_field(
+            &account,
+            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                Identity,
+                "AccountIdentity",
+            ),
+        )?
         .ok_or(BankEstateFreezeProjectionDenial::MissingAccountIdentity)?;
     if observed_account != expected_account {
         return Err(BankEstateFreezeProjectionDenial::RelatedAccountMismatch);
     }
     let status = reader
-        .decision_field(&account, Status::at("Status"))?
+        .decision_field(
+            &account,
+            select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "Status",
+            ),
+        )?
         .ok_or(BankEstateFreezeProjectionDenial::MissingAccountStatus)?;
     if status != AccountStatus::Open {
         return Err(BankEstateFreezeProjectionDenial::AccountNotOpen);

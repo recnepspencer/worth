@@ -2,6 +2,7 @@
 use super::{prefix, protected::access, query as ordinary, schema::*};
 use crate::application_invariant_acceptance::managed_index::prefix_observation;
 use std::sync::Arc;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_query::*, application_schema::*, *};
 use worth_query_host::facade::{application_contribution::*, primary_graph::*};
 #[cfg(test)]
@@ -139,7 +140,7 @@ worth_query_query_binding!(pub SourceBinding for ReadSource, schema Catalog,
     result ordinary::ResultBinding, principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value source_scope, limits results super::SOURCE_MAX_RESULTS);
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value source_scope, limits results super::SOURCE_MAX_RESULTS);
 worth_query_query_binding!(pub NativeBinding for FindNative, schema Catalog,
     identity "maintained-catalog.authorized-native.binding.v1", input NativeInputBinding,
     query NativeParent, parameters ordinary::ParametersBinding => |input: &FindNative| {
@@ -148,7 +149,7 @@ worth_query_query_binding!(pub NativeBinding for FindNative, schema Catalog,
     result ordinary::ResultBinding, principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value native_scope, limits results 16);
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value native_scope, limits results 16);
 worth_query_query_binding!(pub CompletedBinding for FindCompleted, schema Catalog,
     identity "maintained-catalog.authorized-completed.binding.v1", input CompletedInputBinding,
     query CompletedParent, parameters ordinary::ParametersBinding => |input: &FindCompleted| {
@@ -157,7 +158,7 @@ worth_query_query_binding!(pub CompletedBinding for FindCompleted, schema Catalo
     result ordinary::ResultBinding, principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value completed_scope, limits results 16);
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value completed_scope, limits results 16);
 
 #[derive(Clone, Default)]
 pub(super) struct Configuration {

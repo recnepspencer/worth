@@ -1,5 +1,6 @@
 use bank_domain::model::{AccountId, BankPrincipalId, BusinessId, InstitutionId};
 use bank_domain::schema::*;
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::domain::OperationReads;
 
 use super::{
@@ -20,7 +21,15 @@ impl BoundedProjectionState {
         PersonalOwner: OperationReads<Operation>,
         BusinessAccount: OperationReads<Operation>,
     {
-        let account = reader.resolve_entity(AccountIdentity::at("AccountIdentity"), id)?;
+        let account = reader.resolve_entity(
+            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                Identity,
+                "AccountIdentity",
+            ),
+            id,
+        )?;
         self.project_account(reader, &account)?;
         Ok(account)
     }
@@ -31,12 +40,24 @@ impl BoundedProjectionState {
         id: BankPrincipalId,
     ) -> Result<PrincipalEntity, BankProjectionDenial>
 where {
-        let principal =
-            reader.resolve_entity(PrincipalIdentityField::at("PrincipalIdentityField"), id)?;
+        let principal = reader.resolve_entity(
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Principal,
+                PrincipalIdentity,
+                "PrincipalIdentityField",
+            ),
+            id,
+        )?;
         validate_identity_field(
             reader.decision_field(
                 &principal,
-                PrincipalIdentityField::at("PrincipalIdentityField"),
+                select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    Principal,
+                    PrincipalIdentity,
+                    "PrincipalIdentityField",
+                ),
             )?,
             id,
             "PrincipalIdentityField",
@@ -51,12 +72,24 @@ where {
         id: BusinessId,
     ) -> Result<BusinessEntity, BankProjectionDenial>
 where {
-        let business =
-            reader.resolve_entity(BusinessIdentityField::at("BusinessIdentityField"), id)?;
+        let business = reader.resolve_entity(
+            select_field::<_, _, _, <BusinessIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Business,
+                BusinessIdentity,
+                "BusinessIdentityField",
+            ),
+            id,
+        )?;
         validate_identity_field(
             reader.decision_field(
                 &business,
-                BusinessIdentityField::at("BusinessIdentityField"),
+                select_field::<_, _, _, <BusinessIdentityField as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    Business,
+                    BusinessIdentity,
+                    "BusinessIdentityField",
+                ),
             )?,
             id,
             "BusinessIdentityField",
@@ -73,7 +106,15 @@ where {
     ) -> Result<(), BankProjectionDenial>
 where {
         validate_identity_field(
-            reader.decision_field(business, BusinessIdentityField::at("BusinessIdentityField"))?,
+            reader.decision_field(
+                business,
+                select_field::<_, _, _, <BusinessIdentityField as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    Business,
+                    BusinessIdentity,
+                    "BusinessIdentityField",
+                ),
+            )?,
             expected,
             "BusinessIdentityField",
         )?;
@@ -94,7 +135,12 @@ where {
         validate_identity_field(
             reader.decision_field(
                 institution,
-                InstitutionIdentityField::at("InstitutionIdentityField"),
+                select_field::<_, _, _, <InstitutionIdentityField as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    Institution,
+                    InstitutionIdentity,
+                    "InstitutionIdentityField",
+                ),
             )?,
             expected,
             "InstitutionIdentityField",

@@ -1,3 +1,5 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_declaration::facade::application_schema::ApplicationScalarValueBinding;
 use worth_query_declaration::facade::application_schema::StringApplicationValueBinding;
 use worth_query_declaration::facade::application_schema::U64ApplicationValueBinding;
@@ -5,14 +7,9 @@ use worth_query_execution::facade::domain_computation::WorthQueryOperationAuthor
 
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityActionField;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityAmountField;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityDelegationLimitField;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityDisclosureField;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityNotAfterField;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityNotBeforeField;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityPurposeField;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityRelated;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityWorkflowField;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability_world_installation::installed_delegated_capability_world;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
 use crate::domain_computation::primary_graph::tests::authorization::capability_delegation_mutation::account;
@@ -116,7 +113,7 @@ pub fn break_narrowing_axis(
     }
     let (field, value, grant) = match axis {
         NarrowingAxis::Action => (
-            field(world, CapabilityActionField::at("CapabilityActionField")),
+            field(world, select_field::<_, _, _, <CapabilityActionField as RecordSelection>::Value, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::GrantRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::CapabilityFacts, "CapabilityActionField")),
             worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityActionBinding::encode(
                 &worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::declaration::CapabilityAction::Inspect,
             )
@@ -124,7 +121,7 @@ pub fn break_narrowing_axis(
             "capability-parent",
         ),
         NarrowingAxis::Purpose => (
-            field(world, CapabilityPurposeField::at("CapabilityPurposeField")),
+            field(world, select_field::<_, _, _, <CapabilityPurposeField as RecordSelection>::Value, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::GrantRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::CapabilityFacts, "CapabilityPurposeField")),
             worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityPurposeBinding::encode(
                 &worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::declaration::CapabilityPurpose::Audit,
             )
@@ -132,7 +129,7 @@ pub fn break_narrowing_axis(
             "capability-parent",
         ),
         NarrowingAxis::Disclosure => (
-            field(world, CapabilityDisclosureField::at("CapabilityDisclosureField")),
+            field(world, select_field::<_, _, _, <CapabilityDisclosureField as RecordSelection>::Value, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::GrantRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::CapabilityFacts, "CapabilityDisclosureField")),
             worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityDisclosureBinding::encode(
                 &worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::declaration::CapabilityDisclosure::PrivateLabel,
             )
@@ -140,27 +137,27 @@ pub fn break_narrowing_axis(
             "capability-parent",
         ),
         NarrowingAxis::Magnitude => (
-            field(world, CapabilityAmountField::at("CapabilityAmountField")),
+            field(world, select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::GrantRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::CapabilityFacts, "CapabilityAmountField")),
             U64ApplicationValueBinding::encode(&76_u64).unwrap(),
             "capability-child",
         ),
         NarrowingAxis::Workflow => (
-            field(world, CapabilityWorkflowField::at("CapabilityWorkflowField")),
+            field(world, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::GrantRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::CapabilityFacts, "CapabilityWorkflowField")),
             StringApplicationValueBinding::encode(&"closed".to_owned()).unwrap(),
             "capability-parent",
         ),
         NarrowingAxis::ValidityStart => (
-            field(world, CapabilityNotBeforeField::at("CapabilityNotBeforeField")),
+            field(world, select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::GrantRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::CapabilityFacts, "CapabilityNotBeforeField")),
             U64ApplicationValueBinding::encode(&89_u64).unwrap(),
             "capability-child",
         ),
         NarrowingAxis::ValidityEnd => (
-            field(world, CapabilityNotAfterField::at("CapabilityNotAfterField")),
+            field(world, select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::GrantRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::CapabilityFacts, "CapabilityNotAfterField")),
             U64ApplicationValueBinding::encode(&111_u64).unwrap(),
             "capability-child",
         ),
         NarrowingAxis::DownstreamDelegation => (
-            field(world, CapabilityDelegationLimitField::at("CapabilityDelegationLimitField")),
+            field(world, select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::GrantRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::CapabilityFacts, "CapabilityDelegationLimitField")),
             U64ApplicationValueBinding::encode(&2_u64).unwrap(),
             "capability-child",
         ),

@@ -1,6 +1,7 @@
 //! Installation seeds obey the unique law: one bootstrap writes each value of
 //! a unique field once, and a refused seed reserves no value.
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_declaration::facade::application_schema::ApplicationSchemaDeclaration;
 use worth_query_declaration::facade::application_schema::ApplicationSchemaDeclarationBuilder;
@@ -67,8 +68,14 @@ fn member(
         Member::reference(),
         WorthQueryApplicationEntityKey::new(key).unwrap(),
     )
-    .field(MemberHandle::at("MemberHandle"), handle)
-    .field(MemberTier::at("MemberTier"), tier)
+    .field(
+        select_field::<_, _, _, u64, _, _>(UniqueRecords, Member, MemberProfile, "MemberHandle"),
+        handle,
+    )
+    .field(
+        select_field::<_, _, _, u64, _, _>(UniqueRecords, Member, MemberProfile, "MemberTier"),
+        tier,
+    )
 }
 
 pub fn prepared_bootstrap() -> WorthQueryPrimaryGraphBootstrap<UniqueSeedSchema> {

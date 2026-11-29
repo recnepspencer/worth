@@ -1,6 +1,7 @@
 //! Typed readiness follows the actual declared arithmetic output field.
 use super::super::schema::*;
 use super::reciprocal::{Calculate, CalculateReciprocal, Producer};
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     application_contribution::*,
     declaration::{
@@ -40,7 +41,7 @@ pub fn contract(
 ) -> Result<Contract, WorthQueryOutputReadinessContractDenial> {
     WorthQueryOutputReadinessContractBuilder::for_field(
         declaration,
-        Calculated::at("Calculated"),
+        select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
         domain::WorthQueryDomainOperationIdentity::new("numeric-reciprocal-readiness", 1),
         "numeric-reciprocal-ready",
         canonical_query(),
@@ -50,7 +51,7 @@ pub fn contract(
     )?
     .field_dependency(
         declaration,
-        Calculated::at("Calculated"),
+        select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
         WorthQueryReadinessFieldUse::DeliveryAndEligibility,
     )?
     .build_typed()
@@ -95,7 +96,7 @@ impl WorthQueryApplicationConditionalBinding<NumericSchema> for Readiness {
             .delivery_ordinal(
                 installation.installed_schema(),
                 node.declaration(),
-                Calculated::at("Calculated"),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
             )
             .unwrap();
         installation.bind_output_readiness::<Producer, _, _, _, _, _, _>(node, ordinal)

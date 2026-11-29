@@ -1,4 +1,5 @@
 //! principal target retarget aba does not revive older approval.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::authorization::workflow_approval_revalidation::*;
 use worth_query_execution::facade::domain_computation::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
@@ -43,7 +44,7 @@ fn principal_target_retarget_aba_does_not_revive_older_approval() {
             world
         .selected_product(&(phase).test_host_request_for_test(), )
         .resolve_entity(&phase,
-            worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Principal, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalIdentity, "PrincipalIdentityField"),
             2_u64,
             &request,
             worth_query_execution::facade::domain_computation::WorthQueryPrincipalResolutionMode::Ordinary,

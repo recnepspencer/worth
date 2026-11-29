@@ -1,3 +1,4 @@
+use bank_domain::schema::{EstateCase, EstateCaseRecord, EstateRecords};
 use bank_domain::{
     estate::{EstateAction, EstateCaseStatus},
     schema::{
@@ -5,6 +6,7 @@ use bank_domain::{
         EstateMutationResult, OpenEstateCaseMutationBinding,
     },
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::primary_graph::{
     CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
 };
@@ -36,7 +38,9 @@ impl OperationHandler<BankSchema, OpenEstateCaseMutationBinding> for OpenEstateC
             command,
         ) {
             Ok(()) => Ok(*input),
-            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial))),
+            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                denial,
+            ))),
         }
     }
 
@@ -50,20 +54,34 @@ impl OperationHandler<BankSchema, OpenEstateCaseMutationBinding> for OpenEstateC
             return Err(HandlerFailure::Domain(EstateMutationDenial::InputVariant));
         };
         let estate_entity = match candidate.resolve_entity(
-            EstateCaseIdentityField::at("EstateCaseIdentityField"),
+            select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EstateCase,
+                EstateCaseRecord,
+                "EstateCaseIdentityField",
+            ),
             estate,
         ) {
             Ok(entity) => entity,
             Err(denial) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    denial,
+                )))
             }
         };
         if let Err(denial) = candidate.write_field(
             &estate_entity,
-            EstateCaseStatusField::at("EstateCaseStatusField"),
+            select_field::<_, _, _, <EstateCaseStatusField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                EstateCase,
+                EstateCaseRecord,
+                "EstateCaseStatusField",
+            ),
             EstateCaseStatus::Open,
         ) {
-            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                denial,
+            )));
         }
         Ok(EstateMutationResult { estate })
     }

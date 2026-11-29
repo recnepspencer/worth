@@ -4,6 +4,7 @@ pub use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{declaration::application_operation::*, primary_graph::*};
 #[derive(Default)]
 pub struct Contacts {
@@ -42,7 +43,12 @@ where
     > {
         self.0.decision.fetch_add(1, Ordering::Relaxed);
         let document = match reader.resolve_entity(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                CapabilityModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             input.identity.clone(),
         ) {
             Ok(document) => document,
@@ -50,16 +56,28 @@ where
         };
         if let Err(error) = reader.field(
             &document,
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                CapabilityModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
         ) {
             return Err(HandlerFailure::Execution(error));
         }
         match reader.field(
             &document,
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(
+                CapabilityModel,
+                Document,
+                DocumentFacts,
+                "DocumentRetentionField",
+            ),
         ) {
             Ok(Some(current)) if current == input.retention_days => {
-                return Err(HandlerFailure::Domain(SetRetentionDenial::RetentionUnchanged))
+                return Err(HandlerFailure::Domain(
+                    SetRetentionDenial::RetentionUnchanged,
+                ))
             }
             Ok(_) => {}
             Err(error) => return Err(HandlerFailure::Execution(error)),
@@ -80,15 +98,24 @@ where
         let document = match writer.projected_entity(&target) {
             Ok(document) => document,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         };
         if let Err(error) = writer.write_field(
             &document,
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(
+                CapabilityModel,
+                Document,
+                DocumentFacts,
+                "DocumentRetentionField",
+            ),
             input.retention_days,
         ) {
-            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            )));
         }
         Ok(DocumentRetentionWritten {
             retention_days: input.retention_days,
@@ -96,4 +123,7 @@ where
     }
 }
 
-impl worth_query_decl::facade::application_schema::OperationWrites<SetRetention> for DocumentRetentionField {}
+impl worth_query_decl::facade::application_schema::OperationWrites<SetRetention>
+    for DocumentRetentionField
+{
+}

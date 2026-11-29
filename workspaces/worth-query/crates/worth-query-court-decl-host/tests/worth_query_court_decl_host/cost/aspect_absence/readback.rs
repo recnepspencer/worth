@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 #[derive(Clone, Debug, WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
 pub struct Row {
@@ -11,7 +12,15 @@ worth_query_application_query!(pub Query for Schema, identity "class-read-cost.r
 pub struct SinkSlot;
 worth_query_portable_type!(SinkSlot => "class-read-cost.sink-slot.v1");
 fn sink() -> ApplicationQueryResultFieldRef<Query, SinkSlot, Schema, Sink> {
-    ApplicationQueryResultFieldRef::new("sink", Sink::at("Sink"))
+    ApplicationQueryResultFieldRef::new(
+        "sink",
+        select_field::<_, _, _, u64, _, _>(
+            super::ClassModel,
+            super::Record,
+            super::Identity,
+            "Sink",
+        ),
+    )
 }
 pub fn definition() -> ApplicationQueryDefinitionBuilder<Schema, Query, Parameters, Row, Record> {
     let shape = ApplicationQueryResultShapeBuilder::<Schema, Query, Record, Row, RowBinding>::new(
@@ -59,7 +68,12 @@ impl ApplicationQueryBinding<Schema> for ReadBinding {
     const IDENTITY: &'static str = "class-read-cost.read-binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> Key {
-        Key::at("Key")
+        select_field::<_, _, _, String, _, _>(
+            super::ClassModel,
+            super::Record,
+            super::Identity,
+            "Key",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -78,6 +92,14 @@ impl ApplicationQueryIntent<Schema> for Read {
         ApplicationQueryParameterSet::new()
     }
     fn into_scope(self) -> Scope {
-        Scope::new(Key::at("Key"), "record".into())
+        Scope::new(
+            select_field::<_, _, _, String, _, _>(
+                super::ClassModel,
+                super::Record,
+                super::Identity,
+                "Key",
+            ),
+            "record".into(),
+        )
     }
 }

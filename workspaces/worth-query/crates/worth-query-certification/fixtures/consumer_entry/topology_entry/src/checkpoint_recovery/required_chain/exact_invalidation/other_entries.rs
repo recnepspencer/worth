@@ -2,6 +2,7 @@
 //! that is not Query.
 
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 /// Writes `$field` of `$body` through an ordinary native Relational
 /// transaction, bypassing every Query commit path.
@@ -15,7 +16,12 @@ macro_rules! native_write {
                 .unwrap()
                 .resolve_entity(
                     phase,
-                    BodyKey::at("BodyKey"),
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
                     $body,
                     &$scope,
                     primary_graph::WorthQueryPrincipalResolutionMode::Certification,

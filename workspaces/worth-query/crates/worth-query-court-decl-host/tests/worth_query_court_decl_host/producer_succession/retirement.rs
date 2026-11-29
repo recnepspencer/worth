@@ -14,7 +14,9 @@ macro_rules! select_retirements {
             .relations_to(GeneratedBy::reference(), &$source)
             .map_err(HandlerExecutionDenial::new)?
         {
-            let key = $reader.field(edge.from(), Key::at("Key"))?.unwrap();
+            let key = $reader
+                .field(edge.from(), storage_model::select_key())?
+                .unwrap();
             let index = key.rsplit('.').next().unwrap().parse::<u64>().unwrap();
             if index >= $width {
                 pending.push((edge.from().clone(), $source.clone()));
@@ -22,7 +24,7 @@ macro_rules! select_retirements {
         }
         while let Some((node, parent)) = pending.pop() {
             $reader.entity(&node, Node::reference())?;
-            let key = $reader.field(&node, Key::at("Key"))?.unwrap();
+            let key = $reader.field(&node, storage_model::select_key())?.unwrap();
             for edge in $reader
                 .relations_to(GeneratedBy::reference(), &node)
                 .map_err(HandlerExecutionDenial::new)?

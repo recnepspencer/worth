@@ -1,5 +1,6 @@
 //! Ordinary callers cannot destroy another producer's canonical records.
 use super::{realization::*, *};
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 #[derive(Clone, serde::Serialize)]
 pub struct ExternalWrite {
     pub key: String,
@@ -7,8 +8,8 @@ pub struct ExternalWrite {
 }
 worth_query_structured_value_binding!(pub Input for ExternalWrite { identity: "succession.destroy.input" });
 worth_query_operation!(pub Operation for Schema, input Input; access {
-    read_entities: [Node, Realization]; read_fields: [Key::at("Key"), RealizationKey::at("RealizationKey"), RealizedValue::at("RealizedValue")];
-    read_relations: [Realizes]; writes: [RealizedValue::at("RealizedValue")]; deletes: [Node, Realization]; unlinks: [Realizes];
+    read_entities: [Node, Realization]; read_fields: [super::schema::storage_model::select_key(), super::schema::storage_model::select_realization_key(), super::schema::storage_model::select_realized_value()];
+    read_relations: [Realizes]; writes: [super::schema::storage_model::select_realized_value()]; deletes: [Node, Realization]; unlinks: [Realizes];
 });
 pub fn scope(input: &ExternalWrite) -> String {
     input.key.clone()
@@ -22,7 +23,7 @@ worth_query_mutation_binding!(pub Binding for ExternalWrite, schema Schema,
     idempotency u64, identity "succession.destroy.command", decision (Target, RealizationTarget), denial DenialBinding,
     handler identity "succession.destroy.handler", outputs Outputs,
     principal PrincipalBinding, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope Key, field Key::at("Key"), value scope,
+    scope Key, field super::schema::storage_model::select_key(), value scope,
 );
 use std::cell::Cell;
 thread_local! {
@@ -45,19 +46,23 @@ impl OperationHandler<Schema, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
     ) -> Result<(Target, RealizationTarget), HandlerFailure<Denial>> {
         let result = (|| {
-            let node = reader.resolve_entity(Key::at("Key"), input.key.clone())?;
+            let node = reader.resolve_entity(
+                super::schema::storage_model::select_key(),
+                input.key.clone(),
+            )?;
             reader.entity(&node, Node::reference())?;
             let edges = reader
                 .relations_to(Realizes::reference(), &node)
                 .map_err(HandlerExecutionDenial::new)?;
-            let edge = edges
-                .first()
-                .expect("settled real producer realization");
+            let edge = edges.first().expect("settled real producer realization");
             LAST_REALIZES_EDGE.with(|slot| slot.set(Some(edge.relation_id())));
             let output = edge.from();
             reader.entity(output, Realization::reference())?;
             if input.action == 3 {
-                reader.field(output, RealizedValue::at("RealizedValue"))?;
+                reader.field(
+                    output,
+                    super::schema::storage_model::select_realized_value(),
+                )?;
             }
             Ok((
                 reader.mutation_target(&node)?,
@@ -82,13 +87,19 @@ impl OperationHandler<Schema, Binding> for Handler {
                 0 => writer.unlink(Realizes::reference(), &output, &node),
                 1 => writer.delete_entity(Realization::reference(), &output),
                 2 => writer.delete_entity(Node::reference(), &node),
-                3 => writer.write_field(&output, RealizedValue::at("RealizedValue"), 42),
+                3 => writer.write_field(
+                    &output,
+                    super::schema::storage_model::select_realized_value(),
+                    42,
+                ),
                 _ => unreachable!(),
             }
         })();
         match result {
             Ok(()) => Ok(()),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }
@@ -106,4 +117,7 @@ pub fn declare(
         .application_mutation_binding::<Binding>()
 }
 
-impl worth_query_declaration::facade::application_schema::OperationWrites<Operation> for RealizedValue {}
+impl worth_query_declaration::facade::application_schema::OperationWrites<Operation>
+    for RealizedValue
+{
+}

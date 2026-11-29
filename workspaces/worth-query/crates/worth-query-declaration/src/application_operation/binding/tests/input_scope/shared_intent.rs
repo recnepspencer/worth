@@ -2,6 +2,7 @@
 //! dispatches to its own binding, lends the shared input by reference and
 //! selects its scope from the intent.
 use super::*;
+use crate::facade::application_schema::fragment::select_field;
 
 struct Context;
 impl ApplicationBindingContext<MutationSchema> for Context {
@@ -45,14 +46,14 @@ crate::worth_query_mutation_binding!(OpenBinding for CommonInput, schema Mutatio
     identity "shared-scope.open", input CommonInputBinding, operation CommonOperation,
     result RenameResultBinding, decision RenameDecision,
     handler identity "shared-scope.open.handler", outputs RenameOutputs,
-    scope AccountIdField, field AccountIdField::at("AccountIdField"), value open_scope,
+    scope AccountIdField, field select_field::<_, _, _, u64, _, _>(MutationModel, Account, AccountIdentity, "AccountIdField"), value open_scope,
 );
 crate::worth_query_mutation_binding!(CloseBinding for CommonInput, schema MutationSchema, context Context,
     intent Close => close_input,
     identity "shared-scope.close", input CommonInputBinding, operation CommonOperation,
     result RenameResultBinding, decision RenameDecision,
     handler identity "shared-scope.close.handler", outputs RenameOutputs,
-    scope AccountIdField, principal_field AccountIdField::at("AccountIdField"),
+    scope AccountIdField, principal_field select_field::<_, _, _, u64, _, _>(MutationModel, Account, AccountIdentity, "AccountIdField"),
 );
 
 #[test]

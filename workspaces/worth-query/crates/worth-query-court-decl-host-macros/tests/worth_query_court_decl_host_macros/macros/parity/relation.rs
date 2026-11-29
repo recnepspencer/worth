@@ -56,7 +56,7 @@ mod written {
             OwnerKeySlot,
             Schema,
             ProjectKey,
-        >::new("owner_key", ProjectKey::at("ProjectKey")));
+        >::new("owner_key", ProjectFactsValue::select_key()));
         let task = ApplicationQueryResultShapeBuilder::<_, _, _, (), NestedBinding>::new(
             Task::reference(),
         )
@@ -65,13 +65,13 @@ mod written {
             TaskKeySlot,
             Schema,
             TaskKey,
-        >::new("task_key", TaskKey::at("TaskKey")))
+        >::new("task_key", TaskFactsValue::select_key()))
         .field(ApplicationQueryResultFieldRef::<
             OutlineQuery,
             TitleSlot,
             Schema,
             Title,
-        >::new("title", Title::at("Title")))
+        >::new("title", TaskFactsValue::select_title()))
         .relation(
             ApplicationQueryResultRelationRef::<
                 OutlineQuery,
@@ -91,7 +91,7 @@ mod written {
                 KeySlot,
                 Schema,
                 ProjectKey,
-            >::new("key", ProjectKey::at("ProjectKey")))
+            >::new("key", ProjectFactsValue::select_key()))
             .relation(tasks(), task)
             .build()
     }

@@ -1,4 +1,6 @@
 use std::collections::BTreeMap;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 
 use worth_foundational::facade::AspectFieldLocator;
 use worth_foundational::facade::AspectValue;
@@ -66,7 +68,7 @@ pub fn grant(
         .expect("the selected product branch remains admitted")
         .resolve_entity(
             &phase_custody.phase_for_application_for_test(&world.application),
-            CapabilityIdentity::at("CapabilityIdentity"),
+            select_field::<_, _, _, <CapabilityIdentity as RecordSelection>::Value, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::GrantRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityFacts, "CapabilityIdentity"),
             key.into(),
             &live_scope(),
             WorthQueryPrincipalResolutionMode::Ordinary,
@@ -93,7 +95,7 @@ pub fn account(
         .expect("the selected product branch remains admitted")
         .resolve_entity(
             &phase_custody.phase_for_application_for_test(&world.application),
-            AccountIdentity::at("AccountIdentity"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"),
             key.to_owned(),
             &live_scope(),
             WorthQueryPrincipalResolutionMode::Ordinary,

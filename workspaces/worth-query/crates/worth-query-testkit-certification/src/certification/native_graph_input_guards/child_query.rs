@@ -1,5 +1,7 @@
 //! Governed projection proves distinct child entities and the actual nested parent relation.
 pub use super::child_actions::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_decl::facade::{
     application_query::*, worth_query_application_query, worth_query_portable_type,
     worth_query_query_binding, worth_query_structured_value_binding,
@@ -68,7 +70,12 @@ pub struct Note;
 worth_query_portable_type!(Note=>"worth.query.child.note-slot.v1");
 pub fn note<Q: ApplicationQueryMarkerIdentity<Schema>>(
 ) -> ApplicationQueryOptionalResultFieldRef<Q, Note, Schema, CellNote> {
-    ApplicationQueryOptionalResultFieldRef::new("note", CellNote::at("CellNote"))
+    ApplicationQueryOptionalResultFieldRef::new(
+        "note",
+        select_field::<_, _, _, <CellNote as RecordSelection>::Value, _, _>(
+            InputModel, Cell, CellFacts, "CellNote",
+        ),
+    )
 }
 pub struct Details;
 worth_query_portable_type!(Details=>"worth.query.child.details-slot.v1");
@@ -152,7 +159,7 @@ pub fn archive_scope(read: ReadArchive) -> String {
 }
 worth_query_query_binding!(pub ReadArchiveBinding for ReadArchive,schema Schema,identity "worth.query.child.archive-read-binding.v1",input ArchiveInput,query ArchiveQuery,parameters Parameters=>|_|ApplicationQueryParameterSet::new(),result ResultBinding,
     principal PrincipalBinding,mapping Mapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,
-    scope RowIdentity, field RowIdentity::at("RowIdentity"),value archive_scope,limits results 20);
+    scope RowIdentity, field select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),value archive_scope,limits results 20);
 worth_query_query_binding!(pub ReadBinding for Read,schema Schema,identity "worth.query.child.read-binding.v1",input Input,query Query,parameters Parameters=>|_|ApplicationQueryParameterSet::new(),result ResultBinding,
     principal PrincipalBinding,mapping Mapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,
-    scope RowIdentity, field RowIdentity::at("RowIdentity"),value scope,limits results 20);
+    scope RowIdentity, field select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),value scope,limits results 20);

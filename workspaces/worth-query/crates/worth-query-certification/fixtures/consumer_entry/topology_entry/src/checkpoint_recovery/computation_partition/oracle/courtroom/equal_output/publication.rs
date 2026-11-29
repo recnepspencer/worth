@@ -1,5 +1,7 @@
 //! Root publication keeps its Native output while its successor input changes.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 use worth_query_decl::facade::application_operation::*;
 use worth_query_decl::facade::application_schema::*;
@@ -21,7 +23,6 @@ worth_query_operation_reads!(PublishRoot =>[Body]);
 
 pub(super) struct Binding;
 impl ApplicationMutationBinding<Schema> for Binding {
-
     type Input = Input;
     type InputBinding = InputBinding;
     type Result = PlanarAdjustmentResult;
@@ -44,7 +45,7 @@ impl ApplicationMutationBinding<Schema> for Binding {
     const IDEMPOTENCY_IDENTITY: &'static str = "courtroom-equal-root-command";
 
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -63,7 +64,10 @@ impl ApplicationMutationIntent<Schema> for Input {
         self
     }
     fn scope_binding(&self) -> PlanarMutationScope {
-        PlanarMutationScope::new(BodyKey::at("BodyKey"), self.scope_key.clone())
+        PlanarMutationScope::new(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.scope_key.clone(),
+        )
     }
 }
 
@@ -85,8 +89,24 @@ impl OperationHandler<Schema, Binding> for Handler {
     ) -> Result<PositiveLength, HandlerFailure<PlanarMutationDenial>> {
         CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let value = (|| {
-            let entity = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
-            let _ = reader.field(&entity, Length::at("Length"))?;
+            let entity = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
+                input.scope_key.clone(),
+            )?;
+            let _ = reader.field(
+                &entity,
+                select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    Geometry,
+                    "Length",
+                ),
+            )?;
             // Quantized output: adjacent positive inputs share a canonical value.
             let value = input
                 .entries
@@ -96,7 +116,9 @@ impl OperationHandler<Schema, Binding> for Handler {
         })();
         match value {
             Ok(Some(value)) => Ok(value),
-            Ok(None) => Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate)),
+            Ok(None) => Err(HandlerFailure::Domain(
+                PlanarMutationDenial::MissingCoordinate,
+            )),
             Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
@@ -109,13 +131,30 @@ impl OperationHandler<Schema, Binding> for Handler {
     ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let result = (|| {
             let entity = writer
-                .resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())
+                .resolve_entity(
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
+                    input.scope_key.clone(),
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
                 .preserve_output::<PlanarAnchorOutput<Schema>>(&entity)
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .write_field(&entity, Length::at("Length"), value)
+                .write_field(
+                    &entity,
+                    select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        Geometry,
+                        "Length",
+                    ),
+                    value,
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             Ok(PlanarAdjustmentResult {
                 changed_vertices: 1,
@@ -141,8 +180,27 @@ pub(super) fn declare(
         )
         .operation_projection_work_budget(operation, 4096)
         .operation_read_entity(operation, Body::reference())
-        .operation_read_field(operation, BodyKey::at("BodyKey"))
-        .operation_read_field(operation, Length::at("Length"))
-        .operation_write(operation, Length::at("Length"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                Geometry,
+                "Length",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                Geometry,
+                "Length",
+            ),
+        )
         .application_mutation_binding::<Binding>()
 }

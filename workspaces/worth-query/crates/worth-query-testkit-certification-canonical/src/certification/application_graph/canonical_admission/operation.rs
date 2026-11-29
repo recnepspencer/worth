@@ -1,6 +1,8 @@
 //! A real authored effect whose decision deliberately swallows field failures.
 pub use super::{opaque::SwallowingValue, schema::*};
 pub use std::cell::Cell;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_host::facade::{
     declaration::{application_operation::*, application_schema::*},
     primary_graph::*,
@@ -63,7 +65,12 @@ impl ApplicationMutationBinding<AdmissionSchema> for AdvanceBinding {
     const HANDLER_IDENTITY: &'static str = "canonical-admission.handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "canonical-admission.command.v1";
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            StorageModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         AdmissionSchema,
@@ -87,7 +94,12 @@ impl ApplicationMutationIntent<AdmissionSchema> for Intent {
     }
     fn scope_binding(&self) -> Scope {
         Scope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                StorageModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             "root".to_owned(),
         )
     }
@@ -137,13 +149,26 @@ impl OperationHandler<AdmissionSchema, AdvanceBinding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, AdmissionSchema, AdvanceBinding>,
     ) -> Result<Decision, HandlerFailure<Denied>> {
         let root = match reader.resolve_entity(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                StorageModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             "root".to_owned(),
         ) {
             Ok(root) => root,
             Err(error) => return Err(HandlerFailure::Execution(error)),
         };
-        let counter = match reader.field(&root, CounterField::at("CounterField")) {
+        let counter = match reader.field(
+            &root,
+            select_field::<_, _, _, u64, _, _>(
+                StorageModel,
+                Document,
+                DocumentFacts,
+                "CounterField",
+            ),
+        ) {
             Ok(Some(counter)) => counter,
             Ok(None) => return Err(HandlerFailure::Domain(Denied)),
             Err(error) => return Err(HandlerFailure::Execution(error)),
@@ -155,20 +180,38 @@ impl OperationHandler<AdmissionSchema, AdvanceBinding> for Handler {
         let mut links = match reader.relations_from(ChildLink::reference(), &root) {
             Ok(links) => links,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         };
         assert_eq!(links.len(), 1);
         let child = links.pop().unwrap().into_to();
         if !matches!(input.reads, Reads::Child) {
             record(
-                reader.field(&root, DocumentValueField::at("DocumentValueField")),
+                reader.field(
+                    &root,
+                    select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(
+                        StorageModel,
+                        Document,
+                        DocumentFacts,
+                        "DocumentValueField",
+                    ),
+                ),
                 true,
             );
         }
         if !matches!(input.reads, Reads::Root) {
             record(
-                reader.field(&child, DocumentValueField::at("DocumentValueField")),
+                reader.field(
+                    &child,
+                    select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(
+                        StorageModel,
+                        Document,
+                        DocumentFacts,
+                        "DocumentValueField",
+                    ),
+                ),
                 false,
             );
         }
@@ -190,14 +233,27 @@ impl OperationHandler<AdmissionSchema, AdvanceBinding> for Handler {
         let target = match writer.projected_entity(&decision.target) {
             Ok(target) => target,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         };
-        match writer.write_field(&target, CounterField::at("CounterField"), decision.counter) {
+        match writer.write_field(
+            &target,
+            select_field::<_, _, _, u64, _, _>(
+                StorageModel,
+                Document,
+                DocumentFacts,
+                "CounterField",
+            ),
+            decision.counter,
+        ) {
             Ok(()) => Ok(Written {
                 counter: decision.counter,
             }),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

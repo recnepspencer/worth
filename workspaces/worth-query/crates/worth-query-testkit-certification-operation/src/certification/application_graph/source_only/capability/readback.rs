@@ -1,5 +1,6 @@
 //! Independent committed read truth, through the public query owner.
 pub use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::{application_query::*, application_schema::*},
     primary_graph::{
@@ -25,7 +26,12 @@ pub fn retention_field() -> ApplicationQueryResultFieldRef<
 > {
     ApplicationQueryResultFieldRef::new(
         "retention",
-        DocumentRetentionField::at("DocumentRetentionField"),
+        select_field::<_, _, _, u64, _, _>(
+            CapabilityModel,
+            Document,
+            DocumentFacts,
+            "DocumentRetentionField",
+        ),
     )
 }
 pub fn identity_field() -> ApplicationQueryResultFieldRef<
@@ -36,7 +42,12 @@ pub fn identity_field() -> ApplicationQueryResultFieldRef<
 > {
     ApplicationQueryResultFieldRef::new(
         "identity",
-        DocumentIdentityField::at("DocumentIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            CapabilityModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        ),
     )
 }
 pub fn definition() -> ApplicationQueryDefinitionBuilder<
@@ -95,7 +106,12 @@ impl ApplicationQueryBinding<CapabilitySchema> for ReadBinding {
     const IDENTITY: &'static str = "source-only-retention.read-binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            CapabilityModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         CapabilitySchema,
@@ -115,7 +131,12 @@ impl ApplicationQueryIntent<CapabilitySchema> for ReadRetention {
     }
     fn into_scope(self) -> ReadScope {
         ReadScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                CapabilityModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.identity,
         )
     }
@@ -132,12 +153,25 @@ pub fn grant_status(host: &super::host::Host) -> u64 {
                     |reader| {
                         let grant = reader
                             .resolve_entity(
-                                super::grants::GrantIdentity::at("GrantIdentity"),
+                                select_field::<_, _, _, String, _, _>(
+                                    CapabilityModel,
+                                    super::authorization::Grant,
+                                    super::authorization::GrantFacts,
+                                    "GrantIdentity",
+                                ),
                                 "source-child".to_owned(),
                             )
                             .unwrap();
                         reader
-                            .field(&grant, super::grants::GrantStatus::at("GrantStatus"))
+                            .field(
+                                &grant,
+                                select_field::<_, _, _, u64, _, _>(
+                                    CapabilityModel,
+                                    super::authorization::Grant,
+                                    super::authorization::GrantFacts,
+                                    "GrantStatus",
+                                ),
+                            )
                             .unwrap()
                     },
                     worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,

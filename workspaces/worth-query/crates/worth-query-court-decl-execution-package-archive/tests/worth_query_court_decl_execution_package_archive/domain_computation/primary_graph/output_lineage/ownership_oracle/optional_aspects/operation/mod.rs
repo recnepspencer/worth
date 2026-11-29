@@ -1,4 +1,6 @@
 pub use worth_query_execution::facade::primary_graph::HandlerFailure;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::*;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::fixture_values::outcome::PlanarAdjustmentResult;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::fixture_values::PlanarMutationDenial;
@@ -12,7 +14,7 @@ macro_rules! input {
         impl<Schema: BirthSchema> ApplicationMutationIntent<Schema> for $input {
             type Binding = Binding<Schema, $keep>;
             fn input(&self) -> &Self { self }
-            fn scope_binding(&self) -> PlanarMutationScope { PlanarMutationScope::new(BodyKey::at("BodyKey"), self.scope_key.clone()) }
+            fn scope_binding(&self) -> PlanarMutationScope { PlanarMutationScope::new(select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"), self.scope_key.clone()) }
         }
     };
 }
@@ -77,7 +79,12 @@ macro_rules! binding {
             const IDEMPOTENCY_IDENTITY: &'static str = Self::IDENTITY;
 
             fn scope_field() -> BodyKey {
-                BodyKey::at("BodyKey")
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                )
             }
             fn principal_binding() -> ApplicationPrincipalBindingRef<
                 Schema,
@@ -114,19 +121,46 @@ impl<Schema: BirthSchema> OperationHandler<Schema, Binding<Schema, true>> for Ha
         let result = (|| {
             crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::tracked_reads::preserve(reader, &input.scope_key)?;
             let node = reader.prior_output::<Binding<Schema, false>, BornNode<Schema>>()?;
-            let _note = reader.field(&node, Note::at("Note"))?;
+            let _note = reader.field(
+                &node,
+                select_field::<_, _, _, String, _, _>(NodeRecords, OutputNode, NodeFacts, "Note"),
+            )?;
             let present = reader.prior_output::<Binding<Schema, false>, BornPresent<Schema>>()?;
             let source = if Schema::RENEW_OUTPUT {
-                let value = reader.field(&present, Value::at("Value"))?;
+                let value = reader.field(
+                    &present,
+                    select_field::<NodeRecords, PresentNode, PresentFacts, String, _, _>(
+                        NodeRecords,
+                        PresentNode,
+                        PresentFacts,
+                        "Value",
+                    ),
+                )?;
                 assert!(matches!(
                     value.as_deref(),
                     Some("native-present" | "native-changed")
                 ));
                 let root = reader
-                    .resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())
+                    .resolve_entity(
+                        select_field::<_, _, _, String, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "BodyKey",
+                        ),
+                        input.scope_key.clone(),
+                    )
                     .map_err(HandlerExecutionDenial::new)?;
                 let y = reader
-                    .field(&root, PositionY::at("PositionY"))?
+                    .field(
+                        &root,
+                        select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "PositionY",
+                        ),
+                    )?
                     .expect("the actual query input has its Required ordinate");
                 assert!(matches!(PositiveLength::get(&y), 1 | 2));
                 Some(reader.mutation_target(&root)?)
@@ -174,7 +208,16 @@ impl<Schema: BirthSchema> OperationHandler<Schema, Binding<Schema, true>> for Ha
                     .projected_entity(decision.present.as_ref().unwrap())
                     .map_err(HandlerExecutionDenial::new)?;
                 writer
-                    .write_field(&target, Value::at("Value"), "native-changed".to_owned())
+                    .write_field(
+                        &target,
+                        select_field::<_, _, _, String, _, _>(
+                            NodeRecords,
+                            PresentNode,
+                            PresentFacts,
+                            "Value",
+                        ),
+                        "native-changed".to_owned(),
+                    )
                     .map_err(HandlerExecutionDenial::new)?;
                 // This is an actual PlanarQuery input. Unlike a handler-only
                 // field, its original SourceFieldRevision cannot be rebased
@@ -185,7 +228,12 @@ impl<Schema: BirthSchema> OperationHandler<Schema, Binding<Schema, true>> for Ha
                 writer
                     .write_field(
                         &root,
-                        PositionY::at("PositionY"),
+                        select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                            TopologyRecords,
+                            Body,
+                            PlanarPosition,
+                            "PositionY",
+                        ),
                         PositiveLength::new(2).unwrap(),
                     )
                     .map_err(HandlerExecutionDenial::new)?;
@@ -239,9 +287,33 @@ pub fn declare<Schema: BirthSchema>(
                 .operation(op.definition().no_external_effect().no_aftermath().finish())
                 .operation_projection_work_budget(op, 64)
                 .operation_read_entity(op, Body::reference())
-                .operation_read_field(op, BodyKey::at("BodyKey"))
-                .operation_read_field(op, SourceContent::at("SourceContent"))
-                .operation_read_field(op, SourceSelection::at("SourceSelection"))
+                .operation_read_field(
+                    op,
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
+                )
+                .operation_read_field(
+                    op,
+                    select_field::<_, _, _, <SourceContent as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        SourceNotes,
+                        "SourceContent",
+                    ),
+                )
+                .operation_read_field(
+                    op,
+                    select_field::<_, _, _, <SourceSelection as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        SourceNotes,
+                        "SourceSelection",
+                    ),
+                )
                 .operation_read_entity(op, OutputNode::reference())
                 .operation_read_entity(op, PresentNode::reference())
                 .operation_read_entity(op, FieldlessNode::reference())
@@ -251,8 +323,24 @@ pub fn declare<Schema: BirthSchema>(
                 .operation_create(op, PresentNode::reference())
                 .operation_create(op, FieldlessNode::reference())
                 .operation_create(op, StrictNode::reference())
-                .operation_write(op, Value::at("Value"))
-                .operation_write(op, Extra::at("Extra"))
+                .operation_write(
+                    op,
+                    select_field::<NodeRecords, PresentNode, PresentFacts, String, _, _>(
+                        NodeRecords,
+                        PresentNode,
+                        PresentFacts,
+                        "Value",
+                    ),
+                )
+                .operation_write(
+                    op,
+                    select_field::<NodeRecords, StrictNode, StrictFacts, String, _, _>(
+                        NodeRecords,
+                        StrictNode,
+                        StrictFacts,
+                        "Extra",
+                    ),
+                )
                 .operation_link(op, Incidence::reference())
                 .application_mutation_binding::<$binding>()
         }};
@@ -262,14 +350,38 @@ pub fn declare<Schema: BirthSchema>(
         KeepProduce,
         Binding<Schema, true>
     )
-    .operation_read_field(KeepProduce::reference(), Note::at("Note"))
-    .operation_write(Produce::reference(), SourceContent::at("SourceContent"))
-    .operation_write(Produce::reference(), SourceSelection::at("SourceSelection"));
+    .operation_read_field(KeepProduce::reference(), select_field::<NodeRecords, OutputNode, NodeFacts, String, _, _>(NodeRecords, OutputNode, NodeFacts, "Note"))
+    .operation_write(Produce::reference(), select_field::<_, _, _, <SourceContent as RecordSelection>::Value, _, _>(TopologyRecords, Body, SourceNotes, "SourceContent"))
+    .operation_write(Produce::reference(), select_field::<_, _, _, <SourceSelection as RecordSelection>::Value, _, _>(TopologyRecords, Body, SourceNotes, "SourceSelection"));
     if Schema::RENEW_OUTPUT {
         schema
-            .operation_read_field(KeepProduce::reference(), Value::at("Value"))
-            .operation_read_field(KeepProduce::reference(), PositionY::at("PositionY"))
-            .operation_write(KeepProduce::reference(), PositionY::at("PositionY"))
+            .operation_read_field(
+                KeepProduce::reference(),
+                select_field::<NodeRecords, PresentNode, PresentFacts, String, _, _>(
+                    NodeRecords,
+                    PresentNode,
+                    PresentFacts,
+                    "Value",
+                ),
+            )
+            .operation_read_field(
+                KeepProduce::reference(),
+                select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "PositionY",
+                ),
+            )
+            .operation_write(
+                KeepProduce::reference(),
+                select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "PositionY",
+                ),
+            )
     } else {
         schema
     }

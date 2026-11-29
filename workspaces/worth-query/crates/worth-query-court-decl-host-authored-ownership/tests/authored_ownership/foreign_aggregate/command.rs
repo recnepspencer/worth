@@ -62,7 +62,11 @@ impl<S: Scenario> OperationHandler<S, BirthBinding<S>> for Handler {
                 Occurrence::<S::Boundary>::reference(),
                 WorthQueryApplicationEntityKey::new("foreign-authored-orbit-member").unwrap(),
             )?;
-            writer.initialize_field(&foreign, Number::<S::Boundary>::at("Number"), 1)?;
+            writer.initialize_field(
+                &foreign,
+                crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+                1,
+            )?;
             writer.link(
                 Next::reference(),
                 "foreign-authored-self-loop",
@@ -73,7 +77,9 @@ impl<S: Scenario> OperationHandler<S, BirthBinding<S>> for Handler {
         })();
         match result {
             Ok(()) => Ok(()),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }
@@ -85,7 +91,10 @@ pub fn declare<S: Scenario>(
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_read_field(op, schema::id::<S>())
         .operation_create(op, Occurrence::<S::Boundary>::reference())
-        .operation_write(op, Number::<S::Boundary>::at("Number"))
+        .operation_write(
+            op,
+            crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+        )
         .operation_link(op, Next::reference())
         .application_mutation_binding::<BirthBinding<S>>()
 }

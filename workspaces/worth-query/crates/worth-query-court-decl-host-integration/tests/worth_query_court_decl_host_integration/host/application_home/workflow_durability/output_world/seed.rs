@@ -1,6 +1,8 @@
 //! Bootstrap gives identity, grants and relationships their real Native provenance.
 use super::*;
 use worth_query_host::facade::application_contribution::WorthQueryBootstrapAdvancementPhase;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
+use worth_query_host::facade::declaration::application_schema::fragment::RecordSelection;
 pub fn seed(
     _: &WorthQueryBootstrapAdvancementPhase<'_>,
     graph: &mut WorthQueryPrimaryGraphBootstrap<Schema>,
@@ -20,45 +22,45 @@ pub fn seed(
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(record(), key(row))
                 .field(
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentIdentityField"),
                     identity.to_owned(),
                 )
-                .field(DocumentRetentionField::at("DocumentRetentionField"), 7u64),
+                .field(select_field::<_, _, _, u64, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentRetentionField"), 7u64),
         )?;
     }
     graph
         .bind_entity(
             WorthQueryApplicationEntitySeed::new(grant(), key("workflow-authoring-grant"))
                 .field(
-                    WorkflowGrantIdentityField::at("WorkflowGrantIdentityField"),
+                    select_field::<_, _, _, <WorkflowGrantIdentityField as RecordSelection>::Value, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowGrants, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrant, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrantFacts, "WorkflowGrantIdentityField"),
                     "workflow-authoring-grant".to_owned().into(),
                 )
                 .field(
-                    WorkflowGrantActionField::at("WorkflowGrantActionField"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowGrants, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrant, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrantFacts, "WorkflowGrantActionField"),
                     "author-workflow-definition".to_owned(),
                 )
                 .field(
-                    WorkflowGrantPurposeField::at("WorkflowGrantPurposeField"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowGrants, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrant, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrantFacts, "WorkflowGrantPurposeField"),
                     "reviewed-document".to_owned(),
                 )
                 .field(
-                    WorkflowGrantStatusField::at("WorkflowGrantStatusField"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowGrants, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrant, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrantFacts, "WorkflowGrantStatusField"),
                     "active".to_owned(),
                 )
                 .field(
-                    WorkflowGrantWorkflowField::at("WorkflowGrantWorkflowField"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowGrants, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrant, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrantFacts, "WorkflowGrantWorkflowField"),
                     document::retention_entry::DOCUMENT_IDENTITY.to_owned(),
                 )
                 .field(
-                    WorkflowGrantNotBeforeField::at("WorkflowGrantNotBeforeField"),
+                    select_field::<_, _, _, u64, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowGrants, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrant, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrantFacts, "WorkflowGrantNotBeforeField"),
                     0_u64,
                 )
                 .field(
-                    WorkflowGrantNotAfterField::at("WorkflowGrantNotAfterField"),
+                    select_field::<_, _, _, u64, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowGrants, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrant, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrantFacts, "WorkflowGrantNotAfterField"),
                     u64::MAX,
                 )
                 .field(
-                    WorkflowGrantDelegationLimitField::at("WorkflowGrantDelegationLimitField"),
+                    select_field::<_, _, _, u64, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowGrants, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrant, worth_query_testkit_document_retention::facade::document_retention_model::program_adoption::WorkflowAuthoringGrantFacts, "WorkflowGrantDelegationLimitField"),
                     0_u64,
                 ),
         )

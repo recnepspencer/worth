@@ -1,5 +1,7 @@
 //! Installed native producer, with ordinary admitted source reads and created output.
 pub use super::{model::NestedValue, output::*, query};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_decl::facade::{worth_query_operation_creates, worth_query_operation_links};
 pub use worth_query_host::facade::{
     application_contribution::*, declaration::application_schema::*, primary_graph::*, *,
@@ -48,7 +50,12 @@ impl ApplicationMutationBinding<CanonicalSchema> for ProduceBinding {
     const HANDLER_IDENTITY: &'static str = super::output::HANDLER_IDENTITY;
     const IDEMPOTENCY_IDENTITY: &'static str = "canonical-transition.produce.command.v1";
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            StorageModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         CanonicalSchema,
@@ -68,7 +75,12 @@ impl ApplicationMutationIntent<CanonicalSchema> for Input {
     }
     fn scope_binding(&self) -> Scope {
         Scope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                StorageModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.identity.clone(),
         )
     }
@@ -84,13 +96,26 @@ impl OperationHandler<CanonicalSchema, ProduceBinding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, CanonicalSchema, ProduceBinding>,
     ) -> Result<NestedValue, HandlerFailure<Denied>> {
         let source = match reader.resolve_entity(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                StorageModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             input.identity.clone(),
         ) {
             Ok(source) => source,
             Err(error) => return Err(HandlerFailure::Execution(error)),
         };
-        match reader.field(&source, DocumentValueField::at("DocumentValueField")) {
+        match reader.field(
+            &source,
+            select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(
+                StorageModel,
+                Document,
+                DocumentFacts,
+                "DocumentValueField",
+            ),
+        ) {
             Ok(Some(source)) => Ok(source),
             Ok(None) => Err(HandlerFailure::Domain(Denied)),
             Err(error) => Err(HandlerFailure::Execution(error)),
@@ -122,12 +147,22 @@ impl OperationHandler<CanonicalSchema, ProduceBinding> for Handler {
             ] {
                 writer.initialize_field(
                     target,
-                    DerivedIdentityField::at("DerivedIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        StorageModel,
+                        Derived,
+                        DerivedFacts,
+                        "DerivedIdentityField",
+                    ),
                     identity.to_owned(),
                 )?;
                 writer.initialize_field(
                     target,
-                    DerivedValueField::at("DerivedValueField"),
+                    select_field::<_, _, _, <DerivedValueField as RecordSelection>::Value, _, _>(
+                        StorageModel,
+                        Derived,
+                        DerivedFacts,
+                        "DerivedValueField",
+                    ),
                     calculate(&source),
                 )?;
             }
@@ -139,7 +174,9 @@ impl OperationHandler<CanonicalSchema, ProduceBinding> for Handler {
         };
         match build(writer) {
             Ok(()) => Ok(Published),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

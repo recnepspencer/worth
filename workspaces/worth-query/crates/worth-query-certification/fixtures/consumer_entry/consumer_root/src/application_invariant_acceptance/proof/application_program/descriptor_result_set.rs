@@ -1,6 +1,7 @@
 //! Original result-set conditions refuse natively before any candidate effect.
 use super::*;
 use crate::application_program::ConsumerFixedAction;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::ApplicationMutationIntent,
     application_schema::{ApplicationEncodedScalarValue, TypedMutationPreconditions},
@@ -16,7 +17,12 @@ type Conditions = TypedMutationPreconditions<ConsumerSchema, AdjustPlanarSource,
 fn conditions(expected: &str) -> Conditions {
     TypedMutationPreconditions::new()
         .expect_fact(
-            BodyKey::at("BodyKey"),
+            select_field::<_, _, _, String, _, _>(
+                worth_query_topology_entry::TopologyRecords,
+                worth_query_topology_entry::Body,
+                worth_query_topology_entry::PlanarPosition,
+                "BodyKey",
+            ),
             ApplicationEncodedScalarValue::try_new(expected.to_owned()).unwrap(),
         )
         .expect("record field contract")

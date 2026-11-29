@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub struct Program;
 pub struct Feature;
 impl ApplicationFeature<Schema> for Feature {
@@ -100,12 +101,26 @@ fn seed_one_of(
         Record::reference(),
         WorthQueryApplicationEntityKey::new("record").unwrap(),
     )
-    .field(Key::at("Key"), "record".to_owned());
+    .field(
+        select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+        "record".to_owned(),
+    );
     if let Some(first) = first {
-        seed = seed.field(FirstValue::at("FirstValue"), first);
+        seed = seed.field(
+            select_field::<_, _, _, u64, _, _>(PatternModel, Record, First, "FirstValue"),
+            first,
+        );
     }
     if retirement {
-        seed = seed.field(sparse::annotation::AnnotationValue::at("Value"), 21);
+        seed = seed.field(
+            select_field::<_, _, _, u64, _, _>(
+                PatternModel,
+                Record,
+                crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                "Value",
+            ),
+            21,
+        );
     }
     graph.bind_entity(seed)?;
     bind_record_editor(graph, "record")?;
@@ -114,13 +129,38 @@ fn seed_one_of(
             Record::reference(),
             WorthQueryApplicationEntityKey::new("neighbour").unwrap(),
         )
-        .field(Key::at("Key"), "neighbour".to_owned());
+        .field(
+            select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+            "neighbour".to_owned(),
+        );
         let seed = if retirement {
-            seed.field(ThirdValue::at("ThirdValue"), 33)
-                .field(sparse::annotation::AnnotationValue::at("Value"), 81)
-                .field(sparse::annotation::AnnotationNote::at("Note"), 77)
+            seed.field(
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Third, "ThirdValue"),
+                33,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    PatternModel,
+                    Record,
+                    crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                    "Value",
+                ),
+                81,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    PatternModel,
+                    Record,
+                    crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                    "Note",
+                ),
+                77,
+            )
         } else {
-            seed.field(FirstValue::at("FirstValue"), 99)
+            seed.field(
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, First, "FirstValue"),
+                99,
+            )
         };
         graph.bind_entity(seed)?;
         bind_record_editor(graph, "neighbour")?;

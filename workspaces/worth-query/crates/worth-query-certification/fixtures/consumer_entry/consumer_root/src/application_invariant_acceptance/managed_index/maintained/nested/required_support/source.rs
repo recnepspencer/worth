@@ -1,6 +1,7 @@
 //! Required graph edits use a distinct installed action over ordinary authoring.
 use super::super::authoring as ordinary;
 use super::super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_operation::*, application_schema::*};
 pub struct Binding;
 impl ApplicationMutationAdmissionBinding<Catalog> for Binding {
@@ -32,10 +33,16 @@ impl ApplicationMutationBinding<Catalog> for Binding {
     const IDENTITY: &'static str = "nested-required-support.request-binding.v1";
     const HANDLER_IDENTITY: &'static str = "nested-required-support.request-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "nested-required-support.request-key.v1";
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Catalog> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        Catalog,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::Program;
     fn scope_field() -> DirectoryIdentity {
-        DirectoryIdentity::at("DirectoryIdentity")
+        select_field::<_, _, _, String, _, _>(
+            CatalogRecords,
+            Directory,
+            DirectoryFacts,
+            "DirectoryIdentity",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Catalog,
@@ -57,7 +64,12 @@ impl ApplicationMutationIntent<Catalog> for Request {
     }
     fn scope_binding(&self) -> <Binding as ApplicationMutationBinding<Catalog>>::ScopeBinding {
         ApplicationMutationFieldScope::new(
-            DirectoryIdentity::at("DirectoryIdentity"),
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryIdentity",
+            ),
             "catalog".to_owned(),
         )
     }

@@ -4,6 +4,7 @@ use super::{
     readback::{observe_head, read_retention},
     schema::*,
 };
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 use worth_query_host::facade::{
     application_entry::*,
@@ -30,7 +31,7 @@ fn public_unobserved_write_keeps_exact_target_and_observed_twin_commits() {
                 .unwrap()
                 .resolve_entity(
                     &phase,
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::fixture::RetentionModel, worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::fixture::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::fixture::DocumentFacts, "DocumentIdentityField"),
                     DOCUMENT_IDENTITY.to_owned(),
                     &scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -70,7 +71,7 @@ fn public_unobserved_write_keeps_exact_target_and_observed_twin_commits() {
     assert_eq!(cause.entity_id().generation_value(), target.generation());
     assert_eq!(
         cause.locator().aspect().aspect_key().as_str(),
-        DocumentRetentionField::at("DocumentRetentionField").aspect()
+        select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::fixture::RetentionModel, worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::fixture::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::fixture::DocumentFacts, "DocumentRetentionField").aspect()
     );
     assert_eq!(
         cause.locator().field_path().fields()[0].as_str(),

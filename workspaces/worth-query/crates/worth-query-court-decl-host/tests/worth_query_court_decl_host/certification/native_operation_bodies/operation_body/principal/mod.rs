@@ -1,3 +1,4 @@
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 pub(crate) use worth_query_testkit_certification_operation::facade::certification::native_operation_bodies::operation_body::principal::*;
 
@@ -106,7 +107,7 @@ fn portable_actor_contract_refuses_missing_read_unit_codec_and_binding() {
                                 "source" => {
                                     *source = ApplicationFieldBindingLocus::new(
                                         "Document",
-                                        DocumentRetentionField::at("DocumentRetentionField")
+                                        select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::BodyModel, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::DocumentFacts, "DocumentRetentionField")
                                             .aspect(),
                                         "DocumentRetentionField",
                                     )

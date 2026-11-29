@@ -1,11 +1,11 @@
 use std::cell::Cell;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 use worth_query_execution::facade::domain_computation::WorthQueryInvariantProjectionTraversalDenialKind;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountOwner;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Principal;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalIdentityField;
 use worth_execution::CancellationSource;
 use worth_execution::ExecutionRequest;
 use worth_execution::SerialMemoryBudget;
@@ -45,7 +45,7 @@ fn partial_adjacency_reservations_are_not_endpoint_acquisitions() {
                     |reader| {
                         let principal = reader
                             .resolve_entity(
-                                PrincipalIdentityField::at("PrincipalIdentityField"),
+                                select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalRecords, Principal, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalIdentity, "PrincipalIdentityField"),
                                 1_u64,
                             )
                             .unwrap();
@@ -99,7 +99,7 @@ pub fn read_partial_adjacency(
                 .clone(),
             |reader| {
                 let principal = reader
-                    .resolve_entity(PrincipalIdentityField::at("PrincipalIdentityField"), 1_u64)
+                    .resolve_entity(select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalRecords, Principal, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalIdentity, "PrincipalIdentityField"), 1_u64)
                     .unwrap();
                 let error = reader
                     .relations_from(AccountOwner::reference(), &principal)
@@ -130,7 +130,7 @@ fn acquired_endpoint_metadata_counts_even_when_its_kind_is_rejected() {
                     |reader| {
                         let principal = reader
                             .resolve_entity(
-                                PrincipalIdentityField::at("PrincipalIdentityField"),
+                                select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalRecords, Principal, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalIdentity, "PrincipalIdentityField"),
                                 1_u64,
                             )
                             .unwrap();
@@ -210,7 +210,7 @@ fn cancellation_before_endpoint_acquisition_records_no_endpoint_read() {
             .clone(),
         |reader| {
             let principal = reader
-                .resolve_entity(PrincipalIdentityField::at("PrincipalIdentityField"), 1_u64)
+                .resolve_entity(select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalRecords, Principal, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalIdentity, "PrincipalIdentityField"), 1_u64)
                 .unwrap();
             let kind = (*reader.layout_for_test())
                 .entity_kind_for_test(Principal::reference().name())

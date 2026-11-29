@@ -1,5 +1,6 @@
 //! Separate inverse operation: no recursive retained-preimage demand.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 #[derive(Clone, Debug, WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
 pub struct Restore {
@@ -16,12 +17,30 @@ impl ApplicationDeclaredOperation<Schema> for RestoreFirst {
     ) -> ApplicationSchemaDeclarationBuilder<Schema> {
         schema
             .operation_projection_work_budget(Self::reference(), 32)
-            .operation_read_field(Self::reference(), Key::at("Key"))
-            .operation_read_field(Self::reference(), FirstValue::at("FirstValue"))
-            .operation_read_field(Self::reference(), SecondValue::at("SecondValue"))
-            .operation_read_field(Self::reference(), SecondRequired::at("SecondRequired"))
-            .operation_read_field(Self::reference(), ThirdValue::at("ThirdValue"))
-            .operation_write(Self::reference(), FirstValue::at("FirstValue"))
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, First, "FirstValue"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondValue"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Second, "SecondRequired"),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, Third, "ThirdValue"),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(PatternModel, Record, First, "FirstValue"),
+            )
             .operation_remove_aspect(Self::reference(), Second::reference())
             .operation_remove_aspect(Self::reference(), Third::reference())
     }
@@ -39,7 +58,7 @@ worth_query_mutation_binding!(pub Binding for Restore, schema Schema,
     principal Actor, mapping Mapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope Key,
-    field Key::at("Key"), value key,
+    field select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key"), value key,
 );
 pub fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,
@@ -86,7 +105,7 @@ impl OperationHandler<Schema, Binding> for Handler {
                 .map_err(HandlerExecutionDenial::new)?;
             let item = view
                 .resolve(
-                    Key::at("Key")
+                    select_field::<_, _, _, String, _, _>(PatternModel, Record, Identity, "Key")
                         .resolve()
                         .map_err(HandlerExecutionDenial::new)?,
                     input.key.clone(),
@@ -124,7 +143,9 @@ impl OperationHandler<Schema, Binding> for Handler {
         })();
         match effect {
             Ok(()) => Ok(authoring::Edited),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

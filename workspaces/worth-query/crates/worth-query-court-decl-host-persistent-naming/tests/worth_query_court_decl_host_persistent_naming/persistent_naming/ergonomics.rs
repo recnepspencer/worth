@@ -9,6 +9,7 @@ use super::outputs::{birth, keys, named, piece, read, resolution, resolved_to, W
 use super::*;
 use probe::Observation;
 use worth_query_decl::facade::application_naming::NamedTarget;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 #[test]
 fn a_stored_exact_target_refuses_ambiguous_once_its_member_splits() {
@@ -162,7 +163,12 @@ fn a_history_capture_projects_each_rows_own_persistent_name() {
                 let entity = selected
                     .resolve_entity(
                         &phase,
-                        MemberKey::at("MemberKey"),
+                        select_field::<_, _, _, String, _, _>(
+                            Storage,
+                            Member,
+                            MemberFacts,
+                            "MemberKey",
+                        ),
                         key.to_owned(),
                         &scope,
                         WorthQueryPrincipalResolutionMode::Ordinary,

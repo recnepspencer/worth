@@ -89,12 +89,21 @@ pub fn declare<S: Scenario>(
     let preserve = PreserveOp::reference();
     let schema = s
         .operation_create(initial, Occurrence::<S::Boundary>::reference())
-        .operation_write(initial, Number::<S::Boundary>::at("Number"))
+        .operation_write(
+            initial,
+            crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+        )
         .operation_read_entity(preserve, Occurrence::<S::Boundary>::reference())
-        .operation_read_field(preserve, Number::<S::Boundary>::at("Number"))
+        .operation_read_field(
+            preserve,
+            crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+        )
         .operation_create(preserve, Occurrence::<S::Boundary>::reference())
         .operation_delete(preserve, Occurrence::<S::Boundary>::reference())
-        .operation_write(preserve, Number::<S::Boundary>::at("Number"));
+        .operation_write(
+            preserve,
+            crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+        );
     if S::Boundary::LINK_BOUNDARY {
         schema
             .operation_link(initial, Successor::reference())
@@ -116,7 +125,11 @@ pub fn initial<S: Scenario>(
             Occurrence::<S::Boundary>::reference(),
             WorthQueryApplicationEntityKey::new(format!("boundary-{index}")).unwrap(),
         )?;
-        w.initialize_field(&node, Number::<S::Boundary>::at("Number"), index)?;
+        w.initialize_field(
+            &node,
+            crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+            index,
+        )?;
         w.create_member::<InitialNodes<S>>(&index.to_string(), &node)?;
         nodes.push(node);
     }
@@ -170,7 +183,10 @@ pub fn read<S: Scenario>(
     for node in orbit.members() {
         r.entity(&node, Occurrence::<S::Boundary>::reference())?;
         let index = r
-            .field(&node, Number::<S::Boundary>::at("Number"))?
+            .field(
+                &node,
+                crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+            )?
             .unwrap();
         let next = r
             .related_one(Successor::reference(), &node)
@@ -216,7 +232,11 @@ pub fn trim<S: Scenario>(
         Occurrence::<S::Boundary>::reference(),
         WorthQueryApplicationEntityKey::new("diagonal-occurrence").unwrap(),
     )?;
-    w.initialize_field(&node, Number::<S::Boundary>::at("Number"), 4)?;
+    w.initialize_field(
+        &node,
+        crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+        4,
+    )?;
     w.create_member::<SurvivingNodes<S>>("4", &node)?;
     live.push(node);
     for i in 0..3 {

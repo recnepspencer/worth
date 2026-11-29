@@ -1,4 +1,5 @@
 //! Ordinary projection reads retain actual naming, order and complete business scope.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::probe;
 pub use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::program;
 pub use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::*;
@@ -53,7 +54,15 @@ fn projection_orbits_preserve_successor_order_name_and_all_member_scope() {
                     &phase,
                     |reader| {
                         let root = reader
-                            .resolve_entity(NodeKey::at("NodeKey"), 3_u64)
+                            .resolve_entity(
+                                select_field::<OrbitRecords, _, _, u64, _, _>(
+                                    OrbitRecords,
+                                    Node,
+                                    NodeData,
+                                    "NodeKey",
+                                ),
+                                3_u64,
+                            )
                             .unwrap();
                         let before = reader.work();
                         let orbit = reader.orbit(Next::reference(), &root).unwrap();
@@ -94,7 +103,16 @@ fn projection_orbits_preserve_successor_order_name_and_all_member_scope() {
         .members()
         .map(|member| {
             snapshot
-                .field(&execution, &member, NodeKey::at("NodeKey"))
+                .field(
+                    &execution,
+                    &member,
+                    select_field::<OrbitRecords, _, _, u64, _, _>(
+                        OrbitRecords,
+                        Node,
+                        NodeData,
+                        "NodeKey",
+                    ),
+                )
                 .unwrap()
                 .unwrap()
         })
@@ -126,7 +144,15 @@ fn projection_orbits_preserve_successor_order_name_and_all_member_scope() {
                     &phase,
                     |reader| {
                         let root = reader
-                            .resolve_entity(NodeKey::at("NodeKey"), 1_u64)
+                            .resolve_entity(
+                                select_field::<OrbitRecords, _, _, u64, _, _>(
+                                    OrbitRecords,
+                                    Node,
+                                    NodeData,
+                                    "NodeKey",
+                                ),
+                                1_u64,
+                            )
                             .unwrap();
                         let same = reader.orbit(Next::reference(), &root).unwrap();
                         assert_eq!(same.identity(), orbit.identity());
@@ -135,7 +161,19 @@ fn projection_orbits_preserve_successor_order_name_and_all_member_scope() {
                             *same.identity()
                         );
                         same.members()
-                            .map(|member| reader.field(&member, NodeKey::at("NodeKey")).unwrap())
+                            .map(|member| {
+                                reader
+                                    .field(
+                                        &member,
+                                        select_field::<OrbitRecords, _, _, u64, _, _>(
+                                            OrbitRecords,
+                                            Node,
+                                            NodeData,
+                                            "NodeKey",
+                                        ),
+                                    )
+                                    .unwrap()
+                            })
                             .collect::<Vec<_>>()
                     },
                     Allocation::SystemAllocation,
@@ -161,11 +199,33 @@ pub fn inspect(
             execution,
             product,
             |reader| {
-                let root = reader.resolve_entity(NodeKey::at("NodeKey"), key).unwrap();
+                let root = reader
+                    .resolve_entity(
+                        select_field::<OrbitRecords, _, _, u64, _, _>(
+                            OrbitRecords,
+                            Node,
+                            NodeData,
+                            "NodeKey",
+                        ),
+                        key,
+                    )
+                    .unwrap();
                 let orbit = reader.orbit(Next::reference(), &root).unwrap();
                 let keys = orbit
                     .members()
-                    .map(|member| reader.field(&member, NodeKey::at("NodeKey")).unwrap())
+                    .map(|member| {
+                        reader
+                            .field(
+                                &member,
+                                select_field::<OrbitRecords, _, _, u64, _, _>(
+                                    OrbitRecords,
+                                    Node,
+                                    NodeData,
+                                    "NodeKey",
+                                ),
+                            )
+                            .unwrap()
+                    })
                     .collect();
                 (orbit.identity().clone(), keys)
             },

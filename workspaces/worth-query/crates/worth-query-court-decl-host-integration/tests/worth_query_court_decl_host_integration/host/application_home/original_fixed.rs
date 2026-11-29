@@ -1,6 +1,8 @@
 //! Fixed originals reattach their genuine H6 source and output demand after reopen.
 use super::{checkpoint_capture, fixture, with_bootstrap_advancement_from_request};
 use canonical::{host::*, program};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::{
     WorthQueryApplicationHome, WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest,
 };
@@ -161,11 +163,11 @@ fn open(
                     WorthQueryApplicationEntityKey::new("nested-row").unwrap(),
                 )
                 .field(
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::derived_query::StorageModel, worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::derived_query::Document, worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::derived_query::DocumentFacts, "DocumentIdentityField"),
                     "authored-nested".to_owned(),
                 )
                 .field(
-                    DocumentValueField::at("DocumentValueField"),
+                    select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::derived_query::StorageModel, worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::derived_query::Document, worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::derived_query::DocumentFacts, "DocumentValueField"),
                     canonical::model::authored_value(),
                 ),
             )?;

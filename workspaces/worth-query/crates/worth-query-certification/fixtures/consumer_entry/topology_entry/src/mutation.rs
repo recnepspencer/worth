@@ -2,6 +2,7 @@ use super::fixture_values;
 use super::fixture_values::{PlanarAdjustmentResult, PlanarMutationDenial, PlanarOperation};
 use super::*;
 use std::marker::PhantomData;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*, application_schema::*, worth_query_operation,
     worth_query_operation_creates, worth_query_operation_links, worth_query_operation_reads,
@@ -28,13 +29,13 @@ pub struct PlanarMutationBinding<Schema>(PhantomData<fn() -> Schema>);
 impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
     for PlanarMutationBinding<Schema>
 {
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
-        if Schema::PLANAR_REQUIRES_APPLICATION_PROGRAM {
-            worth_query_decl::facade::application_operation::WorkflowPosture::Program
-        } else {
-            worth_query_decl::facade::application_operation::WorkflowPosture::Direct
-        };
-
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        Schema,
+    > = if Schema::PLANAR_REQUIRES_APPLICATION_PROGRAM {
+        worth_query_decl::facade::application_operation::WorkflowPosture::Program
+    } else {
+        worth_query_decl::facade::application_operation::WorkflowPosture::Direct
+    };
 
     type Input = PlanarMutation;
     type InputBinding = PlanarMutationInputBinding;
@@ -58,7 +59,7 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.certification.planar-command.v1";
 
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -77,7 +78,10 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationIntent<Schema> for Planar
         self
     }
     fn scope_binding(&self) -> PlanarMutationScope {
-        PlanarMutationScope::new(BodyKey::at("BodyKey"), self.scope_key.clone())
+        PlanarMutationScope::new(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.scope_key.clone(),
+        )
     }
 }
 mod output_contract;

@@ -1,5 +1,6 @@
 //! Native bootstrap facts for the real current grant.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
     WorthQueryApplicationRelationSeed, WorthQueryPrimaryGraphBootstrap,
@@ -12,17 +13,86 @@ pub(in super::super) fn bind(graph: &mut WorthQueryPrimaryGraphBootstrap<HostIde
                 WorthQueryApplicationEntityKey::new("inspection-grant").unwrap(),
             )
             .field(
-                GrantIdentity::at("GrantIdentity"),
+                select_field::<_, _, _, InspectionGrantKey, _, _>(
+                    InspectionGrants,
+                    InspectionGrant,
+                    InspectionGrantFacts,
+                    "GrantIdentity",
+                ),
                 "inspection-grant".to_owned().into(),
             )
-            .field(GrantAction::at("GrantAction"), "inspect".to_owned())
-            .field(GrantPurpose::at("GrantPurpose"), "audit".to_owned())
-            .field(GrantDisclosure::at("GrantDisclosure"), "number".to_owned())
-            .field(GrantActive::at("GrantActive"), true)
-            .field(GrantWorkflow::at("GrantWorkflow"), "account-001".to_owned())
-            .field(GrantNotBefore::at("GrantNotBefore"), 0_u64)
-            .field(GrantNotAfter::at("GrantNotAfter"), u64::MAX)
-            .field(GrantDelegationLimit::at("GrantDelegationLimit"), 0_u64),
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    InspectionGrants,
+                    InspectionGrant,
+                    InspectionGrantFacts,
+                    "GrantAction",
+                ),
+                "inspect".to_owned(),
+            )
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    InspectionGrants,
+                    InspectionGrant,
+                    InspectionGrantFacts,
+                    "GrantPurpose",
+                ),
+                "audit".to_owned(),
+            )
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    InspectionGrants,
+                    InspectionGrant,
+                    InspectionGrantFacts,
+                    "GrantDisclosure",
+                ),
+                "number".to_owned(),
+            )
+            .field(
+                select_field::<_, _, _, bool, _, _>(
+                    InspectionGrants,
+                    InspectionGrant,
+                    InspectionGrantFacts,
+                    "GrantActive",
+                ),
+                true,
+            )
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    InspectionGrants,
+                    InspectionGrant,
+                    InspectionGrantFacts,
+                    "GrantWorkflow",
+                ),
+                "account-001".to_owned(),
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    InspectionGrants,
+                    InspectionGrant,
+                    InspectionGrantFacts,
+                    "GrantNotBefore",
+                ),
+                0_u64,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    InspectionGrants,
+                    InspectionGrant,
+                    InspectionGrantFacts,
+                    "GrantNotAfter",
+                ),
+                u64::MAX,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    InspectionGrants,
+                    InspectionGrant,
+                    InspectionGrantFacts,
+                    "GrantDelegationLimit",
+                ),
+                0_u64,
+            ),
         )
         .unwrap();
     graph

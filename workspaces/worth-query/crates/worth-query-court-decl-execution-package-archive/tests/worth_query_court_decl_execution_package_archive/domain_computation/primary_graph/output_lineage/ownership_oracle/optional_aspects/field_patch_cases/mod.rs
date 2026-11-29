@@ -1,4 +1,6 @@
 //! Real handler writes test the sealed-observation and installed-parent boundary.
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::*;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::own_effect::SourceWrite;
 
@@ -100,7 +102,13 @@ fn absent_parent_write_requires_each_actual_target_observation() {
             .layout_for_test())
         .field_locator_for_test(
             "Body",
-            SourceContent::at("SourceContent").aspect(),
+            select_field::<_, _, _, <SourceContent as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                SourceNotes,
+                "SourceContent"
+            )
+            .aspect(),
             "SourceContent"
         )
         .unwrap()
@@ -180,7 +188,7 @@ pub fn source_values<Schema: BirthSchema>(
             let source = selected
                 .resolve_entity(
                     &phase,
-                    BodyKey::at("BodyKey"),
+                    select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
                     crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::installation::ANCHOR.to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -208,11 +216,11 @@ pub fn source_values<Schema: BirthSchema>(
                     |reader, root| {
                         (
                             reader
-                                .decision_field(root, SourceContent::at("SourceContent"))
+                                .decision_field(root, select_field::<_, _, _, <SourceContent as RecordSelection>::Value, _, _>(TopologyRecords, Body, SourceNotes, "SourceContent"))
                                 .unwrap()
                                 .map(Into::into),
                             reader
-                                .decision_field(root, SourceSelection::at("SourceSelection"))
+                                .decision_field(root, select_field::<_, _, _, <SourceSelection as RecordSelection>::Value, _, _>(TopologyRecords, Body, SourceNotes, "SourceSelection"))
                                 .unwrap()
                                 .map(Into::into),
                         )

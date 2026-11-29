@@ -4,6 +4,8 @@ pub use super::{
     producer::{Denied, DeniedBinding, ProduceBinding, Published, PublishedBinding},
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_decl::facade::{worth_query_operation_deletes, worth_query_operation_unlinks};
 pub use worth_query_host::facade::{declaration::application_schema::*, primary_graph::*, *};
 #[derive(Clone, Debug, serde::Serialize)]
@@ -45,7 +47,12 @@ impl ApplicationMutationBinding<CanonicalSchema> for Binding {
     const HANDLER_IDENTITY: &'static str = "canonical-related.retire.handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "canonical-related.retire.command.v1";
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            StorageModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         CanonicalSchema,
@@ -65,7 +72,12 @@ impl ApplicationMutationIntent<CanonicalSchema> for Input {
     }
     fn scope_binding(&self) -> Scope {
         Scope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                StorageModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.identity.clone(),
         )
     }
@@ -92,9 +104,19 @@ impl OperationHandler<CanonicalSchema, Binding> for Handler {
             if index == 0
                 && let Err(error) = reader.relations_from(DerivedChildren::reference(), &target)
             {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )));
             }
-            match reader.field(&target, DerivedValueField::at("DerivedValueField")) {
+            match reader.field(
+                &target,
+                select_field::<_, _, _, <DerivedValueField as RecordSelection>::Value, _, _>(
+                    StorageModel,
+                    Derived,
+                    DerivedFacts,
+                    "DerivedValueField",
+                ),
+            ) {
                 Ok(Some(_)) => {}
                 Ok(None) => return Err(HandlerFailure::Domain(Denied)),
                 Err(error) => return Err(HandlerFailure::Execution(error)),
@@ -128,7 +150,9 @@ impl OperationHandler<CanonicalSchema, Binding> for Handler {
         };
         match build(writer) {
             Ok(()) => Ok(Published),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

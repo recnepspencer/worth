@@ -26,11 +26,9 @@ impl BindingSet for FactsBindings {
 impl Scalar<String> for FactsBindings {
     type Binding = StringApplicationValueBinding;
     const WRITABLE: bool = false;
-
 }
 impl Scalar<u64> for FactsBindings {
     type Binding = U64ApplicationValueBinding;
-
 }
 #[derive(Clone, Copy, Debug)]
 pub struct EntrySet;
@@ -79,8 +77,10 @@ pub struct SetEntryValue {
 }
 impl fragment::Record<EntrySetValue> for FactsBindings {
     fn record() -> impl Shape<EntrySetValue, Self> {
-        field("EntrySetKey", |row: &EntrySetValue| row.key.clone()).equality_queryable(true)
-            .and("EntrySetWeight", |row: &EntrySetValue| row.weight).equality_queryable(true)
+        field("EntrySetKey", |row: &EntrySetValue| row.key.clone())
+            .equality_queryable(true)
+            .and("EntrySetWeight", |row: &EntrySetValue| row.weight)
+            .equality_queryable(true)
             .build(|key, weight, _: &mut ValueDecodeAdmission<'_>| {
                 Ok::<_, std::convert::Infallible>(EntrySetValue { key, weight })
             })
@@ -88,12 +88,17 @@ impl fragment::Record<EntrySetValue> for FactsBindings {
 }
 impl fragment::Record<SetEntryValue> for FactsBindings {
     fn record() -> impl Shape<SetEntryValue, Self> {
-        field("EntryWork", |row: &SetEntryValue| row.work).equality_queryable(true)
+        field("EntryWork", |row: &SetEntryValue| row.work)
+            .equality_queryable(true)
             .read_only()
-            .and("EntryNumber", |row: &SetEntryValue| row.number).equality_queryable(true)
-            .and("EntryRegion", |row: &SetEntryValue| row.region).equality_queryable(true)
-            .and("EntryValueBits", |row: &SetEntryValue| row.value_bits).equality_queryable(true)
-            .and("EntryFault", |row: &SetEntryValue| row.fault).equality_queryable(true)
+            .and("EntryNumber", |row: &SetEntryValue| row.number)
+            .equality_queryable(true)
+            .and("EntryRegion", |row: &SetEntryValue| row.region)
+            .equality_queryable(true)
+            .and("EntryValueBits", |row: &SetEntryValue| row.value_bits)
+            .equality_queryable(true)
+            .and("EntryFault", |row: &SetEntryValue| row.fault)
+            .equality_queryable(true)
             .build(
                 |work, number, region, value_bits, fault, _: &mut ValueDecodeAdmission<'_>| {
                     Ok::<_, std::convert::Infallible>(SetEntryValue {
@@ -108,7 +113,25 @@ impl fragment::Record<SetEntryValue> for FactsBindings {
     }
 }
 pub type EntrySetKey = FieldSelection<FactsRecords, EntrySet, EntrySetFacts, String>;
+
+pub fn select_entry_set_key() -> EntrySetKey {
+    worth_query_decl::facade::application_schema::fragment::select_field(
+        FactsRecords,
+        EntrySet,
+        EntrySetFacts,
+        "EntrySetKey",
+    )
+}
 pub type EntrySetWeight = FieldSelection<FactsRecords, EntrySet, EntrySetFacts, u64>;
+
+pub fn select_entry_set_weight() -> EntrySetWeight {
+    worth_query_decl::facade::application_schema::fragment::select_field(
+        FactsRecords,
+        EntrySet,
+        EntrySetFacts,
+        "EntrySetWeight",
+    )
+}
 pub type EntryWork = FieldSelection<FactsRecords, SetEntry, SetEntryFacts, u64>;
 pub type EntryNumber = FieldSelection<FactsRecords, SetEntry, SetEntryFacts, u64>;
 pub type EntryRegion = FieldSelection<FactsRecords, SetEntry, SetEntryFacts, u64>;

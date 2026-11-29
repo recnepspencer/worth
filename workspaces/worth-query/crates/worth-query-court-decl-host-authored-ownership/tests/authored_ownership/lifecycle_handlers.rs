@@ -1,5 +1,6 @@
 //! Real operation handlers author the source; Native owns the derived restore.
 use super::{co_roles::*, lifecycle::*, *};
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub struct Handler;
 mod creation;
 mod restoration;
@@ -80,10 +81,25 @@ impl<S: Scenario> OperationHandler<S, RetireBinding<S>> for Handler {
                 targets.push(reader.mutation_target(&entity)?);
             }
             let body = if <S::Heterogeneous as heterogeneous::Profile>::RETIRES_BODY {
-                let body = reader
-                    .resolve_entity(heterogeneous::BodyKey::at("BodyKey"), 10000 + input.id)?;
+                let body = reader.resolve_entity(
+                    select_field::<OwnershipModel, _, _, u64, _, _>(
+                        OwnershipModel,
+                        heterogeneous::Body,
+                        heterogeneous::BodyIdentity,
+                        "BodyKey",
+                    ),
+                    10000 + input.id,
+                )?;
                 reader.entity(&body, heterogeneous::Body::reference())?;
-                reader.field(&body, heterogeneous::BodyKey::at("BodyKey"))?;
+                reader.field(
+                    &body,
+                    select_field::<OwnershipModel, _, _, u64, _, _>(
+                        OwnershipModel,
+                        heterogeneous::Body,
+                        heterogeneous::BodyIdentity,
+                        "BodyKey",
+                    ),
+                )?;
                 Some(reader.mutation_target(&body)?)
             } else {
                 None
@@ -158,7 +174,9 @@ impl<S: Scenario> OperationHandler<S, RetireBinding<S>> for Handler {
         })();
         match result {
             Ok(()) => Ok(()),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }
@@ -226,7 +244,9 @@ impl<S: Scenario> OperationHandler<S, PlainBinding<S>> for Handler {
         })();
         match result {
             Ok(()) => Ok(()),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

@@ -12,6 +12,7 @@ use worth_query_declaration::facade::application_query::ApplicationQueryResultRe
 use worth_query_declaration::facade::application_query::ApplicationQueryResultShapeBuilder;
 use worth_query_declaration::facade::application_query::ForwardResultTraversal;
 use worth_query_declaration::facade::application_query::ManyResults;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::ApplicationScalarValueBinding;
 use worth_query_declaration::facade::application_schema::StringApplicationValueBinding;
 use worth_query_declaration::worth_query_application_query;
@@ -152,7 +153,12 @@ pub fn live_account_activity_definition() -> ApplicationQueryDefinitionBuilder<
         .requires_ability(ViewAccount::reference())
         .parameter(live_account_parameter())
         .where_equal(
-            AccountIdentity::at("AccountIdentity"),
+            select_field::<_, _, _, String, _, _>(
+                crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                Account,
+                crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                "AccountIdentity",
+            ),
             live_account_parameter(),
         )
         .order_by(
@@ -242,7 +248,15 @@ pub fn account_identity() -> ApplicationQueryResultFieldRef<
     IdentityExecutionSchema,
     AccountIdentity,
 > {
-    ApplicationQueryResultFieldRef::new("account", AccountIdentity::at("AccountIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "account",
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountIdentity",
+        ),
+    )
 }
 
 pub fn activity_identity() -> ApplicationQueryResultFieldRef<
@@ -251,7 +265,15 @@ pub fn activity_identity() -> ApplicationQueryResultFieldRef<
     IdentityExecutionSchema,
     ActivityIdentity,
 > {
-    ApplicationQueryResultFieldRef::new("activity", ActivityIdentity::at("ActivityIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "activity",
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivityIdentity",
+        ),
+    )
 }
 
 pub fn activity_sequence() -> ApplicationQueryResultFieldRef<
@@ -260,7 +282,15 @@ pub fn activity_sequence() -> ApplicationQueryResultFieldRef<
     IdentityExecutionSchema,
     ActivitySequence,
 > {
-    ApplicationQueryResultFieldRef::new("sequence", ActivitySequence::at("ActivitySequence"))
+    ApplicationQueryResultFieldRef::new(
+        "sequence",
+        select_field::<_, _, _, u64, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivitySequence",
+        ),
+    )
 }
 
 pub fn activities() -> ApplicationQueryResultRelationRef<

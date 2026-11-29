@@ -1,4 +1,5 @@
 pub use std::sync::Arc;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 
 pub use worth_query_host::facade::{
     declaration::application_query::ApplicationQueryParameterSet, domain, primary_graph, runtime,
@@ -119,7 +120,12 @@ impl FinancialCourtroomWorld {
                     .expect("the selected product branch remains admitted")
                     .resolve_entity(
                         &host_phase,
-                        MarketIdentityField::at("MarketIdentityField"),
+                        select_field::<_, _, _, String, _, _>(
+                            FinancialModel,
+                            MarketObservation,
+                            MarketIdentity,
+                            "MarketIdentityField",
+                        ),
                         self.record_identity.to_string(),
                         &super::adapters::request_scope(),
                         primary_graph::WorthQueryPrincipalResolutionMode::Certification,
@@ -141,7 +147,12 @@ impl FinancialCourtroomWorld {
                     .expect("the selected product branch remains admitted")
                     .resolve_entity(
                         &host_phase,
-                        MarketIdentityField::at("MarketIdentityField"),
+                        select_field::<_, _, _, String, _, _>(
+                            FinancialModel,
+                            MarketObservation,
+                            MarketIdentity,
+                            "MarketIdentityField",
+                        ),
                         "curve-usd-rates-10y".to_string(),
                         &super::adapters::request_scope(),
                         primary_graph::WorthQueryPrincipalResolutionMode::Certification,

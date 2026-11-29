@@ -10,6 +10,7 @@ use crate::application_query::{
     ApplicationQueryResultShapeBuilder, ErasedApplicationQueryDefinition, ForwardResultTraversal,
     ManyResults,
 };
+use crate::facade::application_schema::fragment::select_field;
 pub(super) struct Schema;
 struct Root;
 struct Child;
@@ -291,7 +292,7 @@ fn child_entity() -> ApplicationEntityRef<Schema, Child> {
 }
 
 fn root_identity_field() -> RootIdentity {
-    RootIdentity::at("Id")
+    select_field::<_, _, _, u64, _, _>(QueryModel, Root, RootAspect, "Id")
 }
 
 fn root_identity() -> ApplicationQueryResultFieldRef<Query, RootIdentitySlot, Schema, RootIdentity>
@@ -301,7 +302,10 @@ fn root_identity() -> ApplicationQueryResultFieldRef<Query, RootIdentitySlot, Sc
 
 fn child_identity(
 ) -> ApplicationQueryResultFieldRef<Query, ChildIdentitySlot, Schema, ChildIdentity> {
-    ApplicationQueryResultFieldRef::new("child", ChildIdentity::at("Id"))
+    ApplicationQueryResultFieldRef::new(
+        "child",
+        select_field::<_, _, _, u64, _, _>(QueryModel, Child, ChildAspect, "Id"),
+    )
 }
 
 fn children() -> ApplicationQueryResultRelationRef<

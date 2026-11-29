@@ -1,7 +1,7 @@
 //! Real RelationalRuntime + PersistentSourceRows harness for occurrence update courts.
 use super::{
     companion::{Companion, ObservedState, SourceTriggerRule},
-    schema::{FieldedIndex, LabelField, ScopeKeyField, SelfRefSchema, ZeroFieldIndex},
+    schema::{FieldedIndex, SelfRefSchema, ZeroFieldIndex},
 };
 use std::sync::{Arc, Mutex};
 use worth_execution::{
@@ -9,6 +9,7 @@ use worth_execution::{
     SerialRequest,
 };
 use worth_foundational::facade::AspectValue;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::{
     application_query::ApplicationManagedIndexBinding, application_schema::ApplicationSchema,
 };
@@ -130,13 +131,23 @@ impl Harness {
         let contains_kind = *layout.relation(profile.contains).unwrap().kind_for_test();
         let self_link_kind = *layout.relation(profile.self_link).unwrap().kind_for_test();
         let tag_link_kind = *layout.relation(profile.tag_link).unwrap().kind_for_test();
-        let scope_key = ScopeKeyField::at("ScopeKey");
+        let scope_key = select_field::<_, _, _, String, _, _>(
+            SelfRefSchema,
+            super::schema::Scope,
+            super::schema::ScopeIdentity,
+            "ScopeKey",
+        );
         let scope_key_locator = layout
             .field_locator_for_test(scope_key.entity(), scope_key.aspect(), scope_key.field())
             .unwrap()
             .clone();
         let label_locator = profile.with_label.then(|| {
-            let label = LabelField::at("Label");
+            let label = select_field::<_, _, _, String, _, _>(
+                SelfRefSchema,
+                super::schema::FieldedNode,
+                super::schema::NodeLabel,
+                "Label",
+            );
             layout
                 .field_locator_for_test(label.entity(), label.aspect(), label.field())
                 .unwrap()

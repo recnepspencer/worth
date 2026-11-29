@@ -30,7 +30,7 @@ impl Registration<DaymarkSchema> for DaymarkOwnerAuthorization {
             entity(DaymarkFragment, Principal);
         let owner = ApplicationAuthorizationPathBuilder::from_principal(principal)
             .where_equal(
-                PrincipalIdentity::at("PrincipalIdentity"),
+                PrincipalFactsValue::select_principal_id(),
                 ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(
                     OWNER_PRINCIPAL_IDENTITY,
                 )

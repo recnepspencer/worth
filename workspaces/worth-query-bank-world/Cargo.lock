@@ -232,6 +232,7 @@ dependencies = [
  "url",
  "worth-execution",
  "worth-foundational",
+ "worth-harness",
  "worth-query-host",
 ]
 
@@ -3703,6 +3704,7 @@ dependencies = [
  "bank-domain",
  "bank-server",
  "worth-foundational",
+ "worth-harness",
  "worth-query-bank-testkit-server",
  "worth-query-host",
 ]
@@ -3840,6 +3842,7 @@ dependencies = [
  "bank-server",
  "tokio",
  "worth-foundational",
+ "worth-harness",
  "worth-query-bank-testkit",
  "worth-query-host",
 ]

@@ -1,4 +1,6 @@
 //! Normal installation, authenticated mutation, and native current-format recovery.
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use super::{operation, query, schema::*};
 pub use worth_query_testkit_document_retention::facade::document_retention_model::operator_identity::*;
 pub use worth_query_host::facade::application_installation::ApplicationBuildIdentity;
@@ -114,14 +116,36 @@ pub fn install_owned(
                 graph.bind_entity(
                     WorthQueryApplicationEntitySeed::new(Document::reference(), key(identity))
                         .field(
-                            DocumentIdentityField::at("DocumentIdentityField"),
+                            select_field::<_, _, _, String, _, _>(
+                                StorageModel,
+                                Document,
+                                DocumentFacts,
+                                "DocumentIdentityField",
+                            ),
                             identity.to_owned(),
                         )
                         .field(
-                            DocumentValueField::at("DocumentValueField"),
+                            select_field::<
+                                _,
+                                _,
+                                _,
+                                <DocumentValueField as RecordSelection>::Value,
+                                _,
+                                _,
+                            >(
+                                StorageModel, Document, DocumentFacts, "DocumentValueField"
+                            ),
                             super::opaque::SwallowingValue(super::value()),
                         )
-                        .field(CounterField::at("CounterField"), 0_u64),
+                        .field(
+                            select_field::<_, _, _, u64, _, _>(
+                                StorageModel,
+                                Document,
+                                DocumentFacts,
+                                "CounterField",
+                            ),
+                            0_u64,
+                        ),
                 )?;
             }
             graph.bind_relation(WorthQueryApplicationRelationSeed::new(
@@ -163,61 +187,93 @@ pub fn open_directory_page(directory: std::path::PathBuf, work: u64) -> Host {
     open_directory_owned(directory, work, true)
 }
 fn open_directory_owned(directory: std::path::PathBuf, work: u64, page: bool) -> Host {
-    let home = worth_query_testkit_document_retention::facade::directory_home::with_directory_bootstrap(|phase| {
-        worth_query_host::facade::WorthQueryApplicationHomeRequest::new(
-            worth_query_host::facade::WorthQueryApplicationHomeLocation::Directory(directory.clone()),
-            ApplicationProgramAuthoring::<AdmissionSchema, Program>::begin()
-                .validated_program()
-                .unwrap(),
-            WorthQueryApplicationProgramRoster::new(),
-            AdmissionSchema::declaration().unwrap(),
-            ((),),
-            ApplicationBuildIdentity::parse("11111111-1111-1111-1111-111111111111").unwrap(),
-            super::limits::limits(work.max(super::FUNDED_WORK)),
-            move |_, graph, installed| {
-                graph.bind_principal(
-                    &installed
-                        .principal_binding(DocumentPrincipalBinding::reference())
+    let home =
+        worth_query_testkit_document_retention::facade::directory_home::with_directory_bootstrap(
+            |phase| {
+                worth_query_host::facade::WorthQueryApplicationHomeRequest::new(
+                    worth_query_host::facade::WorthQueryApplicationHomeLocation::Directory(
+                        directory.clone(),
+                    ),
+                    ApplicationProgramAuthoring::<AdmissionSchema, Program>::begin()
+                        .validated_program()
                         .unwrap(),
-                    WorthQueryApplicationPrincipalKey::new("canonical-admission-operator").unwrap(),
-                    1_u64,
-                    operator_identity(),
-                    WorthQueryPrincipalMappingStatus::Enabled,
-                )?;
-                for identity in ["root", "child"] {
-                    graph.bind_entity(
-                        WorthQueryApplicationEntitySeed::new(Document::reference(), key(identity))
-                            .field(
-                                DocumentIdentityField::at("DocumentIdentityField"),
-                                identity.to_owned(),
-                            )
-                            .field(
-                                DocumentValueField::at("DocumentValueField"),
-                                super::opaque::SwallowingValue(super::value()),
-                            )
-                            .field(CounterField::at("CounterField"), 0_u64),
-                    )?;
-                }
-                graph.bind_relation(WorthQueryApplicationRelationSeed::new(
-                    ChildLink::reference(),
-                    "canonical-admission-child",
-                    key("root"),
-                    key("child"),
-                ))?;
-                if page {
-                    graph.bind_relation(WorthQueryApplicationRelationSeed::new(
-                        ChildLink::reference(),
-                        "canonical-admission-self",
-                        key("root"),
-                        key("root"),
-                    ))?;
-                }
-                Ok(())
+                    WorthQueryApplicationProgramRoster::new(),
+                    AdmissionSchema::declaration().unwrap(),
+                    ((),),
+                    ApplicationBuildIdentity::parse("11111111-1111-1111-1111-111111111111")
+                        .unwrap(),
+                    super::limits::limits(work.max(super::FUNDED_WORK)),
+                    move |_, graph, installed| {
+                        graph.bind_principal(
+                            &installed
+                                .principal_binding(DocumentPrincipalBinding::reference())
+                                .unwrap(),
+                            WorthQueryApplicationPrincipalKey::new("canonical-admission-operator")
+                                .unwrap(),
+                            1_u64,
+                            operator_identity(),
+                            WorthQueryPrincipalMappingStatus::Enabled,
+                        )?;
+                        for identity in ["root", "child"] {
+                            graph.bind_entity(
+                                WorthQueryApplicationEntitySeed::new(
+                                    Document::reference(),
+                                    key(identity),
+                                )
+                                .field(
+                                    select_field::<_, _, _, String, _, _>(
+                                        StorageModel,
+                                        Document,
+                                        DocumentFacts,
+                                        "DocumentIdentityField",
+                                    ),
+                                    identity.to_owned(),
+                                )
+                                .field(
+                                    select_field::<
+                                        _,
+                                        _,
+                                        _,
+                                        <DocumentValueField as RecordSelection>::Value,
+                                        _,
+                                        _,
+                                    >(
+                                        StorageModel, Document, DocumentFacts, "DocumentValueField"
+                                    ),
+                                    super::opaque::SwallowingValue(super::value()),
+                                )
+                                .field(
+                                    select_field::<_, _, _, u64, _, _>(
+                                        StorageModel,
+                                        Document,
+                                        DocumentFacts,
+                                        "CounterField",
+                                    ),
+                                    0_u64,
+                                ),
+                            )?;
+                        }
+                        graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+                            ChildLink::reference(),
+                            "canonical-admission-child",
+                            key("root"),
+                            key("child"),
+                        ))?;
+                        if page {
+                            graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+                                ChildLink::reference(),
+                                "canonical-admission-self",
+                                key("root"),
+                                key("root"),
+                            ))?;
+                        }
+                        Ok(())
+                    },
+                )
+                .open_in_advancement(phase)
             },
         )
-        .open_in_advancement(phase)
-    })
-    .expect("canonical admission Directory Home opens");
+        .expect("canonical admission Directory Home opens");
     Host {
         program: HostProgram::Directory(
             worth_query_testkit_document_retention::facade::directory_home::DirectoryHomeGuard::wrap(

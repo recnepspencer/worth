@@ -19,8 +19,7 @@ use worth_query_host::facade::{
     application_installation::ApplicationBuildIdentity,
     domain::WorthQueryInstalledApplicationSchema,
     primary_graph::*,
-    worth_query_application_contribution, worth_query_application_program,
-    WorthQueryApplicationHome, WorthQueryHomeConfig,
+    worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
 };
 
 use super::handler::StampLotHandler;
@@ -37,7 +36,7 @@ impl ApplicationFeature<DatedSchema> for DatedFeature {
     const IDENTITY: &'static str = "admission-time.dx.feature.v1";
 }
 
-worth_query_application_contribution! {
+worth_query_application_program! {
     pub feature DatedActions<DatedSchema> for DatedFeature => DatedRuntime {
         query(ReadLotBinding) { definition: ReadLotQuery::definition(); };
         action stamp(StampLotBinding, LotStamped, StampLotHandler) as StampLotAction {};

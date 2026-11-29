@@ -4,6 +4,7 @@ pub use super::{
     bindings::*,
 };
 pub use worth_query_host::facade::declaration::application_program::*;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub struct Program;
 pub struct Completion;
 impl ApplicationActionDelivery<CapabilitySchema, GuardedBinding> for Completion {
@@ -56,7 +57,12 @@ impl ApplicationMutationIntent<CapabilitySchema> for Effect {
         &self,
     ) -> <GuardedBinding as ApplicationMutationBinding<CapabilitySchema>>::ScopeBinding {
         <GuardedBinding as ApplicationMutationBinding<CapabilitySchema>>::ScopeBinding::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                CapabilityModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.0.identity.clone(),
         )
     }
@@ -70,7 +76,12 @@ impl ApplicationMutationIntent<CapabilitySchema> for Control {
         &self,
     ) -> <ControlBinding as ApplicationMutationBinding<CapabilitySchema>>::ScopeBinding {
         <ControlBinding as ApplicationMutationBinding<CapabilitySchema>>::ScopeBinding::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                CapabilityModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.0.identity.clone(),
         )
     }
@@ -84,7 +95,12 @@ impl ApplicationMutationIntent<CapabilitySchema> for Advance {
         &self,
     ) -> <AdvanceBinding as ApplicationMutationBinding<CapabilitySchema>>::ScopeBinding {
         <AdvanceBinding as ApplicationMutationBinding<CapabilitySchema>>::ScopeBinding::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                CapabilityModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.0.identity.clone(),
         )
     }
@@ -98,7 +114,12 @@ impl ApplicationMutationIntent<CapabilitySchema> for Start {
         &self,
     ) -> <StartBinding as ApplicationMutationBinding<CapabilitySchema>>::ScopeBinding {
         <StartBinding as ApplicationMutationBinding<CapabilitySchema>>::ScopeBinding::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                CapabilityModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.0.identity.clone(),
         )
     }

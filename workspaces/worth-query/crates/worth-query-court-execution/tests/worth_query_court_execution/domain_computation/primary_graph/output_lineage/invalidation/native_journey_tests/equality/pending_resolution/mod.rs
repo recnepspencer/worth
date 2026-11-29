@@ -1,5 +1,6 @@
 //! Pending-edge resolution does not replace the cutoff's native verification.
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::application_query::observed_source::source_identity::membership::tests::TestsWorthQueryObservedSourceSelectionForTest;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::native_journey_tests::equality::*;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::output_binding_identity::OutputBindingIdentity;
@@ -68,7 +69,7 @@ pub fn cutoff_journey(
                     .selected_product(&host_phase.test_host_request_for_test())
                     .resolve_entity(
                         &host_phase,
-                        AccountStatus::at("AccountStatus"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                         "2".to_owned(),
                         &live_scope(),
                         WorthQueryPrincipalResolutionMode::Ordinary,
@@ -77,13 +78,13 @@ pub fn cutoff_journey(
                     .entity_id_for_test()
             })
             .expect("installed host call opens");
-        let status = AccountStatus::at("AccountStatus");
+        let status = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
         let status = graph
             .layout_for_test()
             .field_locator_for_test(status.entity(), status.aspect(), status.field())
             .unwrap()
             .clone();
-        let label = AccountLabel::at("AccountLabel");
+        let label = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
         let label = graph
             .layout_for_test()
             .field_locator_for_test(label.entity(), label.aspect(), label.field())

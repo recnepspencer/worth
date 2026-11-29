@@ -26,7 +26,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
                 }
                 Edit::Unlink { from, to } => {
                     let source =
-                        reader.resolve_entity(ItemIdentity::at("ItemIdentity"), from.clone())?;
+                        reader.resolve_entity(select_item_identity(), from.clone())?;
                     let endpoints = reader
                         .relations_from(Children::reference(), &source)
                         .map_err(HandlerExecutionDenial::new)?;
@@ -34,7 +34,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
                     for edge in endpoints {
                         let endpoint = edge.into_to();
                         if reader
-                            .field(&endpoint, ItemIdentity::at("ItemIdentity"))?
+                            .field(&endpoint, select_item_identity())?
                             .as_ref()
                             == Some(to)
                         {
@@ -69,7 +69,7 @@ fn directory(
     key: &str,
 ) -> Result<Target<Directory>, HandlerExecutionDenial> {
     let entity =
-        reader.resolve_entity(DirectoryIdentity::at("DirectoryIdentity"), key.to_owned())?;
+        reader.resolve_entity(select_directory_identity(), key.to_owned())?;
     reader
         .reader()
         .require_decision_entity(&entity, Directory::reference())
@@ -80,15 +80,15 @@ fn item(
     reader: &mut Reader<'_, '_, '_>,
     key: &str,
 ) -> Result<Target<Item>, HandlerExecutionDenial> {
-    let entity = reader.resolve_entity(ItemIdentity::at("ItemIdentity"), key.to_owned())?;
+    let entity = reader.resolve_entity(select_item_identity(), key.to_owned())?;
     reader
         .reader()
         .require_decision_entity(&entity, Item::reference())
         .map_err(HandlerExecutionDenial::new)?;
-    reader.field(&entity, ItemName::at("ItemName"))?;
-    reader.field(&entity, ItemEnabled::at("ItemEnabled"))?;
-    reader.field(&entity, BadgeFlag::at("BadgeFlag"))?;
-    reader.field(&entity, BadgeDetail::at("BadgeDetail"))?;
+    reader.field(&entity, select_item_name())?;
+    reader.field(&entity, select_item_enabled())?;
+    reader.field(&entity, select_badge_flag())?;
+    reader.field(&entity, select_badge_detail())?;
     reader.mutation_target(&entity)
 }
 fn apply(
@@ -120,7 +120,7 @@ fn apply(
             writer
                 .initialize_field(
                     &created,
-                    DirectoryIdentity::at("DirectoryIdentity"),
+                    select_directory_identity(),
                     identity.clone(),
                 )
                 .map_err(HandlerExecutionDenial::new)?;
@@ -147,13 +147,13 @@ fn apply(
                 )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&created, ItemIdentity::at("ItemIdentity"), identity.clone())
+                .initialize_field(&created, select_item_identity(), identity.clone())
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&created, ItemName::at("ItemName"), name.clone().into())
+                .initialize_field(&created, select_item_name(), name.clone().into())
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&created, ItemEnabled::at("ItemEnabled"), true)
+                .initialize_field(&created, select_item_enabled(), true)
                 .map_err(HandlerExecutionDenial::new)?;
             if *root {
                 writer
@@ -171,7 +171,7 @@ fn apply(
                 .projected_entity(&target)
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .write_field(&target, ItemName::at("ItemName"), value.clone().into())
+                .write_field(&target, select_item_name(), value.clone().into())
                 .map_err(HandlerExecutionDenial::new)?;
         }
         (Edit::Enabled { value, .. }, Decision::Item(target)) => {
@@ -179,7 +179,7 @@ fn apply(
                 .projected_entity(&target)
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .write_field(&target, ItemEnabled::at("ItemEnabled"), *value)
+                .write_field(&target, select_item_enabled(), *value)
                 .map_err(HandlerExecutionDenial::new)?;
         }
         (Edit::Badge { value, .. }, Decision::Item(target)) => {
@@ -189,10 +189,10 @@ fn apply(
             match value {
                 Some((flag, detail)) => {
                     writer
-                        .write_field(&target, BadgeFlag::at("BadgeFlag"), *flag)
+                        .write_field(&target, select_badge_flag(), *flag)
                         .map_err(HandlerExecutionDenial::new)?;
                     writer
-                        .write_optional_field(&target, BadgeDetail::at("BadgeDetail"), *detail)
+                        .write_optional_field(&target, select_badge_detail(), *detail)
                         .map_err(HandlerExecutionDenial::new)?;
                 }
                 None => writer

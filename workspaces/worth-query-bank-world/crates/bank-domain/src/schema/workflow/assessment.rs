@@ -1,3 +1,5 @@
+use crate::schema::{PaymentIdentity, PaymentRecords, PaymentState};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{worth_query_operation, worth_query_structured_value_binding};
 
 use worth_query_host::facade::{
@@ -120,7 +122,12 @@ impl ApplicationMutationBinding<BankSchema> for ApprovedPaymentAssessmentBinding
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.bank.approved-payment-assessment.command.v1";
 
     fn scope_field() -> PaymentIdentityField {
-        PaymentIdentityField::at("PaymentIdentityField")
+        select_field::<_, _, _, <PaymentIdentityField as RecordSelection>::Value, _, _>(
+            PaymentRecords,
+            PaymentIntent,
+            PaymentIdentity,
+            "PaymentIdentityField",
+        )
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -144,7 +151,12 @@ impl ApplicationMutationIntent<BankSchema> for ApprovedPaymentAssessmentInput {
 
     fn scope_binding(&self) -> AssessmentScope {
         AssessmentScope::new(
-            PaymentIdentityField::at("PaymentIdentityField"),
+            select_field::<_, _, _, <PaymentIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentIdentity,
+                "PaymentIdentityField",
+            ),
             self.payment,
         )
     }
@@ -252,11 +264,21 @@ pub(crate) fn install_approved_payment_assessment(
         .operation_projection_work_budget(PublishApprovedPaymentAssessment::reference(), 1_024)
         .operation_read_field(
             PublishApprovedPaymentAssessment::reference(),
-            PaymentIdentityField::at("PaymentIdentityField"),
+            select_field::<_, _, _, <PaymentIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentIdentity,
+                "PaymentIdentityField",
+            ),
         )
         .operation_read_field(
             PublishApprovedPaymentAssessment::reference(),
-            PaymentStatusField::at("PaymentStatusField"),
+            select_field::<_, _, _, <PaymentStatusField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentState,
+                "PaymentStatusField",
+            ),
         )
         .application_mutation_binding::<ApprovedPaymentAssessmentBinding>()
 }

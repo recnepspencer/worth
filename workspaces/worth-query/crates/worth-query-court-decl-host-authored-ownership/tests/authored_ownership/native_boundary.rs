@@ -38,6 +38,15 @@ impl<B: Profile> fragment::Record<BoundaryRow<B>> for OwnershipModelBindings {
 }
 pub type Number<B> =
     FieldSelection<BoundaryModel<B>, BoundaryOccurrence<B>, BoundaryPosition<B>, u64>;
+
+pub(super) fn select_number<B: Profile>() -> Number<B> {
+    select_field(
+        BoundaryModel(PhantomData),
+        BoundaryOccurrence(PhantomData),
+        BoundaryPosition(PhantomData),
+        "Number",
+    )
+}
 impl fragment::Entity for sheet_boundary::split_walk::Fork {
     const NAME: &'static str = "Fork";
     type Aspects = (sheet_boundary::split_walk::ForkPosition,);
@@ -91,4 +100,13 @@ impl fragment::Relation for foreign_aggregate::Next {
     const DELETION: ApplicationRelationDeletionPolicy =
         ApplicationRelationDeletionPolicy::RejectDeleteWithLiveRelations;
     const ORBIT: bool = true;
+}
+
+pub(super) fn fork_number() -> ForkNumber {
+    select_field(
+        BoundaryModel(PhantomData),
+        sheet_boundary::split_walk::Fork,
+        sheet_boundary::split_walk::ForkPosition,
+        "ForkNumber",
+    )
 }

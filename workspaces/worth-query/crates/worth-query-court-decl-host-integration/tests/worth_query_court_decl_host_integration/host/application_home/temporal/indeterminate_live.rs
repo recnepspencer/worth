@@ -3,6 +3,7 @@
 //! a retryable failure or finished by a candidate change while World has not
 //! resolved the original key.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_testkit_host::facade::host::temporal_conditional_operation::contribution_installation as temporal;
 
 #[test]
@@ -36,10 +37,7 @@ fn indeterminate_decision_survives_live_retryable_failure_until_world_resolves()
 
     // Live retry fails with a retryable precondition error: uncertainty stays.
     {
-        let installed = home
-            .runtime()
-            .conditional::<TemporalConditional>()
-            .unwrap();
+        let installed = home.runtime().conditional::<TemporalConditional>().unwrap();
         installed
             .as_ref()
             .as_ref()
@@ -78,7 +76,9 @@ fn indeterminate_decision_survives_live_retryable_failure_until_world_resolves()
         panic!("reopened clock observes");
     };
     assert_eq!(resumed.committed_operation_count(), 1);
-    assert!(resumed.execution_provenance()[0].published_commit().is_some());
+    assert!(resumed.execution_provenance()[0]
+        .published_commit()
+        .is_some());
     drop(resumed);
     home.close(&execution)
         .unwrap_or_else(|refused| panic!("settled Home closes: {refused:?}"))
@@ -171,7 +171,9 @@ fn indeterminate_decision_resolves_through_world_on_unpublished_and_candidate_re
         panic!("reopened clock continues recovered original");
     };
     assert_eq!(continued.already_committed_operation_count(), 1);
-    assert!(continued.execution_provenance()[0].published_commit().is_some());
+    assert!(continued.execution_provenance()[0]
+        .published_commit()
+        .is_some());
     drop(continued);
     assert!(home.runtime().conditional_decision_obligations().is_empty());
     home.close(&execution)
@@ -193,7 +195,9 @@ fn indeterminate_decision_resolves_through_world_on_unpublished_and_candidate_re
                 app.on_branch(app.current_world()).select(&phase).unwrap()
             })
             .unwrap();
-        let mut clock = selected.conditional_clock(&execution, clock_handle).unwrap();
+        let mut clock = selected
+            .conditional_clock(&execution, clock_handle)
+            .unwrap();
         app.runtime().lose_next_commit_answer_for_test();
         let primary_graph::WorthQueryConditionalClockObservationOutcome::Accepted(lost) =
             clock.observe(&execution)
@@ -211,7 +215,9 @@ fn indeterminate_decision_resolves_through_world_on_unpublished_and_candidate_re
         assert_eq!(resolved.already_committed_operation_count(), 1);
         let commit = *resolved.execution_provenance()[0]
             .published_commit()
-            .expect("candidate retirement after publication must return World's original occurrence");
+            .expect(
+                "candidate retirement after publication must return World's original occurrence",
+            );
         drop(resolved);
         assert!(app.conditional_decision_obligations().is_empty());
         commit
@@ -222,7 +228,11 @@ fn indeterminate_decision_resolves_through_world_on_unpublished_and_candidate_re
         panic!("original intent retry must return the published original receipt");
     };
     assert_eq!(
-        receipt.new_product_head().durable().unwrap().selected_commit(),
+        receipt
+            .new_product_head()
+            .durable()
+            .unwrap()
+            .selected_commit(),
         published_commit,
     );
     home.close(&execution)
@@ -243,7 +253,9 @@ fn indeterminate_decision_resolves_through_world_on_unpublished_and_candidate_re
                 app.on_branch(app.current_world()).select(&phase).unwrap()
             })
             .unwrap();
-        let mut clock = selected.conditional_clock(&execution, clock_handle).unwrap();
+        let mut clock = selected
+            .conditional_clock(&execution, clock_handle)
+            .unwrap();
         let rejection = app
             .runtime()
             .reject_next_commit_before_transaction_for_test()
@@ -270,7 +282,9 @@ fn indeterminate_decision_resolves_through_world_on_unpublished_and_candidate_re
             primary_graph::WorthQueryConditionalExecutionTerminal::NoEffect,
             "proved no-effect candidate retirement must not report AlreadyCommitted"
         );
-        assert!(retired.execution_provenance()[0].published_commit().is_none());
+        assert!(retired.execution_provenance()[0]
+            .published_commit()
+            .is_none());
         drop(retired);
         assert!(app.conditional_decision_obligations().is_empty());
     }
@@ -318,24 +332,50 @@ pub(super) fn try_cancel_intent_independently(
     let (intent, mut effects) = app.with_host_advancement(|p| {
         let selected = app.on_branch(branch).select(&p).unwrap();
         let principal = selected.resolve_authenticated_principal(&p, &schema.principal_binding(TemporalPrincipalBinding::reference()).unwrap(), &external, &request, Ordinary).unwrap();
-        let intent = selected.resolve_entity(&p, IntentIdentityField::at("IntentIdentityField"), "intent-1".to_string(), &request, Ordinary).unwrap();
+        let intent = selected.resolve_entity(&p, select_field::<_, _, _, String, _, _>(worth_query_testkit_host::facade::host::schema::TemporalModel, worth_query_testkit_host::facade::host::adapters::TemporalIntent, worth_query_testkit_host::facade::host::schema::IntentFacts, "IntentIdentityField"), "intent-1".to_string(), &request, Ordinary).unwrap();
         let op = schema.installed_operation(AmendTemporal::reference()).unwrap();
         let admission = selected.authorize_operation(&p, &principal, &intent, &op, Default::default(), &request).unwrap();
         let (_, projection, _) = invariant.project_admitted_operation(&p, &admission, |reader, scope| {
-            reader.decision_field(scope, IntentRevisionField::at("IntentRevisionField")).unwrap();
-            reader.decision_field(scope, IntentLifecycleField::at("IntentLifecycleField")).unwrap();
-            reader.decision_field(scope, IntentGateField::at("IntentGateField")).unwrap();
+            reader.decision_field(scope, select_field::<_, _, _, u64, _, _>(worth_query_testkit_host::facade::host::schema::TemporalModel, worth_query_testkit_host::facade::host::adapters::TemporalIntent, worth_query_testkit_host::facade::host::schema::IntentFacts, "IntentRevisionField")).unwrap();
+            reader.decision_field(scope, select_field::<_, _, _, String, _, _>(worth_query_testkit_host::facade::host::schema::TemporalModel, worth_query_testkit_host::facade::host::adapters::TemporalIntent, worth_query_testkit_host::facade::host::schema::IntentFacts, "IntentLifecycleField")).unwrap();
+            reader.decision_field(scope, select_field::<_, _, _, String, _, _>(worth_query_testkit_host::facade::host::schema::TemporalModel, worth_query_testkit_host::facade::host::adapters::TemporalIntent, worth_query_testkit_host::facade::host::schema::IntentFacts, "IntentGateField")).unwrap();
         }, SystemAllocation).unwrap().into_parts();
         let effects = app.begin_projected_application_read_attempt(&p, admission, projection, SystemAllocation).unwrap()
             .complete_projected_dependencies(&p, SystemAllocation).unwrap().begin_effect_program();
         (intent, effects)
     }).unwrap();
     let target = effects.existing_entity(&intent).unwrap();
-    effects.write_field(&target, IntentRevisionField::at("IntentRevisionField"), 2_u64).unwrap();
-    effects.write_field(&target, IntentLifecycleField::at("IntentLifecycleField"), "cancelled".to_string()).unwrap();
-    let idempotency = primary_graph::WorthQueryApplicationIdempotencyBinding::for_host_commit::<TemporalHostSchema, AmendTemporal, _, _>(
-        &("independent-cancel", 1_u8), &("independent-cancel", 1_u8),
-    ).unwrap();
+    effects
+        .write_field(
+            &target,
+            select_field::<_, _, _, u64, _, _>(
+                worth_query_testkit_host::facade::host::schema::TemporalModel,
+                worth_query_testkit_host::facade::host::adapters::TemporalIntent,
+                worth_query_testkit_host::facade::host::schema::IntentFacts,
+                "IntentRevisionField",
+            ),
+            2_u64,
+        )
+        .unwrap();
+    effects
+        .write_field(
+            &target,
+            select_field::<_, _, _, String, _, _>(
+                worth_query_testkit_host::facade::host::schema::TemporalModel,
+                worth_query_testkit_host::facade::host::adapters::TemporalIntent,
+                worth_query_testkit_host::facade::host::schema::IntentFacts,
+                "IntentLifecycleField",
+            ),
+            "cancelled".to_string(),
+        )
+        .unwrap();
+    let idempotency = primary_graph::WorthQueryApplicationIdempotencyBinding::for_host_commit::<
+        TemporalHostSchema,
+        AmendTemporal,
+        _,
+        _,
+    >(&("independent-cancel", 1_u8), &("independent-cancel", 1_u8))
+    .unwrap();
     app.on_branch(branch)
         .transaction()
         .apply(product::WorthQueryAdmittedChange::new(
@@ -344,7 +384,9 @@ pub(super) fn try_cancel_intent_independently(
         ))
         .commit_for_program(
             request_execution,
-            home.runtime().admit_program_operation::<AmendTemporal>().unwrap(),
+            home.runtime()
+                .admit_program_operation::<AmendTemporal>()
+                .unwrap(),
         )
         .unwrap()
 }

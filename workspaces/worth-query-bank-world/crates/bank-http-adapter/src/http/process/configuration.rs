@@ -1,7 +1,3 @@
-#![allow(
-    clippy::result_large_err,
-    reason = "A refused process configuration hands back the original Home owner without allocating on failure"
-)]
 use std::time::Duration;
 use std::{net::SocketAddr, sync::Arc};
 
@@ -52,11 +48,11 @@ pub enum BankHttpProcessConfigurationError {
     Identity(AuthentikBankIdentityBuildError),
     Home(Box<bank_server::BankHomeOpenRefused>),
     Authentication {
-        runtime: bank_server::BankIdentityRuntime,
+        runtime: Box<bank_server::BankIdentityRuntime>,
         denial: bank_server::BankAuthenticationBoundaryBuildError,
     },
     ExternalRail {
-        identity: AuthentikBankIdentity,
+        identity: Box<AuthentikBankIdentity>,
         denial: bank_server::BankExternalEffectTransportDenial,
     },
 }
@@ -93,7 +89,10 @@ impl BankHttpProcessConfiguration {
                     BankProcessRailTransport::connected_to(address),
                 ))
         {
-            return Err(BankHttpProcessConfigurationError::ExternalRail { identity, denial });
+            return Err(BankHttpProcessConfigurationError::ExternalRail {
+                identity: Box::new(identity),
+                denial,
+            });
         }
         Ok(identity)
     }

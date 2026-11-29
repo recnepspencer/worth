@@ -85,12 +85,7 @@ fn write_ready_atomic(ready: &Path, payload: &[u8]) {
     std::fs::rename(&tmp, ready).expect("atomically publish kill readiness marker");
 }
 
-pub(super) fn spawn_and_kill_child(
-    world: &World,
-    mode: &str,
-    key: u64,
-    callback_file: Option<&Path>,
-) -> Vec<u8> {
+pub(super) fn spawn_and_kill_child(world: &World, mode: &str, key: u64, callback_file: Option<&Path>) -> Vec<u8> {
     let marker_dir = std::env::temp_dir().join(format!(
         "worth-bank-kill-{}-{}-{}",
         std::process::id(),
@@ -138,7 +133,6 @@ pub(super) fn assert_unresolved_unknown(opened: &Opened, correlation: &[u8; 32],
     let custody = opened
         .home
         .runtime()
-        .runtime()
         .durable_dispatch_custody(correlation)
         .unwrap_or_else(|| panic!("{label}: custody must exist after reopen"));
     assert_eq!(
@@ -156,13 +150,8 @@ fn authentic_callback_completes_killed_dispatch_and_duplicate_delivery_across_ki
     let execution = checkpoint_capture::ExecutionRequest::leased(&lease);
     let mut world = World::new();
     let key = 9511_u64;
-    let info: ChildDispatchInfo = serde_json::from_slice(&spawn_and_kill_child(
-        &world,
-        "dispatch:lost-response",
-        key,
-        None,
-    ))
-    .unwrap();
+    let info: ChildDispatchInfo =
+        serde_json::from_slice(&spawn_and_kill_child(&world, "dispatch:lost-response", key, None)).unwrap();
     let body = world.callback.receive(&world.capture_loop.blocking);
     let cb_file = std::env::temp_dir().join(format!("worth-bank-cb-{}.bin", std::process::id()));
     std::fs::write(&cb_file, &body).unwrap();
@@ -184,7 +173,6 @@ fn authentic_callback_completes_killed_dispatch_and_duplicate_delivery_across_ki
     let dup = reopened
         .home
         .runtime()
-        .runtime()
         .receive_inbound_occurrence(&reopened.verifier, &body, &request_scope())
         .unwrap();
     assert_eq!(dup.posture(), WorthQueryInboundReceiptPosture::AlreadyCompleted);
@@ -193,7 +181,6 @@ fn authentic_callback_completes_killed_dispatch_and_duplicate_delivery_across_ki
     reopened.maintain();
     let terminal = reopened
         .home
-        .runtime()
         .runtime()
         .observe_inbound_terminal(&reopened.verifier, info.correlation)
         .unwrap();
@@ -213,8 +200,7 @@ fn r14_kill_then_rail_restart_with_lost_state_never_claims_completion() {
     let mut world = World::new();
     let key = 9521_u64;
     let info: ChildDispatchInfo =
-        serde_json::from_slice(&spawn_and_kill_child(&world, "dispatch:succeed", key, None))
-            .unwrap();
+        serde_json::from_slice(&spawn_and_kill_child(&world, "dispatch:succeed", key, None)).unwrap();
     let rc = rail_correlation(&info.correlation);
     // Prove the original rail completed this exact correlation before losing state.
     assert_eq!(world.capture_loop.ledger_status(&rc), LedgerStatus::Completed);
@@ -235,14 +221,18 @@ fn r14_kill_then_rail_restart_with_lost_state_never_claims_completion() {
     assert!(reopened
         .home
         .runtime()
-        .runtime()
         .observe_inbound_terminal(&reopened.verifier, info.correlation)
         .is_none());
     let handle = reopened.recover(notice(key), key);
     let disposition = reopened.admitted(notice(key), key, |phase, admission, _, _| {
-        let rt = reopened.home.runtime().runtime();
-        let err = rt.settle_recorded_recovery_completion(phase, handle, admission).unwrap_err();
-        assert_eq!(err.kind(), WorthQueryRecoveryHandleDenialKind::UnresolvedExternalPosture);
+        let rt = reopened.home.runtime();
+        let err = rt
+            .settle_recorded_recovery_completion(phase, handle, admission)
+            .unwrap_err();
+        assert_eq!(
+            err.kind(),
+            WorthQueryRecoveryHandleDenialKind::UnresolvedExternalPosture
+        );
         let retained = err.into_parts().1.expect("claim retained");
         let auth = rt.admit_recovery_effect_authority(&retained, admission).unwrap();
         let reconcile = reconcile_recovery_handle(phase, retained, &auth).unwrap();
@@ -258,7 +248,6 @@ fn r14_kill_then_rail_restart_with_lost_state_never_claims_completion() {
         reopened.admitted(notice(key), key, |phase, admission, binding, _| {
             reopened
                 .home
-                .runtime()
                 .runtime()
                 .resolve_admitted_recovery_claim_status(phase, admission, binding)
                 .unwrap()
@@ -281,7 +270,9 @@ fn r14_kill_then_rail_restart_with_lost_state_never_claims_completion() {
 
 #[test]
 fn bank_kill_seam_child() {
-    let Ok(mode) = std::env::var(ENV_MODE) else { return; };
+    let Ok(mode) = std::env::var(ENV_MODE) else {
+        return;
+    };
     worth_execution::run_with_execution_stack(move || {
         let location = PathBuf::from(std::env::var_os(ENV_HOME).unwrap());
         let rail_addr = std::env::var(ENV_RAIL).unwrap().parse().unwrap();
@@ -298,7 +289,6 @@ fn bank_kill_seam_child() {
             let rx = opened
                 .home
                 .runtime()
-                .runtime()
                 .receive_inbound_occurrence(&opened.verifier, &body, &request_scope())
                 .unwrap();
             assert_eq!(rx.posture(), WorthQueryInboundReceiptPosture::Performed);
@@ -310,7 +300,6 @@ fn bank_kill_seam_child() {
             let terminal = opened
                 .home
                 .runtime()
-                .runtime()
                 .observe_inbound_terminal(&opened.verifier, corr)
                 .unwrap();
             let info = ChildInboundInfo {
@@ -321,7 +310,6 @@ fn bank_kill_seam_child() {
             opened.admitted(notice(key), key, |phase, admission, _, _| {
                 opened
                     .home
-                    .runtime()
                     .runtime()
                     .settle_recorded_recovery_completion(phase, handle, admission)
                     .unwrap();
@@ -337,7 +325,11 @@ fn bank_kill_seam_child() {
             "dispatch:succeed" => (FaultScript::Succeed, Duration::from_secs(5), false),
             "dispatch:lost-response" => (FaultScript::CommitThenLoseResponse, Duration::from_secs(5), false),
             "dispatch:dup-ack" => (FaultScript::DuplicateAcknowledgement, Duration::from_secs(5), false),
-            "dispatch:timeout" => (FaultScript::CompleteAfterDelay { delay_millis: 250 }, Duration::from_millis(10), false),
+            "dispatch:timeout" => (
+                FaultScript::CompleteAfterDelay { delay_millis: 250 },
+                Duration::from_millis(10),
+                false,
+            ),
             "dispatch:disappear" => (FaultScript::DisappearMidDispatch, Duration::from_secs(5), false),
             "dispatch:reject" => (FaultScript::Succeed, Duration::from_secs(5), true),
             other => panic!("unknown bank kill mode: {other}"),

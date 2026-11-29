@@ -1,5 +1,6 @@
 //! The existing capability owner admits action, model, currentness and disclosure.
 use super::{grants::*, *};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub(super) fn definition(
 ) -> ApplicationCapabilityContract<Schema, ReadDomain, InspectDomain, ReadAccess> {
     let path = ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
@@ -12,34 +13,30 @@ pub(super) fn definition(
         Grant::reference(),
     )
     .target(ApplicationCapabilityTargetDefinition::new(
-        ApplicationCapabilityValueBinding::new(GrantAction::at("GrantAction"), encoded(1)).unwrap(),
+        ApplicationCapabilityValueBinding::new(select_field::<_, _, _, u64, _, _>(ProposalRecords, Grant, crate::proposal_acceptance::schema::storage_model::GrantFacts, "GrantAction"), encoded(1)).unwrap(),
         ApplicationCapabilityRelationBinding::from_reference(GrantResource::reference()),
         ApplicationCapabilityRelationDimension::not_applicable(),
-        ApplicationCapabilityFieldDimension::bound(GrantDisclosure::at("GrantDisclosure")).unwrap(),
-        ApplicationCapabilityValueBinding::new(GrantPurpose::at("GrantPurpose"), encoded(1))
+        ApplicationCapabilityFieldDimension::bound(select_field::<_, _, _, u64, _, _>(ProposalRecords, Grant, crate::proposal_acceptance::schema::storage_model::GrantFacts, "GrantDisclosure")).unwrap(),
+        ApplicationCapabilityValueBinding::new(select_field::<_, _, _, u64, _, _>(ProposalRecords, Grant, crate::proposal_acceptance::schema::storage_model::GrantFacts, "GrantPurpose"), encoded(1))
             .unwrap(),
     ))
     .constraints(ApplicationCapabilityConstraintDefinition::new(
         ApplicationCapabilityMagnitudeDimension::not_applicable(),
         ApplicationCapabilityCardinalityDimension::One,
         ApplicationCapabilityCurrentnessDefinition::new(
-            ApplicationCapabilityValueBinding::new(GrantStatus::at("GrantStatus"), encoded(1))
+            ApplicationCapabilityValueBinding::new(select_field::<_, _, _, u64, _, _>(ProposalRecords, Grant, crate::proposal_acceptance::schema::storage_model::GrantFacts, "GrantStatus"), encoded(1))
                 .unwrap(),
             ApplicationCapabilityWorkflowDefinition::new(
-                ApplicationCapabilityFieldBinding::from_reference(GrantScope::at("GrantScope"))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, String, _, _>(ProposalRecords, Grant, crate::proposal_acceptance::schema::storage_model::GrantFacts, "GrantScope"))
                     .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(ModelName::at("ModelName"))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, String, _, _>(ProposalRecords, Model, crate::proposal_acceptance::schema::storage_model::ModelFacts, "ModelName"))
                     .unwrap(),
             ),
             ApplicationCapabilityValidityDefinition::new(
                 ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                ApplicationCapabilityFieldBinding::from_reference(GrantNotBefore::at(
-                    "GrantNotBefore",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(ProposalRecords, Grant, crate::proposal_acceptance::schema::storage_model::GrantFacts, "GrantNotBefore"))
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(GrantNotAfter::at(
-                    "GrantNotAfter",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(ProposalRecords, Grant, crate::proposal_acceptance::schema::storage_model::GrantFacts, "GrantNotAfter"))
                 .unwrap(),
             ),
         ),
@@ -49,7 +46,7 @@ pub(super) fn definition(
         ApplicationCapabilityRelationBinding::from_reference(GrantParent::reference()),
         ApplicationCapabilityRelationBinding::from_reference(GrantGrantor::reference()),
         ApplicationCapabilityRelationBinding::from_reference(GrantGrantee::reference()),
-        ApplicationCapabilityFieldBinding::from_reference(GrantDepth::at("GrantDepth")).unwrap(),
+        ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(ProposalRecords, Grant, crate::proposal_acceptance::schema::storage_model::GrantFacts, "GrantDepth")).unwrap(),
         ReadProvenance::reference(),
     ))
     .composition(ApplicationCapabilityComposition::new(
@@ -70,7 +67,7 @@ pub(super) fn definition(
             ApplicationCapabilityDisclosureRule::permit([
                 ApplicationCapabilityScopeGuard::requiring([
                     ApplicationCapabilityAcceptedValues::one_of(
-                        GrantDisclosure::at("GrantDisclosure"),
+                        select_field::<_, _, _, u64, _, _>(ProposalRecords, Grant, crate::proposal_acceptance::schema::storage_model::GrantFacts, "GrantDisclosure"),
                         [encoded(1)],
                     )
                     .unwrap(),

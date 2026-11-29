@@ -3,10 +3,11 @@
 use super::schema::*;
 use worth_foundational::facade::WorthValue;
 use worth_query_decl::facade::application_identity::ApplicationIdentityNamespace;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
-    application_query::*, worth_query_application_query,
-    worth_query_identity, worth_query_identity_namespace, worth_query_portable_type,
-    worth_query_query_binding, worth_query_structured_value_binding,
+    application_query::*, worth_query_application_query, worth_query_identity,
+    worth_query_identity_namespace, worth_query_portable_type, worth_query_query_binding,
+    worth_query_structured_value_binding,
 };
 use worth_query_host::facade::primary_graph::*;
 
@@ -46,16 +47,28 @@ worth_query_portable_type!(ArchivedSlot => worth_query_identity!(READ, slot "arc
 worth_query_portable_type!(PinnedSlot => worth_query_identity!(READ, slot "pinned"));
 
 fn key() -> ApplicationQueryResultFieldRef<TaskQuery, KeySlot, Schema, TaskKey> {
-    ApplicationQueryResultFieldRef::new("key", TaskKey::at("TaskKey"))
+    ApplicationQueryResultFieldRef::new(
+        "key",
+        select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"),
+    )
 }
 fn title() -> ApplicationQueryResultFieldRef<TaskQuery, TitleSlot, Schema, Title> {
-    ApplicationQueryResultFieldRef::new("title", Title::at("Title"))
+    ApplicationQueryResultFieldRef::new(
+        "title",
+        select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Title"),
+    )
 }
 fn archived() -> ApplicationQueryResultFieldRef<TaskQuery, ArchivedSlot, Schema, Archived> {
-    ApplicationQueryResultFieldRef::new("archived", Archived::at("Archived"))
+    ApplicationQueryResultFieldRef::new(
+        "archived",
+        select_field::<_, _, _, bool, _, _>(Board, Task, TaskFacts, "Archived"),
+    )
 }
 fn pinned() -> ApplicationQueryResultFieldRef<TaskQuery, PinnedSlot, Schema, Pinned> {
-    ApplicationQueryResultFieldRef::new("pinned", Pinned::at("Pinned"))
+    ApplicationQueryResultFieldRef::new(
+        "pinned",
+        select_field::<_, _, _, bool, _, _>(Board, Task, TaskFacts, "Pinned"),
+    )
 }
 
 pub fn definition() -> ApplicationQueryDefinitionBuilder<Schema, TaskQuery, (), TaskRow, Task> {
@@ -96,5 +109,5 @@ worth_query_query_binding!(pub ReadBinding for ReadTask, schema Schema, context 
     identity worth_query_identity!(READ, binding), input RequestBinding, query TaskQuery,
     parameters ParametersBinding => |_: &ReadTask| ApplicationQueryParameterSet::new(),
     result RowBinding,
-    scope TaskKey, field TaskKey::at("TaskKey"), value read_scope, limits results 4
+    scope TaskKey, field select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"), value read_scope, limits results 4
 );

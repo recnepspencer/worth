@@ -2,6 +2,7 @@
 pub use super::super::declaration::*;
 use super::encoded;
 pub use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub fn read<C: ReadCapability, O>(
     cap: ApplicationCapabilityRef<DocumentRetentionSchema, C>,
     op: ApplicationOperationRef<DocumentRetentionSchema, O, WorkflowReadInput>,
@@ -26,25 +27,25 @@ where
 {
     ApplicationCapabilityContractBuilder::new(cap,op,WorkflowAuthoringGrant::reference())
     .target(ApplicationCapabilityTargetDefinition::new(
-        ApplicationCapabilityValueBinding::new(WorkflowGrantActionField::at("WorkflowGrantActionField"),encoded(action.to_owned())).unwrap(),
+        ApplicationCapabilityValueBinding::new(select_field::<_, _, _, String, _, _>(WorkflowGrants, WorkflowAuthoringGrant, WorkflowAuthoringGrantFacts, "WorkflowGrantActionField"),encoded(action.to_owned())).unwrap(),
         ApplicationCapabilityRelationBinding::from_reference(WorkflowGrantResource::reference()),
         ApplicationCapabilityRelationDimension::not_applicable(),ApplicationCapabilityFieldDimension::not_applicable(),
-        ApplicationCapabilityValueBinding::new(WorkflowGrantPurposeField::at("WorkflowGrantPurposeField"),encoded("reviewed-document".to_owned())).unwrap()))
+        ApplicationCapabilityValueBinding::new(select_field::<_, _, _, String, _, _>(WorkflowGrants, WorkflowAuthoringGrant, WorkflowAuthoringGrantFacts, "WorkflowGrantPurposeField"),encoded("reviewed-document".to_owned())).unwrap()))
     .constraints(ApplicationCapabilityConstraintDefinition::new(
         ApplicationCapabilityMagnitudeDimension::not_applicable(),ApplicationCapabilityCardinalityDimension::One,
         ApplicationCapabilityCurrentnessDefinition::new(
-            ApplicationCapabilityValueBinding::new(WorkflowGrantStatusField::at("WorkflowGrantStatusField"),encoded("active".to_owned())).unwrap(),
+            ApplicationCapabilityValueBinding::new(select_field::<_, _, _, String, _, _>(WorkflowGrants, WorkflowAuthoringGrant, WorkflowAuthoringGrantFacts, "WorkflowGrantStatusField"),encoded("active".to_owned())).unwrap(),
             ApplicationCapabilityWorkflowDefinition::new(
-                ApplicationCapabilityFieldBinding::from_reference(WorkflowGrantWorkflowField::at("WorkflowGrantWorkflowField")).unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(DocumentIdentityField::at("DocumentIdentityField")).unwrap()),
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, String, _, _>(WorkflowGrants, WorkflowAuthoringGrant, WorkflowAuthoringGrantFacts, "WorkflowGrantWorkflowField")).unwrap(),
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, String, _, _>(super::super::super::record_history::RetentionModel, Document, super::super::super::record_history::DocumentFacts, "DocumentIdentityField")).unwrap()),
             ApplicationCapabilityValidityDefinition::new(ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                ApplicationCapabilityFieldBinding::from_reference(WorkflowGrantNotBeforeField::at("WorkflowGrantNotBeforeField")).unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(WorkflowGrantNotAfterField::at("WorkflowGrantNotAfterField")).unwrap())),WorkflowReadContext::reference()))
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(WorkflowGrants, WorkflowAuthoringGrant, WorkflowAuthoringGrantFacts, "WorkflowGrantNotBeforeField")).unwrap(),
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(WorkflowGrants, WorkflowAuthoringGrant, WorkflowAuthoringGrantFacts, "WorkflowGrantNotAfterField")).unwrap())),WorkflowReadContext::reference()))
     .delegation(ApplicationCapabilityDelegationDefinition::new(
         ApplicationCapabilityRelationBinding::from_reference(WorkflowGrantParent::reference()),
         ApplicationCapabilityRelationBinding::from_reference(WorkflowGrantGrantor::reference()),
         ApplicationCapabilityRelationBinding::from_reference(WorkflowGrantGrantee::reference()),
-        ApplicationCapabilityFieldBinding::from_reference(WorkflowGrantDelegationLimitField::at("WorkflowGrantDelegationLimitField")).unwrap(),WorkflowReadProvenance::reference()))
+        ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(WorkflowGrants, WorkflowAuthoringGrant, WorkflowAuthoringGrantFacts, "WorkflowGrantDelegationLimitField")).unwrap(),WorkflowReadProvenance::reference()))
     .composition(super::super::contract::composition())
     .elevation(ApplicationCapabilityElevationRule::not_applicable()).build()
 }

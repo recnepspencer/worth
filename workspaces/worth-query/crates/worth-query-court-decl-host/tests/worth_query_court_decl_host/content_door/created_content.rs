@@ -1,5 +1,7 @@
 //! A declared original output lends content after its live field has changed.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{application_aftermath::*, application_query::*};
 #[derive(Clone, Debug, WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
@@ -17,8 +19,19 @@ impl ApplicationDeclaredOperation<Schema> for Create {
         schema: ApplicationSchemaDeclarationBuilder<Schema>,
     ) -> ApplicationSchemaDeclarationBuilder<Schema> {
         shared_reads::create(schema)
-            .operation_write(Self::reference(), Key::at("Key"))
-            .operation_write(Self::reference(), Values::at("Values"))
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, String, _, _>(ContentModel, Record, super::Identity, "Key"),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, <Values as RecordSelection>::Value, _, _>(
+                    ContentModel,
+                    Record,
+                    Samples,
+                    "Values",
+                ),
+            )
             .operation_create(Self::reference(), Record::reference())
             .operation_link(Self::reference(), ContainsSamples::reference())
     }
@@ -44,7 +57,7 @@ worth_query_mutation_binding!(pub Binding for Issue,schema Schema,
  idempotency String,identity "created-content.key.v1",decision WorthQueryInvariantMutationTarget<Schema,Record>,denial operation::DenialBinding,
  handler identity "created-content.handler.v1",program required,outputs Outputs,
  principal Actor,mapping Mapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,
- scope Key, field Key::at("Key"),value scope,
+ scope Key, field select_field::<_, _, _, String, _, _>(ContentModel, Record, super::Identity, "Key"),value scope,
 );
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {
@@ -52,9 +65,13 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Issue,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Record>, HandlerFailure<operation::Denial>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Record>, HandlerFailure<operation::Denial>>
+    {
         let result = reader
-            .resolve_entity(Key::at("Key"), "record".to_owned())
+            .resolve_entity(
+                select_field::<_, _, _, String, _, _>(ContentModel, Record, super::Identity, "Key"),
+                "record".to_owned(),
+            )
             .and_then(|root| {
                 if input.key == "undeclared-content-read" {
                     reader
@@ -86,7 +103,16 @@ impl OperationHandler<Schema, Binding> for Handler {
                 )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&child, Key::at("Key"), input.key.clone())
+                .initialize_field(
+                    &child,
+                    select_field::<_, _, _, String, _, _>(
+                        ContentModel,
+                        Record,
+                        super::Identity,
+                        "Key",
+                    ),
+                    input.key.clone(),
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             let grid = codec::Grid {
                 rows: 1,
@@ -121,12 +147,21 @@ impl OperationHandler<Schema, Binding> for Handler {
 
 pub struct RegisterCreation;
 
-impl worth_query_decl::facade::application_schema::fragment::Registration<Schema> for RegisterCreation {
+impl worth_query_decl::facade::application_schema::fragment::Registration<Schema>
+    for RegisterCreation
+{
     fn register(
         schema: ApplicationSchemaDeclarationBuilder<Schema>,
-    ) -> Result<ApplicationSchemaDeclarationBuilder<Schema>, ApplicationSchemaDeclarationDenial> {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<Schema>, ApplicationSchemaDeclarationDenial>
+    {
         Ok(schema
-            .declared_operation(Create::reference().definition().no_external_effect().no_aftermath().finish())
+            .declared_operation(
+                Create::reference()
+                    .definition()
+                    .no_external_effect()
+                    .no_aftermath()
+                    .finish(),
+            )
             .application_mutation_binding::<Binding>())
     }
 }

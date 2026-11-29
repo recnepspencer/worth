@@ -1,5 +1,6 @@
 //! Producer input is an ordinary admitted Directory read, independent of payload.
 use super::super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_query::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 pub(in super::super) mod operation;
@@ -24,10 +25,26 @@ pub struct NoteSlot;
 worth_query_portable_type!(IdentitySlot => "maintained-generated.directory-identity.v1");
 worth_query_portable_type!(NoteSlot => "maintained-generated.directory-note.v1");
 fn identity() -> ApplicationQueryResultFieldRef<Query, IdentitySlot, Catalog, DirectoryIdentity> {
-    ApplicationQueryResultFieldRef::new("directory", DirectoryIdentity::at("DirectoryIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "directory",
+        select_field::<_, _, _, String, _, _>(
+            CatalogRecords,
+            Directory,
+            DirectoryFacts,
+            "DirectoryIdentity",
+        ),
+    )
 }
 fn note() -> ApplicationQueryResultFieldRef<Query, NoteSlot, Catalog, DirectoryNote> {
-    ApplicationQueryResultFieldRef::new("note", DirectoryNote::at("DirectoryNote"))
+    ApplicationQueryResultFieldRef::new(
+        "note",
+        select_field::<_, _, _, String, _, _>(
+            CatalogRecords,
+            Directory,
+            DirectoryFacts,
+            "DirectoryNote",
+        ),
+    )
 }
 pub fn definition() -> ApplicationQueryDefinitionBuilder<Catalog, Query, Parameters, Row, Directory>
 {
@@ -70,5 +87,5 @@ worth_query_query_binding!(pub Binding for ReadDirectory, schema Catalog,
     result ResultBinding, principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value scope, limits results 1
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value scope, limits results 1
 );

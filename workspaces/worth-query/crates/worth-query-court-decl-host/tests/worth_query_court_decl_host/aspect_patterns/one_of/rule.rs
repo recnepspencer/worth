@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 #[derive(Clone, Debug, PartialEq, Eq, WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
 pub enum Refusal {
@@ -46,18 +47,45 @@ pub fn resolve(
     resolver: &WorthQueryApplicationInvariantSchemaResolver<'_, Schema>,
 ) -> Result<Rule, String> {
     Ok(Rule {
-        key: resolver.typed_field(Key::at("Key")).ok_or("key")?,
+        key: resolver
+            .typed_field(select_field::<_, _, _, String, _, _>(
+                PatternModel,
+                Record,
+                Identity,
+                "Key",
+            ))
+            .ok_or("key")?,
         first: resolver
-            .typed_field(FirstValue::at("FirstValue"))
+            .typed_field(select_field::<_, _, _, u64, _, _>(
+                PatternModel,
+                Record,
+                First,
+                "FirstValue",
+            ))
             .ok_or("first")?,
         second: resolver
-            .typed_field(SecondValue::at("SecondValue"))
+            .typed_field(select_field::<_, _, _, u64, _, _>(
+                PatternModel,
+                Record,
+                Second,
+                "SecondValue",
+            ))
             .ok_or("second")?,
         required: resolver
-            .typed_field(SecondRequired::at("SecondRequired"))
+            .typed_field(select_field::<_, _, _, u64, _, _>(
+                PatternModel,
+                Record,
+                Second,
+                "SecondRequired",
+            ))
             .ok_or("required")?,
         third: resolver
-            .typed_field(ThirdValue::at("ThirdValue"))
+            .typed_field(select_field::<_, _, _, u64, _, _>(
+                PatternModel,
+                Record,
+                Third,
+                "ThirdValue",
+            ))
             .ok_or("third")?,
     })
 }

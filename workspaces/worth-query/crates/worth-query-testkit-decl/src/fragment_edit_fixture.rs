@@ -1,6 +1,5 @@
 //! An optional row with independently protected and editable columns.
 use super::fragment_fixture::*;
-use worth_query_decl::facade::application_schema::fragment::select_field;
 
 pub struct MixedNote;
 impl Aspect for MixedNote {

@@ -6,6 +6,8 @@ use catalog::generated::{
     readiness::{binding, contract, ReadyNode},
 };
 use catalog::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::{application_contribution::*, declaration::application_schema::*};
 pub struct Readiness;
 impl WorthQueryApplicationConditionalBinding<Catalog> for Readiness {
@@ -48,7 +50,7 @@ impl WorthQueryApplicationConditionalBinding<Catalog> for Readiness {
             .delivery_ordinal(
                 installation.installed_schema(),
                 node.declaration(),
-                ItemName::at("ItemName"),
+                select_field::<_, _, _, <ItemName as RecordSelection>::Value, _, _>(crate::application_invariant_acceptance::managed_index::maintained::schema::CatalogRecords, crate::application_invariant_acceptance::managed_index::maintained::schema::Item, crate::application_invariant_acceptance::managed_index::maintained::schema::ItemFacts, "ItemName"),
             )
             .unwrap();
         installation.bind_output_readiness::<Producer, _, _, _, _, _, _>(node, ordinal)

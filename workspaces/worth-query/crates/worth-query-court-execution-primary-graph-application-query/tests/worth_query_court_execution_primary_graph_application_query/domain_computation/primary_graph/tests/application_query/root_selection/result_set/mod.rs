@@ -1,4 +1,5 @@
 use crate::domain_computation::primary_graph::tests::application_query::root_selection::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 #[test]
 fn empty_path_union_stales_when_a_matching_edge_is_inserted() {
@@ -33,7 +34,7 @@ fn empty_path_union_stales_when_a_matching_edge_is_inserted() {
                 .selected_product(&(phase).test_host_request_for_test())
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     "open".to_string(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

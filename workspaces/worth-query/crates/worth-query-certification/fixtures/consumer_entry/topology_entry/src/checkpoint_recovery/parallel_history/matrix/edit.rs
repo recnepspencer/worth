@@ -2,6 +2,7 @@
 use super::application::*;
 use crate::principal::*;
 use std::marker::PhantomData;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 use worth_query_decl::facade::{
     application_operation::*, application_schema::*, worth_query_operation,
@@ -38,7 +39,6 @@ pub struct Decision<S> {
     revision: u64,
 }
 impl<S: SchemaBinding> ApplicationMutationBinding<S> for Binding<S> {
-
     type Input = Input;
     type InputBinding = InputBinding;
     type Result = Outcome;
@@ -61,7 +61,7 @@ impl<S: SchemaBinding> ApplicationMutationBinding<S> for Binding<S> {
     const IDEMPOTENCY_IDENTITY: &'static str = "matrix.edit.apply.command";
 
     fn scope_field() -> NodeKey {
-        NodeKey::at("NodeKey")
+        select_field::<_, _, _, String, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         S,
@@ -80,7 +80,10 @@ impl<S: SchemaBinding> ApplicationMutationIntent<S> for Input {
         self
     }
     fn scope_binding(&self) -> Scope {
-        Scope::new(NodeKey::at("NodeKey"), format!("member-{:03}", self.key))
+        Scope::new(
+            select_field::<_, _, _, String, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey"),
+            format!("member-{:03}", self.key),
+        )
     }
 }
 
@@ -97,9 +100,17 @@ impl OperationHandler<Schema, Binding<Schema>> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding<Schema>>,
     ) -> Result<Decision<Schema>, HandlerFailure<Denied>> {
         let node = reader
-            .resolve_entity(NodeKey::at("NodeKey"), format!("member-{:03}", input.key))
+            .resolve_entity(
+                select_field::<_, _, _, String, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey"),
+                format!("member-{:03}", input.key),
+            )
             .unwrap();
-        let _previous = reader.field(&node, Revision::at("Revision")).unwrap();
+        let _previous = reader
+            .field(
+                &node,
+                select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Revision"),
+            )
+            .unwrap();
         Ok(Decision {
             target: reader.mutation_target(&node).unwrap(),
             revision: input.revision,
@@ -114,7 +125,11 @@ impl OperationHandler<Schema, Binding<Schema>> for Handler {
     ) -> Result<Outcome, HandlerFailure<Denied>> {
         let node = writer.projected_entity(&decision.target).unwrap();
         writer
-            .write_field(&node, Revision::at("Revision"), decision.revision)
+            .write_field(
+                &node,
+                select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Revision"),
+                decision.revision,
+            )
             .unwrap();
         Ok(Outcome {
             revision: decision.revision,
@@ -133,8 +148,17 @@ pub fn declare<S: SchemaBinding>(
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 4096)
         .operation_read_entity(op, Node::reference())
-        .operation_read_field(op, NodeKey::at("NodeKey"))
-        .operation_read_field(op, Revision::at("Revision"))
-        .operation_write(op, Revision::at("Revision"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey"),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Revision"),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Revision"),
+        )
         .application_mutation_binding::<Binding<S>>()
 }

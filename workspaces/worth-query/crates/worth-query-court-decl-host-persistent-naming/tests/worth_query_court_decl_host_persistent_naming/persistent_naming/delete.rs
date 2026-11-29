@@ -1,5 +1,6 @@
 //! An authored deletion retires one named member through the ordinary lane.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 #[derive(Clone, Debug, WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
 pub struct Intent {
@@ -7,7 +8,7 @@ pub struct Intent {
 }
 worth_query_structured_value_binding!(pub Input for Intent { identity: "persistent-naming.delete-member.v1" });
 worth_query_operation!(pub DeleteMember for Schema, input Input; access {
-    read_entities: [Model, Member]; read_fields: [ModelKey::at("ModelKey"), MemberKey::at("MemberKey")]; deletes: [Member];
+    read_entities: [Model, Member]; read_fields: [ModelFactsRow::select_modelkey(), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey")]; deletes: [Member];
 });
 fn scope(_: &Intent) -> String {
     "a".into()
@@ -17,7 +18,7 @@ worth_query_mutation_binding!(pub Binding for Intent, schema Schema,
     idempotency String, identity "persistent-naming.delete-member.v1", decision WorthQueryInvariantMutationTarget<Schema, Member>, denial edit::DenialBinding,
     handler identity "persistent-naming.delete-member.v1", program required, outputs NoApplicationMutationOutputs,
     principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope ModelKey, field ModelKey::at("ModelKey"), value scope,
+    scope ModelKey, field ModelFactsRow::select_modelkey(), value scope,
 );
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {
@@ -25,9 +26,13 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Intent,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Member>, HandlerFailure<edit::Denial>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Member>, HandlerFailure<edit::Denial>>
+    {
         let result = reader
-            .resolve_entity(MemberKey::at("MemberKey"), input.key.clone())
+            .resolve_entity(
+                select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"),
+                input.key.clone(),
+            )
             .and_then(|member| {
                 reader.entity(&member, Member::reference())?;
                 reader.mutation_target(&member)
@@ -48,7 +53,9 @@ impl OperationHandler<Schema, Binding> for Handler {
             .and_then(|member| writer.delete_entity(Member::reference(), &member));
         match result {
             Ok(()) => Ok(edit::Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

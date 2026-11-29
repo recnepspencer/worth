@@ -1,3 +1,4 @@
+use bank_domain::schema::{DeathNotice, DeathNoticeRecord, EstateRecords};
 use bank_domain::{
     estate::{DeathNoticeStatus, EstateAction},
     schema::{
@@ -6,6 +7,7 @@ use bank_domain::{
         NotifyEstateDeathMutationBinding,
     },
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::primary_graph::{
     CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
 };
@@ -41,7 +43,9 @@ impl OperationHandler<BankSchema, NotifyEstateDeathMutationBinding> for NotifyEs
             command,
         ) {
             Ok(()) => Ok(*input),
-            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial))),
+            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                denial,
+            ))),
         }
     }
 
@@ -57,20 +61,34 @@ impl OperationHandler<BankSchema, NotifyEstateDeathMutationBinding> for NotifyEs
             Err(_) => return Err(HandlerFailure::Domain(EstateMutationDenial::InputVariant)),
         };
         let notice = match candidate.resolve_entity(
-            DeathNoticeIdentityField::at("DeathNoticeIdentityField"),
+            select_field::<_, _, _, <DeathNoticeIdentityField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                DeathNotice,
+                DeathNoticeRecord,
+                "DeathNoticeIdentityField",
+            ),
             command.notice,
         ) {
             Ok(notice) => notice,
             Err(denial) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    denial,
+                )))
             }
         };
         if let Err(denial) = candidate.write_field(
             &notice,
-            DeathNoticeStatusField::at("DeathNoticeStatusField"),
+            select_field::<_, _, _, <DeathNoticeStatusField as RecordSelection>::Value, _, _>(
+                EstateRecords,
+                DeathNotice,
+                DeathNoticeRecord,
+                "DeathNoticeStatusField",
+            ),
             DeathNoticeStatus::NotificationRequested,
         ) {
-            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                denial,
+            )));
         }
         if let Err(denial) = candidate.emit_external(
             EstateDeathNotificationEffect::reference(),
@@ -80,7 +98,9 @@ impl OperationHandler<BankSchema, NotifyEstateDeathMutationBinding> for NotifyEs
                 command.subject,
             ),
         ) {
-            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                denial,
+            )));
         }
         Ok(EstateMutationResult {
             estate: command.estate,

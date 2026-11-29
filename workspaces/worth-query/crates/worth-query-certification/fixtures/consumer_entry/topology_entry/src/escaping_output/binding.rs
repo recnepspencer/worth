@@ -2,6 +2,7 @@
 use super::*;
 use worth_foundational::facade::{BoundaryProtocolIdentity, BoundaryProtocolVersion};
 use worth_query_consumer_values::{PlanarAdjustmentResult, PlanarMutationDenial};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     worth_query_effect, worth_query_operation, worth_query_operation_creates,
     worth_query_operation_emits, worth_query_operation_links, worth_query_operation_reads,
@@ -73,7 +74,7 @@ impl<S: TopologySchemaBinding> ApplicationMutationBinding<S> for EscapingPlanarB
     const IDEMPOTENCY_IDENTITY: &'static str =
         "worth.query.certification.escaping-planar-command.v1";
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         S,
@@ -92,6 +93,9 @@ impl<S: TopologySchemaBinding> ApplicationMutationIntent<S> for EscapingPlanarIn
         self
     }
     fn scope_binding(&self) -> PlanarMutationScope {
-        PlanarMutationScope::new(BodyKey::at("BodyKey"), self.0.scope_key.clone())
+        PlanarMutationScope::new(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.0.scope_key.clone(),
+        )
     }
 }

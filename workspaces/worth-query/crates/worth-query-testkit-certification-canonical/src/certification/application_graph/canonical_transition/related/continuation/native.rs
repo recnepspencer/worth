@@ -1,4 +1,5 @@
 //! Native continuation runs under a descendant of the original admitted request.
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use super::super::{host, journey, page_query, query, schema::*};
 pub use worth_query_testkit_document_retention::facade::document_retention_model::operator_identity::authenticate_operator;
 pub use std::num::NonZeroUsize;
@@ -48,7 +49,12 @@ pub fn resume(
             let root = selected
                 .resolve_entity(
                     &phase,
-                    DerivedIdentityField::at("DerivedIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        StorageModel,
+                        Derived,
+                        DerivedFacts,
+                        "DerivedIdentityField",
+                    ),
                     "derived-report".to_owned(),
                     scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,

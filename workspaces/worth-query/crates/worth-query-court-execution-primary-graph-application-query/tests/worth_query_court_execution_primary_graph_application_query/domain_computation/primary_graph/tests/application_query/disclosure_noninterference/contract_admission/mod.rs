@@ -1,6 +1,7 @@
 pub use std::num::NonZeroUsize;
 pub use std::time::Duration;
 pub use std::time::UNIX_EPOCH;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 pub use worth_foundational::facade::AspectMask;
 pub use worth_foundational::facade::CanonicalFieldPath;
@@ -44,7 +45,7 @@ pub struct AdmissionContext {
 #[test]
 fn contract_incompatible_projection_mask_denies_before_result_construction() {
     let context = admission_context();
-    let field = AccountLabel::at("AccountLabel");
+    let field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
     let field_key = FieldKey::new(field.field()).unwrap();
     let selector = ApplicationQueryDisclosureSelector::InternalField {
         entity: field.entity().to_owned(),
@@ -366,7 +367,7 @@ pub fn admission_context() -> AdmissionContext {
                 .expect("the selected product branch remains admitted")
                 .resolve_entity(
                     &phase_custody.phase_for_application_for_test(&world.application),
-                    AccountIdentity::at("AccountIdentity"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"),
                     "account-1".to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

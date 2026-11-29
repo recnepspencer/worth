@@ -1,4 +1,5 @@
 //! Install the complete grant contract; no test-issued authorization objects.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::*;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::declared_queries::capability::declarations::*;
 use worth_query_declaration::facade::application_capability::*;
@@ -17,7 +18,15 @@ pub fn declare<S: OrbitModel>(
                 .finish(),
         )
         .operation_read_entity(Inspect::reference(), Node::reference())
-        .operation_read_field(Inspect::reference(), NodeKey::at("NodeKey"))
+        .operation_read_field(
+            Inspect::reference(),
+            select_field::<OrbitRecords, Node, NodeData, u64, _, _>(
+                OrbitRecords,
+                Node,
+                NodeData,
+                "NodeKey",
+            ),
+        )
         .capability(contract::<S>())
 }
 pub fn contract<S: OrbitModel>(
@@ -28,33 +37,85 @@ pub fn contract<S: OrbitModel>(
         Grant::reference(),
     )
     .target(ApplicationCapabilityTargetDefinition::new(
-        ApplicationCapabilityValueBinding::new(GrantAction::at("GrantAction"), flag(false))
-            .unwrap(),
+        ApplicationCapabilityValueBinding::new(
+            select_field::<_, _, _, bool, _, _>(GrantRecords, Grant, GrantFacts, "GrantAction"),
+            flag(false),
+        )
+        .unwrap(),
         ApplicationCapabilityRelationBinding::from_reference(Resource::reference::<S>()),
         ApplicationCapabilityRelationDimension::not_applicable(),
-        ApplicationCapabilityFieldDimension::bound(GrantDisclosure::at("GrantDisclosure")).unwrap(),
-        ApplicationCapabilityValueBinding::new(GrantPurpose::at("GrantPurpose"), flag(false))
-            .unwrap(),
+        ApplicationCapabilityFieldDimension::bound(select_field::<_, _, _, u64, _, _>(
+            GrantRecords,
+            Grant,
+            GrantFacts,
+            "GrantDisclosure",
+        ))
+        .unwrap(),
+        ApplicationCapabilityValueBinding::new(
+            select_field::<_, _, _, bool, _, _>(GrantRecords, Grant, GrantFacts, "GrantPurpose"),
+            flag(false),
+        )
+        .unwrap(),
     ))
     .constraints(ApplicationCapabilityConstraintDefinition::new(
         ApplicationCapabilityMagnitudeDimension::not_applicable(),
         ApplicationCapabilityCardinalityDimension::One,
         ApplicationCapabilityCurrentnessDefinition::new(
-            ApplicationCapabilityValueBinding::new(GrantActive::at("GrantActive"), flag(true))
-                .unwrap(),
+            ApplicationCapabilityValueBinding::new(
+                select_field::<_, _, _, bool, _, _>(GrantRecords, Grant, GrantFacts, "GrantActive"),
+                flag(true),
+            )
+            .unwrap(),
             ApplicationCapabilityWorkflowDefinition::new(
-                ApplicationCapabilityFieldBinding::from_reference(GrantWorkflow::at(
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    _,
+                    _,
+                    _,
+                    bool,
+                    _,
+                    _,
+                >(
+                    GrantRecords,
+                    Grant,
+                    GrantFacts,
                     "GrantWorkflow",
                 ))
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(Marked::at("Marked")).unwrap(),
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    OrbitRecords,
+                    Node,
+                    NodeData,
+                    bool,
+                    _,
+                    _,
+                >(
+                    OrbitRecords,
+                    Node,
+                    NodeData,
+                    "Marked",
+                ))
+                .unwrap(),
             ),
             ApplicationCapabilityValidityDefinition::new(
                 ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                ApplicationCapabilityFieldBinding::from_reference(GrantFrom::at("GrantFrom"))
-                    .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(GrantUntil::at("GrantUntil"))
-                    .unwrap(),
+                ApplicationCapabilityFieldBinding::from_reference(
+                    select_field::<_, _, _, u64, _, _>(
+                        GrantRecords,
+                        Grant,
+                        GrantFacts,
+                        "GrantFrom",
+                    ),
+                )
+                .unwrap(),
+                ApplicationCapabilityFieldBinding::from_reference(
+                    select_field::<_, _, _, u64, _, _>(
+                        GrantRecords,
+                        Grant,
+                        GrantFacts,
+                        "GrantUntil",
+                    ),
+                )
+                .unwrap(),
             ),
         ),
         QueryContext::<S>::reference(),
@@ -63,7 +124,13 @@ pub fn contract<S: OrbitModel>(
         ApplicationCapabilityRelationBinding::from_reference(ParentGrant::reference::<S>()),
         ApplicationCapabilityRelationBinding::from_reference(Issuer::reference::<S>()),
         ApplicationCapabilityRelationBinding::from_reference(Holder::reference::<S>()),
-        ApplicationCapabilityFieldBinding::from_reference(GrantLimit::at("GrantLimit")).unwrap(),
+        ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(
+            GrantRecords,
+            Grant,
+            GrantFacts,
+            "GrantLimit",
+        ))
+        .unwrap(),
         QueryProvenance::<S>::reference(),
     ))
     .composition(ApplicationCapabilityComposition::new(
@@ -93,7 +160,12 @@ pub fn contract<S: OrbitModel>(
             ApplicationCapabilityDisclosureRule::permit([
                 ApplicationCapabilityScopeGuard::requiring([
                     ApplicationCapabilityAcceptedValues::one_of(
-                        GrantDisclosure::at("GrantDisclosure"),
+                        select_field::<_, _, _, u64, _, _>(
+                            GrantRecords,
+                            Grant,
+                            GrantFacts,
+                            "GrantDisclosure",
+                        ),
                         [
                             ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(0)
                                 .unwrap(),

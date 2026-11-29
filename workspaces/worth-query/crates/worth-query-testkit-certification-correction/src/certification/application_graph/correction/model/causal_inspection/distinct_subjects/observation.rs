@@ -1,6 +1,7 @@
 //! Bind a distinct genuine query subject to the actual settled producer observation.
 use super::super::super::{authentication::*, causal_inspection::capability, host, schema::*};
 use super::query;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     admission::authenticated_principal::{
         WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
@@ -42,7 +43,7 @@ pub(in super::super) fn read(
             let entity = selected
                 .resolve_entity(
                     &phase,
-                    Key::at("Key"),
+                    select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
                     key.to_owned(),
                     scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,

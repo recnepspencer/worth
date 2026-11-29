@@ -1,5 +1,6 @@
 //! ExactlyOne output refuses two lawful targets before producing any receipt.
 pub use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 #[path = "related/binding.rs"]
 pub mod binding;
 pub use worth_query_host::facade::{
@@ -43,7 +44,12 @@ pub fn seed_members<const MODE: u64>(
                 WorthQueryApplicationEntityKey::new(*member).unwrap(),
             )
             .field(
-                AuditIdentityField::at("AuditIdentityField"),
+                select_field::<_, _, _, String, _, _>(
+                    BodyModel,
+                    Audit,
+                    AuditFacts,
+                    "AuditIdentityField",
+                ),
                 if *member == "body-member" {
                     "member"
                 } else {
@@ -51,8 +57,24 @@ pub fn seed_members<const MODE: u64>(
                 }
                 .to_string(),
             )
-            .field(AuditRetentionField::at("AuditRetentionField"), 7)
-            .field(AuditPriorRetentionField::at("AuditPriorRetentionField"), 7),
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    BodyModel,
+                    Audit,
+                    AuditFacts,
+                    "AuditRetentionField",
+                ),
+                7,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    BodyModel,
+                    Audit,
+                    AuditFacts,
+                    "AuditPriorRetentionField",
+                ),
+                7,
+            ),
         )?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             DocumentMembers::reference(),

@@ -1,10 +1,12 @@
 //! Install, edit, read and close through the public application owners.
 mod directory;
 mod limits;
+use super::{authentication::*, edit, other_edit, program::*, query, schema::*};
 pub(super) use directory::open_directory_with_seed_and_limits;
 pub use directory::{open_directory, open_directory_with_outputs, open_directory_with_projection};
-use super::{authentication::*, edit, other_edit, program::*, query, schema::*};
 pub(super) use limits::{installation_limits, worker_limits};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::{
     application_contribution::*,
     application_entry::*,
@@ -18,8 +20,7 @@ pub use worth_query_testkit_document_retention::facade::directory_home::{
 };
 pub use worth_query_testkit_document_retention::facade::document_world_resources as world_resources;
 pub type Host = WorthQueryProgramApplicationRuntime<NumericSchema, Program>;
-pub type OutputHost =
-    WorthQueryProgramApplicationRuntime<NumericSchema, super::output_program::OutputProgram>;
+pub type OutputHost = WorthQueryProgramApplicationRuntime<NumericSchema, super::output_program::OutputProgram>;
 pub type DirHost = DirectoryHomeGuard<NumericSchema, Program>;
 pub type DirOutputHost = DirectoryHomeGuard<NumericSchema, super::output_program::OutputProgram>;
 impl WorthQueryApplicationContribution<NumericSchema> for NumericContribution {
@@ -27,13 +28,10 @@ impl WorthQueryApplicationContribution<NumericSchema> for NumericContribution {
     fn contracts(
         contracts: &mut WorthQueryApplicationContributionContracts<NumericSchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
-        contracts
-            .producer::<super::causal_inspection::output_equivalence::calculation::Producer>()?;
-        contracts
-            .conditional::<super::causal_inspection::output_equivalence::readiness::Readiness>()?;
+        contracts.producer::<super::causal_inspection::output_equivalence::calculation::Producer>()?;
+        contracts.conditional::<super::causal_inspection::output_equivalence::readiness::Readiness>()?;
         contracts.producer::<super::causal_inspection::retired_outputs::calculation::Producer>()?;
-        contracts
-            .conditional::<super::causal_inspection::retired_outputs::readiness::Readiness>()?;
+        contracts.conditional::<super::causal_inspection::retired_outputs::readiness::Readiness>()?;
         contracts.producer::<super::calculation::Producer>()?;
         contracts.producer::<super::deferred_completion::reciprocal::Producer>()?;
         contracts.conditional::<super::deferred_completion::readiness::Readiness>()?;
@@ -59,8 +57,7 @@ impl WorthQueryApplicationContribution<NumericSchema> for NumericContribution {
         setup.producer::<super::causal_inspection::output_equivalence::calculation::Producer>(
             super::causal_inspection::output_equivalence::calculation::Provider,
         )?;
-        setup
-            .conditional::<super::causal_inspection::output_equivalence::readiness::Readiness>(())?;
+        setup.conditional::<super::causal_inspection::output_equivalence::readiness::Readiness>(())?;
         setup.handler::<super::causal_inspection::retired_outputs::calculation::Binding, _>(
             super::causal_inspection::retired_outputs::calculation::Handler,
         )?;
@@ -76,80 +73,43 @@ impl WorthQueryApplicationContribution<NumericSchema> for NumericContribution {
         )?;
         setup.conditional::<super::deferred_completion::readiness::Readiness>(())?;
         setup.handler::<super::calculation::Binding, _>(super::calculation::Handler)?;
-        setup.handler::<super::scalar_input::authoring::Binding, _>(
-            super::scalar_input::authoring::Handler,
-        )?;
-        setup.handler::<super::scalar_input::calculation::Binding, _>(
-            super::scalar_input::calculation::Handler,
-        )?;
-        setup.producer::<super::scalar_input::calculation::Producer>(
-            super::scalar_input::calculation::Provider,
-        )?;
+        setup.handler::<super::scalar_input::authoring::Binding, _>(super::scalar_input::authoring::Handler)?;
+        setup.handler::<super::scalar_input::calculation::Binding, _>(super::scalar_input::calculation::Handler)?;
+        setup.producer::<super::scalar_input::calculation::Producer>(super::scalar_input::calculation::Provider)?;
         setup.conditional::<super::scalar_input::readiness::Readiness>(())?;
-        setup.handler::<super::aspect_input::authoring::Binding, _>(
-            super::aspect_input::authoring::Handler,
-        )?;
-        setup.handler::<super::aspect_input::calculation::Binding, _>(
-            super::aspect_input::calculation::Handler,
-        )?;
-        setup.producer::<super::aspect_input::calculation::Producer>(
-            super::aspect_input::calculation::Provider,
-        )?;
+        setup.handler::<super::aspect_input::authoring::Binding, _>(super::aspect_input::authoring::Handler)?;
+        setup.handler::<super::aspect_input::calculation::Binding, _>(super::aspect_input::calculation::Handler)?;
+        setup.producer::<super::aspect_input::calculation::Producer>(super::aspect_input::calculation::Provider)?;
         setup.conditional::<super::aspect_input::readiness::Readiness>(())?;
         setup.producer::<super::calculation::Producer>(super::calculation::Provider)?;
         setup.conditional::<super::calculation_readiness::Readiness>(())?;
         setup.conditional::<super::composite_definition_runtime::Conditional>(())?;
-        setup.handler::<super::composite_definition_model::Binding, _>(
-            super::composite_definition_handler::Handler,
-        )?;
+        setup.handler::<super::composite_definition_model::Binding, _>(super::composite_definition_handler::Handler)?;
         setup.handler::<edit::EditBinding, _>(edit::Handler)?;
         setup.handler::<super::operand_edit::OperandBinding, _>(super::operand_edit::Handler)?;
-        setup.handler::<super::observed_clone::Binding, _>(
-            super::authored_identity_handlers::Handler,
-        )?;
+        setup.handler::<super::observed_clone::Binding, _>(super::authored_identity_handlers::Handler)?;
         setup.handler::<super::adjacency_link::Binding, _>(super::adjacency_link::Handler)?;
-        setup.handler::<super::authored_identity_model::CreateBinding, _>(
-            super::authored_identity_handlers::Handler,
-        )?;
-        setup.handler::<super::authored_identity_model::RetireBinding, _>(
-            super::authored_identity_handlers::Handler,
-        )?;
-        setup.handler::<super::authored_identity_model::RestoreBinding, _>(
-            super::authored_identity_handlers::Handler,
-        )?;
-        setup.handler::<super::authored_identity_reference::Binding, _>(
-            super::authored_identity_reference::Handler,
-        )?;
-        setup.handler::<super::source_output_model::IssueBinding, _>(
-            super::source_output_handlers::IssueHandler,
-        )?;
-        setup.handler::<super::source_output_model::RecordBinding, _>(
-            super::source_output_handlers::RecordHandler,
-        )?;
-        setup.handler::<super::source_output_model::RetireBinding, _>(
-            super::source_output_handlers::RetireHandler,
-        )?;
+        setup
+            .handler::<super::authored_identity_model::CreateBinding, _>(super::authored_identity_handlers::Handler)?;
+        setup
+            .handler::<super::authored_identity_model::RetireBinding, _>(super::authored_identity_handlers::Handler)?;
+        setup
+            .handler::<super::authored_identity_model::RestoreBinding, _>(super::authored_identity_handlers::Handler)?;
+        setup.handler::<super::authored_identity_reference::Binding, _>(super::authored_identity_reference::Handler)?;
+        setup.handler::<super::source_output_model::IssueBinding, _>(super::source_output_handlers::IssueHandler)?;
+        setup.handler::<super::source_output_model::RecordBinding, _>(super::source_output_handlers::RecordHandler)?;
+        setup.handler::<super::source_output_model::RetireBinding, _>(super::source_output_handlers::RetireHandler)?;
         setup.handler::<other_edit::OtherBinding, _>(other_edit::Handler)?;
-        setup.handler::<super::compensation_movement::CreditBinding, _>(
-            super::compensation_movement::CreditHandler,
-        )?;
-        setup.handler::<super::compensation_movement::DebitBinding, _>(
-            super::compensation_movement::DebitHandler,
-        )?;
+        setup.handler::<super::compensation_movement::CreditBinding, _>(super::compensation_movement::CreditHandler)?;
+        setup.handler::<super::compensation_movement::DebitBinding, _>(super::compensation_movement::DebitHandler)?;
         setup.handler::<super::principal_status::Binding, _>(super::principal_status::Handler)
     }
 }
 pub fn install() -> Host {
-    install_program(
-        validated::<Program>(),
-        roster().support(validated::<super::output_program::OutputProgram>()),
-    )
+    install_program(validated::<Program>(), roster().support(validated::<super::output_program::OutputProgram>()))
 }
 pub fn install_with_outputs() -> OutputHost {
-    install_program(
-        validated::<super::output_program::OutputProgram>(),
-        roster().support(validated::<Program>()),
-    )
+    install_program(validated::<super::output_program::OutputProgram>(), roster().support(validated::<Program>()))
 }
 pub(super) fn install_with_output_limits(limits: WorthQueryApplicationLimits) -> OutputHost {
     install_program_with_seed_and_limits(
@@ -190,13 +150,9 @@ where
 }
 fn seed_numeric_graph(
     graph: &mut WorthQueryPrimaryGraphBootstrap<NumericSchema>,
-    installed: &worth_query_host::facade::domain::WorthQueryInstalledApplicationSchema<
-        NumericSchema,
-    >,
+    installed: &worth_query_host::facade::domain::WorthQueryInstalledApplicationSchema<NumericSchema>,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
-    let binding = installed
-        .principal_binding(ActorBinding::reference())
-        .unwrap();
+    let binding = installed.principal_binding(ActorBinding::reference()).unwrap();
     graph.bind_principal(
         &binding,
         WorthQueryApplicationPrincipalKey::new("numeric-operator").unwrap(),
@@ -216,26 +172,26 @@ fn seed_numeric_graph(
             Number::reference(),
             WorthQueryApplicationEntityKey::new("numeric").unwrap(),
         )
-        .field(Key::at("Key"), "numeric".to_owned())
-        .field(Primary::at("Primary"), Counter(5_u64))
-        .field(Secondary::at("Secondary"), 7_u64)
-        .field(ReadEnabled::at("ReadEnabled"), true)
-        .field(Ceiling::at("Ceiling"), 100_u64)
-        .field(Calculated::at("Calculated"), 0_u64)
+        .field(select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"), "numeric".to_owned())
+        .field(select_field::<_, _, _, <Primary as RecordSelection>::Value, _, _>(NumericModel, Number, NumberFacts, "Primary"), Counter(5_u64))
+        .field(select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Secondary"), 7_u64)
+        .field(select_field::<_, _, _, bool, _, _>(NumericModel, Number, NumberFacts, "ReadEnabled"), true)
+        .field(select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"), 100_u64)
+        .field(select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"), 0_u64)
         .field(
-            super::write_admission::Binary::at("Binary"),
+            select_field::<_, _, _, <super::write_admission::Binary as RecordSelection>::Value, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::WriteFacts, "Binary"),
             BinaryCounter(5_u64),
         )
         .field(
-            super::write_admission::Canonical::at("Canonical"),
+            select_field::<_, _, _, <super::write_admission::Canonical as RecordSelection>::Value, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::WriteFacts, "Canonical"),
             super::write_admission::CanonicalCounter(5),
         )
         .field(
-            super::write_admission::Delegated::at("Delegated"),
+            select_field::<_, _, _, <super::write_admission::Delegated as RecordSelection>::Value, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::WriteFacts, "Delegated"),
             DelegatedCounter(5_u64),
         )
         .field(
-            super::composite_definition_model::DefinitionRevision::at("DefinitionRevision"),
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::DefinitionRevisionFacts, "DefinitionRevision"),
             5_u64,
         ),
     )?;
@@ -279,20 +235,14 @@ pub fn edit_on(
     value: edit::Value,
     key: &str,
 ) -> WorthQueryApplicationCommitReceipt {
-    if !matches!(
-        value,
-        edit::Value::Primary(_) | edit::Value::AdjacentPrimary(_)
-    ) {
+    if !matches!(value, edit::Value::Primary(_) | edit::Value::AdjacentPrimary(_)) {
         return edit_other(host, branch, value, key);
     }
     let scope = request_scope();
     let principal = authenticate_operator(host.installed_schema(), &scope);
     let request = host.runtime().request(&principal, &scope).on_branch(branch);
     let description = request
-        .mutate(edit::Edit {
-            key: "numeric".to_owned(),
-            value,
-        })
+        .mutate(edit::Edit { key: "numeric".to_owned(), value })
         .without_source()
         .idempotency_owned(key.to_owned())
         .unwrap_or_else(|(_, _, error)| panic!("input capture: {error:?}"));
@@ -316,21 +266,18 @@ pub fn edit_on(
         WorthQuerySourceOnlyAdvance::Terminal(terminal) => {
             panic!("numeric edit terminal: {:?}", terminal.native_outcome())
         }
-        WorthQuerySourceOnlyAdvance::Progress(operation) => panic!(
-            "numeric edit pending: {:?}, {:?}",
-            operation.posture(),
-            operation.native_retry_outcome()
-        ),
+        WorthQuerySourceOnlyAdvance::Progress(operation) => {
+            panic!("numeric edit pending: {:?}, {:?}", operation.posture(), operation.native_retry_outcome())
+        }
     };
-    let (_, evidence) = completed
-        .close_with_evidence(&request)
-        .unwrap_or_else(|(_, error)| panic!("source close: {error:?}"));
+    let (_, evidence) =
+        completed.close_with_evidence(&request).unwrap_or_else(|(_, error)| panic!("source close: {error:?}"));
     match evidence {
         WorthQuerySourceCompletion::Fresh { receipt, .. } => receipt,
         WorthQuerySourceCompletion::Recovered { receipt, .. } => receipt,
-        WorthQuerySourceCompletion::Recorded { .. } => panic!(
-            "this fixture requires an actual fresh correction source, not original receipt data"
-        ),
+        WorthQuerySourceCompletion::Recorded { .. } => {
+            panic!("this fixture requires an actual fresh correction source, not original receipt data")
+        }
     }
 }
 pub fn edit_other(
@@ -345,10 +292,7 @@ pub fn edit_other(
     let key = key.to_owned();
     let outcome = request
         .advanced()
-        .mutate(other_edit::OtherEdit {
-            key: "numeric".to_owned(),
-            value,
-        })
+        .mutate(other_edit::OtherEdit { key: "numeric".to_owned(), value })
         .without_source()
         .idempotency(&key)
         .execute_in_program(host, runtime::ExecutionAllocationPolicy::SystemAllocation)
@@ -373,19 +317,14 @@ pub fn read_on<P: ApplicationProgramDefinition<NumericSchema>>(
     host.runtime()
         .request(&principal, &scope)
         .on_branch(branch)
-        .query(query::Read {
-            key: "numeric".to_owned(),
-        })
+        .query(query::Read { key: "numeric".to_owned() })
         .execute()
         .unwrap()
         .rows()
         .to_vec()
 }
 /// Bootstrap issues the ordinary retained projection owner used by decode courts.
-pub fn install_with_projection() -> (
-    Host,
-    WorthQueryApplicationInvariantProjectionAuthority<NumericSchema>,
-) {
+pub fn install_with_projection() -> (Host, WorthQueryApplicationInvariantProjectionAuthority<NumericSchema>) {
     let mut authority = None;
     let application = install_program_with_seed(
         validated::<Program>(),

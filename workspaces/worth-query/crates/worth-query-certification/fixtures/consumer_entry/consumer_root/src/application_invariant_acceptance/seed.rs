@@ -1,4 +1,6 @@
 use worth_query_consumer_values::PositiveLength;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::application_contribution::WorthQueryBootstrapAdvancementPhase;
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
@@ -55,10 +57,42 @@ fn seed_cycle<Schema: TopologySchemaBinding>(
         graph
             .bind_entity(
                 WorthQueryApplicationEntitySeed::new(Body::reference::<Schema>(), entity_key(&key))
-                    .field(BodyKey::at("BodyKey"), key.clone())
-                    .field(Length::at("Length"), length(1))
-                    .field(PositionX::at("PositionX"), length(x + offset))
-                    .field(PositionY::at("PositionY"), length(y + offset)),
+                    .field(
+                        select_field::<_, _, _, String, _, _>(
+                            worth_query_topology_entry::TopologyRecords,
+                            worth_query_topology_entry::Body,
+                            worth_query_topology_entry::PlanarPosition,
+                            "BodyKey",
+                        ),
+                        key.clone(),
+                    )
+                    .field(
+                        select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                            worth_query_topology_entry::TopologyRecords,
+                            worth_query_topology_entry::Body,
+                            worth_query_topology_entry::Geometry,
+                            "Length",
+                        ),
+                        length(1),
+                    )
+                    .field(
+                        select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                            worth_query_topology_entry::TopologyRecords,
+                            worth_query_topology_entry::Body,
+                            worth_query_topology_entry::PlanarPosition,
+                            "PositionX",
+                        ),
+                        length(x + offset),
+                    )
+                    .field(
+                        select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                            worth_query_topology_entry::TopologyRecords,
+                            worth_query_topology_entry::Body,
+                            worth_query_topology_entry::PlanarPosition,
+                            "PositionY",
+                        ),
+                        length(y + offset),
+                    ),
             )
             .expect("the complete source vertex is valid");
         grant_body_editor(graph, &key);

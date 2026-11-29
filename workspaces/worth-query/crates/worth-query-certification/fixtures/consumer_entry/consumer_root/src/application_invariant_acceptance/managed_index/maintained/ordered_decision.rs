@@ -1,6 +1,7 @@
 //! An ordered-events Parent beside the catalog's direct-membership Parent.
 use super::{query, schema::*};
 use crate::application_invariant_acceptance::managed_index::prefix_provider::PrefixSourceIndex;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_query::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 
@@ -81,7 +82,7 @@ worth_query_query_binding!(pub SourceBinding for ReadSource, schema Catalog,
     result ResultBinding, principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value scope, limits results 16
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value scope, limits results 16
 );
 worth_query_query_binding!(pub ParentBinding for Find, schema Catalog,
     identity "managed-catalog.ordered-decision-parent-binding.v1", input ParentInput,
@@ -91,7 +92,7 @@ worth_query_query_binding!(pub ParentBinding for Find, schema Catalog,
     result ResultBinding, principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value probe_scope, limits results 16
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value probe_scope, limits results 16
 );
 
 fn probe() -> ApplicationQueryParameterRef<Parent, query::ProbeParameter, query::ProbeBinding> {

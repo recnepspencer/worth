@@ -3,6 +3,7 @@ use super::capability::*;
 use super::*;
 use worth_query_decl::facade::application_capability::*;
 use worth_query_decl::facade::application_program::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub(in super::super) struct ProgramAdoptionCapability<Schema>(PhantomData<fn() -> Schema>);
 impl<Schema> worth_query_decl::facade::portable_identity::WorthQueryPortableType
     for ProgramAdoptionCapability<Schema>
@@ -76,7 +77,12 @@ impl<Schema: TopologySchemaBinding>
             || ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(2).unwrap();
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                BodyKey::at("BodyKey"),
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
                 ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new(
                     super::super::oracle::installation::SCOPE.to_owned(),
                 )
@@ -103,7 +109,7 @@ pub(in super::super) fn declare<Schema: TopologySchemaBinding>(
         .operation_projection_work_budget(ProgramAdoptionOperation::reference(), 512)
         .operation_read_field(
             ProgramAdoptionOperation::reference(),
-            BodyKey::at("BodyKey"),
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
         )
         .capability(super::capability::contract::grant_contract(
             ProgramAdoptionCapability::<Schema>::reference(),

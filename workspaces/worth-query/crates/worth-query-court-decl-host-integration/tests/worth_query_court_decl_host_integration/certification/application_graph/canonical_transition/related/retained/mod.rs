@@ -1,3 +1,5 @@
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub(crate) use worth_query_testkit_certification_canonical::facade::certification::canonical_transition::related::retained::*;
 
 #[test]
@@ -14,7 +16,7 @@ fn changed_codec_retained_snapshot_keeps_original_pin_and_latched_completion() {
                     ["derived-report", "derived-left"].map(|name| {
                         reader
                             .resolve_entity(
-                                schema::DerivedIdentityField::at("DerivedIdentityField"),
+                                select_field::<_, _, _, String, _, _>(worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::related::cause::StorageModel, worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::related::cause::Derived, worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::related::cause::DerivedFacts, "DerivedIdentityField"),
                                 name.to_owned(),
                             )
                             .unwrap()
@@ -66,13 +68,13 @@ fn changed_codec_retained_snapshot_keeps_original_pin_and_latched_completion() {
                     .run(ExecutionWorkCeiling::new(Some(work)), |_| {
                         snapshot.read_fields(&request, |reader| {
                             let first = reader
-                                .field(&identities[0], schema::DerivedValueField::at("DerivedValueField"))
+                                .field(&identities[0], select_field::<_, _, _, <schema::DerivedValueField as RecordSelection>::Value, _, _>(worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::related::cause::StorageModel, worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::related::cause::Derived, worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::related::cause::DerivedFacts, "DerivedValueField"))
                                 .unwrap()
                                 .unwrap();
                             assert_eq!(output::literals(&first).1, 96);
                             first_read.set(true);
                             let second = reader
-                                .field(&identities[1], schema::DerivedValueField::at("DerivedValueField"))
+                                .field(&identities[1], select_field::<_, _, _, <schema::DerivedValueField as RecordSelection>::Value, _, _>(worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::related::cause::StorageModel, worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::related::cause::Derived, worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::related::cause::DerivedFacts, "DerivedValueField"))
                                 .ok()
                                 .flatten();
                             if cancel {
@@ -146,7 +148,7 @@ let narrow = report
                 .field(
                     &execution,
                     &identities[0],
-                    schema::DerivedValueField::at("DerivedValueField"),
+                    select_field::<_, _, _, <schema::DerivedValueField as RecordSelection>::Value, _, _>(worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::related::cause::StorageModel, worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::related::cause::Derived, worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::related::cause::DerivedFacts, "DerivedValueField"),
                 )
                 .unwrap()
                 .unwrap();

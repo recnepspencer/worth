@@ -45,7 +45,7 @@ mod written {
     worth_query_portable_type!(DueSlot => "macros.tasks.legacy.v1.slot.due");
 
     pub fn heading() -> ApplicationQueryResultFieldRef<LegacyQuery, HeadingSlot, Schema, Title> {
-        ApplicationQueryResultFieldRef::new("heading", Title::at("Title"))
+        ApplicationQueryResultFieldRef::new("heading", TaskFactsValue::select_title())
     }
     pub fn shape(
     ) -> TypedApplicationQueryResultShape<Schema, LegacyQuery, Task, LegacyRow, LegacyRowBinding>
@@ -56,14 +56,14 @@ mod written {
                 KeySlot,
                 Schema,
                 TaskKey,
-            >::new("key", TaskKey::at("TaskKey")))
+            >::new("key", TaskFactsValue::select_key()))
             .field(heading())
             .optional_field(ApplicationQueryOptionalResultFieldRef::<
                 LegacyQuery,
                 DueSlot,
                 Schema,
                 Due,
-            >::new("due", Due::at("Due")))
+            >::new("due", TaskFactsValue::select_due()))
             .build()
     }
 }

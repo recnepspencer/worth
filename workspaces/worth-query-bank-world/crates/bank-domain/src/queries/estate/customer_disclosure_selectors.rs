@@ -1,7 +1,9 @@
+use crate::schema::{AccountRecords, PrincipalIdentity};
 use worth_query_decl::facade::application_query::{
     ApplicationQueryResultFieldRef, ApplicationQueryResultRelationRef, ExactlyOneResult,
     ForwardResultTraversal, ManyResults, ReverseResultTraversal,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use crate::schema::{
     BankSchema, EstateBeneficiary, EstateCase, EstateDeceased, Principal, PrincipalIdentityField,
@@ -52,7 +54,12 @@ pub(super) fn customer_identity() -> ApplicationQueryResultFieldRef<
 > {
     ApplicationQueryResultFieldRef::new(
         "customer_identity",
-        PrincipalIdentityField::at("PrincipalIdentityField"),
+        select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Principal,
+            PrincipalIdentity,
+            "PrincipalIdentityField",
+        ),
     )
 }
 
@@ -64,6 +71,11 @@ pub(super) fn beneficiary_identity() -> ApplicationQueryResultFieldRef<
 > {
     ApplicationQueryResultFieldRef::new(
         "beneficiary_identity",
-        PrincipalIdentityField::at("PrincipalIdentityField"),
+        select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+            AccountRecords,
+            Principal,
+            PrincipalIdentity,
+            "PrincipalIdentityField",
+        ),
     )
 }

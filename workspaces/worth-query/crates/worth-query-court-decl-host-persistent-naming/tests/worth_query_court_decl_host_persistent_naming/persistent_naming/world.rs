@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub mod home;
 pub use home::Runtime;
 pub type Host = WorthQueryProgramApplicationRuntime<Schema, Program>;
@@ -80,8 +81,8 @@ pub fn seed(
                 Model::reference(),
                 WorthQueryApplicationEntityKey::new(key).unwrap(),
             )
-            .field(ModelKey::at("ModelKey"), key.to_owned())
-            .field(ModelValue::at("ModelValue"), 1),
+            .field(ModelFactsRow::select_modelkey(), key.to_owned())
+            .field(ModelFactsRow::select_modelvalue(), 1),
         )?;
     }
     let members = [
@@ -96,8 +97,14 @@ pub fn seed(
             Member::reference(),
             WorthQueryApplicationEntityKey::new(key).unwrap(),
         )
-        .field(MemberKey::at("MemberKey"), key.to_owned())
-        .field(MemberValue::at("MemberValue"), value);
+        .field(
+            select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"),
+            key.to_owned(),
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),
+            value,
+        );
         let seed = if named {
             seed.persistent_name("authored")
         } else {
@@ -148,7 +155,7 @@ where
         selected
             .resolve_entity(
                 &phase,
-                MemberKey::at("MemberKey"),
+                select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"),
                 key.to_owned(),
                 &scope,
                 WorthQueryPrincipalResolutionMode::Certification,

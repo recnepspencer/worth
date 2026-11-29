@@ -1,4 +1,5 @@
 pub use std::sync::Arc;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 pub use worth_query_host::facade::{
     declaration::application_query::ApplicationQueryParameterSet, primary_graph, product, runtime,
@@ -54,7 +55,12 @@ pub fn selected_sibling_mutation_carries_one_world_occurrence(
             selected
                 .resolve_entity(
                     &phase,
-                    IntentIdentityField::at("IntentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        super::super::schema::TemporalModel,
+                        super::super::adapters::TemporalIntent,
+                        super::super::schema::IntentFacts,
+                        "IntentIdentityField",
+                    ),
                     "intent-1".to_string(),
                     &request,
                     primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,
@@ -211,7 +217,12 @@ pub fn selected_sibling_mutation_carries_one_world_occurrence(
                 selected
                     .resolve_entity(
                         &phase,
-                        IntentIdentityField::at("IntentIdentityField"),
+                        select_field::<_, _, _, String, _, _>(
+                            super::super::schema::TemporalModel,
+                            super::super::adapters::TemporalIntent,
+                            super::super::schema::IntentFacts,
+                            "IntentIdentityField",
+                        ),
                         "intent-1".to_string(),
                         &request,
                         primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,

@@ -3,6 +3,8 @@ use super::super::super::schema::*;
 use super::super::schema::*;
 use super::source;
 use crate::application_invariant_acceptance::catalog_authorization;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 mod handler;
@@ -89,10 +91,16 @@ impl ApplicationMutationBinding<Catalog> for Binding {
     const IDENTITY: &'static str = "maintained-generated-geometry.operation-binding.v1";
     const HANDLER_IDENTITY: &'static str = "maintained-generated-geometry.handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "maintained-generated-geometry.idempotency.v1";
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Catalog> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        Catalog,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::Program;
     fn scope_field() -> DirectoryIdentity {
-        DirectoryIdentity::at("DirectoryIdentity")
+        select_field::<_, _, _, String, _, _>(
+            CatalogRecords,
+            Directory,
+            DirectoryFacts,
+            "DirectoryIdentity",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Catalog,
@@ -112,7 +120,12 @@ impl ApplicationMutationIntent<Catalog> for Generate {
     }
     fn scope_binding(&self) -> <Binding as ApplicationMutationBinding<Catalog>>::ScopeBinding {
         ApplicationMutationFieldScope::new(
-            DirectoryIdentity::at("DirectoryIdentity"),
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryIdentity",
+            ),
             self.directory.clone(),
         )
     }
@@ -125,15 +138,50 @@ pub(super) fn declare(
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 64)
         .operation_read_entity(op, Directory::reference())
-        .operation_read_field(op, DirectoryIdentity::at("DirectoryIdentity"))
-        .operation_read_field(op, DirectoryNote::at("DirectoryNote"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryIdentity",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryNote",
+            ),
+        )
         .operation_create(op, Edge::reference())
         .operation_create(op, Vertex::reference())
         .operation_link(op, ContainsEdge::reference())
         .operation_link(op, Starts::reference())
         .operation_link(op, Ends::reference())
-        .operation_write(op, EdgeIdentity::at("EdgeIdentity"))
-        .operation_write(op, VertexIdentity::at("VertexIdentity"))
-        .operation_write(op, VertexRegion::at("VertexRegion"))
+        .operation_write(
+            op,
+            select_field::<_, _, _, String, _, _>(GeometryRecords, Edge, EdgeFacts, "EdgeIdentity"),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                GeometryRecords,
+                Vertex,
+                VertexFacts,
+                "VertexIdentity",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, <VertexRegion as RecordSelection>::Value, _, _>(
+                GeometryRecords,
+                Vertex,
+                VertexFacts,
+                "VertexRegion",
+            ),
+        )
         .application_mutation_binding::<Binding>()
 }

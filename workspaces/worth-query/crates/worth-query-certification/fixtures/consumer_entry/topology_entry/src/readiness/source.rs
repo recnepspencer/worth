@@ -1,4 +1,6 @@
 // Exact existing readiness source contract for both fixture compositions.
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{
     authoring::{
         AspectFieldSelector, AuthoredQueryBundleRequest, AuthoredResultShapeField,
@@ -37,5 +39,10 @@ pub(super) fn canonical_query() -> worth_query_decl::facade::canonicalization::C
 }
 
 pub(super) fn delivery_field() -> super::Length {
-    super::Length::at("Length")
+    select_field::<_, _, _, <super::Length as RecordSelection>::Value, _, _>(
+        super::TopologyRecords,
+        super::Body,
+        super::Geometry,
+        "Length",
+    )
 }

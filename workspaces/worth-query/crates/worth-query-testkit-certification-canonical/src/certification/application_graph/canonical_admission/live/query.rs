@@ -5,6 +5,8 @@ pub use super::super::{
     schema::*,
 };
 pub use super::cause::LiveCause;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_host::facade::{
     declaration::{application_query::*, application_schema::*},
     primary_graph::*,
@@ -25,16 +27,32 @@ pub type IdentityField =
 pub fn identity_field() -> IdentityField {
     ApplicationQueryResultFieldRef::new(
         "identity",
-        DocumentIdentityField::at("DocumentIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            StorageModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        ),
     )
 }
 pub fn value_field(
 ) -> ApplicationQueryResultFieldRef<LiveQuery, ValueSlot, AdmissionSchema, DocumentValueField> {
-    ApplicationQueryResultFieldRef::new("value", DocumentValueField::at("DocumentValueField"))
+    ApplicationQueryResultFieldRef::new(
+        "value",
+        select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(
+            StorageModel,
+            Document,
+            DocumentFacts,
+            "DocumentValueField",
+        ),
+    )
 }
 pub fn counter_field(
 ) -> ApplicationQueryResultFieldRef<LiveQuery, CounterSlot, AdmissionSchema, CounterField> {
-    ApplicationQueryResultFieldRef::new("counter", CounterField::at("CounterField"))
+    ApplicationQueryResultFieldRef::new(
+        "counter",
+        select_field::<_, _, _, u64, _, _>(StorageModel, Document, DocumentFacts, "CounterField"),
+    )
 }
 
 pub fn definition(
@@ -101,7 +119,12 @@ impl ApplicationQueryBinding<AdmissionSchema> for LiveBinding {
     const IDENTITY: &'static str = "canonical-admission.live-binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            StorageModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         AdmissionSchema,
@@ -121,7 +144,12 @@ impl ApplicationQueryIntent<AdmissionSchema> for ReadLive {
     }
     fn into_scope(self) -> ReadScope {
         ReadScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                StorageModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.identity,
         )
     }

@@ -2,6 +2,7 @@
 //! Lawful directory retirement/recreation and an ordinary identity observation.
 use super::{query::ParametersBinding, schema::*};
 use crate::application_invariant_acceptance::catalog_authorization;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*, application_query::*, application_schema::*, *,
 };
@@ -35,7 +36,7 @@ worth_query_mutation_binding!(
     principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value scope,
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value scope,
 );
 pub struct Handler;
 impl OperationHandler<Catalog, Binding> for Handler {
@@ -50,14 +51,27 @@ impl OperationHandler<Catalog, Binding> for Handler {
                 Edit::Create => "catalog",
             };
             let directory = reader.resolve_entity(
-                DirectoryIdentity::at("DirectoryIdentity"),
+                select_field::<_, _, _, String, _, _>(
+                    CatalogRecords,
+                    Directory,
+                    DirectoryFacts,
+                    "DirectoryIdentity",
+                ),
                 identity.to_owned(),
             )?;
             reader
                 .reader()
                 .require_decision_entity(&directory, Directory::reference())
                 .map_err(HandlerExecutionDenial::new)?;
-            reader.field(&directory, DirectoryIdentity::at("DirectoryIdentity"))?;
+            reader.field(
+                &directory,
+                select_field::<_, _, _, String, _, _>(
+                    CatalogRecords,
+                    Directory,
+                    DirectoryFacts,
+                    "DirectoryIdentity",
+                ),
+            )?;
             reader.mutation_target(&directory)
         };
         match observe() {
@@ -96,7 +110,12 @@ impl OperationHandler<Catalog, Binding> for Handler {
                     writer
                         .initialize_field(
                             &replacement,
-                            DirectoryIdentity::at("DirectoryIdentity"),
+                            select_field::<_, _, _, String, _, _>(
+                                CatalogRecords,
+                                Directory,
+                                DirectoryFacts,
+                                "DirectoryIdentity",
+                            ),
                             "empty".to_owned(),
                         )
                         .map_err(HandlerExecutionDenial::new)
@@ -123,7 +142,15 @@ pub struct IdentitySlot;
 worth_query_portable_type!(IdentitySlot => "managed-catalog.directory-identity-slot.v1");
 fn identity(
 ) -> ApplicationQueryResultFieldRef<DirectoryQuery, IdentitySlot, Catalog, DirectoryIdentity> {
-    ApplicationQueryResultFieldRef::new("identity", DirectoryIdentity::at("DirectoryIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "identity",
+        select_field::<_, _, _, String, _, _>(
+            CatalogRecords,
+            Directory,
+            DirectoryFacts,
+            "DirectoryIdentity",
+        ),
+    )
 }
 impl WorthQueryApplicationProjection<Catalog, DirectoryQuery> for Row {
     fn project(
@@ -154,7 +181,7 @@ worth_query_query_binding!(pub QueryBinding for Read, schema Catalog,
     result ResultBinding, principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value read_scope, limits results 1
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value read_scope, limits results 1
 );
 pub fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Catalog>,
@@ -183,11 +210,27 @@ pub fn declare(
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 16)
         .operation_read_entity(op, Directory::reference())
-        .operation_read_field(op, DirectoryIdentity::at("DirectoryIdentity"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryIdentity",
+            ),
+        )
         .operation_create(op, Directory::reference())
         .operation_link(op, Directory::parent())
         .operation_delete(op, Directory::reference())
-        .operation_write(op, DirectoryIdentity::at("DirectoryIdentity"))
+        .operation_write(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryIdentity",
+            ),
+        )
         .application_mutation_binding::<Binding>()
         .application_query(query)
         .application_query_binding::<QueryBinding>()

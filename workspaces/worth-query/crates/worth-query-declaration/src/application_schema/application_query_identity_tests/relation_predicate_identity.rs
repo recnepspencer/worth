@@ -1,4 +1,5 @@
 use super::*;
+use crate::facade::application_schema::fragment::select_field;
 
 #[test]
 fn relation_predicate_changes_definition_identity() {
@@ -56,9 +57,18 @@ fn filtered_relation_definition(
         QueryResultBinding,
     >::new(entity);
     let shape = if absent {
-        shape.relation_where_absent(relation, nested, Field::at("Field"))
+        shape.relation_where_absent(
+            relation,
+            nested,
+            select_field::<_, _, _, u64, _, _>(QueryModel, Entity, Aspect, "Field"),
+        )
     } else {
-        shape.relation_where_equal(relation, nested, Field::at("Field"), parameter)
+        shape.relation_where_equal(
+            relation,
+            nested,
+            select_field::<_, _, _, u64, _, _>(QueryModel, Entity, Aspect, "Field"),
+            parameter,
+        )
     }
     .build();
     let definition = ApplicationQueryDefinitionBuilder::declare(query_reference())

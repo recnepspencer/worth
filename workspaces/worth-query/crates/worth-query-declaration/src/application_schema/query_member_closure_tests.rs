@@ -1,4 +1,5 @@
 use crate::archive_decode_authority::ARCHIVE_DECODE;
+use crate::facade::application_schema::fragment::select_field;
 use worth_foundational::facade::ScalarAspectType;
 
 use super::validate_application_query_members;
@@ -145,14 +146,28 @@ fn dependencies() -> Vec<ApplicationSchemaMember> {
         ApplicationSchemaMember::Aspect {
             absence: worth_foundational::facade::AbsenceLaw::Required,
             entity: "Account".to_string(),
-            aspect: AccountId::at("AccountId").aspect().to_string(),
+            aspect: select_field::<_, _, _, u64, _, _>(
+                QueryModel,
+                Account,
+                AccountFacts,
+                "AccountId",
+            )
+            .aspect()
+            .to_string(),
             identity: worth_foundational::facade::AspectIdentity(0x91613005),
             revision: worth_foundational::facade::AspectContractRevision(1),
         },
         ApplicationSchemaMember::Field {
             content_format: None,
             entity: "Account".to_string(),
-            aspect: AccountId::at("AccountId").aspect().to_string(),
+            aspect: select_field::<_, _, _, u64, _, _>(
+                QueryModel,
+                Account,
+                AccountFacts,
+                "AccountId",
+            )
+            .aspect()
+            .to_string(),
             field: "AccountId".to_string(),
             presence: crate::application_schema::ApplicationFieldPresence::Required,
             scalar_family: ScalarAspectType::UInt64,
@@ -171,12 +186,12 @@ fn dependencies() -> Vec<ApplicationSchemaMember> {
 }
 
 fn query(field_name: &'static str, output_name: &'static str) -> ErasedApplicationQueryDefinition {
-    let _field = AccountId::at("AccountId");
+    let _field = select_field::<_, _, _, u64, _, _>(QueryModel, Account, AccountFacts, "AccountId");
     build_query(output_name, AccountId::at(field_name))
 }
 
 fn governed_query() -> ErasedApplicationQueryDefinition {
-    let field = AccountId::at("AccountId");
+    let field = select_field::<_, _, _, u64, _, _>(QueryModel, Account, AccountFacts, "AccountId");
     let account = ApplicationEntityRef::<TestSchema, Account>::from_schema_identifier("Account");
     let shape = ApplicationQueryResultShapeBuilder::<
         TestSchema,

@@ -3,6 +3,7 @@
 mod storage_model;
 use super::{Account, AccountNumber, HostIdentitySchema, IdentityModel, Principal};
 pub use storage_model::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_capability::*,
     application_schema::{
@@ -35,7 +36,12 @@ impl ApplicationCapabilityRequest<HostIdentitySchema, InspectAccountCapability> 
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                AccountNumber::at("AccountNumber"),
+                select_field::<_, _, _, String, _, _>(
+                    IdentityModel,
+                    Account,
+                    super::AccountIdentity,
+                    "AccountNumber",
+                ),
                 text(self),
             )
             .unwrap(),

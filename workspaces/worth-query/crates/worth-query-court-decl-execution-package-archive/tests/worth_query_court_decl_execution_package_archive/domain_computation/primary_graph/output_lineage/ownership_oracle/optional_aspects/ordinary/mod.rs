@@ -3,6 +3,7 @@ use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::
 use std::num::NonZeroUsize;
 use std::time::Duration;
 use worth_query_decl::facade::application_query::ApplicationQueryParameterSet;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_execution::facade::application_installation::WorthQueryProgramOwner;
 
 pub fn commit<Schema: BirthSchema>(
@@ -38,7 +39,12 @@ pub fn commit<Schema: BirthSchema>(
             let root = selected
                 .resolve_entity(
                     &phase,
-                    BodyKey::at("BodyKey"),
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
                     key.to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -162,7 +168,7 @@ pub fn required_read_refuses(
             let root = selected
                 .resolve_entity(
                     &phase,
-                    BodyKey::at("BodyKey"),
+                    select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
                     crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::installation::ANCHOR.to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -227,7 +233,7 @@ pub fn required_read_refuses(
                         .prior_output::<OrdinaryBinding<Schema>, BornNode<Schema>>()
                         .expect("actual ordinary correspondence supplies the real live member");
                     assert_eq!(
-                        reader.decision_field(&node, Note::at("Note")).unwrap(),
+                        reader.decision_field(&node, select_field::<_, _, _, String, _, _>(NodeRecords, OutputNode, NodeFacts, "Note")).unwrap(),
                         None
                     );
                 },

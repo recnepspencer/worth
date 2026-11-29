@@ -1,4 +1,5 @@
 //! This action touches only the root; deep entities cannot enter as touches.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::invariant_walks::schema::*;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::world::World;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::program::authorization::authorize;
@@ -63,7 +64,15 @@ pub fn set_node_on_branch(
                             .require_decision_entity(subject, Node::reference())
                             .unwrap();
                         reader
-                            .require_decision_field(subject, Active::at("Active"))
+                            .require_decision_field(
+                                subject,
+                                select_field::<_, _, _, bool, _, _>(
+                                    WalkSchemaRecords,
+                                    Node,
+                                    NodeData,
+                                    "Active",
+                                ),
+                            )
                             .unwrap();
                     },
                     Allocation::SystemAllocation,
@@ -85,7 +94,16 @@ pub fn set_node_on_branch(
                 .begin_effect_program();
             let root = effects.existing_entity(&root).unwrap();
             effects
-                .write_field(&root, Active::at("Active"), active)
+                .write_field(
+                    &root,
+                    select_field::<_, _, _, bool, _, _>(
+                        WalkSchemaRecords,
+                        Node,
+                        NodeData,
+                        "Active",
+                    ),
+                    active,
+                )
                 .unwrap();
             effects.finish().unwrap()
         })

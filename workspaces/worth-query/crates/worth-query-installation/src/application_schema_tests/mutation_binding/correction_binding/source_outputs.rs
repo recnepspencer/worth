@@ -5,6 +5,7 @@ use worth_query_declaration::facade::application_operation::{
     WorthQueryApplicationDeclaredOutputRole, WorthQueryApplicationOutputRole,
     WorthQueryCreateOutput, WorthQueryExactlyOneOutput,
 };
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 struct CreatedOutputs;
 struct Created;
@@ -28,7 +29,12 @@ mutation_binding!(
     MutationDecision,
     MutationDenialBinding,
     "fixture.created-handler.v1",
-    FixturePrincipalIdentityField::at("PrincipalIdentityField"),
+    select_field::<_, _, _, u64, _, _>(
+        InstallationFields,
+        FixtureEntity,
+        FixtureIdentityAspect,
+        "PrincipalIdentityField"
+    ),
     test_principal_binding::<MutationSchema>(),
     CreatedOutputs
 );

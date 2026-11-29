@@ -1,6 +1,8 @@
 //! Native observed membership/body facts protect claim creation and concurrent absence.
+use crate::proposal_acceptance::schema::data::StoredProposal;
 use super::super::super::schema::data::Coordinates;
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {
     fn decide(
@@ -31,8 +33,15 @@ impl OperationHandler<Schema, Binding> for Handler {
             return Err(HandlerFailure::Domain(Denial::ModelMismatch));
         }
         let observed = (|| -> Result<_, HandlerExecutionDenial> {
-            if reader.field(&model, ModelName::at("ModelName"))?
-                != Some(input.proposal.model.label.clone())
+            if reader.field(
+                &model,
+                select_field::<_, _, _, String, _, _>(
+                    ProposalRecords,
+                    Model,
+                    crate::proposal_acceptance::schema::storage_model::ModelFacts,
+                    "ModelName",
+                ),
+            )? != Some(input.proposal.model.label.clone())
             {
                 return Ok(Err(Denial::ModelMismatch));
             }
@@ -49,8 +58,8 @@ impl OperationHandler<Schema, Binding> for Handler {
                     generation: id.generation_value(),
                 };
                 if occurrence == input.reference.occurrence {
-                    let name = reader.field(proposal, ProposalName::at("ProposalName"))?;
-                    let data = reader.field(proposal, ProposalData::at("ProposalData"))?;
+                    let name = reader.field(proposal, select_field::<_, _, _, String, _, _>(ProposalRecords, Proposal, crate::proposal_acceptance::schema::storage_model::ProposalFacts, "ProposalName"))?;
+                    let data = reader.field(proposal, select_field::<_, _, _, StoredProposal, _, _>(ProposalRecords, Proposal, crate::proposal_acceptance::schema::storage_model::ProposalFacts, "ProposalData"))?;
                     if name != Some(input.reference.key.clone())
                         || data.as_ref() != Some(&input.proposal)
                         || input.reference.revision != input.proposal.revision
@@ -69,7 +78,7 @@ impl OperationHandler<Schema, Binding> for Handler {
                 .map_err(HandlerExecutionDenial::new)?
             {
                 if reader
-                    .field(relation.to(), ClaimData::at("ClaimData"))?
+                    .field(relation.to(), select_field::<_, _, _, StoredClaim, _, _>(ProposalRecords, AcceptanceClaim, crate::proposal_acceptance::schema::storage_model::ClaimFacts, "ClaimData"))?
                     .is_some_and(|data| data.input.attempt == input.attempt)
                 {
                     existing += 1;
@@ -117,12 +126,26 @@ impl OperationHandler<Schema, Binding> for Handler {
                 )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
-                .initialize_field(&claim, ClaimName::at("ClaimName"), key.clone())
+                .initialize_field(
+                    &claim,
+                    select_field::<_, _, _, String, _, _>(
+                        ProposalRecords,
+                        AcceptanceClaim,
+                        crate::proposal_acceptance::schema::storage_model::ClaimFacts,
+                        "ClaimName",
+                    ),
+                    key.clone(),
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
                 .initialize_field(
                     &claim,
-                    ClaimData::at("ClaimData"),
+                    select_field::<_, _, _, StoredClaim, _, _>(
+                        ProposalRecords,
+                        AcceptanceClaim,
+                        crate::proposal_acceptance::schema::storage_model::ClaimFacts,
+                        "ClaimData",
+                    ),
                     StoredClaim {
                         input: input.clone(),
                         principal: decision.principal,

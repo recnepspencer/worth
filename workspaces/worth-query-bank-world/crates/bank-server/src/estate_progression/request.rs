@@ -6,6 +6,8 @@ use bank_domain::schema::{
     BankPrincipalBinding, BankSchema, EstateCaseIdentityField,
     RequestEstateEmergencyAccessCapability, RequestEstateEmergencyAccessOperation,
 };
+use bank_domain::schema::{EstateCase, EstateCaseRecord, EstateRecords};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_host::facade::admission::authenticated_principal::WorthQueryRequestScope;
 use worth_query_host::facade::application_entry::WorthQueryApplicationElevationRequestDenial;
 use worth_query_host::facade::declaration::application_schema::TypedMutationPreconditions;
@@ -37,7 +39,19 @@ impl BankIdentityRuntime {
                         reader
                             .require_decision_field(
                                 estate,
-                                EstateCaseIdentityField::at("EstateCaseIdentityField"),
+                                select_field::<
+                                    _,
+                                    _,
+                                    _,
+                                    <EstateCaseIdentityField as RecordSelection>::Value,
+                                    _,
+                                    _,
+                                >(
+                                    EstateRecords,
+                                    EstateCase,
+                                    EstateCaseRecord,
+                                    "EstateCaseIdentityField",
+                                ),
                             )
                             .map(|_| ())
                     },

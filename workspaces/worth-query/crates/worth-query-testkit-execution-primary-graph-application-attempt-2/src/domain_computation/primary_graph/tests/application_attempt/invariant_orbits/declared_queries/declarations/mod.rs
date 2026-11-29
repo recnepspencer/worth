@@ -1,4 +1,5 @@
 //! Authored whole-orbit queries over the same real static schema profiles.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::*;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationProjection;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationProjectionDenial;
@@ -32,7 +33,10 @@ worth_query_application_query!(pub Missing for Schema: OrbitModel, identity "Dec
 
 pub fn key<S: OrbitModel, Q: ApplicationQueryMarkerIdentity<S>>(
 ) -> ApplicationQueryResultFieldRef<Q, KeySlot, S, NodeKey> {
-    ApplicationQueryResultFieldRef::new("key", NodeKey::at("NodeKey"))
+    ApplicationQueryResultFieldRef::new(
+        "key",
+        select_field::<_, _, _, u64, _, _>(OrbitRecords, Node, NodeData, "NodeKey"),
+    )
 }
 pub fn orbit<S: OrbitModel>() -> ApplicationQueryOrbitRef<S, Orbit, OrbitSlot, Next, Node> {
     ApplicationQueryOrbitRef::new("orbit", Next::reference())

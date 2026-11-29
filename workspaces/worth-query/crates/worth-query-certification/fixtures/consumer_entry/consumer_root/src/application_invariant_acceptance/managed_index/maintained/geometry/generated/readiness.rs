@@ -5,6 +5,7 @@ use super::{
     operation::{Generate, GenerateGeometry},
     producer::Producer,
 };
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     application_contribution::*,
     declaration::{
@@ -44,7 +45,12 @@ fn contract(
 ) -> Result<Contract, WorthQueryOutputReadinessContractDenial> {
     WorthQueryOutputReadinessContractBuilder::for_field(
         declaration,
-        EdgeIdentity::at("EdgeIdentity"),
+        select_field::<_, _, _, String, _, _>(
+            super::super::schema::GeometryRecords,
+            super::super::schema::Edge,
+            super::super::schema::EdgeFacts,
+            "EdgeIdentity",
+        ),
         domain::WorthQueryDomainOperationIdentity::new("generated-geometry-readiness", 1),
         "generated-geometry-ready",
         canonical_query(),
@@ -54,7 +60,12 @@ fn contract(
     )?
     .field_dependency(
         declaration,
-        EdgeIdentity::at("EdgeIdentity"),
+        select_field::<_, _, _, String, _, _>(
+            super::super::schema::GeometryRecords,
+            super::super::schema::Edge,
+            super::super::schema::EdgeFacts,
+            "EdgeIdentity",
+        ),
         WorthQueryReadinessFieldUse::DeliveryAndEligibility,
     )?
     .build_typed()
@@ -99,7 +110,12 @@ impl WorthQueryApplicationConditionalBinding<Catalog> for Readiness {
             .delivery_ordinal(
                 installation.installed_schema(),
                 node.declaration(),
-                EdgeIdentity::at("EdgeIdentity"),
+                select_field::<_, _, _, String, _, _>(
+                    super::super::schema::GeometryRecords,
+                    super::super::schema::Edge,
+                    super::super::schema::EdgeFacts,
+                    "EdgeIdentity",
+                ),
             )
             .unwrap();
         installation.bind_output_readiness::<Producer, _, _, _, _, _, _>(node, ordinal)

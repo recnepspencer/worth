@@ -14,6 +14,7 @@ use worth_query_declaration::facade::application_query::ApplicationQueryResultRe
 use worth_query_declaration::facade::application_query::ApplicationQueryResultShapeBuilder;
 use worth_query_declaration::facade::application_query::ForwardResultTraversal;
 use worth_query_declaration::facade::application_query::ManyResults;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::ApplicationEncodedScalarValue;
 use worth_query_declaration::facade::application_schema::ApplicationScalarValueBinding;
 use worth_query_declaration::facade::application_schema::ApplicationStructuredValueBinding;
@@ -167,13 +168,23 @@ where
         TouchAccountCapability::reference(),
     )
     .use_field_by(
-        AccountIdentity::at("AccountIdentity"),
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountIdentity",
+        ),
         encoded_disclosure(CapabilityDisclosure::AccountActivity),
         scope_influence,
     )
     .expect("record field contract")
     .use_field_by(
-        ActivityIdentity::at("ActivityIdentity"),
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivityIdentity",
+        ),
         encoded_disclosure(CapabilityDisclosure::AccountActivity),
         target_influence,
     )
@@ -204,7 +215,12 @@ where
         .public()
         .parameter(account_parameter::<Query>())
         .where_equal(
-            AccountIdentity::at("AccountIdentity"),
+            select_field::<_, _, _, String, _, _>(
+                crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                Account,
+                crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                "AccountIdentity",
+            ),
             account_parameter::<Query>(),
         )
         .order_by(
@@ -292,7 +308,15 @@ pub fn account_identity<
     IdentityExecutionSchema,
     AccountIdentity,
 > {
-    ApplicationQueryResultFieldRef::new("account", AccountIdentity::at("AccountIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "account",
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Account,
+            crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+            "AccountIdentity",
+        ),
+    )
 }
 
 pub fn activity_identity<
@@ -305,7 +329,15 @@ pub fn activity_identity<
     IdentityExecutionSchema,
     ActivityIdentity,
 > {
-    ApplicationQueryResultFieldRef::new("activity", ActivityIdentity::at("ActivityIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "activity",
+        select_field::<_, _, _, String, _, _>(
+            crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+            Activity,
+            crate::domain_computation::primary_graph::tests::fixture::ActivityFacts,
+            "ActivityIdentity",
+        ),
+    )
 }
 
 pub fn activities<

@@ -1,5 +1,6 @@
 //! Ordinary authored links between rings, independent of their successor order.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*, application_schema::*, worth_query_mutation_binding,
     worth_query_operation, worth_query_operation_links, worth_query_operation_reads,
@@ -50,7 +51,7 @@ worth_query_mutation_binding! {
         principal_entity Principal, principal_identity u64,
         identity_binding U64ApplicationValueBinding,
     scope BodyKey,
-    field BodyKey::at("BodyKey"), value_field scope_key,
+    field select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"), value_field scope_key,
 }
 
 pub(super) fn declare<S: TopologySchemaBinding>(
@@ -67,7 +68,10 @@ pub(super) fn declare<S: TopologySchemaBinding>(
         )
         .operation_projection_work_budget(operation, 128)
         .operation_read_entity(operation, Body::reference())
-        .operation_read_field(operation, BodyKey::at("BodyKey"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+        )
         .operation_read_relation(operation, PlanarCoupling::reference())
         .operation_link(operation, PlanarCoupling::reference())
         .operation_unlink(operation, PlanarCoupling::reference())

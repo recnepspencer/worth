@@ -1,3 +1,5 @@
+use crate::schema::{EstateCase, EstateCaseRecord, EstateRecords};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{
     application_operation::{
         ApplicationCapabilityAdmission, ApplicationCapabilityMutationBinding,
@@ -54,7 +56,7 @@ worth_query_mutation_binding!(
     program required,
     outputs NoApplicationMutationOutputs,
     scope EstateCaseIdentityField,
-    field EstateCaseIdentityField::at("EstateCaseIdentityField"),
+    field select_field::<_, _, _, <EstateCaseIdentityField as RecordSelection>::Value, _, _>(EstateRecords, EstateCase, EstateCaseRecord, "EstateCaseIdentityField"),
     value DisburseEstate::scope_estate,
 );
 

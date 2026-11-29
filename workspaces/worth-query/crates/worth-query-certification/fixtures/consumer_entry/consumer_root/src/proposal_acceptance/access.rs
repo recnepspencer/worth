@@ -1,5 +1,6 @@
 //! Fresh disclosure and READ policy consume real, independently scoped grants.
 use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_capability::*, application_schema::*, *};
 mod contract;
 pub mod grants;
@@ -54,7 +55,12 @@ impl ApplicationCapabilityRequest<Schema, ReadDomain> for ReadAccess {
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                ModelName::at("ModelName"),
+                select_field::<_, _, _, String, _, _>(
+                    ProposalRecords,
+                    Model,
+                    crate::proposal_acceptance::schema::storage_model::ModelFacts,
+                    "ModelName",
+                ),
                 ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new(
                     self.model.clone(),
                 )
@@ -75,9 +81,25 @@ pub fn declare(
     let read_path = |kind: ReadKind| {
         ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
             .forward(GrantGrantee::reference())
-            .where_equal(GrantReadKind::at("GrantReadKind"), encoded(kind.code()))
+            .where_equal(
+                select_field::<_, _, _, u64, _, _>(
+                    ProposalRecords,
+                    Grant,
+                    crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                    "GrantReadKind",
+                ),
+                encoded(kind.code()),
+            )
             .expect("owned record field matches its declaration")
-            .where_equal(GrantReadStatus::at("GrantReadStatus"), encoded(1))
+            .where_equal(
+                select_field::<_, _, _, u64, _, _>(
+                    ProposalRecords,
+                    Grant,
+                    crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                    "GrantReadStatus",
+                ),
+                encoded(1),
+            )
             .expect("owned record field matches its declaration")
             .forward(GrantResource::reference())
             .allow(Model::reference())
@@ -126,7 +148,15 @@ pub fn declare(
                     .finish(),
             )
             .operation_projection_work_budget(InspectDomain::reference(), 32)
-            .operation_read_field(InspectDomain::reference(), ModelName::at("ModelName"))
+            .operation_read_field(
+                InspectDomain::reference(),
+                select_field::<_, _, _, String, _, _>(
+                    ProposalRecords,
+                    Model,
+                    crate::proposal_acceptance::schema::storage_model::ModelFacts,
+                    "ModelName",
+                ),
+            )
             .capability(contract::definition()),
     )
 }

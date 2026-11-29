@@ -4,6 +4,8 @@ use worth_execution::{ExecutionAllocationPolicy, ExecutionResourceLease, LeaseRe
 use worth_foundational::{
     DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{application_program::*, authentication::*};
 use worth_query_host::facade::admission::authenticated_principal::WorthQueryRequestScope;
 use worth_query_host::facade::application_entry::{
@@ -178,7 +180,7 @@ fn install_board(tasks: &[Seed], savepoints: bool) -> Host {
             for project in [1_u64, 2] {
                 graph.bind_entity(
                     WorthQueryApplicationEntitySeed::new(Project::reference(), entity_key!("project", project))
-                        .field(ProjectKey::at("ProjectKey"), project),
+                        .field(select_field::<_, _, _, u64, _, _>(super::schema::Board, Project, ProjectFacts, "ProjectKey"), project),
                 )?;
                 graph.bind_relation(WorthQueryApplicationRelationSeed::new(
                     EditsProject::reference(),
@@ -189,16 +191,16 @@ fn install_board(tasks: &[Seed], savepoints: bool) -> Host {
             }
             for (key, project, title, notes, status, rank, micros, due) in tasks {
                 let mut seed = WorthQueryApplicationEntitySeed::new(Task::reference(), entity_key!("task", *key))
-                    .field(TaskKey::at("TaskKey"), *key)
-                    .field(Title::at("Title"), (*title).to_owned())
-                    .field(Status::at("Status"), (*status).to_owned())
-                    .field(Rank::at("Rank"), *rank)
-                    .field(Length::at("Length"), length(*micros));
+                    .field(select_field::<_, _, _, u64, _, _>(super::schema::Board, Task, TaskFacts, "TaskKey"), *key)
+                    .field(select_field::<_, _, _, String, _, _>(super::schema::Board, Task, TaskFacts, "Title"), (*title).to_owned())
+                    .field(select_field::<_, _, _, String, _, _>(super::schema::Board, Task, TaskFacts, "Status"), (*status).to_owned())
+                    .field(select_field::<_, _, _, i64, _, _>(super::schema::Board, Task, TaskFacts, "Rank"), *rank)
+                    .field(select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(super::schema::Board, Task, TaskFacts, "Length"), length(*micros));
                 if let Some(notes) = notes {
-                    seed = seed.field(Notes::at("Notes"), notes.clone());
+                    seed = seed.field(select_field::<_, _, _, String, _, _>(super::schema::Board, Task, TaskFacts, "Notes"), notes.clone());
                 }
                 if let Some(days) = due {
-                    seed = seed.field(Due::at("Due"), date(*days));
+                    seed = seed.field(select_field::<_, _, _, <Due as RecordSelection>::Value, _, _>(super::schema::Board, Task, TaskFacts, "Due"), date(*days));
                 }
                 graph.bind_entity(seed)?;
                 graph.bind_relation(WorthQueryApplicationRelationSeed::new(
@@ -285,11 +287,7 @@ pub fn funded_due_with_budget(
         policy: ExecutionRequestPolicy::new(
             ExecutionPosture::Serial,
             DeterminismContract::CanonicalBitwise,
-            ExecutionBudget::new(
-                std::num::NonZeroUsize::MIN,
-                Some(memory_bytes),
-                Some(work),
-            ),
+            ExecutionBudget::new(std::num::NonZeroUsize::MIN, Some(memory_bytes), Some(work)),
         ),
         cancellation: scope.cancellation().execution_token(),
         deadline: scope.deadline(),

@@ -1,15 +1,17 @@
 #[path = "schema/records.rs"]
 mod storage_model;
 pub use storage_model::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::declaration::application_query::{
     ApplicationQueryBasisSupport, ApplicationQueryCardinality, ApplicationQueryDefinitionBuilder,
-    ApplicationQueryDisclosureContract, ApplicationQueryLaneEligibility,
-    ApplicationQueryResultFieldRef, ApplicationQueryResultShapeBuilder,
+    ApplicationQueryDisclosureContract, ApplicationQueryLaneEligibility, ApplicationQueryResultFieldRef,
+    ApplicationQueryResultShapeBuilder,
 };
 use worth_query_host::facade::{declaration, primary_graph};
 use worth_query_host::facade::{
-    worth_query_application_query, worth_query_effect, worth_query_operation,
-    worth_query_operation_emits, worth_query_portable_type, worth_query_structured_value_binding,
+    worth_query_application_query, worth_query_effect, worth_query_operation, worth_query_operation_emits,
+    worth_query_portable_type, worth_query_structured_value_binding,
 };
 
 mod authorization;
@@ -33,8 +35,7 @@ impl ApplicationSchema for TemporalHostSchema {
     const NAME: &'static str = <Self as Fragment>::NAME;
     const MAJOR: u32 = 1;
     const MINOR: u32 = 0;
-    fn declaration(
-    ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
+    fn declaration() -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
         fragment::declare(Self)
     }
     fn visit_compensating_action<
@@ -47,8 +48,7 @@ impl ApplicationSchema for TemporalHostSchema {
     }
 }
 impl TemporalHostSchema {
-    pub fn declaration(
-    ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
+    pub fn declaration() -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
         <Self as ApplicationSchema>::declaration()
     }
 }
@@ -71,10 +71,7 @@ pub struct Contracts;
 impl Registration<TemporalHostSchema> for Contracts {
     fn register(
         schema: ApplicationSchemaDeclarationBuilder<TemporalHostSchema>,
-    ) -> Result<
-        ApplicationSchemaDeclarationBuilder<TemporalHostSchema>,
-        ApplicationSchemaDeclarationDenial,
-    > {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<TemporalHostSchema>, ApplicationSchemaDeclarationDenial> {
         Ok({
             let schema = decision_reads::declare(schema)?;
             let schema = schema
@@ -104,65 +101,122 @@ impl Registration<TemporalHostSchema> for Contracts {
                 .operation_projection_work_budget(RevokeTemporalPrincipal::reference(), 3)
                 .operation_read_field(
                     RevokeTemporalPrincipal::reference(),
-                    MappingStatusField::at("MappingStatusField"),
+                    select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                        TemporalModel,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatusField",
+                    ),
                 )
                 .operation_write(
                     RevokeTemporalPrincipal::reference(),
-                    MappingStatusField::at("MappingStatusField"),
+                    select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                        TemporalModel,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatusField",
+                    ),
                 )
                 .operation_projection_work_budget(ExecuteTemporal::reference(), 16)
                 .operation_read_field(
                     ExecuteTemporal::reference(),
-                    IntentEffectField::at("IntentEffectField"),
+                    select_field::<_, _, _, String, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentEffectField",
+                    ),
                 )
                 .operation_write(
                     ExecuteTemporal::reference(),
-                    IntentRevisionField::at("IntentRevisionField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentRevisionField",
+                    ),
                 )
                 .operation_write(
                     ExecuteTemporal::reference(),
-                    IntentLifecycleField::at("IntentLifecycleField"),
+                    select_field::<_, _, _, String, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentLifecycleField",
+                    ),
                 )
                 .operation_write(
                     ExecuteTemporal::reference(),
-                    IntentEffectField::at("IntentEffectField"),
+                    select_field::<_, _, _, String, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentEffectField",
+                    ),
                 )
-                .operation_emit(
-                    ExecuteTemporal::reference(),
-                    TemporalExecutionEffect::reference(),
-                )
+                .operation_emit(ExecuteTemporal::reference(), TemporalExecutionEffect::reference())
                 .operation_projection_work_budget(AmendTemporal::reference(), 12)
                 .operation_read_field(
                     AmendTemporal::reference(),
-                    IntentGateField::at("IntentGateField"),
+                    select_field::<_, _, _, String, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentGateField",
+                    ),
                 )
                 .operation_read_field(
                     AmendTemporal::reference(),
-                    IntentDueField::at("IntentDueField"),
+                    select_field::<_, _, _, u64, _, _>(TemporalModel, TemporalIntent, IntentFacts, "IntentDueField"),
                 )
                 .operation_read_field(
                     AmendTemporal::reference(),
-                    IntentInputField::at("IntentInputField"),
+                    select_field::<_, _, _, String, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentInputField",
+                    ),
                 )
                 .operation_write(
                     AmendTemporal::reference(),
-                    IntentRevisionField::at("IntentRevisionField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentRevisionField",
+                    ),
                 )
                 .operation_write(
                     AmendTemporal::reference(),
-                    IntentLifecycleField::at("IntentLifecycleField"),
+                    select_field::<_, _, _, String, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentLifecycleField",
+                    ),
                 )
                 .operation_write(
                     AmendTemporal::reference(),
-                    IntentGateField::at("IntentGateField"),
+                    select_field::<_, _, _, String, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentGateField",
+                    ),
                 )
                 .operation_write(
                     AmendTemporal::reference(),
-                    IntentDueField::at("IntentDueField"),
+                    select_field::<_, _, _, u64, _, _>(TemporalModel, TemporalIntent, IntentFacts, "IntentDueField"),
                 )
                 .operation_write(
                     AmendTemporal::reference(),
-                    IntentInputField::at("IntentInputField"),
+                    select_field::<_, _, _, String, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentInputField",
+                    ),
                 )
                 .invariant(integrity::definition())
                 .application_query(temporal_intent_query_definition());
@@ -184,18 +238,46 @@ impl TemporalPrincipalBinding {
         ApplicationPrincipalBindingRef::from_requirements(
             "TemporalPrincipalBinding",
             ApplicationPrincipalBindingRequirements {
-                mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
-                ),
-                mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatusField::at("MappingStatusField"),
-                ),
-                target: ApplicationPrincipalTargetRequirement::from_relation(
-                    MappingTarget::reference(),
-                ),
-                principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentityField::at("PrincipalIdentityField"),
-                ),
+                mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(select_field::<
+                    _,
+                    _,
+                    _,
+                    <ExternalIdentityField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    TemporalModel,
+                    ExternalMapping,
+                    ExternalIdentity,
+                    "ExternalIdentityField",
+                )),
+                mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(select_field::<
+                    _,
+                    _,
+                    _,
+                    <MappingStatusField as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    TemporalModel,
+                    ExternalMapping,
+                    ExternalIdentity,
+                    "MappingStatusField",
+                )),
+                target: ApplicationPrincipalTargetRequirement::from_relation(MappingTarget::reference()),
+                principal_identity: ApplicationPrincipalIdentityRequirement::from_field(select_field::<
+                    _,
+                    _,
+                    _,
+                    u64,
+                    _,
+                    _,
+                >(
+                    TemporalModel,
+                    Principal,
+                    PrincipalFacts,
+                    "PrincipalIdentityField",
+                )),
             },
         )
     }
@@ -238,108 +320,6 @@ worth_query_operation!(pub AmendTemporal for TemporalHostSchema, input AmendTemp
 
 worth_query_operation!(pub RevokeTemporalPrincipal for TemporalHostSchema, input TemporalInputBinding);
 
-pub struct IntentQueryParameters;
-pub struct IntentIdentitySlot;
-pub struct IntentRevisionSlot;
-pub struct IntentDueSlot;
-pub struct IntentLifecycleSlot;
-pub struct IntentInputSlot;
-worth_query_portable_type!(IntentIdentitySlot => "worth.query.test.host.temporal.intent_identity_slot.v1");
-worth_query_portable_type!(IntentRevisionSlot => "worth.query.test.host.temporal.intent_revision_slot.v1");
-worth_query_portable_type!(IntentDueSlot => "worth.query.test.host.temporal.intent_due_slot.v1");
-worth_query_portable_type!(IntentLifecycleSlot => "worth.query.test.host.temporal.intent_lifecycle_slot.v1");
-worth_query_portable_type!(IntentInputSlot => "worth.query.test.host.temporal.intent_input_slot.v1");
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct IntentQueryResult {
-    pub identity: String,
-    pub revision: u64,
-    pub due: u64,
-    pub lifecycle: String,
-    pub input: String,
-}
-worth_query_portable_type!(IntentQueryResult => "worth.query.test.host.temporal.intent_result.v1");
-
-worth_query_structured_value_binding!(pub IntentQueryParametersBinding for IntentQueryParameters { identity: "IntentQueryParameters" });
-worth_query_structured_value_binding!(pub IntentQueryResultBinding for IntentQueryResult { identity: "worth.query.test.host.temporal.intent_result.v1" });
-worth_query_application_query!(
-    pub TemporalIntentQuery for TemporalHostSchema,
-    identity "TemporalIntentQuery",
-    parameters IntentQueryParametersBinding,
-    result IntentQueryResultBinding,
-    scope TemporalIntent => "TemporalIntent",
-    name "temporal_intent_query"
-);
-
-pub fn temporal_intent_query_definition() -> ApplicationQueryDefinitionBuilder<
-    TemporalHostSchema,
-    TemporalIntentQuery,
-    IntentQueryParameters,
-    IntentQueryResult,
-    TemporalIntent,
-> {
-    let shape = ApplicationQueryResultShapeBuilder::<
-        TemporalHostSchema,
-        TemporalIntentQuery,
-        TemporalIntent,
-        IntentQueryResult,
-        IntentQueryResultBinding,
-    >::new(TemporalIntent::reference())
-    .field(identity_result())
-    .field(revision_result())
-    .field(due_result())
-    .field(lifecycle_result())
-    .field(input_result())
-    .build();
-    ApplicationQueryDefinitionBuilder::declare(TemporalIntentQuery::reference())
-        .root(TemporalIntent::reference())
-        .scope(TemporalIntent::reference())
-        .result_shape(shape)
-        .cardinality(ApplicationQueryCardinality::ExactlyOne)
-        .disclosure(ApplicationQueryDisclosureContract::public())
-        .basis_support(ApplicationQueryBasisSupport::current_and_pinned())
-        .lanes(ApplicationQueryLaneEligibility::one_shot())
-        .public()
-}
-
-impl primary_graph::WorthQueryApplicationProjection<TemporalHostSchema, TemporalIntentQuery>
-    for IntentQueryResult
-{
-    fn project(
-        row: &primary_graph::WorthQueryApplicationProjectionRow<
-            '_,
-            TemporalHostSchema,
-            TemporalIntentQuery,
-        >,
-    ) -> Result<Self, primary_graph::WorthQueryApplicationProjectionDenial> {
-        Ok(Self {
-            identity: row.field(identity_result())?,
-            revision: row.field(revision_result())?,
-            due: row.field(due_result())?,
-            lifecycle: row.field(lifecycle_result())?,
-            input: row.field(input_result())?,
-        })
-    }
-}
-
-pub type ResultField<Slot, Field> =
-    ApplicationQueryResultFieldRef<TemporalIntentQuery, Slot, TemporalHostSchema, Field>;
-
-pub fn identity_result() -> ResultField<IntentIdentitySlot, IntentIdentityField> {
-    ApplicationQueryResultFieldRef::new("identity", IntentIdentityField::at("IntentIdentityField"))
-}
-pub fn revision_result() -> ResultField<IntentRevisionSlot, IntentRevisionField> {
-    ApplicationQueryResultFieldRef::new("revision", IntentRevisionField::at("IntentRevisionField"))
-}
-pub fn due_result() -> ResultField<IntentDueSlot, IntentDueField> {
-    ApplicationQueryResultFieldRef::new("due", IntentDueField::at("IntentDueField"))
-}
-pub fn lifecycle_result() -> ResultField<IntentLifecycleSlot, IntentLifecycleField> {
-    ApplicationQueryResultFieldRef::new(
-        "lifecycle",
-        IntentLifecycleField::at("IntentLifecycleField"),
-    )
-}
-pub fn input_result() -> ResultField<IntentInputSlot, IntentInputField> {
-    ApplicationQueryResultFieldRef::new("input", IntentInputField::at("IntentInputField"))
-}
+#[path = "schema/query.rs"]
+mod query;
+pub use query::*;

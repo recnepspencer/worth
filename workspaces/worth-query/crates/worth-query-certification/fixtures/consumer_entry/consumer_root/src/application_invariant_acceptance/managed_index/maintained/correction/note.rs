@@ -6,6 +6,8 @@ use super::super::{
 };
 use super::*;
 use crate::application_invariant_acceptance::catalog_authorization;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{application_operation::*, *};
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -52,7 +54,7 @@ worth_query_mutation_binding!(
     principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value scope,
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value scope,
 );
 impl ApplicationDeclaredOperation<Catalog> for WriteNote {
     fn declare_access(
@@ -62,21 +64,21 @@ impl ApplicationDeclaredOperation<Catalog> for WriteNote {
         catalog_authorization::require_editor(schema, op, Directory::reference())
             .operation_projection_work_budget(op, 64)
             .operation_read_entity(op, Directory::reference())
-            .operation_read_field(op, DirectoryIdentity::at("DirectoryIdentity"))
-            .operation_read_field(op, DirectoryNote::at("DirectoryNote"))
-            .operation_read_field(op, ItemIdentity::at("ItemIdentity"))
-            .operation_read_field(op, ItemName::at("ItemName"))
-            .operation_read_field(op, ItemEnabled::at("ItemEnabled"))
+            .operation_read_field(op, select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"))
+            .operation_read_field(op, select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryNote"))
+            .operation_read_field(op, select_field::<_, _, _, String, _, _>(CatalogRecords, Item, ItemFacts, "ItemIdentity"))
+            .operation_read_field(op, select_field::<_, _, _, CatalogName, _, _>(CatalogRecords, Item, ItemFacts, "ItemName"))
+            .operation_read_field(op, select_field::<_, _, _, bool, _, _>(CatalogRecords, Item, ItemFacts, "ItemEnabled"))
             .operation_managed_index_read::<query::PrefixBinding, _, _>(op)
             .operation_managed_index_read::<super::super::source_authorization::NativeBinding, _, _>(op)
             .operation_managed_index_read::<refinement::ExactBinding, _, _>(op)
             .operation_managed_index_read::<geometry::query::BoxBinding, _, _>(op)
             .operation_managed_index_read::<geometry::refinement::Binding, _, _>(op)
-            .operation_read_field(op, EdgeIdentity::at("EdgeIdentity"))
-            .operation_read_field(op, VertexRegion::at("VertexRegion"))
+            .operation_read_field(op, select_field::<_, _, _, String, _, _>(GeometryRecords, Edge, EdgeFacts, "EdgeIdentity"))
+            .operation_read_field(op, select_field::<_, _, _, <VertexRegion as RecordSelection>::Value, _, _>(GeometryRecords, Vertex, VertexFacts, "VertexRegion"))
             .operation_read_relation(op, Starts::reference())
             .operation_read_relation(op, Ends::reference())
-            .operation_write(op, DirectoryNote::at("DirectoryNote"))
+            .operation_write(op, select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryNote"))
     }
 }
 pub struct Handler;
@@ -127,7 +129,12 @@ impl OperationHandler<Catalog, Binding> for Handler {
                 return Ok(None);
             }
             let directory = reader.resolve_entity(
-                DirectoryIdentity::at("DirectoryIdentity"),
+                select_field::<_, _, _, String, _, _>(
+                    CatalogRecords,
+                    Directory,
+                    DirectoryFacts,
+                    "DirectoryIdentity",
+                ),
                 input.directory.clone(),
             )?;
             reader
@@ -135,7 +142,15 @@ impl OperationHandler<Catalog, Binding> for Handler {
                 .require_decision_entity(&directory, Directory::reference())
                 .map_err(HandlerExecutionDenial::new)?;
             if reader
-                .field(&directory, DirectoryNote::at("DirectoryNote"))?
+                .field(
+                    &directory,
+                    select_field::<_, _, _, String, _, _>(
+                        CatalogRecords,
+                        Directory,
+                        DirectoryFacts,
+                        "DirectoryNote",
+                    ),
+                )?
                 .is_none()
             {
                 return Ok(None);
@@ -161,7 +176,12 @@ impl OperationHandler<Catalog, Binding> for Handler {
                 writer
                     .write_field(
                         &entity,
-                        DirectoryNote::at("DirectoryNote"),
+                        select_field::<_, _, _, String, _, _>(
+                            CatalogRecords,
+                            Directory,
+                            DirectoryFacts,
+                            "DirectoryNote",
+                        ),
                         input.replacement.clone(),
                     )
                     .map_err(HandlerExecutionDenial::new)

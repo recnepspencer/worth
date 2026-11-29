@@ -5,6 +5,7 @@ use catalog::generated::operation::{
     ResultBinding,
 };
 use catalog::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*, application_query::*, application_schema::*,
 };
@@ -36,10 +37,11 @@ impl ApplicationMutationBinding<Catalog> for Binding {
     const HANDLER_IDENTITY: &'static str = "maintained-generated.applied-nested-source.handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str =
         "maintained-generated.applied-nested-source.idempotency.v1";
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Catalog> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        Catalog,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::Program;
     fn scope_field() -> DirectoryIdentity {
-        DirectoryIdentity::at("DirectoryIdentity")
+        select_field::<_, _, _, String, _, _>(crate::application_invariant_acceptance::managed_index::maintained::schema::CatalogRecords, crate::application_invariant_acceptance::managed_index::maintained::schema::Directory, crate::application_invariant_acceptance::managed_index::maintained::schema::DirectoryFacts, "DirectoryIdentity")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Catalog,
@@ -71,7 +73,7 @@ impl ApplicationMutationBinding<Catalog> for Binding {
 impl ApplicationMutationInputScope<Catalog, Binding> for Generate {
     fn scope_for_binding(&self) -> <Binding as ApplicationMutationBinding<Catalog>>::ScopeBinding {
         ApplicationMutationFieldScope::new(
-            DirectoryIdentity::at("DirectoryIdentity"),
+            select_field::<_, _, _, String, _, _>(crate::application_invariant_acceptance::managed_index::maintained::schema::CatalogRecords, crate::application_invariant_acceptance::managed_index::maintained::schema::Directory, crate::application_invariant_acceptance::managed_index::maintained::schema::DirectoryFacts, "DirectoryIdentity"),
             self.directory.clone(),
         )
     }
@@ -108,7 +110,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
     ) -> Result<Decision, HandlerFailure<Denial>> {
         let selection = (|| {
             let directory = reader.resolve_entity(
-                DirectoryIdentity::at("DirectoryIdentity"),
+                select_field::<_, _, _, String, _, _>(crate::application_invariant_acceptance::managed_index::maintained::schema::CatalogRecords, crate::application_invariant_acceptance::managed_index::maintained::schema::Directory, crate::application_invariant_acceptance::managed_index::maintained::schema::DirectoryFacts, "DirectoryIdentity"),
                 input.directory.clone(),
             )?;
             reader.current_output::<super::Family, Directory>(&directory)

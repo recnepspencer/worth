@@ -2,6 +2,7 @@
 //! Adversarial reads only through genuine callback-supplied Source rows.
 use super::super::schema::{Item, ItemFacts, ItemName};
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_query::*, application_schema::*};
 
 use super::super::schema::{CatalogName, CatalogRecords, NameBinding};
@@ -80,7 +81,10 @@ impl ApplicationReadableScalarValueBinding for Lookalike {
 }
 type WrongField = FieldSelection<WrongRecords, WrongItem, WrongFacts, CatalogName>;
 fn wrong<Q>() -> ApplicationQueryResultFieldRef<Q, query::NameSlot, Catalog, WrongField> {
-    ApplicationQueryResultFieldRef::new("name", WrongField::at("ItemName"))
+    ApplicationQueryResultFieldRef::new(
+        "name",
+        select_field::<_, _, _, CatalogName, _, _>(WrongRecords, WrongItem, WrongFacts, "ItemName"),
+    )
 }
 fn invalid(_: WorthQueryManagedIndexTextReadDenial) -> Stop {
     Stop::Domain(PrefixIndexDenial::InvalidTopology)
@@ -107,7 +111,7 @@ pub(in super::super) fn inspect<I: PrefixSourceIndex<Catalog>>(
         .map_err(invalid)
     })
     .map_err(invalid)??;
-    let wrong_output = ApplicationQueryResultFieldRef::<<<I as ApplicationManagedIndexBinding<Catalog>>::SourceBinding as ApplicationQueryBinding<Catalog>>::Query, query::NameSlot, Catalog, ItemName>::new("another_output", ItemName::at("ItemName"));
+    let wrong_output = ApplicationQueryResultFieldRef::<<<I as ApplicationManagedIndexBinding<Catalog>>::SourceBinding as ApplicationQueryBinding<Catalog>>::Query, query::NameSlot, Catalog, ItemName>::new("another_output", select_field::<_, _, _, CatalogName, _, _>(CatalogRecords, Item, ItemFacts, "ItemName"));
     let error = row
         .with_text(wrong_output, |_| {
             panic!("a warm value cannot admit another selector")

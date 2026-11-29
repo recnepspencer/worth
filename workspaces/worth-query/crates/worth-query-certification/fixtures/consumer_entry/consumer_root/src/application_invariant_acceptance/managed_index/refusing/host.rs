@@ -4,6 +4,7 @@ use super::{directory, mutation, prefix, query, rule, schema::*};
 use crate::application_invariant_acceptance::catalog_authorization;
 use crate::application_invariant_acceptance::managed_index::prefix_observation;
 use std::sync::Arc;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_program::*, application_query::*, application_schema::*,
 };
@@ -101,7 +102,15 @@ pub(super) fn unrelated_attempt(
             Principal::reference(),
             WorthQueryApplicationEntityKey::new("unrelated-seed").unwrap(),
         )
-        .field(PrincipalIdentityField::at("PrincipalIdentityField"), 999u64),
+        .field(
+            select_field::<_, _, _, u64, _, _>(
+                CatalogRecords,
+                Principal,
+                PrincipalFacts,
+                "PrincipalIdentityField",
+            ),
+            999u64,
+        ),
     )?;
     graph.commit_seed_batch(phase)?;
     // The following ordinary batch must not inherit the unused selection.
@@ -150,7 +159,15 @@ pub(super) fn install(
                         Directory::reference(),
                         WorthQueryApplicationEntityKey::new(name).unwrap(),
                     )
-                    .field(DirectoryIdentity::at("DirectoryIdentity"), name.to_owned()),
+                    .field(
+                        select_field::<_, _, _, String, _, _>(
+                            CatalogRecords,
+                            Directory,
+                            DirectoryFacts,
+                            "DirectoryIdentity",
+                        ),
+                        name.to_owned(),
+                    ),
                 )?;
                 catalog_authorization::seed_editor(graph, Directory::editor(), name, "reader")?;
             }
@@ -160,9 +177,33 @@ pub(super) fn install(
                         Item::reference(),
                         WorthQueryApplicationEntityKey::new(identity).unwrap(),
                     )
-                    .field(ItemIdentity::at("ItemIdentity"), identity.to_owned())
-                    .field(ItemName::at("ItemName"), name.to_owned().into())
-                    .field(ItemEnabled::at("ItemEnabled"), true),
+                    .field(
+                        select_field::<_, _, _, String, _, _>(
+                            CatalogRecords,
+                            Item,
+                            ItemFacts,
+                            "ItemIdentity",
+                        ),
+                        identity.to_owned(),
+                    )
+                    .field(
+                        select_field::<_, _, _, CatalogName, _, _>(
+                            CatalogRecords,
+                            Item,
+                            ItemFacts,
+                            "ItemName",
+                        ),
+                        name.to_owned().into(),
+                    )
+                    .field(
+                        select_field::<_, _, _, bool, _, _>(
+                            CatalogRecords,
+                            Item,
+                            ItemFacts,
+                            "ItemEnabled",
+                        ),
+                        true,
+                    ),
                 )?;
             }
             for (directory, item) in [

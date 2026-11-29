@@ -1,4 +1,6 @@
 use std::marker::PhantomData;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 use worth_query_consumer_values::{PlanarAdjustmentResult, PlanarMutationDenial, PositiveLength};
 use worth_query_decl::facade::{
@@ -31,7 +33,7 @@ worth_query_structured_value_binding!(pub PlanarSourceAdjustmentDenialBinding fo
     identity: "worth.query.certification.planar-source-adjustment-denial.v1"
 });
 worth_query_operation!(pub AdjustPlanarSource for Schema: TopologySchemaBinding, input PlanarSourceAdjustmentInputBinding;
-    access { read_entities: [Body]; read_fields: [BodyKey::at("BodyKey"), PositionY::at("PositionY")]; writes: [PositionY::at("PositionY")]; expects_fact: [BodyKey::at("BodyKey")]; }
+    access { read_entities: [Body]; read_fields: [select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"), select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(TopologyRecords, Body, PlanarPosition, "PositionY")]; writes: [select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(TopologyRecords, Body, PlanarPosition, "PositionY")]; expects_fact: [select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey")]; }
 );
 mod feature;
 pub use feature::{PlanarSourceFeatureDefinition, PlanarSourceFeatureRoot, PlanarSourceRuntime};
@@ -41,8 +43,9 @@ pub struct PlanarSourceAdjustmentBinding<Schema>(PhantomData<fn() -> Schema>);
 impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
     for PlanarSourceAdjustmentBinding<Schema>
 {
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        Schema,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::Program;
 
     type Input = PlanarSourceAdjustment;
     type InputBinding = PlanarSourceAdjustmentInputBinding;
@@ -69,7 +72,7 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
         "worth.query.certification.planar-source-adjustment-command.v1";
 
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey")
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -92,7 +95,10 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationIntent<Schema> for Planar
     }
 
     fn scope_binding(&self) -> PlanarMutationScope {
-        PlanarMutationScope::new(BodyKey::at("BodyKey"), self.scope_key.clone())
+        PlanarMutationScope::new(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.scope_key.clone(),
+        )
     }
 }
 
@@ -109,16 +115,30 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, PlanarSourceAdjustm
         &self,
         input: &PlanarSourceAdjustment,
         reader: &mut DecisionReader<'_, '_, '_, Schema, PlanarSourceAdjustmentBinding<Schema>>,
-    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Body>, HandlerFailure<PlanarMutationDenial>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Body>, HandlerFailure<PlanarMutationDenial>>
+    {
         contacts::decision(input);
-        let entity = match reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone()) {
+        let entity = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            input.scope_key.clone(),
+        ) {
             Ok(entity) => entity,
             Err(error) => return Err(HandlerFailure::Execution(error)),
         };
-        match reader.field(&entity, PositionY::at("PositionY")) {
+        match reader.field(
+            &entity,
+            select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                PlanarPosition,
+                "PositionY",
+            ),
+        ) {
             Ok(Some(_)) => {}
             Ok(None) => {
-                return Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate))
+                return Err(HandlerFailure::Domain(
+                    PlanarMutationDenial::MissingCoordinate,
+                ))
             }
             Err(error) => return Err(HandlerFailure::Execution(error)),
         }
@@ -138,14 +158,27 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, PlanarSourceAdjustm
         let entity = match writer.projected_entity(&target) {
             Ok(entity) => entity,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         };
-        match writer.write_field(&entity, PositionY::at("PositionY"), input.replacement_y) {
+        match writer.write_field(
+            &entity,
+            select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                PlanarPosition,
+                "PositionY",
+            ),
+            input.replacement_y,
+        ) {
             Ok(()) => Ok(PlanarAdjustmentResult {
                 changed_vertices: 1,
             }),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }
@@ -158,4 +191,7 @@ impl<Schema: TopologySchemaBinding>
         worth_query_decl::facade::application_operation::ApplicationConventionalAdmission;
 }
 
-impl worth_query_decl::facade::application_schema::OperationWrites<AdjustPlanarSource> for PositionY {}
+impl worth_query_decl::facade::application_schema::OperationWrites<AdjustPlanarSource>
+    for PositionY
+{
+}

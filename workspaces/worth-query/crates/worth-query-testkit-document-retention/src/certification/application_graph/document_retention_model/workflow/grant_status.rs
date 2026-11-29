@@ -1,6 +1,8 @@
 //! An ordinary, owner-published grant change for workflow wait-currentness courts.
 
 use super::operation_authorization;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_host::facade::{
     declaration::{
         application_operation::{
@@ -68,7 +70,6 @@ pub struct WorkflowGrantStatusBinding;
 pub type GrantScope = ApplicationMutationFieldScope<WorkflowGrantIdentityField>;
 
 impl ApplicationMutationBinding<DocumentRetentionSchema> for WorkflowGrantStatusBinding {
-
     type Input = WorkflowGrantStatusInput;
     type InputBinding = WorkflowGrantStatusInputBinding;
     type Result = WorkflowGrantStatusChanged;
@@ -95,7 +96,12 @@ impl ApplicationMutationBinding<DocumentRetentionSchema> for WorkflowGrantStatus
         "worth.query.certification.workflow-grant-status-command.v1";
 
     fn scope_field() -> WorkflowGrantIdentityField {
-        WorkflowGrantIdentityField::at("WorkflowGrantIdentityField")
+        select_field::<_, _, _, <WorkflowGrantIdentityField as RecordSelection>::Value, _, _>(
+            super::declaration::WorkflowGrants,
+            WorkflowAuthoringGrant,
+            WorkflowAuthoringGrantFacts,
+            "WorkflowGrantIdentityField",
+        )
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -119,7 +125,12 @@ impl ApplicationMutationIntent<DocumentRetentionSchema> for WorkflowGrantStatusI
 
     fn scope_binding(&self) -> GrantScope {
         GrantScope::new(
-            WorkflowGrantIdentityField::at("WorkflowGrantIdentityField"),
+            select_field::<_, _, _, <WorkflowGrantIdentityField as RecordSelection>::Value, _, _>(
+                super::declaration::WorkflowGrants,
+                WorkflowAuthoringGrant,
+                WorkflowAuthoringGrantFacts,
+                "WorkflowGrantIdentityField",
+            ),
             self.input.grant_identity.clone().into(),
         )
     }
@@ -151,10 +162,17 @@ impl OperationHandler<DocumentRetentionSchema, WorkflowGrantStatusBinding>
         HandlerFailure<WorkflowGrantStatusDenial>,
     > {
         if input.status != "active" && input.status != "revoked" {
-            return Err(HandlerFailure::Domain(WorkflowGrantStatusDenial::InvalidStatus));
+            return Err(HandlerFailure::Domain(
+                WorkflowGrantStatusDenial::InvalidStatus,
+            ));
         }
         let grant = match reader.resolve_entity(
-            WorkflowGrantIdentityField::at("WorkflowGrantIdentityField"),
+            select_field::<_, _, _, <WorkflowGrantIdentityField as RecordSelection>::Value, _, _>(
+                super::declaration::WorkflowGrants,
+                WorkflowAuthoringGrant,
+                WorkflowAuthoringGrantFacts,
+                "WorkflowGrantIdentityField",
+            ),
             input.grant_identity.clone().into(),
         ) {
             Ok(grant) => grant,
@@ -162,7 +180,12 @@ impl OperationHandler<DocumentRetentionSchema, WorkflowGrantStatusBinding>
         };
         match reader.field(
             &grant,
-            WorkflowGrantStatusField::at("WorkflowGrantStatusField"),
+            select_field::<_, _, _, String, _, _>(
+                super::declaration::WorkflowGrants,
+                WorkflowAuthoringGrant,
+                WorkflowAuthoringGrantFacts,
+                "WorkflowGrantStatusField",
+            ),
         ) {
             Ok(Some(current)) if current == input.status => {
                 return Err(HandlerFailure::Domain(WorkflowGrantStatusDenial::Unchanged))
@@ -185,15 +208,24 @@ impl OperationHandler<DocumentRetentionSchema, WorkflowGrantStatusBinding>
         let grant = match writer.projected_entity(&target) {
             Ok(grant) => grant,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         };
         if let Err(error) = writer.write_field(
             &grant,
-            WorkflowGrantStatusField::at("WorkflowGrantStatusField"),
+            select_field::<_, _, _, String, _, _>(
+                super::declaration::WorkflowGrants,
+                WorkflowAuthoringGrant,
+                WorkflowAuthoringGrantFacts,
+                "WorkflowGrantStatusField",
+            ),
             input.status.clone(),
         ) {
-            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            )));
         }
         Ok(WorkflowGrantStatusChanged)
     }
@@ -213,15 +245,30 @@ pub fn install_members(
         .operation_projection_work_budget(WorkflowGrantStatusOperation::reference(), 64)
         .operation_read_field(
             WorkflowGrantStatusOperation::reference(),
-            WorkflowGrantIdentityField::at("WorkflowGrantIdentityField"),
+            select_field::<_, _, _, <WorkflowGrantIdentityField as RecordSelection>::Value, _, _>(
+                super::declaration::WorkflowGrants,
+                WorkflowAuthoringGrant,
+                WorkflowAuthoringGrantFacts,
+                "WorkflowGrantIdentityField",
+            ),
         )
         .operation_read_field(
             WorkflowGrantStatusOperation::reference(),
-            WorkflowGrantStatusField::at("WorkflowGrantStatusField"),
+            select_field::<_, _, _, String, _, _>(
+                super::declaration::WorkflowGrants,
+                WorkflowAuthoringGrant,
+                WorkflowAuthoringGrantFacts,
+                "WorkflowGrantStatusField",
+            ),
         )
         .operation_write(
             WorkflowGrantStatusOperation::reference(),
-            WorkflowGrantStatusField::at("WorkflowGrantStatusField"),
+            select_field::<_, _, _, String, _, _>(
+                super::declaration::WorkflowGrants,
+                WorkflowAuthoringGrant,
+                WorkflowAuthoringGrantFacts,
+                "WorkflowGrantStatusField",
+            ),
         )
         .operation_requires_ability(
             WorkflowGrantStatusOperation::reference(),

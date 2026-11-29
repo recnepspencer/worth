@@ -1,14 +1,39 @@
 //! Authored membership and path are separate real relation kinds.
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::world::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 pub fn graph(bootstrap: &mut WorthQueryPrimaryGraphBootstrap<WalkSchema>, graph: Graph) {
     for key in 0..graph.nodes as u64 {
         bootstrap
             .bind_entity(
                 WorthQueryApplicationEntitySeed::new(Node::reference(), node_key(key))
-                    .field(NodeKey::at("NodeKey"), key)
-                    .field(Active::at("Active"), key == 0 && graph.active)
-                    .field(Blocked::at("Blocked"), graph.blocked.contains(&key)),
+                    .field(
+                        select_field::<_, _, _, u64, _, _>(
+                            WalkSchemaRecords,
+                            Node,
+                            NodeData,
+                            "NodeKey",
+                        ),
+                        key,
+                    )
+                    .field(
+                        select_field::<_, _, _, bool, _, _>(
+                            WalkSchemaRecords,
+                            Node,
+                            NodeData,
+                            "Active",
+                        ),
+                        key == 0 && graph.active,
+                    )
+                    .field(
+                        select_field::<_, _, _, bool, _, _>(
+                            WalkSchemaRecords,
+                            Node,
+                            NodeData,
+                            "Blocked",
+                        ),
+                        graph.blocked.contains(&key),
+                    ),
             )
             .unwrap();
     }

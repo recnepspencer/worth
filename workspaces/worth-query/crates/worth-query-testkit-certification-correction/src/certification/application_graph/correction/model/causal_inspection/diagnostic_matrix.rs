@@ -1,6 +1,7 @@
 //! One installed query shape with independently declared explanation policies.
 use super::super::{authored_identity_model::AuthoredReference, schema::*};
 use super::{capability, independent};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::worth_query_query_binding;
 use worth_query_host::facade::{
     declaration::{application_query::*, application_schema::*},
@@ -52,7 +53,7 @@ macro_rules! binding {
                 ApplicationQueryParameterSet::new().bind(enabled::<$query>(), input.enabled).unwrap(), result ResultBinding,
             principal ActorBinding, mapping ExternalMapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
             scope Key,
-            field Key::at("Key"), value $read::into_key, limits results 1);
+            field select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"), value $read::into_key, limits results 1);
         impl WorthQueryApplicationProjection<NumericSchema, $query> for Row {
             fn project(row: &WorthQueryApplicationProjectionRow<'_, NumericSchema, $query>)
                 -> Result<Self, WorthQueryApplicationProjectionDenial> {
@@ -134,13 +135,13 @@ where
         capability::Inspect::reference(),
     )
     .use_field_by(
-        ReadEnabled::at("ReadEnabled"),
+        select_field::<_, _, _, bool, _, _>(NumericModel, Number, NumberFacts, "ReadEnabled"),
         capability::text("calculation"),
         influence(policy == Policy::Internal),
     )
     .unwrap()
     .use_field_by(
-        Primary::at("Primary"),
+        select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"),
         capability::text("calculation"),
         influence(false),
     )
@@ -175,7 +176,10 @@ where
         .lanes(ApplicationQueryLaneEligibility::one_shot())
         .public()
         .parameter(enabled())
-        .where_equal(ReadEnabled::at("ReadEnabled"), enabled())
+        .where_equal(
+            select_field::<_, _, _, bool, _, _>(NumericModel, Number, NumberFacts, "ReadEnabled"),
+            enabled(),
+        )
         .order_by(ordering(), ApplicationQueryOrderingDirection::Ascending)
 }
 pub(super) fn declare(

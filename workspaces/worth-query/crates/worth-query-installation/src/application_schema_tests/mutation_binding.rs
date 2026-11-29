@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::{
     application_operation::{
         ApplicationMutationBinding, ApplicationMutationFieldScope,
@@ -91,7 +92,6 @@ macro_rules! mutation_binding {
         struct $binding;
 
         impl ApplicationMutationBinding<MutationSchema> for $binding {
-
             type Input = TestInput;
             type InputBinding = TestInputBinding;
             type Operation = $operation;
@@ -142,7 +142,12 @@ mutation_binding!(
     MutationDecision,
     MutationDenialBinding,
     "worth.query.installation-test.mutation-handler.v1",
-    FixturePrincipalIdentityField::at("PrincipalIdentityField"),
+    select_field::<_, _, _, u64, _, _>(
+        InstallationFields,
+        FixtureEntity,
+        FixtureIdentityAspect,
+        "PrincipalIdentityField"
+    ),
     test_principal_binding::<MutationSchema>(),
     MutationOutputFamilies
 );
@@ -155,7 +160,12 @@ mutation_binding!(
     MutationDecision,
     MutationDenialBinding,
     "worth.query.installation-test.mutation-handler.v1",
-    FixturePrincipalIdentityField::at("PrincipalIdentityField"),
+    select_field::<_, _, _, u64, _, _>(
+        InstallationFields,
+        FixtureEntity,
+        FixtureIdentityAspect,
+        "PrincipalIdentityField"
+    ),
     test_principal_binding::<MutationSchema>(),
     MutationOutputFamilies
 );
@@ -168,7 +178,12 @@ mutation_binding!(
     MutationDecision,
     MutationDenialBinding,
     "worth.query.installation-test.changed-handler.v1",
-    FixturePrincipalIdentityField::at("PrincipalIdentityField"),
+    select_field::<_, _, _, u64, _, _>(
+        InstallationFields,
+        FixtureEntity,
+        FixtureIdentityAspect,
+        "PrincipalIdentityField"
+    ),
     test_principal_binding::<MutationSchema>(),
     MutationOutputFamilies
 );
@@ -181,7 +196,12 @@ mutation_binding!(
     MutationDecision,
     MutationDenialBinding,
     "worth.query.installation-test.mutation-handler.v1",
-    FixturePrincipalIdentityField::at("ChangedScopeField"),
+    select_field::<_, _, _, u64, _, _>(
+        InstallationFields,
+        FixtureEntity,
+        FixtureIdentityAspect,
+        "ChangedScopeField"
+    ),
     test_principal_binding::<MutationSchema>(),
     MutationOutputFamilies
 );
@@ -195,7 +215,12 @@ mutation_binding!(
     MutationDecision,
     MutationDenialBinding,
     "worth.query.installation-test.mutation-handler.v1",
-    FixturePrincipalIdentityField::at("PrincipalIdentityField"),
+    select_field::<_, _, _, u64, _, _>(
+        InstallationFields,
+        FixtureEntity,
+        FixtureIdentityAspect,
+        "PrincipalIdentityField"
+    ),
     changed_principal_binding(),
     MutationOutputFamilies
 );
@@ -208,7 +233,12 @@ mutation_binding!(
     MutationDecision,
     MutationDenialBinding,
     "worth.query.installation-test.mutation-handler.v1",
-    FixturePrincipalIdentityField::at("PrincipalIdentityField"),
+    select_field::<_, _, _, u64, _, _>(
+        InstallationFields,
+        FixtureEntity,
+        FixtureIdentityAspect,
+        "PrincipalIdentityField"
+    ),
     test_principal_binding::<MutationSchema>(),
     MutationOutputFamilies
 );
@@ -221,7 +251,12 @@ mutation_binding!(
     MutationDecision,
     MutationDenialBinding,
     "worth.query.installation-test.mutation-handler.v1",
-    FixturePrincipalIdentityField::at("PrincipalIdentityField"),
+    select_field::<_, _, _, u64, _, _>(
+        InstallationFields,
+        FixtureEntity,
+        FixtureIdentityAspect,
+        "PrincipalIdentityField"
+    ),
     test_principal_binding::<MutationSchema>(),
     MutationOutputFamilies
 );
@@ -238,7 +273,12 @@ mutation_binding!(
     MutationDecision,
     ChangedDenialBinding,
     "worth.query.installation-test.mutation-handler.v1",
-    FixturePrincipalIdentityField::at("PrincipalIdentityField"),
+    select_field::<_, _, _, u64, _, _>(
+        InstallationFields,
+        FixtureEntity,
+        FixtureIdentityAspect,
+        "PrincipalIdentityField"
+    ),
     test_principal_binding::<MutationSchema>(),
     MutationOutputFamilies
 );
@@ -252,7 +292,12 @@ mutation_binding!(
     MutationDecision,
     MutationDenialBinding,
     "worth.query.installation-test.mutation-handler.v1",
-    FixturePrincipalIdentityField::at("PrincipalIdentityField"),
+    select_field::<_, _, _, u64, _, _>(
+        InstallationFields,
+        FixtureEntity,
+        FixtureIdentityAspect,
+        "PrincipalIdentityField"
+    ),
     test_principal_binding::<MutationSchema>(),
     ChangedMutationOutputFamilies
 );

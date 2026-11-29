@@ -1,6 +1,7 @@
 //! Minimal governed hidden-ordering schema fragment and entities used by
 //! `retained_basis_cursor_disclosure_court`.
 
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::fragment::{self, *};
 use worth_query_decl::facade::application_schema::*;
 use worth_query_decl::facade::authentication::*;
@@ -247,14 +248,24 @@ impl HiddenPrincipal {
             "HiddenPrincipal",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExtIdField::at("ExtIdField"),
+                    select_field::<_, _, _, WorthQueryExternalPrincipalIdentity, _, _>(
+                        VaultFrag,
+                        ExtMap,
+                        ExtId,
+                        "ExtIdField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MapStatus::at("MapStatus"),
+                    select_field::<_, _, _, WorthQueryPrincipalMappingStatus, _, _>(
+                        VaultFrag,
+                        ExtMap,
+                        ExtId,
+                        "MapStatus",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(MapTarget::reference()),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrinId::at("PrinId"),
+                    select_field::<_, _, _, u64, _, _>(VaultFrag, Prin, PrinFacts, "PrinId"),
                 ),
             },
         )

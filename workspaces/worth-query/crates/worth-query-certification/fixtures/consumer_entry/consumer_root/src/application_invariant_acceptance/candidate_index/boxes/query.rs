@@ -10,6 +10,8 @@ use super::{
     field::*,
     provider::BoxIndex,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{application_query::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationProjection, WorthQueryApplicationProjectionDenial,
@@ -36,7 +38,15 @@ pub struct ProbeParameter;
 pub struct EnabledParameter;
 worth_query_portable_type!(BoundsSlot => "managed-catalog.box.bounds-slot.v1");
 pub fn bounds<Q>() -> ApplicationQueryResultFieldRef<Q, BoundsSlot, Catalog, ItemBounds> {
-    ApplicationQueryResultFieldRef::new("bounds", ItemBounds::at("ItemBounds"))
+    ApplicationQueryResultFieldRef::new(
+        "bounds",
+        select_field::<_, _, _, <ItemBounds as RecordSelection>::Value, _, _>(
+            CatalogRecords,
+            Item,
+            ItemFacts,
+            "ItemBounds",
+        ),
+    )
 }
 fn shape<Q: ApplicationQueryMarkerIdentity<Catalog>>(
 ) -> TypedApplicationQueryResultShape<Catalog, Q, Item, Row, ResultBinding> {
@@ -87,7 +97,10 @@ pub fn public_definition(
     .public()
     .managed_index(BoxIndex::reference(), probe())
     .parameter(enabled_parameter())
-    .where_equal(ItemEnabled::at("ItemEnabled"), enabled_parameter())
+    .where_equal(
+        select_field::<_, _, _, bool, _, _>(CatalogRecords, Item, ItemFacts, "ItemEnabled"),
+        enabled_parameter(),
+    )
     .order_by(identity(), ApplicationQueryOrderingDirection::Ascending)
 }
 pub fn governed_definition(
@@ -98,13 +111,13 @@ pub fn governed_definition(
         access::ReadBoxes::reference(),
     )
     .use_field_by(
-        ItemIdentity::at("ItemIdentity"),
+        select_field::<_, _, _, String, _, _>(CatalogRecords, Item, ItemFacts, "ItemIdentity"),
         access::encoded(),
         influence.clone(),
     )
     .expect("record field contract")
     .use_field_by(
-        ItemEnabled::at("ItemEnabled"),
+        select_field::<_, _, _, bool, _, _>(CatalogRecords, Item, ItemFacts, "ItemEnabled"),
         access::encoded(),
         influence.clone(),
     )
@@ -124,7 +137,10 @@ pub fn governed_definition(
         .requires_ability(access::ReadBoxRows::reference())
         .managed_index(BoxIndex::reference(), probe())
         .parameter(enabled_parameter())
-        .where_equal(ItemEnabled::at("ItemEnabled"), enabled_parameter())
+        .where_equal(
+            select_field::<_, _, _, bool, _, _>(CatalogRecords, Item, ItemFacts, "ItemEnabled"),
+            enabled_parameter(),
+        )
         .order_by(identity(), ApplicationQueryOrderingDirection::Ascending)
 }
 impl<Q: ApplicationQueryMarkerIdentity<Catalog>> WorthQueryApplicationProjection<Catalog, Q>
@@ -175,12 +191,12 @@ fn governed_scope(input: FindGovernedBoxes) -> String {
 worth_query_query_binding!(pub SourceBinding for ReadSource, schema Catalog, identity "managed-catalog.box.source-binding.v1", input SourceInputBinding,
     query SourceQuery, parameters ParametersBinding => |_| ApplicationQueryParameterSet::new(), result ResultBinding,
     principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope DirectoryIdentity, field DirectoryIdentity::at("DirectoryIdentity"), value source_scope, limits results 16);
+    scope DirectoryIdentity, field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value source_scope, limits results 16);
 worth_query_query_binding!(pub PublicBinding for FindBoxes, schema Catalog, identity "managed-catalog.box.public-binding.v1", input PublicInputBinding,
     query BoxQuery, parameters ParametersBinding => |input:&FindBoxes| ApplicationQueryParameterSet::new().bind(probe(),input.probe).unwrap().bind(enabled_parameter(),true).unwrap(), result ResultBinding,
     principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope DirectoryIdentity, field DirectoryIdentity::at("DirectoryIdentity"), value public_scope, limits results 16);
+    scope DirectoryIdentity, field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value public_scope, limits results 16);
 worth_query_query_binding!(pub GovernedBinding for FindGovernedBoxes, schema Catalog, identity "managed-catalog.box.governed-binding.v1", input GovernedInputBinding,
     query GovernedQuery, parameters ParametersBinding => |input:&FindGovernedBoxes| ApplicationQueryParameterSet::new().bind(probe(),input.probe).unwrap().bind(enabled_parameter(),true).unwrap(), result ResultBinding,
     principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope DirectoryIdentity, field DirectoryIdentity::at("DirectoryIdentity"), value governed_scope, limits results 16);
+    scope DirectoryIdentity, field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value governed_scope, limits results 16);

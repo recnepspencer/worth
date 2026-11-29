@@ -1,6 +1,7 @@
 //! A nested result reads each actual edge, even when the target is shared.
 use super::schema::*;
 use super::{install, run_mutate, task, MutateBoard};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_query::*, application_schema::*, worth_query_application_query,
     worth_query_portable_type, worth_query_query_binding, worth_query_structured_value_binding,
@@ -38,7 +39,7 @@ worth_query_query_binding!(pub PayloadBinding for PayloadIntent, schema Schema,
     query PayloadQuery, parameters super::queries::ParametersBinding => |_: &PayloadIntent| ApplicationQueryParameterSet::new(),
     result PayloadResult, principal PrincipalBinding, mapping ExternalMapping,
     principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope ProjectKey, field ProjectKey::at("ProjectKey"), value project, limits results 64);
+    scope ProjectKey, field select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey"), value project, limits results 64);
 
 fn project(input: PayloadIntent) -> u64 {
     input.project
@@ -58,7 +59,19 @@ fn blockers() -> ApplicationQueryResultRelationRef<
 }
 
 fn strength() -> ApplicationQueryResultFieldRef<PayloadQuery, StrengthSlot, Schema, Strength> {
-    ApplicationQueryResultFieldRef::new("strength", Strength::at("Strength"))
+    ApplicationQueryResultFieldRef::new(
+        "strength",
+        worth_query_decl::facade::application_schema::fragment::select_relation_field::<
+            _,
+            _,
+            _,
+            _,
+            u64,
+            _,
+            _,
+            _,
+        >(Board, Task, BlockedBy, EdgeFacts, "Strength"),
+    )
 }
 
 impl WorthQueryApplicationProjection<Schema, PayloadQuery> for PayloadRow {

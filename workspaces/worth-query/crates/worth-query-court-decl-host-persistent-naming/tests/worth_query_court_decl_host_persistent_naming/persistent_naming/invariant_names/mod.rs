@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use worth_query_decl::facade::application_naming::{
     NameSelection, RecordedNameBirth, ResolvedName, WorthQueryName,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::application_invariants::{
     WorthQueryApplicationInvariantContext, WorthQueryApplicationInvariantEntity,
     WorthQueryApplicationInvariantEntityBinding, WorthQueryApplicationInvariantError,
@@ -161,10 +162,15 @@ fn resolve(
         member: resolver.typed_entity(Member::reference()).ok_or("member")?,
         model: resolver.typed_entity(Model::reference()).ok_or("model")?,
         member_key: resolver
-            .typed_field(MemberKey::at("MemberKey"))
+            .typed_field(select_field::<_, _, _, String, _, _>(
+                Storage,
+                Member,
+                MemberFacts,
+                "MemberKey",
+            ))
             .ok_or("member key")?,
         model_key: resolver
-            .typed_field(ModelKey::at("ModelKey"))
+            .typed_field(ModelFactsRow::select_modelkey())
             .ok_or("model key")?,
     })
 }

@@ -1,7 +1,3 @@
-#![allow(
-    clippy::result_large_err,
-    reason = "A refused identity binding hands back the original Bank owners without allocating on failure"
-)]
 use bank_server::{
     BankAuthenticatedPrincipal, BankAuthenticationBoundary, BankIdentityRuntime, BankPrincipalSeed,
     BankWorldSeed,
@@ -29,7 +25,7 @@ impl AuthentikBankIdentity {
     ) -> Result<
         Self,
         (
-            BankIdentityRuntime,
+            Box<BankIdentityRuntime>,
             bank_server::BankAuthenticationBoundaryBuildError,
         ),
     > {
@@ -38,7 +34,7 @@ impl AuthentikBankIdentity {
                 runtime,
                 authentication,
             }),
-            Err(denial) => Err((runtime, denial)),
+            Err(denial) => Err((Box::new(runtime), denial)),
         }
     }
 

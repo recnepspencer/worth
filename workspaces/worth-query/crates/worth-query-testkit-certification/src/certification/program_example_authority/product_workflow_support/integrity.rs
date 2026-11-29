@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::application_invariants::{
     CustomInvariantLeaseBudget, WorthQueryApplicationInvariantContext,
     WorthQueryApplicationInvariantEntity, WorthQueryApplicationInvariantError,
@@ -6,9 +7,7 @@ use worth_query_host::facade::application_invariants::{
     WorthQueryApplicationInvariantVerdict,
 };
 
-use super::schema::{
-    IntentLifecycleField, IntentRevisionField, TemporalHostSchema, TemporalIntent,
-};
+use super::schema::{TemporalHostSchema, TemporalIntent};
 
 #[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::facade::application_schema::WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
@@ -36,10 +35,20 @@ pub fn resolve_rule(
 ) -> Result<TemporalIntegrityRule, String> {
     Ok(TemporalIntegrityRule {
         lifecycle: resolver
-            .typed_field(IntentLifecycleField::at("IntentLifecycleField"))
+            .typed_field(select_field::<_, _, _, String, _, _>(
+                super::schema::TemporalModel,
+                TemporalIntent,
+                super::schema::IntentFacts,
+                "IntentLifecycleField",
+            ))
             .ok_or("temporal lifecycle field is not installed")?,
         revision: resolver
-            .typed_field(IntentRevisionField::at("IntentRevisionField"))
+            .typed_field(select_field::<_, _, _, u64, _, _>(
+                super::schema::TemporalModel,
+                TemporalIntent,
+                super::schema::IntentFacts,
+                "IntentRevisionField",
+            ))
             .ok_or("temporal revision field is not installed")?,
     })
 }

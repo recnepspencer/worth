@@ -2,6 +2,7 @@
 //! The installed capability contract binds action, purpose, scope, currentness and disclosure.
 use super::grants::*;
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub(super) fn definition(
 ) -> ApplicationCapabilityContract<Catalog, ReadBoxes, InspectBoxes, ReadAccess> {
     let path = ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
@@ -14,36 +15,99 @@ pub(super) fn definition(
         BoxGrant::reference(),
     )
     .target(ApplicationCapabilityTargetDefinition::new(
-        ApplicationCapabilityValueBinding::new(GrantAction::at("GrantAction"), encoded()).unwrap(),
+        ApplicationCapabilityValueBinding::new(
+            select_field::<_, _, _, u64, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantAction",
+            ),
+            encoded(),
+        )
+        .unwrap(),
         ApplicationCapabilityRelationBinding::from_reference(GrantResource::reference()),
         ApplicationCapabilityRelationDimension::not_applicable(),
-        ApplicationCapabilityFieldDimension::bound(GrantDisclosure::at("GrantDisclosure")).unwrap(),
-        ApplicationCapabilityValueBinding::new(GrantPurpose::at("GrantPurpose"), encoded())
-            .unwrap(),
+        ApplicationCapabilityFieldDimension::bound(select_field::<_, _, _, u64, _, _>(
+            BoxGrantRecords,
+            BoxGrant,
+            BoxGrantFacts,
+            "GrantDisclosure",
+        ))
+        .unwrap(),
+        ApplicationCapabilityValueBinding::new(
+            select_field::<_, _, _, u64, _, _>(
+                BoxGrantRecords,
+                BoxGrant,
+                BoxGrantFacts,
+                "GrantPurpose",
+            ),
+            encoded(),
+        )
+        .unwrap(),
     ))
     .constraints(ApplicationCapabilityConstraintDefinition::new(
         ApplicationCapabilityMagnitudeDimension::not_applicable(),
         ApplicationCapabilityCardinalityDimension::One,
         ApplicationCapabilityCurrentnessDefinition::new(
-            ApplicationCapabilityValueBinding::new(GrantStatus::at("GrantStatus"), encoded())
-                .unwrap(),
+            ApplicationCapabilityValueBinding::new(
+                select_field::<_, _, _, u64, _, _>(
+                    BoxGrantRecords,
+                    BoxGrant,
+                    BoxGrantFacts,
+                    "GrantStatus",
+                ),
+                encoded(),
+            )
+            .unwrap(),
             ApplicationCapabilityWorkflowDefinition::new(
-                ApplicationCapabilityFieldBinding::from_reference(GrantScope::at("GrantScope"))
-                    .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(DirectoryIdentity::at(
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    _,
+                    _,
+                    _,
+                    String,
+                    _,
+                    _,
+                >(
+                    BoxGrantRecords,
+                    BoxGrant,
+                    BoxGrantFacts,
+                    "GrantScope",
+                ))
+                .unwrap(),
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                    _,
+                    _,
+                    _,
+                    String,
+                    _,
+                    _,
+                >(
+                    CatalogRecords,
+                    Directory,
+                    DirectoryFacts,
                     "DirectoryIdentity",
                 ))
                 .unwrap(),
             ),
             ApplicationCapabilityValidityDefinition::new(
                 ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                ApplicationCapabilityFieldBinding::from_reference(GrantNotBefore::at(
-                    "GrantNotBefore",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(
+                    select_field::<_, _, _, u64, _, _>(
+                        BoxGrantRecords,
+                        BoxGrant,
+                        BoxGrantFacts,
+                        "GrantNotBefore",
+                    ),
+                )
                 .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(GrantNotAfter::at(
-                    "GrantNotAfter",
-                ))
+                ApplicationCapabilityFieldBinding::from_reference(
+                    select_field::<_, _, _, u64, _, _>(
+                        BoxGrantRecords,
+                        BoxGrant,
+                        BoxGrantFacts,
+                        "GrantNotAfter",
+                    ),
+                )
                 .unwrap(),
             ),
         ),
@@ -53,7 +117,13 @@ pub(super) fn definition(
         ApplicationCapabilityRelationBinding::from_reference(GrantParent::reference()),
         ApplicationCapabilityRelationBinding::from_reference(GrantGrantor::reference()),
         ApplicationCapabilityRelationBinding::from_reference(GrantGrantee::reference()),
-        ApplicationCapabilityFieldBinding::from_reference(GrantDepth::at("GrantDepth")).unwrap(),
+        ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(
+            BoxGrantRecords,
+            BoxGrant,
+            BoxGrantFacts,
+            "GrantDepth",
+        ))
+        .unwrap(),
         BoxProvenance::reference(),
     ))
     .composition(ApplicationCapabilityComposition::new(
@@ -74,7 +144,12 @@ pub(super) fn definition(
             ApplicationCapabilityDisclosureRule::permit([
                 ApplicationCapabilityScopeGuard::requiring([
                     ApplicationCapabilityAcceptedValues::one_of(
-                        GrantDisclosure::at("GrantDisclosure"),
+                        select_field::<_, _, _, u64, _, _>(
+                            BoxGrantRecords,
+                            BoxGrant,
+                            BoxGrantFacts,
+                            "GrantDisclosure",
+                        ),
                         [encoded()],
                     )
                     .unwrap(),

@@ -1,5 +1,7 @@
 //! Each profile supplies handles from its actual membership, including the content row.
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 pub trait ParentModel: Fragment + Default {
     type Mapping: Entity;
     type Principal: Entity;
@@ -75,13 +77,28 @@ impl ParentModel for ParentRecords<false> {
         ApplicationSchemaDeclarationBuilder::from_fragment(Self)
     }
     fn identity() -> Self::Identity {
-        Self::Identity::at("PrincipalIdentity")
+        select_field::<_, _, _, u64, _, _>(
+            Self,
+            PrincipalRecord::<false>,
+            PrincipalFacts::<false>,
+            "PrincipalIdentity",
+        )
     }
     fn mapping_identity() -> Self::MappingIdentity {
-        Self::MappingIdentity::at("ExternalIdentityField")
+        select_field::<_, _, _, <Self::MappingIdentity as RecordSelection>::Value, _, _>(
+            Self,
+            MappingRecord::<false>,
+            ExternalIdentity,
+            "ExternalIdentityField",
+        )
     }
     fn mapping_status() -> Self::MappingStatus {
-        Self::MappingStatus::at("MappingStatus")
+        select_field::<_, _, _, <Self::MappingStatus as RecordSelection>::Value, _, _>(
+            Self,
+            MappingRecord::<false>,
+            ExternalIdentity,
+            "MappingStatus",
+        )
     }
     fn content() -> Option<Self::Content> {
         None
@@ -119,16 +136,43 @@ impl ParentModel for ParentRecords<true> {
         ApplicationSchemaDeclarationBuilder::from_fragment(Self)
     }
     fn identity() -> Self::Identity {
-        Self::Identity::at("PrincipalIdentity")
+        select_field::<_, _, _, u64, _, _>(
+            Self,
+            PrincipalRecord::<true>,
+            PrincipalFacts::<true>,
+            "PrincipalIdentity",
+        )
     }
     fn mapping_identity() -> Self::MappingIdentity {
-        Self::MappingIdentity::at("ExternalIdentityField")
+        select_field::<_, _, _, <Self::MappingIdentity as RecordSelection>::Value, _, _>(
+            Self,
+            MappingRecord::<true>,
+            ExternalIdentity,
+            "ExternalIdentityField",
+        )
     }
     fn mapping_status() -> Self::MappingStatus {
-        Self::MappingStatus::at("MappingStatus")
+        select_field::<_, _, _, <Self::MappingStatus as RecordSelection>::Value, _, _>(
+            Self,
+            MappingRecord::<true>,
+            ExternalIdentity,
+            "MappingStatus",
+        )
     }
     fn content() -> Option<Self::Content> {
-        Some(Self::Content::at("ContentSamples"))
+        Some(select_field::<
+            _,
+            _,
+            _,
+            <Self::Content as RecordSelection>::Value,
+            _,
+            _,
+        >(
+            Self,
+            PrincipalRecord::<true>,
+            PrincipalFacts::<true>,
+            "ContentSamples",
+        ))
     }
 }
 impl OperationReads<super::super::decision_read::DecisionOperation>

@@ -4,6 +4,7 @@ use super::super::{
     schema::*,
 };
 use super::{queries::inspection, Value};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::worth_query_mutation_binding;
 use worth_query_host::facade::{
     declaration::{application_operation::*, application_query::*, application_schema::*},
@@ -32,7 +33,7 @@ worth_query_mutation_binding!(pub Binding for Edit, schema NumericSchema,
     principal ActorBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope Key,
-    field Key::at("Key"), value key,);
+    field select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"), value key,);
 pub struct Disclosure;
 impl ApplicationSourceDisclosureBinding<NumericSchema> for Disclosure {
     const IDENTITY: &'static str = "numeric-scalar.original-source.v1";
@@ -49,8 +50,9 @@ impl ApplicationSourceDisclosureBinding<NumericSchema> for Disclosure {
 }
 pub struct Handler;
 impl OperationHandler<NumericSchema, Binding> for Handler {
-    fn declared_durable_capabilities(
-    ) -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> {
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
         Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
     }
 
@@ -58,12 +60,18 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         &self,
         input: &Edit,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Number>, HandlerFailure<MissingValue>> {
-        let target = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
+    ) -> Result<
+        WorthQueryInvariantMutationTarget<NumericSchema, Number>,
+        HandlerFailure<MissingValue>,
+    > {
+        let target = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+            input.key.clone(),
+        ) {
             Ok(target) => target,
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
-        if let Err(cause) = reader.field(&target, Value::at("Value")) {
+        if let Err(cause) = reader.field(&target, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarFacts, "Value")) {
             return Err(HandlerFailure::Execution(cause));
         }
         match reader.mutation_target(&target) {
@@ -79,10 +87,12 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
     ) -> Result<Edited, HandlerFailure<MissingValue>> {
         let result = writer
             .projected_entity(&target)
-            .and_then(|target| writer.write_field(&target, Value::at("Value"), input.value));
+            .and_then(|target| writer.write_field(&target, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarFacts, "Value"), input.value));
         match result {
             Ok(()) => Ok(Edited),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }
@@ -98,8 +108,11 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(SetScalar::reference(), 8)
-        .operation_read_field(SetScalar::reference(), Key::at("Key"))
-        .operation_read_field(SetScalar::reference(), Value::at("Value"))
-        .operation_write(SetScalar::reference(), Value::at("Value"))
+        .operation_read_field(
+            SetScalar::reference(),
+            select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
+        )
+        .operation_read_field(SetScalar::reference(), select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarFacts, "Value"))
+        .operation_write(SetScalar::reference(), select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarFacts, "Value"))
         .application_mutation_binding::<Binding>()
 }

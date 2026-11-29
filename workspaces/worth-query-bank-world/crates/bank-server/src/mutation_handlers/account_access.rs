@@ -2,12 +2,17 @@ use bank_domain::proposals::{
     BankAccountAuthorization, BankProposalDenial, BankProposalEngine, BankProposedEffect,
 };
 use bank_domain::schema::{
+    Account, AccountRecords, AuthorizationIdentity, AuthorizationScope, Identity, Principal,
+    PrincipalIdentity,
+};
+use bank_domain::schema::{
     AccountAccessResult, AccountAuthorization, AccountAuthorizationIdentity, AccountAuthorizedUser,
     AccountIdentity, AuthorizationAccount, AuthorizationRole, BankSchema,
     GrantAccountAccessMutationBinding, GrantAccountAuthorization,
     GrantedAccountAuthorizationOutput, PrincipalIdentityField, RevokeAccountAccessMutationBinding,
     RevokeAccountAuthorization, RevokedAccountAuthorizationOutput,
 };
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 
 use worth_query_host::facade::primary_graph::{
     CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
@@ -126,13 +131,23 @@ fn author_grant(
 ) -> Result<AccountAccessResult, HandlerExecutionDenial> {
     let account = candidate
         .resolve_entity(
-            AccountIdentity::at("AccountIdentity"),
+            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                Identity,
+                "AccountIdentity",
+            ),
             authorization.account(),
         )
         .map_err(HandlerExecutionDenial::new)?;
     let principal = candidate
         .resolve_entity(
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Principal,
+                PrincipalIdentity,
+                "PrincipalIdentityField",
+            ),
             authorization.principal(),
         )
         .map_err(HandlerExecutionDenial::new)?;
@@ -147,14 +162,24 @@ fn author_grant(
     candidate
         .initialize_field(
             &created,
-            AccountAuthorizationIdentity::at("AccountAuthorizationIdentity"),
+            select_field::<_, _, _, <AccountAuthorizationIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                AccountAuthorization,
+                AuthorizationIdentity,
+                "AccountAuthorizationIdentity",
+            ),
             authorization.id(),
         )
         .map_err(HandlerExecutionDenial::new)?;
     candidate
         .initialize_field(
             &created,
-            AuthorizationRole::at("AuthorizationRole"),
+            select_field::<_, _, _, <AuthorizationRole as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                AccountAuthorization,
+                AuthorizationScope,
+                "AuthorizationRole",
+            ),
             authorization.role(),
         )
         .map_err(HandlerExecutionDenial::new)?;
@@ -191,19 +216,34 @@ fn author_revoke(
 ) -> Result<AccountAccessResult, HandlerExecutionDenial> {
     let account = candidate
         .resolve_entity(
-            AccountIdentity::at("AccountIdentity"),
+            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                Identity,
+                "AccountIdentity",
+            ),
             authorization.account(),
         )
         .map_err(HandlerExecutionDenial::new)?;
     let principal = candidate
         .resolve_entity(
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Principal,
+                PrincipalIdentity,
+                "PrincipalIdentityField",
+            ),
             authorization.principal(),
         )
         .map_err(HandlerExecutionDenial::new)?;
     let authorization_entity = candidate
         .resolve_entity(
-            AccountAuthorizationIdentity::at("AccountAuthorizationIdentity"),
+            select_field::<_, _, _, <AccountAuthorizationIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                AccountAuthorization,
+                AuthorizationIdentity,
+                "AccountAuthorizationIdentity",
+            ),
             authorization.id(),
         )
         .map_err(HandlerExecutionDenial::new)?;

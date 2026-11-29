@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_aftermath::{
     PreImageOutputFieldCapture,
 };
 use worth_query_declaration::facade::application_operation::WorthQueryPreserveOutput;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::{
     fragment::Entity, ApplicationRelationCardinality, ApplicationRelationIntegrity,
 };
@@ -64,7 +65,12 @@ macro_rules! revise {
             MutationDecision,
             MutationDenialBinding,
             "fixture.sparse-root.revise-handler.v1",
-            FixturePrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, u64, _, _>(
+                InstallationFields,
+                FixtureEntity,
+                FixtureIdentityAspect,
+                "PrincipalIdentityField"
+            ),
             test_principal_binding::<MutationSchema>(),
             $Outputs
         );

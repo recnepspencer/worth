@@ -1,4 +1,5 @@
 //! Resolve real authentication and authorization before building the effect program.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::schema::*;
 use crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::world::World;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationEffectEntity;
@@ -19,7 +20,16 @@ pub fn prepare(
         ChangeStatus::reference(),
         |effects, account| {
             effects
-                .write_field(account, AccountStatus::at("AccountStatus"), status)
+                .write_field(
+                    account,
+                    select_field::<_, _, _, String, _, _>(
+                        RefusalSchemaRecords,
+                        Account,
+                        AccountPolicy,
+                        "AccountStatus",
+                    ),
+                    status,
+                )
                 .unwrap();
         },
     )
@@ -100,7 +110,7 @@ where
             let account = selected
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(RefusalSchemaRecords, Account, AccountPolicy, "AccountStatus"),
                     "open".to_owned(),
                     scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -131,7 +141,7 @@ where
                             .require_decision_entity(projected, Account::reference())
                             .unwrap();
                         reader
-                            .require_decision_field(projected, AccountStatus::at("AccountStatus"))
+                            .require_decision_field(projected, select_field::<_, _, _, String, _, _>(RefusalSchemaRecords, Account, AccountPolicy, "AccountStatus"))
                             .unwrap();
                     },
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,

@@ -3,6 +3,8 @@ use super::schema::*;
 use super::world::World;
 use crate::{Count, Parameter};
 use worth_query_consumer_values::PositiveCount;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::application_schema::TypedMutationPreconditions;
 use worth_query_host::facade::admission::authenticated_principal::WorthQueryRequestScope;
 use worth_query_host::facade::primary_graph::*;
@@ -38,7 +40,12 @@ pub(super) fn prepare(
             let account = selected
                 .resolve_entity(
                     &phase,
-                    Count::at("value"),
+                    select_field::<_, _, _, <Count as RecordSelection>::Value, _, _>(
+                        crate::ParameterModel,
+                        Parameter,
+                        crate::ParameterValue,
+                        "value",
+                    ),
                     PositiveCount::new(7).unwrap(),
                     scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -66,7 +73,15 @@ pub(super) fn prepare(
                     &admission,
                     |reader, projected| {
                         reader
-                            .require_decision_field(projected, Count::at("value"))
+                            .require_decision_field(
+                                projected,
+                                select_field::<_, _, _, <Count as RecordSelection>::Value, _, _>(
+                                    crate::ParameterModel,
+                                    Parameter,
+                                    crate::ParameterValue,
+                                    "value",
+                                ),
+                            )
                             .unwrap();
                     },
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -91,7 +106,16 @@ pub(super) fn prepare(
                 .begin_effect_program();
             let account = effects.existing_entity(&account).unwrap();
             effects
-                .write_field(&account, Count::at("value"), PositiveCount::new(8).unwrap())
+                .write_field(
+                    &account,
+                    select_field::<_, _, _, <Count as RecordSelection>::Value, _, _>(
+                        crate::ParameterModel,
+                        Parameter,
+                        crate::ParameterValue,
+                        "value",
+                    ),
+                    PositiveCount::new(8).unwrap(),
+                )
                 .unwrap();
             effects.finish().unwrap()
         })

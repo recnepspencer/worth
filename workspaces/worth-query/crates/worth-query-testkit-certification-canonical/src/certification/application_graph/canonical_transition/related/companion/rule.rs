@@ -1,5 +1,6 @@
 //! Actual proposed companion edge judgment selected by the target program.
 pub use super::{super::schema::CanonicalSchema, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{application_invariants::*, declaration::application_schema::*};
 pub struct CompanionRule;
 impl ApplicationInvariantMarkerIdentity<CanonicalSchema> for CompanionRule {
@@ -44,7 +45,12 @@ pub fn resolve(
 ) -> Result<Rule, String> {
     Ok(Rule {
         field: resolver
-            .typed_field(CompanionValueField::at("CompanionValueField"))
+            .typed_field(select_field::<_, _, _, String, _, _>(
+                CompanionModel,
+                Companion,
+                CompanionFacts,
+                "CompanionValueField",
+            ))
             .ok_or("companion value missing")?,
         edge: resolver
             .typed_relation(CompanionLink::reference())

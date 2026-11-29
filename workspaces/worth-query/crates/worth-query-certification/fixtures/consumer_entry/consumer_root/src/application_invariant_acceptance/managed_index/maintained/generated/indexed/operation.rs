@@ -4,6 +4,7 @@ use super::super::operation::{
     Decision, Denial, DenialBinding, Generate, GenerateItem, Generated, InputBinding, Outputs,
     ResultBinding,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*, application_query::*, application_schema::*,
 };
@@ -32,10 +33,16 @@ impl ApplicationMutationBinding<Catalog> for Binding {
     const IDENTITY: &'static str = "maintained-generated.indexed.operation-binding.v1";
     const HANDLER_IDENTITY: &'static str = "maintained-generated.indexed.handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "maintained-generated.indexed.idempotency.v1";
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Catalog> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        Catalog,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::Program;
     fn scope_field() -> DirectoryIdentity {
-        DirectoryIdentity::at("DirectoryIdentity")
+        select_field::<_, _, _, String, _, _>(
+            CatalogRecords,
+            Directory,
+            DirectoryFacts,
+            "DirectoryIdentity",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Catalog,
@@ -65,7 +72,12 @@ impl ApplicationMutationBinding<Catalog> for Binding {
 impl ApplicationMutationInputScope<Catalog, Binding> for Generate {
     fn scope_for_binding(&self) -> <Binding as ApplicationMutationBinding<Catalog>>::ScopeBinding {
         ApplicationMutationFieldScope::new(
-            DirectoryIdentity::at("DirectoryIdentity"),
+            select_field::<_, _, _, String, _, _>(
+                CatalogRecords,
+                Directory,
+                DirectoryFacts,
+                "DirectoryIdentity",
+            ),
             self.directory.clone(),
         )
     }

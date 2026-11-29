@@ -1,3 +1,9 @@
+use crate::schema::{
+    Account, AccountRecords, AuthorizationIdentity, AuthorizationScope, Business, BusinessIdentity,
+    Identity, Institution, InstitutionIdentity, PaymentIdentity, PaymentIntent, PaymentRecords,
+    Principal, PrincipalIdentity,
+};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::application_schema::{
     ApplicationOperationRef, ApplicationSchemaDeclarationBuilder, OperationReads,
 };
@@ -47,11 +53,21 @@ fn install_account_creation_reads(
     schema
         .operation_read_field(
             CreatePersonalAccountOperation::reference(),
-            InstitutionIdentityField::at("InstitutionIdentityField"),
+            select_field::<_, _, _, <InstitutionIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Institution,
+                InstitutionIdentity,
+                "InstitutionIdentityField",
+            ),
         )
         .operation_read_field(
             CreatePersonalAccountOperation::reference(),
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Principal,
+                PrincipalIdentity,
+                "PrincipalIdentityField",
+            ),
         )
         .operation_read_relation(
             CreatePersonalAccountOperation::reference(),
@@ -59,11 +75,21 @@ fn install_account_creation_reads(
         )
         .operation_read_field(
             CreateBusinessAccountOperation::reference(),
-            InstitutionIdentityField::at("InstitutionIdentityField"),
+            select_field::<_, _, _, <InstitutionIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Institution,
+                InstitutionIdentity,
+                "InstitutionIdentityField",
+            ),
         )
         .operation_read_field(
             CreateBusinessAccountOperation::reference(),
-            BusinessIdentityField::at("BusinessIdentityField"),
+            select_field::<_, _, _, <BusinessIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Business,
+                BusinessIdentity,
+                "BusinessIdentityField",
+            ),
         )
         .operation_read_relation(
             CreateBusinessAccountOperation::reference(),
@@ -135,20 +161,47 @@ fn install_account_access_reads(
             )
             .operation_read_field(
                 GrantAccountAuthorizationOperation::reference(),
-                AccountAuthorizationIdentity::at("AccountAuthorizationIdentity"),
+                select_field::<
+                    _,
+                    _,
+                    _,
+                    <AccountAuthorizationIdentity as RecordSelection>::Value,
+                    _,
+                    _,
+                >(
+                    AccountRecords,
+                    AccountAuthorization,
+                    AuthorizationIdentity,
+                    "AccountAuthorizationIdentity",
+                ),
             )
             .operation_read_field(
                 GrantAccountAuthorizationOperation::reference(),
-                AuthorizationRole::at("AuthorizationRole"),
+                select_field::<_, _, _, <AuthorizationRole as RecordSelection>::Value, _, _>(
+                    AccountRecords,
+                    AccountAuthorization,
+                    AuthorizationScope,
+                    "AuthorizationRole",
+                ),
             );
     schema
         .operation_read_field(
             RevokeAccountAuthorizationOperation::reference(),
-            AccountIdentity::at("AccountIdentity"),
+            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                Identity,
+                "AccountIdentity",
+            ),
         )
         .operation_read_field(
             RevokeAccountAuthorizationOperation::reference(),
-            PrincipalIdentityField::at("PrincipalIdentityField"),
+            select_field::<_, _, _, <PrincipalIdentityField as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Principal,
+                PrincipalIdentity,
+                "PrincipalIdentityField",
+            ),
         )
         .operation_read_entity(
             RevokeAccountAuthorizationOperation::reference(),
@@ -164,11 +217,21 @@ fn install_account_access_reads(
         )
         .operation_read_field(
             RevokeAccountAuthorizationOperation::reference(),
-            AuthorizationRole::at("AuthorizationRole"),
+            select_field::<_, _, _, <AuthorizationRole as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                AccountAuthorization,
+                AuthorizationScope,
+                "AuthorizationRole",
+            ),
         )
         .operation_read_field(
             RevokeAccountAuthorizationOperation::reference(),
-            AccountAuthorizationIdentity::at("AccountAuthorizationIdentity"),
+            select_field::<_, _, _, <AccountAuthorizationIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                AccountAuthorization,
+                AuthorizationIdentity,
+                "AccountAuthorizationIdentity",
+            ),
         )
 }
 
@@ -188,19 +251,39 @@ fn install_payment_operation_budgets(
     schema
         .operation_read_field(
             ApprovedBusinessPaymentAuthoringOperation::reference(),
-            PaymentIdentityField::at("PaymentIdentityField"),
+            select_field::<_, _, _, <PaymentIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentIdentity,
+                "PaymentIdentityField",
+            ),
         )
         .operation_read_field(
             ApprovedBusinessPaymentApprovalOperation::reference(),
-            PaymentIdentityField::at("PaymentIdentityField"),
+            select_field::<_, _, _, <PaymentIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentIdentity,
+                "PaymentIdentityField",
+            ),
         )
         .operation_read_field(
             ApprovedBusinessPaymentInstanceStartOperation::reference(),
-            PaymentIdentityField::at("PaymentIdentityField"),
+            select_field::<_, _, _, <PaymentIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentIdentity,
+                "PaymentIdentityField",
+            ),
         )
         .operation_read_field(
             ApprovedBusinessPaymentAdvanceOperation::reference(),
-            PaymentIdentityField::at("PaymentIdentityField"),
+            select_field::<_, _, _, <PaymentIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentIdentity,
+                "PaymentIdentityField",
+            ),
         )
         .operation_projection_work_budget(ApplyOpeningFundingOperation::reference(), 4_096)
         .operation_projection_work_budget(DepositOperation::reference(), 4_096)

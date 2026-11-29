@@ -1,5 +1,6 @@
 //! Non-Live exact membership still requires every implicit input influence.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 worth_query_application_query!(pub Query for Catalog, identity "maintained-catalog.protected-exact.v1", parameters source::ParametersBinding, result ResultBinding, scope Directory => "Directory", name "protected_exact");
 worth_query_application_query!(pub BlockedQuery for Catalog, identity "maintained-catalog.blocked-exact.v1", parameters source::ParametersBinding, result ResultBinding, scope Directory => "Directory", name "blocked_exact");
 pub fn definition(
@@ -48,11 +49,11 @@ worth_query_query_binding!(pub Binding for Find, schema Catalog, identity "maint
     result ResultBinding, principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value scope, limits results 16);
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value scope, limits results 16);
 worth_query_query_binding!(pub BlockedBinding for FindBlocked, schema Catalog, identity "maintained-catalog.blocked-exact-binding.v1", input BlockedInputBinding,
     query BlockedQuery, parameters source::ParametersBinding => |input: &FindBlocked| { ApplicationQueryParameterSet::new()
         .bind(probe::<BlockedQuery>(), source::Probe { prefix: input.prefix.clone() }).unwrap().bind(enabled::<BlockedQuery>(), true).unwrap() },
     result ResultBinding, principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value blocked_scope, limits results 16);
+    field select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"), value blocked_scope, limits results 16);

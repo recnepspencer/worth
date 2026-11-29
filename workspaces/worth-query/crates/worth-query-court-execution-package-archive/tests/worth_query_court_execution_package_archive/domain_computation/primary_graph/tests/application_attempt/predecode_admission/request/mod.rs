@@ -1,6 +1,6 @@
 //! The scoped checkpointer observes genuine cancellation/deadline while borrowed.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
-use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountStatus;
 use worth_query_execution::facade::domain_computation::HandlerInterruption;
 use std::cell::Cell;
 use std::time::Duration;
@@ -28,7 +28,7 @@ fn cancelled_before_admission_never_enters_the_raw_callback() {
                 source.cancel();
                 reader.field_with_predecode_admission(
                     &scope,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     |_, _| {
                         called.set(true);
                         Ok::<_, ()>(())
@@ -67,7 +67,7 @@ fn cancellation_during_preflight_is_observable_without_reborrowing_reader() {
                 let scope = reader.scope().clone();
                 reader.field_with_predecode_admission(
                     &scope,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     |_, checkpoint| {
                         assert_eq!(checkpoint(), Ok(()));
                         source.cancel();
@@ -105,7 +105,7 @@ fn deadline_during_preflight_preserves_its_distinct_request_reason() {
                 let scope = reader.scope().clone();
                 reader.field_with_predecode_admission(
                     &scope,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     |_, checkpoint| {
                         assert_eq!(checkpoint(), Ok(()));
                         time.advance(Duration::from_secs(1)).unwrap();

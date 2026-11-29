@@ -1,8 +1,3 @@
-#![allow(
-    clippy::result_large_err,
-    reason = "Workflow refusals preserve complete native operation recovery and cleanup custody without allocation"
-)]
-
 use bank_domain::{
     proposals::{BankIdempotencyKey, BankProposalDenial},
     schema::{
@@ -160,7 +155,9 @@ impl<'runtime, 'principal, 'scope> BankApprovedPaymentWorkflow<'runtime, 'princi
             .idempotency(command_key)
             .prepare_workflow_publication(contract, expected_predecessor)
             .map(|request| request.execute())
-            .map_err(BankApprovedPaymentWorkflowError::DefinitionPublication)
+            .map_err(|cause| {
+                BankApprovedPaymentWorkflowError::DefinitionPublication(Box::new(cause))
+            })
     }
 
     pub fn start(
@@ -179,7 +176,7 @@ impl<'runtime, 'principal, 'scope> BankApprovedPaymentWorkflow<'runtime, 'princi
                 definition,
             )
             .map(|request| request.execute())
-            .map_err(BankApprovedPaymentWorkflowError::InstanceStart)
+            .map_err(|cause| BankApprovedPaymentWorkflowError::InstanceStart(Box::new(cause)))
     }
 
     pub fn propose(
@@ -195,7 +192,7 @@ impl<'runtime, 'principal, 'scope> BankApprovedPaymentWorkflow<'runtime, 'princi
             .idempotency(command_key)
             .prepare_workflow_proposal(self.runtime.approved_payment_workflow_runtime(), instance)
             .map(|request| request.execute())
-            .map_err(BankApprovedPaymentWorkflowError::Proposal)
+            .map_err(|cause| BankApprovedPaymentWorkflowError::Proposal(Box::new(cause)))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -222,11 +219,11 @@ impl<'runtime, 'principal, 'scope> BankApprovedPaymentWorkflow<'runtime, 'princi
                 proposal,
                 decision,
             )
-            .map_err(BankApprovedPaymentWorkflowError::Advance)?;
+            .map_err(|cause| BankApprovedPaymentWorkflowError::Advance(Box::new(cause)))?;
         let Some(intent) = signing.authentication_intent().cloned() else {
             return signing
                 .execute_replay()
-                .map_err(BankApprovedPaymentWorkflowError::Advance);
+                .map_err(|cause| BankApprovedPaymentWorkflowError::Advance(Box::new(cause)));
         };
         let event = self
             .runtime
@@ -237,7 +234,7 @@ impl<'runtime, 'principal, 'scope> BankApprovedPaymentWorkflow<'runtime, 'princi
         signing
             .sign(&event)
             .map(|request| request.execute())
-            .map_err(BankApprovedPaymentWorkflowError::Advance)
+            .map_err(|cause| BankApprovedPaymentWorkflowError::Advance(Box::new(cause)))
     }
 
     /// Retains the exact guarded effect without retaining this principal or request scope.
@@ -264,9 +261,9 @@ impl<'runtime, 'principal, 'scope> BankApprovedPaymentWorkflow<'runtime, 'princi
             .without_source()
             .idempotency_owned(command_key)
             .map_err(|(builder, key, denial)| {
-                BankApprovedPaymentWorkflowError::OperationCapture(
+                BankApprovedPaymentWorkflowError::OperationCapture(Box::new(
                     builder.into_capture_refusal(key, denial),
-                )
+                ))
             })?
             .for_workflow_operation(self.runtime.approved_payment_workflow_runtime(), required)
             .map_err(|(_, cause)| BankApprovedPaymentWorkflowError::OperationBinding(cause))?
@@ -274,7 +271,9 @@ impl<'runtime, 'principal, 'scope> BankApprovedPaymentWorkflow<'runtime, 'princi
                 &request,
                 self.runtime.application_program(),
             )
-            .map_err(|(_, cause)| BankApprovedPaymentWorkflowError::OperationConstruction(cause))
+            .map_err(|(_, cause)| {
+                BankApprovedPaymentWorkflowError::OperationConstruction(Box::new(cause))
+            })
     }
     /// Current native workflow controls for callers explicitly managing the native funnel.
     pub fn advanced(&self) -> BankAdvancedApprovedPaymentWorkflow<'runtime, 'principal, 'scope> {

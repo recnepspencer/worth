@@ -2,6 +2,8 @@
 #[path = "resource_fixture/records.rs"]
 mod storage_model;
 pub use storage_model::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_declaration::facade::{
     application_query::*, application_resource::*, application_schema::*, authentication::*,
 };
@@ -62,14 +64,29 @@ impl PrincipalBinding {
             "PrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    MappingIdentity::at("MappingIdentity"),
+                    select_field::<_, _, _, <MappingIdentity as RecordSelection>::Value, _, _>(
+                        ResourceModel,
+                        Mapping,
+                        MappingFacts,
+                        "MappingIdentity",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatus::at("MappingStatus"),
+                    select_field::<_, _, _, <MappingStatus as RecordSelection>::Value, _, _>(
+                        ResourceModel,
+                        Mapping,
+                        MappingFacts,
+                        "MappingStatus",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(Target::reference()),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentity::at("PrincipalIdentity"),
+                    select_field::<_, _, _, u64, _, _>(
+                        ResourceModel,
+                        Principal,
+                        PrincipalFacts,
+                        "PrincipalIdentity",
+                    ),
                 ),
             },
         )
@@ -93,7 +110,7 @@ worth_query_query_binding!(pub Access for ReadIntent, schema Schema,
     principal PrincipalBinding, mapping Mapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope PrincipalIdentity,
-    principal_field PrincipalIdentity::at("PrincipalIdentity"), limits results 1);
+    principal_field select_field::<_, _, _, u64, _, _>(ResourceModel, Principal, PrincipalFacts, "PrincipalIdentity"), limits results 1);
 
 fn query() -> ApplicationQueryDefinitionBuilder<Schema, Query, Parameters, ReadResult, Principal> {
     let shape = ApplicationQueryResultShapeBuilder::<
@@ -105,7 +122,12 @@ fn query() -> ApplicationQueryDefinitionBuilder<Schema, Query, Parameters, ReadR
     >::new(Principal::reference())
     .field(ApplicationQueryResultFieldRef::<Query, Slot, _, _>::new(
         "identity",
-        PrincipalIdentity::at("PrincipalIdentity"),
+        select_field::<_, _, _, u64, _, _>(
+            ResourceModel,
+            Principal,
+            PrincipalFacts,
+            "PrincipalIdentity",
+        ),
     ))
     .build();
     ApplicationQueryDefinitionBuilder::declare(Query::reference())

@@ -8,6 +8,7 @@ use std::sync::{
     Arc,
 };
 use worth_foundational::facade::{BoundaryProtocolIdentity, BoundaryProtocolVersion};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_aftermath::*,
     application_operation::*,
@@ -113,7 +114,12 @@ impl ApplicationMutationBinding<RailHomeSchema> for NotifyRailBinding {
     const HANDLER_IDENTITY: &'static str = "worth.bank.rail-home.notify-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.bank.rail-home.notify-command.v1";
     fn scope_field() -> Number {
-        Number::at("AccountNumber")
+        select_field::<_, _, _, String, _, _>(
+            HomeRecords,
+            Account,
+            AccountIdentity,
+            "AccountNumber",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         RailHomeSchema,
@@ -144,7 +150,15 @@ impl ApplicationMutationIntent<RailHomeSchema> for Notify {
         &self.0
     }
     fn scope_binding(&self) -> Scope {
-        Scope::new(Number::at("AccountNumber"), "account-001".into())
+        Scope::new(
+            select_field::<_, _, _, String, _, _>(
+                HomeRecords,
+                Account,
+                AccountIdentity,
+                "AccountNumber",
+            ),
+            "account-001".into(),
+        )
     }
 }
 pub struct NotifyRailHandler(pub Arc<AtomicUsize>);

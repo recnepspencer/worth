@@ -9,6 +9,7 @@ use super::{
 };
 use std::marker::PhantomData;
 use worth_query_consumer_values::PlanarAdjustmentResult;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*, application_schema::*, worth_query_operation,
     worth_query_operation_reads, worth_query_structured_value_binding,
@@ -50,13 +51,15 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationIntent<Schema> for EntryC
         self
     }
     fn scope_binding(&self) -> PlanarMutationScope {
-        PlanarMutationScope::new(BodyKey::at("BodyKey"), self.scope_key.clone())
+        PlanarMutationScope::new(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            self.scope_key.clone(),
+        )
     }
 }
 impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
     for EntryCorrectionBinding<Schema>
 {
-
     type Input = EntryCorrection;
     type InputBinding = EntryCorrectionInput;
     type Result = PlanarAdjustmentResult;
@@ -80,7 +83,7 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
         "worth.query.certification.entry-correction-command.v1";
 
     fn scope_field() -> BodyKey {
-        BodyKey::at("BodyKey")
+        select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -97,7 +100,11 @@ pub(super) struct EntryCorrectionHandler;
 impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryCorrectionBinding<Schema>>
     for EntryCorrectionHandler
 {
-    fn declared_durable_capabilities() -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> { Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation]) }
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
+        Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
+    }
     fn decide(
         &self,
         input: &EntryCorrection,
@@ -107,8 +114,24 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryCorrectionBind
         HandlerFailure<EntryCorrectionDenial>,
     > {
         let decision = (|| {
-            let scope = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
-            let entry = reader.resolve_entity(EntryNumber::at("EntryNumber"), input.entry)?;
+            let scope = reader.resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
+                input.scope_key.clone(),
+            )?;
+            let entry = reader.resolve_entity(
+                select_field::<_, _, _, u64, _, _>(
+                    super::facts::FactsRecords,
+                    SetEntry,
+                    super::facts::SetEntryFacts,
+                    "EntryNumber",
+                ),
+                input.entry,
+            )?;
             let mut belongs = false;
             for owned in reader
                 .relations_from(BodyEntrySet::reference(), &scope)
@@ -124,7 +147,15 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryCorrectionBind
             if !belongs {
                 return Ok(None);
             }
-            let value = reader.field(&entry, EntryValueBits::at("EntryValueBits"))?;
+            let value = reader.field(
+                &entry,
+                select_field::<_, _, _, u64, _, _>(
+                    super::facts::FactsRecords,
+                    SetEntry,
+                    super::facts::SetEntryFacts,
+                    "EntryValueBits",
+                ),
+            )?;
             reader
                 .mutation_target(&entry)
                 .map(|target| Some((target, value)))
@@ -133,7 +164,9 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryCorrectionBind
             Ok(Some((_, Some(value))))
                 if input.expected.is_some_and(|expected| expected != value) =>
             {
-                Err(HandlerFailure::Domain(EntryCorrectionDenial::CurrentValueChanged))
+                Err(HandlerFailure::Domain(
+                    EntryCorrectionDenial::CurrentValueChanged,
+                ))
             }
             Ok(Some((target, Some(value)))) => Ok((target, value)),
             Ok(Some((_, None))) => Err(HandlerFailure::Domain(EntryCorrectionDenial::MissingValue)),
@@ -155,7 +188,12 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryCorrectionBind
                 writer
                     .write_field(
                         &entity,
-                        EntryValueBits::at("EntryValueBits"),
+                        select_field::<_, _, _, u64, _, _>(
+                            super::facts::FactsRecords,
+                            SetEntry,
+                            super::facts::SetEntryFacts,
+                            "EntryValueBits",
+                        ),
                         decision.1 ^ input.mask,
                     )
                     .map_err(HandlerExecutionDenial::new)
@@ -182,15 +220,55 @@ impl<Schema: TopologySchemaBinding> ApplicationDeclaredOperation<Schema> for Cor
         schema
             .operation_projection_work_budget(operation, 4096)
             .operation_read_entity(operation, Body::reference())
-            .operation_read_field(operation, BodyKey::at("BodyKey"))
+            .operation_read_field(
+                operation,
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
+            )
             .operation_read_relation(operation, BodyEntrySet::reference())
             .operation_read_entity(operation, EntrySet::reference())
             .operation_read_relation(operation, EntrySetMember::reference())
-            .operation_expected_fact(operation, BodyKey::at("BodyKey"))
+            .operation_expected_fact(
+                operation,
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
+            )
             .operation_read_entity(operation, SetEntry::reference())
-            .operation_read_field(operation, EntryNumber::at("EntryNumber"))
-            .operation_read_field(operation, EntryValueBits::at("EntryValueBits"))
-            .operation_write(operation, EntryValueBits::at("EntryValueBits"))
+            .operation_read_field(
+                operation,
+                select_field::<_, _, _, u64, _, _>(
+                    super::facts::FactsRecords,
+                    SetEntry,
+                    super::facts::SetEntryFacts,
+                    "EntryNumber",
+                ),
+            )
+            .operation_read_field(
+                operation,
+                select_field::<_, _, _, u64, _, _>(
+                    super::facts::FactsRecords,
+                    SetEntry,
+                    super::facts::SetEntryFacts,
+                    "EntryValueBits",
+                ),
+            )
+            .operation_write(
+                operation,
+                select_field::<_, _, _, u64, _, _>(
+                    super::facts::FactsRecords,
+                    SetEntry,
+                    super::facts::SetEntryFacts,
+                    "EntryValueBits",
+                ),
+            )
     }
 }
 

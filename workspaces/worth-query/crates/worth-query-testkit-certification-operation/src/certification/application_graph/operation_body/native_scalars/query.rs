@@ -5,6 +5,8 @@ use super::records::{
     DocumentDueDateField, DocumentOpensAtField, DocumentPayloadField, DocumentTokenField,
 };
 use worth_foundational::facade::{CanonicalDate, CanonicalTime, InlineBytes};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_host::facade::{
     application_entry::WorthQueryApplicationRequestExt,
     declaration::{application_query::*, application_schema::*},
@@ -50,25 +52,45 @@ type Optional<Schema, Slot, Field> =
 fn due<Schema: BodySchemaBinding>() -> Optional<Schema, DueSlot, DocumentDueDateField> {
     ApplicationQueryOptionalResultFieldRef::new(
         "due",
-        DocumentDueDateField::at("DocumentDueDateField"),
+        select_field::<_, _, _, <DocumentDueDateField as RecordSelection>::Value, _, _>(
+            BodyModel,
+            Document,
+            super::records::DocumentScheduleFacts,
+            "DocumentDueDateField",
+        ),
     )
 }
 fn opens<Schema: BodySchemaBinding>() -> Optional<Schema, OpensSlot, DocumentOpensAtField> {
     ApplicationQueryOptionalResultFieldRef::new(
         "opens",
-        DocumentOpensAtField::at("DocumentOpensAtField"),
+        select_field::<_, _, _, <DocumentOpensAtField as RecordSelection>::Value, _, _>(
+            BodyModel,
+            Document,
+            super::records::DocumentScheduleFacts,
+            "DocumentOpensAtField",
+        ),
     )
 }
 fn token<Schema: BodySchemaBinding>() -> Optional<Schema, TokenSlot, DocumentTokenField> {
     ApplicationQueryOptionalResultFieldRef::new(
         "token",
-        DocumentTokenField::at("DocumentTokenField"),
+        select_field::<_, _, _, <DocumentTokenField as RecordSelection>::Value, _, _>(
+            BodyModel,
+            Document,
+            super::records::DocumentScheduleFacts,
+            "DocumentTokenField",
+        ),
     )
 }
 fn payload<Schema: BodySchemaBinding>() -> Optional<Schema, PayloadSlot, DocumentPayloadField> {
     ApplicationQueryOptionalResultFieldRef::new(
         "payload",
-        DocumentPayloadField::at("DocumentPayloadField"),
+        select_field::<_, _, _, <DocumentPayloadField as RecordSelection>::Value, _, _>(
+            BodyModel,
+            Document,
+            super::records::DocumentScheduleFacts,
+            "DocumentPayloadField",
+        ),
     )
 }
 
@@ -135,7 +157,12 @@ impl<const MODE: u64> ApplicationQueryBinding<DocumentRetentionSchema<MODE>>
     const IDENTITY: &'static str = "worth.query.body-court.schedule-query-binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            BodyModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         DocumentRetentionSchema<MODE>,
@@ -155,7 +182,12 @@ impl<const MODE: u64> ApplicationQueryIntent<DocumentRetentionSchema<MODE>> for 
     }
     fn into_scope(self) -> ApplicationQueryFieldScope<DocumentIdentityField> {
         ApplicationQueryFieldScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                BodyModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.identity,
         )
     }

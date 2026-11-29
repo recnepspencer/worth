@@ -4,6 +4,7 @@ mod shared_intent;
 use super::*;
 use crate::application_operation::ApplicationMutationInputScope;
 use crate::application_schema::*;
+use crate::facade::application_schema::fragment::select_field;
 
 #[derive(Clone, serde::Serialize)]
 struct CommonInput {
@@ -83,19 +84,43 @@ binding!(
 type Scope = <RenameBinding as ApplicationMutationBinding<MutationSchema>>::ScopeBinding;
 impl ApplicationMutationInputScope<MutationSchema, InitialBinding> for CommonInput {
     fn scope_for_binding(&self) -> Scope {
-        Scope::new(AccountIdField::at("AccountIdField"), self.initial_account)
+        Scope::new(
+            select_field::<_, _, _, u64, _, _>(
+                MutationModel,
+                Account,
+                AccountIdentity,
+                "AccountIdField",
+            ),
+            self.initial_account,
+        )
     }
 }
 impl ApplicationMutationInputScope<MutationSchema, PreserveBinding> for CommonInput {
     fn scope_for_binding(&self) -> Scope {
-        Scope::new(AccountIdField::at("AccountIdField"), self.preserved_account)
+        Scope::new(
+            select_field::<_, _, _, u64, _, _>(
+                MutationModel,
+                Account,
+                AccountIdentity,
+                "AccountIdField",
+            ),
+            self.preserved_account,
+        )
     }
 }
 // The input already has an ordinary intent for RenameBinding. This separate
 // explicit association must coexist without replacing that ordinary dispatch.
 impl ApplicationMutationInputScope<MutationSchema, OtherBinding> for RenameInput {
     fn scope_for_binding(&self) -> Scope {
-        Scope::new(AccountIdField::at("AccountIdField"), self.account_id + 1)
+        Scope::new(
+            select_field::<_, _, _, u64, _, _>(
+                MutationModel,
+                Account,
+                AccountIdentity,
+                "AccountIdField",
+            ),
+            self.account_id + 1,
+        )
     }
 }
 #[test]

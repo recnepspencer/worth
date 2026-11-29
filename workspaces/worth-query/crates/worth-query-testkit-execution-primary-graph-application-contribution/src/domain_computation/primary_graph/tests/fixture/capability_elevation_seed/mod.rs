@@ -4,6 +4,8 @@ use crate::domain_computation::primary_graph::tests::fixture::capability_seed::b
 use crate::domain_computation::primary_graph::tests::fixture::capability_seed::bind_grant;
 use crate::domain_computation::primary_graph::tests::fixture::capability_seed::bind_grant_window;
 use crate::domain_computation::primary_graph::tests::fixture::IdentityExecutionSchema;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationEntityKey;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationEntitySeed;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationRelationSeed;
@@ -73,23 +75,23 @@ pub fn bind_elevated_capability(
                 WorthQueryApplicationEntityKey::new("elevation-1").unwrap(),
             )
             .field(
-                CapabilityElevationIdentity::at("CapabilityElevationIdentity"),
+                select_field::<_, _, _, <CapabilityElevationIdentity as RecordSelection>::Value, _, _>(crate::domain_computation::primary_graph::tests::fixture::ElevationRecords, CapabilityElevation, crate::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationIdentity"),
                 "elevation-1".to_owned().into(),
             )
             .field(
-                CapabilityElevationReason::at("CapabilityElevationReason"),
+                select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ElevationRecords, CapabilityElevation, crate::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationReason"),
                 "protect-customer".to_owned(),
             )
             .field(
-                CapabilityElevationStatusField::at("CapabilityElevationStatusField"),
+                select_field::<_, _, _, CapabilityElevationStatus, _, _>(crate::domain_computation::primary_graph::tests::fixture::ElevationRecords, CapabilityElevation, crate::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationStatusField"),
                 CapabilityElevationStatus::Approved,
             )
             .field(
-                CapabilityElevationNotBefore::at("CapabilityElevationNotBefore"),
+                select_field::<_, _, _, u64, _, _>(crate::domain_computation::primary_graph::tests::fixture::ElevationRecords, CapabilityElevation, crate::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationNotBefore"),
                 95,
             )
             .field(
-                CapabilityElevationNotAfter::at("CapabilityElevationNotAfter"),
+                select_field::<_, _, _, u64, _, _>(crate::domain_computation::primary_graph::tests::fixture::ElevationRecords, CapabilityElevation, crate::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationNotAfter"),
                 105,
             ),
         )
@@ -101,15 +103,30 @@ pub fn bind_elevated_capability(
                 WorthQueryApplicationEntityKey::new("review-1").unwrap(),
             )
             .field(
-                CapabilityReviewIdentity::at("CapabilityReviewIdentity"),
+                select_field::<_, _, _, String, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                    CapabilityReview,
+                    crate::domain_computation::primary_graph::tests::fixture::CapabilityReviewFacts,
+                    "CapabilityReviewIdentity",
+                ),
                 "review-1".to_owned(),
             )
             .field(
-                CapabilityReviewKindField::at("CapabilityReviewKindField"),
+                select_field::<_, _, _, CapabilityReviewKind, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                    CapabilityReview,
+                    crate::domain_computation::primary_graph::tests::fixture::CapabilityReviewFacts,
+                    "CapabilityReviewKindField",
+                ),
                 CapabilityReviewKind::Elevation,
             )
             .field(
-                CapabilityReviewStatusField::at("CapabilityReviewStatusField"),
+                select_field::<_, _, _, CapabilityReviewStatus, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                    CapabilityReview,
+                    crate::domain_computation::primary_graph::tests::fixture::CapabilityReviewFacts,
+                    "CapabilityReviewStatusField",
+                ),
                 CapabilityReviewStatus::Required,
             ),
         )

@@ -1,5 +1,7 @@
 //! Ordered native child pages keep admitted nested values through finalization.
 pub use super::super::{model::NestedValue, opaque::SwallowingValue, query, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryCancellationSource,
     declaration::{application_query::*, application_schema::*},
@@ -31,13 +33,26 @@ pub fn child_identity() -> ApplicationQueryResultFieldRef<
 > {
     ApplicationQueryResultFieldRef::new(
         "identity",
-        DocumentIdentityField::at("DocumentIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            StorageModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        ),
     )
 }
 pub fn child_value(
 ) -> ApplicationQueryResultFieldRef<PageQuery, ChildValueSlot, AdmissionSchema, DocumentValueField>
 {
-    ApplicationQueryResultFieldRef::new("value", DocumentValueField::at("DocumentValueField"))
+    ApplicationQueryResultFieldRef::new(
+        "value",
+        select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(
+            StorageModel,
+            Document,
+            DocumentFacts,
+            "DocumentValueField",
+        ),
+    )
 }
 pub fn children() -> ApplicationQueryResultRelationRef<
     PageQuery,
@@ -144,7 +159,12 @@ impl ApplicationQueryBinding<AdmissionSchema> for PageBinding {
     const IDENTITY: &'static str = "canonical-admission.continuation.binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            StorageModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         AdmissionSchema,
@@ -164,7 +184,12 @@ impl ApplicationQueryIntent<AdmissionSchema> for ReadPage {
     }
     fn into_scope(self) -> ReadScope {
         ReadScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                StorageModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.identity,
         )
     }

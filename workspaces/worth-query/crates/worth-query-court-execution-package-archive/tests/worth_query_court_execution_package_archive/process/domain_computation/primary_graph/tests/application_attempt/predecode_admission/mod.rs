@@ -1,5 +1,6 @@
 //! Actual installed decision projections; admission precedes decoder allocation.
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world_with_label;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
@@ -44,7 +45,7 @@ pub fn ordinary_field_allocation(
                         // completion or retained read-set capture. This is not a peak-byte proof.
                         let region = stats_alloc::Region::new(&stats_alloc::INSTRUMENTED_SYSTEM);
                         let actual = reader
-                            .decision_field(scope, AccountLabel::at("AccountLabel"))
+                            .decision_field(scope, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"))
                             .unwrap()
                             .unwrap();
                         allocated = region.change().bytes_allocated;

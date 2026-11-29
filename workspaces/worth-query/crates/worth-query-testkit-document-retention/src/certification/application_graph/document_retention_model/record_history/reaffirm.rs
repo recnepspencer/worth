@@ -4,6 +4,7 @@ pub use super::super::retention_entry::{
 };
 use super::super::workflow::operation_authorization;
 pub use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{declaration::application_operation::*, primary_graph::*, *};
 
 worth_query_operation!(pub ReaffirmRetention for DocumentRetentionSchema, input SetRetentionInputBinding;
@@ -83,14 +84,24 @@ impl OperationHandler<DocumentRetentionSchema, Binding> for Handler {
     > {
         let result = reader
             .resolve_entity(
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(
+                    RetentionModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentIdentityField",
+                ),
                 input.identity.clone(),
             )
             .and_then(|document| {
                 // The actual observed field is the write's native effect basis.
                 reader.field(
                     &document,
-                    DocumentRetentionField::at("DocumentRetentionField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        RetentionModel,
+                        Document,
+                        DocumentFacts,
+                        "DocumentRetentionField",
+                    ),
                 )?;
                 reader.mutation_target(&document)
             });
@@ -111,7 +122,12 @@ impl OperationHandler<DocumentRetentionSchema, Binding> for Handler {
         let result = writer.projected_entity(&target).and_then(|document| {
             writer.write_field(
                 &document,
-                DocumentRetentionField::at("DocumentRetentionField"),
+                select_field::<_, _, _, u64, _, _>(
+                    RetentionModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentRetentionField",
+                ),
                 input.retention_days,
             )
         });
@@ -119,7 +135,9 @@ impl OperationHandler<DocumentRetentionSchema, Binding> for Handler {
             Ok(()) => Ok(DocumentRetentionWritten {
                 retention_days: input.retention_days,
             }),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }
@@ -136,15 +154,30 @@ pub fn declare(
         )
         .operation_read_field(
             ReaffirmRetention::reference(),
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
         )
         .operation_write(
             ReaffirmRetention::reference(),
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(
+                RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentRetentionField",
+            ),
         )
         .operation_read_field(
             ReaffirmRetention::reference(),
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(
+                RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentRetentionField",
+            ),
         )
         .operation_requires_ability(
             ReaffirmRetention::reference(),

@@ -64,7 +64,6 @@ pub(super) fn connect(
 ) -> Arc<BankEstateRailTransport> {
     let transport = Arc::new(BankEstateRailTransport::connected_to(rail, control));
     home.runtime()
-        .runtime()
         .install_external_effect_transport(transport.clone())
         .expect("install the independent rail on this fresh Home runtime");
     transport
@@ -124,7 +123,7 @@ pub(super) fn observe_and_replay(
     transport: &BankEstateRailTransport,
     pending: Pending,
 ) {
-    let runtime = home.runtime().runtime();
+    let runtime = home.runtime();
     let scope = request_scope();
     let bank = BankHomeRuntime::attach(home.runtime()).unwrap();
     let request = bank.request(principal, &scope);

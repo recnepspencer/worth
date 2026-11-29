@@ -73,8 +73,8 @@ fn tasks<Q: ApplicationQueryMarkerIdentity<Schema, ResultBinding = RowBinding>>(
 
 pub fn search() -> ApplicationQueryDefinitionBuilder<Schema, SearchQuery, (), TaskRow, Project> {
     let filter = ApplicationQueryWhereFilterOperands::new()
-        .field("title", Title::at("Title"))
-        .and_then(|operands| operands.field("notes", Notes::at("Notes")))
+        .field("title", TaskFactsValue::select_title())
+        .and_then(|operands| operands.field("notes", TaskFactsValue::select_notes()))
         .and_then(|operands| operands.parameter("q", text()))
         .and_then(|operands| {
             operands.parse(
@@ -90,7 +90,7 @@ pub fn search() -> ApplicationQueryDefinitionBuilder<Schema, SearchQuery, (), Ta
 
 pub fn due() -> ApplicationQueryDefinitionBuilder<Schema, DueQuery, (), TaskRow, Project> {
     let filter = ApplicationQueryWhereFilterOperands::new()
-        .field("due", Due::at("Due"))
+        .field("due", TaskFactsValue::select_due())
         .and_then(|operands| operands.parameter("max_due", max_due()))
         .and_then(|operands| operands.parse("is_some(due) && unwrap(due) <= max_due"))
         .expect("the date range admits statically");
@@ -134,12 +134,12 @@ fn due_project(input: DueBy) -> u64 {
 worth_query_query_binding!(pub SearchBinding for Search, schema Schema, context BoardContext,
     identity worth_query_identity!(SEARCH, binding), input SearchInput, query SearchQuery,
     parameters ParametersBinding => search_parameters, result RowBinding,
-    scope ProjectKey, field ProjectKey::at("ProjectKey"), value search_project, limits results 32
+    scope ProjectKey, field ProjectFactsValue::select_key(), value search_project, limits results 32
 );
 worth_query_query_binding!(pub DueBinding for DueBy, schema Schema, context BoardContext,
     identity worth_query_identity!(DUE, binding), input DueInput, query DueQuery,
     parameters => due_parameters,
-    scope ProjectKey, field ProjectKey::at("ProjectKey"), value due_project, limits results 32
+    scope ProjectKey, field ProjectFactsValue::select_key(), value due_project, limits results 32
 );
 
 /// Parameterized read derived in one item via `#[derive(WorthQuery)]`.

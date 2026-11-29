@@ -1,5 +1,7 @@
 #![allow(dead_code)] // This fixture is compiled by several independent certification targets.
 
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_host::facade::{declaration, primary_graph};
 
 pub use super::super::{adapters::block_on, schema::*};
@@ -42,7 +44,19 @@ impl CourtroomWorld {
                     .expect("the selected product branch remains admitted")
                     .resolve_entity(
                         &phase,
-                        ExternalIdentityField::at("ExternalIdentityField"),
+                        select_field::<
+                            _,
+                            _,
+                            _,
+                            <ExternalIdentityField as RecordSelection>::Value,
+                            _,
+                            _,
+                        >(
+                            TemporalModel,
+                            ExternalMapping,
+                            ExternalIdentity,
+                            "ExternalIdentityField",
+                        ),
                         declaration::authentication::WorthQueryExternalPrincipalIdentity::new(
                             IssuerExampleIssuer,
                             "temporal-host",
@@ -84,7 +98,7 @@ impl CourtroomWorld {
                 &phase, &admission,
                 |reader, mapping| {
                     reader
-                        .decision_field(mapping, MappingStatusField::at("MappingStatusField"))
+                        .decision_field(mapping, select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(TemporalModel, ExternalMapping, ExternalIdentity, "MappingStatusField"))
                         .expect("revocation admits the mapping status decision field")
                         .expect("an authenticated mapping retains its status");
                     reader
@@ -122,7 +136,12 @@ impl CourtroomWorld {
         effects
             .write_field(
                 &mapping,
-                MappingStatusField::at("MappingStatusField"),
+                select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                    TemporalModel,
+                    ExternalMapping,
+                    ExternalIdentity,
+                    "MappingStatusField",
+                ),
                 declaration::authentication::WorthQueryPrincipalMappingStatus::Disabled,
             )
             .unwrap();
@@ -181,7 +200,19 @@ pub fn projection_target_is_bound_to_exact_admission() {
                         .unwrap()
                         .resolve_entity(
                             &phase,
-                            ExternalIdentityField::at("ExternalIdentityField"),
+                            select_field::<
+                                _,
+                                _,
+                                _,
+                                <ExternalIdentityField as RecordSelection>::Value,
+                                _,
+                                _,
+                            >(
+                                TemporalModel,
+                                ExternalMapping,
+                                ExternalIdentity,
+                                "ExternalIdentityField",
+                            ),
                             declaration::authentication::WorthQueryExternalPrincipalIdentity::new(
                                 IssuerExampleIssuer,
                                 "temporal-host",
@@ -225,7 +256,22 @@ pub fn projection_target_is_bound_to_exact_admission() {
                     &prior_admission,
                     |reader, mapping| {
                         reader
-                            .decision_field(mapping, MappingStatusField::at("MappingStatusField"))
+                            .decision_field(
+                                mapping,
+                                select_field::<
+                                    _,
+                                    _,
+                                    _,
+                                    <MappingStatusField as RecordSelection>::Value,
+                                    _,
+                                    _,
+                                >(
+                                    TemporalModel,
+                                    ExternalMapping,
+                                    ExternalIdentity,
+                                    "MappingStatusField",
+                                ),
+                            )
                             .unwrap();
                         reader.mutation_target(mapping).unwrap()
                     },
@@ -248,7 +294,22 @@ pub fn projection_target_is_bound_to_exact_admission() {
                     &current_admission,
                     |reader, mapping| {
                         reader
-                            .decision_field(mapping, MappingStatusField::at("MappingStatusField"))
+                            .decision_field(
+                                mapping,
+                                select_field::<
+                                    _,
+                                    _,
+                                    _,
+                                    <MappingStatusField as RecordSelection>::Value,
+                                    _,
+                                    _,
+                                >(
+                                    TemporalModel,
+                                    ExternalMapping,
+                                    ExternalIdentity,
+                                    "MappingStatusField",
+                                ),
+                            )
                             .unwrap();
                         reader.mutation_target(mapping).unwrap()
                     },

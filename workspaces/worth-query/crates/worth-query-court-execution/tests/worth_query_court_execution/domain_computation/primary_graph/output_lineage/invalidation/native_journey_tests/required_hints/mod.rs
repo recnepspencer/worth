@@ -1,5 +1,6 @@
 //! One registered native participant prepares on two distinct branch cells.
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::application_output_demand::registry::tests::required_work::RequiredWorkWorthQueryOutputDemandRegistryForTest;
 
 pub use std::fmt;
@@ -116,7 +117,7 @@ fn two_branch_cells_preserve_prepared_fences_and_selected_branch_identity() {
                     let entity = selected
                         .resolve_entity(
                             &host_custody.phase_for_application_for_test(&world.application),
-                            AccountStatus::at("AccountStatus"),
+                            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                             "open".to_owned(),
                             &live_scope(),
                             WorthQueryPrincipalResolutionMode::Ordinary,
@@ -139,7 +140,7 @@ fn two_branch_cells_preserve_prepared_fences_and_selected_branch_identity() {
                     let graph = (*world.application.runtime_for_test()).primary_graph_for_test().unwrap();
                     let handle = graph.integration_handle_for_test();
                     let owner = (*handle.source_owner_for_test()).invalidation_owner_for_test();
-                    let status_ref = AccountStatus::at("AccountStatus");
+                    let status_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
                     let locator = graph
                         .layout_for_test()
                         .field_locator_for_test(status_ref.entity(), status_ref.aspect(), status_ref.field())

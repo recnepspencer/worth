@@ -1,4 +1,5 @@
 //! Program transactions retain their application and branch custody gates.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     primary_graph::{
         WorthQueryApplicationEffectProgram, WorthQueryApplicationIdempotencyBinding,
@@ -47,7 +48,7 @@ fn candidate(
             let document = selected
                 .resolve_entity(
                     &phase,
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::BodyModel, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::DocumentFacts, "DocumentIdentityField"),
                     DOCUMENT_IDENTITY.to_owned(),
                     scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -79,7 +80,7 @@ fn candidate(
                             reader
                                 .decision_field(
                                     target,
-                                    DocumentRetentionField::at("DocumentRetentionField")
+                                    select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::BodyModel, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::DocumentFacts, "DocumentRetentionField")
                                 )
                                 .unwrap(),
                             Some(7)
@@ -108,7 +109,7 @@ fn candidate(
             effects
                 .write_field(
                     &target,
-                    DocumentRetentionField::at("DocumentRetentionField"),
+                    select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::BodyModel, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::DocumentFacts, "DocumentRetentionField"),
                     8,
                 )
                 .unwrap();

@@ -1,5 +1,6 @@
 //! Exact reusable commit evidence and demanded-work breadth proofs.
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::facade::primary_graph::WorthQueryApplicationIdempotencyBinding;
 use worth_query_declaration::facade::application_operation::ApplicationMutationOutputContract;
 use worth_query_declaration::facade::application_operation::ApplicationMutationOutputRoleDescriptor;
@@ -15,7 +16,6 @@ use crate::domain_computation::primary_graph::tests::application_attempt::resolv
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::effect_program::output_correspondence::role_use::OutputRoleUse;
 use crate::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 use crate::domain_computation::primary_graph::tests::fixture::Account;
-use crate::domain_computation::primary_graph::tests::fixture::AccountLabel;
 use crate::domain_computation::primary_graph::tests::fixture::AccountStatus;
 use crate::domain_computation::primary_graph::tests::fixture::authorization_world_installation::AuthorizationWorld;
 use crate::domain_computation::primary_graph::tests::fixture::schema_types::ExactStatusRetentionInput;
@@ -222,19 +222,19 @@ fn build_retained_status_program(
             &admission,
             |reader, projected| {
                 reader
-                    .require_decision_field(projected, AccountStatus::at("AccountStatus"))
+                    .require_decision_field(projected, select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                     .unwrap();
                 match breadth {
                     RetentionMutationBreadth::Narrow => {}
                     RetentionMutationBreadth::CrossRecordLabel => {
                         let other = reader
                             .resolve_entity(
-                                AccountStatus::at("AccountStatus"),
+                                select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                                 "unrelated".to_owned(),
                             )
                             .unwrap();
                         reader
-                            .require_decision_field(&other, AccountLabel::at("AccountLabel"))
+                            .require_decision_field(&other, select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"))
                             .unwrap();
                     }
                 }
@@ -268,7 +268,12 @@ fn build_retained_status_program(
     effects
         .write_field(
             &account,
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(
+                crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                Account,
+                crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                "AccountStatus",
+            ),
             replacement.to_owned(),
         )
         .unwrap();
@@ -277,7 +282,12 @@ fn build_retained_status_program(
         effects
             .write_field(
                 &other,
-                AccountLabel::at("AccountLabel"),
+                select_field::<_, _, _, String, _, _>(
+                    crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                    Account,
+                    crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                    "AccountLabel",
+                ),
                 "retention-breadth".to_owned(),
             )
             .unwrap();
@@ -291,4 +301,9 @@ fn build_retained_status_program(
     effects.finish().unwrap()
 }
 
-impl worth_query_declaration::facade::application_schema::OperationWrites<ExactStatusRetentionOperation> for AccountStatus {}
+impl
+    worth_query_declaration::facade::application_schema::OperationWrites<
+        ExactStatusRetentionOperation,
+    > for AccountStatus
+{
+}

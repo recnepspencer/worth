@@ -7,6 +7,7 @@ use crate::application_query::{
     ApplicationQueryResultShapeBuilder, ApplicationQueryResultTraversalEndpoints,
     ErasedApplicationQueryDefinition, ForwardResultTraversal, ManyResults, ReverseResultTraversal,
 };
+use crate::facade::application_schema::fragment::select_field;
 
 use super::canonical_identity::{canonical_identity, ApplicationSchemaCanonicalHeader};
 use super::{
@@ -192,7 +193,10 @@ fn query_reference() -> ApplicationQueryReference<Schema, Query, Parameters, Que
 fn selector<Slot: crate::portable_identity::WorthQueryPortableType>(
     output: &'static str,
 ) -> ApplicationQueryResultFieldRef<Query, Slot, Schema, Field> {
-    ApplicationQueryResultFieldRef::new(output, Field::at("Field"))
+    ApplicationQueryResultFieldRef::new(
+        output,
+        select_field::<_, _, _, u64, _, _>(QueryModel, Entity, Aspect, "Field"),
+    )
 }
 
 fn relation_definition<Direction>(

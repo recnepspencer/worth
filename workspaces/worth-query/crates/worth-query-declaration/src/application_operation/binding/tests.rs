@@ -1,4 +1,5 @@
 use crate::archive_decode_authority::ARCHIVE_DECODE;
+use crate::facade::application_schema::fragment::select_field;
 #[path = "tests/records.rs"]
 mod storage_model;
 use std::any::TypeId;
@@ -106,16 +107,31 @@ impl PrincipalBinding {
             "PrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, WorthQueryExternalPrincipalIdentity, _, _>(
+                        MutationModel,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatusField::at("MappingStatusField"),
+                    select_field::<_, _, _, WorthQueryPrincipalMappingStatus, _, _>(
+                        MutationModel,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatusField",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    AccountIdField::at("AccountIdField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        MutationModel,
+                        Account,
+                        AccountIdentity,
+                        "AccountIdField",
+                    ),
                 ),
             },
         )
@@ -144,7 +160,7 @@ crate::worth_query_mutation_binding!(
     principal PrincipalBinding, mapping ExternalMapping, principal_entity Account,
         principal_identity u64, identity_binding crate::application_schema::U64ApplicationValueBinding,
     scope AccountIdField,
-    field AccountIdField::at("AccountIdField"),
+    field select_field::<_, _, _, u64, _, _>(MutationModel, Account, AccountIdentity, "AccountIdField"),
     value rename_scope,
 );
 
@@ -270,7 +286,12 @@ fn input_field_scope_resolution_retains_input_and_principal_affinity() {
 
 #[test]
 fn principal_scope_resolution_uses_the_borrowed_principal_identity() {
-    let scope = ApplicationMutationPrincipalScope::new(AccountIdField::at("AccountIdField"));
+    let scope = ApplicationMutationPrincipalScope::new(select_field::<_, _, _, u64, _, _>(
+        MutationModel,
+        Account,
+        AccountIdentity,
+        "AccountIdField",
+    ));
     let (field, resolved) = scope.into_field_parts(&73_u64);
 
     assert_eq!(field.entity(), "Account");

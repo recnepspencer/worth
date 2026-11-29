@@ -21,7 +21,7 @@ pub const RETITLE: ApplicationIdentityNamespace = worth_query_identity_namespace
 #[worth_query(schema = Schema, context = BoardContext, namespace = RETITLE,
     input = RetitleInput, operation = RetitleTask, binding = RetitleBinding, delivery = Retitled,
     result = BodyResultBinding, decision = WorthQueryOperationBodyDecision<Schema, Task>,
-    body, program, access(read_fields: [TaskKey::at("TaskKey")];), reads(Task),
+    body, program, access(read_fields: [TaskFactsValue::select_key()];), reads(Task),
     validate = titled)]
 pub struct Retitle {
     #[worth_query(scope = TaskKey)]
@@ -47,7 +47,7 @@ mod written {
         validate: titled
     });
     worth_query_operation!(pub RetitleTask for Schema, input RetitleInput;
-        access { read_fields: [TaskKey::at("TaskKey")]; };
+        access { read_fields: [TaskFactsValue::select_key()]; };
         reads [Task]
     );
     pub struct RetitleBinding<const KEY: u8 = 0>;
@@ -78,10 +78,11 @@ mod written {
         };
         const HANDLER_IDENTITY: &'static str = "macros.tasks.retitle.v1.body";
         const IDEMPOTENCY_IDENTITY: &'static str = "macros.board.v1.idempotency";
-        const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
-            worth_query_decl::facade::application_operation::WorkflowPosture::Program;
+        const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+            Schema,
+        > = worth_query_decl::facade::application_operation::WorkflowPosture::Program;
         fn scope_field() -> TaskKey {
-            TaskKey::at("TaskKey")
+            TaskFactsValue::select_key()
         }
         fn principal_binding() -> ApplicationPrincipalBindingRef<
             Schema,

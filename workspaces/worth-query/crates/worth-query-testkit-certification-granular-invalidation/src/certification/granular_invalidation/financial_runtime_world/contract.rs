@@ -1,3 +1,4 @@
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub use worth_query_host::facade::declaration::domain_computation::{
     WorthQueryCancellationSafePointFamily, WorthQueryExecutionMode,
 };
@@ -260,7 +261,13 @@ pub fn canonical_query(
     let query = DetailQueryBuilder::new(RootEntityKey::new("MarketObservation").unwrap())
         .project(
             AspectFieldSelector::new(
-                super::schema::RiskValueField::at("RiskValueField").aspect(),
+                select_field::<_, _, _, u64, _, _>(
+                    super::schema::FinancialModel,
+                    super::schema::MarketObservation,
+                    super::schema::RiskFacts,
+                    "RiskValueField",
+                )
+                .aspect(),
                 "RiskValueField",
             )
             .unwrap(),
@@ -271,7 +278,13 @@ pub fn canonical_query(
     let shape = DetailResultShapeBuilder::new()
         .field(
             AuthoredResultShapeField::new(
-                super::schema::RiskValueField::at("RiskValueField").aspect(),
+                select_field::<_, _, _, u64, _, _>(
+                    super::schema::FinancialModel,
+                    super::schema::MarketObservation,
+                    super::schema::RiskFacts,
+                    "RiskValueField",
+                )
+                .aspect(),
                 "RiskValueField",
                 "risk",
             )

@@ -1,5 +1,6 @@
 //! Reuse the installed succession schema and producers with one computation owner.
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub struct NativeContribution;
 impl ApplicationSchemaContribution<Schema> for NativeContribution {
     const IDENTITY: ApplicationSchemaContributionIdentity =
@@ -151,11 +152,17 @@ pub fn install(calls: Arc<Calls>, worker_only: bool) -> App {
                     Node::reference(),
                     WorthQueryApplicationEntityKey::new("root").unwrap(),
                 )
-                .field(Key::at("Key"), "root".to_owned())
-                .field(ParentName::at("ParentName"), String::new())
-                .field(Value::at("Value"), 1)
-                .field(Width::at("Width"), 1)
-                .field(Produced::at("Produced"), 0),
+                .field(
+                    super::super::schema::storage_model::select_key(),
+                    "root".to_owned(),
+                )
+                .field(
+                    super::super::schema::storage_model::select_parent_name(),
+                    String::new(),
+                )
+                .field(super::super::schema::storage_model::select_value(), 1)
+                .field(super::super::schema::storage_model::select_width(), 1)
+                .field(super::super::schema::storage_model::select_produced(), 0),
             )?;
             Ok(())
         },

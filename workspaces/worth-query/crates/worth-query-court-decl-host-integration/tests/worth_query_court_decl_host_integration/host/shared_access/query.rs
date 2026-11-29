@@ -1,5 +1,6 @@
 //! Governed one-shot and live query for reading and watching shared project state.
 
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_query::*,
     application_schema::{fragment::Registration, *},
@@ -84,7 +85,15 @@ pub fn project_key_result() -> ApplicationQueryResultFieldRef<
     SharedProjectSchema,
     ProjectKeyField,
 > {
-    ApplicationQueryResultFieldRef::new("project_key", ProjectKeyField::at("ProjectKey"))
+    ApplicationQueryResultFieldRef::new(
+        "project_key",
+        select_field::<_, _, _, String, _, _>(
+            super::schema::SharedModel,
+            Project,
+            super::schema::ProjectStateAspect,
+            "ProjectKey",
+        ),
+    )
 }
 
 pub fn project_version_result() -> ApplicationQueryResultFieldRef<
@@ -95,7 +104,12 @@ pub fn project_version_result() -> ApplicationQueryResultFieldRef<
 > {
     ApplicationQueryResultFieldRef::new(
         "project_version",
-        ProjectVersionField::at("ProjectVersion"),
+        select_field::<_, _, _, u64, _, _>(
+            super::schema::SharedModel,
+            Project,
+            super::schema::ProjectStateAspect,
+            "ProjectVersion",
+        ),
     )
 }
 
@@ -105,7 +119,15 @@ pub fn target_project_key_result() -> ApplicationQueryResultFieldRef<
     SharedProjectSchema,
     ProjectKeyField,
 > {
-    ApplicationQueryResultFieldRef::new("target_project_key", ProjectKeyField::at("ProjectKey"))
+    ApplicationQueryResultFieldRef::new(
+        "target_project_key",
+        select_field::<_, _, _, String, _, _>(
+            super::schema::SharedModel,
+            Project,
+            super::schema::ProjectStateAspect,
+            "ProjectKey",
+        ),
+    )
 }
 
 pub fn project_live_targets() -> ApplicationQueryResultRelationRef<
@@ -157,7 +179,12 @@ fn project_state_disclosure() -> ApplicationQueryDisclosureContract {
         ReadProjectCapability::reference(),
     )
     .use_field_by(
-        ProjectKeyField::at("ProjectKey"),
+        select_field::<_, _, _, String, _, _>(
+            super::schema::SharedModel,
+            Project,
+            super::schema::ProjectStateAspect,
+            "ProjectKey",
+        ),
         scope_view(),
         influence.clone(),
     )
@@ -251,7 +278,7 @@ worth_query_query_binding!(
     principal_identity u64,
     identity_binding U64ApplicationValueBinding,
     scope ProjectKeyField,
-    field ProjectKeyField::at("ProjectKey"),
+    field select_field::<_, _, _, String, _, _>(super::schema::SharedModel, Project, super::schema::ProjectStateAspect, "ProjectKey"),
     value ProjectStateRead::into_key,
     limits results 1
 );

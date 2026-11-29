@@ -1,5 +1,6 @@
 //! Structural cell changes consume observed ownership and ordinary graph writers.
 use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 
@@ -47,7 +48,7 @@ worth_query_mutation_binding!(pub Binding for ChangeCell,schema Schema,
     principal PrincipalBinding,mapping ExternalMapping,principal_entity Principal,
     principal_identity u64,identity_binding U64ApplicationValueBinding,
     scope FeatureKey,
-    field FeatureKey::at("FeatureKey"),value feature,
+    field select_field::<_, _, _, u64, _, _>(CellModel, Feature, FeatureFacts, "FeatureKey"),value feature,
 );
 
 pub fn declare(
@@ -65,16 +66,31 @@ pub fn declare(
         .operation_projection_work_budget(operation, 64)
         .operation_read_entity(operation, Feature::reference())
         .operation_read_entity(operation, Cell::reference())
-        .operation_read_field(operation, FeatureKey::at("FeatureKey"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(CellModel, Feature, FeatureFacts, "FeatureKey"),
+        )
         .operation_read_relation(operation, OwnsCell::reference())
-        .operation_read_field(operation, CellKey::at("CellKey"))
-        .operation_read_field(operation, CellValue::at("CellValue"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(CellModel, Cell, CellFacts, "CellKey"),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(CellModel, Cell, CellFacts, "CellValue"),
+        )
         .operation_create(operation, Cell::reference())
         .operation_delete(operation, Cell::reference())
         .operation_link(operation, OwnsCell::reference())
         .operation_unlink(operation, OwnsCell::reference())
-        .operation_write(operation, CellKey::at("CellKey"))
-        .operation_write(operation, CellValue::at("CellValue"))
+        .operation_write(
+            operation,
+            select_field::<_, _, _, u64, _, _>(CellModel, Cell, CellFacts, "CellKey"),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, u64, _, _>(CellModel, Cell, CellFacts, "CellValue"),
+        )
         .application_mutation_binding::<Binding>()
 }
 
@@ -93,8 +109,14 @@ impl OperationHandler<Schema, Binding> for Handler {
         let feature = reader.scope().clone();
         let observe = (|| -> Result<_, HandlerExecutionDenial> {
             reader.entity(&feature, Feature::reference())?;
-            reader.field(&feature, FeatureKey::at("FeatureKey"))?;
-            let Some(cell) = reader.resolve_optional_entity(CellKey::at("CellKey"), input.cell)?
+            reader.field(
+                &feature,
+                select_field::<_, _, _, u64, _, _>(CellModel, Feature, FeatureFacts, "FeatureKey"),
+            )?;
+            let Some(cell) = reader.resolve_optional_entity(
+                select_field::<_, _, _, u64, _, _>(CellModel, Cell, CellFacts, "CellKey"),
+                input.cell,
+            )?
             else {
                 return Ok(None);
             };
@@ -107,7 +129,10 @@ impl OperationHandler<Schema, Binding> for Handler {
                 return Ok(None);
             }
             reader.entity(&cell, Cell::reference())?;
-            reader.field(&cell, CellValue::at("CellValue"))?;
+            reader.field(
+                &cell,
+                select_field::<_, _, _, u64, _, _>(CellModel, Cell, CellFacts, "CellValue"),
+            )?;
             Ok(Some(Decision {
                 feature: reader.mutation_target(&feature)?,
                 cell: reader.mutation_target(&cell)?,
@@ -119,7 +144,10 @@ impl OperationHandler<Schema, Binding> for Handler {
             Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         if let Some(replacement) = &input.replacement {
-            match reader.resolve_optional_entity(CellKey::at("CellKey"), replacement.key) {
+            match reader.resolve_optional_entity(
+                select_field::<_, _, _, u64, _, _>(CellModel, Cell, CellFacts, "CellKey"),
+                replacement.key,
+            ) {
                 Ok(None) => {}
                 Ok(Some(_)) => return Err(HandlerFailure::Domain(Denied::ReplacementExists)),
                 Err(error) => return Err(HandlerFailure::Execution(error)),
@@ -143,8 +171,16 @@ impl OperationHandler<Schema, Binding> for Handler {
                 let key = WorthQueryApplicationEntityKey::new(format!("cell-{}", replacement.key))
                     .unwrap();
                 let cell = writer.create_entity_in_context(&feature, Cell::reference(), key)?;
-                writer.initialize_field(&cell, CellKey::at("CellKey"), replacement.key)?;
-                writer.initialize_field(&cell, CellValue::at("CellValue"), replacement.value)?;
+                writer.initialize_field(
+                    &cell,
+                    select_field::<_, _, _, u64, _, _>(CellModel, Cell, CellFacts, "CellKey"),
+                    replacement.key,
+                )?;
+                writer.initialize_field(
+                    &cell,
+                    select_field::<_, _, _, u64, _, _>(CellModel, Cell, CellFacts, "CellValue"),
+                    replacement.value,
+                )?;
                 writer.link(
                     OwnsCell::reference(),
                     format!("owns-{}", replacement.key),
@@ -156,7 +192,9 @@ impl OperationHandler<Schema, Binding> for Handler {
         };
         match build(writer) {
             Ok(()) => Ok(Changed),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

@@ -1,3 +1,8 @@
+use crate::schema::{
+    AccountProfile, AccountRecords, AccountState, AuthorizationIdentity, AuthorizationScope,
+    Identity, PaymentIdentity, PaymentRecords, PaymentState, PaymentValue,
+};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder;
 
 use super::entities::{
@@ -27,23 +32,48 @@ pub(super) fn install_account_creation_program(
         )
         .operation_write(
             CreatePersonalAccountOperation::reference(),
-            AccountIdentity::at("AccountIdentity"),
+            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                Identity,
+                "AccountIdentity",
+            ),
         )
         .operation_write(
             CreatePersonalAccountOperation::reference(),
-            AccountDisplayName::at("AccountDisplayName"),
+            select_field::<_, _, _, <AccountDisplayName as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountProfile,
+                "AccountDisplayName",
+            ),
         )
         .operation_write(
             CreatePersonalAccountOperation::reference(),
-            AccountingRevision::at("AccountingRevision"),
+            select_field::<_, _, _, <AccountingRevision as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "AccountingRevision",
+            ),
         )
         .operation_write(
             CreatePersonalAccountOperation::reference(),
-            Kind::at("Kind"),
+            select_field::<_, _, _, <Kind as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountProfile,
+                "Kind",
+            ),
         )
         .operation_write(
             CreatePersonalAccountOperation::reference(),
-            Status::at("Status"),
+            select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "Status",
+            ),
         )
         .operation_link(
             CreatePersonalAccountOperation::reference(),
@@ -59,23 +89,48 @@ pub(super) fn install_account_creation_program(
         )
         .operation_write(
             CreateBusinessAccountOperation::reference(),
-            AccountIdentity::at("AccountIdentity"),
+            select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                Identity,
+                "AccountIdentity",
+            ),
         )
         .operation_write(
             CreateBusinessAccountOperation::reference(),
-            AccountDisplayName::at("AccountDisplayName"),
+            select_field::<_, _, _, <AccountDisplayName as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountProfile,
+                "AccountDisplayName",
+            ),
         )
         .operation_write(
             CreateBusinessAccountOperation::reference(),
-            AccountingRevision::at("AccountingRevision"),
+            select_field::<_, _, _, <AccountingRevision as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "AccountingRevision",
+            ),
         )
         .operation_write(
             CreateBusinessAccountOperation::reference(),
-            Kind::at("Kind"),
+            select_field::<_, _, _, <Kind as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountProfile,
+                "Kind",
+            ),
         )
         .operation_write(
             CreateBusinessAccountOperation::reference(),
-            Status::at("Status"),
+            select_field::<_, _, _, <Status as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                Account,
+                AccountState,
+                "Status",
+            ),
         )
         .operation_link(
             CreateBusinessAccountOperation::reference(),
@@ -144,19 +199,39 @@ pub(super) fn install_payment_program(
         )
         .operation_write(
             InitiateBusinessPaymentOperation::reference(),
-            PaymentIdentityField::at("PaymentIdentityField"),
+            select_field::<_, _, _, <PaymentIdentityField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentIdentity,
+                "PaymentIdentityField",
+            ),
         )
         .operation_write(
             InitiateBusinessPaymentOperation::reference(),
-            PaymentAmount::at("PaymentAmount"),
+            select_field::<_, _, _, <PaymentAmount as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentValue,
+                "PaymentAmount",
+            ),
         )
         .operation_write(
             InitiateBusinessPaymentOperation::reference(),
-            PaymentStatusField::at("PaymentStatusField"),
+            select_field::<_, _, _, <PaymentStatusField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentState,
+                "PaymentStatusField",
+            ),
         )
         .operation_write(
             RejectPaymentOperation::reference(),
-            PaymentStatusField::at("PaymentStatusField"),
+            select_field::<_, _, _, <PaymentStatusField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentState,
+                "PaymentStatusField",
+            ),
         )
         .operation_create(RejectPaymentOperation::reference(), Approval::reference())
         .operation_link(
@@ -189,7 +264,12 @@ pub(super) fn install_approved_payment_program(
         )
         .operation_write(
             ApprovePaymentOperation::reference(),
-            PaymentStatusField::at("PaymentStatusField"),
+            select_field::<_, _, _, <PaymentStatusField as RecordSelection>::Value, _, _>(
+                PaymentRecords,
+                PaymentIntent,
+                PaymentState,
+                "PaymentStatusField",
+            ),
         )
         .operation_emit(
             ApprovePaymentOperation::reference(),
@@ -208,11 +288,21 @@ pub(super) fn install_authorization_program(
         )
         .operation_write(
             GrantAccountAuthorizationOperation::reference(),
-            AccountAuthorizationIdentity::at("AccountAuthorizationIdentity"),
+            select_field::<_, _, _, <AccountAuthorizationIdentity as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                AccountAuthorization,
+                AuthorizationIdentity,
+                "AccountAuthorizationIdentity",
+            ),
         )
         .operation_write(
             GrantAccountAuthorizationOperation::reference(),
-            AuthorizationRole::at("AuthorizationRole"),
+            select_field::<_, _, _, <AuthorizationRole as RecordSelection>::Value, _, _>(
+                AccountRecords,
+                AccountAuthorization,
+                AuthorizationScope,
+                "AuthorizationRole",
+            ),
         )
         .operation_link(
             GrantAccountAuthorizationOperation::reference(),

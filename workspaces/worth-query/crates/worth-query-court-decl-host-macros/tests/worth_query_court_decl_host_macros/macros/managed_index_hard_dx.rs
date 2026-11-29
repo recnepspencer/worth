@@ -134,16 +134,16 @@ impl ShopPrincipal {
             "ShopPrincipal",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalId::at("ExternalId"),
+                    MappingRow::select_external_id(),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    Status::at("Status"),
+                    MappingRow::select_status(),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalId::at("PrincipalId"),
+                    PrincipalRow::select_principal_id(),
                 ),
             },
         )

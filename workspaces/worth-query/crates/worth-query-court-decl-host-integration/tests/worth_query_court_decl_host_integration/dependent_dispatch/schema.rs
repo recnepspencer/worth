@@ -5,6 +5,8 @@ pub use storage_model::{
     DispatchModel, ExternalIdentity, Facts, GeneratedBy, Key, Mapping, MappingStatus,
     MappingTarget, Node, ParentName, Principal, PrincipalIdentity, Produced, Value, Width,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::application_schema::fragment::{self, *};
 use worth_query_decl::facade::authentication::*;
 #[derive(Clone, Copy)]
@@ -46,16 +48,31 @@ impl PrincipalBinding {
             "PrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentity::at("ExternalIdentity"),
+                    select_field::<_, _, _, <ExternalIdentity as RecordSelection>::Value, _, _>(
+                        DispatchModel,
+                        Mapping,
+                        storage_model::MappingFacts,
+                        "ExternalIdentity",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatus::at("MappingStatus"),
+                    select_field::<_, _, _, <MappingStatus as RecordSelection>::Value, _, _>(
+                        DispatchModel,
+                        Mapping,
+                        storage_model::MappingFacts,
+                        "MappingStatus",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentity::at("PrincipalIdentity"),
+                    select_field::<_, _, _, u64, _, _>(
+                        DispatchModel,
+                        Principal,
+                        storage_model::PrincipalFacts,
+                        "PrincipalIdentity",
+                    ),
                 ),
             },
         )

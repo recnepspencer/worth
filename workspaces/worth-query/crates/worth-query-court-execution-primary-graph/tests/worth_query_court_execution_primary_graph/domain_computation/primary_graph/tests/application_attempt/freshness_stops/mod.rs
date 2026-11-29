@@ -1,4 +1,5 @@
 //! A native freshness interruption is visible at each operation door.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::process::domain_computation::primary_graph::tests::application_attempt::*;
 use worth_query_execution::facade::domain_computation::WorthQueryOperationAuthorizationDenialKind;
 use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::entity_resolution::interruption_control::FreshnessCancellationGuardForTest;
@@ -54,7 +55,7 @@ pub fn check(observe_field: bool) {
                     .unwrap();
                 let control = FreshnessCancellationGuardForTest::install_on_this_thread(source, 0);
                 let refusal = attempt
-                    .observe_field(&execution, &account, AccountStatus::at("AccountStatus"))
+                    .observe_field(&execution, &account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                     .unwrap_err();
                 assert!(control.triggered());
                 assert_eq!(

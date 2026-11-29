@@ -1,4 +1,5 @@
 //! Both read values travel through the ordinary installed handler and both seals.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::*;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::decision::binding::*;
 use worth_query_execution::facade::domain_computation::CandidateWriter;
@@ -15,8 +16,24 @@ impl<S: OrbitModel + Clone> OperationHandler<S, CheckOrbitBinding<S>> for CheckO
     ) -> Result<CheckOrbitDecision, HandlerFailure<CheckOrbitOutcome>> {
         let result = (|| {
             let root = reader.scope().clone();
-            reader.field(&root, NodeKey::at("NodeKey"))?;
-            reader.field(&root, Marked::at("Marked"))?;
+            reader.field(
+                &root,
+                select_field::<OrbitRecords, Node, _, u64, _, _>(
+                    OrbitRecords,
+                    Node,
+                    NodeData,
+                    "NodeKey",
+                ),
+            )?;
+            reader.field(
+                &root,
+                select_field::<OrbitRecords, Node, _, bool, _, _>(
+                    OrbitRecords,
+                    Node,
+                    NodeData,
+                    "Marked",
+                ),
+            )?;
             let orbit = reader
                 .orbit(Next::reference(), &root)
                 .map_err(HandlerExecutionDenial::new)?;
@@ -53,10 +70,27 @@ impl<S: OrbitModel + Clone> OperationHandler<S, CheckOrbitBinding<S>> for CheckO
     ) -> Result<CheckOrbitOutcome, HandlerFailure<CheckOrbitOutcome>> {
         let result = (|| {
             let root = candidate
-                .resolve_entity(NodeKey::at("NodeKey"), decision.root)
+                .resolve_entity(
+                    select_field::<OrbitRecords, Node, _, u64, _, _>(
+                        OrbitRecords,
+                        Node,
+                        NodeData,
+                        "NodeKey",
+                    ),
+                    decision.root,
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             candidate
-                .write_field(&root, Marked::at("Marked"), true)
+                .write_field(
+                    &root,
+                    select_field::<OrbitRecords, Node, _, bool, _, _>(
+                        OrbitRecords,
+                        Node,
+                        NodeData,
+                        "Marked",
+                    ),
+                    true,
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             Ok::<_, HandlerExecutionDenial>(CheckOrbitOutcome(decision.count))
         })();

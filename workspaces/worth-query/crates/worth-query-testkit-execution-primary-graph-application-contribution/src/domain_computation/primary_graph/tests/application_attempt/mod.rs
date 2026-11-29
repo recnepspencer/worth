@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use std::time::Duration;
 use crate::domain_computation::primary_graph::tests::fixture::AccountStatus;
 use crate::domain_computation::primary_graph::tests::fixture::TouchAccountOperation;
@@ -66,7 +67,12 @@ pub fn resolved_account(
         .expect("the selected product branch remains admitted")
         .resolve_entity(
             &phase.phase_for_application_for_test(&world.application),
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(
+                crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords,
+                crate::domain_computation::primary_graph::tests::fixture::Account,
+                crate::domain_computation::primary_graph::tests::fixture::AccountPolicy,
+                "AccountStatus",
+            ),
             status.to_string(),
             request,
             WorthQueryPrincipalResolutionMode::Ordinary,

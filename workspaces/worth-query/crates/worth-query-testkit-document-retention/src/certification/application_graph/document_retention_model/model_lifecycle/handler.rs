@@ -1,5 +1,6 @@
 use super::super::{schema::*, workflow::WorkflowDocumentOwner};
 use super::declaration::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::primary_graph::{
     CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryApplicationEntityKey, WorthQueryInvariantMutationTarget,
@@ -41,7 +42,12 @@ fn observe(
     reader: &mut DecisionReader<'_, '_, '_, DocumentRetentionSchema, ModelLifecycleBinding>,
 ) -> Result<Option<Targets>, HandlerExecutionDenial> {
     let current = reader.resolve_optional_entity(
-        DocumentIdentityField::at("DocumentIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        ),
         input.identity.clone(),
     )?;
     if input.restore == current.is_some() || input.context == input.identity {
@@ -54,11 +60,23 @@ fn observe(
             .map_err(HandlerExecutionDenial::new)?;
     }
     let context = reader.resolve_entity(
-        DocumentIdentityField::at("DocumentIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        ),
         input.context.clone(),
     )?;
-    let owner =
-        reader.resolve_entity(PrincipalIdentityField::at("PrincipalIdentityField"), 1_u64)?;
+    let owner = reader.resolve_entity(
+        select_field::<_, _, _, u64, _, _>(
+            RetentionModel,
+            Principal,
+            PrincipalFacts,
+            "PrincipalIdentityField",
+        ),
+        1_u64,
+    )?;
     reader
         .reader()
         .require_decision_entity(&context, Document::reference())
@@ -118,14 +136,24 @@ fn apply(
         writer
             .initialize_field(
                 &created,
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(
+                    RetentionModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentIdentityField",
+                ),
                 input.identity.clone(),
             )
             .map_err(HandlerExecutionDenial::new)?;
         writer
             .initialize_field(
                 &created,
-                DocumentRetentionField::at("DocumentRetentionField"),
+                select_field::<_, _, _, u64, _, _>(
+                    RetentionModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentRetentionField",
+                ),
                 7_u64,
             )
             .map_err(HandlerExecutionDenial::new)?;

@@ -8,10 +8,12 @@ use worth_query_declaration::facade::application_aftermath::{
     DeclaredCorrectionMechanism, DeclaredLoweringCorrespondenceRef, DeclaredPreImageDemand,
     DeclaredPreImageLocus, DeclaredRecordedInverse,
 };
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::{
-    ApplicationAuthorizationPathBuilder, ApplicationEntityRef, ApplicationExternalEffectProtocol, ApplicationOperationDecisionReadTarget,
-    ApplicationOperationMarkerIdentity, ApplicationOperationProgramTarget, ApplicationOperationRef,
-    ApplicationSchema, ApplicationSchemaBindingIdentity, ApplicationSchemaDeclaration,
+    ApplicationAuthorizationPathBuilder, ApplicationEntityRef, ApplicationExternalEffectProtocol,
+    ApplicationOperationDecisionReadTarget, ApplicationOperationMarkerIdentity,
+    ApplicationOperationProgramTarget, ApplicationOperationRef, ApplicationSchema,
+    ApplicationSchemaBindingIdentity, ApplicationSchemaDeclaration,
     ApplicationSchemaDeclarationBuilder, ApplicationSchemaMember,
     WorthQueryExternalEffectCorrelationFamily,
 };
@@ -66,7 +68,14 @@ fn contract_compilation_is_order_independent() {
             operation: "freeze".to_owned(),
             target: ApplicationOperationProgramTarget::Write {
                 entity: "Account".to_owned(),
-                aspect: Balance::at("balance").aspect().to_owned(),
+                aspect: select_field::<_, _, _, u64, _, _>(
+                    AftermathFields,
+                    super::aftermath_install_fixture::Account,
+                    super::aftermath_install_fixture::State,
+                    "balance",
+                )
+                .aspect()
+                .to_owned(),
                 field: "balance".to_owned(),
             },
         },
@@ -242,7 +251,14 @@ fn members(read_owner: &str) -> Vec<ApplicationSchemaMember> {
             operation: read_owner.to_owned(),
             target: ApplicationOperationDecisionReadTarget::Field {
                 entity: "Account".to_owned(),
-                aspect: Balance::at("balance").aspect().to_owned(),
+                aspect: select_field::<_, _, _, u64, _, _>(
+                    AftermathFields,
+                    super::aftermath_install_fixture::Account,
+                    super::aftermath_install_fixture::State,
+                    "balance",
+                )
+                .aspect()
+                .to_owned(),
                 field: "balance".to_owned(),
             },
         },

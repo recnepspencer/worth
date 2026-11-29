@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub(crate) use worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_admission::paired::*;
 
 #[test]
@@ -38,7 +39,7 @@ fn late_swallowed_pair_decode_refusal_keeps_the_view_cold_and_fresh_retry_recons
                 selected
                     .resolve_entity(
                         &phase,
-                        DocumentIdentityField::at("DocumentIdentityField"),
+                        select_field::<_, _, _, String, _, _>(StorageModel, Document, DocumentFacts, "DocumentIdentityField"),
                         identity.to_owned(),
                         &scope,
                         WorthQueryPrincipalResolutionMode::Ordinary,

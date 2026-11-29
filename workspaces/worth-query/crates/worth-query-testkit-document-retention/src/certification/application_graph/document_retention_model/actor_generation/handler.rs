@@ -8,6 +8,8 @@ pub use super::super::{
     },
 };
 pub use super::{binding::ActorLifecycleBinding, declaration::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_host::facade::primary_graph::{
     CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryInvariantMutationTarget,
@@ -52,8 +54,15 @@ pub fn observe(
     input: &ActorLifecycleInput,
     reader: &mut DecisionReader<'_, '_, '_, DocumentRetentionSchema, ActorLifecycleBinding>,
 ) -> Result<Option<Targets>, HandlerExecutionDenial> {
-    let actor = reader
-        .resolve_optional_entity(PrincipalIdentityField::at("PrincipalIdentityField"), 1_u64)?;
+    let actor = reader.resolve_optional_entity(
+        select_field::<_, _, _, u64, _, _>(
+            RetentionModel,
+            Principal,
+            PrincipalFacts,
+            "PrincipalIdentityField",
+        ),
+        1_u64,
+    )?;
     if input.restore == actor.is_some() {
         return Ok(None);
     }
@@ -66,11 +75,21 @@ pub fn observe(
             .map_err(HandlerExecutionDenial::new)?;
     }
     let document = reader.resolve_entity(
-        DocumentIdentityField::at("DocumentIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        ),
         input.identity.clone(),
     )?;
     let mapping = reader.resolve_entity(
-        ExternalIdentityField::at("ExternalIdentityField"),
+        select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+            RetentionModel,
+            ExternalMapping,
+            ExternalIdentity,
+            "ExternalIdentityField",
+        ),
         super::super::operator_identity::operator_identity(),
     )?;
     // The mapping replacement must carry the actual observed field preimage
@@ -80,8 +99,15 @@ pub fn observe(
     } else {
         worth_query_decl::facade::authentication::WorthQueryPrincipalMappingStatus::Enabled
     };
-    if reader.field(&mapping, MappingStatusField::at("MappingStatusField"))?
-        != Some(expected_status)
+    if reader.field(
+        &mapping,
+        select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+            RetentionModel,
+            ExternalMapping,
+            ExternalIdentity,
+            "MappingStatusField",
+        ),
+    )? != Some(expected_status)
     {
         return Ok(None);
     }
@@ -93,7 +119,12 @@ pub fn observe(
         "workflow-approval-grant",
     ] {
         let grant = reader.resolve_entity(
-            WorkflowGrantIdentityField::at("WorkflowGrantIdentityField"),
+            select_field::<_, _, _, <WorkflowGrantIdentityField as RecordSelection>::Value, _, _>(
+                super::super::program_adoption::WorkflowGrants,
+                WorkflowAuthoringGrant,
+                super::super::program_adoption::WorkflowAuthoringGrantFacts,
+                "WorkflowGrantIdentityField",
+            ),
             key.to_owned().into(),
         )?;
         if let Some(actor) = &actor {

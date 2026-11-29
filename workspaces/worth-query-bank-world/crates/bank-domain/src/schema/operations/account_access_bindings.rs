@@ -1,3 +1,5 @@
+use crate::schema::{Account, AccountRecords, Identity};
+use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{
     application_operation::{
         ApplicationMutationOutputContract, ApplicationMutationOutputRoleDescriptor,
@@ -95,7 +97,7 @@ worth_query_mutation_binding!(
     program required,
     outputs GrantAccountAccessOutputs,
     scope AccountIdentity,
-    field AccountIdentity::at("AccountIdentity"),
+    field select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(AccountRecords, Account, Identity, "AccountIdentity"),
     value grant_scope,
 );
 
@@ -111,6 +113,6 @@ worth_query_mutation_binding!(
     program required,
     outputs RevokeAccountAccessOutputs,
     scope AccountIdentity,
-    field AccountIdentity::at("AccountIdentity"),
+    field select_field::<_, _, _, <AccountIdentity as RecordSelection>::Value, _, _>(AccountRecords, Account, Identity, "AccountIdentity"),
     value revoke_scope,
 );

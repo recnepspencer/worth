@@ -3,6 +3,8 @@ use worth_query_declaration::facade::application_capability::ApplicationCapabili
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequestContext;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequestProjection;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequestProjectionDenial;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_declaration::facade::application_schema::ApplicationEncodedScalarValue;
 use worth_query_declaration::facade::application_schema::StringApplicationValueBinding;
 use worth_query_declaration::worth_query_capability;
@@ -32,7 +34,6 @@ use crate::domain_computation::primary_graph::tests::fixture::capability::elevat
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityReviewStatusField;
 use crate::domain_computation::primary_graph::tests::fixture::capability::elevated::CapabilityReviewer;
 use crate::domain_computation::primary_graph::tests::fixture::Account;
-use crate::domain_computation::primary_graph::tests::fixture::AccountIdentity;
 use crate::domain_computation::primary_graph::tests::fixture::IdentityExecutionSchema;
 
 worth_query_capability!(pub RevokeElevationCapability in IdentityExecutionSchema);
@@ -69,7 +70,7 @@ impl ApplicationCapabilityRequest<IdentityExecutionSchema, RevokeElevationCapabi
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                AccountIdentity::at("AccountIdentity"),
+                select_field::<_, _, _, String, _, _>(crate::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, crate::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"),
                 ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new(
                     self.account.clone(),
                 )
@@ -87,7 +88,7 @@ impl ApplicationCapabilityRequest<IdentityExecutionSchema, RevokeElevationCapabi
             ApplicationCapabilityRequestContext::new(CapabilityRequestContext::reference()).entity(
                 CapabilityElevationSlot::reference(),
                 ApplicationCapabilityEntitySelector::new(
-                    CapabilityElevationIdentity::at("CapabilityElevationIdentity"),
+                    select_field::<_, _, _, <CapabilityElevationIdentity as RecordSelection>::Value, _, _>(crate::domain_computation::primary_graph::tests::fixture::ElevationRecords, crate::domain_computation::primary_graph::tests::fixture::CapabilityElevation, crate::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationIdentity"),
                     ApplicationEncodedScalarValue::<crate::domain_computation::primary_graph::tests::fixture::schema_types::storage_model::ElevationKeyBinding>::try_new(
                         self.elevation.clone().into(),
                     )
