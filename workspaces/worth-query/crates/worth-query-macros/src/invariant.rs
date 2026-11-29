@@ -215,19 +215,26 @@ mod tests {
     use super::expand;
 
     #[test]
-    fn empty_groups_and_empty_read_closures_fail_at_expansion() {
-        for (groups, reads, expected) in [
-            ("groups()", "reads(Item)", "at least one invariant group"),
+    fn invalid_invariant_clauses_fail_at_expansion() {
+        for (clauses, expected) in [
             (
-                "groups(SchemaCompliance)",
-                "reads()",
+                "groups(), reads(Item), applies = reads",
+                "at least one invariant group",
+            ),
+            (
+                "groups(SchemaCompliance), reads(), applies = reads",
                 "nonempty invariant read closure",
             ),
+            (
+                "groups(SchemaCompliance), reads(Item)",
+                "declare invariant applicability",
+            ),
+            ("reads(Item), applies = reads", "declare invariant groups"),
         ] {
             let input = syn::parse_str(&format!(
                 r#"#[worth_query(schema = Schema, id = "rule", point = CommitBoundary,
                     enforce = BlockCommit, provider = "RuleProvider", cost = Touched,
-                    {groups}, {reads}, applies = reads)]
+                    {clauses})]
                     struct Rule;"#
             ))
             .unwrap();

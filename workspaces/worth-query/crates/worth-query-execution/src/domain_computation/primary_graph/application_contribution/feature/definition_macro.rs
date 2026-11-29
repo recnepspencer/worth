@@ -53,12 +53,14 @@ mod runtime;
 ///     const IDENTITY: &'static str = "complete.feature";
 /// }
 /// worth_query_execution::facade::worth_query_application_contribution! {
-///     pub feature Definition<S: Bound, Artifact, Collection, Computation> for Feature => Runtime
+///     pub feature Definition<S: Bound, Port, Artifact, Collection, Computation> for Feature => Runtime
 ///     where
+///         Port: ApplicationOutputPort<S, Feature>,
 ///         Artifact: ApplicationDerivedArtifact<S, Feature>,
 ///         Collection: ApplicationDerivedCollection<S, Feature>,
 ///         Computation: ApplicationManagedComputation<S, Feature>,
 ///     {
+///         provides(Port);
 ///         derived_artifact(Artifact);
 ///         derived_collection(Collection);
 ///         managed_computation(Computation);
@@ -74,10 +76,31 @@ mod runtime;
 ///     type Inputs = ApplicationFeatureInputLeaf;
 ///     const IDENTITY: &'static str = "complete.feature";
 /// }
+/// struct RealOp;
+/// impl<S: Bound> ApplicationOperationMarkerIdentity<S> for RealOp {
+///     type InputBinding = UnitApplicationValueBinding;
+///     const IDENTIFIER: &'static str = "RealOp";
+/// }
 /// worth_query_execution::facade::worth_query_application_contribution! {
 ///     pub feature Wrong<S: Bound> for Feature => Runtime {
-///         schema: |schema| { schema };
-///         conditional_operation(());
+///         conditional_operation(RealOp);
+///     }
+/// }
+/// ```
+/// A required pair must supply handler fields and operation definitions.
+/// ```compile_fail
+/// use worth_query_execution::facade::declaration::{application_program::*, application_schema::*};
+/// trait Bound: ApplicationSchema {}
+/// struct Feature;
+/// impl<S: Bound> ApplicationFeature<S> for Feature {
+///     type Inputs = ApplicationFeatureInputLeaf;
+///     const IDENTITY: &'static str = "complete.feature";
+/// }
+/// worth_query_execution::facade::worth_query_application_contribution! {
+///     pub feature Wrong<S: Bound, Roles> for Feature => Runtime
+///     where Roles: ApplicationRequiredFeatureRoles<S, Feature = Feature> + 'static
+///     {
+///         required_pair(Roles);
 ///     }
 /// }
 /// ```

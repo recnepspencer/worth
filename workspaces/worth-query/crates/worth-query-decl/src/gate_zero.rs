@@ -11,9 +11,18 @@ mod cad_feature {}
 /// Invariant applicability must be explicit even when the closure is available.
 ///
 /// ```compile_fail
-/// use worth_query_decl::facade::{WorthQueryInvariant, application_schema::ApplicationInvariantCostPosture};
+/// use worth_query_decl::facade::{
+///     WorthQueryInvariant, WorthQuerySchema,
+///     application_schema::{fragment::NativeScalars, ApplicationInvariantCostPosture},
+/// };
+/// #[derive(WorthQuerySchema)]
+/// #[worth_query(schema, owner = "reference.limit", bindings = NativeScalars, members(Item))]
+/// struct Schema;
+/// #[derive(WorthQuerySchema)]
+/// #[worth_query(entity, aspects())]
+/// struct Item;
 /// #[derive(WorthQueryInvariant)]
-/// #[worth_query(schema = (), id = "limit", point = CommitBoundary, enforce = BlockCommit,
+/// #[worth_query(schema = Schema, id = "limit", point = CommitBoundary, enforce = BlockCommit,
 ///     cost = ApplicationInvariantCostPosture::Touched, provider = "LimitProvider", groups(SchemaCompliance),
 ///     reads(worth_query_decl::facade::application_schema::ApplicationInvariantScopeTarget::Entity("Item".into())))]
 /// struct Limit;

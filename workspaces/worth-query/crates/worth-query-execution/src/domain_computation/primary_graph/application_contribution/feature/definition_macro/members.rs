@@ -158,11 +158,38 @@ macro_rules! __worth_query_complete_feature {
     };
     (@members $head:tt $actions:tt $handlers:tt $bodies:tt $roles:tt $queries:tt $indexes:tt
         $invariants:tt $aliases:tt [$($spec:tt)*];
-        $kind:ident($Member:ty); $($rest:tt)*
+        provides($Member:ty); $($rest:tt)*
     ) => {
         $crate::__worth_query_complete_feature!(@members $head $actions $handlers $bodies $roles
             $queries $indexes $invariants $aliases
-            [$($spec)* $kind($Member);]; $($rest)*
+            [$($spec)* provides($Member);]; $($rest)*
+        );
+    };
+    (@members $head:tt $actions:tt $handlers:tt $bodies:tt $roles:tt $queries:tt $indexes:tt
+        $invariants:tt $aliases:tt [$($spec:tt)*];
+        derived_artifact($Member:ty); $($rest:tt)*
+    ) => {
+        $crate::__worth_query_complete_feature!(@members $head $actions $handlers $bodies $roles
+            $queries $indexes $invariants $aliases
+            [$($spec)* derived_artifact($Member);]; $($rest)*
+        );
+    };
+    (@members $head:tt $actions:tt $handlers:tt $bodies:tt $roles:tt $queries:tt $indexes:tt
+        $invariants:tt $aliases:tt [$($spec:tt)*];
+        derived_collection($Member:ty); $($rest:tt)*
+    ) => {
+        $crate::__worth_query_complete_feature!(@members $head $actions $handlers $bodies $roles
+            $queries $indexes $invariants $aliases
+            [$($spec)* derived_collection($Member);]; $($rest)*
+        );
+    };
+    (@members $head:tt $actions:tt $handlers:tt $bodies:tt $roles:tt $queries:tt $indexes:tt
+        $invariants:tt $aliases:tt [$($spec:tt)*];
+        managed_computation($Member:ty); $($rest:tt)*
+    ) => {
+        $crate::__worth_query_complete_feature!(@members $head $actions $handlers $bodies $roles
+            $queries $indexes $invariants $aliases
+            [$($spec)* managed_computation($Member);]; $($rest)*
         );
     };
     (@members $head:tt $actions:tt $handlers:tt $bodies:tt $roles:tt $queries:tt $indexes:tt
