@@ -290,6 +290,7 @@ impl CompositeHistoryCatalog {
             (Ok(_), None) => unreachable!("original owner observation completed"),
         };
         Ok(WorldObservedMemoryPublication {
+            commit: crate::identity::CompositeCommitIdentity::issued(owner, record.meaning.after.selected_commit()),
             record,
             native: effect,
         })

@@ -90,5 +90,6 @@ pub enum WorthQueryInboundPublicationOutcome {
     Performed(WorthQueryPerformedInboundCompletion),
     NoEffect,
     ProductUnpublished(WorthQueryUnpublishedInboundCompletion),
+    AtomicUnresolved(crate::domain_computation::primary_graph::WorthQueryApplicationUncommitted),
     Denied(WorthQueryInboundPublicationDenial),
 }

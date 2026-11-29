@@ -1,7 +1,7 @@
 //! The dispatching Home declaration over the shared Home account records.
 use super::notify::{BalanceNoticeEffect, NotifyBalance, NotifyBalanceBinding, NotifyHandler};
 pub use crate::facade::host::application_home::schema::{
-    Account, AccountIdentity, ExternalIdentity, ExternalMapping, HomeRecords, MappingTarget,
+    Account, AccountIdentity, AccountOwner, ExternalIdentity, ExternalMapping, HomeRecords, MappingTarget,
     Principal, PrincipalIdentity,
 };
 use worth_query_decl::facade::{
@@ -18,7 +18,7 @@ use worth_query_host::facade::{
     domain::WorthQueryInstalledApplicationSchema,
     primary_graph::{
         WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
-        WorthQueryApplicationPrincipalKey, WorthQueryPrimaryGraphBootstrap,
+        WorthQueryApplicationPrincipalKey, WorthQueryApplicationRelationSeed, WorthQueryPrimaryGraphBootstrap,
         WorthQueryPrimaryGraphInstallationDenial,
     },
 };
@@ -56,6 +56,7 @@ impl ApplicationSchemaContribution<DispatchHomeSchema> for DispatchSurface {
         super::recoverable::RecoverableNotice,
         super::recoverable::RecoverableNoticeBinding,
         super::inbound_source::InboundSourceSlots,
+        super::authorization::DispatchAuthorization,
     );
 }
 impl WorthQueryApplicationContribution<DispatchHomeSchema> for DispatchSurface {
@@ -167,5 +168,10 @@ pub(super) fn seed(
             ),
         )
         .unwrap();
-    Ok(())
+    graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+        fragment::relation(HomeRecords, Principal, AccountOwner),
+        "owner-account-row",
+        WorthQueryApplicationEntityKey::new("host-principal").unwrap(),
+        WorthQueryApplicationEntityKey::new("account-row").unwrap(),
+    ))
 }

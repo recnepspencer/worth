@@ -172,7 +172,7 @@ where
                 &mut from,
                 maximum_transitions,
                 installed.resources().history_reconstruction_budget(),
-                super::super::workflow_instance_observation::WorkflowInstanceObservationPurpose::Advance,
+                super::super::workflow_instance_observation::WorkflowInstanceObservationPurpose::Migrate,
             )?;
         let allowance = observed.ensure_step_left()?;
         observed.ensure_history(execution,

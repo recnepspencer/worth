@@ -187,7 +187,8 @@ where
 
     /// Resolve an occurrence reference under this fresh governed request.
     /// A match is visible only within the disclosed subject's exact paired history.
-    /// The selected result contains the opaque reference and its disclosed row count.
+    /// The result carries the disclosed row count and whether the walk reached
+    /// the end. A page-limited walk may miss the reference or count only some rows.
     pub fn resolve_history_reference_in_advancement<History, RC, RO, RI, MC, MO, MI>(
         self,
         phase: &AdvancementPhase<'_>,
@@ -195,7 +196,10 @@ where
         metadata: WorthQueryGovernedReadAccess<Schema, MC, MO, MI>,
         limits: WorthQueryGovernedHistoryLimits,
         reference: HistoryRefValue,
-    ) -> Result<Option<WorthQueryResolvedHistoryOccurrence>, WorthQueryGovernedHistoryDenial>
+    ) -> Result<
+        (Option<WorthQueryResolvedHistoryOccurrence>, WorthQueryGovernedHistoryCompleteness),
+        WorthQueryGovernedHistoryDenial,
+    >
     where
         History: ApplicationHistoryQueryBinding<Schema, SubjectRead = Intent::Binding>,
         RO: ApplicationOperationMarkerIdentity<Schema> + 'static,
@@ -210,7 +214,7 @@ where
             + 'static,
     {
         let mut rows: usize = 0;
-        self.read_history_governed_in_advancement::<History, _, _, _, _, _, _>(
+        let completeness = self.read_history_governed_in_advancement::<History, _, _, _, _, _, _>(
             phase,
             read,
             metadata,
@@ -221,10 +225,11 @@ where
                 }
             },
         )?;
-        Ok(NonZeroUsize::new(rows).map(|disclosed_rows| WorthQueryResolvedHistoryOccurrence {
+        let occurrence = NonZeroUsize::new(rows).map(|disclosed_rows| WorthQueryResolvedHistoryOccurrence {
             reference,
             disclosed_rows,
-        }))
+        });
+        Ok((occurrence, completeness))
     }
 
     fn history_binding<History>(&self) -> Result<WorthQueryInstalledApplicationHistoryQuery<Schema, History>, WorthQueryGovernedHistoryDenial>

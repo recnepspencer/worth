@@ -41,6 +41,19 @@ impl WorthQueryPrimaryGraphProvider {
         })
     }
 
+    pub fn observe_memory_publication_for_receipt(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        receipt: &worth_relational::facade::history::RelationalCommitReceipt,
+        observation: &RuntimeWorldObservationPort,
+    ) -> Result<worth_runtime_world::facade::WorldObservedMemoryPublication, Denial> {
+        self.graph.with_runtime(execution, |runtime| {
+            let native = runtime.durability_authority().observe_memory_commit(execution, receipt)
+                .map_err(native_read_denial)?;
+            observation.observe_memory_original_publication(execution, native).map_err(world_read_denial)
+        })
+    }
+
     pub fn completion_original_outbox(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

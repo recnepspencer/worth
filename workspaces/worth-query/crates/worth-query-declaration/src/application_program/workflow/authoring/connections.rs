@@ -4,6 +4,7 @@ use super::{
     ApplicationWorkflowConditionNode, ApplicationWorkflowDefinitionBuilder,
     ApplicationWorkflowEvidenceJoinNode, ApplicationWorkflowInputBinding,
     ApplicationWorkflowNodeRef, ApplicationWorkflowOperationNode, ApplicationWorkflowOutputBinding,
+    ApplicationWorkflowTerminalNode,
 };
 use crate::application_program::workflow::{
     ApplicationWorkflowAuthoringDenial, ApplicationWorkflowConnection,
@@ -82,7 +83,7 @@ where
         )
     }
 
-    /// Route an expired inbound wait to its authored timeout destination.
+    /// Settle an expired inbound wait at its authored terminal destination.
     ///
     /// ```
     /// use worth_query_declaration::facade::application_program::*;
@@ -101,10 +102,10 @@ where
     ///     target: &ApplicationWorkflowNodeRef<S, ApplicationWorkflowTerminalNode>,
     /// ) { graph.on_timeout(step, target); }
     /// ```
-    pub fn on_timeout<TargetKind>(
+    pub fn on_timeout(
         &mut self,
         source: &ApplicationWorkflowNodeRef<Graph, ApplicationWorkflowAwaitInboundNode>,
-        target: &impl ApplicationWorkflowInputBinding<TargetKind, Graph = Graph>,
+        target: &impl ApplicationWorkflowInputBinding<ApplicationWorkflowTerminalNode, Graph = Graph>,
     ) -> &mut Self {
         self.control(source, ApplicationWorkflowControlOutcome::TimedOut, target)
     }

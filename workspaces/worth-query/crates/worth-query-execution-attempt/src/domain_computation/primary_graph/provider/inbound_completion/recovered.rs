@@ -1,6 +1,6 @@
 //! Classify actual original completion rows before attempting keyed idempotency admission.
 use super::read::{
-    completion_locators, decode_completion_values, WorthQueryCanonicalCompletionRow,
+    completion_locators, decode_completion_row, WorthQueryCanonicalCompletionRow,
     WorthQueryInboundCompletionReadDenial as Denial,
 };
 use super::*;
@@ -87,7 +87,7 @@ impl WorthQueryPrimaryGraphProvider {
             })
             .collect::<Result<Vec<_>, _>>()?;
         self.graph.with_runtime(execution, |runtime| {
-            decode_completion_values(runtime, &values, receipt)
+            decode_completion_row(runtime, &values, receipt)
         })
     }
 }

@@ -1,5 +1,8 @@
 use crate::domain_computation::primary_graph::application_attempt::check_request_live;
-use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::{
+    WorkflowDeadlineAdmission, WorkflowPreparationTime, deadline_elapsed,
+};
+use super::workflow_transition_program::{advance::timeout, publication::PreparedWorkflowDeadline};
 use worth_query_declaration::facade::{
     application_program::ApplicationWorkflowSpec,
     application_schema::{ApplicationOperationMarkerIdentity, ApplicationStructuredValueBinding},
@@ -40,7 +43,7 @@ pub fn materialize_workflow_proposal<Spec, Schema, Operation, Input, Scope>(
     mut captured: crate::domain_computation::primary_graph::WorkflowCapturedInputs,
     time: &WorkflowPreparationTime,
 ) -> Result<
-    PreparedWorkflowProposal<Schema, Operation, Input, Scope>,
+    WorkflowProposalPreparation<Schema, Operation, Input, Scope>,
     WorthQueryApplicationAttemptDenial,
 >
 where
@@ -101,11 +104,22 @@ where
             super::workflow_instance_observation::WorkflowInstanceObservationPurpose::Advance,
         )
     })?;
+    match reads.bind_workflow_deadline(
+        execution, time, &layout, instance.entity_id(), observed.live_membership.is_some(),
+    )? {
+        WorkflowDeadlineAdmission::Open => {}
+        WorkflowDeadlineAdmission::Latched => return Err(deadline_elapsed()),
+        WorkflowDeadlineAdmission::Elapsed => {
+            let deadline = timeout::prepare(
+                &mut reads, execution, (&layout, &compiled), instance.entity_id(), &mut observed, facts,
+            )?;
+            return Ok(WorkflowProposalPreparation::Deadline { reads, deadline });
+        }
+    }
     let Some(live_membership) = observed.live_membership else {
         return Err(denial("workflow proposal instance is already settled"));
     };
     let allowance = observed.ensure_step_left()?;
-    reads.bind_workflow_deadline(execution, time, &layout, instance.entity_id())?;
     let selection = select_proposal_transition(
         &compiled,
         instance.entity_id(),
@@ -220,7 +234,7 @@ where
             None,
         )?.retaining_captured_inputs(proposal.take_captured_support()?))
     };
-    Ok(PreparedWorkflowProposal {
+    Ok(WorkflowProposalPreparation::Proposal(PreparedWorkflowProposal {
         program: WorthQueryApplicationEffectProgram {
             savepoint_transaction: None,
             synchronous_outputs: Vec::new(),
@@ -253,7 +267,7 @@ where
         source_identity,
         captured_identity: captured.identity,
         progress_update,
-    })
+    }))
 }
 
 impl<Schema, Operation, Input, Scope>
@@ -269,95 +283,6 @@ where
     Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
 {
     #[allow(clippy::too_many_arguments)]
-    fn recover_proposal_replay(
-        &self,
-execution: &worth_execution::ExecutionRequest<'_, '_>,
-        layout: &crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout,
-        compiled: &crate::domain_computation::primary_graph::workflow::definition::CompiledWorkflowDefinition,
-        observed: &super::workflow_instance_observation::ObservedWorkflowInstance,
-        operation: &str,
-        input_type: &str,
-        input_identity: [u8; 32],
-        source_identity: Option<[u8; 32]>,
-        captured: &crate::domain_computation::primary_graph::WorkflowCapturedInputs,
-    ) -> Result<
-        (
-            crate::domain_computation::primary_graph::workflow::instance::SelectedWorkflowTransition,
-            Vec<WorthQueryApplicationObservedFact>,
-        ),
-        WorthQueryApplicationAttemptDenial,
-    >{
-        let mut match_found = None;
-        let mut latest_occurrence = None;
-        let replays = observed.replays.materialize();
-        check_request_live(
-            self.admission.publication_request(),
-            "workflow proposal replay",
-        )?;
-        let observation_request = self.admission.publication_request();
-        for transition in &observed.transitions {
-            check_request_live(observation_request, "workflow proposal replay")?;
-            let Some(replay) = usize::try_from(transition.settlement.occurrence())
-                .ok()
-                .and_then(|index| replays.get(index))
-            else {
-                continue;
-            };
-            let Ok(selected) = select_proposal_replay_transition(
-                compiled,
-                transition.settlement,
-                operation,
-                input_type,
-                replay,
-            ) else {
-                continue;
-            };
-            let proposal = derive_captured_workflow_proposal(
-                selected.identity(),
-                operation,
-                input_type,
-                input_identity,
-                source_identity,
-                selected.node_path(),
-                self.proposal_coverages(compiled, selected.node())?,
-        crate::domain_computation::primary_graph::workflow::actor::record::WorkflowAdmittedActor::from_admission(&self.admission).entity(),
-        captured.identity,
-    );
-            let proposal_facts = self.lease.handle().with_runtime(execution, |runtime| {
-                observe_workflow_proposal(
-                    execution,
-                    runtime,
-                    self.lease.snapshot(),
-                    layout,
-                    transition.entity,
-                    &proposal,
-                    observation_request,
-                )
-            });
-            check_request_live(observation_request, "workflow proposal replay")?;
-            match proposal_facts {
-                Ok(proposal_facts) => {
-                    let replace = latest_occurrence
-                        .map(|prior| selected.occurrence() > prior)
-                        .unwrap_or(true);
-                    if replace {
-                        latest_occurrence = Some(selected.occurrence());
-                        match_found = Some((selected, proposal_facts));
-                    }
-                }
-                // This candidate's retained proposal is not the replayed one;
-                // another candidate's may be. None matching denies below.
-                Err(_mismatch) => {}
-            }
-        }
-        let Some((selected, proposal_facts)) = match_found else {
-            return Err(denial(
-                "workflow proposal replay does not match retained facts",
-            ));
-        };
-        Ok((selected, proposal_facts))
-    }
-
     fn proposal_coverages(
         &self,
         compiled: &crate::domain_computation::primary_graph::workflow::definition::CompiledWorkflowDefinition,
@@ -392,3 +317,14 @@ pub use publication::reference::PublishedWorkflowProposalRef;
 pub use publication::PreparedWorkflowProposal;
 
 pub use publication::observe_read_only_proposal;
+
+
+pub enum WorkflowProposalPreparation<Schema, Operation, Input, Scope> {
+    Proposal(PreparedWorkflowProposal<Schema, Operation, Input, Scope>),
+    Deadline {
+        reads: WorthQueryCompleteApplicationReadSet<Schema, Operation, Input, Scope, WorthQueryProjectedApplicationMutation>,
+        deadline: PreparedWorkflowDeadline,
+    },
+}
+
+mod replay;

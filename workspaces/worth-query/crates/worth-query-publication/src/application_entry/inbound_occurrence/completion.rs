@@ -164,15 +164,13 @@ where
         allocation,
     );
 
+    use WorthQueryApplicationMutationOutcome as Mutation;
     match outcome {
-        Ok(WorthQueryApplicationMutationOutcome::Committed { receipt, .. }) => {
-            InboundDomainPublication::Committed(receipt)
-        }
-        Ok(WorthQueryApplicationMutationOutcome::Commit(uncommitted)) => {
-            InboundDomainPublication::Uncommitted(uncommitted)
-        }
-        // A replayed mutation receipt is insufficient to acknowledge inbound
-        // completion. Only the canonical combined publication can settle it.
-        _ => InboundDomainPublication::Refused,
+        Ok(Mutation::Committed { receipt, .. }) => InboundDomainPublication::Committed(receipt),
+        Ok(Mutation::AlreadyCommitted(receipt)) => InboundDomainPublication::AlreadyCommitted(receipt),
+        Ok(Mutation::RecoveredCommitted(receipt)) => InboundDomainPublication::RecoveredCommitted(receipt),
+        Ok(Mutation::Commit(outcome)) => InboundDomainPublication::Uncommitted(outcome),
+        Ok(Mutation::IdempotencyIntentDrift | Mutation::DomainDenied(_)
+            | Mutation::Cancelled | Mutation::DeadlineExceeded) | Err(_) => InboundDomainPublication::Refused,
     }
 }

@@ -10,6 +10,8 @@ pub struct HistoryRefValue([u8; 32]);
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct InvalidHistoryRefValue;
 
+impl std::error::Error for InvalidHistoryRefValue {}
+
 impl HistoryRefValue {
     #[doc(hidden)]
     pub const fn from_opaque_bytes(bytes: [u8; 32]) -> Self {

@@ -105,3 +105,14 @@ impl WorthQueryPrimaryGraphProvider {
             .retain_readmitted(sealed, world, entity)
     }
 }
+
+
+impl WorthQueryPrimaryGraphProvider {
+    pub fn retain_reconstructed_inbound_terminal(
+        &self,
+        sealed: WorthQueryCanonicalInboundCompletion,
+        source: super::source::InboundTerminalSource,
+    ) -> Result<(), WorthQueryInboundTerminalIndexDenial> {
+        self.inbound_terminal_index.retain_reconstructed(sealed, source)
+    }
+}

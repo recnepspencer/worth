@@ -55,6 +55,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 )),
                 Some(guard),
             ),
+            CompletionProgress::AtomicUnresolved(..) => {
+                unreachable!("installed transport does not execute a domain mutation")
+            }
             CompletionProgress::NoEffect => (Outcome::NoEffect(evidence), None),
             CompletionProgress::Denied(denial) => {
                 (Outcome::Denied(evidence, transport_denial(denial)), None)

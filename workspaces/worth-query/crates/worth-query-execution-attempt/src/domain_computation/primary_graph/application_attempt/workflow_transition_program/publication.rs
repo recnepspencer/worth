@@ -1,3 +1,4 @@
+pub use super::advance::timeout::PreparedWorkflowDeadline;
 pub(crate) mod internal_port;
 pub mod operation;
 pub use operation::{
@@ -111,6 +112,7 @@ pub enum PreparedWorkflowAdvance<Schema, Operation, Input, Scope> {
         approval_authentication: Option<PreparedWorkflowApprovalAuthentication<Schema>>,
         replays: PreparedWorkflowTransitionReplays,
         denial: super::super::WorthQueryApplicationAttemptDenial,
+        deadline: Option<PreparedWorkflowDeadline>,
     },
 }
 
@@ -299,6 +301,7 @@ impl<Schema, Operation, Input, Scope> PreparedWorkflowAdvance<Schema, Operation,
                 approval_identity,
                 approval_authentication,
                 denial,
+                deadline,
                 ..
             } => Self::ReplayOnly {
                 read_set,
@@ -310,7 +313,33 @@ impl<Schema, Operation, Input, Scope> PreparedWorkflowAdvance<Schema, Operation,
                 approval_authentication,
                 replays,
                 denial,
+                deadline,
             },
         }
     }
+}
+
+
+impl<Schema, Operation, Input, Scope> PreparedWorkflowAdvance<Schema, Operation, Input, Scope> {
+    pub(super) fn with_deadline(mut self, publication: Option<PreparedWorkflowDeadline>) -> Self {
+        let Self::ReplayOnly { deadline, .. } = &mut self else {
+            unreachable!("deadline settlement follows replay admission");
+        };
+        *deadline = publication;
+        self
+    }
+
+    pub(super) fn with_approval_replay(
+        mut self,
+        projection: PreparedWorkflowApprovalProjection,
+        identity: [u8; 32],
+    ) -> Self {
+        let Self::ReplayOnly { approval, approval_identity, .. } = &mut self else {
+            unreachable!("approval replay follows replay admission");
+        };
+        *approval = Some(projection);
+        *approval_identity = Some(identity);
+        self
+    }
+
 }

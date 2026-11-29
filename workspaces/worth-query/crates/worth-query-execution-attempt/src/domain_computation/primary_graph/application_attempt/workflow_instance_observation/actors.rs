@@ -3,6 +3,7 @@ use super::*;
 /// Already validated recorded identities; data only, never authority.
 pub struct WorkflowInstanceRoles {
     pub start: EntityId,
+    pub state: WorkflowInstanceState,
     pub end: Option<worth_foundational::facade::WorkflowEndingActorProvenance>,
 }
 pub fn observe(
@@ -47,17 +48,9 @@ pub fn observe(
     let Some(AspectValue::UInt64(tag)) = state else {
         return Err(denial("workflow instance state is malformed"));
     };
-    let ended = match WorkflowInstanceState::from_persisted_tag(tag) {
-        Some(WorkflowInstanceState::Ready) => false,
-        Some(
-            WorkflowInstanceState::Completed
-            | WorkflowInstanceState::Cancelled
-            | WorkflowInstanceState::Terminated
-            | WorkflowInstanceState::DeadlineElapsed
-            | WorkflowInstanceState::Migrated,
-        ) => true,
-        None => return Err(denial("workflow instance state is unsupported")),
-    };
+    let state = WorkflowInstanceState::from_persisted_tag(tag)
+        .ok_or_else(|| denial("workflow instance state is unsupported"))?;
+    let ended = state != WorkflowInstanceState::Ready;
     facts.push(WorthQueryApplicationObservedFact::Field {
         entity_id: entity,
         kind,
@@ -72,6 +65,7 @@ pub fn observe(
     };
     Ok(WorkflowInstanceRoles {
         start,
+        state,
         end: end_actor,
     })
 }

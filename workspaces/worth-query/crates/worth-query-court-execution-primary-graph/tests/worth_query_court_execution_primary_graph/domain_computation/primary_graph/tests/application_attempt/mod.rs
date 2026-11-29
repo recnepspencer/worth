@@ -38,7 +38,6 @@ pub mod native_preparation;
 pub mod optional_field_mutation;
 #[path = "preimage_evidence/mod.rs"]
 pub mod preimage_evidence;
-#[path = "preimage_retention/mod.rs"]
 #[path = "producer_invariant_publication/mod.rs"]
 pub mod producer_invariant_publication;
 #[path = "product_races/mod.rs"]

@@ -10,7 +10,7 @@ use worth_relational::facade::history::{
 };
 use worth_relational::facade::publication::{PublishedAuthoritativePatch, RecordStructuralChange};
 
-use super::read::{decode_completion_values, field, WorthQueryCanonicalCompletionRow};
+use super::read::{decode_completion_row, field, WorthQueryCanonicalCompletionRow};
 use super::WorthQueryInboundCompletionReadDenial as Denial;
 use super::WorthQueryPrimaryGraphProvider;
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryInboundCompletionLayout;
@@ -71,7 +71,7 @@ impl WorthQueryPrimaryGraphProvider {
                 else {
                     continue;
                 };
-                let row = decode_completion_values(runtime, &values, receipt.clone())?;
+                let row = decode_completion_row(runtime, &values, receipt.clone())?;
                 if found.replace(row).is_some() {
                     return Err(Denial::AmbiguousCorrelation);
                 }

@@ -27,16 +27,8 @@ fn atomic_inbound_domain_edit_and_marker_land_together_before_duplicates_are_com
         application.install_inbound_occurrence_verifier(&outbox, verifier.clone()),
         Err(WorthQueryInboundVerifierInstallationDenial::CompletionOperationMismatch)
     ));
-    let service = principal.clone();
     let key = 42;
-    let handle = application
-        .inbound_occurrences()
-        .install_with_completion(&outbox, verifier.clone(), move |claims| {
-            let balance = u64::from_be_bytes(claims.payload.as_slice().try_into().ok()?);
-            Some((service.clone(), NotifyAccountBalance { balance }, key))
-        })
-        .unwrap();
-    let route = Route { handle, verifier };
+    let route = install_atomic_route(&home, verifier.clone(), key, signed_balance);
     let balance = 1234;
     let effect = emit_notice(&home, AtomicNoticeIntent(balance), balance, &scope);
     let body = route.message(&owners, &effect, 81);
@@ -118,5 +110,65 @@ fn atomic_inbound_domain_edit_and_marker_land_together_before_duplicates_are_com
     );
     assert_eq!(owners.handlers.load(Ordering::SeqCst), 2);
     assert_eq!(rail.contacts().len(), 1);
+    let committed = terminal(&home, &route, &effect);
     close(home, &execution);
+
+    let (reopened, rail) = owners.open(execution, false, &[]);
+    let route = install_atomic_route(&reopened, verifier, key, signed_balance);
+    assert_eq!(terminal(&reopened, &route, &effect), committed);
+    assert_eq!(receive(&reopened, &route, &body), Ok(Posture::AlreadyCompleted));
+    assert_eq!(owners.handlers.load(Ordering::SeqCst), 2);
+    assert!(rail.contacts().is_empty());
+    close(reopened, &execution);
+}
+
+
+
+#[test]
+fn denied_atomic_domain_operation_keeps_the_signed_occurrence_retryable() {
+    let owners = Owners::new();
+    let lease = checkpoint_capture::lease(128 << 20);
+    let execution = worth_execution::ExecutionRequest::leased(&lease);
+    let (home, rail) = owners.open(execution, true, &[Outcome::Acknowledged]);
+    let (_, scope) = pending_support::scope();
+    let application = home.runtime().runtime();
+    let verifier = Arc::new(PinnedVerifier::new("atomic-callback-audience"));
+    let route = install_atomic_route(&home, verifier, 43, |_| Some(u64::MAX));
+    let effect = emit_notice(&home, AtomicNoticeIntent(1234), 1234, &scope);
+    let body = route.message(&owners, &effect, 83);
+    let original_head = home.committed_basis_version();
+
+    for count in [2, 3] {
+        let pending = application.inbound_occurrences()
+            .receive(&route.handle, &body, &scope).execute().unwrap();
+        assert_eq!(pending.posture(), Posture::AcceptedPending);
+        assert!(application.observe_inbound_terminal(&route.handle, effect.token).is_none());
+        assert!(!home.committed_basis_version().changed_since(original_head));
+        assert_eq!(owners.handlers.load(Ordering::SeqCst), count);
+    }
+    assert_eq!(rail.contacts().len(), 1);
+    close(home, &execution);
+}
+
+type Claims = worth_query_host::facade::primary_graph::WorthQueryInboundOccurrenceClaims;
+
+fn signed_balance(claims: &Claims) -> Option<u64> {
+    Some(u64::from_be_bytes(claims.payload.as_slice().try_into().ok()?))
+}
+
+fn install_atomic_route(
+    home: &Home,
+    verifier: Arc<PinnedVerifier>,
+    key: u64,
+    balance: fn(&Claims) -> Option<u64>,
+) -> Route {
+    let (_, scope) = pending_support::scope();
+    let application = home.runtime().runtime();
+    let outbox = application.installed_schema().installed_operation(AtomicNotice::reference()).unwrap();
+    let service = identity::inspection_authentication::authenticate(application.installed_schema(), &scope);
+    let handle = application.inbound_occurrences()
+        .install_with_completion(&outbox, verifier.clone(), move |claims| {
+            Some((service.clone(), NotifyAccountBalance { balance: balance(claims)? }, key))
+        }).unwrap();
+    Route { handle, verifier }
 }

@@ -1,5 +1,7 @@
 use crate::domain_computation::primary_graph::application_attempt::check_request_live;
-use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::{
+    WorkflowDeadlineAdmission, WorkflowPreparationTime, deadline_elapsed,
+};
 use crate::domain_computation::primary_graph::application_installation::workflow_approval_authentication_intent;
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityMarkerIdentity,
@@ -231,57 +233,49 @@ where
             facts,
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )?;
-        return Ok(PreparedWorkflowAdvance::ReplayOnly {
-            read_set: reads,
-            transition_identity_locator: layout.transition.identity.clone(),
-            assessment_identity_locator: layout.assessment_evidence.identity.clone(),
-            instance: instance.entity_id(),
-            approval: Some(approval_projection.clone()),
-            approval_identity: Some(meaning.identity),
-            approval_authentication: None,
-            replays: replays.with_probe_identity(probe_identity),
-            denial: denial(
+        return Ok(reads.replay_only_denial(
+            &layout, instance.entity_id(), replays.with_probe_identity(probe_identity),
+            denial(
                 WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAlreadySettled,
                 required.node_path(),
             ),
-        });
+        ).with_approval_replay(approval_projection, meaning.identity));
     }
+    let admission = reads.bind_workflow_deadline(
+        execution, time, &layout, instance.entity_id(), observed.live_membership.is_some(),
+    );
     let Some(live_membership) = observed.live_membership else {
-        return Ok(PreparedWorkflowAdvance::ReplayOnly {
-            read_set: reads,
-            transition_identity_locator: layout.transition.identity.clone(),
-            assessment_identity_locator: layout.assessment_evidence.identity.clone(),
-            instance: instance.entity_id(),
-            approval: Some(approval_projection.clone()),
-            approval_identity: Some(meaning.identity),
-            approval_authentication: None,
-            replays,
-            denial: denial(
-                WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAlreadySettled,
-                required.node_path(),
-            ),
-        });
+        return Ok(reads.replay_only_denial(
+            &layout, instance.entity_id(), replays,
+            if matches!(admission, Ok(WorkflowDeadlineAdmission::Latched)) {
+                deadline_elapsed()
+            } else {
+                denial(WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAlreadySettled, required.node_path())
+            },
+        ).with_approval_replay(approval_projection, meaning.identity));
     };
     // A decision recorded before the budget is spent or the deadline
     // passes still replays after it.
-    let allowance = match observed.ensure_step_left().and_then(|allowance| {
-        reads
-            .bind_workflow_deadline(execution, time, &layout, instance.entity_id())
-            .map(|_| allowance)
-    }) {
+    let mut deadline = None;
+    let allowance = match admission {
+        Ok(WorkflowDeadlineAdmission::Open) => observed.ensure_step_left(),
+        Ok(WorkflowDeadlineAdmission::Elapsed) => {
+            deadline = Some(super::advance::timeout::prepare(
+                &mut reads, execution, (&layout, &compiled), instance.entity_id(), &mut observed,
+                std::mem::take(&mut facts),
+            )?);
+            Err(deadline_elapsed())
+        }
+        Ok(WorkflowDeadlineAdmission::Latched) => Err(deadline_elapsed()),
+        Err(denial) => Err(denial),
+    };
+    let allowance = match allowance {
         Ok(allowance) => allowance,
         Err(refused) => {
-            return Ok(PreparedWorkflowAdvance::ReplayOnly {
-                read_set: reads,
-                transition_identity_locator: layout.transition.identity.clone(),
-                assessment_identity_locator: layout.assessment_evidence.identity.clone(),
-                instance: instance.entity_id(),
-                approval: Some(approval_projection.clone()),
-                approval_identity: Some(meaning.identity),
-                approval_authentication: None,
-                replays,
-                denial: refused,
-            })
+            return Ok(reads.replay_only_denial(
+                &layout, instance.entity_id(), replays,
+                refused,
+            ).with_approval_replay(approval_projection, meaning.identity).with_deadline(deadline));
         }
     };
     let selected = match select_current_transition(
@@ -294,17 +288,10 @@ where
             if denial.kind()
                 == WorthQueryApplicationAttemptDenialKind::WorkflowTransitionNodeUnsupported =>
         {
-            return Ok(PreparedWorkflowAdvance::ReplayOnly {
-                read_set: reads,
-                transition_identity_locator: layout.transition.identity.clone(),
-                assessment_identity_locator: layout.assessment_evidence.identity.clone(),
-                instance: instance.entity_id(),
-                approval: Some(approval_projection.clone()),
-                approval_identity: Some(meaning.identity),
-                approval_authentication: None,
-                replays,
+            return Ok(reads.replay_only_denial(
+                &layout, instance.entity_id(), replays,
                 denial,
-            });
+            ).with_approval_replay(approval_projection, meaning.identity));
         }
         Err(denial) => return Err(denial),
     };

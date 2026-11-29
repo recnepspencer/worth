@@ -46,6 +46,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     Ok(Some(terminal))
                         if terminal.matches_effect(accepted.operation(), accepted.claims()) =>
                     {
+                        self.runtime.primary_provider
+                            .release_recorded_terminal_dispatch_provenance(accepted.owner(), &terminal)
+                            .map_err(|_| WorthQueryInboundAdmissionDenial::TerminalCleanupUnavailable)?;
                         terminal.completion_world_commit().clone()
                     }
                     _ => {
@@ -98,6 +101,16 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 if let Some(pending) = pending {
                     pending.handoff();
                 }
+                Ok(Posture::AcceptedPending)
+            }
+            WorthQueryInboundPublicationOutcome::AtomicUnresolved(unresolved) => {
+                let retained = self.runtime.inbound_custody.lock().unwrap_or_else(|p| p.into_inner())
+                    .retain_recovery(&accepted,
+                        crate::domain_computation::application_aftermath::WorthQueryInboundRecoveryState::AtomicUnresolved(
+                            Arc::new(std::sync::Mutex::new(unresolved)),
+                        ));
+                assert!(retained, "unresolved completion has exactly one owner custody slot");
+                pending.expect("unresolved completion owns the pending fence").handoff();
                 Ok(Posture::AcceptedPending)
             }
             WorthQueryInboundPublicationOutcome::Denied(denial) => {

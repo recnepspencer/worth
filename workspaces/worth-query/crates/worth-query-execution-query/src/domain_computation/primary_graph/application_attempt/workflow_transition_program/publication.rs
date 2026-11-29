@@ -14,6 +14,8 @@ pub mod transition_replay;
 
 pub mod body;
 pub use body::{WorkflowApprovalBodyDenial, WorkflowApprovalBodyPreparation};
+#[path = "publication/deadline.rs"]
+pub(crate) mod deadline;
 pub use commit::project;
 pub use commit::transition_entity_in_receipt;
 
@@ -33,6 +35,11 @@ pub enum WorkflowProgressOutcome {
     AwaitingEvidence(RequiredWorkflowEvidence),
     AwaitingApproval(RequiredWorkflowApproval),
     Completed(PerformedWorkflowTransition),
+    /// An expired inbound wait settled at its authored terminal destination.
+    TimedOut {
+        target: String,
+        receipt: super::super::WorthQueryApplicationCommitReceipt,
+    },
     /// The commit did not land. Fresh completion retains its actual performed
     /// transition; a later keyed call exposes only `RecoveredCommitted` data.
     Application(crate::domain_computation::primary_graph::WorthQueryApplicationUncommitted),

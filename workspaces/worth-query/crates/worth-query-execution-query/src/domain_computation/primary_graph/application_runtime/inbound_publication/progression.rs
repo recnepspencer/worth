@@ -63,6 +63,10 @@ pub(super) enum CompletionProgress<'a> {
         PendingCompletion<'a>,
     ),
     ProductUnpublished(WorthQueryProductUnpublishedApplication, PendingCompletion<'a>),
+    AtomicUnresolved(
+        crate::domain_computation::primary_graph::WorthQueryApplicationUncommitted,
+        PendingCompletion<'a>,
+    ),
     NoEffect,
     Denied(Denial),
 }
@@ -101,6 +105,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     accepted,
                     unpublished,
                 )),
+                Some(guard),
+            ),
+            CompletionProgress::AtomicUnresolved(unresolved, guard) => (
+                Outcome::AtomicUnresolved(unresolved),
                 Some(guard),
             ),
             CompletionProgress::NoEffect => (Outcome::NoEffect, None),

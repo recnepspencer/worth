@@ -19,7 +19,7 @@ use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationWorkflowSpec,
 };
 
-use super::super::workflow_instance_observation::instance_binding::deny_ended;
+use super::super::workflow_instance_observation::instance_binding::deny_ended_with_deadline;
 use super::super::{
     WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationEffectProgram, WorthQueryCompleteApplicationReadSet,
@@ -112,7 +112,7 @@ where
             installed.resources().history_reconstruction_budget(),
         )?;
         if recorded.is_none() {
-            deny_ended(execution, runtime, snapshot, &layout, instance.entity_id())?;
+            deny_ended_with_deadline(execution, runtime, snapshot, &layout, instance.entity_id(), true)?;
         }
         Ok::<_, WorthQueryApplicationAttemptDenial>(recorded)
     })?;

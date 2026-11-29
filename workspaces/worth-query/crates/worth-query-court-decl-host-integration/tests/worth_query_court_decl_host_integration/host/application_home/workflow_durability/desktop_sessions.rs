@@ -16,6 +16,7 @@ use worth_query_host::facade::{
     WorthQueryOwnedSessionDenial,
 };
 mod audit;
+mod deadline;
 mod opening;
 mod passive_reads;
 mod session_requests;

@@ -15,6 +15,7 @@ use worth_query_host::facade::{
     WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest,
 };
 
+mod authorization;
 pub mod inbound_action;
 pub mod inbound_source;
 pub mod notify;

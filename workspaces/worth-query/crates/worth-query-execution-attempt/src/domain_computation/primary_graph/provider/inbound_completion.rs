@@ -212,11 +212,23 @@ impl WorthQueryPrimaryGraphProvider {
         publication: &crate::domain_computation::execution_runtime::product_world::WorthQueryProductPublicationReceipt,
         accepted: &WorthQueryAcceptedInboundOccurrence,
     ) -> bool {
+        publication.publication().component_results().relational_commit_result()
+            .and_then(|native| self.atomic_completion_entity(
+                native.semantic_result().created_entities(), accepted,
+            ))
+            .is_some()
+    }
+
+    pub fn atomic_completion_entity(
+        &self,
+        created: &[worth_relational::facade::transactions::RelationalCreatedEntityCorrespondence],
+        accepted: &WorthQueryAcceptedInboundOccurrence,
+    ) -> Option<worth_relational::facade::identity::EntityId> {
         let kind = self.graph.layout_ref().provider_inbound_completion().kind;
         let key = completion_key(&hex(accepted.owner().record().correlation().bytes()));
-        publication.publication().component_results().relational_commit_result()
-            .is_some_and(|native| native.semantic_result().created_entities().iter()
-                .any(|entity| entity.key.kind == kind && entity.key.client_key == key))
+        let mut matching = created.iter().filter(|entity| entity.key.kind == kind && entity.key.client_key == key);
+        let marker = matching.next()?.assigned;
+        matching.next().is_none().then_some(marker)
     }
 
     fn completion_intent(

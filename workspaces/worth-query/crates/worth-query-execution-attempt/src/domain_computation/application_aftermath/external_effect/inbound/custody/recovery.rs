@@ -17,6 +17,7 @@ use super::{
 pub enum WorthQueryInboundRecoveryState {
     Recorded(crate::domain_computation::primary_graph::application_runtime::inbound_publication::recovered::RecordedCompletionContinuation),
     Active(WorthQueryProductUnpublishedRecovery),
+    AtomicUnresolved(Arc<std::sync::Mutex<crate::domain_computation::primary_graph::WorthQueryApplicationUncommitted>>),
     HandoffWorld {
         old: WorthQueryProductUnpublishedRecovery,
         next: WorthQueryProductUnpublishedRecovery,
@@ -53,7 +54,8 @@ impl WorthQueryInboundCustody {
             .get(&MessageKey::from_claims(accepted.claims()))?;
         match entry.unpublished.as_ref()? {
             WorthQueryInboundRecoveryState::Recorded(original) => original.last_denial(),
-            WorthQueryInboundRecoveryState::Active(_)
+            WorthQueryInboundRecoveryState::AtomicUnresolved(_)
+            | WorthQueryInboundRecoveryState::Active(_)
             | WorthQueryInboundRecoveryState::HandoffWorld { .. }
             | WorthQueryInboundRecoveryState::HandoffCleanup { .. }
             | WorthQueryInboundRecoveryState::PublishedWorld { .. }
@@ -108,23 +110,27 @@ impl WorthQueryInboundCustody {
         accepted: &Arc<WorthQueryAcceptedInboundOccurrence>,
         unpublished: WorthQueryUnpublishedInboundCompletion,
     ) -> bool {
-        let Some(entry) = self
-            .by_message
-            .get_mut(&MessageKey::from_claims(accepted.claims()))
-        else {
+        let (stored_accepted, unpublished) = unpublished.into_parts();
+        assert!(Arc::ptr_eq(&stored_accepted, accepted));
+        self.retain_recovery(accepted, WorthQueryInboundRecoveryState::Active(unpublished.into_recovery()))
+    }
+
+    pub fn retain_recovery(
+        &mut self,
+        accepted: &Arc<WorthQueryAcceptedInboundOccurrence>,
+        recovery: WorthQueryInboundRecoveryState,
+    ) -> bool {
+        let Some(entry) = self.by_message.get_mut(&MessageKey::from_claims(accepted.claims())) else {
             return false;
         };
         if !Arc::ptr_eq(&entry.accepted, accepted)
+            || entry.publication != PublicationState::Publishing
             || entry.terminal.is_some()
             || entry.unpublished.is_some()
         {
             return false;
         }
-        let (stored_accepted, unpublished) = unpublished.into_parts();
-        assert!(Arc::ptr_eq(&stored_accepted, accepted));
-        entry.unpublished = Some(WorthQueryInboundRecoveryState::Active(
-            unpublished.into_recovery(),
-        ));
+        entry.unpublished = Some(recovery);
         entry.publication = PublicationState::Unpublished;
         self.pending_by_operation
             .entry(accepted.operation().to_owned())

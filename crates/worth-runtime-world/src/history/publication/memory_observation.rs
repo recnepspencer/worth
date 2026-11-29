@@ -63,8 +63,12 @@ impl MemoryPublicationRecord {
 pub struct WorldObservedMemoryPublication {
     pub(crate) record: Arc<MemoryPublicationRecord>,
     pub(crate) native: ObservedRelationalMemoryCommit,
+    pub(crate) commit: crate::identity::CompositeCommitIdentity,
 }
 impl WorldObservedMemoryPublication {
+    pub fn composite_commit(&self) -> &crate::identity::CompositeCommitIdentity {
+        &self.commit
+    }
     pub fn before(&self) -> &MemoryProductBranchReference {
         &self.record.meaning.before
     }

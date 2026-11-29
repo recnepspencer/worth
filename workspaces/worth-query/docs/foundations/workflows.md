@@ -612,6 +612,7 @@ authoring control intent:
 
 | Variant | What the instance needs next |
 |---|---|
+| `TimedOut { target, receipt }` | An expired inbound wait settled at the named terminal destination. |
 | `Completed(PerformedWorkflowTransition)` | Nothing; a step was recorded. `node_path()` names it; `terminal()` says whether the instance ended. |
 | `AwaitingProposal(RequiredWorkflowProposal)` | A proposal of the named operation/input; fresh `prepare_workflow_proposal` admission owns publication. |
 | `AwaitingActor(RequiredWorkflowActor)` | The pumping principal is not authorized for this step. `instance()` names the instance; `denial()` says why. A principal authorized for the step pumps the same instance again. |
@@ -2163,6 +2164,7 @@ not grant authority or replace the lifecycle explanations above.
 | `AwaitingEvidence` | tuple (RequiredWorkflowEvidence) |
 | `AwaitingApproval` | tuple (RequiredWorkflowApproval) |
 | `Completed` | tuple (PerformedWorkflowTransition) |
+| `TimedOut` | named { target: String, receipt: WorthQueryApplicationCommitReceipt } |
 | `Application` | tuple (WorthQueryApplicationUncommitted) |
 | `ProjectionDenied` | tuple (WorthQueryApplicationCommitReceipt) |
 | `ProjectionReadStopped` | named { receipt: WorthQueryApplicationCommitReceipt, cause: RelationalExecutionDenialCause } |
