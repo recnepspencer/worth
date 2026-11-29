@@ -53,7 +53,13 @@ report!(DurabilityError, error => {
         Cause::CheckpointPublicationInFlight | Cause::PerformedPublicationRequiresSettlement =>
             (Unavailable, Retry(RetryHint::AfterBackoff)),
         Cause::CheckpointSizeOverflow | Cause::CheckpointAllocationUnavailable => (Exhausted, Final),
-        Cause::DurableIoFailure | Cause::ColdStorageUnavailable => (Unavailable, Escalate),
+        Cause::DurableIoFailure => (Unavailable, Escalate),
+        Cause::ColdStorageUnavailable => error
+            .storage_unavailable
+            .as_ref()
+            .map_or((Unavailable, Escalate), |unavailable| {
+                (unavailable.denial_class(), unavailable.disposition())
+            }),
         Cause::DeclaredSchemaMismatch | Cause::ProfileMismatch | Cause::RuntimeNameMismatch => (InvalidInput, CorrectInput),
         Cause::UnsupportedBranchRootImageVersion { .. } | Cause::UnsupportedCheckpointVersion { .. }
         | Cause::UnsupportedLegacySemantics
@@ -149,12 +155,14 @@ display_error!(CustomInvariantFailureCause, _error => "Custom invariant evaluati
     _ => None,
 });
 
-use crate::indexes::data::maintenance::{DerivedIndexMaintenanceDenial, DerivedIndexMaintenanceDenialKind};
+use crate::indexes::data::maintenance::{
+    DerivedIndexMaintenanceDenial, DerivedIndexMaintenanceDenialKind,
+};
 display_error!(DerivedIndexMaintenanceDenial,
-    _error => "Derived index maintenance was refused."; error => match &error.kind {
-        DerivedIndexMaintenanceDenialKind::Basis(cause) => Some(cause),
-        DerivedIndexMaintenanceDenialKind::Execution(cause) => Some(cause),
-        _ => None,
-    });
+_error => "Derived index maintenance was refused."; error => match &error.kind {
+    DerivedIndexMaintenanceDenialKind::Basis(cause) => Some(cause),
+    DerivedIndexMaintenanceDenialKind::Execution(cause) => Some(cause),
+    _ => None,
+});
 display_error!(crate::publication::data::authored_retirement_refusal::AuthoredRetirementRefusal,
     _error => "Authored retirement was refused."; _error => None);

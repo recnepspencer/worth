@@ -26,9 +26,7 @@ pub(super) fn admission_disposition(denial: &Admission) -> (DenialClass, Disposi
             (Unavailable, Final)
         }
         Admission::ScopedCutoverDurabilityUnsupported
-        | Admission::RetainedEntitySelectionDurabilityUnsupported => {
-            (InvalidInput, CorrectInput)
-        }
+        | Admission::RetainedEntitySelectionDurabilityUnsupported => (InvalidInput, CorrectInput),
         Admission::HomeProgramTransition(denial) => home_disposition(denial),
         Admission::CanonicalArtifactEncoding(denial) => encoding_disposition(denial),
         Admission::DurablePublicationRefused(denial) => durable_disposition(denial),
@@ -73,7 +71,9 @@ fn encoding_disposition(denial: &Encoding) -> (DenialClass, Disposition) {
             ) => (Exhausted, Final),
             ExecutionAllocationDenialClass::Physical(_) => (Defect, Escalate),
         },
-        Encoding::StorageUnavailable(_) => (Unavailable, Escalate),
+        Encoding::StorageUnavailable(unavailable) => {
+            (unavailable.denial_class(), unavailable.disposition())
+        }
         Encoding::Readmission(_)
         | Encoding::Frame(_)
         | Encoding::PayloadEncoding { .. }

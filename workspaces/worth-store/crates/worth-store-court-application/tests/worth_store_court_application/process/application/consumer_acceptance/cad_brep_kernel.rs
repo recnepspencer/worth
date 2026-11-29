@@ -2,8 +2,8 @@
 //! high-degree vertex whose adjacency spills across continuation pages beyond the
 //! resident allowance, producer-verified cold kind/adjacency summaries, and a
 //! local feature edit whose cold reads do not grow with its placement group. Large tessellation and
-//! STEP blobs stream through `ValueReader`, which is not on Relational's public
-//! facade; that court lives outside the workspaces, in
+//! STEP blobs stream through `ValueReader` on `worth_relational::facade::storage`;
+//! that release-graph court lives outside the workspaces, in
 //! `docs/dx-reference/store_m4_spike/tests/large_value_streaming_heap_bound.rs`.
 use super::{commit, create_record, member_reads, open_profiled};
 use worth_execution::ExecutionRequest;

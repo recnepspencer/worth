@@ -288,7 +288,6 @@ where
         self.home.incarnation()
     }
     /// Durable whole-Home frontier retention port over this Home's Store pin table.
-    #[cfg(any(test, feature = "certification-test-authority"))]
     pub fn frontier_retention(&self) -> crate::home_retention::DurableHomeRetention {
         self.home.frontier_retention()
     }

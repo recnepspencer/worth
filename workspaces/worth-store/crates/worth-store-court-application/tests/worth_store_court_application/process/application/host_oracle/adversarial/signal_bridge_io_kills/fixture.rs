@@ -75,6 +75,7 @@ pub(in super::super) fn open_signal_home(
         install_route: true,
         definition_only: true,
         multi_intent_targets: false,
+        temporal_condition: None,
     };
     let init = cfg.initialized;
     let request = WorthQueryApplicationHomeRequest::new(

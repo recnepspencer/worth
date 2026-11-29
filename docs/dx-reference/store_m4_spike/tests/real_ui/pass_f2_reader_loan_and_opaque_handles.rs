@@ -1,5 +1,5 @@
 // Positive control (Family 2): non-escaping borrowed views & public opaque handle APIs compile.
-use worth_relational_storage::internal_port::storage::residency::chunked::value_reader::ValueReader;
+use worth_relational::facade::storage::ValueReader;
 use worth_runtime_world::facade::{HistoricalBasisRow, HomeRootManifest, PinId};
 use worth_store::pin_table::RootPinId;
 use worth_store_application::{HistoricalCursor, RetainedBasisToken};

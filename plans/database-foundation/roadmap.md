@@ -543,17 +543,37 @@ idempotent retry after history retirement: Relational settlement repair now
 reads a settled commit's receipt from its index instead of the envelope body
 that retirement releases.
 
-Closeout found three gaps that keep parts of the completion requirements
-below open:
+M4.7b closed the operator-report gap: `RelationalStorageUnavailable` now
+carries its own report, and every wrapper forwards it, so Relational
+`MemoryExhausted` reports `Retry(AfterBackoff)` with `DenialClass::Exhausted`,
+exactly as a historical read's `MemoryExhausted`; damage, integrity and
+missing-member causes still `Escalate` (Bank World asserts it on a real
+saturation). Directory-Home `frontier_retention()` and the bounded
+`ValueReader` (`worth_relational::facade::storage`) are public in release
+builds, and the release-graph fences cover both. The Daymark court runs under a
+96 KiB head budget.
 
-- Retiring a branch or pruning history returns disk space only after Store
-  rewrites the segment that held it; nothing in the Home schedules reclaim
-  passes or that rewrite yet.
+Two gaps keep parts of the completion requirements below open:
+
+- Retiring a branch or pruning history does not return disk space. Store's
+  record family has no inline record drop (record drop exists only for blob
+  payload reclaim), so the physical records that held retired Relational
+  members stay in the selected record manifest. A segment rewrite copies them
+  forward and retires only its own predecessor generation; measured across a
+  full rewrite-checkpoint-reclaim cycle, the Home directory never shrinks. The
+  M4.7 courts measured after the rewrites, so they show displaced generations
+  retiring under live pins, not retired data leaving the Home. Closing it needs
+  a Relational/Home projection of members no retained root, pin or branch
+  reaches; a durable Store inline-record drop (WAL redo and recovery); and
+  fragmented-segment compaction, scheduled by the Home.
 - Cold reads stay O(touched), but editing one record makes its whole region
-  resident, so a large placement group is warmed whole.
-- Relational-level `MemoryExhausted` is a typed cause, but its operator report
-  maps every `StorageUnavailable` cause to `Escalate`; only historical reads
-  report `Retry(AfterBackoff)`.
+  resident, so a large placement group is warmed whole (768 faces: about 6.4 MB,
+  refused with `MemoryExhausted` under a 128 KiB head budget). A REG8 chunk
+  holds 4096 slots and its images carry only slot digests; current rows live in
+  the single region head member. Closing it needs a slot-scoped Head residency
+  (demand, charge and decode by slot), sparse commitment, kind-index and
+  record-directory maintenance, mirror publication over a sparse base, and a
+  layered head-delta checkpoint format that reseals only touched chunks.
 
 ### Requirements
 

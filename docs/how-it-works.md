@@ -2092,7 +2092,10 @@ many crashes intervene. A reclamation pass
 (`ServingPhysicalRuntime::reclaim_within_budget` with a `PhysicalReclaimBudget`)
 runs off the commit path and retires at most its budget slice; an artifact that
 is still protected ends the pass with `PhysicalReclaimPassEnd::Denied` and stays
-charged for a later pass.
+charged for a later pass. A pass retires displaced artifacts only; Store has no
+inline record drop yet, so a retired branch's records stay in the selected
+record manifest and its bytes stay on disk
+([Release history and reclaim space](application-home.md#release-history-and-reclaim-space)).
 
 The pure transition kernels behind pins (`PinTableKernel`), the reclaim planner
 (`reclamation_plan_validator`) and generation admission
