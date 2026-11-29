@@ -32,7 +32,7 @@ type Outcome<Schema, Intent> = WorthQueryApplicationMutationOutcome<
     <Binding<Schema, Intent> as ApplicationMutationBinding<Schema>>::Result,
 >;
 
-/// What `execute_retained` or `execute_retained_in_program` produced: a landed commit with
+/// What `execute_retained_in_program` produced: a landed commit with
 /// its retained read observation, or any other mutation outcome.
 pub enum WorthQueryApplicationRetainedMutationOutcome<Denial, Result> {
     Committed {
@@ -72,70 +72,6 @@ where
             <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
         >,
 {
-    pub fn execute_retained(
-        self,
-        allocation_policy: ExecutionAllocationPolicy<'_, '_>,
-    ) -> Result<
-        WorthQueryApplicationRetainedMutationOutcome<
-            <Intent::Binding as ApplicationMutationBinding<Schema>>::Denial,
-            <Intent::Binding as ApplicationMutationBinding<Schema>>::Result,
-        >,
-        WorthQueryApplicationRequestMutationDenial,
-    > {
-        match self.recorded_replay(allocation_policy, |phase, request, identities, staged| {
-            if request
-                .request
-                .application
-                .requires_application_program::<Intent::Binding>()
-            {
-                return Err(WorthQueryApplicationRequestMutationDenial::ApplicationProgramRequired);
-            }
-            super::authorization::prepare(phase, request, identities, staged)
-        }) {
-            RecordedReplay::Replayed(outcome) => {
-                return Ok(WorthQueryApplicationRetainedMutationOutcome::Other(outcome));
-            }
-            RecordedReplay::Refused(refusal) => return Err(refusal),
-            RecordedReplay::Miss => {}
-        }
-        let request_scope = self.request_scope().clone();
-        let runtime = self.request.application;
-        runtime
-            .with_funded_application_advancement(
-                &request_scope,
-                allocation_policy,
-                |active_phase| {
-                    let phase = &active_phase;
-
-                    if self
-                        .request
-                        .application
-                        .requires_application_program::<Intent::Binding>()
-                    {
-                        return Err(
-                            WorthQueryApplicationRequestMutationDenial::ApplicationProgramRequired,
-                        );
-                    }
-                    self.execute_retained_with_commit(
-                        phase,
-                        |request, identities, staged| {
-                            super::authorization::prepare(phase, request, identities, staged)
-                        },
-                        |application, program, binding| {
-                            application.compare_and_commit_application_retained_in_advancement(
-                                phase,
-                                program,
-                                binding.idempotency(),
-                                allocation_policy,
-                            )
-                        },
-                        allocation_policy,
-                    )
-                },
-            )
-            .map_err(WorthQueryApplicationRequestMutationDenial::ExecutionRequest)?
-    }
-
     /// Executes retained work under the branch-selected installed program.
     /// A removed action is presented through the initial owner only so the
     /// occurrence gate can return its inactive-program denial; it cannot

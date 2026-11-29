@@ -40,7 +40,6 @@ fn attempt_owned_carriers_stay_within_declared_inline_ceilings() {
     let mut census = Census {
         exceeded: Vec::new(),
     };
-    crate::domain_computation::application_aftermath::inline_type_budget::collect(&mut census);
     crate::domain_computation::authorization::inline_type_budget::collect(&mut census);
     crate::domain_computation::primary_graph::application_attempt::inline_type_budget::collect(
         &mut census,

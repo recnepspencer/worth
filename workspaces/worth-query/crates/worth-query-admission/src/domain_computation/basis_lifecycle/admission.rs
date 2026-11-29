@@ -1,5 +1,4 @@
 use super::admitted_capability::AdmittedBasisCapability;
-use super::counters::BasisEligibilityCounters;
 use super::lanes::{
     BasisOperationLane, CertificationLaneWitness, EffectAuthoringLaneWitness,
     InspectionLaneWitness, MaterializationLaneWitness, MutationPreparationLaneWitness,
@@ -10,7 +9,6 @@ use super::proofs::{
     AdvisoryBasisEligibility, BasisEligibility, DeferredBasisEligibility, DeniedBasisCapability,
     NormalizedBasisIntent,
 };
-use super::support::{support_posture_for, BasisSupportPosture};
 use super::taxonomy::{
     BasisFamily, BasisLifecyclePosture, BasisVisibilityPosture, DeniedBasisCapabilityKind,
 };
@@ -99,15 +97,10 @@ fn evaluate_basis_deferred_eligibility<L: BasisOperationLane>(
             normalized.clone(),
             lane,
             deferred_denial_kind(&normalized),
-            "future-neighbor basis support is deferred and leaves zero operational residue",
         )),
-        _ => Err(denial(
+        _ => Err(DeniedBasisCapability::new(
             DeniedBasisCapabilityKind::OperationIneligible,
-            &normalized,
             "basis family is not eligible for the requested operation lane",
-            0,
-            0,
-            0,
         )),
     }
 }
@@ -119,22 +112,14 @@ fn evaluate_eligibility<L: BasisOperationLane>(
     evaluate_denials(&normalized, L::lane_name())?;
     match support_posture_for(normalized.family(), L::lane_name()) {
         BasisSupportPosture::Admitted => Ok(BasisEligibility::new(normalized, lane)),
-        BasisSupportPosture::Advisory => Err(denial(
+        BasisSupportPosture::Advisory => Err(DeniedBasisCapability::new(
             DeniedBasisCapabilityKind::OperationIneligible,
-            &normalized,
             "advisory basis cannot be silently promoted to admitted capability",
-            0,
-            0,
-            0,
         )),
         BasisSupportPosture::Deferred => Err(deferred_denial(&normalized)),
-        BasisSupportPosture::Denied | BasisSupportPosture::Unsupported => Err(denial(
+        BasisSupportPosture::Unsupported => Err(DeniedBasisCapability::new(
             DeniedBasisCapabilityKind::OperationIneligible,
-            &normalized,
             "basis family is not eligible for the requested operation lane",
-            0,
-            0,
-            0,
         )),
     }
 }
@@ -143,77 +128,35 @@ fn evaluate_denials(
     normalized: &NormalizedBasisIntent,
     operation_lane: &'static str,
 ) -> Result<(), DeniedBasisCapability> {
-    let denial_work = EligibilityDenialWorkCounters::for_normalized_basis(normalized);
-
     if let Some(kind) = policy_or_scope_denial_kind(normalized) {
-        return Err(denial(
+        return Err(DeniedBasisCapability::new(
             kind,
-            normalized,
             "policy or tenant/schema posture denies the requested basis lane",
-            denial_work.policy_check_count,
-            denial_work.tenant_schema_check_count,
-            denial_work.lower_runtime_evidence_check_count,
         ));
     }
 
     if preview_basis_has_drifted(normalized) {
-        return Err(denial(
+        return Err(DeniedBasisCapability::new(
             DeniedBasisCapabilityKind::PreviewDrifted,
-            normalized,
             "stale preview basis denies before operation artifacts exist",
-            denial_work.policy_check_count,
-            denial_work.tenant_schema_check_count,
-            denial_work.lower_runtime_evidence_check_count,
         ));
     }
 
     if historical_replay_lacks_retained_support(normalized, operation_lane) {
-        return Err(denial(
+        return Err(DeniedBasisCapability::new(
             DeniedBasisCapabilityKind::HistoricalReplayUnsupported,
-            normalized,
             "historical replay is unsupported for this retained basis",
-            denial_work.policy_check_count,
-            denial_work.tenant_schema_check_count,
-            denial_work.lower_runtime_evidence_check_count,
         ));
     }
 
     if lower_runtime_binding_is_missing(normalized) {
-        return Err(denial(
+        return Err(DeniedBasisCapability::new(
             DeniedBasisCapabilityKind::LowerRuntimeBindingMissing,
-            normalized,
             "lower-runtime basis binding is required before eligibility can admit",
-            denial_work.policy_check_count,
-            denial_work.tenant_schema_check_count,
-            denial_work.lower_runtime_evidence_check_count,
         ));
     }
 
     Ok(())
-}
-
-struct EligibilityDenialWorkCounters {
-    policy_check_count: usize,
-    tenant_schema_check_count: usize,
-    lower_runtime_evidence_check_count: usize,
-}
-
-impl EligibilityDenialWorkCounters {
-    fn for_normalized_basis(normalized: &NormalizedBasisIntent) -> Self {
-        Self {
-            policy_check_count: usize::from(matches!(
-                normalized.visibility(),
-                BasisVisibilityPosture::PolicyMasked | BasisVisibilityPosture::Advisory
-            )),
-            tenant_schema_check_count: usize::from(matches!(
-                normalized.family(),
-                BasisFamily::TenantScoped | BasisFamily::PolicyScoped
-            )),
-            lower_runtime_evidence_check_count: usize::from(
-                normalized.lower_runtime_binding_digest().is_some(),
-            ),
-        }
-    }
 }
 
 fn policy_or_scope_denial_kind(
@@ -251,13 +194,9 @@ fn lower_runtime_binding_is_missing(normalized: &NormalizedBasisIntent) -> bool 
 
 fn deferred_denial(normalized: &NormalizedBasisIntent) -> DeniedBasisCapability {
     let kind = deferred_denial_kind(normalized);
-    denial(
+    DeniedBasisCapability::new(
         kind,
-        normalized,
         "future-neighbor basis support is deferred and leaves zero operational residue",
-        0,
-        0,
-        1,
     )
 }
 
@@ -269,29 +208,85 @@ fn deferred_denial_kind(normalized: &NormalizedBasisIntent) -> DeniedBasisCapabi
     }
 }
 
-fn denial(
-    kind: DeniedBasisCapabilityKind,
-    normalized: &NormalizedBasisIntent,
-    message: &'static str,
-    policy_check_count: usize,
-    tenant_schema_check_count: usize,
-    lower_runtime_evidence_check_count: usize,
-) -> DeniedBasisCapability {
-    DeniedBasisCapability::new(
-        kind,
-        normalized,
-        message,
-        BasisEligibilityCounters::eligibility(
-            policy_check_count,
-            tenant_schema_check_count,
-            lower_runtime_evidence_check_count,
-            0,
-        ),
-    )
-}
-
 pub fn admit_basis_capability<L: BasisOperationLane>(
     eligibility: BasisEligibility<L>,
 ) -> AdmittedBasisCapability<L> {
     AdmittedBasisCapability::new(eligibility)
+}
+
+#[derive(Clone, Copy)]
+enum BasisSupportPosture {
+    Admitted,
+    Advisory,
+    Deferred,
+    Unsupported,
+}
+
+const SUPPORT: &[(BasisFamily, &str, BasisSupportPosture)] = &{
+    use BasisFamily::*;
+    use BasisSupportPosture::*;
+
+    [
+        (CurrentHead, "observation", Admitted),
+        (CurrentHead, "mutation_preparation", Admitted),
+        (CurrentHead, "inspection", Admitted),
+        (CurrentHead, "materialization", Admitted),
+        (CurrentHead, "subscription_declaration", Admitted),
+        (CurrentHead, "subscription_activation", Admitted),
+        (CurrentHead, "certification", Admitted),
+        (BranchHead, "observation", Admitted),
+        (BranchHead, "mutation_preparation", Admitted),
+        (BranchHead, "inspection", Admitted),
+        (BranchHead, "subscription_declaration", Admitted),
+        (BranchHead, "subscription_activation", Admitted),
+        (BranchSnapshot, "observation", Admitted),
+        (BranchSnapshot, "mutation_preparation", Admitted),
+        (BranchSnapshot, "inspection", Admitted),
+        (Preview, "preview_closeout", Admitted),
+        (Preview, "inspection", Admitted),
+        (Preview, "subscription_declaration", Admitted),
+        (Preview, "subscription_activation", Admitted),
+        (PreviewDerived, "inspection", Advisory),
+        (PreviewDerived, "observation", Admitted),
+        (RuntimeSnapshot, "observation", Admitted),
+        (RuntimeSnapshot, "inspection", Admitted),
+        (RuntimeSnapshot, "subscription_declaration", Admitted),
+        (RuntimeSnapshot, "subscription_activation", Admitted),
+        (HistoricalSnapshot, "observation", Admitted),
+        (HistoricalSnapshot, "replay", Admitted),
+        (HistoricalSnapshot, "inspection", Admitted),
+        (HistoricalSnapshot, "materialization", Admitted),
+        (HistoricalSnapshot, "subscription_declaration", Admitted),
+        (HistoricalSnapshot, "subscription_activation", Admitted),
+        (HistoricalCommit, "observation", Admitted),
+        (HistoricalCommit, "replay", Admitted),
+        (HistoricalCommit, "inspection", Admitted),
+        (HistoricalCommit, "materialization", Admitted),
+        (HistoricalCommit, "subscription_declaration", Admitted),
+        (HistoricalCommit, "subscription_activation", Admitted),
+        (TenantScoped, "observation", Admitted),
+        (TenantScoped, "mutation_preparation", Admitted),
+        (TenantScoped, "inspection", Admitted),
+        (TenantScoped, "subscription_declaration", Admitted),
+        (TenantScoped, "subscription_activation", Admitted),
+        (PolicyScoped, "observation", Admitted),
+        (PolicyScoped, "mutation_preparation", Admitted),
+        (PolicyScoped, "inspection", Admitted),
+        (PolicyScoped, "subscription_declaration", Admitted),
+        (PolicyScoped, "subscription_activation", Admitted),
+        (StoreBacked, "effect_authoring", Deferred),
+        (StoreBacked, "observation", Deferred),
+        (StoreBacked, "replay", Deferred),
+        (DurableReload, "effect_authoring", Deferred),
+        (DurableReload, "certification", Deferred),
+    ]
+};
+
+fn support_posture_for(family: BasisFamily, lane: &str) -> BasisSupportPosture {
+    SUPPORT
+        .iter()
+        .find_map(|&(row_family, row_lane, posture)| {
+            (row_family == family && row_lane == lane).then_some(posture)
+        })
+        .unwrap_or(BasisSupportPosture::Unsupported)
 }

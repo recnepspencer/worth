@@ -130,7 +130,6 @@ pub(in crate::http::server) fn pending_execution_denial(
         | Kind::UndeclaredOperationScope
         | Kind::ResourceEnvelopeMismatch
         | Kind::ProviderIdentityMismatch
-        | Kind::ProviderGenerationMismatch
         | Kind::SessionProtocolUnsupported
         | Kind::ProviderPanicked
         | Kind::TokenNotMintedForPlan

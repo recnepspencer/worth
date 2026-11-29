@@ -19,19 +19,19 @@ use crate::session::BankUserSession;
 
 mod routes;
 
-pub struct BankUserNodeBinding {
+pub(crate) struct BankUserNodeBinding {
     listener: TcpListener,
     local_address: SocketAddr,
 }
 
-pub struct BankUserNode {
+pub(crate) struct BankUserNode {
     local_address: SocketAddr,
     shutdown: Option<oneshot::Sender<()>>,
     server_task: Option<JoinHandle<io::Result<()>>>,
 }
 
 #[derive(Debug)]
-pub enum BankUserNodeInstallError {
+pub(crate) enum BankUserNodeInstallError {
     OidcConfiguration(AuthentikOidcConfigurationError),
     OidcDiscovery(AuthentikOidcAdapterBuildError),
     BankServerEndpoint(url::ParseError),

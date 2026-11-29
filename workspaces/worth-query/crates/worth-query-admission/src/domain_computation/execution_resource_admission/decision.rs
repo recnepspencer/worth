@@ -5,8 +5,6 @@ use super::WorthQueryExecutionResourceAdmissionCounters;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryExecutionResourceAdmissionDenialKind {
     RuntimeAuthority(WorthQueryDomainHandleDenialKind),
-    InputContract,
-    DirectExecutionContract,
     ResourceContract,
     DifferentProviderRequired,
     DifferentAccessProductRequired,

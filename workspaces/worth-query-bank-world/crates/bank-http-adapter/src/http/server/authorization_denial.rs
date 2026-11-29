@@ -155,7 +155,6 @@ fn execution_request_denial(
         | Session::UndeclaredOperationScope
         | Session::ResourceEnvelopeMismatch
         | Session::ProviderIdentityMismatch
-        | Session::ProviderGenerationMismatch
         | Session::SessionProtocolUnsupported
         | Session::ProviderPanicked
         | Session::TokenNotMintedForPlan

@@ -1,6 +1,13 @@
 //! Pure aftermath data, pre-images, causal facts, and external effect models.
 
-pub mod correction;
+pub mod correction {
+    //! Exact retained correction meaning and fresh current admission.
+    pub mod selection {
+        pub mod original;
+        pub use original::OriginalCorrectionDisclosure;
+    }
+    pub use selection::OriginalCorrectionDisclosure;
+}
 pub use correction::OriginalCorrectionDisclosure;
 pub use worth_query_execution_obligations::facade::aftermath::correction_material;
 pub mod causal_fact;

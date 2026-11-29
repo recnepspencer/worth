@@ -13,7 +13,9 @@ use super::ConsumedOutputEvidence;
 
 pub mod at_observation;
 pub mod candidate;
-pub mod capacity_stop;
+pub mod capacity_stop {
+    pub use worth_query_execution_contracts::facade::VerificationCapacityStop;
+}
 pub mod equality_recovery;
 pub mod marked_walk;
 pub mod restored_root;

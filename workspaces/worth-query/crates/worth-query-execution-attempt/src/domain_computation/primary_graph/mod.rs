@@ -41,7 +41,29 @@ pub use worth_query_execution_lineage::facade::primary_graph::application_contri
 pub(crate) use worth_query_execution_runtime::facade::request_execution::with_test_advancement;
 
 pub mod application_attempt;
-pub mod application_contribution;
+pub mod application_contribution {
+    pub use worth_query_execution_lineage::facade::primary_graph::application_contribution::*;
+    pub mod authored_edit {
+        pub mod purpose;
+        pub use purpose::AuthoredEnvelopeResolutionPurpose;
+    }
+    pub mod producer {
+        pub use worth_query_execution_lineage::facade::primary_graph::application_contribution::producer::*;
+        pub mod assessment_posture {
+            #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+            pub enum WorthQueryWorkflowAssessmentPosture {
+                Passing,
+                Failing,
+            }
+        }
+        pub mod synchronous_outputs {
+            pub mod rounds;
+            pub use crate::ports::OpaqueSynchronousOutputs as CapturedSynchronousOutputs;
+            pub use rounds::*;
+        }
+        pub use assessment_posture::WorthQueryWorkflowAssessmentPosture;
+    }
+}
 pub mod application_discovery;
 pub mod application_query;
 pub mod application_runtime;
@@ -215,6 +237,11 @@ pub use application_runtime::recorded_completion_denial::WorthQueryRecordedCompl
 pub use provider::WorthQueryReleasedApplicationEffect;
 pub use worth_query_execution_lineage::facade::primary_graph::program_occurrence::program_revision_rendering;
 
-pub mod application_installation;
+pub mod application_installation {
+    pub mod output_source_recovery;
+    pub use output_source_recovery::WorthQueryRecoveredProgramOutputSource;
+    pub mod authentication;
+    pub use authentication::*;
+}
 
 pub use application_runtime::WorthQueryAttemptHomeRetirementDenial;

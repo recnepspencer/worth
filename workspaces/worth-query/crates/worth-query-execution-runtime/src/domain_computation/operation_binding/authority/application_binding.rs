@@ -34,7 +34,7 @@ pub struct WorthQueryApplicationOperationBindingInput<'a> {
     pub(crate) graph_work_managed_run:
         crate::domain_computation::provider_session::WorthQueryGraphWorkManagedRunIdentity,
     pub(crate) operation_attempt:
-        crate::domain_computation::authorization::WorthQueryOperationAdmissionIdentity,
+        worth_query_execution_contracts::facade::WorthQueryOperationAdmissionIdentity,
     pub(crate) schema_binding:
         &'a worth_query_installation::facade::ApplicationSchemaBindingIdentity,
     pub(crate) snapshot: &'a worth_relational::facade::snapshots::SnapshotHandle,
@@ -119,7 +119,7 @@ pub trait ApplicationOperationBindingInternalPort: Sized {
         support: WorthQueryExecutionResourceSupportSnapshot,
         graph_work_session: crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity,
         graph_work_managed_run: crate::domain_computation::provider_session::WorthQueryGraphWorkManagedRunIdentity,
-        operation_attempt: crate::domain_computation::authorization::WorthQueryOperationAdmissionIdentity,
+        operation_attempt: worth_query_execution_contracts::facade::WorthQueryOperationAdmissionIdentity,
         schema_binding: &'a worth_query_installation::facade::ApplicationSchemaBindingIdentity,
         snapshot: &'a worth_relational::facade::snapshots::SnapshotHandle,
         product: &'a crate::basis::WorthQueryProductBranchLease,
@@ -141,7 +141,7 @@ impl ApplicationOperationBindingInternalPort for WorthQueryExecutionBoundOperati
         support: WorthQueryExecutionResourceSupportSnapshot,
         graph_work_session: crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity,
         graph_work_managed_run: crate::domain_computation::provider_session::WorthQueryGraphWorkManagedRunIdentity,
-        operation_attempt: crate::domain_computation::authorization::WorthQueryOperationAdmissionIdentity,
+        operation_attempt: worth_query_execution_contracts::facade::WorthQueryOperationAdmissionIdentity,
         schema_binding: &'a worth_query_installation::facade::ApplicationSchemaBindingIdentity,
         snapshot: &'a worth_relational::facade::snapshots::SnapshotHandle,
         product: &'a crate::basis::WorthQueryProductBranchLease,

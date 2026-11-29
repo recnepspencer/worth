@@ -20,7 +20,6 @@ pub(in crate::application_entry) struct WorthQueryCommitExtension {
     pub(super) transport_key: Option<[u8; 32]>,
     pub(super) workflow_transition: Option<[u8; 32]>,
     pub(super) workflow_birth: Option<[u8; 32]>,
-    pub(super) workflow_succession: Option<[u8; 32]>,
 }
 
 impl WorthQueryCommitExtension {
@@ -45,10 +44,6 @@ impl WorthQueryCommitExtension {
         };
         let idempotency = match self.workflow_birth {
             Some(identity) => worth_query_execution::publication_boundary::workflow_birth::WorthQueryWorkflowBirthAdapter::bind_idempotency(idempotency, &identity),
-            None => idempotency,
-        };
-        let idempotency = match self.workflow_succession {
-            Some(identity) => worth_query_execution::publication_boundary::workflow_succession::WorthQueryWorkflowSuccessionAdapter::bind_idempotency(idempotency, &identity),
             None => idempotency,
         };
         match self.workflow_transition {

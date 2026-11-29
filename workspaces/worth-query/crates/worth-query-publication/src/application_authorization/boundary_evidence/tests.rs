@@ -1,6 +1,6 @@
 use worth_foundational::facade::{
     AdmissionReadinessProfile, CertificationPostureProfile, CompatibilityPostureProfile,
-    DiagnosticRichnessProfile, ExecutionObjectiveProfile, FoundationalBoundaryEvidenceReceiptKind,
+    DiagnosticRichnessProfile, ExecutionObjectiveProfile, FoundationalBoundaryArtifactSurface,
     FoundationalDiagnosticDenialClass, FoundationalDiagnosticLocalityClaim,
     FoundationalDiagnosticOutcomeKind, FoundationalDiagnosticRow,
     FoundationalDiagnosticWidenedFalloutPosture, FoundationalProfileAttachmentTargetKind,
@@ -15,49 +15,6 @@ use crate::application_authorization::denial_explanation::materialize_denial_exp
 use crate::application_authorization::field_omission_explanation::materialize_field_omission_explanation;
 use worth_query_execution::facade::primary_graph::WorthQueryApplicationAuthorizationExplanationCause;
 
-#[test]
-fn exact_query_transition_lowers_into_foundational_publication_material() {
-    let profile = profile(DiagnosticRichnessProfile::Standard);
-    let identity = WorthQueryApplicationAuthorizationBoundaryIdentity {
-        locator: BoundaryArtifactLocator::new(
-            BoundaryArtifactId::new(17),
-            BoundaryArtifactField::Payload,
-        ),
-    };
-
-    let lowered = lower_boundary_material(
-        WorthQueryPublishedApplicationAuthorizationKind::ExpiredReviewRequired,
-        identity,
-        3,
-        WorthQueryApplicationAuthorizationPublicationProfile::exact(profile),
-    )
-    .unwrap();
-
-    assert_eq!(
-        boundary_receipt_category_of(lowered.boundary.payload().payload()),
-        FoundationalBoundaryArtifactCategory::Receipt
-    );
-    assert_eq!(
-        lowered.boundary.payload().payload().attested_effect_count(),
-        3
-    );
-    assert_eq!(
-        lowered.boundary.payload().target_kind(),
-        FoundationalProfileAttachmentTargetKind::BoundaryArtifact
-    );
-    assert_eq!(
-        lowered.explanation.rows()[0].code().as_str(),
-        "worth.query.elevation.expired.review-required"
-    );
-    assert_eq!(
-        lowered.provenance.freshness_posture(),
-        FoundationalBoundaryEvidenceFreshnessPosture::FreshRetained
-    );
-    assert_eq!(
-        lowered.publication_receipt.receipt_kind(),
-        FoundationalBoundaryEvidenceReceiptKind::Publication
-    );
-}
 
 #[test]
 fn closed_publication_taxonomy_preserves_every_exact_denial_family() {
@@ -125,16 +82,9 @@ fn closed_publication_taxonomy_preserves_every_exact_denial_family() {
 }
 
 #[test]
-fn successful_governed_outcomes_remain_distinct_from_denials() {
+fn field_omission_remains_partial_rather_than_denied() {
     let identity = publication_identity(22);
     let omission = materialize_field_omission_explanation(identity, exact_profile()).unwrap();
-    let review_required = materialize_explanation(
-        WorthQueryPublishedApplicationAuthorizationKind::RevokedReviewRequired,
-        identity,
-        exact_profile(),
-    )
-    .unwrap();
-
     assert_eq!(
         omission.outcome_kind(),
         FoundationalDiagnosticOutcomeKind::Partial
@@ -144,15 +94,7 @@ fn successful_governed_outcomes_remain_distinct_from_denials() {
         "worth.query.disclosure.field-omission"
     );
     assert_decision_posture(&omission.rows()[0], None);
-    assert_eq!(
-        review_required.outcome_kind(),
-        FoundationalDiagnosticOutcomeKind::Accepted
-    );
-    assert_eq!(
-        review_required.rows()[0].code().as_str(),
-        "worth.query.elevation.revoked.review-required"
-    );
-    assert_decision_posture(&review_required.rows()[0], None);
+
 }
 
 fn assert_decision_posture(
@@ -222,9 +164,8 @@ fn explicit_profile_progression_can_only_reduce_one_descriptive_family_per_stage
         ),
     );
 
-    let boundary = profile::profile_boundary(
-        WorthQueryPublishedApplicationAuthorizationKind::RevokedElevationReviewed,
-        0,
+    let boundary = profile::profile_boundary_artifact(
+        FoundationalBoundaryArtifactSurface::new((), 0),
         profile,
     )
     .unwrap();

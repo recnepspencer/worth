@@ -1,28 +1,13 @@
 use sha2::{Digest, Sha256};
 use worth_foundational::facade::{
-    boundary_evidence, boundary_receipt_category_of, BoundaryArtifactField, BoundaryArtifactId,
-    BoundaryArtifactLocator, BoundaryProfiledArtifact, FoundationalBoundaryArtifactCategory,
-    FoundationalBoundaryCategoryConstructionDenial,
-    FoundationalBoundaryEvidenceExecutedReceiptArtifact,
+    boundary_evidence, BoundaryArtifactField, BoundaryArtifactId,
+    BoundaryArtifactLocator,
     FoundationalBoundaryEvidenceFreshnessPosture, FoundationalBoundaryEvidenceProvenanceArtifact,
     FoundationalBoundaryEvidenceProvenanceConstructionDenial,
-    FoundationalBoundaryEvidenceReceiptBoundary, FoundationalBoundaryEvidenceSourceBasis,
-    FoundationalBoundaryReceiptSurface, FoundationalDiagnosticExplanationBundle,
+    FoundationalBoundaryEvidenceSourceBasis,
     FoundationalDiagnosticMaterializationDenial, FoundationalProfileProgressionDenial,
 };
 use worth_proof::TransitionOutcome;
-use worth_query_execution::facade::primary_graph::{
-    WorthQueryApplicationCommitPublicationSource, WorthQueryApprovedElevation,
-    WorthQueryElevationClosureKind, WorthQueryMandatoryReview, WorthQueryRequestedElevation,
-    WorthQueryReviewedElevation,
-};
-
-use crate::application_aftermath::WorthQueryPublishedApplicationCommitBoundaryEvidence;
-
-use super::explanation::{
-    materialize_explanation, WorthQueryPublishedApplicationAuthorizationKind,
-};
-
 pub(super) mod profile;
 #[cfg(test)]
 mod tests;
@@ -131,198 +116,10 @@ fn profile_axis(profile: worth_foundational::facade::FoundationalProfileSet) -> 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryApplicationAuthorizationPublicationDenial {
     OutcomeNotPublishable,
-    BoundaryCategory(FoundationalBoundaryCategoryConstructionDenial),
     ProfileAdmission(FoundationalProfileProgressionDenial),
     ProfileMaterialization(FoundationalProfileProgressionDenial),
     Diagnostic(FoundationalDiagnosticMaterializationDenial),
     Provenance(FoundationalBoundaryEvidenceProvenanceConstructionDenial),
-}
-
-/// Descriptive publication output. It is not an approved elevation and cannot
-/// be substituted for Query's active-use authority.
-///
-/// ```compile_fail
-/// use worth_query_execution::facade::primary_graph::WorthQueryApprovedElevation;
-/// use worth_query_publication::facade::domain_computation::
-///     WorthQueryPublishedApplicationAuthorization;
-///
-/// fn requires_query_authority(_: &WorthQueryApprovedElevation) {}
-///
-/// fn published_description_cannot_authorize(
-///     published: &WorthQueryPublishedApplicationAuthorization,
-/// ) {
-///     requires_query_authority(published);
-/// }
-/// ```
-#[derive(Debug)]
-pub struct WorthQueryPublishedApplicationAuthorization {
-    kind: WorthQueryPublishedApplicationAuthorizationKind,
-    query_boundary_evidence: WorthQueryPublishedApplicationCommitBoundaryEvidence,
-    boundary: BoundaryProfiledArtifact<FoundationalBoundaryReceiptSurface>,
-    explanation: FoundationalDiagnosticExplanationBundle,
-    provenance: FoundationalBoundaryEvidenceProvenanceArtifact,
-    publication_receipt: FoundationalBoundaryEvidenceExecutedReceiptArtifact,
-}
-
-impl WorthQueryPublishedApplicationAuthorization {
-    pub const fn kind(&self) -> WorthQueryPublishedApplicationAuthorizationKind {
-        self.kind
-    }
-
-    pub const fn query_boundary_evidence(
-        &self,
-    ) -> &WorthQueryPublishedApplicationCommitBoundaryEvidence {
-        &self.query_boundary_evidence
-    }
-
-    pub const fn boundary(&self) -> &BoundaryProfiledArtifact<FoundationalBoundaryReceiptSurface> {
-        &self.boundary
-    }
-
-    pub fn boundary_category(&self) -> FoundationalBoundaryArtifactCategory {
-        boundary_receipt_category_of(self.boundary.payload().payload())
-    }
-
-    pub const fn explanation(&self) -> &FoundationalDiagnosticExplanationBundle {
-        &self.explanation
-    }
-
-    pub const fn provenance(&self) -> &FoundationalBoundaryEvidenceProvenanceArtifact {
-        &self.provenance
-    }
-
-    pub const fn publication_receipt(
-        &self,
-    ) -> &FoundationalBoundaryEvidenceExecutedReceiptArtifact {
-        &self.publication_receipt
-    }
-}
-
-pub fn publish_requested_elevation(
-    requested: &WorthQueryRequestedElevation,
-    profile: WorthQueryApplicationAuthorizationPublicationProfile,
-) -> Result<
-    WorthQueryPublishedApplicationAuthorization,
-    WorthQueryApplicationAuthorizationPublicationDenial,
-> {
-    let source = requested.publication_source();
-    publish_transition(
-        WorthQueryPublishedApplicationAuthorizationKind::ElevationRequested,
-        &source,
-        profile,
-    )
-}
-
-pub fn publish_approved_elevation(
-    approved: &WorthQueryApprovedElevation,
-    profile: WorthQueryApplicationAuthorizationPublicationProfile,
-) -> Result<
-    WorthQueryPublishedApplicationAuthorization,
-    WorthQueryApplicationAuthorizationPublicationDenial,
-> {
-    let source = approved.publication_source();
-    publish_transition(
-        WorthQueryPublishedApplicationAuthorizationKind::ElevationApproved,
-        &source,
-        profile,
-    )
-}
-
-pub fn publish_mandatory_review(
-    review: &WorthQueryMandatoryReview,
-    profile: WorthQueryApplicationAuthorizationPublicationProfile,
-) -> Result<
-    WorthQueryPublishedApplicationAuthorization,
-    WorthQueryApplicationAuthorizationPublicationDenial,
-> {
-    let kind = match review.closure_kind() {
-        WorthQueryElevationClosureKind::Revoked => {
-            WorthQueryPublishedApplicationAuthorizationKind::RevokedReviewRequired
-        }
-        WorthQueryElevationClosureKind::Expired => {
-            WorthQueryPublishedApplicationAuthorizationKind::ExpiredReviewRequired
-        }
-    };
-    let source = review.publication_source();
-    publish_transition(kind, &source, profile)
-}
-
-pub fn publish_reviewed_elevation(
-    reviewed: &WorthQueryReviewedElevation,
-    profile: WorthQueryApplicationAuthorizationPublicationProfile,
-) -> Result<
-    WorthQueryPublishedApplicationAuthorization,
-    WorthQueryApplicationAuthorizationPublicationDenial,
-> {
-    let kind = match reviewed.closure_kind() {
-        WorthQueryElevationClosureKind::Revoked => {
-            WorthQueryPublishedApplicationAuthorizationKind::RevokedElevationReviewed
-        }
-        WorthQueryElevationClosureKind::Expired => {
-            WorthQueryPublishedApplicationAuthorizationKind::ExpiredElevationReviewed
-        }
-    };
-    let source = reviewed.publication_source();
-    publish_transition(kind, &source, profile)
-}
-
-fn publish_transition(
-    kind: WorthQueryPublishedApplicationAuthorizationKind,
-    source: &WorthQueryApplicationCommitPublicationSource,
-    profile: WorthQueryApplicationAuthorizationPublicationProfile,
-) -> Result<
-    WorthQueryPublishedApplicationAuthorization,
-    WorthQueryApplicationAuthorizationPublicationDenial,
-> {
-    let identity = WorthQueryApplicationAuthorizationBoundaryIdentity::from_closed_publication(
-        kind.diagnostic_code(),
-        &[source.emitted_effect_count().to_string()],
-        profile,
-    );
-    let lowered = lower_boundary_material(kind, identity, source.emitted_effect_count(), profile)?;
-    Ok(WorthQueryPublishedApplicationAuthorization {
-        kind,
-        query_boundary_evidence:
-            WorthQueryPublishedApplicationCommitBoundaryEvidence::from_publication_source(source),
-        boundary: lowered.boundary,
-        explanation: lowered.explanation,
-        provenance: lowered.provenance,
-        publication_receipt: lowered.publication_receipt,
-    })
-}
-
-struct WorthQueryLoweredApplicationAuthorizationPublication {
-    boundary: BoundaryProfiledArtifact<FoundationalBoundaryReceiptSurface>,
-    explanation: FoundationalDiagnosticExplanationBundle,
-    provenance: FoundationalBoundaryEvidenceProvenanceArtifact,
-    publication_receipt: FoundationalBoundaryEvidenceExecutedReceiptArtifact,
-}
-
-fn lower_boundary_material(
-    kind: WorthQueryPublishedApplicationAuthorizationKind,
-    identity: WorthQueryApplicationAuthorizationBoundaryIdentity,
-    attested_effect_count: usize,
-    profile: WorthQueryApplicationAuthorizationPublicationProfile,
-) -> Result<
-    WorthQueryLoweredApplicationAuthorizationPublication,
-    WorthQueryApplicationAuthorizationPublicationDenial,
-> {
-    let boundary = profile::profile_boundary(kind, attested_effect_count, profile)?;
-    let explanation = materialize_explanation(kind, identity, profile.materialized())
-        .map_err(WorthQueryApplicationAuthorizationPublicationDenial::Diagnostic)?;
-    let provenance = current_provenance(identity)?;
-    let publication_receipt = boundary_evidence()
-        .receipt()
-        .publication(
-            FoundationalBoundaryEvidenceReceiptBoundary::boundary_artifact(identity.locator()),
-        )
-        .with_provenance(provenance.clone());
-    Ok(WorthQueryLoweredApplicationAuthorizationPublication {
-        boundary,
-        explanation,
-        provenance,
-        publication_receipt,
-    })
 }
 
 pub(super) fn current_provenance(

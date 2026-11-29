@@ -1,5 +1,10 @@
-pub mod access_strategy;
-pub mod aggregate_identity;
+pub mod access_strategy {
+    //! Managed candidate execution; legal narrowing remains a separate verified handoff.
+    pub mod realized_footprint;
+}
+pub mod aggregate_identity {
+    pub use worth_query_execution_contracts::facade::aggregate_identity::*;
+}
 #[cfg(test)]
 pub mod aggregate_identity_layout_tests;
 pub mod aggregate_observation;
@@ -19,14 +24,30 @@ pub mod content;
 pub mod denial;
 pub mod derived_source;
 pub mod domain_refusal;
-pub mod entity_key;
+pub mod entity_key {
+    pub use worth_query_execution_contracts::facade::{
+        WorthQueryApplicationEntityKey, WorthQueryApplicationEntityKeyDenial,
+    };
+}
 pub mod entity_resolution;
-pub mod entity_resolution_denial;
+pub mod entity_resolution_denial {
+    pub use worth_query_execution_contracts::facade::{
+        WorthQueryEntityResolutionDenial, WorthQueryEntityResolutionDenialKind,
+        WorthQueryEntityResolutionRefusalKind, WorthQueryKeyedEntityOutcome,
+        WorthQueryKeyedEntityRefusal,
+    };
+}
 pub mod fact_verification_observation;
 pub mod fragment_view;
 pub mod freshness;
 pub mod handler;
-pub mod home_original_progression;
+pub mod home_original_progression {
+    //! Keep the same original and invoking request alive across physical Pending steps.
+    pub use worth_query_execution_runtime::facade::ports::{
+        continue_original, continue_original_with_cleanup, release_original,
+        ContinuedOriginalOutcome,
+    };
+}
 pub mod index_currency;
 pub mod index_refresh;
 pub mod initial_schema_denial;
@@ -37,9 +58,22 @@ pub mod ordinary_read;
 pub mod output_lineage;
 pub mod output_reuse;
 pub mod product_operation;
-pub mod program_occurrence;
-pub mod query_obligations;
-pub mod read_observation;
+pub mod program_occurrence {
+    //! Pure program activation cell and revision rendering.
+    pub mod activation_cell;
+    pub mod revision_rendering;
+    pub use activation_cell::WorthQueryProgramActivationCell;
+    pub use revision_rendering::program_revision_rendering;
+}
+pub mod query_obligations {
+    //! Query owns the strict obligation history; Store transports opaque frames.
+
+    pub mod history;
+    pub use worth_query_execution_obligations::facade::query_obligations::*;
+}
+pub mod read_observation {
+    pub use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionWork;
+}
 pub mod resolution;
 pub mod resolution_denial;
 pub mod retained_correction {
@@ -48,7 +82,13 @@ pub mod retained_correction {
 }
 pub mod root;
 pub mod root_path_selection;
-pub mod source_disclosure;
+pub mod source_disclosure {
+    //! Pure retained source-disclosure payloads.
+    pub mod inspection;
+    pub mod original;
+    pub use inspection::OriginalSourceInspectionDisclosure;
+    pub use original::OriginalSourceDisclosure;
+}
 pub mod source_facts;
 pub mod source_read_equivalence;
 pub mod source_read_verification;

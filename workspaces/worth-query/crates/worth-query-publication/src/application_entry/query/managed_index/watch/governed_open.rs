@@ -35,23 +35,6 @@ where
     {
         self.watch_with_approval(None, capability, operation, input)
     }
-    /// Opens a complete maintained Parent watch after fresh current capability admission.
-    pub fn watch_index_approved<I, Capability, Operation, Input>(
-        self,
-        approved: &WorthQueryApprovedElevation,
-        capability: ApplicationCapabilityRef<Schema, Capability>,
-        operation: ApplicationOperationRef<Schema, Operation, Input>,
-        input: Input,
-    ) -> Result<OpenedWatch<Schema, Intent::Binding, I>, WorthQueryApplicationRequestQueryDenial>
-    where
-        I: ApplicationManagedIndexBinding<Schema>,
-        Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
-        Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
-        Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent>>
-            + 'static,
-    {
-        self.watch_with_approval(Some(approved), capability, operation, input)
-    }
     fn watch_with_approval<I, Capability, Operation, Input>(
         self,
         approved: Option<&WorthQueryApprovedElevation>,

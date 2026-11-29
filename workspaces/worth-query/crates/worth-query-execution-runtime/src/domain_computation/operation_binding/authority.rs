@@ -47,7 +47,7 @@ pub struct WorthQueryExecutionBoundOperationAuthority {
     installed_domain: Arc<WorthQueryInstalledDomainExecutionAuthority>,
     graph_work_affinity: Option<WorthQueryApplicationGraphWorkAffinity>,
     application_operation_attempt:
-        Option<crate::domain_computation::authorization::WorthQueryOperationAdmissionIdentity>,
+        Option<worth_query_execution_contracts::facade::WorthQueryOperationAdmissionIdentity>,
     application_operation_slot: Option<Arc<str>>,
     application_schema_binding:
         Option<worth_query_installation::facade::ApplicationSchemaBindingIdentity>,
@@ -94,8 +94,7 @@ impl WorthQueryExecutionBoundOperationAuthority {
 
     pub const fn application_operation_attempt(
         &self,
-    ) -> Option<crate::domain_computation::authorization::WorthQueryOperationAdmissionIdentity>
-    {
+    ) -> Option<worth_query_execution_contracts::facade::WorthQueryOperationAdmissionIdentity> {
         self.application_operation_attempt
     }
 
@@ -182,7 +181,7 @@ impl WorthQueryExecutionBoundOperationAuthority {
 
     pub(crate) fn admits_convergence_contract(
         &self,
-        contract: &worth_query_admission::facade::domain_computation::WorthQueryAdmittedConvergenceContract,
+        contract: &worth_query_admission::facade::convergence_epoch::WorthQueryAdmittedConvergenceContract,
     ) -> bool {
         self.installation_runtime_ordinal == contract.runtime_ordinal()
             && self.operation_identity() == contract.operation_identity()
@@ -201,7 +200,7 @@ impl WorthQueryExecutionBoundOperationAuthority {
 
     fn convergence_evidence_contract(
         &self,
-        contract: &worth_query_admission::facade::domain_computation::WorthQueryAdmittedConvergenceContract,
+        contract: &worth_query_admission::facade::convergence_epoch::WorthQueryAdmittedConvergenceContract,
     ) -> Option<&worth_query_installation::facade::WorthQueryInstalledArtifactContractAuthority>
     {
         match contract.evidence_stage_identity() {
@@ -277,7 +276,7 @@ impl WorthQueryExecutionBoundOperationAuthority {
 
     pub(crate) fn admits_convergence_graph(
         &self,
-        contract: &worth_query_admission::facade::domain_computation::WorthQueryAdmittedConvergenceContract,
+        contract: &worth_query_admission::facade::convergence_epoch::WorthQueryAdmittedConvergenceContract,
         graph: &worth_query_installation::facade::WorthQueryInstalledGraphParticipationAuthority,
     ) -> bool {
         match contract.evidence_stage_identity() {

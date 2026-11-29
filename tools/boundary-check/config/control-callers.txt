@@ -116,6 +116,7 @@
 # Existing Relational references crossing extracted owner boundaries.
 # Daymark P4A: desktop temporal catch-up court exercises existing indeterminate-answer controls to prove live continuation preservation across fresh branch selection.
 # Recovery fixtures borrow installed advancement.
+workspaces/worth-query/crates/worth-query-execution-attempt/ workspaces/worth-query/crates/worth-query-court-decl-execution-package-archive/tests/worth_query_court_decl_execution_package_archive/domain_computation/primary_graph/output_lineage/ownership_oracle/mod.rs
 workspaces/worth-query/crates/worth-query-execution-attempt/ workspaces/worth-query/crates/worth-query-court-execution/tests/worth_query_court_execution/domain_computation/application_aftermath/recovery_handle/tests/mod.rs
 workspaces/worth-query/crates/worth-query-execution-lineage/ workspaces/worth-query/crates/worth-query-court-execution-primary-graph-application-attempt/tests/worth_query_court_execution_primary_graph_application_attempt/domain_computation/primary_graph/invariant_projection/entity_resident/mod.rs
 workspaces/worth-query/crates/worth-query-execution-runtime/ workspaces/worth-query/crates/worth-query-court-execution-convergence-epoch-fixture/tests/worth_query_court_execution_convergence_epoch_fixture/domain_computation/provider_session/graph_obligation/session_identity/tests/mod.rs

@@ -11,7 +11,13 @@ pub use cleanup_required::{
 
 use worth_query_execution_lineage::facade::domain_computation::primary_graph::application_attempt::compare_and_commit::commit_deferred;
 pub use worth_query_execution_lineage::facade::domain_computation::primary_graph::application_attempt::compare_and_commit::commit_outcome;
-pub mod commit_receipt;
+pub mod commit_receipt {
+    pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::compare_and_commit::commit_receipt::*;
+    pub mod committed_changes {
+
+        pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::compare_and_commit::commit_receipt::committed_changes::*;
+    }
+}
 use worth_query_execution_lineage::facade::domain_computation::primary_graph::application_attempt::compare_and_commit::committed_publication;
 
 pub use commit_deferred::{
@@ -38,7 +44,4 @@ pub use commit_receipt::MaterializedCommittedField;
 pub use commit_receipt::WorthQueryPendingApplicationCommitReceipt;
 
 pub use cleanup_receipt::RetainedOriginalCleanupCommit;
-#[cfg(test)]
-#[path = "mod_inline_type_budget.rs"]
-pub mod inline_type_budget;
 pub use commit_receipt::recording;

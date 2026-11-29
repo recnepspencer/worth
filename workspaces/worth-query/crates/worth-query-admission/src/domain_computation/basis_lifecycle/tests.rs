@@ -8,8 +8,6 @@ use super::{
     DeniedBasisCapabilityKind, InspectionLaneWitness, RawBasisIntent,
 };
 
-mod support_discovery;
-
 #[test]
 fn equivalent_current_head_intents_normalize_to_the_same_operation_digest() {
     let first = normalize_raw_basis_intent(
@@ -24,9 +22,6 @@ fn equivalent_current_head_intents_normalize_to_the_same_operation_digest() {
     .expect("current head should normalize again");
 
     assert_eq!(first.normalized_digest(), second.normalized_digest());
-    assert_eq!(first.counters().raw_intent_width(), 1);
-    assert_eq!(first.counters().normalized_family_count(), 1);
-    assert_eq!(first.counters().source_path_count(), 1);
 }
 
 #[test]
@@ -63,13 +58,10 @@ fn observation_eligibility_admits_and_scopes_current_head_basis() {
     .expect("current head should normalize");
     let eligibility =
         evaluate_basis_observation_eligibility(normalized).expect("observation should admit");
-    let trace_digest = eligibility.decision_trace().trace_digest().to_string();
     let capability = admit_basis_capability(eligibility);
     let scoped = scope_basis_for_observation(capability);
 
-    assert!(!trace_digest.is_empty());
     assert!(!scoped.scoped_basis_digest().is_empty());
-    assert_eq!(scoped.counters().scoped_capability_construction_count(), 1);
 }
 
 #[test]
@@ -88,7 +80,6 @@ fn branch_head_mutation_preparation_gets_a_scoped_capability() {
     let scoped = scope_basis_for_mutation_preparation(capability);
 
     assert!(!scoped.capability_digest().is_empty());
-    assert_eq!(scoped.counters().scoped_capability_construction_count(), 1);
 }
 
 #[test]
@@ -132,7 +123,6 @@ fn stale_preview_denies_before_closeout_artifacts_exist() {
         denial.denial_kind(),
         DeniedBasisCapabilityKind::PreviewDrifted
     );
-    assert_eq!(denial.counters().denied_residue_count(), 0);
 }
 
 #[test]
@@ -157,7 +147,6 @@ fn policy_mask_and_tenant_schema_mismatch_stop_at_eligibility() {
         denial.denial_kind(),
         DeniedBasisCapabilityKind::TenantMismatched
     );
-    assert_eq!(denial.counters().tenant_schema_check_count(), 1);
 }
 
 #[test]
@@ -213,7 +202,6 @@ fn current_head_subscription_declaration_gets_a_scoped_capability() {
     let scoped = scope_basis_for_subscription_declaration(capability);
 
     assert!(!scoped.scoped_basis_digest().is_empty());
-    assert_eq!(scoped.counters().scoped_capability_construction_count(), 1);
 }
 
 #[test]
@@ -280,7 +268,6 @@ fn future_neighbor_raw_intents_fail_before_eligibility_or_defer_with_zero_residu
         denial.denial_kind(),
         DeniedBasisCapabilityKind::DurableOverclaim
     );
-    assert_eq!(denial.counters().denied_residue_count(), 0);
 }
 
 #[test]
@@ -293,12 +280,48 @@ fn advisory_basis_shape_cannot_be_silently_promoted_to_admitted_capability() {
         <InspectionLaneWitness as BasisOperationLane>::lane_name(),
     )
     .expect("preview-derived basis should normalize");
-    let advisory = evaluate_basis_inspection_advisory_eligibility(normalized.clone())
+    let _advisory = evaluate_basis_inspection_advisory_eligibility(normalized.clone())
         .expect("preview-derived inspection is advisory");
     let denial = evaluate_basis_inspection_eligibility(normalized)
         .expect_err("advisory support must not become admitted automatically");
 
-    assert!(!advisory.decision_trace().trace_digest().is_empty());
+    assert_eq!(
+        denial.denial_kind(),
+        DeniedBasisCapabilityKind::OperationIneligible
+    );
+}
+
+#[test]
+fn deferred_effect_authoring_lane_produces_real_deferred_basis_proof() {
+    let store_backed = normalize_raw_basis_intent(
+        RawBasisIntent::StoreBacked {
+            store_basis_identity: "store-effect-authoring".to_string(),
+        },
+        "effect_authoring",
+    )
+    .expect("store-backed effect authoring basis should normalize");
+    let deferred = super::evaluate_basis_effect_authoring_deferred_eligibility(store_backed)
+        .expect("store-backed effect authoring should return deferred proof");
+
+    assert_eq!(deferred.normalized().family(), super::BasisFamily::StoreBacked);
+    assert_eq!(
+        deferred.denial_kind(),
+        DeniedBasisCapabilityKind::StoreBackedDeferred
+    );
+}
+
+#[test]
+fn branch_head_cannot_enter_materialization() {
+    let normalized = normalize_raw_basis_intent(
+        RawBasisIntent::BranchHead {
+            branch_identity: "branch-support".to_string(),
+            accessible: true,
+        },
+        "materialization",
+    )
+    .expect("branch head should normalize before lane denial");
+    let denial = super::evaluate_basis_materialization_eligibility(normalized)
+        .expect_err("branch head cannot materialize");
     assert_eq!(
         denial.denial_kind(),
         DeniedBasisCapabilityKind::OperationIneligible

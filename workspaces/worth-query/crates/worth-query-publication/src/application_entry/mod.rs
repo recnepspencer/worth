@@ -238,7 +238,7 @@ pub use workflow::{
     WorthQueryWorkflowOperationOwnerPosture, WorthQueryWorkflowOperationRecoveryDenial,
     WorthQueryWorkflowOperationRecoveryPreparationDenial,
     WorthQueryWorkflowProposalPreparationDenial, WorthQueryWorkflowProposalPreparationDenialKind,
-    WorthQueryWorkflowProposalRequest, WorthQueryWorkflowSuccessionBindingDenial,
+    WorthQueryWorkflowProposalRequest,
 };
 pub use worth_query_execution::facade::primary_graph::WorthQueryApplicationQueryBatchResourceDenial;
 #[cfg(test)]

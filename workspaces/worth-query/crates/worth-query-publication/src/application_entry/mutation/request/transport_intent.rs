@@ -13,12 +13,4 @@ where
         self.transport_intent = Some(intent);
         self
     }
-
-    /// Includes the transport's admitted stable intent in the co-committed
-    /// binding. Request IDs, current basis observations and live session IDs
-    /// must not participate. The typed input and operation remain bound too.
-    pub fn with_transport_intent(mut self, intent: [u8; 32]) -> Self {
-        self.transport_intent = Some(intent);
-        self
-    }
 }

@@ -8,15 +8,17 @@ use serde::{Deserialize, Serialize};
 
 mod elevation;
 pub use elevation::{
-    BankUserNodeElevationApprovalOutcome, BankUserNodeElevationApprovalRequest,
-    BankUserNodeElevationRequest, BankUserNodeElevationRequestOutcome,
-    BankUserNodeElevationRevocationOutcome, BankUserNodeElevationRevocationRequest,
-    BankUserNodeMandatoryReviewOutcome, BankUserNodeMandatoryReviewRequest,
+    BankUserNodeElevationApprovalOutcome, BankUserNodeElevationRequestOutcome,
+    BankUserNodeElevationRevocationOutcome, BankUserNodeMandatoryReviewOutcome,
+};
+pub(crate) use elevation::{
+    BankUserNodeElevationApprovalRequest, BankUserNodeElevationRequest,
+    BankUserNodeElevationRevocationRequest, BankUserNodeMandatoryReviewRequest,
 };
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct BankUserNodeAccountSummaryRequest {
+pub(crate) struct BankUserNodeAccountSummaryRequest {
     pub request_id: String,
     pub controls: BankHttpRequestControls,
     pub account: String,
@@ -24,7 +26,7 @@ pub struct BankUserNodeAccountSummaryRequest {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct BankUserNodeAccountActivityStreamRequest {
+pub(crate) struct BankUserNodeAccountActivityStreamRequest {
     pub request_id: String,
     pub controls: BankHttpRequestControls,
     pub account: String,
@@ -33,7 +35,7 @@ pub struct BankUserNodeAccountActivityStreamRequest {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct BankUserNodeAccountActivityPageRequest {
+pub(crate) struct BankUserNodeAccountActivityPageRequest {
     pub request_id: String,
     pub controls: BankHttpRequestControls,
     pub account: String,
@@ -41,7 +43,7 @@ pub struct BankUserNodeAccountActivityPageRequest {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct BankUserNodeAccountActivityResumeRequest {
+pub(crate) struct BankUserNodeAccountActivityResumeRequest {
     pub request_id: String,
     pub controls: BankHttpRequestControls,
     pub account: String,
@@ -50,7 +52,7 @@ pub struct BankUserNodeAccountActivityResumeRequest {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, tag = "command", rename_all = "snake_case")]
-pub enum BankUserNodeMutationRequest {
+pub(crate) enum BankUserNodeMutationRequest {
     Create {
         request_id: String,
         custody_id: String,
@@ -93,7 +95,7 @@ pub enum BankUserNodeMutationRequest {
 }
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct BankUserNodeEstateNotificationRequest {
+pub(crate) struct BankUserNodeEstateNotificationRequest {
     pub request_id: String,
     pub controls: BankHttpEffectControls,
     pub idempotency_key: String,
@@ -104,7 +106,7 @@ pub struct BankUserNodeEstateNotificationRequest {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct BankUserNodeRecoveryRequest {
+pub(crate) struct BankUserNodeRecoveryRequest {
     pub request_id: String,
     pub controls: BankHttpEffectControls,
     pub recovery: String,
@@ -112,7 +114,7 @@ pub struct BankUserNodeRecoveryRequest {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct BankUserNodeEstateDisbursementRequest {
+pub(crate) struct BankUserNodeEstateDisbursementRequest {
     pub request_id: String,
     pub controls: BankHttpEffectControls,
     pub idempotency_key: String,
@@ -221,7 +223,7 @@ pub enum BankUserNodeRecoverySafeRetryOutcome {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "node_outcome", rename_all = "snake_case")]
-pub enum BankUserNodeEstateDisbursementOutcome {
+pub(crate) enum BankUserNodeEstateDisbursementOutcome {
     Forwarded {
         response: BankHttpEstateDisbursementOutcome,
     },

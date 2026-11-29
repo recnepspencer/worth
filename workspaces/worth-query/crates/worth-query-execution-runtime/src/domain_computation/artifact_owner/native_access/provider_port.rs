@@ -9,13 +9,11 @@ use super::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryArtifactProviderAccessDenial {
     Unsupported,
-    SessionMismatch,
     LayoutMismatch,
     AlignmentMismatch,
     BoundsExceeded,
     ShapeMismatch,
     NoProgress,
-    Failed,
 }
 
 pub struct WorthQueryArtifactProviderBorrowedBatch<'a> {

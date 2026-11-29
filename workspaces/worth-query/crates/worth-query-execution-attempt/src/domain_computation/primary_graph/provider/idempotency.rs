@@ -290,7 +290,6 @@ fn pending_publication_denial(
         | Kind::IndexMaintenanceBudgetExceeded
         | Kind::IndexGenerationIdentityExhausted
         | Kind::ProviderIdentityMismatch
-        | Kind::ProviderGenerationMismatch
         | Kind::SessionProtocolUnsupported
         | Kind::ProviderRejected
         | Kind::ProviderPanicked

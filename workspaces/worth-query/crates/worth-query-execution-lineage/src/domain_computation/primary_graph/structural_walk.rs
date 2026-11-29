@@ -9,7 +9,9 @@ pub mod dependencies;
 pub mod support;
 pub use dependencies::StructuralWalkDependencies;
 pub mod key;
-pub mod memory;
+pub mod memory {
+    pub use worth_query_execution_contracts::facade::structural_walk_memory::*;
+}
 pub mod read;
 pub use key::StructuralWalkKey;
 pub(crate) use read::BoundedWalkStop;

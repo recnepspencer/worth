@@ -4,7 +4,8 @@ use std::num::NonZeroUsize;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{BankUserNode, BankUserNodeBinding, BankUserNodeConfiguration};
+use crate::configuration::BankUserNodeConfiguration;
+use crate::server::{BankUserNode, BankUserNodeBinding};
 
 #[derive(Deserialize)]
 struct ProcessConfiguration {

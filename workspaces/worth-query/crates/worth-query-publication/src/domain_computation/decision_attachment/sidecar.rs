@@ -193,18 +193,6 @@ impl WorthQueryDomainEvidenceSidecar {
         self
     }
 
-    pub fn decision_record_slice(&self) -> Option<&[WorthQueryDecisionRecord]> {
-        self.decision_records.as_deref()
-    }
-
-    pub fn candidate_record_slice(&self) -> Option<&[WorthQueryCandidateRecord]> {
-        self.candidate_records.as_deref()
-    }
-
-    pub fn transformation_record_slice(&self) -> Option<&[WorthQueryTransformationRecord]> {
-        self.transformation_records.as_deref()
-    }
-
     pub(crate) fn into_parts(
         self,
     ) -> (

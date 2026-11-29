@@ -10,25 +10,14 @@ mod server;
 mod session;
 
 #[path = "cold_certification.rs"]
-pub mod cold_certification_for_test;
+pub(crate) mod cold_certification_for_test;
 
-pub use configuration::{
-    BankUserNodeConfiguration, BankUserNodeConfigurationBuilder, BankUserNodeConfigurationError,
-};
 pub use process::run as run_bank_user_node_process;
 pub use protocol::{
-    BankUserNodeAccountActivityPageOutcome, BankUserNodeAccountActivityPageRequest,
-    BankUserNodeAccountActivityResumeRequest, BankUserNodeAccountActivityStreamRequest,
-    BankUserNodeAccountSummaryOutcome, BankUserNodeAccountSummaryRequest,
-    BankUserNodeAuthorizationOutcome,
-    BankUserNodeDenial, BankUserNodeDenialKind, BankUserNodeElevationApprovalOutcome,
-    BankUserNodeElevationApprovalRequest, BankUserNodeElevationRequest,
-    BankUserNodeElevationRequestOutcome, BankUserNodeElevationRevocationOutcome,
-    BankUserNodeElevationRevocationRequest, BankUserNodeEstateDisbursementOutcome,
-    BankUserNodeEstateDisbursementRequest, BankUserNodeEstateNotificationOutcome,
-    BankUserNodeEstateNotificationRequest, BankUserNodeMandatoryReviewOutcome,
-    BankUserNodeMandatoryReviewRequest, BankUserNodeMutationOutcome, BankUserNodeMutationRequest,
-    BankUserNodeRecoveryInspectionOutcome, BankUserNodeRecoveryRequest,
-    BankUserNodeRecoverySafeRetryOutcome,
+    BankUserNodeAccountActivityPageOutcome, BankUserNodeAccountSummaryOutcome,
+    BankUserNodeAuthorizationOutcome, BankUserNodeDenial, BankUserNodeDenialKind,
+    BankUserNodeElevationApprovalOutcome, BankUserNodeElevationRequestOutcome,
+    BankUserNodeElevationRevocationOutcome, BankUserNodeEstateNotificationOutcome,
+    BankUserNodeMandatoryReviewOutcome, BankUserNodeMutationOutcome,
+    BankUserNodeRecoveryInspectionOutcome, BankUserNodeRecoverySafeRetryOutcome,
 };
-pub use server::{BankUserNode, BankUserNodeBinding, BankUserNodeInstallError};

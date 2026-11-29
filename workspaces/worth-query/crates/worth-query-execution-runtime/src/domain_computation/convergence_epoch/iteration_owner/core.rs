@@ -5,7 +5,7 @@ mod report_history;
 
 use std::sync::Arc;
 
-use worth_query_admission::facade::domain_computation::WorthQueryAdmittedConvergenceContract;
+use worth_query_admission::facade::convergence_epoch::WorthQueryAdmittedConvergenceContract;
 
 use crate::execution_digest::hash_parts;
 

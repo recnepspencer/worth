@@ -7,7 +7,6 @@ pub(crate) use worth_query_execution_foundation::facade::domain_computation::{
 };
 
 pub(crate) mod artifact_owner;
-pub(crate) mod authorization;
 pub(crate) mod convergence_epoch;
 pub(crate) mod domain_evidence_binding;
 pub(crate) mod execution_resource_attempt;

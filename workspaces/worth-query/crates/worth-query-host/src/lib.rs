@@ -351,6 +351,8 @@
 //! let forged = WorthQueryDependentPairReadContext::new();
 //! ```
 
+#![doc = include_str!("../../../docs/execution/storage-retention.md")]
+
 mod access_fragment_contract;
 mod application_home;
 mod audit;
@@ -383,7 +385,6 @@ mod session_contract;
 mod shared_access;
 mod source_custody;
 mod source_custody_contract;
-mod storage_retention_contract;
 mod temporal_contribution;
 mod workflow_actor_contract;
 mod workflow_owner_contract;

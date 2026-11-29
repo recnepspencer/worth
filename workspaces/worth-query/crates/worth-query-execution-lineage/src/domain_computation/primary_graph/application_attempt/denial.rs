@@ -1,5 +1,7 @@
 //! Owned application-attempt refusals and their original causes.
-pub mod kind;
+pub mod kind {
+    pub use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+}
 pub use kind::WorthQueryApplicationAttemptDenialKind;
 
 /// A typed refusal of an application attempt before commit, with the subject it
@@ -261,6 +263,3 @@ pub mod managed_index;
 pub mod decision_read_set;
 
 mod court_doors_for_test;
-#[cfg(test)]
-#[path = "denial_inline_type_budget.rs"]
-pub mod inline_type_budget;

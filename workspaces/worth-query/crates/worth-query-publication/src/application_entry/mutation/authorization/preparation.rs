@@ -93,7 +93,6 @@ where
             .map(|pending| pending.bound_source()),
         workflow_transition: request.workflow_transition_identity,
         workflow_birth: request.workflow_birth_identity,
-        workflow_succession: request.workflow_succession_identity,
     };
     let idempotency = extension
         .apply(WorthQueryApplicationIdempotencyBinding::for_mutation_identities(identities));

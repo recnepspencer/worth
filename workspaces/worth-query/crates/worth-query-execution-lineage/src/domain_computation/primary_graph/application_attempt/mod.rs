@@ -25,7 +25,13 @@ pub mod dependency_identity {
     pub mod output_postcondition;
     pub use content_tree::FactContent;
 }
-pub mod effect_program;
+pub mod effect_program {
+    pub mod model;
+    pub mod output_correspondence;
+
+    pub use model::*;
+    pub use output_correspondence::*;
+}
 pub mod fact;
 pub mod idempotency;
 pub mod idempotency_resolution {
@@ -37,7 +43,11 @@ pub mod idempotency_resolution {
 }
 pub mod observation;
 pub mod output_field_capture;
-pub mod signed_creation;
+pub mod signed_creation {
+    //! Published certified subject decoding for signed creation observations.
+    pub mod published_subject;
+    pub use published_subject::PublishedCertifiedSubject;
+}
 pub mod snapshot_lease;
 pub mod provider_execution {
     pub mod external_dispatch {

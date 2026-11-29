@@ -9,11 +9,10 @@ use worth_query_host::facade::admission::authenticated_principal::{
     WorthQueryCancellationSource, WorthQueryRequestScope,
 };
 
-use crate::{
-    BankUserNode, BankUserNodeBinding, BankUserNodeConfiguration, BankUserNodeInstallError,
-};
+use crate::configuration::BankUserNodeConfiguration;
+use crate::server::{BankUserNode, BankUserNodeBinding, BankUserNodeInstallError};
 
-pub async fn install_for_test(
+pub(crate) async fn install_for_test(
     binding: BankUserNodeBinding,
     configuration: BankUserNodeConfiguration,
     external_redirect_url: String,

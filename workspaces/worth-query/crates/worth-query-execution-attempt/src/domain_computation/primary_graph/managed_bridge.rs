@@ -13,8 +13,14 @@ use worth_runtime_bridge::facade::{
 };
 
 pub mod causal_reporting;
-pub mod conditional_execution;
-pub mod conditional_owner;
+pub mod conditional_execution {
+    pub use worth_query_execution_contracts::facade::ConditionalExecutionOwner;
+}
+pub mod conditional_owner {
+    pub use worth_query_execution_contracts::facade::{
+        ConditionalOwner, ConditionalOwnerObservation,
+    };
+}
 pub mod home_definition;
 pub mod home_retirement;
 pub mod installed_custody;

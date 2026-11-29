@@ -77,7 +77,6 @@ pub enum WorthQueryProviderSessionDenialKind {
     IndexMaintenanceBudgetExceeded,
     IndexGenerationIdentityExhausted,
     ProviderIdentityMismatch,
-    ProviderGenerationMismatch,
     SessionProtocolUnsupported,
     AllocationDenied,
     ProviderRejected,

@@ -12,7 +12,13 @@ pub use path_links::PreparedBodyPathLinks;
 pub mod reference_input;
 pub mod requirement;
 pub mod retirement;
-pub mod reuse;
+pub mod reuse {
+    //! A decision seals complete-content comparison; candidate construction never rereads it.
+    pub enum CreationDisposition {
+        Create,
+        Reuse,
+    }
+}
 pub use children::PreparedBodyChildren;
 pub use reuse::CreationDisposition;
 pub mod selection;

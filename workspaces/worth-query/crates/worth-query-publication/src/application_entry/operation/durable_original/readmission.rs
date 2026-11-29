@@ -36,7 +36,7 @@ impl WorthQueryOriginalOperation {
         Ok(description)
     }
 
-    /// Recover an unpinned original. Source-bound originals require `readmit_from_query`.
+    /// Recover an unpinned original. Rejects source-bound originals.
     pub fn readmit<S, B, P, A>(
         identity: ProgramSupportObligationIdentity,
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
@@ -57,56 +57,6 @@ impl WorthQueryOriginalOperation {
         if source.is_some() {
             return Err(WorthQueryOriginalOperationDenial::OwnershipMaterialUnavailable);
         }
-        Ok(description)
-    }
-    /// Recreate the exact observed source through its installed query and original basis.
-    pub fn readmit_from_query<S, B, P, A, Q>(
-        identity: ProgramSupportObligationIdentity,
-        request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
-        runtime: &WorthQueryProgramApplicationRuntime<S, P>,
-        bounds: ValueDecodeBounds,
-    ) -> Result<Description<S, B>, WorthQueryOriginalOperationDenial>
-    where
-        S: ApplicationSchema + 'static,
-        B: ApplicationMutationBinding<S>,
-        P: ApplicationProgramDefinition<S>,
-        A: ApplicationAction<S, B>,
-        B::Input:
-            serde::Serialize + serde::de::DeserializeOwned + ApplicationMutationInputScope<S, B>,
-        B::IdempotencyKey: serde::de::DeserializeOwned,
-        Q: ApplicationQueryBinding<
-            S,
-            Query = super::super::descriptor::SourceQuery<S, Captured<S, B>>,
-        >,
-        <Q::ResultBinding as ApplicationStructuredValueBinding>::Value:
-            WorthQueryApplicationProjection<S, Q::Query> + 'static,
-    {
-        let (mut description, source) =
-            decode::<S, B, P, A, _>(identity, request, runtime, bounds, Captured::new)?;
-        let source =
-            source.ok_or(WorthQueryOriginalOperationDenial::OwnershipMaterialUnavailable)?;
-        use crate::application_entry::mutation::request::WorthQueryMutationExpectedSource;
-        use worth_query_execution::publication_boundary::original_operation::WorthQueryReadmittedOriginalSource;
-        let recovered = request
-            .application
-            .with_application_advancement(request.scope, |phase| {
-                request.application.readmit_original_operation_source::<Q>(
-                    &phase,
-                    &worth_query_execution::publication_boundary::program_publication_access(),
-                    request.principal,
-                    request.scope,
-                    &source,
-                )
-            })
-            .map_err(WorthQueryOriginalOperationDenial::Execution)??;
-        description.source = Some(match recovered {
-            WorthQueryReadmittedOriginalSource::Row(row) => {
-                WorthQueryMutationExpectedSource::Row(row)
-            }
-            WorthQueryReadmittedOriginalSource::ResultSet(set) => {
-                WorthQueryMutationExpectedSource::ResultSet(set)
-            }
-        });
         Ok(description)
     }
 }

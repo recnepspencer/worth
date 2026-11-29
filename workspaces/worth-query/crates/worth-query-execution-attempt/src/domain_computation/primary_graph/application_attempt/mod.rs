@@ -28,8 +28,13 @@ pub mod elevation_lifecycle_emission;
 pub mod elevation_lifecycle_facts;
 pub mod elevation_request_outcome;
 pub mod elevation_request_program;
-pub mod fact;
-pub mod idempotency;
+pub mod fact {
+    pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::fact::*;
+    pub mod source_read_authorization;
+}
+pub mod idempotency {
+    pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::idempotency::*;
+}
 pub mod mandatory_review_outcome;
 pub mod mandatory_review_program;
 pub use observation::observe_aspect_presence;

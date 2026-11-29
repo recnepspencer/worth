@@ -52,7 +52,6 @@ fn lineage_owned_carriers_stay_within_declared_inline_ceilings() {
     );
     crate::domain_computation::primary_graph::application_attempt::compare_and_commit::commit_outcome::inline_type_budget::collect(&mut census);
     crate::domain_computation::primary_graph::application_attempt::compare_and_commit::commit_receipt::inline_type_budget::collect(&mut census);
-    crate::domain_computation::primary_graph::application_attempt::denial::inline_type_budget::collect(&mut census);
     crate::domain_computation::primary_graph::application_attempt::idempotency::inline_type_budget::collect(&mut census);
     crate::domain_computation::primary_graph::application_contribution::computation::inline_type_budget::collect(&mut census);
     crate::domain_computation::primary_graph::application_contribution::producer::demand::denial::inline_type_budget::collect(&mut census);

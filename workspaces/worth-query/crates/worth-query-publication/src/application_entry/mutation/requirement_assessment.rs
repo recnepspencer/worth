@@ -1,17 +1,15 @@
 //! Authorized read-only assessment of an installed body's own requirements.
 mod source;
 use worth_query_declaration::facade::application_operation::{
-    ApplicationCapabilityMutationBinding, ApplicationMutationBinding, ApplicationMutationIntent,
-    ApplicationMutationScopeBinding, ApplicationMutationScopeResolution,
+    ApplicationMutationBinding, ApplicationMutationIntent, ApplicationMutationScopeBinding,
+    ApplicationMutationScopeResolution,
 };
 use worth_query_declaration::facade::application_program::ApplicationProgramDefinition;
-use worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase;
 use worth_query_execution::facade::application_installation::{
     WorthQueryProgramApplicationRuntime, WorthQueryProgramOwner,
 };
 use worth_query_execution::facade::primary_graph::{
-    WorthQueryAdmittedApplicationOperation, WorthQueryApplicationInvariantProjectionAuthority,
-    WorthQueryOperationBodyAssessmentDenial, WorthQuerySelectedProductOperation,
+    WorthQueryAdmittedApplicationOperation, WorthQueryApplicationInvariantProjectionAuthority, WorthQueryOperationBodyAssessmentDenial,
 };
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -53,56 +51,9 @@ where
         >,
 {
     pub fn assess_current_body_requirements<Program>(
-        self,
-        program: &WorthQueryProgramApplicationRuntime<Schema, Program>,
-        projection: &WorthQueryApplicationInvariantProjectionAuthority<Schema>,
-    ) -> Result<
-        WorthQueryCurrentBodyRequirementAssessment,
-        WorthQueryCurrentBodyRequirementAssessmentDenial,
-    >
-    where
-        Program: ApplicationProgramDefinition<Schema>,
-    {
-        self.assess_body_requirements_with(
-            program,
-            projection,
-            super::authorization::admit_for_assessment_selected,
-        )
-    }
-
-    /// Inspects requirements with fresh capability authorization but no mutation,
-    /// idempotency identity or workflow occurrence consumption. Findings are descriptive.
-    pub fn assess_current_capability_body_requirements<Program>(
-        self,
-        program: &WorthQueryProgramApplicationRuntime<Schema, Program>,
-        projection: &WorthQueryApplicationInvariantProjectionAuthority<Schema>,
-    ) -> Result<WorthQueryCurrentBodyRequirementAssessment, WorthQueryCurrentBodyRequirementAssessmentDenial>
-    where
-        Program: ApplicationProgramDefinition<Schema>,
-        Intent::Binding: ApplicationCapabilityMutationBinding<Schema>,
-        <Intent::Binding as ApplicationMutationBinding<Schema>>::Input: Clone + worth_query_declaration::facade::application_capability::ApplicationCapabilityRequest<
-            Schema, <Intent::Binding as ApplicationCapabilityMutationBinding<Schema>>::Capability,
-            Scope = <<Intent::Binding as ApplicationMutationBinding<Schema>>::ScopeBinding as ApplicationMutationScopeBinding<Schema>>::Scope>,
-{
-        self.assess_body_requirements_with(
-            program,
-            projection,
-            super::authorization::admit_capability_for_assessment,
-        )
-    }
-
-    fn assess_body_requirements_with<Program>(
         mut self,
         program: &WorthQueryProgramApplicationRuntime<Schema, Program>,
         projection: &WorthQueryApplicationInvariantProjectionAuthority<Schema>,
-        authorize: impl FnOnce(
-            &WorthQueryAdvancementPhase<'_>,
-            &mut Self,
-            &WorthQuerySelectedProductOperation<'_, Schema>,
-        ) -> Result<
-            Admission<Schema, Intent>,
-            WorthQueryApplicationRequestMutationDenial,
-        >,
     ) -> Result<
         WorthQueryCurrentBodyRequirementAssessment,
         WorthQueryCurrentBodyRequirementAssessmentDenial,
@@ -151,8 +102,10 @@ where
                             WorthQueryApplicationRequestMutationDenial::BindingInstallation(denial),
                         )
                     })?;
-                let mut admission = authorize(&phase, &mut self, &selected)
-                    .map_err(WorthQueryCurrentBodyRequirementAssessmentDenial::Request)?;
+                let mut admission = super::authorization::admit_for_assessment_selected(
+                    &phase, &mut self, &selected,
+                )
+                .map_err(WorthQueryCurrentBodyRequirementAssessmentDenial::Request)?;
                 source::bind(&phase, &mut self, &mut admission)
                     .map_err(WorthQueryCurrentBodyRequirementAssessmentDenial::Request)?;
                 let findings = application

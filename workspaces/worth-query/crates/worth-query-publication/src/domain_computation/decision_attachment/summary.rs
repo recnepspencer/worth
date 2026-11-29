@@ -23,11 +23,6 @@ impl WorthQueryStructuralCounterObservation {
         }
     }
 
-    pub fn with_provider_certification(mut self, identity: impl Into<String>) -> Self {
-        self.provider_certification = Some(identity.into());
-        self
-    }
-
     pub fn name(&self) -> &FoundationalPerformanceCounterName {
         &self.name
     }

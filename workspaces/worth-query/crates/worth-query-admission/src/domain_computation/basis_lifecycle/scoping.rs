@@ -1,7 +1,6 @@
 use crate::admission_digest::hash_parts;
 
 use super::admitted_capability::AdmittedBasisCapability;
-use super::counters::BasisEligibilityCounters;
 use super::lanes::{
     BasisOperationLane, CertificationLaneWitness, InspectionLaneWitness,
     MaterializationLaneWitness, MutationPreparationLaneWitness, ObservationLaneWitness,
@@ -26,7 +25,6 @@ macro_rules! scoped_basis {
             capability_digest: String,
             expected_lower_runtime_binding_digest: Option<String>,
             scoped_basis_digest: String,
-            counters: BasisEligibilityCounters,
         }
 
         impl $name {
@@ -47,7 +45,6 @@ macro_rules! scoped_basis {
                         .lower_runtime_binding_digest()
                         .map(str::to_string),
                     scoped_basis_digest,
-                    counters: BasisEligibilityCounters::scoped_capability(),
                 }
             }
 
@@ -75,9 +72,6 @@ macro_rules! scoped_basis {
                 &self.scoped_basis_digest
             }
 
-            pub fn counters(&self) -> &BasisEligibilityCounters {
-                &self.counters
-            }
         }
     };
 }
@@ -92,9 +86,6 @@ scoped_basis!(
 );
 scoped_basis!(
     /// An admitted basis scoped to the replay lane, for certification replay.
-    ///
-    /// You get one from `BasisLifecycleIntentDraft::replay` once the basis is
-    /// admitted for replay.
     ScopedReplayBasis
 );
 scoped_basis!(
@@ -191,7 +182,6 @@ pub fn activate_subscription_basis(
             .expected_lower_runtime_binding_digest
             .clone(),
         scoped_basis_digest,
-        counters: BasisEligibilityCounters::scoped_capability(),
     }
 }
 

@@ -75,21 +75,23 @@ fn evidence_identity_empty_sequences_do_not_collapse_with_omitted_fields() {
 
 #[test]
 fn evidence_identity_scope_stays_part_of_the_public_identity_contract() {
-    let left = worth_query_evidence_identity(WorthQueryEvidenceScope::PreviewIntentAdmission)
-        .field_value(WorthQueryEvidenceTag::new("input_digest"), "input:v1")
-        .seal()
-        .expect("bounded evidence fixture");
-    let right = worth_query_evidence_identity(WorthQueryEvidenceScope::PreviewIntentReceipt)
-        .field_value(WorthQueryEvidenceTag::new("input_digest"), "input:v1")
-        .seal()
-        .expect("bounded evidence fixture");
+    let left =
+        worth_query_evidence_identity(WorthQueryEvidenceScope::CausalInspectionAdmissionDecision)
+            .field_value(WorthQueryEvidenceTag::new("input_digest"), "input:v1")
+            .seal()
+            .expect("bounded evidence fixture");
+    let right =
+        worth_query_evidence_identity(WorthQueryEvidenceScope::CausalInspectionAdmissionReceipt)
+            .field_value(WorthQueryEvidenceTag::new("input_digest"), "input:v1")
+            .seal()
+            .expect("bounded evidence fixture");
 
     assert_ne!(left.as_str(), right.as_str());
 }
 
 #[test]
 fn evidence_identity_keeps_explicit_scheme_metadata() {
-    let identity = worth_query_evidence_identity(WorthQueryEvidenceScope::RuntimeStateSnapshot)
+    let identity = worth_query_evidence_identity(WorthQueryEvidenceScope::CausalObservationAnchor)
         .field_shape(WorthQueryEvidenceTag::new("state_kind"), "ready")
         .seal()
         .expect("bounded evidence fixture");
@@ -108,14 +110,14 @@ fn evidence_identity_keeps_explicit_scheme_metadata() {
 #[test]
 fn evidence_identity_cross_scheme_comparison_fails_typed() {
     let left = worth_query_evidence_identity_with_scheme(
-        WorthQueryEvidenceScope::RuntimeStateSnapshot,
+        WorthQueryEvidenceScope::CausalObservationAnchor,
         WorthQueryEvidenceIdentityScheme::V1,
     )
     .field_shape(WorthQueryEvidenceTag::new("state_kind"), "ready")
     .seal()
     .expect("bounded evidence fixture");
     let right = worth_query_evidence_identity_with_scheme(
-        WorthQueryEvidenceScope::RuntimeStateSnapshot,
+        WorthQueryEvidenceScope::CausalObservationAnchor,
         WorthQueryEvidenceIdentityScheme::V2,
     )
     .field_shape(WorthQueryEvidenceTag::new("state_kind"), "ready")
@@ -133,24 +135,26 @@ fn evidence_identity_cross_scheme_comparison_fails_typed() {
 
 #[test]
 fn evidence_identity_typed_scalar_helpers_preserve_canonical_distinctions() {
-    let left = worth_query_evidence_identity(WorthQueryEvidenceScope::RuntimePublicSupportMatrix)
-        .field_bool(WorthQueryEvidenceTag::new("parallel_api_forbidden"), true)
-        .field_usize(WorthQueryEvidenceTag::new("stable_row_count"), 4)
-        .seal()
-        .expect("bounded evidence fixture");
-    let same = worth_query_evidence_identity(WorthQueryEvidenceScope::RuntimePublicSupportMatrix)
-        .field_bool(WorthQueryEvidenceTag::new("parallel_api_forbidden"), true)
-        .field_usize(WorthQueryEvidenceTag::new("stable_row_count"), 4)
-        .seal()
-        .expect("bounded evidence fixture");
+    let left =
+        worth_query_evidence_identity(WorthQueryEvidenceScope::CausalInspectionAdmissionCounters)
+            .field_bool(WorthQueryEvidenceTag::new("parallel_api_forbidden"), true)
+            .field_usize(WorthQueryEvidenceTag::new("stable_row_count"), 4)
+            .seal()
+            .expect("bounded evidence fixture");
+    let same =
+        worth_query_evidence_identity(WorthQueryEvidenceScope::CausalInspectionAdmissionCounters)
+            .field_bool(WorthQueryEvidenceTag::new("parallel_api_forbidden"), true)
+            .field_usize(WorthQueryEvidenceTag::new("stable_row_count"), 4)
+            .seal()
+            .expect("bounded evidence fixture");
     let changed_bool =
-        worth_query_evidence_identity(WorthQueryEvidenceScope::RuntimePublicSupportMatrix)
+        worth_query_evidence_identity(WorthQueryEvidenceScope::CausalInspectionAdmissionCounters)
             .field_bool(WorthQueryEvidenceTag::new("parallel_api_forbidden"), false)
             .field_usize(WorthQueryEvidenceTag::new("stable_row_count"), 4)
             .seal()
             .expect("bounded evidence fixture");
     let changed_count =
-        worth_query_evidence_identity(WorthQueryEvidenceScope::RuntimePublicSupportMatrix)
+        worth_query_evidence_identity(WorthQueryEvidenceScope::CausalInspectionAdmissionCounters)
             .field_bool(WorthQueryEvidenceTag::new("parallel_api_forbidden"), true)
             .field_usize(WorthQueryEvidenceTag::new("stable_row_count"), 5)
             .seal()
@@ -163,11 +167,12 @@ fn evidence_identity_typed_scalar_helpers_preserve_canonical_distinctions() {
 
 #[test]
 fn evidence_identity_exports_explicit_bridge_boundary_categories() {
-    let identity = worth_query_evidence_identity(WorthQueryEvidenceScope::EffectIntentReceipt)
-        .field_shape(WorthQueryEvidenceTag::new("role"), "signal-routing")
-        .field_value(WorthQueryEvidenceTag::new("receipt"), "receipt:v1")
-        .seal()
-        .expect("bounded evidence fixture");
+    let identity =
+        worth_query_evidence_identity(WorthQueryEvidenceScope::CausalEvidenceReferenceReceipt)
+            .field_shape(WorthQueryEvidenceTag::new("role"), "signal-routing")
+            .field_value(WorthQueryEvidenceTag::new("receipt"), "receipt:v1")
+            .seal()
+            .expect("bounded evidence fixture");
 
     let external = identity.bridge_external_identity_evidence();
     let query_evidence = identity.bridge_evidence_identity();
@@ -184,21 +189,18 @@ fn evidence_identity_exports_explicit_bridge_boundary_categories() {
 
 #[test]
 fn operational_keys_preserve_identity_without_exposing_terminal_text() {
-    let left =
-        worth_query_evidence_identity(WorthQueryEvidenceScope::ProjectionConsumptionIdentity)
-            .field_value(WorthQueryEvidenceTag::new("row"), "alpha")
-            .seal()
-            .expect("bounded evidence fixture");
-    let same =
-        worth_query_evidence_identity(WorthQueryEvidenceScope::ProjectionConsumptionIdentity)
-            .field_value(WorthQueryEvidenceTag::new("row"), "alpha")
-            .seal()
-            .expect("bounded evidence fixture");
-    let changed =
-        worth_query_evidence_identity(WorthQueryEvidenceScope::ProjectionConsumptionIdentity)
-            .field_value(WorthQueryEvidenceTag::new("row"), "beta")
-            .seal()
-            .expect("bounded evidence fixture");
+    let left = worth_query_evidence_identity(WorthQueryEvidenceScope::CausalObservationTarget)
+        .field_value(WorthQueryEvidenceTag::new("row"), "alpha")
+        .seal()
+        .expect("bounded evidence fixture");
+    let same = worth_query_evidence_identity(WorthQueryEvidenceScope::CausalObservationTarget)
+        .field_value(WorthQueryEvidenceTag::new("row"), "alpha")
+        .seal()
+        .expect("bounded evidence fixture");
+    let changed = worth_query_evidence_identity(WorthQueryEvidenceScope::CausalObservationTarget)
+        .field_value(WorthQueryEvidenceTag::new("row"), "beta")
+        .seal()
+        .expect("bounded evidence fixture");
 
     assert_eq!(left.operational_key(), same.operational_key());
     assert_ne!(left.operational_key(), changed.operational_key());
@@ -207,11 +209,10 @@ fn operational_keys_preserve_identity_without_exposing_terminal_text() {
 
 #[test]
 fn operational_keys_are_hashable_and_keep_scope_and_scheme() {
-    let identity =
-        worth_query_evidence_identity(WorthQueryEvidenceScope::ProjectionConsumptionIdentity)
-            .field_value(WorthQueryEvidenceTag::new("row"), "alpha")
-            .seal()
-            .expect("bounded evidence fixture");
+    let identity = worth_query_evidence_identity(WorthQueryEvidenceScope::CausalObservationTarget)
+        .field_value(WorthQueryEvidenceTag::new("row"), "alpha")
+        .seal()
+        .expect("bounded evidence fixture");
     let key = identity.operational_key();
     let mut hash = std::collections::HashSet::new();
     let mut ordered = std::collections::BTreeSet::new();

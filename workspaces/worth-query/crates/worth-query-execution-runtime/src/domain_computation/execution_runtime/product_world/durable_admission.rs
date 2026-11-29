@@ -39,8 +39,6 @@ pub enum WorthQueryDurableStateAdmissionDenial {
     UnsupportedCorrectionCoupledOutputs,
     UnsupportedCorrectionCompensation,
     UnsupportedCorrectionOutputMaterial,
-    UnsupportedCorrectionReapplication,
-    UnsupportedDivergentCorrection,
     UndeclaredSupplierCapabilities,
 }
 impl std::fmt::Display for WorthQueryDurableStateAdmissionDenial {

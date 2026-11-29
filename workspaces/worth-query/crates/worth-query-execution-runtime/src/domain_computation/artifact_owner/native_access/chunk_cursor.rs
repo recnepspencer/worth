@@ -7,7 +7,7 @@ use super::{
     WorthQueryArtifactChunkRequest, WorthQueryArtifactNativeAccessAdmission,
     WorthQueryArtifactNativeAccessCounters, WorthQueryArtifactNativeAccessDenial,
     WorthQueryArtifactNativeAccessEvidence, WorthQueryArtifactProjectedChunkRequest,
-    WorthQueryArtifactProjectionSink, WorthQueryArtifactProviderAccessDenial,
+    WorthQueryArtifactProjectionSink,
 };
 
 pub struct WorthQueryArtifactChunkCursor<'a> {
@@ -179,7 +179,6 @@ impl WorthQueryArtifactProjectedChunkView<'_> {
 fn provider_progress_denial(
     counters: WorthQueryArtifactNativeAccessCounters,
 ) -> WorthQueryArtifactNativeAccessDenial {
-    let _ = WorthQueryArtifactProviderAccessDenial::Failed;
     WorthQueryArtifactNativeAccessDenial::new(
         super::WorthQueryArtifactNativeAccessDenialKind::ProviderDenied,
         None,

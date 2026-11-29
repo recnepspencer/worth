@@ -11,14 +11,7 @@ pub struct WorthQueryDomainEvidenceReplayMeaning {
     core: WorthQueryDomainEvidenceCore,
 }
 
-impl WorthQueryAdmittedDomainEvidenceContent {
-    pub fn replay_meaning(&self) -> WorthQueryDomainEvidenceReplayMeaning {
-        WorthQueryDomainEvidenceReplayMeaning {
-            contract_identity: self.contract_identity().to_owned(),
-            core: self.core().clone(),
-        }
-    }
-}
+impl WorthQueryAdmittedDomainEvidenceContent {}
 
 impl WorthQueryDomainEvidenceReplayMeaning {
     pub fn semantic_replay_eq(&self, candidate: &Self) -> bool {

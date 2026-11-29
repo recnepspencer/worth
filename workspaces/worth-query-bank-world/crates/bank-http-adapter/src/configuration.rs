@@ -104,7 +104,7 @@ impl AuthentikOidcConfiguration {
         })
     }
 
-    pub fn bank_authentication_configuration(
+    pub(crate) fn bank_authentication_configuration(
         &self,
     ) -> Result<BankAuthenticationConfiguration, AuthentikOidcConfigurationError> {
         Ok(BankAuthenticationConfiguration::new(

@@ -292,9 +292,6 @@ impl WorthQueryArtifactNativeAccessAdmission<'_> {
             .ok_or_else(|| denial(self.owner, Kind::NativeProviderUnavailable, self.counters))?;
         outcome.map_err(|provider| {
             let kind = match provider {
-                WorthQueryArtifactProviderAccessDenial::SessionMismatch => {
-                    Kind::ProviderSessionMismatch
-                }
                 WorthQueryArtifactProviderAccessDenial::LayoutMismatch => Kind::LayoutMismatch,
                 WorthQueryArtifactProviderAccessDenial::AlignmentMismatch => {
                     Kind::AlignmentMismatch
@@ -303,9 +300,8 @@ impl WorthQueryArtifactNativeAccessAdmission<'_> {
                 WorthQueryArtifactProviderAccessDenial::ShapeMismatch => {
                     Kind::ProviderShapeMismatch
                 }
-                WorthQueryArtifactProviderAccessDenial::NoProgress => Kind::ProviderDenied,
-                WorthQueryArtifactProviderAccessDenial::Unsupported
-                | WorthQueryArtifactProviderAccessDenial::Failed => Kind::ProviderDenied,
+                WorthQueryArtifactProviderAccessDenial::NoProgress
+                | WorthQueryArtifactProviderAccessDenial::Unsupported => Kind::ProviderDenied,
             };
             denial(self.owner, kind, self.counters)
         })

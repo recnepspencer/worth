@@ -9,7 +9,7 @@ use super::BankUserNodeDenial;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct BankUserNodeElevationRequest {
+pub(crate) struct BankUserNodeElevationRequest {
     pub request_id: String,
     pub controls: BankHttpEffectControls,
     pub idempotency_key: String,
@@ -24,7 +24,7 @@ pub struct BankUserNodeElevationRequest {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct BankUserNodeElevationApprovalRequest {
+pub(crate) struct BankUserNodeElevationApprovalRequest {
     pub request_id: String,
     pub controls: BankHttpEffectControls,
     pub idempotency_key: String,
@@ -33,7 +33,7 @@ pub struct BankUserNodeElevationApprovalRequest {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct BankUserNodeElevationRevocationRequest {
+pub(crate) struct BankUserNodeElevationRevocationRequest {
     pub request_id: String,
     pub controls: BankHttpEffectControls,
     pub idempotency_key: String,
@@ -42,7 +42,7 @@ pub struct BankUserNodeElevationRevocationRequest {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct BankUserNodeMandatoryReviewRequest {
+pub(crate) struct BankUserNodeMandatoryReviewRequest {
     pub request_id: String,
     pub controls: BankHttpEffectControls,
     pub idempotency_key: String,

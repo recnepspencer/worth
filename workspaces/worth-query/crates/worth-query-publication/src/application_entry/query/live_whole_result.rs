@@ -196,39 +196,6 @@ where
         )
     }
 
-    pub fn subscribe_whole_result_approved<Capability, Operation, Input>(
-        self,
-        approved: &WorthQueryApprovedElevation,
-        capability: ApplicationCapabilityRef<Schema, Capability>,
-        operation: ApplicationOperationRef<Schema, Operation, Input>,
-        input: Input,
-        live_limits: WorthQueryApplicationLiveLimits,
-    ) -> Result<
-        WorthQueryApplicationWholeResultLiveSubscription<'application, Schema, Intent>,
-        WorthQueryApplicationLiveOpenRequestDenial,
-    >
-    where
-        Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
-        Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
-        Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent>>
-            + 'static,
-    {
-        let application = self.application;
-        let request_scope = self.scope;
-        application
-            .with_application_advancement(request_scope, |phase| {
-                self.open_whole_result_governed_in_advancement(
-                    &phase,
-                    Some(approved),
-                    capability,
-                    operation,
-                    input,
-                    live_limits,
-                )
-            })
-            .map_err(WorthQueryApplicationLiveOpenRequestDenial::ExecutionRequest)?
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub fn subscribe_whole_result_approved_in_advancement<Capability, Operation, Input>(
         self,

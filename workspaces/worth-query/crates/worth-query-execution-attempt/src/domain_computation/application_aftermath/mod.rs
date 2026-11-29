@@ -69,8 +69,4 @@ pub use retained_preimage::{
 // consumes it by name, and this phase does not export for consumers that do
 // not exist.
 
-#[cfg(test)]
-#[path = "mod_inline_type_budget.rs"]
-pub mod inline_type_budget;
-
 pub use recovery_handle::binding::WorthQueryRecoveryHandleBinding;

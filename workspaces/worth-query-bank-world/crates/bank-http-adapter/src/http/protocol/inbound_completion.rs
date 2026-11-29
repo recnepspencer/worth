@@ -52,8 +52,8 @@ pub(crate) struct VerifiedRailCompletion {
     pub key_epoch: u64,
     pub message_id: [u8; 32],
     pub signed_meaning_digest: [u8; 32],
-    pub issued_at_seconds: u64,
-    pub expires_at_seconds: u64,
+    pub(crate) issued_at_seconds: u64,
+    pub(crate) expires_at_seconds: u64,
     pub protocol_identity: String,
     pub protocol_version: u16,
     pub correlation_family: String,
@@ -75,8 +75,8 @@ pub(crate) struct RailCompletionVerification<'a> {
     pub audience: &'a str,
     pub source: &'a str,
     pub key_epoch: u64,
-    pub now_seconds: u64,
-    pub maximum_clock_skew_seconds: u64,
+    pub(crate) now_seconds: u64,
+    pub(crate) maximum_clock_skew_seconds: u64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -11,38 +11,35 @@ use serde::Deserialize;
 use worth_query_host::facade::declaration::authentication::WorthQueryExternalPrincipalIdentity;
 
 mod estate;
-pub use estate::{
-    BankHttpProcessEstateAftermathWorld, BankHttpProcessEstateElevationWorld,
-    BankHttpProcessEstateWorld,
-};
+use estate::BankHttpProcessEstateWorld;
 
 #[derive(Deserialize)]
-pub struct BankHttpProcessWorld {
-    pub institution: u64,
-    pub institution_cash_account: String,
-    pub participants: Vec<BankHttpProcessParticipant>,
-    pub estate: Option<BankHttpProcessEstateWorld>,
+pub(crate) struct BankHttpProcessWorld {
+    pub(crate) institution: u64,
+    pub(crate) institution_cash_account: String,
+    pub(crate) participants: Vec<BankHttpProcessParticipant>,
+    pub(crate) estate: Option<BankHttpProcessEstateWorld>,
 }
 
 #[derive(Deserialize)]
-pub struct BankHttpProcessParticipant {
-    pub principal: u64,
-    pub external_subject: String,
-    pub account: BankHttpProcessAccount,
+pub(crate) struct BankHttpProcessParticipant {
+    pub(crate) principal: u64,
+    pub(crate) external_subject: String,
+    pub(crate) account: BankHttpProcessAccount,
 }
 
 #[derive(Deserialize)]
-pub struct BankHttpProcessAccount {
-    pub identity: String,
-    pub display_name: String,
-    pub status: BankHttpProcessAccountStatus,
+pub(crate) struct BankHttpProcessAccount {
+    pub(crate) identity: String,
+    pub(crate) display_name: String,
+    pub(crate) status: BankHttpProcessAccountStatus,
     #[serde(default)]
-    pub activity_amounts_minor: Vec<i64>,
+    pub(crate) activity_amounts_minor: Vec<i64>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum BankHttpProcessAccountStatus {
+pub(crate) enum BankHttpProcessAccountStatus {
     Open,
     Frozen,
     Closed,

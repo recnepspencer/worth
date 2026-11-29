@@ -114,7 +114,6 @@ impl Denial {
                     | Session::IndexMaintenanceBudgetExceeded
                     | Session::IndexGenerationIdentityExhausted
                     | Session::ProviderIdentityMismatch
-                    | Session::ProviderGenerationMismatch
                     | Session::SessionProtocolUnsupported
                     | Session::AllocationDenied
                     | Session::ProviderRejected
@@ -234,7 +233,6 @@ pub fn execution_kind(
         | Ok(Session::IndexMaintenanceBudgetExceeded)
         | Ok(Session::IndexGenerationIdentityExhausted)
         | Ok(Session::ProviderIdentityMismatch)
-        | Ok(Session::ProviderGenerationMismatch)
         | Ok(Session::SessionProtocolUnsupported)
         | Ok(Session::AllocationDenied)
         | Ok(Session::ProviderRejected)
