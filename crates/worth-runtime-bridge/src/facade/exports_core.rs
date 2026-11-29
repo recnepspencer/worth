@@ -6,8 +6,7 @@ pub use crate::adapter::{
     RelationalBridgeSource, RelationalBridgeSourceError, RelationalBridgeSourceErrorTag,
     RelationalCommittedPatchRequest, SignalBridgeSink, SignalBridgeSinkError,
     SignalBridgeSinkErrorKind, SnapshotReadSource, SnapshotReaderPool, TruthBranchHeadSource,
-    TruthWritebackAuthority, TruthWritebackAuthorityError, TruthWritebackReceipt,
-    TruthWritebackRequest,
+    TruthWritebackAuthority, TruthWritebackReceipt, TruthWritebackRequest,
 };
 pub use crate::builder::{RuntimeBridgeBuilder, UnattachedRelationalBridgeBuilder};
 pub use crate::conditional_execution::BridgeAuthoredProgrammeHandoffDenial;

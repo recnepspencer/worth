@@ -74,7 +74,7 @@ mod serial {
     #[test]
     fn idempotency_opens_before_selected_authorization_and_lookup() {
         let _guard = checkpoint_recovery_test_guard();
-        for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+        for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
             let _restore = Restore(place(placement), bound(None));
             let application = install(None);
             let (scope, principal) = authenticate(&application);

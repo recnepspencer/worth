@@ -19,24 +19,36 @@ use worth_execution::{
     compare_canonical_values, CanonicalBits, ExecutionMap, ExecutionResourceLease,
     MapKernelContext, MapKernelFailure, ReduceCertificationFailure,
 };
-use worth_execution::{ChargedBytes, ReductionTree};
+use worth_execution::{workers::ExecutionPlacement, ChargedBytes, ReductionTree};
 use worth_foundational::{
     DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionReport, ExecutionRequestPolicy,
 };
 use worth_runtime_world::facade::RuntimeWorldExecutionPlacement;
 
-/// Where the requests a test's thread opens run their managed computations.
+/// How a reduction court selects a physical placement and an optional seeded oracle.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryExecutionPlacementForTest {
-    /// Where the World places them.
-    World,
-    /// Serially, within a policy whose memory is a lease's.
-    Serial,
-    /// On a lease of this many workers.
-    Leased(NonZeroUsize),
-    /// On a lease of `workers`, each completed full reduction then certified
-    /// against the serial oracle and the perturbed backend of `seed`.
+pub enum WorthQueryReductionCourtSchedule {
+    Installed,
+    Physical(ExecutionPlacement),
     Certified { workers: NonZeroUsize, seed: u64 },
+}
+
+impl WorthQueryReductionCourtSchedule {
+    pub const SERIAL: Self = Self::Physical(ExecutionPlacement::Serial);
+
+    pub const fn parallel(max_workers: NonZeroUsize) -> Self {
+        Self::Physical(ExecutionPlacement::Parallel { max_workers })
+    }
+
+    fn placement(self) -> Option<ExecutionPlacement> {
+        match self {
+            Self::Installed => None,
+            Self::Physical(placement) => Some(placement),
+            Self::Certified { workers, .. } => {
+                Some(ExecutionPlacement::Parallel { max_workers: workers })
+            }
+        }
+    }
 }
 
 use crate::domain_computation::execution_observation::owned_control_scope;
@@ -45,15 +57,15 @@ thread_local! {
     static PLACEMENT_OWNER: Cell<u64> = const { Cell::new(0) };
     static BUDGET_OWNER: Cell<u64> = const { Cell::new(0) };
     pub static REQUEST_BUDGET: Cell<Option<ExecutionBudget>> = const { Cell::new(None) };
-    pub static PLACEMENT: Cell<WorthQueryExecutionPlacementForTest> =
-        const { Cell::new(WorthQueryExecutionPlacementForTest::World) };
+    pub static PLACEMENT: Cell<WorthQueryReductionCourtSchedule> =
+        const { Cell::new(WorthQueryReductionCourtSchedule::Installed) };
 }
 
 /// Places the managed computations of the requests this thread opens from
 /// now on, and returns the placement it replaces.
 pub fn place_managed_computations_on_this_thread_for_test(
-    placement: WorthQueryExecutionPlacementForTest,
-) -> WorthQueryExecutionPlacementForTest {
+    placement: WorthQueryReductionCourtSchedule,
+) -> WorthQueryReductionCourtSchedule {
     // Law 2, scope: this pre-request placement is owned by the arming guard.
     let owner = owned_control_scope::current_id();
     if PLACEMENT_OWNER.get() != owner {
@@ -63,7 +75,7 @@ pub fn place_managed_computations_on_this_thread_for_test(
                 let (placement, owner) = if owned_control_scope::is_live(previous.1) {
                     previous
                 } else {
-                    (WorthQueryExecutionPlacementForTest::World, 0)
+                    (WorthQueryReductionCourtSchedule::Installed, 0)
                 };
                 PLACEMENT.set(placement);
                 PLACEMENT_OWNER.set(owner);
@@ -96,49 +108,39 @@ pub fn test_policy(workers: NonZeroUsize, memory: Option<u64>) -> ExecutionReque
 pub(super) fn placed(
     world: RuntimeWorldExecutionPlacement<'_>,
 ) -> RuntimeWorldExecutionPlacement<'_> {
-    let placement = match PLACEMENT.get() {
-        WorthQueryExecutionPlacementForTest::World => return world,
-        chosen => chosen,
+    let Some(placement) = PLACEMENT.get().placement() else {
+        return world;
     };
     let policy = match world {
         RuntimeWorldExecutionPlacement::Serial(policy)
         | RuntimeWorldExecutionPlacement::Leased { policy, .. } => policy,
     };
-    let request_policy = |workers| match REQUEST_BUDGET.get().or(policy.accounting()) {
+    let posture = placement.worker_policy(DeterminismContract::CanonicalBitwise);
+    let policy = match REQUEST_BUDGET.get().or(policy.accounting()) {
         Some(budget) => ExecutionRequestPolicy::new(
-            ExecutionPosture::Automatic,
-            DeterminismContract::CanonicalBitwise,
+            posture.posture(),
+            posture.determinism(),
             ExecutionBudget::new(
-                workers,
+                posture.max_workers(),
                 budget.charged_memory_bytes(),
                 budget.work_ceiling(),
             ),
         ),
-        None => ExecutionRequestPolicy::for_workers(
-            ExecutionPosture::Automatic,
-            DeterminismContract::CanonicalBitwise,
-            workers,
-        ),
+        None => posture,
     };
     match placement {
-        WorthQueryExecutionPlacementForTest::World => world,
-        WorthQueryExecutionPlacementForTest::Serial => {
-            RuntimeWorldExecutionPlacement::Serial(request_policy(NonZeroUsize::MIN))
-        }
-        WorthQueryExecutionPlacementForTest::Leased(workers)
-        | WorthQueryExecutionPlacementForTest::Certified { workers, .. } => {
-            RuntimeWorldExecutionPlacement::Leased {
-                authority: query_test_execution_authority_for_test(),
-                policy: request_policy(workers),
-            }
-        }
+        ExecutionPlacement::Serial => RuntimeWorldExecutionPlacement::Serial(policy),
+        ExecutionPlacement::Parallel { .. } => RuntimeWorldExecutionPlacement::Leased {
+            authority: query_test_execution_authority_for_test(),
+            policy,
+        },
     }
 }
 
 /// The seed this thread's full reductions are certified under, if any.
 pub(super) fn certifying() -> Option<u64> {
     match PLACEMENT.get() {
-        WorthQueryExecutionPlacementForTest::Certified { seed, .. } => Some(seed),
+        WorthQueryReductionCourtSchedule::Certified { seed, .. } => Some(seed),
         _ => None,
     }
 }
@@ -323,7 +325,7 @@ pub fn bound_advancement_requests_on_this_thread_for_test(
 /// The host call uses exactly the computation fixture's declared budget.
 pub struct FixturePlacement {
     _observation: crate::domain_computation::execution_observation::ExecutionObservationGuard,
-    placement: WorthQueryExecutionPlacementForTest,
+    placement: WorthQueryReductionCourtSchedule,
     budget: Option<worth_foundational::ExecutionBudget>,
 }
 
@@ -332,17 +334,17 @@ impl FixturePlacement {
         use self::{
             bound_advancement_requests_on_this_thread_for_test as bound,
             place_managed_computations_on_this_thread_for_test as place,
-            WorthQueryExecutionPlacementForTest as Placement,
+            WorthQueryReductionCourtSchedule as Placement,
         };
         let observation = crate::domain_computation::execution_observation::ExecutionObservationGuard::install_on_this_thread();
         let (chosen, policy) = match placement {
-            RuntimeWorldExecutionPlacement::Serial(policy) => (Placement::Serial, policy),
+            RuntimeWorldExecutionPlacement::Serial(policy) => (Placement::SERIAL, policy),
             RuntimeWorldExecutionPlacement::Leased { policy, .. } => {
-                (Placement::Leased(policy.max_workers()), policy)
+                (Placement::parallel(policy.max_workers()), policy)
             }
         };
         let prior = place(chosen);
-        if prior != Placement::World {
+        if prior != Placement::Installed {
             place(prior);
         }
         Self {

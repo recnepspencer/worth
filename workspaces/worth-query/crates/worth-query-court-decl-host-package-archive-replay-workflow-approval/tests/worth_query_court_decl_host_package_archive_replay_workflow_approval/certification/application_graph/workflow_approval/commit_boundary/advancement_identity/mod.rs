@@ -4,8 +4,8 @@ pub(crate) use worth_query_testkit_certification_application_graph::facade::cert
 fn foreign_phase_cannot_advance_another_workflow() {
     let _observation = worth_query_execution::facade::primary_graph::WorthQueryExecutionObservation::install_on_this_thread();
     for placement in [
-        Placement::Serial,
-        Placement::Leased(std::num::NonZeroUsize::MIN),
+        Placement::SERIAL,
+        Placement::parallel(std::num::NonZeroUsize::MIN),
     ] {
         let previous = place(placement);
         let (a, ap, ai) = fixture(1_400);

@@ -42,7 +42,7 @@ pub mod advancement_identity {
             installed_source_reads_on_this_thread_for_test as reads,
             place_managed_computations_on_this_thread_for_test as place,
             WorthQueryApplicationIdempotencyBinding,
-            WorthQueryExecutionPlacementForTest as Placement, WorthQueryPrincipalResolutionMode,
+            WorthQueryReductionCourtSchedule as Placement, WorthQueryPrincipalResolutionMode,
         },
     };
     pub type Prepared = PreparedWorkflowAdvance<

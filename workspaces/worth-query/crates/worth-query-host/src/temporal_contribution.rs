@@ -51,9 +51,9 @@ pub use installer::{
 pub use recurring::{
     recurring_invocation_failure, recurring_next_occurrence_with_schedule,
     WorthQueryRecurringClock, WorthQueryRecurringInvoker, WorthQueryRecurringNode,
-    WorthQueryRecurringOccurrence, WorthQueryRecurringOccurrenceBinding,
-    WorthQueryRecurringProjector, WorthQueryRecurringRow, WorthQueryRecurringRuleIdentity,
-    WorthQueryRecurringScheduleDecision,
+    WorthQueryRecurringNodeDenial, WorthQueryRecurringOccurrence,
+    WorthQueryRecurringOccurrenceBinding, WorthQueryRecurringProjector, WorthQueryRecurringRow,
+    WorthQueryRecurringRuleIdentity, WorthQueryRecurringScheduleDecision,
 };
 pub use recurring_fire::{
     WorthQueryRecurringFire, WorthQueryRecurringFireDenial, WorthQueryRecurringFireHook,

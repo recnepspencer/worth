@@ -7,7 +7,7 @@ use worth_query_admission::facade::application_query::WorthQueryApplicationQuery
 fn original_source_reports_sort_qualification_without_execution_overflow_and_then_commits() {
     let _observation =
         worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
-    let _placement = RestorePlacement::choose(Placement::Serial);
+    let _placement = RestorePlacement::choose(Placement::SERIAL);
     let world = installed_authorization_world(
         true,
         worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),

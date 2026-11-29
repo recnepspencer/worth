@@ -3,7 +3,7 @@
 
 use worth_query_execution::facade::domain_computation::bound_advancement_requests_on_this_thread_for_test as bound;
 use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test as place;
-use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest as Placement;
+use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
 thread_local! { pub static RESTORES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 pub fn record_restore() {
     RESTORES.with(|n| n.set(n.get() + 1));

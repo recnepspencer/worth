@@ -82,7 +82,7 @@ struct OracleRun {
         Vec<worth_query_host::facade::application_contribution::WorthQueryPartitionedTreeRun>,
     combines: usize,
     tree_nodes: usize,
-    placement: worth_query_host::facade::primary_graph::WorthQueryExecutionPlacementForTest,
+    placement: worth_query_host::facade::primary_graph::WorthQueryReductionCourtSchedule,
 }
 impl OracleRun {
     /// How each completed run ran: `None` when incremental, the cause when full.

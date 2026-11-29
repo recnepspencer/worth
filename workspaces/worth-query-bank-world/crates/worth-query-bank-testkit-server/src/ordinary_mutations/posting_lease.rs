@@ -5,7 +5,7 @@ pub use worth_query_host::facade::primary_graph::{
     advancement_requests_on_this_thread_for_test as reports,
     bound_advancement_requests_on_this_thread_for_test as bound,
     place_managed_computations_on_this_thread_for_test as place,
-    WorthQueryExecutionPlacementForTest as Placement,
+    WorthQueryReductionCourtSchedule as Placement,
 };
 pub struct Restore(
     pub Placement,
@@ -28,7 +28,7 @@ pub struct Case {
 }
 pub fn run(leased: bool, ceiling: Option<u64>, cancel: bool) -> Case {
     let _observation = worth_query_host::facade::primary_graph::WorthQueryExecutionObservation::install_on_this_thread();
-    let _restore = Restore(place(Placement::Serial), bound(None));
+    let _restore = Restore(place(Placement::SERIAL), bound(None));
     let fixture = ordinary_read_world("posting-lease", 0);
     let owner = fixture.authenticate(OWNER);
     let source = WorthQueryCancellationSource::new();
@@ -62,9 +62,9 @@ pub fn run(leased: bool, ceiling: Option<u64>, cancel: bool) -> Case {
         .unwrap_or_else(|cause| panic!("transfer construction: {cause:?}"));
     reports();
     place(if leased {
-        Placement::Leased(NonZeroUsize::MIN)
+        Placement::parallel(NonZeroUsize::MIN)
     } else {
-        Placement::Serial
+        Placement::SERIAL
     });
     bound(ceiling.map(|work| {
         worth_foundational::ExecutionBudget::new(
@@ -83,7 +83,7 @@ pub fn run(leased: bool, ceiling: Option<u64>, cancel: bool) -> Case {
         .filter_map(|report| report.ok().map(|report| report.charged_work()))
         .collect();
     bound(None);
-    place(Placement::Serial);
+    place(Placement::SERIAL);
     let close_scope = request_scope();
     let close = fixture.world.runtime.request(&owner, &close_scope);
     let outcome = match outcome {

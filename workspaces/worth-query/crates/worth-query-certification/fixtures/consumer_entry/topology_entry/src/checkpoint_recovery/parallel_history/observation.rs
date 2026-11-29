@@ -16,7 +16,7 @@ use worth_query_host::facade::primary_graph::{
     place_managed_computations_on_this_thread_for_test as place,
     WorthQueryAdvancementEventKindForTest as EventKind,
     WorthQueryAdvancementIdentityForTest as AppliedIdentity,
-    WorthQueryExecutionPlacementForTest as Placement,
+    WorthQueryReductionCourtSchedule as Placement,
 };
 #[derive(Clone, Copy)]
 pub(super) enum Posture {
@@ -34,8 +34,8 @@ pub(super) struct Observed {
 }
 pub(super) fn observe(world: &World, posture: Posture) -> Observed {
     let placement = match posture {
-        Posture::Serial => Placement::Serial,
-        Posture::Leased { workers } => Placement::Leased(workers),
+        Posture::Serial => Placement::SERIAL,
+        Posture::Leased { workers } => Placement::parallel(workers),
     };
     struct Restore(Placement);
     impl Drop for Restore {

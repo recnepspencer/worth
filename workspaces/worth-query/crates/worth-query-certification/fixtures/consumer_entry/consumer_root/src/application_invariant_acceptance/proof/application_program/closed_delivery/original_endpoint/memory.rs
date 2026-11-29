@@ -8,7 +8,7 @@ use worth_query_host::facade::{
         advancement_requests_on_this_thread_for_test,
         bound_advancement_requests_on_this_thread_for_test,
         place_managed_computations_on_this_thread_for_test, WorthQueryApplicationOneShotDenialKind,
-        WorthQueryExecutionObservation, WorthQueryExecutionPlacementForTest,
+        WorthQueryExecutionObservation, WorthQueryReductionCourtSchedule,
         WorthQueryProviderSessionDenialKind,
     },
     runtime::ExecutionAllocationPolicy,
@@ -37,7 +37,7 @@ fn original_endpoint_index_refusal_keeps_its_precise_memory_cause_and_original_c
         {
             let _bounded = WorthQueryExecutionObservation::install_on_this_thread();
             place_managed_computations_on_this_thread_for_test(
-                WorthQueryExecutionPlacementForTest::Serial,
+                WorthQueryReductionCourtSchedule::SERIAL,
             );
             let inherited = crate::application_invariant_acceptance::resources::EXECUTION_POLICY
                 .accounting()

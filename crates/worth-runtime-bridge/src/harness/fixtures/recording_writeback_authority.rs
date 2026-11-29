@@ -1,10 +1,8 @@
+use crate::facade::BridgeWritebackError;
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
 
-use crate::adapter::{
-    TruthWritebackAuthority, TruthWritebackAuthorityError, TruthWritebackReceipt,
-    TruthWritebackRequest,
-};
+use crate::adapter::{TruthWritebackAuthority, TruthWritebackReceipt, TruthWritebackRequest};
 use crate::writeback::BridgeWritebackOutcomeClass;
 
 #[derive(Debug, Clone, Default)]
@@ -47,7 +45,7 @@ impl TruthWritebackAuthority for RecordingTruthWritebackAuthority {
     fn execute_writeback(
         &self,
         request: TruthWritebackRequest,
-    ) -> Result<TruthWritebackReceipt, TruthWritebackAuthorityError> {
+    ) -> Result<TruthWritebackReceipt, BridgeWritebackError> {
         let mut state = self
             .state
             .write()

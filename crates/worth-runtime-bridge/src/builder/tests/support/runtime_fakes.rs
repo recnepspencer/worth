@@ -1,9 +1,10 @@
 use crate::adapter::{
     BridgeSourceAdapter, CommittedPatchSource, InvalidationSink, RelationalBridgeSourceError,
     SignalBridgeSinkError, SnapshotReadSource, TruthBranchHeadSource, TruthWritebackAuthority,
-    TruthWritebackAuthorityError, TruthWritebackReceipt, TruthWritebackRequest,
+    TruthWritebackReceipt, TruthWritebackRequest,
 };
 use crate::delivery::BridgeDeliveryReceipt;
+use crate::facade::BridgeWritebackError;
 use crate::input::envelope::BridgeCommittedPatchEnvelope;
 use crate::snapshot::{
     BridgeSnapshotReadError, SnapshotReadPacket, SnapshotReadPacketResult, TruthSnapshotIdentity,
@@ -142,7 +143,7 @@ impl TruthWritebackAuthority for TestWritebackAuthority {
     fn execute_writeback(
         &self,
         request: TruthWritebackRequest,
-    ) -> Result<TruthWritebackReceipt, TruthWritebackAuthorityError> {
+    ) -> Result<TruthWritebackReceipt, BridgeWritebackError> {
         Ok(TruthWritebackReceipt::new(
             crate::facade::BridgeWritebackOutcomeClass::AuthoritativeCommit,
             &request,

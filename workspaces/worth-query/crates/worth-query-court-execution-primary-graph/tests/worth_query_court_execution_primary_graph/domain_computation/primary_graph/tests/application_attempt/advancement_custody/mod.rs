@@ -7,7 +7,7 @@ pub use worth_query_execution::facade::domain_computation::advancement_requests_
 pub use worth_query_execution::facade::domain_computation::bound_advancement_requests_on_this_thread_for_test as bound;
 pub use worth_query_execution::facade::domain_computation::installed_source_reads_on_this_thread_for_test as reads;
 pub use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test as place;
-pub use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest as Placement;
+pub use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
 
 pub struct Restore(Placement, Option<worth_foundational::ExecutionBudget>);
 impl Drop for Restore {
@@ -21,7 +21,7 @@ impl Drop for Restore {
 fn product_transaction_refuses_zero_budgets_before_revalidation() {
     let _observation =
         worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
-    for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+    for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
         let _placement = Restore(place(placement), bound(None));
         let control = installed_authorization_world(true, worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system());
         let scope = live_scope();
@@ -143,10 +143,10 @@ fn product_transaction_refuses_zero_budgets_before_revalidation() {
                 assert_eq!(cause, Resource::WorkExhausted);
             } else {
                 match placement {
-                    Placement::World | Placement::Certified { .. } => {
+                    Placement::Installed | Placement::Certified { .. } => {
                         unreachable!("this probe declares its placement")
                     }
-                    Placement::Serial | Placement::Leased(_) => {
+                    Placement::Physical(_) => {
                         let Resource::MemoryLimit {
                             level,
                             requested,

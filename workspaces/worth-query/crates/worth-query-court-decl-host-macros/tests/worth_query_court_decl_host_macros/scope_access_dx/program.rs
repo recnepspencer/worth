@@ -18,6 +18,7 @@ use worth_query_host::facade::{
     WorthQueryHomeConfig,
 };
 
+use super::change_stream::{BoardProjectChangesBinding, BoardProjectChangesQuery};
 use super::schema::{project_access, *};
 use super::shared::*;
 
@@ -39,6 +40,7 @@ worth_query_application_program! {
         feature: BoardFeature => BoardDefinition / BoardRuntime {
             identity: "scope.access.dx.feature.v1",
             query(SharedProjectReadBinding) { definition: SharedProjectReadQuery::definition(); };
+            query(BoardProjectChangesBinding) { definition: BoardProjectChangesQuery::definition(); };
             action grant(
                 project_access::GrantScopeAccessBinding,
                 project_access::ScopeAccessGranted,

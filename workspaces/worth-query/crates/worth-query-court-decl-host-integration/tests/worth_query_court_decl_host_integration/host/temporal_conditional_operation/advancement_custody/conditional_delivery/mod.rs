@@ -3,7 +3,7 @@ pub(crate) use worth_query_testkit_host::facade::host::temporal_conditional_oper
 #[test]
 fn conditional_delivery_refuses_before_its_retained_truth_reader() {
     let _observation = worth_query_execution::facade::primary_graph::WorthQueryExecutionObservation::install_on_this_thread();
-    for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+    for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
         let _restore = Restore(place(placement), bound(None));
         let world = CourtroomWorld::publish("blocked");
         let branch = world.application.current_world();
@@ -85,7 +85,7 @@ fn conditional_delivery_refuses_before_its_retained_truth_reader() {
 fn foreign_phase_cannot_deliver_on_another_installed_world() {
     let _observation = worth_query_execution::facade::primary_graph::WorthQueryExecutionObservation::install_on_this_thread();
     use worth_query_host::facade::runtime::WorthQueryPerformedRelationalProductChangeDeliveryDenialKind as Kind;
-    for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+    for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
         let _restore = Restore(place(placement), bound(None));
         let a = CourtroomWorld::publish("blocked");
         let b = CourtroomWorld::publish("blocked");

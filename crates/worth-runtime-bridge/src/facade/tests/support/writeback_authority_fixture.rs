@@ -1,6 +1,5 @@
-use crate::adapter::{
-    TruthWritebackAuthority, TruthWritebackAuthorityError, TruthWritebackRequest,
-};
+use crate::adapter::{TruthWritebackAuthority, TruthWritebackRequest};
+use crate::facade::BridgeWritebackError;
 use crate::facade::BridgeWritebackOutcomeClass;
 
 #[derive(Clone)]
@@ -10,7 +9,7 @@ impl TruthWritebackAuthority for StaticWritebackAuthority {
     fn execute_writeback(
         &self,
         request: TruthWritebackRequest,
-    ) -> Result<crate::adapter::TruthWritebackReceipt, TruthWritebackAuthorityError> {
+    ) -> Result<crate::adapter::TruthWritebackReceipt, BridgeWritebackError> {
         Ok(crate::adapter::TruthWritebackReceipt::new(
             BridgeWritebackOutcomeClass::AuthoritativeCommit,
             &request,

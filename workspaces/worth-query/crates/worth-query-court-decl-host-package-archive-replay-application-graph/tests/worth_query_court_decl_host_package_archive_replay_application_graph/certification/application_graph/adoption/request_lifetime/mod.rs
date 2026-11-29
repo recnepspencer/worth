@@ -3,7 +3,7 @@ pub(crate) use worth_query_testkit_certification_application_graph::facade::cert
 #[test]
 fn adoption_preparation_and_publication_own_separate_requests() {
     let _observation = worth_query_execution::facade::primary_graph::WorthQueryExecutionObservation::install_on_this_thread();
-    for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+    for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
         let host = publish_on_first_program();
         let initial = host.current_world();
         let target = *host

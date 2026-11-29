@@ -15,12 +15,12 @@ pub(super) enum TreeStop<'a> {
 }
 
 pub(super) fn stop_kind<'a>(run: &OracleRun, serial: Option<&'a [TreeRun]>) -> TreeStop<'a> {
-    use worth_query_host::facade::primary_graph::WorthQueryExecutionPlacementForTest as Placement;
+    use worth_query_host::facade::primary_graph::WorthQueryReductionCourtSchedule as Placement;
     if run.outcome.is_err() && run.tree_runs.is_empty() {
         TreeStop::BeforeTree
     } else if run.outcome.is_err()
         && matches!(run.tree_runs.as_slice(), [TreeRun::Full(_, _)])
-        && matches!(run.placement, Placement::Leased(n) | Placement::Certified { workers: n, .. } if n.get() > 1)
+        && matches!(run.placement, Placement::Physical(worth_execution::workers::ExecutionPlacement::Parallel { max_workers: n }) | Placement::Certified { workers: n, .. } if n.get() > 1)
     {
         TreeStop::ParallelBuild {
             serial: serial.expect("a stopped parallel build requires its serial witness"),
@@ -46,7 +46,7 @@ pub(super) fn reducer_calls(run: &OracleRun) -> u128 {
         .unwrap()
 }
 fn certification_leaves(run: &OracleRun) -> u128 {
-    use worth_query_host::facade::primary_graph::WorthQueryExecutionPlacementForTest as Placement;
+    use worth_query_host::facade::primary_graph::WorthQueryReductionCourtSchedule as Placement;
     if run
         .runs
         .iter()

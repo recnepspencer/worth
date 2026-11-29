@@ -12,7 +12,7 @@ use worth_query_host::facade::{
         place_managed_computations_on_this_thread_for_test as place,
         WorthQueryApplicationCommitDenialKind as Denial,
         WorthQueryApplicationCommitOutcome as Outcome, WorthQueryApplicationIdempotencyBinding,
-        WorthQueryExecutionPlacementForTest as Placement,
+        WorthQueryReductionCourtSchedule as Placement,
     },
 };
 #[path = "lease_tests/authentication.rs"]
@@ -39,7 +39,7 @@ struct Case {
 }
 fn run(leased: bool, ceiling: Option<u64>, cancel: bool) -> Case {
     let _observation = worth_query_host::facade::primary_graph::WorthQueryExecutionObservation::install_on_this_thread();
-    let _restore = Restore(place(Placement::Serial), bound(None));
+    let _restore = Restore(place(Placement::SERIAL), bound(None));
     let world = world::install();
     let source = WorthQueryCancellationSource::new();
     let scope = WorthQueryRequestScope::new(
@@ -48,9 +48,9 @@ fn run(leased: bool, ceiling: Option<u64>, cancel: bool) -> Case {
     let program = program::prepare(&world, &scope);
     reports();
     place(if leased {
-        Placement::Leased(NonZeroUsize::MIN)
+        Placement::parallel(NonZeroUsize::MIN)
     } else {
-        Placement::Serial
+        Placement::SERIAL
     });
     bound(ceiling.map(|units| {
         worth_foundational::ExecutionBudget::new(NonZeroUsize::MIN, None, Some(units))

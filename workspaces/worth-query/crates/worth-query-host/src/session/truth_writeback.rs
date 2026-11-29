@@ -22,11 +22,11 @@ use worth_query_publication::facade::application_entry::{
 };
 use worth_runtime_bridge::facade::{
     BridgeAsyncWritebackCommitReport, BridgeConditionalWritebackReceipt, BridgeRequestKind,
-    BridgeWritebackEffectIntent, BridgeWritebackError, BridgeWritebackFailureClass as Failure,
-    BridgeWritebackFeedbackContext, BridgeWritebackIdempotenceClass, BridgeWritebackOutcomeClass,
-    PreparedBridgeAsyncWriteback, PreparedBridgeConditionalWriteback, TruthCommitIdentity,
-    TruthWritebackAuthority, TruthWritebackAuthorityError, TruthWritebackReceipt,
-    TruthWritebackRequest,
+    BridgeWritebackEffectIntent, BridgeWritebackError, BridgeWritebackErrorKind as WritebackKind,
+    BridgeWritebackFailureClass as Failure, BridgeWritebackFeedbackContext,
+    BridgeWritebackIdempotenceClass, BridgeWritebackOutcomeClass, PreparedBridgeAsyncWriteback,
+    PreparedBridgeConditionalWriteback, TruthCommitIdentity, TruthWritebackAuthority,
+    TruthWritebackReceipt, TruthWritebackRequest,
 };
 
 use super::{WorthQueryAutoIdempotencyKey, WorthQueryHostSession};
@@ -39,6 +39,7 @@ type CommitWriteback<'call> = dyn Fn(&TruthWritebackRequest) -> Result<TruthWrit
 
 enum WritebackStop {
     Rejected(Failure),
+    AuthorityDenial(BridgeWritebackError),
     Uncommitted(Box<WorthQueryApplicationUncommitted>),
 }
 
@@ -61,7 +62,7 @@ impl<Schema: ApplicationSchema, Program> TruthWritebackAuthority
     fn execute_writeback(
         &self,
         request: TruthWritebackRequest,
-    ) -> Result<TruthWritebackReceipt, TruthWritebackAuthorityError> {
+    ) -> Result<TruthWritebackReceipt, BridgeWritebackError> {
         let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
         let failure = if pending.is_some() {
             Failure::AuthorityDenied
@@ -69,6 +70,7 @@ impl<Schema: ApplicationSchema, Program> TruthWritebackAuthority
             match (self.commit)(&request) {
                 Ok(receipt) => return Ok(receipt),
                 Err(WritebackStop::Rejected(failure)) => failure,
+                Err(WritebackStop::AuthorityDenial(denial)) => return Err(denial),
                 Err(WritebackStop::Uncommitted(outcome)) => {
                     *pending = Some(outcome);
                     Failure::StrategyFailed
@@ -194,20 +196,20 @@ where
         let scope = self.fresh_scope();
         let lease = self
             .open_lease(&scope)
-            .map_err(|_| Failure::AuthorityDenied)?;
+            .map_err(|cause| authority_denial(WritebackKind::AuthorityDenied, cause))?;
         let allocation = ExecutionAllocationPolicy::Execution(&lease);
         let graph = home.primary_graph();
         graph
             .with_funded_application_completion(&scope, allocation, |phase| {
                 home.with_active_branch(|main| {
                     if main != self.branch() || main != graph.current_world() {
-                        return Err(Failure::PreviewWritebackRejected);
+                        return Err(Failure::PreviewWritebackRejected.into());
                     }
                     let source_admitted = graph
                         .admits_writeback_source(&phase, main, writeback)
-                        .map_err(|_| Failure::StaleTruthBasis)?;
+                        .map_err(|cause| authority_denial(WritebackKind::StaleTruthBasis, cause))?;
                     if !source_admitted {
-                        return Err(Failure::StaleTruthBasis);
+                        return Err(Failure::StaleTruthBasis.into());
                     }
                     let principal = self.call_principal();
                     let request = self.request_as(&principal, &scope);
@@ -222,28 +224,30 @@ where
                             self.home.runtime(),
                             allocation,
                         )
-                        .map_err(|_| Failure::AuthorityDenied)?;
+                        .map_err(|cause| authority_denial(WritebackKind::AuthorityDenied, cause))?;
                     let outcome = match preparation {
                         Preparation::Settled(outcome) => outcome,
                         Preparation::Prepared(_) if writeback.is_replay_only() => {
-                            return Err(Failure::IdempotenceBasisMismatch);
+                            return Err(Failure::IdempotenceBasisMismatch.into());
                         }
                         Preparation::Prepared(candidate) => candidate
                             .commit_report_in_advancement(&phase, allocation)
                             .into_outcome(),
                     };
-                    Ok(settle_writeback(
-                        writeback,
-                        outcome,
-                        semantic_noop,
-                        |commit| {
-                            graph.record_committed_writeback_origin(commit, writeback);
-                        },
-                    ))
+                    settle_writeback(writeback, outcome, semantic_noop, |commit| {
+                        graph.record_committed_writeback_origin(commit, writeback);
+                    })
                 })
             })
-            .map_err(|_| Failure::AuthorityDenied)??
+            .map_err(|cause| authority_denial(WritebackKind::AuthorityDenied, cause))?
     }
+}
+
+fn authority_denial(
+    kind: WritebackKind,
+    cause: impl worth_execution::report::Reportable + Send,
+) -> WritebackStop {
+    WritebackStop::AuthorityDenial(BridgeWritebackError::from_authority_denial(kind, cause))
 }
 
 fn settle_writeback<Denial, Output>(
@@ -276,8 +280,8 @@ fn settle_writeback<Denial, Output>(
         }
         MutationOutcome::Commit(outcome) => {
             return match outcome {
-                WorthQueryApplicationUncommitted::Denied(_) => {
-                    Err(Failure::InvariantRejected.into())
+                WorthQueryApplicationUncommitted::Denied(denial) => {
+                    Err(authority_denial(WritebackKind::InvariantRejected, denial))
                 }
                 outcome => Err(WritebackStop::Uncommitted(Box::new(outcome))),
             }

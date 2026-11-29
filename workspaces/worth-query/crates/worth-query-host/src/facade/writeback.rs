@@ -6,7 +6,7 @@ pub use worth_query_execution::facade::primary_graph::{
 pub use worth_runtime_bridge::facade::{
     BridgeAsyncBasisCurrencyOutcome, BridgeAsyncWritebackCommitReport,
     BridgeConditionalWritebackReceipt, BridgeWritebackEffectClass, BridgeWritebackEffectIntent,
-    BridgeWritebackError, BridgeWritebackFeedbackContext, BridgeWritebackIdempotenceClass,
-    BridgeWritebackLoopDisposition, BridgeWritebackOutcomeClass, PreparedBridgeAsyncWriteback,
-    PreparedBridgeConditionalWriteback, TruthWritebackRequest,
+    BridgeWritebackError, BridgeWritebackErrorKind, BridgeWritebackFeedbackContext,
+    BridgeWritebackIdempotenceClass, BridgeWritebackLoopDisposition, BridgeWritebackOutcomeClass,
+    PreparedBridgeAsyncWriteback, PreparedBridgeConditionalWriteback, TruthWritebackRequest,
 };

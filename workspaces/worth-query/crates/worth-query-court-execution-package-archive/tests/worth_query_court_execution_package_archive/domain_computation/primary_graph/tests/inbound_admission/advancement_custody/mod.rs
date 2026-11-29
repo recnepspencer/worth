@@ -10,7 +10,7 @@ use worth_query_execution::facade::domain_computation::advancement_requests_on_t
 use worth_query_execution::facade::domain_computation::bound_advancement_requests_on_this_thread_for_test as bound;
 use worth_query_execution::facade::domain_computation::installed_source_reads_on_this_thread_for_test as reads;
 use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test as place;
-use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest as Placement;
+use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
 use worth_query_execution::facade::domain_computation::WorthQueryInboundAdmissionDenial;
 use worth_query_execution::facade::domain_computation::WorthQueryInboundOccurrenceClaims;
 use worth_query_execution::facade::domain_computation::WorthQueryInboundOccurrenceVerifier;
@@ -63,7 +63,7 @@ fn inbound_receive_refuses_before_authentication_or_correlation_reads() {
         worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
     let verifier = std::sync::Arc::new(CountedVerifier(AtomicUsize::new(0)));
     let request = worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope();
-    for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+    for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
         let _placement = Restore(place(placement), bound(None));
         // A fresh correlation in each placement exercises the real source read.
         // An already completed duplicate legitimately returns retained terminal data.
@@ -119,10 +119,10 @@ fn inbound_receive_refuses_before_authentication_or_correlation_reads() {
                 assert_eq!(cause, Denial::Resource(Resource::WorkExhausted));
             } else {
                 match placement {
-                    Placement::World | Placement::Certified { .. } => {
+                    Placement::Installed | Placement::Certified { .. } => {
                         unreachable!("this probe declares its placement")
                     }
-                    Placement::Serial | Placement::Leased(_) => {
+                    Placement::Physical(_) => {
                         let Denial::Resource(Resource::MemoryLimit {
                             level,
                             requested,

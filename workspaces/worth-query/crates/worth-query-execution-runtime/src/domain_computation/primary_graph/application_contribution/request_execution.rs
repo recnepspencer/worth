@@ -26,7 +26,7 @@ pub use test_placement::test_policy;
 pub use test_placement::{
     bound_advancement_requests_on_this_thread_for_test,
     place_managed_computations_on_this_thread_for_test, test_execution_workers_for_test,
-    WorthQueryExecutionPlacementForTest,
+    WorthQueryReductionCourtSchedule,
 };
 mod caller_lease;
 mod serial_placement;

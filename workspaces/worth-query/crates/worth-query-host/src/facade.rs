@@ -316,8 +316,7 @@ pub mod writeback;
 pub use crate::session::{
     WorthQueryAutoIdempotencyKey, WorthQueryHostSession, WorthQueryLocalSessionDenial,
     WorthQueryOwnedLiveSubscription, WorthQueryOwnedSession, WorthQueryOwnedSessionDenial,
-    WorthQueryPage, WorthQueryPageCursor, WorthQueryPreviewComparison,
-    WorthQueryPreviewComparisonDenial, WorthQueryPreviewSubscription,
+    WorthQueryPage, WorthQueryPageCursor, WorthQueryPreviewSubscription,
     WorthQueryPreviewSubscriptionDenial, WorthQuerySessionCommit, WorthQuerySessionIndexedQuery,
     WorthQuerySessionPrincipalSource, WorthQuerySessionQuery, WorthQuerySessionRunDenial,
     WorthQuerySessionSnapshot, WorthQuerySessionSnapshotDenial, WorthQueryTypedLiveCloseDenial,
@@ -381,9 +380,13 @@ pub use worth_runtime_world::facade::{
     RuntimeWorldServiceDenial,
 };
 
+pub use worth_execution::workers::ExecutionPlacement;
 pub use worth_query_execution::facade::application_home_integration::{
     ParallelAdmissionPolicy, SignalDiagnosticsTier, SignalRuntimeDiagnosticsSummary,
     SignalRuntimePolicy, WorthQuerySignalRuntimeDiagnosticsDenial,
+};
+pub use worth_query_execution::facade::application_home_integration::{
+    WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial,
 };
 pub use worth_runtime_bridge::facade::{
     BridgeDiagnosticsRetentionBudget, BridgeDiagnosticsTier, BridgeHistoricalEvaluationExplanation,
@@ -391,10 +394,6 @@ pub use worth_runtime_bridge::facade::{
     BridgeRuntimePosture, BridgeStandardDiagnosticsExplanation,
 };
 pub use worth_runtime_world::facade::RuntimeWorldExecutionPlacement;
-pub use worth_query_execution::facade::application_home_integration::{
-    WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial,
-};
-
 pub mod connectivity {
     pub use crate::session::connectivity::*;
 }

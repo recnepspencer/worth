@@ -10,7 +10,7 @@ fn assessment_history_settles_at_each_request_width() {
     let _owned=worth_query_host::facade::primary_graph::WorthQueryExecutionObservation::install_on_this_thread();
     if let Ok(width) = std::env::var("WORTH_BANK_ASSESSMENT_WIDTH") {
         let width = width.parse().unwrap();
-        worth_query_host::facade::primary_graph::place_managed_computations_on_this_thread_for_test(NonZeroUsize::new(width).map_or(worth_query_host::facade::primary_graph::WorthQueryExecutionPlacementForTest::World,worth_query_host::facade::primary_graph::WorthQueryExecutionPlacementForTest::Leased));
+        worth_query_host::facade::primary_graph::place_managed_computations_on_this_thread_for_test(NonZeroUsize::new(width).map_or(worth_query_host::facade::primary_graph::WorthQueryReductionCourtSchedule::Installed,worth_query_host::facade::primary_graph::WorthQueryReductionCourtSchedule::parallel));
     } else {
         let mut baseline = None;
         for width in [0, 1, 2, 5] {

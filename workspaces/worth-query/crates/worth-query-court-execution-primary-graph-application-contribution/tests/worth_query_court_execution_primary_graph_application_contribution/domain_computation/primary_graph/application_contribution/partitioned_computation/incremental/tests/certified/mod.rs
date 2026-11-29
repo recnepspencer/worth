@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
 use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test as place;
-use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest as Placement;
+use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
 use crate::domain_computation::primary_graph::application_contribution::partitioned_computation::incremental::tests::*;
 
 /// The combines of this file's one test, on whichever thread they ran.
@@ -37,10 +37,10 @@ fn every_placement_agrees_and_only_a_certified_one_reduces_again() {
     };
     let two = NonZeroUsize::new(2).unwrap();
 
-    let serial = placed(Placement::Serial);
+    let serial = placed(Placement::SERIAL);
     assert_eq!(serial.0.as_ref().unwrap().0, 1 + 2 + 3 + 4);
     assert_eq!(serial.1, 8, "four nodes take two combines each");
-    assert_eq!(placed(Placement::Leased(two)), serial);
+    assert_eq!(placed(Placement::parallel(two)), serial);
     assert_eq!(
         placed(Placement::Certified {
             workers: two,

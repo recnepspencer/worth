@@ -18,7 +18,7 @@ pub use worth_query_host::facade::{
         place_managed_computations_on_this_thread_for_test as place,
         WorthQueryApplicationLiveControls as LiveControls,
         WorthQueryApplicationQueryResumeControls as Resume,
-        WorthQueryExecutionPlacementForTest as Placement,
+        WorthQueryReductionCourtSchedule as Placement,
     },
 };
 pub struct Restore(

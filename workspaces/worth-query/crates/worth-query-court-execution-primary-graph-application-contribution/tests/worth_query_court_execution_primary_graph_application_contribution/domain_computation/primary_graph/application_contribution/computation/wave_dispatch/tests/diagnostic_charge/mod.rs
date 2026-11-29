@@ -1,7 +1,7 @@
 //! Certification reruns canonical native reduction without creating accounting.
 use crate::domain_computation::primary_graph::application_contribution::computation::wave_dispatch::tests::*;
 use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test as place;
-use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest as Placement;
+use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
 use worth_execution::MapKernelContext;
 
 pub fn reducing_member(
@@ -58,7 +58,7 @@ fn certification_preserves_nested_results_without_billing_the_advancement() {
             place(if certified {
                 Placement::Certified { workers, seed: 1 }
             } else {
-                Placement::Leased(workers)
+                Placement::parallel(workers)
             });
             let calls = Arc::new(Mutex::new(Vec::new()));
             let rendezvous =

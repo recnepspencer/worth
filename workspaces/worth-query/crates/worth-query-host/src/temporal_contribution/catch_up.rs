@@ -215,17 +215,16 @@ where
                 return Err(refusal);
             }
         };
-        match port.observe(execution) {
-            WorthQueryConditionalClockObservationOutcome::Accepted(mut receipt)
-            | WorthQueryConditionalClockObservationOutcome::Duplicate(mut receipt) => {
-                let batch = receipt.take_granular_invalidation_batch();
-                if !batch.is_empty() {
-                    if let Some(callback) = sink.as_deref_mut() {
-                        callback(batch);
-                    } else {
-                        state.retain_invalidation_batch(batch);
-                    }
-                }
+        let observation = port.observe_deltas(execution, |batch| {
+            if let Some(callback) = sink.as_deref_mut() {
+                callback(batch);
+            } else {
+                state.retain_invalidation_batch(batch);
+            }
+        });
+        match observation {
+            WorthQueryConditionalClockObservationOutcome::Accepted(receipt)
+            | WorthQueryConditionalClockObservationOutcome::Duplicate(receipt) => {
                 let step_outcome = state.record_receipt(&receipt);
                 let has_more_work = receipt.due_work_remaining()
                     || receipt.authoritative_work_remaining()

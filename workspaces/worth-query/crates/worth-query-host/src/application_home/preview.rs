@@ -19,11 +19,11 @@ mod creation;
 mod denials;
 use creation::{continue_expected_recovery, fork_expected_from_active_with_scope};
 mod mode;
-pub use mode::PreviewMode;
 pub use denials::{
     WorthQueryPreviewAdoptDenial, WorthQueryPreviewAdoptFailure, WorthQueryPreviewDiscardDenial,
     WorthQueryPreviewDiscardFailure, WorthQueryPreviewForkDenial,
 };
+pub use mode::PreviewMode;
 
 /// A preview of the Home's exact active head, with explicit component ownership.
 /// Settle the preview by adopting or discarding it.
@@ -119,45 +119,19 @@ impl<'home, Schema: ApplicationSchema> WorthQueryPreviewFork<'home, Schema> {
                 denial: WorthQueryPreviewDiscardDenial::ForeignHome,
             });
         }
-        let Self {
-            label,
-            mode,
-            mut handle,
-            expected,
-        } = self;
-        let mut slot = Some(expected);
+        let mut preview = self;
         let scope = fresh_preview_scope(home.primary_graph().runtime_clock().admission_clock());
         let result = home
             .primary_graph()
             .with_application_completion(&scope, |phase| {
-                let candidate = slot.take().expect("advancement runs once");
-                candidate.close_with_preview(&phase, handle.get_mut())
-            },
-        );
-        match result {
-            Ok(Ok(receipt)) => Ok(receipt),
-            Ok(Err(failure)) => {
-                let (candidate, denial) = failure.into_parts();
-                Err(WorthQueryPreviewDiscardFailure {
-                    preview: Self {
-                        label,
-                        mode,
-                        handle,
-                        expected: candidate,
-                    },
-                    denial: WorthQueryPreviewDiscardDenial::Close(denial),
-                })
-            }
-            Err(denial) => Err(WorthQueryPreviewDiscardFailure {
-                preview: Self {
-                    label,
-                    mode,
-                    handle,
-                    expected: slot.take().expect("failed advancement preserved preview"),
-                },
-                denial: WorthQueryPreviewDiscardDenial::Advancement(denial),
-            }),
-        }
+                preview
+                    .expected
+                    .close_with_preview(&phase, preview.handle.get_mut())
+            });
+        result
+            .map_err(WorthQueryPreviewDiscardDenial::Advancement)
+            .and_then(|closed| closed.map_err(WorthQueryPreviewDiscardDenial::Close))
+            .map_err(|denial| WorthQueryPreviewDiscardFailure { preview, denial })
     }
 }
 
@@ -200,9 +174,9 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         scope: &WorthQueryRequestScope,
     ) -> Result<WorthQueryPreviewFork<'_, Schema>, WorthQueryPreviewForkDenial> {
         if self.is_directory() && mode.forks_signal() {
-            return Err(WorthQueryPreviewForkDenial::DurableSignalRetirementRequired {
-                recovery: None,
-            });
+            return Err(
+                WorthQueryPreviewForkDenial::DurableSignalRetirementRequired { recovery: None },
+            );
         }
         let label = label.into();
         let expected = fork_expected_from_active_with_scope(self, scope, None, mode)?;
@@ -234,9 +208,11 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
             return Err(WorthQueryPreviewForkDenial::RecoveryMode(recovery));
         }
         if self.is_directory() && mode.forks_signal() {
-            return Err(WorthQueryPreviewForkDenial::DurableSignalRetirementRequired {
-                recovery: Some(recovery),
-            });
+            return Err(
+                WorthQueryPreviewForkDenial::DurableSignalRetirementRequired {
+                    recovery: Some(recovery),
+                },
+            );
         }
         let label = label.into();
         let expected = continue_expected_recovery(self, recovery, scope)?;
@@ -261,49 +237,24 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
                 denial: WorthQueryPreviewAdoptDenial::ReadOverlay,
             });
         }
-        let WorthQueryPreviewFork {
-            label,
-            mode,
-            handle,
-            expected,
-        } = preview;
-        let mut slot = Some(expected);
         let scope = fresh_preview_scope(self.primary_graph().runtime_clock().admission_clock());
         let result = self
             .primary_graph()
             .with_application_completion(&scope, |phase| {
-                let candidate = slot.take().expect("advancement runs once");
                 let _root_change = self
                     .root_change
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                candidate.adopt_product_root(&phase)
-            },
-        );
-        match result {
-            Ok(Ok(previous)) => Ok(previous),
-            Ok(Err(failure)) => {
-                let (candidate, denial) = failure.into_parts();
-                Err(WorthQueryPreviewAdoptFailure {
-                    preview: WorthQueryPreviewFork {
-                        label,
-                        mode,
-                        handle,
-                        expected: candidate,
-                    },
-                    denial: WorthQueryPreviewAdoptDenial::Adoption(denial),
-                })
-            }
-            Err(denial) => Err(WorthQueryPreviewAdoptFailure {
-                preview: WorthQueryPreviewFork {
-                    label,
-                    mode,
-                    handle,
-                    expected: slot.take().expect("failed advancement preserved preview"),
-                },
-                denial: WorthQueryPreviewAdoptDenial::Advancement(denial),
-            }),
-        }
+                preview.expected.adopt_product_root(&phase)
+            });
+        result
+            .map_err(WorthQueryPreviewAdoptDenial::Advancement)
+            .and_then(|adopted| {
+                adopted
+                    .into_outcome()
+                    .map_err(WorthQueryPreviewAdoptDenial::Adoption)
+            })
+            .map_err(|denial| WorthQueryPreviewAdoptFailure { preview, denial })
     }
 
     /// Closes a previously replaced branch (such as the branch returned by

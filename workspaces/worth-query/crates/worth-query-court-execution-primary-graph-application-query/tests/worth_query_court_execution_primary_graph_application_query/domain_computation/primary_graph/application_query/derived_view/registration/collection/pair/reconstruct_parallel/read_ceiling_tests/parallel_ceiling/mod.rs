@@ -3,12 +3,12 @@ use crate::domain_computation::primary_graph::application_query::derived_view::r
 #[test]
 fn parallel_read_request_exhaustion_keeps_a_canonical_prefix_and_releases_memory() {
     use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test as place;
-    use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest as Placement;
+    use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
     use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::fixture::reconstruction_execution::isolated_request_owner;
     let _owner = isolated_request_owner();
     let _observation =
         worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
-    place(Placement::Leased(NonZeroUsize::new(4).unwrap()));
+    place(Placement::parallel(NonZeroUsize::new(4).unwrap()));
     let world = installed_authorization_world(
         true,
         worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),

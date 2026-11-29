@@ -1,6 +1,7 @@
 //! Stock scope access end to end: typed grants gate a remote governed read and
 //! live watch woken by a declarative body's effect, revocation fails closed, the read-only level refuses watches,
 //! and a restarted owner issues fresh grants without idempotency-key reuse.
+mod change_stream;
 mod program;
 mod schema;
 mod shared;
