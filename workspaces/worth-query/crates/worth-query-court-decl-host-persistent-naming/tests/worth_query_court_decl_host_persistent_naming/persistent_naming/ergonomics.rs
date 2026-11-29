@@ -227,11 +227,19 @@ fn session_naming_reads_installed_names_and_collection_shapes_disclosed_rows() {
         .read(named_read::model::Read("a".to_owned()))
         .unwrap();
     assert_eq!(absent[0].name, None);
-    let missing = session
-        .naming()
-        .read(named_read::strict_model::Read("a".to_owned()))
-        .unwrap_err();
-    assert!(format!("{missing:?}").contains("PersistentNameMissing"));
+    use worth_query_host::facade::SessionNamingReadDenial;
+    assert!(matches!(
+        session.naming().read(query::model::Read("a".to_owned())),
+        Err(SessionNamingReadDenial::ProjectionDoesNotReadNames)
+    ));
+    use WorthQueryApplicationOneShotDenialKind::Projection;
+    use WorthQueryApplicationProjectionDenialKind::PersistentNameMissing;
+    assert!(matches!(
+        session.naming().read(named_read::strict_model::Read("a".to_owned())),
+        Err(SessionNamingReadDenial::Query(denial))
+            if matches!(denial.as_ref(), WorthQueryApplicationRequestQueryDenial::Execution(cause)
+                if cause.kind() == Projection(PersistentNameMissing))
+    ));
 
     let shaped = session.collection();
     assert_eq!(

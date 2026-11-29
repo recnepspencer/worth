@@ -83,6 +83,10 @@ fn governed_managed_watch_rechecks_its_grant_on_refresh() {
         panic!("the granted Parent starts with one indexed row");
     };
     assert_eq!(row.id, PROJECT);
+    assert!(watch
+        .refresh(&session)
+        .expect("the grant is still active")
+        .is_none());
     home.revoke_scope_access(grant.id()).unwrap();
     assert!(matches!(
         watch.refresh(&session),
