@@ -57,8 +57,8 @@ impl<const MODE: u64> ApplicationStructuredValueBinding for BodyInputBinding<MOD
     const IDENTITY_NAME: &'static str = "worth.query.body-court.input.v1";
     const RETAIN_CANONICAL_INPUT: bool = MODE != 103;
     const DECLARED_INPUT_FIELDS: &'static [ApplicationDeclaredInputMember] = match MODE {
-        111 => &[DRAFT_NOTE, RETENTION_DAYS, WRONG_FAMILY],
-        112 => &[DRAFT_NOTE, RETENTION_DAYS, MISSING_MEMBER],
+        101 | 111 => &[DRAFT_NOTE, RETENTION_DAYS, WRONG_FAMILY],
+        102 | 112 => &[DRAFT_NOTE, RETENTION_DAYS, MISSING_MEMBER],
         _ => &[DRAFT_NOTE, RETENTION_DAYS],
     };
     fn validate(_: &SetRetentionInput) -> Result<(), ApplicationValueValidationDenial> {

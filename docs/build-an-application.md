@@ -1802,8 +1802,7 @@ also names `::worth_query_host`.
   `OneShot` lanes, and `Public` authorization (overridable via `cardinality`,
   `disclosure`, `basis_support`, `lanes`, and `ability`).
 - `WorthQueryAction` on an input declares its input binding, compile-time-typed
-  `<field>_input()` accessors (`ApplicationInputField` /
-  `ApplicationOptionalInputField`) for `OperationRef::typed_body()`, operation
+  `<field>_input()` accessors (`InputMember`) for `OperationRef::typed_body()`, operation
   (with forwarded `access(..)` and inline capabilities such as `reads(Task)`),
   contextual mutation binding and optional source-completion `delivery`, with
   identities from `namespace`. Exactly one scope is declared: a field marked
