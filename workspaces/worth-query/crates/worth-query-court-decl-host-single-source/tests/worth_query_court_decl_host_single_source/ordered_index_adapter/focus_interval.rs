@@ -20,6 +20,12 @@ pub struct FocusEnvelope {
     pub min_start: i64,
     pub max_end: i64,
 }
+impl FocusEnvelope {
+    pub const EMPTY: Self = Self {
+        min_start: i64::MAX,
+        max_end: i64::MIN,
+    };
+}
 impl WorthQueryManagedIndexPredicateSummary for FocusEnvelope {
     fn merge(own: &Self, children: [Option<&Self>; 2]) -> Self {
         children
@@ -47,6 +53,10 @@ impl WorthQueryOrderedIndexDomain<DaymarkSchema, FocusIntervalIndex> for FocusIn
     type Denial = FocusIntervalDenial;
     const IDENTITY: &'static str = FocusIntervalIndex::PROVIDER;
     const VERSION: u32 = FocusIntervalIndex::PROVIDER_VERSION;
+
+    fn fold_identity(&self) -> Option<Self::Summary> {
+        Some(FocusEnvelope::EMPTY)
+    }
 
     fn compare_rows(
         &self,

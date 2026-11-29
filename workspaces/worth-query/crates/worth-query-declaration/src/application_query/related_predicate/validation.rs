@@ -132,14 +132,20 @@ fn validate_one_with_lookup(
     {
         return Err(Denial::EmptyIdentifier);
     }
+    if predicate.max_related().is_some()
+        && predicate.polarity() != ApplicationQueryRelatedPolarity::Absent
+    {
+        return Err(Denial::RelatedPredicateUnsupportedShape);
+    }
     if predicate.root_entity() != root_entity {
         return Err(Denial::RelatedPredicateEndpointMismatch);
     }
     if predicate
         .target_predicates()
         .iter()
-        .any(|field| field.is_relation_field())
-        && (predicate.target_predicates().len() != 1 || predicate.target_where_filter().is_some())
+        .filter(|field| field.is_relation_field())
+        .nth(1)
+        .is_some()
     {
         return Err(Denial::RelatedPredicateUnsupportedShape);
     }

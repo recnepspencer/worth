@@ -4,6 +4,9 @@ use super::WorthQueryApplicationObservedFact;
 
 pub fn evaluate(fact: &WorthQueryApplicationObservedFact, candidate: EntityId) -> bool {
     match fact {
+        WorthQueryApplicationObservedFact::RelationFieldRevision(observed) => {
+            observed.edge.from == candidate || observed.edge.to == candidate
+        }
         // Complete Source currentness is compared at its owning Native record;
         // no narrower row membership is claimed by this locator.
         WorthQueryApplicationObservedFact::ManagedIndexSource { .. }

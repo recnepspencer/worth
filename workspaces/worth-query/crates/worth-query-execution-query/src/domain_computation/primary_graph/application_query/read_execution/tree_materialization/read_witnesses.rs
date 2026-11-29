@@ -1,5 +1,7 @@
 //! Revisions issued by the selected pin while it projects or filters a row.
 use std::collections::BTreeMap;
+use crate::domain_computation::primary_graph::application_attempt::fact::relation_field::RelationFieldRevision;
+use worth_relational::facade::identity::RelationId;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{AspectKey, FieldKey};
 use worth_relational::facade::{
@@ -21,10 +23,19 @@ type AdjacencyAddress = (EntityId, KindId, RelationalAdjacencyDirection);
 #[derive(Default)]
 pub(super) struct ProjectionWitnesses {
     fields: BTreeMap<FieldAddress, Option<RelationalFieldRevision>>,
+    relation_fields: BTreeMap<(RelationId, AspectKey, FieldKey), RelationFieldRevision>,
     adjacencies: BTreeMap<AdjacencyAddress, Option<VersionId>>,
 }
 
 impl ProjectionWitnesses {
+    pub fn relation_field(
+        &self,
+        relation: RelationId,
+        aspect: &AspectKey,
+        field: &FieldKey,
+    ) -> Option<&RelationFieldRevision> {
+        self.relation_fields.get(&(relation, aspect.clone(), field.clone()))
+    }
     pub fn field(
         &self,
         entity: EntityId,
@@ -43,6 +54,23 @@ impl ProjectionWitnesses {
     ) -> Option<Option<VersionId>> {
         self.adjacencies.get(&(entity, kind, direction)).copied()
     }
+}
+
+pub(super) fn retain_relation_field(
+    observed: RelationFieldRevision,
+    work: &mut ResultTreeWork<'_, '_, '_>,
+) -> Result<(), Denial> {
+    let aspect = observed.locator.aspect().aspect_key();
+    let [field] = observed.locator.field_path().fields() else {
+        return Err(projection_denial(aspect.as_str()));
+    };
+    if work.witnesses.relation_field(observed.edge.relation_id, aspect, field).is_none() {
+        work.material_tree::<((RelationId, AspectKey, FieldKey), RelationFieldRevision)>(work.witnesses.relation_fields.len())?;
+        work.material_text(aspect.as_str())?;
+        work.material_text(field.as_str())?;
+        work.witnesses.relation_fields.insert((observed.edge.relation_id, aspect.clone(), field.clone()), observed);
+    }
+    Ok(())
 }
 
 pub(super) fn retain_field(

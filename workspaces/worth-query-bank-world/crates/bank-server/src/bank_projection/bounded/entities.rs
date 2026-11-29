@@ -81,7 +81,10 @@ where {
         Ok(())
     }
 
-    pub(in crate::bank_projection) fn project_admitted_institution<Operation, const MUTABLE: bool>(
+    pub(in crate::bank_projection) fn project_admitted_institution<
+        Operation,
+        const MUTABLE: bool,
+    >(
         &mut self,
         reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         institution: &InstitutionEntity,
@@ -132,7 +135,10 @@ where {
         self.project_optional_related_account(reader, relations, "BusinessAccount")
     }
 
-    pub(in crate::bank_projection) fn project_institution_cash_account<Operation, const MUTABLE: bool>(
+    pub(in crate::bank_projection) fn project_institution_cash_account<
+        Operation,
+        const MUTABLE: bool,
+    >(
         &mut self,
         reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         institution: &InstitutionEntity,

@@ -50,7 +50,7 @@ fn plain_query() -> ErasedApplicationQueryDefinition {
     ErasedApplicationQueryDefinition::from_untrusted_parts(ARCHIVE_DECODE, parts)
 }
 
-fn with_related() -> ErasedApplicationQueryDefinition {
+fn with_related(max_related: Option<std::num::NonZeroU32>) -> ErasedApplicationQueryDefinition {
     let mut parts = plain_query().into_parts();
     let draft = expressions()
         .parse("!is_some(min_rank) || rank >= unwrap(min_rank)")
@@ -102,6 +102,7 @@ fn with_related() -> ErasedApplicationQueryDefinition {
                         ApplicationFieldPresence::Required,
                     ),
                 ],
+                max_related,
                 target_where_filter: Some(target_filter),
             },
         ),
@@ -154,7 +155,7 @@ fn related_predicate_and_internal_relation_disclosure_round_trip_without_affecti
     assert!(!plain.windows(4).any(|w| w == b"WQRP"));
 
     let mut only_related_parts = plain_query().into_parts();
-    only_related_parts.related_predicates = with_related().related_predicates().to_vec();
+    only_related_parts.related_predicates = with_related(None).related_predicates().to_vec();
     let only_related =
         ErasedApplicationQueryDefinition::from_untrusted_parts(ARCHIVE_DECODE, only_related_parts);
     let related_bytes = encode(&only_related);
@@ -164,7 +165,7 @@ fn related_predicate_and_internal_relation_disclosure_round_trip_without_affecti
     );
     assert_eq!(&related_bytes[plain.len()..plain.len() + 4], b"WQRP");
 
-    let full = with_related();
+    let full = with_related(None);
     let full_bytes = encode(&full);
     let (decoded, finished) = decode_bytes(&full_bytes).unwrap();
     assert!(finished);
@@ -176,7 +177,7 @@ fn related_predicate_and_internal_relation_disclosure_round_trip_without_affecti
 fn forged_related_predicate_payloads_refuse_at_archive_boundary() {
     let plain = encode(&plain_query());
     let mut only_related_parts = plain_query().into_parts();
-    only_related_parts.related_predicates = with_related().related_predicates().to_vec();
+    only_related_parts.related_predicates = with_related(None).related_predicates().to_vec();
     let bytes = encode(&ErasedApplicationQueryDefinition::from_untrusted_parts(
         ARCHIVE_DECODE,
         only_related_parts,
@@ -220,6 +221,7 @@ fn forged_related_predicate_payloads_refuse_at_archive_boundary() {
                         ApplicationFieldPresence::Required,
                     ),
                 ],
+                max_related: None,
                 target_where_filter: None,
             },
         ),
@@ -259,6 +261,7 @@ fn forged_related_predicate_payloads_refuse_at_archive_boundary() {
                 direction: RelationDirection::Forward,
                 polarity: ApplicationQueryRelatedPolarity::Absent,
                 target_predicates: vec![],
+                max_related: None,
                 target_where_filter: None,
             },
         ),
@@ -275,6 +278,7 @@ fn forged_related_predicate_payloads_refuse_at_archive_boundary() {
             direction: RelationDirection::Forward,
             polarity: ApplicationQueryRelatedPolarity::Absent,
             target_predicates: vec![],
+            max_related: None,
             target_where_filter: None,
         },
     );
@@ -287,6 +291,7 @@ fn forged_related_predicate_payloads_refuse_at_archive_boundary() {
             direction: RelationDirection::Forward,
             polarity: ApplicationQueryRelatedPolarity::Exists,
             target_predicates: vec![],
+            max_related: None,
             target_where_filter: None,
         },
     );
@@ -382,4 +387,14 @@ fn forged_related_predicate_payloads_refuse_at_archive_boundary() {
         forged_unequal_literals.extend_from_slice(&raw.into_bytes());
     }
     assert_eq!(kind(&forged_unequal_literals), Kind::InvalidRecordShape);
+}
+
+#[test]
+fn bounded_absence_round_trips_the_authored_cap() {
+    let cap = std::num::NonZeroU32::new(19);
+    let bounded = with_related(cap);
+    let (decoded, complete) = decode_bytes(&encode(&bounded)).unwrap();
+    assert!(complete);
+    assert_eq!(decoded.related_predicates()[0].max_related(), cap);
+    assert_ne!(encode(&bounded), encode(&with_related(None)));
 }

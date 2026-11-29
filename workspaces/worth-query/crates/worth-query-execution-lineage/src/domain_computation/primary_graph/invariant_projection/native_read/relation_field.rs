@@ -13,6 +13,11 @@ impl NativeRead<'_, '_> {
         endpoints: (&str, &str),
         decode: &mut dyn FieldDecoder,
     ) -> Option<()> {
+        if field.installed(self.bindings.fragments()).is_err() {
+            self.decoder
+                .refuse_content(WorthQueryValueDecodeDenial::BindingContractMismatch);
+            return None;
+        }
         if self.stopped.is_some() || self.decoder.stopped() {
             return None;
         }
@@ -32,14 +37,15 @@ impl NativeRead<'_, '_> {
         };
         let projection = self.native.projection(self.snapshot)?;
         let work = projection.exact_relation_state_read_work_bound()?;
-        let work = usize::try_from(work).ok()?;
-        if !self.budget.consume(work) {
+        // Projection work counts one field. The Native request separately
+        // funds the physical descent to the exact edge.
+        if !self.budget.consume(1) {
             return None;
         }
         let decoder = self.decoder;
         let (value, _) = match self.execution.run_native_with_checkpoint(|context| {
             if context.has_accounting() {
-                context.checkpoint(work as u64)?;
+                context.checkpoint(work)?;
             } else {
                 context.poll()?;
             }
@@ -53,12 +59,14 @@ impl NativeRead<'_, '_> {
                     {
                         return None;
                     }
-                    let value = state?.get(locator.aspect().aspect_key())?;
-                    let ContractValidatedAspectValueView::Struct(value) = value.view() else {
-                        return None;
-                    };
-                    let raw = value.get(key)?;
-                    decode.decode_relation(decoder, field.entity(), field.aspect(), field.field(), raw);
+                    if let Some(value) = state.and_then(|state| state.get(locator.aspect().aspect_key())) {
+                        let ContractValidatedAspectValueView::Struct(value) = value.view() else {
+                            return None;
+                        };
+                        if let Some(raw) = value.get(key) {
+                            decode.decode_relation(decoder, field.entity(), field.aspect(), field.field(), raw);
+                        }
+                    }
                     Some(())
                 })
                 .map_err(|cause| match cause {

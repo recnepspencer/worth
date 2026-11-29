@@ -148,6 +148,8 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Schema
     ) -> Result<ApplicationSchemaDeclarationBuilder<Schema>, ApplicationSchemaDeclarationDenial>
     {
         Ok(builder
+            .application_query(super::super::payload_projection::definition())
+            .application_query_binding::<super::super::payload_projection::PayloadBinding>()
             .application_query(super::super::fused_window::definition())
             .application_query_binding::<super::super::fused_window::FusedWindowBinding>()
             .application_query(blocked_by_strength())

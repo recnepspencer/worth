@@ -53,7 +53,9 @@ pub(super) fn reconsider_authoritative_clock_work<Schema>(
 ) -> Result<AuthoritativeClockProgress, AuthoritativeClockStop> {
     let execution = phase
         .request_for_owner(work.truth.owner_identity())
-        .expect("private conditional progression uses its admitted runtime");
+        .map_err(|_| AuthoritativeClockStop::Failed(runtime_rejection(
+            "conditional progression requires its admitted runtime".to_owned(),
+        )))?;
     let commits = super::super::authoritative_reconsideration::relevant_authoritative_commits(
         &execution,
         work.runtime,
@@ -68,7 +70,7 @@ pub(super) fn reconsider_authoritative_clock_work<Schema>(
     })?;
     let commit_count = commits.commit_count();
     let delivered = super::super::authoritative_reconsideration::deliver_authoritative_commits(
-        phase,
+        execution,
         work.bridge,
         work.signal_basis,
         work.clock_observation,
@@ -99,7 +101,7 @@ fn delivery_stop(
     cause: WorthQueryConditionalAuthoritativeDeliveryFailure,
 ) -> AuthoritativeClockStop {
     AuthoritativeClockStop::Failed(ErasedClockObservationOutcome::Failed {
-        detail: format!("authoritative delivery refused: {cause:?}"),
+        detail: "authoritative delivery refused".to_owned(),
         kind: WorthQueryConditionalClockObservationFailureKind::AuthoritativeDelivery(cause),
     })
 }

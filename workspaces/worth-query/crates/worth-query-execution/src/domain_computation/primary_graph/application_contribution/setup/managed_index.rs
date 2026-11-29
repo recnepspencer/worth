@@ -13,6 +13,7 @@ type Installer<S, I, P> = fn(
     &str,
     P,
     Option<RefinementCallbacks<S, I, P>>,
+    bool,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial>;
 
 /// Composes optional mechanics over one provider object and one installation authority.
@@ -26,6 +27,7 @@ where
     provider: P,
     refinement: Option<RefinementCallbacks<S, I, P>>,
     install: Installer<S, I, P>,
+    require_verified_footprint: bool,
 }
 impl<S, I, P> WorthQueryManagedIndexProviderRegistration<'_, '_, S, I, P>
 where
@@ -47,6 +49,12 @@ where
         self.refinement = Some(RefinementCallbacks::new());
         self
     }
+    /// Require all installed Parent reads to produce a verified realized footprint.
+    pub fn require_verified_footprint(mut self) -> Self {
+        self.require_verified_footprint = true;
+        self
+    }
+
     pub fn install(self) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         self.setup.require_owned_query::<I::SourceBinding>()?;
         (self.install)(
@@ -55,6 +63,7 @@ where
             self.setup.contribution.identity().as_str(),
             self.provider,
             self.refinement,
+            self.require_verified_footprint,
         )
     }
 }
@@ -71,6 +80,7 @@ impl<'setup, S: ApplicationSchema + 'static> WorthQueryApplicationContributionSe
             setup: self,
             provider,
             refinement: None,
+            require_verified_footprint: false,
             install: ManagedIndexProviderCatalog::register::<I, P>,
         }
     }

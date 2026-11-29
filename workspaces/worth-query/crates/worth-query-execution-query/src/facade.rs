@@ -80,6 +80,10 @@ pub mod runtime {
     };
 }
 
+pub mod ordered_index {
+    pub use crate::ordered_index::*;
+}
+
 pub mod primary_graph {
     pub use crate::domain_computation::primary_graph::*;
 }

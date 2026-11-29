@@ -30,7 +30,7 @@ impl BridgeRetainedTouchScope {
     pub fn extend(
         execution: &ExecutionRequest<'_, '_>,
         predecessor: Option<&Self>,
-        incoming: impl ExactSizeIterator<Item = EntityId>,
+        incoming: impl Iterator<Item = EntityId>,
         all_commits: bool,
         maximum_records: Option<usize>,
     ) -> Result<Self, BridgeRetainedTouchScopeDenial> {
@@ -39,7 +39,7 @@ impl BridgeRetainedTouchScope {
         let previous = predecessor.map(Self::entities);
         let maximum = previous
             .map_or(0, BTreeSet::len)
-            .checked_add(incoming.len())
+            .checked_add(incoming.size_hint().1.ok_or(Capacity)?)
             .ok_or(Capacity)?;
         // An insertion can grow the backing by one full B-tree node.
         let node = 11 * size_of::<EntityId>() + 12 * size_of::<usize>() + 64;

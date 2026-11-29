@@ -229,6 +229,17 @@ where
                 projection.key(|| Key::EntityLifecycle(relation.to))?;
             }
         }
+        Fact::RelationFieldRevision(observed) => {
+            projection.key(|| Key::RelationLifecycle(observed.edge.relation_id))?;
+            let (aspect, path) = locator_parts(&observed.locator);
+            projection.key(|| Key::RelationFieldRevision {
+                relation: observed.edge.relation_id,
+                aspect: aspect.clone(),
+                path: path.clone(),
+            })?;
+            projection.key(|| Key::EntityLifecycle(observed.edge.from))?;
+            projection.key(|| Key::EntityLifecycle(observed.edge.to))?;
+        }
         Fact::IndexedRelationSelection { observation } => {
             projection.key(|| Key::IndexDefinition(observation.index()))?;
             let (aspect, path) = locator_parts(observation.locator());

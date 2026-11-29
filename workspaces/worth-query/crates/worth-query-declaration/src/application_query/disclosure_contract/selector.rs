@@ -42,6 +42,7 @@ pub enum ApplicationQueryDisclosureSelector {
         scalar_family: ScalarAspectType,
         value_type: WorthQueryPortableTypeIdentity,
         presence: ApplicationQueryResultFieldPresence,
+        relation_field: bool,
         projection_mask: AspectMask<ProjectionMask>,
         diagnostic_mask: AspectMask<DiagnosticMask>,
     },
@@ -118,6 +119,7 @@ impl ApplicationQueryDisclosureSelector {
                 scalar_family,
                 value_type,
                 presence,
+                relation_field,
                 ..
             } => Some(ApplicationQueryResultSlotKey::field(
                 query_type.clone(),
@@ -130,6 +132,7 @@ impl ApplicationQueryDisclosureSelector {
                     scalar_family: *scalar_family,
                     value_type: value_type.clone(),
                     presence: *presence,
+                    relation_field: *relation_field,
                 },
             )),
             Self::Relation {
@@ -155,6 +158,16 @@ impl ApplicationQueryDisclosureSelector {
             )),
             Self::InternalField { .. } | Self::InternalRelation { .. } => None,
         }
+    }
+
+    pub const fn is_relation_field(&self) -> bool {
+        matches!(
+            self,
+            Self::Field {
+                relation_field: true,
+                ..
+            }
+        )
     }
 
     pub const fn is_internal_computation(&self) -> bool {

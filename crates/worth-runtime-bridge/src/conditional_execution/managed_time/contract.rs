@@ -276,6 +276,7 @@ pub enum BridgeManagedTemporalDenialKind {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeManagedTemporalDenial {
     signal_cause: Option<Box<worth_signal::facade::SignalError>>,
+    execution_cause: Option<crate::facade::BridgeExecutionDenial>,
     kind: BridgeManagedTemporalDenialKind,
     detail: String,
 }
@@ -287,9 +288,21 @@ impl BridgeManagedTemporalDenial {
     ) -> Self {
         Self {
             signal_cause: None,
+            execution_cause: None,
             kind,
             detail: detail.into(),
         }
+    }
+
+    pub(super) fn execution_denied(cause: impl Into<crate::facade::BridgeExecutionDenial>) -> Self {
+        let cause = cause.into();
+        let mut denial = Self::new(BridgeManagedTemporalDenialKind::SignalTemporalFailure, cause.label());
+        denial.execution_cause = Some(cause);
+        denial
+    }
+
+    pub fn execution_cause(&self) -> Option<crate::facade::BridgeExecutionDenial> {
+        self.execution_cause
     }
 
     pub(super) fn with_signal_cause(mut self, cause: worth_signal::facade::SignalError) -> Self {

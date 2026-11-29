@@ -94,6 +94,33 @@ impl<Schema, Query, Parameters, QueryResult, Scope>
         self
     }
 
+    /// Select roots reached from the admitted scope by one or more edges.
+    pub fn walk<Relation>(
+        self,
+        scope: crate::application_schema::ApplicationEntityRef<Schema, Scope>,
+        relation: crate::application_schema::ApplicationRelationRef<Schema, Relation, Scope, Scope>,
+    ) -> Self {
+        self.root_path(ApplicationQueryRootPath::from(scope).forward(relation).forward_closure(relation))
+    }
+
+    /// Select the admitted scope and every root reachable from it.
+    pub fn closure<Relation>(
+        self,
+        scope: crate::application_schema::ApplicationEntityRef<Schema, Scope>,
+        relation: crate::application_schema::ApplicationRelationRef<Schema, Relation, Scope, Scope>,
+    ) -> Self {
+        self.root_path(ApplicationQueryRootPath::from(scope).forward_closure(relation))
+    }
+
+    /// Select roots that reach the admitted scope by one or more edges.
+    pub fn reaches<Relation>(
+        self,
+        scope: crate::application_schema::ApplicationEntityRef<Schema, Scope>,
+        relation: crate::application_schema::ApplicationRelationRef<Schema, Relation, Scope, Scope>,
+    ) -> Self {
+        self.root_path(ApplicationQueryRootPath::from(scope).reverse(relation).reverse_closure(relation))
+    }
+
     /// Select one complete stored orbit from the admitted scope member.
     /// It cannot be combined with path unions, predicates, ordering or paging.
     pub fn orbit<Slot, Relation>(

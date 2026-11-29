@@ -128,13 +128,32 @@ impl ApplicationQueryParameterDefinition {
     }
 }
 
+/// An encoded value bound through this query's typed selector.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ApplicationQueryParameterValue {
+    name: &'static str,
+    value: AspectValue,
+}
+
+impl ApplicationQueryParameterValue {
+    pub const fn name(&self) -> &'static str {
+        self.name
+    }
+
+    pub const fn value(&self) -> &AspectValue {
+        &self.value
+    }
+}
+
+pub type ApplicationQueryParameterSet<Query> = ApplicationQueryParameters<Query>;
+
 #[derive(Debug, PartialEq)]
-pub struct ApplicationQueryParameterSet<Query> {
-    bindings: Vec<(&'static str, AspectValue)>,
+pub struct ApplicationQueryParameters<Query> {
+    bindings: Vec<ApplicationQueryParameterValue>,
     _query: PhantomData<fn() -> Query>,
 }
 
-impl<Query> Clone for ApplicationQueryParameterSet<Query> {
+impl<Query> Clone for ApplicationQueryParameters<Query> {
     fn clone(&self) -> Self {
         Self {
             bindings: self.bindings.clone(),
@@ -143,7 +162,7 @@ impl<Query> Clone for ApplicationQueryParameterSet<Query> {
     }
 }
 
-impl<Query> ApplicationQueryParameterSet<Query> {
+impl<Query> ApplicationQueryParameters<Query> {
     pub fn new() -> Self {
         Self {
             bindings: Vec::new(),
@@ -163,11 +182,14 @@ impl<Query> ApplicationQueryParameterSet<Query> {
             &value,
             "a required query parameter must encode a non-null scalar value",
         )?;
-        self.bindings.push((parameter.name(), encoded));
+        self.bindings.push(ApplicationQueryParameterValue {
+            name: parameter.name(),
+            value: encoded,
+        });
         Ok(self)
     }
 
-    pub fn bindings(&self) -> &[(&'static str, AspectValue)] {
+    pub fn bindings(&self) -> &[ApplicationQueryParameterValue] {
         &self.bindings
     }
 
@@ -188,7 +210,10 @@ impl<Query> ApplicationQueryParameterSet<Query> {
             )?,
             None => AspectValue::Null,
         };
-        self.bindings.push((parameter.name(), encoded));
+        self.bindings.push(ApplicationQueryParameterValue {
+            name: parameter.name(),
+            value: encoded,
+        });
         Ok(self)
     }
 
@@ -197,13 +222,13 @@ impl<Query> ApplicationQueryParameterSet<Query> {
         self.bindings.iter().try_fold(
             self.bindings
                 .capacity()
-                .checked_mul(std::mem::size_of::<(&'static str, AspectValue)>())?,
-            |bytes, (_, value)| bytes.checked_add(value.owned_allocation_capacity_bytes()),
+                .checked_mul(std::mem::size_of::<ApplicationQueryParameterValue>())?,
+            |bytes, binding| bytes.checked_add(binding.value().owned_allocation_capacity_bytes()),
         )
     }
 }
 
-impl<Query> Default for ApplicationQueryParameterSet<Query> {
+impl<Query> Default for ApplicationQueryParameters<Query> {
     fn default() -> Self {
         Self::new()
     }

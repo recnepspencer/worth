@@ -34,6 +34,8 @@ impl ChargedBytes for WorthQueryApplicationFactKey {
             | Self::SourcePublication(_)
             | Self::StructuralWalk(_)
             | Self::Aggregate(_) => 0,
+            Self::RelationField(read) => bytes(read.relation.capacity())
+                .saturating_add(bytes(read.locator.owned_allocation_capacity_bytes())),
             Self::Entity { entity, .. } => bytes(entity.capacity()),
             Self::AspectPresence {
                 entity, locator, ..
@@ -56,6 +58,7 @@ impl ChargedBytes for WorthQueryApplicationFactKey {
 impl ChargedBytes for WorthQueryApplicationObservedFact {
     fn additional_charged_bytes(&self) -> u64 {
         match self {
+            Self::RelationFieldRevision(observed) => bytes(observed.locator.owned_allocation_capacity_bytes()),
             Self::RetiredOutputEntity { read_locator, .. } => bytes(read_locator.capacity()),
             Self::SourceAspectRevision { aspect, .. } | Self::AspectPresence { aspect, .. } => {
                 bytes(aspect.owned_allocation_capacity_bytes())

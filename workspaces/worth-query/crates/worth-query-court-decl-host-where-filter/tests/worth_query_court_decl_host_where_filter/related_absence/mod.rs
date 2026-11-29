@@ -9,6 +9,7 @@ mod governance;
 mod indexed_edge;
 mod metering;
 mod mutations;
+mod payload_projection;
 mod queries;
 mod schema;
 mod world;

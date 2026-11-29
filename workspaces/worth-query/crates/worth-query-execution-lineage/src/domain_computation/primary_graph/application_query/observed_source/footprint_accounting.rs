@@ -12,6 +12,7 @@ impl WorthQueryObservedSourceFootprint {
             complete: _complete,
             entities,
             aspects,
+            relation_fields,
             adjacencies,
             root_selection: _root_selection,
             member_groups,
@@ -34,12 +35,21 @@ impl WorthQueryObservedSourceFootprint {
                 .saturating_mul(std::mem::size_of::<WorthQueryObservedFieldRevision>()),
             |bytes, aspect| bytes.saturating_add(aspect.owned_capacity_bytes()),
         );
+        let relation_bytes = relation_fields.iter().fold(
+            relation_fields.capacity().saturating_mul(std::mem::size_of::<
+                crate::domain_computation::primary_graph::application_attempt::fact::relation_field::RelationFieldRevision,
+            >()),
+            |bytes, field| bytes.saturating_add(field.locator.owned_allocation_capacity_bytes()),
+        );
         adjacencies.iter().fold(
-            entity_bytes.saturating_add(aspect_bytes).saturating_add(
-                adjacencies
-                    .capacity()
-                    .saturating_mul(std::mem::size_of::<WorthQueryObservedAdjacencyRevision>()),
-            ),
+            entity_bytes
+                .saturating_add(aspect_bytes)
+                .saturating_add(relation_bytes)
+                .saturating_add(
+                    adjacencies
+                        .capacity()
+                        .saturating_mul(std::mem::size_of::<WorthQueryObservedAdjacencyRevision>()),
+                ),
             |bytes, adjacency| bytes.saturating_add(adjacency.owned_capacity_bytes()),
         )
     }

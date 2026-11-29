@@ -81,12 +81,14 @@ impl WorthQueryApplicationInvariantRule<BankSchema> for BankPostingIntegrityRule
     type RefusalBinding = PostingIntegrityRefusalBinding;
     type Scope = Vec<WorthQueryApplicationInvariantEntity<BankSchema, JournalEntry>>;
 
+    const USES_LEASE_BUDGET: bool = true;
+
     fn prepare_scope(
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, BankSchema>,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError<PostingIntegrityRefusal>> {
         let budget = planner.lease_budget();
-        self.prepare_under(planner, Some(budget))
+        self.prepare_under(planner, budget)
     }
 
     fn evaluate(
@@ -97,7 +99,7 @@ impl WorthQueryApplicationInvariantRule<BankSchema> for BankPostingIntegrityRule
         WorthQueryApplicationInvariantVerdict<PostingIntegrityRefusal>,
         WorthQueryApplicationInvariantError<PostingIntegrityRefusal>,
     > {
-        self.evaluate_under(context, scope, Some(context.lease_budget()))
+        self.evaluate_under(context, scope, context.lease_budget())
     }
 }
 
@@ -106,7 +108,7 @@ impl BankPostingIntegrityRule {
         &self,
         context: &WorthQueryApplicationInvariantContext<'_, '_, BankSchema>,
         journal: &WorthQueryApplicationInvariantEntity<BankSchema, JournalEntry>,
-        budget: Option<&dyn CustomInvariantLeaseBudget>,
+        budget: &dyn CustomInvariantLeaseBudget,
     ) -> Result<bool, WorthQueryApplicationInvariantError<PostingIntegrityRefusal>> {
         let proposed = context.proposed();
         let Some(journal_purpose) = proposed
@@ -120,7 +122,7 @@ impl BankPostingIntegrityRule {
             .map_err(execution_error)?;
         let mut balance = BankPostingBalance::default();
         for relation in postings {
-            if budget.is_some_and(|budget| !budget.checkpoint(1)) {
+            if !budget.checkpoint(1) {
                 return Err(WorthQueryApplicationInvariantError::Stopped);
             }
             let posting = relation.to();
@@ -199,12 +201,12 @@ impl BankPostingIntegrityRule {
     fn prepare_under(
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, BankSchema>,
-        budget: Option<&dyn CustomInvariantLeaseBudget>,
+        budget: &dyn CustomInvariantLeaseBudget,
     ) -> Result<
         <Self as WorthQueryApplicationInvariantRule<BankSchema>>::Scope,
         WorthQueryApplicationInvariantError<PostingIntegrityRefusal>,
     > {
-        if budget.is_some_and(|budget| !budget.checkpoint(0)) {
+        if !budget.checkpoint(0) {
             return Err(WorthQueryApplicationInvariantError::Stopped);
         }
         let proposed = planner.proposed();
@@ -212,7 +214,7 @@ impl BankPostingIntegrityRule {
             .touched_entities_of(&self.journal)
             .map_err(preparation_error)?;
         for journal in &journals {
-            if budget.is_some_and(|budget| !budget.checkpoint(1)) {
+            if !budget.checkpoint(1) {
                 return Err(WorthQueryApplicationInvariantError::Stopped);
             }
             proposed
@@ -222,7 +224,7 @@ impl BankPostingIntegrityRule {
                 .relations_from(&self.journal_posting, journal)
                 .map_err(preparation_error)?
             {
-                if budget.is_some_and(|budget| !budget.checkpoint(1)) {
+                if !budget.checkpoint(1) {
                     return Err(WorthQueryApplicationInvariantError::Stopped);
                 }
                 let posting = relation.to();
@@ -243,16 +245,16 @@ impl BankPostingIntegrityRule {
         &self,
         context: &WorthQueryApplicationInvariantContext<'_, '_, BankSchema>,
         scope: &<Self as WorthQueryApplicationInvariantRule<BankSchema>>::Scope,
-        budget: Option<&dyn CustomInvariantLeaseBudget>,
+        budget: &dyn CustomInvariantLeaseBudget,
     ) -> Result<
         WorthQueryApplicationInvariantVerdict<PostingIntegrityRefusal>,
         WorthQueryApplicationInvariantError<PostingIntegrityRefusal>,
     > {
-        if budget.is_some_and(|budget| !budget.checkpoint(0)) {
+        if !budget.checkpoint(0) {
             return Err(WorthQueryApplicationInvariantError::Stopped);
         }
         for journal in scope {
-            if budget.is_some_and(|budget| !budget.checkpoint(1)) {
+            if !budget.checkpoint(1) {
                 return Err(WorthQueryApplicationInvariantError::Stopped);
             }
             if !self.journal_is_balanced(context, journal, budget)? {

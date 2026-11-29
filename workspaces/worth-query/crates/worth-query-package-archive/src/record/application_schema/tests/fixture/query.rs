@@ -33,6 +33,7 @@ pub(super) fn application_query() -> ErasedApplicationQueryDefinition {
                     scalar_family: ScalarAspectType::UInt64,
                     value_type: type_id("u64"),
                     presence: worth_query_declaration::facade::application_query::ApplicationQueryResultFieldPresence::Required,
+                    relation_field: false,
                 },
             )],
             relations: vec![ApplicationQueryResultRelation::from_untrusted_parts(ARCHIVE_DECODE,

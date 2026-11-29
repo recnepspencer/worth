@@ -218,10 +218,16 @@ fn installed_schema() -> crate::facade::WorthQueryInstalledApplicationSchema<Que
 }
 
 #[test]
-fn admitted_query_budget_counts_every_declared_family() {
-    let families =
-        crate::declaration_budget_tests::assert_complete_source_budget(&installed_schema());
-    assert!(families.contains("application-query"));
+fn query_registration_stays_out_of_the_schema_identity_budget() {
+    use worth_query_declaration::facade::application_schema::ApplicationSchemaMember;
+    let installed = installed_schema();
+    assert!(installed
+        .schema
+        .members()
+        .iter()
+        .any(|member| { matches!(member, ApplicationSchemaMember::ApplicationQuery { .. }) }));
+    let families = crate::declaration_budget_tests::assert_complete_source_budget(&installed);
+    assert!(!families.contains("application-query"));
 }
 
 fn installed_index() -> WorthQueryInstalledPackageIndex {

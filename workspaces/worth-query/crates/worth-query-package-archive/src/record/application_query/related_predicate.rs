@@ -76,10 +76,17 @@ fn write_one(
         RelationDirection::Forward => 0,
         RelationDirection::Reverse => 1,
     })?;
-    output.u8(match predicate.polarity() {
-        ApplicationQueryRelatedPolarity::Absent => 0,
-        ApplicationQueryRelatedPolarity::Exists => 1,
-    })?;
+    match (predicate.polarity(), predicate.max_related()) {
+        (ApplicationQueryRelatedPolarity::Absent, None) => output.u8(0)?,
+        (ApplicationQueryRelatedPolarity::Exists, None) => output.u8(1)?,
+        (ApplicationQueryRelatedPolarity::Absent, Some(cap)) => {
+            output.u8(2)?;
+            output.u32(cap.get())?;
+        }
+        (ApplicationQueryRelatedPolarity::Exists, Some(_)) => {
+            return Err(Denial::new(Kind::InvalidRecordShape));
+        }
+    }
     write_sequence(
         output,
         predicate.target_predicates(),
@@ -106,9 +113,14 @@ fn decode_one(
         1 => RelationDirection::Reverse,
         _ => return Err(Denial::new(Kind::UnsupportedRecordVariant)),
     };
-    let polarity = match input.u8()? {
-        0 => ApplicationQueryRelatedPolarity::Absent,
-        1 => ApplicationQueryRelatedPolarity::Exists,
+    let (polarity, max_related) = match input.u8()? {
+        0 => (ApplicationQueryRelatedPolarity::Absent, None),
+        1 => (ApplicationQueryRelatedPolarity::Exists, None),
+        2 => {
+            let cap = std::num::NonZeroU32::new(input.u32()?)
+                .ok_or_else(|| Denial::new(Kind::InvalidRecordShape))?;
+            (ApplicationQueryRelatedPolarity::Absent, Some(cap))
+        }
         _ => return Err(Denial::new(Kind::UnsupportedRecordVariant)),
     };
     let target_predicates =
@@ -128,6 +140,7 @@ fn decode_one(
                 to,
                 direction,
                 polarity,
+                max_related,
                 target_predicates,
                 target_where_filter,
             },

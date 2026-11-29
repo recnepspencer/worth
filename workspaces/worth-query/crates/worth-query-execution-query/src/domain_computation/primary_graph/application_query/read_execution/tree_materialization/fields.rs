@@ -114,7 +114,7 @@ pub fn direct_projections<'a>(
                         )
                         .is_some()
             });
-            projection.parent_path() == parent
+            !projection.is_relation_field() && projection.parent_path() == parent
                 && (disclosed || internal_ordering)
         });
     work.collect_material(contract.projections().len(), selected, parent)

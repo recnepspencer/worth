@@ -16,12 +16,15 @@ use worth_query_declaration::facade::{
     },
     portable_identity::WorthQueryPortableType,
 };
-use worth_query_execution::facade::primary_graph::{
+use crate::facade::primary_graph::{
     WorthQueryManagedIndexControl, WorthQueryManagedIndexProviderStop,
     WorthQueryManagedIndexSourceRow,
 };
 
 type Stop<D> = WorthQueryManagedIndexProviderStop<D>;
+
+mod child;
+pub use child::WorthQueryOrderedChildKey;
 
 mod sealed {
     pub trait Sealed {}

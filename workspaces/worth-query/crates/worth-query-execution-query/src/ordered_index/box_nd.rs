@@ -20,11 +20,11 @@ macro_rules! impl_box_domain {
             /// The row's `(min, max)` corners, or `None` when any endpoint is absent.
             fn read_bounds(
                 &self,
-                row: &worth_query_execution::facade::primary_graph::WorthQueryManagedIndexSourceRow<'_, S, I>,
-                control: &worth_query_execution::facade::primary_graph::WorthQueryManagedIndexControl<'_>,
+                row: &crate::facade::primary_graph::WorthQueryManagedIndexSourceRow<'_, S, I>,
+                control: &crate::facade::primary_graph::WorthQueryManagedIndexControl<'_>,
             ) -> Result<
                 Option<([C; $D], [C; $D])>,
-                worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProviderStop<
+                crate::facade::primary_graph::WorthQueryManagedIndexProviderStop<
                     crate::ordered_index::WorthQueryStockIndexDenial,
                 >,
             > {
@@ -48,7 +48,7 @@ macro_rules! impl_box_domain {
             S: worth_query_declaration::facade::application_schema::ApplicationSchema,
             I: worth_query_declaration::facade::application_query::ApplicationManagedIndexBinding<S>,
             C: crate::ordered_index::WorthQueryOrderedCoord,
-            worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProbeValue<S, I>:
+            crate::facade::primary_graph::WorthQueryManagedIndexProbeValue<S, I>:
                 $ProbeTrait<C>,
             $($min_key: crate::ordered_index::key_field::WorthQueryOrderedKeyField<S, I, Value = C>,)+
             $($max_key: crate::ordered_index::key_field::WorthQueryOrderedKeyField<S, I, Value = C>,)+
@@ -60,12 +60,12 @@ macro_rules! impl_box_domain {
 
             fn compare_rows(
                 &self,
-                left: worth_query_execution::facade::primary_graph::WorthQueryManagedIndexSourceRow<'_, S, I>,
-                right: worth_query_execution::facade::primary_graph::WorthQueryManagedIndexSourceRow<'_, S, I>,
-                control: &worth_query_execution::facade::primary_graph::WorthQueryManagedIndexControl<'_>,
+                left: crate::facade::primary_graph::WorthQueryManagedIndexSourceRow<'_, S, I>,
+                right: crate::facade::primary_graph::WorthQueryManagedIndexSourceRow<'_, S, I>,
+                control: &crate::facade::primary_graph::WorthQueryManagedIndexControl<'_>,
             ) -> Result<
                 std::cmp::Ordering,
-                worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
+                crate::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
             > {
                 let left = self.read_bounds(&left, control)?;
                 let right = self.read_bounds(&right, control)?;
@@ -75,16 +75,20 @@ macro_rules! impl_box_domain {
 
             fn source_summary(
                 &self,
-                _slot: worth_query_execution::facade::primary_graph::WorthQueryManagedIndexSourceSlot,
-                row: worth_query_execution::facade::primary_graph::WorthQueryManagedIndexSourceRow<'_, S, I>,
-                control: &worth_query_execution::facade::primary_graph::WorthQueryManagedIndexControl<'_>,
+                _slot: crate::facade::primary_graph::WorthQueryManagedIndexSourceSlot,
+                row: crate::facade::primary_graph::WorthQueryManagedIndexSourceRow<'_, S, I>,
+                control: &crate::facade::primary_graph::WorthQueryManagedIndexControl<'_>,
             ) -> Result<
                 Self::Summary,
-                worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
+                crate::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
             > {
                 let bounds = self.read_bounds(&row, control)?;
                 control.checkpoint(1)?;
                 Ok(self.bounds.envelope(bounds))
+            }
+
+            fn fold_identity(&self) -> Option<Self::Summary> {
+                Some(Self::Summary::Empty)
             }
 
             fn combine_summaries(
@@ -92,10 +96,10 @@ macro_rules! impl_box_domain {
                 left: &Self::Summary,
                 right: &Self::Summary,
                 _sources: &crate::ordered_index::WorthQueryOrderedIndexSources<'_, '_, S, I>,
-                control: &worth_query_execution::facade::primary_graph::WorthQueryManagedIndexControl<'_>,
+                control: &crate::facade::primary_graph::WorthQueryManagedIndexControl<'_>,
             ) -> Result<
                 Self::Summary,
-                worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
+                crate::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
             > {
                 control.checkpoint(1)?;
                 Ok(left.combine(*right))
@@ -103,15 +107,15 @@ macro_rules! impl_box_domain {
 
             fn validate_probe(
                 &self,
-                probe: &worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProbeValue<S, I>,
-                control: &worth_query_execution::facade::primary_graph::WorthQueryManagedIndexControl<'_>,
+                probe: &crate::facade::primary_graph::WorthQueryManagedIndexProbeValue<S, I>,
+                control: &crate::facade::primary_graph::WorthQueryManagedIndexControl<'_>,
             ) -> Result<
                 (),
-                worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
+                crate::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
             > {
                 control.checkpoint(1)?;
                 self.bounds.validate_probe($probe_bounds(probe)).map_err(
-                    worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProviderStop::Domain
+                    crate::facade::primary_graph::WorthQueryManagedIndexProviderStop::Domain
                 )
             }
 
@@ -119,11 +123,11 @@ macro_rules! impl_box_domain {
                 &self,
                 summary: &Self::Summary,
                 _sources: &crate::ordered_index::WorthQueryOrderedIndexSources<'_, '_, S, I>,
-                probe: &worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProbeValue<S, I>,
-                control: &worth_query_execution::facade::primary_graph::WorthQueryManagedIndexControl<'_>,
+                probe: &crate::facade::primary_graph::WorthQueryManagedIndexProbeValue<S, I>,
+                control: &crate::facade::primary_graph::WorthQueryManagedIndexControl<'_>,
             ) -> Result<
                 bool,
-                worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
+                crate::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
             > {
                 control.checkpoint(1)?;
                 Ok(self.bounds.may_overlap(*summary, $probe_bounds(probe)))
@@ -131,12 +135,12 @@ macro_rules! impl_box_domain {
 
             fn matches_source(
                 &self,
-                row: worth_query_execution::facade::primary_graph::WorthQueryManagedIndexSourceRow<'_, S, I>,
-                probe: &worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProbeValue<S, I>,
-                control: &worth_query_execution::facade::primary_graph::WorthQueryManagedIndexControl<'_>,
+                row: crate::facade::primary_graph::WorthQueryManagedIndexSourceRow<'_, S, I>,
+                probe: &crate::facade::primary_graph::WorthQueryManagedIndexProbeValue<S, I>,
+                control: &crate::facade::primary_graph::WorthQueryManagedIndexControl<'_>,
             ) -> Result<
                 bool,
-                worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
+                crate::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
             > {
                 let bounds = self.read_bounds(&row, control)?;
                 control.checkpoint(1)?;
@@ -151,7 +155,7 @@ macro_rules! impl_box_domain {
             S: worth_query_declaration::facade::application_schema::ApplicationSchema,
             I: worth_query_declaration::facade::application_query::ApplicationManagedIndexBinding<S>,
             C: crate::ordered_index::WorthQueryOrderedCoord,
-            worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProbeValue<S, I>:
+            crate::facade::primary_graph::WorthQueryManagedIndexProbeValue<S, I>:
                 $ProbeTrait<C>,
             $($min_key: crate::ordered_index::key_field::WorthQueryOrderedKeyField<S, I, Value = C>,)+
             $($max_key: crate::ordered_index::key_field::WorthQueryOrderedKeyField<S, I, Value = C>,)+
@@ -160,12 +164,12 @@ macro_rules! impl_box_domain {
 
             fn compare_probes(
                 &self,
-                left: &worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProbeValue<S, I>,
-                right: &worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProbeValue<S, I>,
-                control: &worth_query_execution::facade::primary_graph::WorthQueryManagedIndexControl<'_>,
+                left: &crate::facade::primary_graph::WorthQueryManagedIndexProbeValue<S, I>,
+                right: &crate::facade::primary_graph::WorthQueryManagedIndexProbeValue<S, I>,
+                control: &crate::facade::primary_graph::WorthQueryManagedIndexControl<'_>,
             ) -> Result<
                 std::cmp::Ordering,
-                worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
+                crate::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
             > {
                 control.checkpoint(1)?;
                 let (l_min, l_max) = $probe_bounds(left);
@@ -177,11 +181,11 @@ macro_rules! impl_box_domain {
 
             fn predicate_summary(
                 &self,
-                probe: &worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProbeValue<S, I>,
-                control: &worth_query_execution::facade::primary_graph::WorthQueryManagedIndexControl<'_>,
+                probe: &crate::facade::primary_graph::WorthQueryManagedIndexProbeValue<S, I>,
+                control: &crate::facade::primary_graph::WorthQueryManagedIndexControl<'_>,
             ) -> Result<
                 Self::PredicateSummary,
-                worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
+                crate::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
             > {
                 control.checkpoint(1)?;
                 Ok(self.bounds.envelope(Some($probe_bounds(probe))))
@@ -190,12 +194,12 @@ macro_rules! impl_box_domain {
             fn predicate_region_may_match(
                 &self,
                 summary: &Self::PredicateSummary,
-                _extrema: [&worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProbeValue<S, I>; 2],
-                row: worth_query_execution::facade::primary_graph::WorthQueryManagedIndexSourceRow<'_, S, I>,
-                control: &worth_query_execution::facade::primary_graph::WorthQueryManagedIndexControl<'_>,
+                _extrema: [&crate::facade::primary_graph::WorthQueryManagedIndexProbeValue<S, I>; 2],
+                row: crate::facade::primary_graph::WorthQueryManagedIndexSourceRow<'_, S, I>,
+                control: &crate::facade::primary_graph::WorthQueryManagedIndexControl<'_>,
             ) -> Result<
                 bool,
-                worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
+                crate::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
             > {
                 let bounds = self.read_bounds(&row, control)?;
                 control.checkpoint(1)?;

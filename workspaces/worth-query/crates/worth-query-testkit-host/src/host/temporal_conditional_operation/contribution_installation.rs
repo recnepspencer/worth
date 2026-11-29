@@ -135,6 +135,20 @@ pub struct InstalledTemporalConditional {
 
 pub struct TemporalConditional;
 
+fn installed_gate_binding() -> domain::WorthQueryApplicationConditionalOperationBinding<
+    TemporalHostSchema,
+    ExecuteTemporal,
+    TemporalInput,
+    contract::TemporalDomain,
+    contract::TemporalDomainOperation,
+    contract::TemporalDomainFamily,
+> {
+    domain::WorthQueryApplicationConditionalOperationBinding::declare(
+        ExecuteTemporal::reference(),
+        contract::installed_gate_operation().reference(),
+    )
+}
+
 impl WorthQueryApplicationConditionalBinding<TemporalHostSchema> for TemporalConditional {
     type Configuration = TemporalContributionConfiguration;
     type Installed = Option<InstalledTemporalConditional>;
@@ -150,8 +164,8 @@ impl WorthQueryApplicationConditionalBinding<TemporalHostSchema> for TemporalCon
         worth_query_host::facade::application_contribution::WorthQueryOutputReadinessContractDenial,
     > {
         Ok(WorthQueryApplicationConditionalPackageContract::new(
-            contract::operation_definition().into_portable(),
-            contract::conditional_binding().portable().clone(),
+            contract::installed_gate_operation().into_portable(),
+            installed_gate_binding().portable().clone(),
             TemporalReadyNode::reference().node_identity(),
         ))
     }
@@ -177,7 +191,7 @@ impl WorthQueryApplicationConditionalBinding<TemporalHostSchema> for TemporalCon
             .unwrap();
         let node = installation
             .installed_packages()
-            .bind_conditional_application_operation(operation, &contract::conditional_binding())
+            .bind_conditional_application_operation(operation, &installed_gate_binding())
             .unwrap()
             .bind_node(TemporalReadyNode::reference())
             .unwrap();

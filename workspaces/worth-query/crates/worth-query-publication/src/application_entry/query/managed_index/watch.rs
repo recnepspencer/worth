@@ -27,6 +27,17 @@ where
     Schema: ApplicationSchema,
     Intent: ApplicationQueryIntent<Schema>,
 {
+    /// Select the Bridge delivery window and wake for this managed-index watch.
+    pub fn with_watch_delivery(
+        mut self,
+        options: BridgeLiveSubscriptionOptions,
+        wake: Option<Arc<BridgeLiveSubscriptionWake>>,
+    ) -> Self {
+        self.watch_options = Some(options);
+        self.watch_wake = wake;
+        self
+    }
+
     /// Reads the full Parent and opens an inverse-routed current-refresh watch.
     /// The Parent declares Live eligibility and uses the configured maintained
     /// predicate provider. Each subsequent call supplies a fresh bound request.
@@ -86,6 +97,8 @@ where
         Row<Schema, Intent::Binding>:
             WorthQueryApplicationProjection<Schema, Query<Schema, Intent::Binding>>,
     {
+        let options = options.or(self.watch_options);
+        let wake = wake.or_else(|| self.watch_wake.clone());
         self.with_admitted_query(phase, |application, binding, external, plan| {
             open_admitted_watch::<Schema, Intent::Binding, I>(
                 phase,
@@ -219,6 +232,8 @@ where
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent>>
             + 'static,
     {
+        let options = self.watch_options;
+        let wake = self.watch_wake.clone();
         let governance = QueryGovernance::Capability {
             capability,
             operation,
@@ -243,8 +258,8 @@ where
                             binding,
                             external,
                             plan,
-                            None,
-                            None,
+                            options,
+                            wake,
                         )
                     },
                 ));

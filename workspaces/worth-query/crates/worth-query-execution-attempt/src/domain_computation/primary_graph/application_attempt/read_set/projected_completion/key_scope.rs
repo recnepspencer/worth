@@ -15,6 +15,9 @@ pub(super) fn key_entities_are_in_scope(
         WorthQueryApplicationFactKey::Entity { entity_id, .. }
         | WorthQueryApplicationFactKey::AspectPresence { entity_id, .. }
         | WorthQueryApplicationFactKey::Field { entity_id, .. } => scope.admits(*entity_id),
+        WorthQueryApplicationFactKey::RelationField(read) => {
+            scope.admits(read.edge.from) && scope.admits(read.edge.to)
+        }
         WorthQueryApplicationFactKey::Relation { from, to, .. } => {
             scope.admits(*from) && scope.admits(*to)
         }

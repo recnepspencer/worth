@@ -1,5 +1,5 @@
 //! Exact indexed relation-field membership and the source facts behind it.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use worth_execution::ExecutionMemoryReservation;
 use worth_foundational::facade::{AspectFieldLocator, RelationDirection};
@@ -10,7 +10,7 @@ use worth_relational_contracts::internal_port::{
 };
 
 use super::{
-    Cause, QueryCollectionScope, QueryPlanDenial, QueryRelatedPolarity, RelationalPinnedRead,
+    Cause, CollectionRead, QueryCollectionScope, QueryPlanDenial, QueryRelatedPolarity, RelationalPinnedRead, predicate,
     funding::{Funding, lookup_work},
     witness::tree_entry,
 };
@@ -58,6 +58,7 @@ impl EdgeFieldSelection {
     pub(super) fn prepare<Snapshot>(
         pin: &RelationalPinnedRead<Snapshot>,
         scope: &QueryCollectionScope<'_>,
+        read: &mut CollectionRead<'_>,
         funding: &mut Funding<'_, '_, '_, '_, '_, '_>,
     ) -> Result<Self, QueryPlanDenial> {
         let count = scope.relation_fields.len();
@@ -122,15 +123,38 @@ impl EdgeFieldSelection {
                 },
             )?;
             let mut accepted = BTreeSet::new();
+            let mut constants = None;
+            let mut examined = BTreeMap::new();
+            let has_target_predicate = !predicate::is_empty(&predicate.target);
             for matched in answer.matches() {
                 funding.work(1)?;
-                if matched.counterpart_kind == Some(predicate.target_kind) {
-                    let anchor = match predicate.direction {
-                        RelationDirection::Forward => matched.relation.source,
-                        RelationDirection::Reverse => matched.relation.target,
-                    };
-                    insert(&mut accepted, anchor, funding, &mut scratch)?;
+                if matched.counterpart_kind != Some(predicate.target_kind) {
+                    continue;
                 }
+                let (anchor, target) = match predicate.direction {
+                    RelationDirection::Forward => (matched.relation.source, matched.relation.target),
+                    RelationDirection::Reverse => (matched.relation.target, matched.relation.source),
+                };
+                if let Some(cap) = predicate.max_related {
+                    funding.work(lookup_work(accepted.len()) + lookup_work(examined.len()))?;
+                    if accepted.contains(&anchor) {
+                        continue;
+                    }
+                    if !examined.contains_key(&anchor) {
+                        funding.grow(&mut scratch, tree_entry::<(EntityId, u32)>())?;
+                    }
+                    let count = examined.entry(anchor).or_insert(0_u32);
+                    if *count == cap.get() {
+                        return Err(QueryPlanDenial::RelatedCandidateLimit);
+                    }
+                    *count += 1;
+                }
+                if has_target_predicate && !read.matches(
+                    target, predicate.target_kind, &predicate.target, &mut constants, funding,
+                )? {
+                    continue;
+                }
+                insert(&mut accepted, anchor, funding, &mut scratch)?;
             }
             matching.push((accepted, predicate.polarity));
             witnesses.push(QueryRelationFieldWitness {

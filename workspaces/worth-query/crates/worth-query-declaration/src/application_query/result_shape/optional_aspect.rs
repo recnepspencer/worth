@@ -38,6 +38,7 @@ where
                     scalar_family: Field::Binding::SCALAR_FAMILY,
                     value_type: Field::Binding::IDENTITY,
                     presence: ApplicationQueryResultFieldPresence::OptionalAspect,
+                    relation_field: false,
                 },
             ));
         self

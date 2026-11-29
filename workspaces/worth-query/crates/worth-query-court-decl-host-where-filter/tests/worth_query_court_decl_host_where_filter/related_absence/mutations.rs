@@ -115,12 +115,20 @@ impl OperationHandler<Schema, MutateBinding> for MutateHandler {
                     else {
                         return Ok(None);
                     };
-                    let exists = reader
+                    let edge = reader
                         .relations_from(BlockedBy::reference(), &task)
                         .map_err(HandlerExecutionDenial::new)?
                         .into_iter()
-                        .any(|rel| rel.to().entity_id() == other.entity_id());
-                    if exists {
+                        .find(|edge| edge.to().entity_id() == other.entity_id());
+                    if let Some(edge) = edge {
+                        if !input.text.is_empty() {
+                            let strength =
+                                reader.relation_field(&edge, Strength::at("Strength"))?;
+                            assert_eq!(
+                                strength,
+                                Some(input.text.parse().expect("court supplies a strength"))
+                            );
+                        }
                         return Ok(Some(Plan::Unlink(
                             reader.mutation_target(&task)?,
                             reader.mutation_target(&other)?,
@@ -180,7 +188,13 @@ impl OperationHandler<Schema, MutateBinding> for MutateHandler {
                         writer.initialize_relation_field(
                         &edge,
                         Strength::at("Strength"),
-                        ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(7)
+                        ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(
+                            if input.text.is_empty() {
+                                7
+                            } else {
+                                input.text.parse().expect("court supplies a strength")
+                            },
+                        )
                             .expect("court strength encodes"),
                     ).map_err(HandlerExecutionDenial::new)
                     }),

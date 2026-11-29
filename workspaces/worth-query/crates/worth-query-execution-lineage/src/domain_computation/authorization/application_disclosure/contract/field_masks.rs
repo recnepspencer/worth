@@ -46,27 +46,32 @@ fn admit_categories<E>(
 ) -> Result<(AspectMask<ProjectionMask>, AspectMask<DiagnosticMask>, bool), CompilationStop<E>> {
     pay(admit, CompilationWork::Copy(field.1.len()))?;
     let aspect_key = AspectKey::new(field.1).ok_or_else(|| denial(field.1))?;
-    let binding = layout
-        .aspect_binding_with_admission(field.0, &aspect_key, &mut |entries, text| {
-            admit(CompilationWork::Lookup {
-                entries,
-                parts: &[text],
-            })
-        })
-        .map_err(CompilationStop::Admission)?;
-    let contract = if let Some(binding) = binding {
-        &binding.contract
-    } else if matches!(
-        selector,
-        ApplicationQueryDisclosureSelector::InternalField { .. }
-    ) {
+    let binding = if selector.is_relation_field() {
+        None
+    } else {
         layout
-            .indexed_relation_field_contract_with_admission(field, &mut |entries, text| {
+            .aspect_binding_with_admission(field.0, &aspect_key, &mut |entries, text| {
                 admit(CompilationWork::Lookup {
                     entries,
                     parts: &[text],
                 })
             })
+            .map_err(CompilationStop::Admission)?
+    };
+    let contract = if let Some(binding) = binding {
+        &binding.contract
+    } else if selector.is_relation_field() || selector.is_internal_computation() {
+        layout
+            .relation_field_contract_with_admission(
+                field,
+                selector.is_internal_computation(),
+                &mut |entries, text| {
+                    admit(CompilationWork::Lookup {
+                        entries,
+                        parts: &[text],
+                    })
+                },
+            )
             .map_err(CompilationStop::Admission)?
             .ok_or_else(|| denial(field.1))?
     } else {
@@ -131,9 +136,13 @@ fn admit_categories<E>(
     }
     contract
         .admits_projection_mask(&projection)
-        .map_err(|cause| denial(field.1).caused_by(super::DisclosureContractCause::ProjectionMask(cause)))?;
+        .map_err(|cause| {
+            denial(field.1).caused_by(super::DisclosureContractCause::ProjectionMask(cause))
+        })?;
     contract
         .admits_diagnostic_mask(&diagnostic)
-        .map_err(|cause| denial(field.1).caused_by(super::DisclosureContractCause::DiagnosticMask(cause)))?;
+        .map_err(|cause| {
+            denial(field.1).caused_by(super::DisclosureContractCause::DiagnosticMask(cause))
+        })?;
     Ok((projection, diagnostic, bound_scalar))
 }

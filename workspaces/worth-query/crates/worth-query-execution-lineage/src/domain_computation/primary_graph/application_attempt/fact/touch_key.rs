@@ -29,6 +29,7 @@ pub enum FactTouchKey {
 pub fn fact_keys(fact: &Fact) -> Option<Vec<FactTouchKey>> {
     use FactTouchKey::*;
     Some(match fact {
+        Fact::RelationFieldRevision(observed) => vec![Relation(observed.kind)],
         Fact::Field { kind, locator, .. }
         | Fact::AbsentField { kind, locator, .. }
         | Fact::OptionalAspectAbsent { kind, locator, .. } => {

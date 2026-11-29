@@ -304,6 +304,7 @@ fn collection_plan_sees_the_link_on_the_retracted_pin_only() {
                                 kind: KindId(1),
                                 predicate: QueryRowPredicate::default(),
                                 related: &[QueryRelatedPredicate {
+                                    max_related: None,
                                     relation_kind: LINK,
                                     direction: RelationalAdjacencyDirection::Outgoing,
                                     polarity: QueryRelatedPolarity::Exists,

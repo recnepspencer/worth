@@ -9,12 +9,14 @@ fn relation_predicate_field_must_be_declared_and_equality_queryable() {
         assert!(!shape_is_closed(
             &relation_predicate_dependencies(false),
             "PredicateQuery",
-            &shape
+            &shape,
+            None,
         ));
         assert!(shape_is_closed(
             &relation_predicate_dependencies(true),
             "PredicateQuery",
-            &shape
+            &shape,
+            None,
         ));
     }
 }

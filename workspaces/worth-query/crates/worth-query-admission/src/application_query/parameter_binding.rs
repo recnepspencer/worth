@@ -179,7 +179,7 @@ pub fn admit_application_query_parameters<Schema, Query, Parameters, QueryResult
     let bindings = parameters
         .bindings()
         .iter()
-        .map(|(name, value)| (Cow::Borrowed(*name), value.clone()))
+        .map(|binding| (Cow::Borrowed(binding.name()), binding.value().clone()))
         .collect();
     admit_bindings(query, bindings)
 }

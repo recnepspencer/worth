@@ -8,6 +8,7 @@ use crate::application_query::{
 };
 use crate::application_schema::ApplicationFieldPresence;
 use crate::archive_decode_authority::ArchiveDecodeAuthority;
+use std::num::NonZeroU32;
 use worth_foundational::facade::{AspectValue, ScalarAspectType};
 
 mod authoring;
@@ -147,6 +148,7 @@ pub struct ApplicationQueryRelatedPredicateMeaning {
     polarity: ApplicationQueryRelatedPolarity,
     target_predicates: Vec<ApplicationQueryRelatedTargetPredicate>,
     target_where_filter: Option<ApplicationQueryWhereFilterProgram>,
+    max_related: Option<NonZeroU32>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -158,6 +160,7 @@ pub struct WorthQueryPortableApplicationQueryRelatedPredicateParts {
     pub polarity: ApplicationQueryRelatedPolarity,
     pub target_predicates: Vec<ApplicationQueryRelatedTargetPredicate>,
     pub target_where_filter: Option<ApplicationQueryWhereFilterProgram>,
+    pub max_related: Option<NonZeroU32>,
 }
 
 impl ApplicationQueryRelatedPredicateMeaning {
@@ -173,6 +176,7 @@ impl ApplicationQueryRelatedPredicateMeaning {
             polarity: parts.polarity,
             target_predicates: parts.target_predicates,
             target_where_filter: parts.target_where_filter,
+            max_related: parts.max_related,
         }
     }
 
@@ -194,6 +198,10 @@ impl ApplicationQueryRelatedPredicateMeaning {
 
     pub const fn polarity(&self) -> ApplicationQueryRelatedPolarity {
         self.polarity
+    }
+
+    pub const fn max_related(&self) -> Option<NonZeroU32> {
+        self.max_related
     }
 
     /// The entity on the root (anchor) side of the traversed relation.

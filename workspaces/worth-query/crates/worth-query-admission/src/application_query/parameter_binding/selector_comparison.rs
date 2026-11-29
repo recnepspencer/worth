@@ -8,7 +8,7 @@ impl WorthQueryAdmittedApplicationQueryParameters {
         &self,
         expected: ApplicationQueryParameterSet<Query>,
     ) -> Result<bool, WorthQueryApplicationQueryParameterDenial> {
-        let mut bindings = expected.bindings().to_vec();
+        let mut bindings: Vec<_> = expected.bindings().iter().map(|b| (b.name(), b.value().clone())).collect();
         bindings.sort_by_key(|(name, _)| *name);
         let canonical = prepare_parameter_basis(&bindings, self.budget)
             .map_err(|denial| canonical_work_denial("mutation-source", denial))?;
@@ -41,7 +41,7 @@ impl WorthQueryAdmittedApplicationQueryParameters {
         let Some(prior) = binding_shape(self.bindings.iter().map(|(n, v)| (n.as_ref(), v))) else {
             return Ok(Err(refuse_overflow()));
         };
-        let Some(next) = binding_shape(expected.bindings().iter().map(|(n, v)| (*n, v))) else {
+        let Some(next) = binding_shape(expected.bindings().iter().map(|b| (b.name(), b.value()))) else {
             return Ok(Err(refuse_overflow()));
         };
         let Some(comparison_work) = prior
@@ -66,8 +66,8 @@ impl WorthQueryAdmittedApplicationQueryParameters {
         // comparator below remains the sole acceptance authority.
         let same_initialized_bindings = self.bindings.len() == expected.bindings().len()
             && self.bindings.iter().zip(expected.bindings()).all(
-                |((name, value), (expected_name, expected_value))| {
-                    name.as_ref() == *expected_name && value == expected_value
+                |((name, value), expected)| {
+                    name.as_ref() == expected.name() && value == expected.value()
                 },
             );
         let requirements = if same_initialized_bindings {

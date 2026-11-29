@@ -275,6 +275,7 @@ impl<Schema, Query, Root, Target> ApplicationQueryRelatedPredicate<Schema, Query
     pub(in crate::application_query) fn into_parts(
         mut self,
         polarity: ApplicationQueryRelatedPolarity,
+        max_related: Option<std::num::NonZeroU32>,
     ) -> (
         ApplicationQueryRelatedPredicateMeaning,
         Vec<ApplicationFieldBindingRecipe>,
@@ -290,6 +291,7 @@ impl<Schema, Query, Root, Target> ApplicationQueryRelatedPredicate<Schema, Query
                     to: self.to.to_owned(),
                     direction: self.direction,
                     polarity,
+                    max_related,
                     target_predicates: self.target_predicates,
                     target_where_filter: self.target_where_filter,
                 },

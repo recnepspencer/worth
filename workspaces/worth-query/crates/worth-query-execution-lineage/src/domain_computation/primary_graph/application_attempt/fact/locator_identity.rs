@@ -11,6 +11,7 @@ pub fn write(
     output: &mut dyn std::fmt::Write,
 ) -> std::fmt::Result {
     match fact {
+        WorthQueryApplicationObservedFact::RelationFieldRevision(observed) => observed.write_locator(output),
         WorthQueryApplicationObservedFact::SourceReadAuthorization { observation } => write!(output, "application-source-read-authorization:{:?}", observation.key()),
         WorthQueryApplicationObservedFact::ManagedIndexSource { observation } =>
             write!(output, "application-managed-source:{:?}", observation.key()),

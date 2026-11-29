@@ -89,7 +89,7 @@ impl BridgeManagedClockLane {
         let intent = self
             .intents
             .get_mut(identity)
-            .filter(|intent| intent.wake_id == wake.id())
+            .filter(|intent| intent.wake_id == Some(wake.id()))
             .ok_or_else(super::quarantine::denied)?;
         intent.wake_promoted = true;
         Ok(BridgeManagedDueWake {

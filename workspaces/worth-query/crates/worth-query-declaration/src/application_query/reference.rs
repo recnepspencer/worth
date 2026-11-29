@@ -14,7 +14,7 @@ pub struct ApplicationQueryReference<Schema, Query, Parameters, QueryResult, Sco
     result_type: &'static str,
     scope_type: &'static str,
     _membership: ApplicationQueryDeclarationMembership,
-    _marker: PhantomData<fn(Parameters) -> (Schema, Query, QueryResult, Scope)>,
+    _marker: PhantomData<fn() -> (Schema, Query, Parameters, QueryResult, Scope)>,
 }
 
 impl<Schema, Query, Parameters, QueryResult, Scope>

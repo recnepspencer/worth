@@ -171,6 +171,22 @@ impl BridgeInstalledConditionalLowering {
             .map(|correspondence| correspondence.dependency())
     }
 
+    /// Exact records shared by the installed conditional's input dependencies.
+    /// A managed-source dependency is bound separately for each intent.
+    pub fn fixed_input_records(
+        &self,
+    ) -> impl Iterator<Item = crate::relational_source::identity_parts::RelationalBridgeRecordIdentityParts> + '_ {
+        self.semantic_dependencies()
+            .map(|dependency| {
+                [
+                    dependency.source_record_identity(),
+                    dependency.observation_record_identity(),
+                ]
+            })
+            .flatten()
+            .flatten()
+    }
+
     pub fn dependency_locality(
         &self,
         ordinal: usize,

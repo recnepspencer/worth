@@ -158,6 +158,10 @@ pub(super) fn graph_read_scope_matches_key(
         }
         (
             WorthQueryOperationGraphReadScope::Relation(scope),
+            WorthQueryApplicationFactKey::RelationField(read),
+        ) => scope.relation() == read.relation,
+        (
+            WorthQueryOperationGraphReadScope::Relation(scope),
             WorthQueryApplicationFactKey::Relation { relation, .. }
             | WorthQueryApplicationFactKey::Adjacency { relation, .. },
         ) => scope.relation() == relation,
@@ -176,6 +180,7 @@ pub(super) fn graph_reads_exactly_cover_fact_keys<'key>(
                 !matches!(
                     key,
                     WorthQueryApplicationFactKey::AspectPresence { .. }
+                        | WorthQueryApplicationFactKey::RelationField(_)
                         | WorthQueryApplicationFactKey::PersistentGroup(_)
                         | WorthQueryApplicationFactKey::PersistentNameHistory(_)
                 )

@@ -71,6 +71,25 @@ fn append_footprint<E>(
     if let Some(selection) = &footprint.root_selection {
         emit(&selection.identity())?;
     }
+    if !footprint.relation_fields.is_empty() {
+        emit(b"relation-fields")?;
+        length(emit, footprint.relation_fields.len())?;
+        for field in &footprint.relation_fields {
+            let id = field.edge.relation_id;
+            emit(&id.partition_value().to_be_bytes())?;
+            emit(&id.local_slot_value().to_be_bytes())?;
+            emit(&id.generation_value().to_be_bytes())?;
+            entity(emit, field.edge.from)?;
+            entity(emit, field.edge.to)?;
+            emit(&field.kind.as_u32().to_be_bytes())?;
+            text(emit, field.locator.aspect().aspect_key().as_str())?;
+            length(emit, field.locator.field_path().fields().len())?;
+            for key in field.locator.field_path().fields() {
+                text(emit, key.as_str())?;
+            }
+            field_revision(emit, field.revision)?;
+        }
+    }
     // Written only when present, so a footprint with no projected group name
     // keeps its existing checkpoint identity.
     if !footprint.member_groups.is_empty() {

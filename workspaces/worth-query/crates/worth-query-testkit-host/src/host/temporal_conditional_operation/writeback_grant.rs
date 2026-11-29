@@ -87,6 +87,7 @@ pub struct WriteSummary {
     pub text: String,
     pub revoke: bool,
     pub gate: Option<String>,
+    pub shared_gate: Option<String>,
     pub rearm_at_revision: Option<u64>,
 }
 worth_query_structured_value_binding!(pub SummaryInput for WriteSummary {
@@ -191,11 +192,19 @@ impl OperationHandler<TemporalHostSchema, SummaryBinding> for SummaryHandler {
             if input.gate.is_some() {
                 let _ = reader.field(&entity, IntentGateField::at("IntentGateField"))?;
             }
+            if input.shared_gate.is_some() {
+                let _ =
+                    reader.field(&entity, IntentSharedGateField::at("IntentSharedGateField"))?;
+            }
             if input.rearm_at_revision.is_some() {
                 let _ = reader.field(&entity, IntentRevisionField::at("IntentRevisionField"))?;
                 let _ = reader.field(&entity, IntentLifecycleField::at("IntentLifecycleField"))?;
             }
-            if same_summary && input.gate.is_none() && input.rearm_at_revision.is_none() {
+            if same_summary
+                && input.gate.is_none()
+                && input.shared_gate.is_none()
+                && input.rearm_at_revision.is_none()
+            {
                 return Ok(None);
             }
             reader
@@ -230,6 +239,13 @@ impl OperationHandler<TemporalHostSchema, SummaryBinding> for SummaryHandler {
                         gate.clone(),
                     )?;
                 }
+                if let Some(gate) = &input.shared_gate {
+                    writer.write_field(
+                        &entity,
+                        IntentSharedGateField::at("IntentSharedGateField"),
+                        gate.clone(),
+                    )?;
+                }
                 if let Some(revision) = input.rearm_at_revision {
                     writer.write_field(
                         &entity,
@@ -250,7 +266,9 @@ impl OperationHandler<TemporalHostSchema, SummaryBinding> for SummaryHandler {
         };
         match result {
             Ok(()) => Ok(SummaryWritten),
-            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial))),
+            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                denial,
+            ))),
         }
     }
 }
@@ -267,12 +285,14 @@ impl Registration<TemporalHostSchema> for WritebackAccess {
         Ok(standing::members(builder)?
             .operation_read_field(op, IntentInputField::at("IntentInputField"))
             .operation_read_field(op, IntentGateField::at("IntentGateField"))
+            .operation_read_field(op, IntentSharedGateField::at("IntentSharedGateField"))
             .operation_read_field(op, IntentRevisionField::at("IntentRevisionField"))
             .operation_read_field(op, IntentLifecycleField::at("IntentLifecycleField"))
             .operation_read_field(op, GrantField::at("GrantIdentity"))
             .operation_read_field(op, GrantField::at("GrantStatus"))
             .operation_write(op, IntentInputField::at("IntentInputField"))
             .operation_write(op, IntentGateField::at("IntentGateField"))
+            .operation_write(op, IntentSharedGateField::at("IntentSharedGateField"))
             .operation_write(op, IntentRevisionField::at("IntentRevisionField"))
             .operation_write(op, IntentLifecycleField::at("IntentLifecycleField"))
             .operation_write(op, GrantField::at("GrantStatus"))
@@ -299,16 +319,30 @@ pub(super) fn seed(graph: &mut WorthQueryPrimaryGraphBootstrap<TemporalHostSchem
             key(GRANT),
         ))
         .unwrap();
+    grant_summary_scope(graph, "summary-scope", "intent-row-1");
+}
+
+pub(super) fn grant_summary_scope(
+    graph: &mut WorthQueryPrimaryGraphBootstrap<TemporalHostSchema>,
+    grant: &str,
+    row: &str,
+) {
     graph
         .bind_relation(WorthQueryApplicationRelationSeed::new(
             GrantIntent::reference(),
-            "summary-scope",
-            key(GRANT),
-            WorthQueryApplicationEntityKey::new("intent-row-1").unwrap(),
+            grant,
+            WorthQueryApplicationEntityKey::new(GRANT).unwrap(),
+            WorthQueryApplicationEntityKey::new(row).unwrap(),
         ))
         .unwrap();
 }
 
-impl worth_query_decl::facade::application_schema::OperationWrites<SetSummary> for IntentInputField {}
-impl worth_query_decl::facade::application_schema::OperationWrites<SetSummary> for IntentRevisionField {}
+impl worth_query_decl::facade::application_schema::OperationWrites<SetSummary>
+    for IntentInputField
+{
+}
+impl worth_query_decl::facade::application_schema::OperationWrites<SetSummary>
+    for IntentRevisionField
+{
+}
 impl worth_query_decl::facade::application_schema::OperationWrites<SetSummary> for GrantField {}

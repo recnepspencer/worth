@@ -34,7 +34,10 @@ impl BoundedProjectionState {
         Ok(authorization)
     }
 
-    pub(in crate::bank_projection) fn project_matching_authorization<Operation, const MUTABLE: bool>(
+    pub(in crate::bank_projection) fn project_matching_authorization<
+        Operation,
+        const MUTABLE: bool,
+    >(
         &mut self,
         reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         principal: &PrincipalEntity,
@@ -78,7 +81,10 @@ impl BoundedProjectionState {
 
     /// Projects every authorization on one account, so a decision can see
     /// who holds which role there.
-    pub(in crate::bank_projection) fn project_account_authorizations<Operation, const MUTABLE: bool>(
+    pub(in crate::bank_projection) fn project_account_authorizations<
+        Operation,
+        const MUTABLE: bool,
+    >(
         &mut self,
         reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         account: &AccountEntity,

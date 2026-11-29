@@ -47,12 +47,12 @@ worth_query_portable_type!(SecondSlot => "worth.query.test.identity-second-slot.
 worth_query_portable_type!(RelationSlot => "worth.query.test.identity-relation-slot.v1");
 
 #[test]
-fn result_slot_type_changes_definition_and_schema_identity() {
+fn result_slot_type_changes_definition_without_schema_revision() {
     let first = definition::<FirstSlot>().unwrap().into_erased();
     let second = definition::<SecondSlot>().unwrap().into_erased();
 
     assert_ne!(first.canonical_basis(), second.canonical_basis());
-    assert_ne!(schema_identity(first), schema_identity(second));
+    assert_eq!(schema_identity(first), schema_identity(second));
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn duplicate_result_slot_denies_definition_authority() {
 }
 
 #[test]
-fn scoped_authorization_requirement_changes_definition_and_schema_identity() {
+fn scoped_authorization_requirement_changes_definition_without_schema_revision() {
     let public = definition::<FirstSlot>().unwrap().into_erased();
     let entity = ApplicationEntityRef::<Schema, Entity>::from_schema_identifier("Entity");
     let shape = ApplicationQueryResultShapeBuilder::new(entity)
@@ -112,7 +112,7 @@ fn scoped_authorization_requirement_changes_definition_and_schema_identity() {
         .into_erased();
 
     assert_ne!(public.canonical_basis(), governed.canonical_basis());
-    assert_ne!(schema_identity(public), schema_identity(governed));
+    assert_eq!(schema_identity(public), schema_identity(governed));
 }
 
 #[test]

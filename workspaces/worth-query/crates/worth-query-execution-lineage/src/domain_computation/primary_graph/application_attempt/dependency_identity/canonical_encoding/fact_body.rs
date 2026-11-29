@@ -6,6 +6,22 @@ pub fn append_fact(
     fact: &WorthQueryApplicationObservedFact,
 ) {
     match fact {
+        WorthQueryApplicationObservedFact::RelationFieldRevision(observed) => {
+            kind(entries, prefix, "relation-field-revision");
+            record(entries, prefix, "relation", observed.edge.relation_id);
+            entity(entries, prefix, "source", observed.edge.from);
+            entity(entries, prefix, "target", observed.edge.to);
+            number_u64(entries, prefix, "kind", u64::from(observed.kind.as_u32()));
+            optional_u64(entries, prefix, "revision", observed.revision.map(|r| r.version().0));
+            push(entries, format!("{prefix}.presence"), CanonicalBasisEntryKind::Value,
+                observed.revision.map_or(CanonicalBasisValue::Null, |revision| {
+                    text(match revision.presence() {
+                        worth_relational::facade::runtime::RelationalFieldPresence::Present => "present",
+                        worth_relational::facade::runtime::RelationalFieldPresence::Absent => "absent",
+                    })
+                }),
+            );
+        }
         WorthQueryApplicationObservedFact::SourceReadAuthorization { observation } => {
             kind(entries, prefix, "source-read-authorization-v1");
             entity(entries, prefix, "principal", observation.key().principal);

@@ -171,6 +171,7 @@ fn flatten_shape(
             scalar_family: field.scalar_family(),
             value_type: field.value_identity(),
             presence: field.presence(),
+            relation_field: field.is_relation_field(),
         }
     }));
     for (index, relation) in shape.relations().iter().enumerate() {

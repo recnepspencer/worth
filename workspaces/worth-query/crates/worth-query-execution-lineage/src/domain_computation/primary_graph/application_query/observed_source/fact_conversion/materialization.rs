@@ -71,6 +71,10 @@ impl PreparedSourceFactMaterialization<'_, '_, '_> {
                     .expect("every source field was validated")
                     .append(&mut facts);
             }
+            for field in observed.relation_fields {
+                control.poll(subject)?;
+                facts.push(Fact::RelationFieldRevision(field.clone()));
+            }
             for adjacency in observed.adjacencies {
                 control.poll(subject)?;
                 facts.push(

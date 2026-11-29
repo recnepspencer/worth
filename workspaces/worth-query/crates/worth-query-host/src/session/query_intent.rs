@@ -205,7 +205,7 @@ where
         let param_refs: Vec<(&str, &AspectValue)> = params
             .bindings()
             .iter()
-            .map(|(name, value)| (*name, value))
+            .map(|entry| (entry.name(), entry.value()))
             .collect();
         let external = session.principal().identity();
         Ok(compute_admitted_request_binding_digest(

@@ -17,6 +17,9 @@ pub(super) fn append_result_shape(
     ]);
     for (index, field) in shape.fields().iter().enumerate() {
         let field_path = format!("{path}.field[{index}]");
+        if field.is_relation_field() {
+            entries.push(text(format!("{field_path}.owner"), "relation"));
+        }
         entries.extend([
             text(format!("{field_path}.query-type"), field.query_type()),
             text(format!("{field_path}.slot-type"), field.slot_type()),

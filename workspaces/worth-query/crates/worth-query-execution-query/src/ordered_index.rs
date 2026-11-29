@@ -4,7 +4,7 @@
 //! [`WorthQueryOrderedIndexPredicateDomain`] for inverse watch routing) with only
 //! metered row comparison, associative summary, and exact probe matching.
 //! The adapter binds genuine Query Source fields and provider lifecycle to
-//! Relational's metered AVL edits, slot tie-breaking, and summary fold.
+//! metered treap edits, entity identity tie-breaking, and the checked summary fold.
 
 mod bounds;
 mod box_2d;
@@ -21,7 +21,7 @@ use std::cmp::Ordering;
 use worth_query_declaration::facade::{
     application_query::ApplicationManagedIndexBinding, application_schema::ApplicationSchema,
 };
-use worth_query_execution::facade::primary_graph::{
+use crate::facade::primary_graph::{
     WorthQueryManagedIndexControl, WorthQueryManagedIndexNodeId, WorthQueryManagedIndexNodeRegion,
     WorthQueryManagedIndexNodeWriter, WorthQueryManagedIndexPredicateProvider,
     WorthQueryManagedIndexPredicateSummary, WorthQueryManagedIndexProbeValue,
@@ -31,6 +31,7 @@ use worth_query_execution::facade::primary_graph::{
     WorthQueryManagedIndexSummarySources,
 };
 
+pub use crate::domain_computation::primary_graph::application_query::managed_index::invariant_read::AdmittedOrderedIndexFold;
 pub use bounds::{
     compare_text_fields, compare_text_metered, map_projection_denial, map_text_read_denial,
     prefix_bounds_may_match_field, prefix_bounds_may_match_metered, prefix_matches_text_field,
@@ -43,7 +44,7 @@ pub use box_3d::{WorthQueryBox3DDomain, WorthQueryBox3DEnvelope, WorthQueryBox3D
 pub use interval_1d::{
     WorthQueryInterval1DDomain, WorthQueryInterval1DEnvelope, WorthQueryInterval1DIndex,
 };
-pub use key_field::{WorthQueryOrderedKeyField, WorthQueryOrderedTextKeyField};
+pub use key_field::{WorthQueryOrderedChildKey, WorthQueryOrderedKeyField, WorthQueryOrderedTextKeyField};
 pub use probes::{
     WorthQueryBox2D, WorthQueryBox2DBinding, WorthQueryBox2DF64, WorthQueryBox2DF64Binding,
     WorthQueryBox2DProbe, WorthQueryBox3D, WorthQueryBox3DBinding, WorthQueryBox3DF64,
@@ -59,7 +60,7 @@ pub use worth_relational::facade::indexes::{
 
 /// Pure metered domain contract for a checked ordered managed index.
 ///
-/// Ordering ties between distinct rows break automatically by `WorthQueryManagedIndexSourceSlot`.
+/// Ordering ties between distinct rows break by full entity identity.
 pub trait WorthQueryOrderedIndexDomain<S, I>: Send + Sync + 'static
 where
     S: ApplicationSchema,
@@ -71,7 +72,7 @@ where
     const IDENTITY: &'static str;
     const VERSION: u32;
 
-    /// Metered total ordering over two genuine source rows (slot tie-breaking is automatic).
+    /// Metered total ordering over two genuine source rows (entity identity breaks key ties).
     fn compare_rows(
         &self,
         left: WorthQueryManagedIndexSourceRow<'_, S, I>,
@@ -87,7 +88,13 @@ where
         control: &WorthQueryManagedIndexControl<'_>,
     ) -> Result<Self::Summary, WorthQueryManagedIndexProviderStop<Self::Denial>>;
 
-    /// Associative enclosure merge of two summaries (e.g. min/max bounds or interval envelope).
+    /// Identity for the ordered fold. A domain may opt in when combining with this
+    /// value on either side leaves its summary equal, including after reopening.
+    fn fold_identity(&self) -> Option<Self::Summary> {
+        None
+    }
+
+    /// Associative merge in canonical in-order traversal order.
     fn combine_summaries(
         &self,
         left: &Self::Summary,
@@ -154,7 +161,7 @@ where
     ) -> Result<bool, WorthQueryManagedIndexProviderStop<Self::Denial>>;
 }
 
-/// Reusable checked ordered managed-index provider backed by an AVL binary source tree.
+/// Reusable checked ordered managed-index provider backed by a deterministic treap.
 #[derive(Clone, Debug)]
 pub struct WorthQueryOrderedIndexAdapter<D> {
     domain: D,
@@ -183,6 +190,10 @@ where
     type Denial = D::Denial;
     const IDENTITY: &'static str = D::IDENTITY;
     const VERSION: u32 = D::VERSION;
+
+    fn fold_identity(&self) -> Option<Self::Summary> {
+        self.domain.fold_identity()
+    }
 
     fn source_summary(
         &self,
@@ -240,7 +251,7 @@ where
         Ok(source_count)
     }
 
-    /// Cold build: O(N log N) comparisons and summary merges, O(N) nodes, zero extra heap.
+    /// Cold build: Expected O(N log N) comparisons and summary merges, O(N) nodes, zero extra heap.
     fn build(
         &self,
         sources: &WorthQueryManagedIndexSourceRows<'_, S, I>,
@@ -290,7 +301,7 @@ where
         ))
     }
 
-    /// Warm incremental maintenance: O(|changes| log N) removals under `before` followed by
+    /// Warm incremental maintenance: expected O(|changes| log N) removals under `before` followed by
     /// insertions under `after`, propagating summaries across all touched ancestors and rotations.
     fn update(
         &self,

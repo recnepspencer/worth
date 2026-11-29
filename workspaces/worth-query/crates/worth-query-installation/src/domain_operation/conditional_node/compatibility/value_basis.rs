@@ -164,6 +164,9 @@ pub(super) fn temporal_condition_values(
         }
         WorthQueryTemporalCondition::DebounceNanoseconds(value) => ("debounce-ns", Some(value)),
         WorthQueryTemporalCondition::ThrottleNanoseconds(value) => ("throttle-ns", Some(value)),
+        WorthQueryTemporalCondition::ThrottleLeadingNanoseconds(value) => {
+            ("throttle-leading-ns", Some(value))
+        }
         WorthQueryTemporalCondition::StaleAfterNanoseconds(value) => {
             ("stale-after-ns", Some(value))
         }

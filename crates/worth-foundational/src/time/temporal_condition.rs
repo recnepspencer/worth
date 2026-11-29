@@ -6,6 +6,7 @@ pub enum TemporalConditionSpec {
     AtOrAfterUnixNanoseconds(u64),
     DebounceNanoseconds(u64),
     ThrottleNanoseconds(u64),
+    ThrottleLeadingNanoseconds(u64),
     StaleAfterNanoseconds(u64),
     /// Original archive form with registration anchoring and full catch-up.
     IntervalNanoseconds(u64),
@@ -51,6 +52,11 @@ impl TemporalConditionSpec {
         Self::ThrottleNanoseconds(window)
     }
 
+    /// Admit the first event immediately and suppress subsequent events within the window.
+    pub const fn throttle_leading(window: u64) -> Self {
+        Self::ThrottleLeadingNanoseconds(window)
+    }
+
     pub const fn stale_after(age: u64) -> Self {
         Self::StaleAfterNanoseconds(age)
     }
@@ -72,6 +78,7 @@ impl TemporalConditionSpec {
             Self::AfterNanoseconds(value)
             | Self::DebounceNanoseconds(value)
             | Self::ThrottleNanoseconds(value)
+            | Self::ThrottleLeadingNanoseconds(value)
             | Self::StaleAfterNanoseconds(value)
             | Self::IntervalNanoseconds(value)
             | Self::Interval { period: value, .. } => value > 0,

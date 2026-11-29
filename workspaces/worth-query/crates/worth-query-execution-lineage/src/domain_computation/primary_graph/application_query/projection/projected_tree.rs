@@ -80,6 +80,10 @@ impl WorthQueryApplicationProjectionNode {
         self.incoming_relation
     }
 
+    pub fn push_relation_field(&mut self, field: WorthQueryApplicationProjectedField) {
+        self.fields.push(field);
+    }
+
     pub fn attach_incoming_relation(&mut self, relation: RelationId) -> bool {
         if self.incoming_relation.is_some() {
             return false;

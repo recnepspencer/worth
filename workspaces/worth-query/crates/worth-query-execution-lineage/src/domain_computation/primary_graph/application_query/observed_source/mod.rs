@@ -85,6 +85,7 @@ impl WorthQueryBoundSourceExpectation {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryObservedSourceFootprint {
+    pub relation_fields: Vec<crate::domain_computation::primary_graph::application_attempt::fact::relation_field::RelationFieldRevision>,
     pub root: EntityId,
     pub complete: bool,
     pub entities: Vec<EntityId>,
