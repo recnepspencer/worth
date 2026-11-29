@@ -139,7 +139,7 @@ fn phase_six_semantic_families_share_the_foundational_digest_slot() {
     }
     assert!(installed_authorization_policy.contains("InstallationCanonicalIdentityBasis"));
     assert!(!installed_authorization_policy.contains("use sha2"));
-    assert!(bridge_authorization.contains("request.correspondence"));
+    assert!(bridge_authorization.contains(".get(&observation.correspondence)"));
     assert!(!bridge_authorization.contains("Sha256"));
     assert!(!live_open.contains("render_support_hex"));
     assert!(!live_open.contains("render_hex"));

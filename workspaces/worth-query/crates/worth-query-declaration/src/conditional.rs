@@ -4,9 +4,11 @@ mod condition;
 mod condition_parameter;
 mod declaration;
 mod dependency;
+mod location;
 mod markers;
 mod node_posture;
 mod output_contract;
+mod reference;
 mod temporal;
 mod trigger;
 mod validation;
@@ -33,6 +35,7 @@ pub use dependency::{
     WorthQuerySemanticLocality, WorthQuerySemanticTruthDependency,
     WorthQuerySemanticTruthDependencyDenial, WorthQueryTruthPartitionRole,
 };
+pub use location::WorthQueryConditionalNodeLocation;
 pub use markers::{
     WorthQueryComparatorFamily, WorthQueryDomainConditionFamily, WorthQueryOnDemandTriggerFamily,
     WorthQueryPortableFamilyIdentityDenial, WorthQueryQuantityUnit, WorthQueryQuantityValueFamily,
@@ -46,6 +49,7 @@ pub use output_contract::{
     WorthQueryConditionalConsequenceRole, WorthQueryConditionalNodeOutput,
     WorthQueryConditionalTouchRole,
 };
+pub use reference::WorthQueryConditionalNodeRef;
 pub use temporal::{
     IntervalAnchor, MissedTickPolicy, TemporalConditionSpec, WorthQueryTemporalCondition,
     WorthQueryTemporalWake,

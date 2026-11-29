@@ -132,4 +132,11 @@ impl std::fmt::Display for WorthQueryProgramTransitionDeclarationDenial {
     }
 }
 
-impl std::error::Error for WorthQueryProgramTransitionDeclarationDenial {}
+impl std::error::Error for WorthQueryProgramTransitionDeclarationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::DefaultValueEncoding { cause, .. } => Some(cause),
+            _ => None,
+        }
+    }
+}

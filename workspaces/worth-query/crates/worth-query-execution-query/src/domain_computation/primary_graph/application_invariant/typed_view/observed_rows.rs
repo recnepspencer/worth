@@ -23,6 +23,17 @@ use worth_relational::facade::{
 };
 
 impl<Schema> Planner<'_, '_, Schema> {
+    /// Lends the committed and proposed rows of the same admitted Source delta.
+    pub fn observed_source_delta<I, E, Cause>(
+        &self,
+        prepared: &Prepared<Schema, I>,
+        entity: &EntityBinding<Schema, E>,
+    ) -> Result<(Vec<Entity<Schema, E>>, Vec<Entity<Schema, E>>), Error<Cause>> {
+        let committed = self.committed_observed_source_rows(prepared, entity)?;
+        let proposed = self.proposed_observed_source_rows(prepared, entity)?;
+        Ok((committed, proposed))
+    }
+
     /// The committed side of the Source's exact delta for this invocation's
     /// scope: rows whose materialized entry the proposal removed or changed,
     /// as the provider owner's maintenance found them in the logical

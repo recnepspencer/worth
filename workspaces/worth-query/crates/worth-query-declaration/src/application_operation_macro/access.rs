@@ -3,6 +3,53 @@
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __worth_query_operation_access {
+    (@generic_action $header:tt [$Schema:ty];
+        { $($kind:ident: [$($Member:tt)*];)* }
+    ) => {
+        $($crate::__worth_query_operation_access!(@capabilities $kind $header [$($Member)*]);)*
+        $crate::__worth_query_operation_access!(@generic_action_impl $header [$Schema];
+            { $($kind: [$($Member)*];)* }
+        );
+    };
+    (@generic_action_impl ([$($parameters:tt)*] [$($constraints:tt)*] [$Operation:ty]) [$Schema:ty];
+        { $($kind:ident: [$($Member:tt)*];)* }
+    ) => {
+        impl $($parameters)* $crate::facade::application_schema::ApplicationDeclaredOperation<$Schema>
+            for $Operation $($constraints)*
+        {
+            fn declare_access(
+                schema: $crate::facade::application_schema::ApplicationSchemaDeclarationBuilder<$Schema>,
+            ) -> $crate::facade::application_schema::ApplicationSchemaDeclarationBuilder<$Schema> {
+                schema.operation_access_set(|schema| {
+                    let operation = Self::reference();
+                    $(let schema = $crate::__worth_query_operation_access!(
+                        @register $kind schema operation [$($Member)*]
+                    );)*
+                    let _ = operation;
+                    schema
+                })
+            }
+        }
+    };
+    (@capability $Operation:ident $Capability:ident [$($Member:ty),*]) => {
+        $(impl $crate::facade::application_schema::$Capability<$Operation> for $Member {})*
+    };
+    (@capability ([$($parameters:tt)*] [$($constraints:tt)*] [$Operation:ty])
+        $Capability:ident [$($Member:ty),*]
+    ) => {
+        $crate::__worth_query_operation_access!(@each_capability
+            ([$($parameters)*] [$($constraints)*] [$Operation] $Capability) [$($Member),*]
+        );
+    };
+    (@each_capability $header:tt [$($Member:ty),*]) => {
+        $($crate::__worth_query_operation_access!(@one_capability $header $Member);)*
+    };
+    (@one_capability ([$($parameters:tt)*] [$($constraints:tt)*] [$Operation:ty] $Capability:ident)
+        $Member:ty
+    ) => {
+        impl $($parameters)* $crate::facade::application_schema::$Capability<$Operation>
+            for $Member $($constraints)* {}
+    };
     (@generic $Operation:ident for $Schema:ident: $Binding:path;
         { $($kind:ident: [$($Member:tt)*];)* }
         $(; inherited_access: |$schema:ident, $operation:ident| $inherited:block)?
@@ -47,68 +94,74 @@ macro_rules! __worth_query_operation_access {
             }
         }
     };
-    (@capabilities read_entities $Operation:ident [$($Member:ty),*]) => {
-        $( impl $crate::facade::application_schema::OperationReads<$Operation> for $Member {} )*
+    (@capabilities read_entities $Operation:tt [$($Member:ty),*]) => {
+        $crate::__worth_query_operation_access!(@capability $Operation OperationReads [$($Member),*]);
     };
     (@register read_entities $schema:ident $operation:ident [$($Member:ty),*]) => {
         $schema$(.operation_read_entity($operation, $crate::facade::application_schema::ApplicationEntityRef::<_, $Member>::from_schema_identifier(
             <$Member as $crate::facade::application_schema::fragment::Entity>::NAME
         )))*
     };
-    (@capabilities read_fields $Operation:ident [$($Member:expr),* $(,)?]) => {};
+    (@capabilities read_fields $Operation:tt [$($Member:expr),* $(,)?]) => {};
     (@register read_fields $schema:ident $operation:ident [$($Member:expr),* $(,)?]) => {
         $schema$(.operation_read_field($operation, $Member))*
     };
-    (@capabilities read_relations $Operation:ident [$($Member:ty),*]) => {
-        $( impl $crate::facade::application_schema::OperationReads<$Operation> for $Member {} )*
+    (@capabilities read_relations $Operation:tt [$($Member:ty),*]) => {
+        $crate::__worth_query_operation_access!(@capability $Operation OperationReads [$($Member),*]);
     };
     (@register read_relations $schema:ident $operation:ident [$($Member:ty),*]) => {
         $schema$(.operation_read_relation($operation, <$Member>::reference()))*
     };
-    (@capabilities writes $Operation:ident [$($Member:expr),* $(,)?]) => {};
+    (@capabilities writes $Operation:tt [$($Member:expr),* $(,)?]) => {};
     (@register writes $schema:ident $operation:ident [$($Member:expr),* $(,)?]) => {
         $schema$(.operation_write($operation, $Member))*
     };
-    (@capabilities expects_version $Operation:ident [$($Member:expr),* $(,)?]) => {};
+    (@capabilities expects_version $Operation:tt [$($Member:expr),* $(,)?]) => {};
     (@register expects_version $schema:ident $operation:ident [$($Member:expr),* $(,)?]) => {
         $schema$(.operation_expected_version($operation, $Member))*
     };
-    (@capabilities expects_fact $Operation:ident [$($Member:expr),* $(,)?]) => {};
+    (@capabilities expects_fact $Operation:tt [$($Member:expr),* $(,)?]) => {};
     (@register expects_fact $schema:ident $operation:ident [$($Member:expr),* $(,)?]) => {
         $schema$(.operation_expected_fact($operation, $Member))*
     };
-    (@capabilities creates $Operation:ident [$($Member:ty),*]) => {
-        $( impl $crate::facade::application_schema::OperationCreates<$Operation> for $Member {} )*
+    (@capabilities creates $Operation:tt [$($Member:ty),*]) => {
+        $crate::__worth_query_operation_access!(@capability $Operation OperationCreates [$($Member),*]);
     };
     (@register creates $schema:ident $operation:ident [$($Member:ty),*]) => {
         $schema$(.operation_create($operation, $crate::facade::application_schema::ApplicationEntityRef::<_, $Member>::from_schema_identifier(
             <$Member as $crate::facade::application_schema::fragment::Entity>::NAME
         )))*
     };
-    (@capabilities deletes $Operation:ident [$($Member:ty),*]) => {
-        $( impl $crate::facade::application_schema::OperationDeletes<$Operation> for $Member {} )*
+    (@capabilities deletes $Operation:tt [$($Member:ty),*]) => {
+        $crate::__worth_query_operation_access!(@capability $Operation OperationDeletes [$($Member),*]);
     };
     (@register deletes $schema:ident $operation:ident [$($Member:ty),*]) => {
         $schema$(.operation_delete($operation, $crate::facade::application_schema::ApplicationEntityRef::<_, $Member>::from_schema_identifier(
             <$Member as $crate::facade::application_schema::fragment::Entity>::NAME
         )))*
     };
-    (@capabilities links $Operation:ident [$($Member:ty),*]) => {
-        $( impl $crate::facade::application_schema::OperationLinks<$Operation> for $Member {} )*
+    (@capabilities links $Operation:tt [$($Member:ty),*]) => {
+        $crate::__worth_query_operation_access!(@capability $Operation OperationLinks [$($Member),*]);
     };
     (@register links $schema:ident $operation:ident [$($Member:ty),*]) => {
         $schema$(.operation_link($operation, <$Member>::reference()))*
     };
-    (@capabilities unlinks $Operation:ident [$($Member:ty),*]) => {
-        $( impl $crate::facade::application_schema::OperationUnlinks<$Operation> for $Member {} )*
+    (@capabilities unlinks $Operation:tt [$($Member:ty),*]) => {
+        $crate::__worth_query_operation_access!(@capability $Operation OperationUnlinks [$($Member),*]);
     };
     (@register unlinks $schema:ident $operation:ident [$($Member:ty),*]) => {
         $schema$(.operation_unlink($operation, <$Member>::reference()))*
     };
-    (@capabilities emits $Operation:ident [$($Member:ty),*]) => {
-        $( impl $crate::facade::application_schema::OperationEmits<$Operation> for $Member {} )*
+    (@capabilities emits $Operation:tt [$($Member:ty),*]) => {
+        $crate::__worth_query_operation_access!(@capability $Operation OperationEmits [$($Member),*]);
     };
     (@register emits $schema:ident $operation:ident [$($Member:ty),*]) => {
         $schema$(.operation_emit($operation, <$Member>::reference()))*
+    };
+    (@capabilities requires_abilities $Operation:tt [$($Ability:ty),*]) => {
+        $crate::__worth_query_operation_access!(@capability $Operation OperationRequiresAbility [$($Ability),*]);
+    };
+    (@register requires_abilities $schema:ident $operation:ident [$($Ability:ty),*]) => {
+        $schema$(.operation_requires_ability($operation, <$Ability>::reference()))*
     };
 }

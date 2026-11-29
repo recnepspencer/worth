@@ -1,0 +1,189 @@
+//! Applicability and read closure lower to the installed invariant contract.
+use crate::facade_paths::declaration;
+use crate::grammar::{unknown_key, value, visit_keys, Header, Once};
+use proc_macro2::TokenStream;
+use quote::quote;
+use syn::{meta::ParseNestedMeta, DeriveInput, Expr, Ident, LitInt, LitStr, Token, Type};
+
+const DERIVE: &str = "WorthQueryInvariant";
+const KEYS: &[&str] = &[
+    "schema",
+    "id",
+    "point",
+    "enforce",
+    "cost",
+    "provider",
+    "reads",
+    "applies",
+    "major",
+    "minor",
+    "observed_rows",
+];
+
+enum Applicability {
+    Reads,
+    Explicit(Vec<Expr>),
+}
+
+pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
+    let mut schema = Once::<Type>::new("schema");
+    let mut id = Once::<LitStr>::new("id");
+    let mut point = Once::<Ident>::new("point");
+    let mut enforce = Once::<Ident>::new("enforce");
+    let mut cost = Once::<Expr>::new("cost");
+    let mut provider = Once::<LitStr>::new("provider");
+    let mut reads = Once::<Vec<Expr>>::new("reads");
+    let mut applies = Once::<Applicability>::new("applies");
+    let mut major = Once::<LitInt>::new("major");
+    let mut minor = Once::<LitInt>::new("minor");
+    let mut observed = Once::<ObservedRows>::new("observed_rows");
+    visit_keys(&input.attrs, |key, meta| match key {
+        "schema" => schema.set(meta, value(meta)?),
+        "id" => id.set(meta, value(meta)?),
+        "point" => point.set(meta, value(meta)?),
+        "enforce" => enforce.set(meta, value(meta)?),
+        "cost" => cost.set(meta, value(meta)?),
+        "provider" => provider.set(meta, value(meta)?),
+        "reads" => reads.set(meta, scopes(meta)?),
+        "applies" => applies.set(meta, applicability(meta)?),
+        "major" => major.set(meta, value(meta)?),
+        "minor" => minor.set(meta, value(meta)?),
+        "observed_rows" => observed.set(meta, observed_rows(meta)?),
+        _ => Err(unknown_key(meta, DERIVE, KEYS)),
+    })?;
+    let header = Header::new(input);
+    let (name, vis) = (header.ident, header.visibility);
+    let (parameters, arguments, constraints) = header.split();
+    let span = name.span();
+    let applies = applies.optional().ok_or_else(|| {
+        syn::Error::new(
+            span,
+            "declare invariant applicability with `applies(..)` or `applies = reads`",
+        )
+    })?;
+    let schema = schema.required(span, DERIVE)?;
+    let id = id.required(span, DERIVE)?;
+    let point = point.required(span, DERIVE)?;
+    let enforce = enforce.required(span, DERIVE)?;
+    let cost = cost.required(span, DERIVE)?;
+    let provider = provider.required(span, DERIVE)?;
+    let reads = reads.optional().unwrap_or_default();
+    let applies = match applies {
+        Applicability::Reads => quote!(read_closure.clone()),
+        Applicability::Explicit(scopes) => quote!(::std::vec![#(#scopes),*]),
+    };
+    let major = major.optional().unwrap_or_else(|| syn::parse_quote!(1));
+    let minor = minor.optional().unwrap_or_else(|| syn::parse_quote!(0));
+    let decl = declaration();
+    let model = quote!(#decl::application_schema);
+    let observed = observed
+        .optional()
+        .map(|rows| observed_method(rows, &header, &schema));
+    Ok(quote! {
+        impl #parameters #model::ApplicationInvariantMarkerIdentity<#schema>
+            for #name #arguments #constraints
+        {
+            const IDENTIFIER: &'static str = #id;
+            const MAJOR: u16 = #major;
+            const MINOR: u16 = #minor;
+        }
+        impl #parameters #name #arguments #constraints {
+            #observed
+            #vis fn definition() -> #model::ApplicationInvariantDefinition<#schema, Self> {
+                let read_closure = ::std::vec![#(#reads),*];
+                let applies = #applies;
+                #model::ApplicationInvariantDefinition::new(
+                    <Self as #model::ApplicationInvariantMarkerIdentity<#schema>>::reference(),
+                    #model::ApplicationInvariantExecutionPoint::#point,
+                    #model::RelationalInvariantWorkBudget::new(::core::option::Option::None),
+                    #model::ApplicationInvariantOperationalContract::new(
+                        #model::ApplicationInvariantEnforcement::#enforce,
+                        [],
+                        read_closure,
+                        applies,
+                        #provider,
+                        #cost,
+                    ),
+                )
+            }
+        }
+    })
+}
+
+fn scopes(meta: &ParseNestedMeta<'_>) -> syn::Result<Vec<Expr>> {
+    let content;
+    syn::parenthesized!(content in meta.input);
+    Ok(content
+        .parse_terminated(Expr::parse_without_eager_brace, Token![,])?
+        .into_iter()
+        .collect())
+}
+
+fn applicability(meta: &ParseNestedMeta<'_>) -> syn::Result<Applicability> {
+    if meta.input.peek(Token![=]) {
+        let reads: Ident = value(meta)?;
+        if reads != "reads" {
+            return Err(syn::Error::new(reads.span(), "expected `applies = reads`"));
+        }
+        return Ok(Applicability::Reads);
+    }
+    let scopes = scopes(meta)?;
+    if scopes.is_empty() {
+        return Err(meta.error("declare at least one applicability scope"));
+    }
+    Ok(Applicability::Explicit(scopes))
+}
+
+struct ObservedRows {
+    index: Type,
+    entity: Type,
+}
+
+fn observed_rows(meta: &ParseNestedMeta<'_>) -> syn::Result<ObservedRows> {
+    let mut index = Once::<Type>::new("index");
+    let mut entity = Once::<Type>::new("entity");
+    meta.parse_nested_meta(|entry| {
+        match entry.path.get_ident().map(Ident::to_string).as_deref() {
+            Some("index") => index.set(&entry, value(&entry)?),
+            Some("entity") => entity.set(&entry, value(&entry)?),
+            _ => Err(unknown_key(&entry, DERIVE, &["index", "entity"])),
+        }
+    })?;
+    let span = syn::spanned::Spanned::span(&meta.path);
+    Ok(ObservedRows {
+        index: index.required(span, DERIVE)?,
+        entity: entity.required(span, DERIVE)?,
+    })
+}
+
+fn observed_method(rows: ObservedRows, header: &Header<'_>, schema: &Type) -> TokenStream {
+    let ObservedRows { index, entity } = rows;
+    let host = crate::facade_paths::host();
+    let invariant = quote!(#host::application_invariants);
+    let vis = header.visibility;
+    let row = quote!(#invariant::WorthQueryApplicationInvariantEntity<#schema, #entity>);
+    let used = header
+        .generics
+        .type_params()
+        .map(|p| p.ident.to_string())
+        .collect();
+    let mut used = used;
+    let cause = crate::hygiene::fresh_ident(
+        "__WorthInvariantCause",
+        proc_macro2::Span::mixed_site(),
+        &mut used,
+    );
+    quote! {
+        /// Returns the committed and proposed rows of the declared Source delta.
+        #vis fn observed_source_delta<#cause>(
+            planner: &#invariant::WorthQueryApplicationInvariantScopePlanner<'_, '_, #schema>,
+            source: &#invariant::WorthQueryPreparedInvariantManagedIndex<#schema, #index>,
+            entity: &#invariant::WorthQueryApplicationInvariantEntityBinding<#schema, #entity>,
+        ) -> ::core::result::Result<
+            (::std::vec::Vec<#row>, ::std::vec::Vec<#row>),
+            #invariant::WorthQueryApplicationInvariantError<#cause>,
+        > {
+            planner.observed_source_delta(source, entity)
+        }
+    }
+}

@@ -146,8 +146,17 @@ pub struct Column {
     pub(crate) presence: super::super::ApplicationFieldPresence,
     pub(crate) posture: ColumnPosture,
     pub(crate) within_optional_record: bool,
+    pub(crate) optional_record_type: Option<std::any::TypeId>,
     pub(crate) equality: bool,
     pub(crate) unique: bool,
+}
+
+/// Starts a record with no columns, such as a tag-only exclusive case.
+pub fn no_fields<Row, Bindings>() -> Fields<Row, Bindings, (), ()> {
+    Fields {
+        fields: (),
+        marker: PhantomData,
+    }
 }
 
 pub fn field<Row, Value, Bindings, Kind>(

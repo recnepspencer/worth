@@ -18,6 +18,8 @@ pub trait ApplicationManagedIndexBinding<Schema: ApplicationSchema>: Sized + 'st
     /// Ordered predecessor reuse requires one forward ordered-events root.
     const SOURCE_SCOPE: super::ApplicationManagedIndexSourceScope =
         super::ApplicationManagedIndexSourceScope::SameAdmittedScope;
+    /// If authored, the exact stored order relation expected by the Source.
+    const ORDERED_PREDECESSOR_RELATION: Option<&'static str> = None;
     /// Source structure only; this grants no complete query or narrowed influence.
     const STRUCTURE: super::ApplicationManagedIndexSourceStructure =
         super::ApplicationManagedIndexSourceStructure::Opaque;

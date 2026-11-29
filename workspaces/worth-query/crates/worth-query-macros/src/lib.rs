@@ -44,18 +44,32 @@ mod abilities_tests;
 mod action;
 mod binary_value;
 mod case;
+mod component_set;
+mod context;
+mod derived;
+mod derived_relation;
+mod edit;
 mod facade_paths;
+mod feature;
+mod finite_case;
 mod grammar;
 mod hygiene;
 mod identifier_token;
 mod identity_member;
+mod invariant;
 mod managed_index;
 mod name_discriminator;
 mod name_role;
+mod one_of;
+mod producer;
+mod program;
+mod projected_domain;
 mod projection;
 mod query;
+mod reading;
 mod record;
 mod relation;
+mod resource;
 mod schema;
 mod vocabulary;
 #[cfg(test)]
@@ -97,6 +111,12 @@ pub fn derive_worth_query_relation(input: TokenStream) -> TokenStream {
 #[proc_macro_derive(WorthQueryRecord, attributes(worth_query))]
 pub fn derive_worth_query_record(input: TokenStream) -> TokenStream {
     expand(input, record::expand)
+}
+
+/// Declares an exclusive aspect group from the enum's record cases.
+#[proc_macro_derive(WorthQueryOneOf, attributes(worth_query))]
+pub fn derive_worth_query_one_of(input: TokenStream) -> TokenStream {
+    expand(input, one_of::expand)
 }
 
 /// Declares a query result row's slots, result shape and projection.
@@ -146,11 +166,95 @@ pub fn derive_worth_query_vocabulary(input: TokenStream) -> TokenStream {
     expand(input, vocabulary::expand)
 }
 
+/// Declares a scalar backed by explicit durable vocabulary codes.
+#[proc_macro_derive(WorthQueryScalar, attributes(worth_query))]
+pub fn derive_worth_query_scalar(input: TokenStream) -> TokenStream {
+    expand(input, vocabulary::expand)
+}
+
 /// Declares one ability marker per unit variant, all scoped to one entity, and
 /// the enum's `ApplicationAbilityVocabulary`.
 #[proc_macro_derive(WorthQueryAbilities, attributes(worth_query))]
 pub fn derive_worth_query_abilities(input: TokenStream) -> TokenStream {
     expand(input, abilities::expand)
+}
+
+/// Expands the corresponding typed declaration contract.
+#[proc_macro_derive(WorthQueryResource, attributes(worth_query))]
+pub fn derive_resource(input: TokenStream) -> TokenStream {
+    expand(input, resource::expand)
+}
+
+/// Expands the corresponding typed declaration contract.
+#[proc_macro_derive(WorthQueryReading, attributes(worth_query))]
+pub fn derive_reading(input: TokenStream) -> TokenStream {
+    expand(input, reading::expand)
+}
+
+/// Expands the corresponding typed declaration contract.
+#[proc_macro_derive(WorthQueryDerivedRelation, attributes(worth_query))]
+pub fn derive_derived_relation(input: TokenStream) -> TokenStream {
+    expand(input, derived_relation::expand)
+}
+
+/// Expands the corresponding typed declaration contract.
+#[proc_macro_derive(WorthQueryProjectedDomain, attributes(worth_query))]
+pub fn derive_projected_domain(input: TokenStream) -> TokenStream {
+    expand(input, projected_domain::expand)
+}
+
+/// Expands the corresponding typed declaration contract.
+#[proc_macro_derive(WorthQueryProducer, attributes(worth_query))]
+pub fn derive_producer(input: TokenStream) -> TokenStream {
+    expand(input, producer::expand)
+}
+
+/// Expands the corresponding typed declaration contract.
+#[proc_macro_derive(WorthQueryFiniteCase, attributes(worth_query))]
+pub fn derive_finite_case(input: TokenStream) -> TokenStream {
+    expand(input, finite_case::expand)
+}
+
+/// Expands the corresponding typed declaration contract.
+#[proc_macro_derive(WorthQueryEdit, attributes(worth_query))]
+pub fn derive_edit(input: TokenStream) -> TokenStream {
+    expand(input, edit::expand)
+}
+
+/// Expands the corresponding typed declaration contract.
+#[proc_macro_derive(WorthQueryComponentSet, attributes(worth_query))]
+pub fn derive_component_set(input: TokenStream) -> TokenStream {
+    expand(input, component_set::expand)
+}
+
+/// Expands the corresponding typed declaration contract.
+#[proc_macro_derive(WorthQueryFeature, attributes(worth_query))]
+pub fn derive_feature(input: TokenStream) -> TokenStream {
+    expand(input, feature::expand)
+}
+
+/// Expands the corresponding typed declaration contract.
+#[proc_macro_derive(WorthQueryProgram, attributes(worth_query))]
+pub fn derive_program(input: TokenStream) -> TokenStream {
+    expand(input, program::expand)
+}
+
+/// Expands the corresponding typed declaration contract.
+#[proc_macro_derive(WorthQueryDerived, attributes(worth_query))]
+pub fn derive_derived(input: TokenStream) -> TokenStream {
+    expand(input, derived::expand)
+}
+
+/// Expands the corresponding typed declaration contract.
+#[proc_macro_derive(WorthQueryContext, attributes(worth_query))]
+pub fn derive_context(input: TokenStream) -> TokenStream {
+    expand(input, context::expand)
+}
+
+/// Declares invariant meaning with an explicit applicability contract.
+#[proc_macro_derive(WorthQueryInvariant, attributes(worth_query))]
+pub fn derive_invariant(input: TokenStream) -> TokenStream {
+    expand(input, invariant::expand)
 }
 
 fn expand(

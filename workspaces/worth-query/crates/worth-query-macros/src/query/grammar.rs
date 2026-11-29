@@ -2,8 +2,8 @@
 use super::fields::parse_fields;
 use super::predicates::{
     parse_live_mode, parse_order_by, parse_predicate_list, parse_related_predicate,
-    parse_root_path, predicate_key, LiveMode, OrderBySpec, QueryPredicate, QueryRelatedPredicate,
-    RootPathSpec,
+    parse_root_path, parse_transitive_path, predicate_key, LiveMode, OrderBySpec, QueryPredicate,
+    QueryRelatedPredicate, RootPathSpec, TraversalDirection,
 };
 use super::DERIVE;
 use crate::case::snake_case;
@@ -49,8 +49,12 @@ const STRUCT_KEYS: &[&str] = &[
     "lanes",
     "ability",
     "explicit_shape",
+    "audit_history",
     "live",
     "root_path",
+    "walk",
+    "closure",
+    "reaches",
     "order_by",
     "where_equal",
     "where_not_equal",
@@ -66,6 +70,7 @@ const STRUCT_KEYS: &[&str] = &[
     "where_gt_optional",
     "where_gte_optional",
     "where_no_related",
+    "where_none",
     "where_related_exists",
 ];
 
@@ -88,6 +93,7 @@ pub(super) struct QueryDeclaration {
     pub(super) params: Vec<QueryParam>,
     pub(super) managed_index: Option<ManagedIndexQuery>,
     pub(super) definition: Option<DefinitionDefaults>,
+    pub(super) audit_history: bool,
 }
 
 pub(super) struct ManagedIndexQuery {
@@ -144,6 +150,7 @@ struct StructKeys {
     validate: Once<Path>,
     managed_index: Once<Type>,
     managed_index_refined: Once<bool>,
+    audit_history: Once<bool>,
     definition: RawDefinitionKeys,
 }
 
@@ -230,6 +237,7 @@ impl QueryDeclaration {
             params,
             managed_index,
             definition,
+            audit_history: keys.audit_history.is_set(),
         })
     }
 }
@@ -266,6 +274,7 @@ impl StructKeys {
             validate,
             managed_index,
             managed_index_refined,
+            audit_history,
         )
     }
 
@@ -307,25 +316,39 @@ impl StructKeys {
             "lanes" => self.definition.lanes.set(meta, value(meta)?),
             "ability" => self.definition.ability.set(meta, value(meta)?),
             "explicit_shape" => self.definition.explicit_shape.set(meta, flag(meta)?),
+            "audit_history" => self.audit_history.set(meta, flag(meta)?),
             "live" => self.definition.live.set(meta, parse_live_mode(meta)?),
             "root_path" => {
                 self.definition.root_paths.push(parse_root_path(meta)?);
+                Ok(())
+            }
+            "walk" | "closure" | "reaches" => {
+                let direction = if key == "reaches" {
+                    TraversalDirection::Reverse
+                } else {
+                    TraversalDirection::Forward
+                };
+                self.definition.root_paths.push(parse_transitive_path(
+                    meta,
+                    direction,
+                    key != "closure",
+                )?);
                 Ok(())
             }
             "order_by" => {
                 self.definition.order_by.push(parse_order_by(meta)?);
                 Ok(())
             }
-            "where_no_related" => {
+            "where_no_related" | "where_none" => {
                 self.definition
                     .related_predicates
-                    .push(parse_related_predicate(meta, false)?);
+                    .push(parse_related_predicate(meta, false, key == "where_none")?);
                 Ok(())
             }
             "where_related_exists" => {
                 self.definition
                     .related_predicates
-                    .push(parse_related_predicate(meta, true)?);
+                    .push(parse_related_predicate(meta, true, false)?);
                 Ok(())
             }
             _ => Err(unknown_key(meta, DERIVE, STRUCT_KEYS)),

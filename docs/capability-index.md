@@ -2802,3 +2802,44 @@ A retry disposition carries its `RetryHint`. See
 | Require a verified managed-index footprint | `setup.managed_index_provider::<I, _>(provider).require_verified_footprint().install()` | Installation checks the compiled Parent contracts for that index. |
 | Choose a managed-index watch queue and wake | `request.query(intent).with_watch_delivery(options, wake)` | Ordinary and governed watch openings carry the policy and wake into Bridge. |
 | Fire a managed throttle at the start of its window | `TemporalConditionSpec::throttle_leading(window_nanoseconds)` | The first input is due immediately and inputs inside that window are suppressed. |
+
+### Query declaration derives
+
+- Declare nominal record columns with `Row::COL.field`. Use `columns_only` on
+  legacy-shaped record declarations that would otherwise emit top-level
+  field aliases. `WorthQueryOneOf` lowers unit or named-field cases to an
+  exclusive fragment group. `WorthQueryEdit` validates typed field patches
+  before returning an `EntityEdit`. Mark a nested `Option<Record>` as
+  `optional_record` so a patch can replace or clear that occurrence together.
+  [Task board reference](../workspaces/worth-query/crates/worth-query-decl/src/gate_zero/todo_app.rs)
+- Declare finite case names, projected domains, derived relations and component
+  sets using the corresponding derives. `WorthQueryInvariant` requires an
+  explicit applicability selection. `WorthQueryFeature`, `WorthQueryProgram`
+  and `WorthQueryDerived` use the existing declaration contracts.
+  [Generic CAD reference](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/gate_zero_cad_feature.rs)
+- Import typed expression authoring through `worth_query_decl::facade::expressions`.
+  Declare portable operation or workflow conditional-node references with
+  `worth_query_conditional_node!` through the same facade.
+  [Declaration facade](../workspaces/worth-query/crates/worth-query-decl/src/facade.rs)
+
+- Project a required field of the incoming edge with a row's
+  `#[worth_query(relation_field = EdgeColumn)]`. Declare
+  `observed_rows(index = Index, entity = Entity)` to read both sides of an
+  admitted managed-index source delta in invariant preparation.
+  [Edge and observed rows reference](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/gate_zero_edge_payload.rs)
+- Add `audit_history` to derive a history binding for the query's exact subject
+  read. Supply the history target, aspects and metadata disclosure when
+  defining the audit query. Use `authorize(Ability)` on an action to declare
+  and register the same ability requirements from that derive.
+  [Query derive examples](../workspaces/worth-query/crates/worth-query-decl/src/unified_query_derive_contract.rs)
+
+- Use `source_scope = ordered_predecessor(Relation)` to require that exact
+  stored predecessor in an ordered managed-index source. Use
+  `child_key(RelationSlot, KeySlot)` in a stock provider's key to follow a
+  declared to-one child. Both forms use the installed Source's existing
+  membership and projection contracts.
+
+- Set `delivery_mode` on `WorthQueryAction` to choose its declared completion
+  contract. `composition(Instance, Feature)` generates the typed action
+  selector for that occurrence.
+  [Action derive example](../workspaces/worth-query/crates/worth-query-decl/src/derive_contract.rs)

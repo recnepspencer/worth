@@ -1,5 +1,5 @@
-use worth_query_host::facade::primary_graph::HandlerFailure;
 use super::*;
+use worth_query_host::facade::primary_graph::HandlerFailure;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Denial {
     InitialHasPriorOutput,
@@ -49,16 +49,16 @@ macro_rules! phase {
                 fn input(&self) -> &Self { self }
                 fn scope_binding(&self) -> Scope { Scope::new(Key::at("Key"), self.0.key.clone()) }
             }
+            #[derive(worth_query_decl::facade::WorthQueryProducer)]
+            #[worth_query(
+                schema = Schema, identity = $identity, operation = Binding, family = Family,
+                provider = Provider, role = Output,
+                applicability = &[WorthQueryProducerApplicability::new(PROFILE, WorthQueryProducerLifecyclePosture::$posture)],
+                reuse = "exact-source",
+            )]
             pub struct Producer;
             #[derive(Clone)]
             pub struct Provider;
-            impl WorthQueryApplicationProducerBinding<Schema> for Producer {
-                type Operation = Binding; type OutputFamily = Family; type Provider = Provider; type OutputRole = Output;
-                const IDENTITY: &'static str = $identity;
-                const APPLICABILITY: &'static [WorthQueryProducerApplicability] = &[WorthQueryProducerApplicability::new(PROFILE, WorthQueryProducerLifecyclePosture::$posture)];
-                const REQUIRED_INVARIANTS: &'static [WorthQueryProducerInvariantRequirement] = &[];
-                const REUSE_POLICY: &'static str = "exact-source";
-            }
             impl WorthQueryApplicationProducerProvider<Schema, Producer> for Provider {
                 type DenialValue = WorthQueryUndeclaredProducerDenial;
                 const SEMANTIC_IDENTITY: &'static str = $identity;

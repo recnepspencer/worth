@@ -26,6 +26,50 @@ pub trait Columns<Row, Set: BindingSet, Kinds> {
     ) -> Result<Self::Values, RecordRefusal>;
 }
 
+impl<Row, Set: BindingSet> Columns<Row, Set, ()> for () {
+    type Values = ();
+
+    fn bindings(&self, _: &mut Vec<super::RecordBinding>) {}
+
+    fn columns(&self, _: &str, _: &mut Vec<Column>) -> Result<(), RecordRefusal> {
+        Ok(())
+    }
+
+    fn encode(
+        &self,
+        _: &Row,
+        _: &str,
+        _: &mut BTreeMap<String, ApplicationValue>,
+    ) -> Result<(), RecordRefusal> {
+        Ok(())
+    }
+
+    fn decode(
+        &self,
+        _: &BTreeMap<String, ApplicationValue>,
+        _: &str,
+        _: &mut Set::Work<'_>,
+        _: &mut DecodeContext<'_, '_>,
+    ) -> Result<(), RecordRefusal> {
+        Ok(())
+    }
+}
+
+impl<Row, Set, Constructor, Error> Construct<Row, (), Set> for Constructor
+where
+    Set: BindingSet,
+    Constructor: for<'work> Fn(&mut Set::Work<'work>) -> Result<Row, Error>,
+    Error: std::error::Error + Send + Sync + 'static,
+{
+    fn construct(
+        &self,
+        (): (),
+        work: &mut Set::Work<'_>,
+    ) -> Result<Row, Box<dyn std::error::Error + Send + Sync>> {
+        self(work).map_err(|cause| Box::new(cause) as _)
+    }
+}
+
 fn path(prefix: &str, name: &str) -> Result<String, RecordRefusal> {
     if name == super::record_presence::COLUMN
         || !worth_foundational::is_valid_simple_identifier(name)

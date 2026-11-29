@@ -6,6 +6,7 @@ use super::grammar::{QueryDeclaration, QueryScope};
 use super::hygiene::HygienicNames;
 use crate::case::snake_case;
 use crate::facade_paths::{declaration, fragment};
+use crate::grammar::Header;
 use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
@@ -17,10 +18,11 @@ pub(super) fn query(input: &DeriveInput, decl_spec: &QueryDeclaration) -> TokenS
     let request_binding = request_input_binding(input, decl_spec);
     let params = parameter_items(input, decl_spec, &names);
     let scope_fn = scope_extractor(input, decl_spec, &names);
-    let binding = query_binding(input, decl_spec);
+    let binding = super::emit_binding::binding(input, decl_spec);
     let definition = definition_builder(input, decl_spec, &names);
-    let managed_index_intent = managed_index_intent_impl(input, decl_spec, &names);
+    let managed_index_intent = managed_index_intent_impl(input, decl_spec);
     let live_cause = live_cause_items(input, decl_spec, &names);
+    let audit_history = super::audit_history::marker(input, decl_spec);
     quote! {
         #marker
         #request_binding
@@ -30,6 +32,7 @@ pub(super) fn query(input: &DeriveInput, decl_spec: &QueryDeclaration) -> TokenS
         #definition
         #managed_index_intent
         #live_cause
+        #audit_history
     }
 }
 
@@ -46,7 +49,7 @@ fn live_cause_items(
     }
 }
 
-fn identity(decl_spec: &QueryDeclaration, role: &str) -> TokenStream {
+pub(super) fn identity(decl_spec: &QueryDeclaration, role: &str) -> TokenStream {
     let (decl, namespace) = (declaration(), &decl_spec.namespace);
     let role = Ident::new(role, Span::call_site());
     quote!(#decl::worth_query_identity!(#namespace, #role))
@@ -67,6 +70,10 @@ fn query_marker(input: &DeriveInput, decl_spec: &QueryDeclaration) -> TokenStrea
         || quote!(<#scope_entity as #frag::Entity>::NAME),
         |explicit| quote!(#explicit),
     );
+    let header = Header::new(input);
+    if !header.generics.params.is_empty() {
+        return generic_query_marker(&header, decl_spec, &scope_entity, &scope_identity);
+    }
     let parameters = decl_spec
         .parameters_binding
         .as_ref()
@@ -83,6 +90,55 @@ fn query_marker(input: &DeriveInput, decl_spec: &QueryDeclaration) -> TokenStrea
     }
 }
 
+fn generic_query_marker(
+    header: &Header<'_>,
+    decl_spec: &QueryDeclaration,
+    scope_entity: &TokenStream,
+    scope_identity: &TokenStream,
+) -> TokenStream {
+    let (query, schema, result, name) = (
+        &decl_spec.query,
+        &decl_spec.schema,
+        &decl_spec.result,
+        &decl_spec.query_name,
+    );
+    let (parameters, arguments, constraints) = header.split();
+    let marker = header.companion(query);
+    let identity = identity(decl_spec, "query");
+    let decl = declaration();
+    let (aq, model) = (
+        quote!(#decl::application_query),
+        quote!(#decl::application_schema),
+    );
+    let params = decl_spec.parameters_binding.as_ref().map_or_else(
+        || quote!(#model::UnitApplicationValueBinding),
+        |binding| quote!(#binding),
+    );
+    quote! {
+        #marker
+        impl #parameters #aq::ApplicationQueryMarkerIdentity<#schema> for #query #arguments #constraints {
+            type ParameterBinding = #params;
+            type ResultBinding = #result;
+            type Scope = #scope_entity;
+
+            const IDENTIFIER: &'static str = #name;
+            const QUERY_TYPE_NAME: &'static str = #identity;
+            const SCOPE_TYPE_NAME: &'static str = #scope_identity;
+        }
+
+        impl #parameters #query #arguments #constraints {
+            pub const fn reference() -> #aq::ApplicationQueryReference<
+                #schema, Self,
+                <#params as #model::ApplicationStructuredValueBinding>::Value,
+                <#result as #model::ApplicationStructuredValueBinding>::Value,
+                #scope_entity,
+            > {
+                #aq::ApplicationQueryReference::from_declaration()
+            }
+        }
+    }
+}
+
 fn request_input_binding(input: &DeriveInput, decl_spec: &QueryDeclaration) -> TokenStream {
     let (decl, request, vis) = (declaration(), &input.ident, &input.vis);
     let input_binding = &decl_spec.input;
@@ -91,6 +147,19 @@ fn request_input_binding(input: &DeriveInput, decl_spec: &QueryDeclaration) -> T
         .validate
         .as_ref()
         .map(|validate| quote!(, validate: #validate));
+    let header = Header::new(input);
+    if !header.generics.params.is_empty() {
+        let (parameters, arguments, constraints) = header.split();
+        let marker = header.companion(input_binding);
+        return quote! {
+            #marker
+            #decl::worth_query_structured_value_binding!(@impl [#parameters] [#constraints]
+                [#input_binding #arguments] for #request #arguments {
+                    identity: #request_identity #validate
+                }
+            );
+        };
+    }
     quote! {
         #decl::worth_query_structured_value_binding!(#vis #input_binding for #request {
             identity: #request_identity #validate
@@ -107,7 +176,10 @@ fn parameter_items(
         return None;
     }
     let (decl, frag, request, vis) = (declaration(), fragment(), &input.ident, &input.vis);
+    let header = Header::new(input);
+    let (parameters, arguments, constraints) = header.split();
     let query = &decl_spec.query;
+    let query_type = quote!(#query #arguments);
     let module = format_ident!(
         "{}_params",
         snake_case(&request.to_string()),
@@ -117,13 +189,8 @@ fn parameter_items(
         .bindings
         .as_ref()
         .map_or_else(|| quote!(#frag::NativeScalars), |ty| quote!(#ty));
-    let (schema_alias, bindings_alias, params_local, input_local, value_local) = (
-        &names.schema_alias,
-        &names.bindings_alias,
-        &names.params_local,
-        &names.input_local,
-        &names.value_local,
-    );
+    let (params_local, input_local, value_local) =
+        (&names.params_local, &names.input_local, &names.value_local);
     let schema = &decl_spec.schema;
     let markers = decl_spec.params.iter().map(|param| {
         let marker = &param.marker;
@@ -144,9 +211,9 @@ fn parameter_items(
                 && let Some(mi) = decl_spec.managed_index.as_ref()
             {
                 let idx = &mi.index;
-                quote!(<#idx as #decl::application_query::ApplicationManagedIndexBinding<#schema_alias>>::ProbeBinding)
+                quote!(<#idx as #decl::application_query::ApplicationManagedIndexBinding<#schema>>::ProbeBinding)
             } else {
-                quote!(<#bindings_alias as #frag::Scalar<#scalar_ty>>::Binding)
+                quote!(<#bindings as #frag::Scalar<#scalar_ty>>::Binding)
             }
         })
         .collect();
@@ -168,7 +235,7 @@ fn parameter_items(
                     #[allow(dead_code)]
                     #vis const fn #selector(
                     ) -> #decl::application_query::ApplicationQueryParameterRef<
-                        #query, #module::#marker, #scalar_binding, true,
+                        #query_type, #module::#marker, #scalar_binding, true,
                     > {
                         #decl::application_query::ApplicationQueryParameterRef::optional(#wire)
                     }
@@ -179,7 +246,7 @@ fn parameter_items(
                     #[allow(dead_code)]
                     #vis const fn #selector(
                     ) -> #decl::application_query::ApplicationQueryParameterRef<
-                        #query, #module::#marker, #scalar_binding,
+                        #query_type, #module::#marker, #scalar_binding,
                     > {
                         #decl::application_query::ApplicationQueryParameterRef::from_query_identifier(#wire)
                     }
@@ -199,7 +266,7 @@ fn parameter_items(
                     let #value_local: #ty =
                         <#ty as ::core::clone::Clone>::clone(&#input_local.#member);
                     #params_local = #params_local.bind_optional(
-                        #query::#selector(),
+                        <#query_type>::#selector(),
                         #value_local,
                     )?;
                 }
@@ -210,7 +277,7 @@ fn parameter_items(
                     let #value_local: #ty =
                         <#ty as ::core::clone::Clone>::clone(&#input_local.#member);
                     #params_local = #params_local.bind(
-                        #query::#selector(),
+                        <#query_type>::#selector(),
                         #value_local,
                     )?;
                 }
@@ -224,8 +291,6 @@ fn parameter_items(
             #(#markers)*
         }
         const _: () = {
-            type #schema_alias = #schema;
-            type #bindings_alias = #bindings;
 
             const _: () = {
                 #[allow(dead_code, non_snake_case)]
@@ -235,16 +300,16 @@ fn parameter_items(
                 #[allow(dead_code, non_snake_case)]
                 fn #value_local() {}
 
-                impl #query {
+                impl #parameters #query_type #constraints {
                     #(#accessors)*
                 }
                 #[allow(clippy::clone_on_copy)]
-                impl #request {
+                impl #parameters #request #arguments #constraints {
                     #[doc(hidden)]
                     fn worth_query_try_parameters(
                         #input_local: &Self,
                     ) -> ::core::result::Result<
-                        #decl::application_query::ApplicationQueryParameterSet<#query>,
+                        #decl::application_query::ApplicationQueryParameterSet<#query_type>,
                         #decl::application_schema::ApplicationValueEncodeDenial,
                     > {
                         let mut #params_local =
@@ -272,14 +337,16 @@ fn scope_extractor(
     else {
         return None;
     };
-    let (frag, request, input_local) = (fragment(), &input.ident, &names.input_local);
+    let header = Header::new(input);
+    let (parameters, arguments, constraints) = header.split();
+    let (frag, request, input_local) = (fragment(), header.ident, &names.input_local);
     let read = quote_spanned!(value_ty.span()=> #input_local.#member);
     Some(quote! {
         const _: () = {
             #[allow(dead_code, non_snake_case)]
             fn #input_local() {}
 
-            impl #request {
+            impl #parameters #request #arguments #constraints {
                 #[doc(hidden)]
                 fn worth_query_scope(
                     #input_local: Self,
@@ -289,51 +356,4 @@ fn scope_extractor(
             }
         };
     })
-}
-
-fn query_binding(input: &DeriveInput, decl_spec: &QueryDeclaration) -> TokenStream {
-    let (decl, request, vis) = (declaration(), &input.ident, &input.vis);
-    let QueryDeclaration {
-        schema,
-        context,
-        query,
-        input: input_binding,
-        binding,
-        limits,
-        ..
-    } = decl_spec;
-    let binding_identity = identity(decl_spec, "binding");
-    let parameters_clause = if let Some(custom_fn) = &decl_spec.parameters_fn {
-        quote!(parameters => #custom_fn,)
-    } else if !decl_spec.params.is_empty() {
-        quote!(try_parameters => #request::worth_query_try_parameters,)
-    } else {
-        TokenStream::new()
-    };
-    let scope = match &decl_spec.scope {
-        QueryScope::Field {
-            selection, column, ..
-        } => quote! {
-            scope #selection, field <#selection>::at(#column), value #request::worth_query_scope,
-        },
-        QueryScope::Principal { selection, column } => quote! {
-            scope #selection, principal_field <#selection>::at(#column),
-        },
-        QueryScope::Value {
-            selection,
-            column,
-            function,
-        } => quote! {
-            scope #selection, field <#selection>::at(#column), value #function,
-        },
-    };
-    quote! {
-        #decl::worth_query_query_binding!(
-            #vis #binding for #request, schema #schema, context #context,
-            identity #binding_identity, input #input_binding, query #query,
-            #parameters_clause
-            #scope
-            limits results #limits
-        );
-    }
 }

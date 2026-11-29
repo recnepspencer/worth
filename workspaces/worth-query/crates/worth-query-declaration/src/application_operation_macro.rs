@@ -34,6 +34,13 @@ mod inline_capability_tests;
 /// access is still declared on the schema.
 #[macro_export]
 macro_rules! worth_query_operation {
+    (@generic_action $header:tt [$Schema:ty]; access { $($access:tt)* }) => {
+        $crate::__worth_query_operation_access_flatten!([] { $($access)* }
+            (@generic_action $header [$Schema];) ()
+        );
+    };
+    (@name $Operation:ident, $Name:expr) => { $Name };
+    (@name $Operation:ident) => { stringify!($Operation) };
     ($vis:vis $Operation:ident for $Schema:ident: $Binding:path,
         input $InputBinding:path; access { $($access:tt)* }
         $(; inherited_access: |$schema:ident, $operation:ident| $inherited:block $(;)?)?
@@ -46,10 +53,10 @@ macro_rules! worth_query_operation {
     };
     (
         $vis:vis $Operation:ident for $Schema:ty,
-        input $InputBinding:path;
+        input $InputBinding:path $(, name $Name:expr)?;
         access { $($access:tt)* }
     ) => {
-        $crate::worth_query_operation!($vis $Operation for $Schema, input $InputBinding);
+        $crate::worth_query_operation!($vis $Operation for $Schema, input $InputBinding $(, name $Name)?);
         $crate::__worth_query_operation_access_flatten!([] { $($access)* }
             ($Operation for $Schema, input $InputBinding;) ()
         );
@@ -62,10 +69,10 @@ macro_rules! worth_query_operation {
         );
         $($crate::__worth_query_operation_inline_capability!($kind $Operation [$($Member),*]);)+
     };
-    ($vis:vis $Operation:ident for $Schema:ty, input $InputBinding:path;
+    ($vis:vis $Operation:ident for $Schema:ty, input $InputBinding:path $(, name $Name:expr)?;
         access { $($access:tt)* }; $($kind:ident [$($Member:ty),* $(,)?]);+ $(;)?
     ) => {
-        $crate::worth_query_operation!($vis $Operation for $Schema, input $InputBinding; access { $($access)* });
+        $crate::worth_query_operation!($vis $Operation for $Schema, input $InputBinding $(, name $Name)?; access { $($access)* });
         $($crate::__worth_query_operation_inline_capability!($kind $Operation [$($Member),*]);)+
     };
     ($vis:vis $Operation:ident for $Schema:ident: $Binding:path, input $InputBinding:path;
@@ -74,15 +81,15 @@ macro_rules! worth_query_operation {
         $crate::worth_query_operation!($vis $Operation for $Schema: $Binding, input $InputBinding);
         $($crate::__worth_query_operation_inline_capability!($kind $Operation [$($Member),*]);)+
     };
-    ($vis:vis $Operation:ident for $Schema:ty, input $InputBinding:path;
+    ($vis:vis $Operation:ident for $Schema:ty, input $InputBinding:path $(, name $Name:expr)?;
         $($kind:ident [$($Member:ty),* $(,)?]);+ $(;)?
     ) => {
-        $crate::worth_query_operation!($vis $Operation for $Schema, input $InputBinding);
+        $crate::worth_query_operation!($vis $Operation for $Schema, input $InputBinding $(, name $Name)?);
         $($crate::__worth_query_operation_inline_capability!($kind $Operation [$($Member),*]);)+
     };
     (
         $vis:vis $Operation:ident for $Schema:ty,
-        input $InputBinding:path
+        input $InputBinding:path $(, name $Name:expr)?
     ) => {
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]
         $vis struct $Operation;
@@ -91,7 +98,8 @@ macro_rules! worth_query_operation {
             for $Operation
         {
             type InputBinding = $InputBinding;
-            const IDENTIFIER: &'static str = stringify!($Operation);
+            const IDENTIFIER: &'static str =
+                $crate::worth_query_operation!(@name $Operation $(, $Name)?);
         }
 
         impl $Operation {

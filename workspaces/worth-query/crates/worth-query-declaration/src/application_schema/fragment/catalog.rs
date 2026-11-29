@@ -53,6 +53,7 @@ pub struct RecordFieldDefinition {
     pub(super) internal_presence: bool,
     pub(super) posture: super::ColumnPosture,
     pub(super) within_optional_record: bool,
+    pub(super) optional_record_type: Option<TypeId>,
     pub(super) equality: bool,
     pub(super) unique: bool,
 }
@@ -218,6 +219,7 @@ impl FragmentCatalog {
                 internal_presence: super::record_presence::is_marker(&column.path),
                 posture: column.posture,
                 within_optional_record: column.within_optional_record,
+                optional_record_type: column.optional_record_type,
                 equality: column.equality,
                 unique: column.unique,
             })

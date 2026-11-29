@@ -81,3 +81,19 @@ where
         self.selection().binding_recipe()
     }
 }
+
+/// A zero-sized selector for one optional nested record.
+pub struct OptionalRecordColumn<Key>(PhantomData<fn() -> Key>);
+
+impl<K: ColumnKey> OptionalRecordColumn<K>
+where
+    Bindings<K>: Record<K::Value> + Record<<K::Aspect as Aspect>::Row>,
+{
+    #[doc(hidden)]
+    pub const fn new<EP, AP>() -> Self
+    where
+        K::Aspect: In<<K::Fragment as Fragment>::Members, (EP, AP), (K::Fragment, K::Entity)>,
+    {
+        Self(PhantomData)
+    }
+}

@@ -58,10 +58,6 @@ fn a_projection_missing_a_mapping_or_repeating_a_slot_is_refused() {
             "unknown key for #[derive(WorthQueryProjection)]",
         ),
         (
-            format!("{HEADER} struct Row<'a> {{ #[worth_query(field = Title)] title: &'a str }}"),
-            "does not support generic parameters",
-        ),
-        (
             format!(
                 "{HEADER} struct Row {{ #[worth_query(field = Title, relation = Owns, \
                  nested = Unit)] owner: Child }}"
@@ -149,11 +145,11 @@ fn a_name_slot_projects_the_root_name_and_refuses_slot_keys() {
          #[worth_query(relation = Contains, nested = Unit)] tasks: Vec<TaskRow> }}"
     ));
     assert!(
-        expanded.contains("name : __worth_proj_row . name :: < __WorthProjRoot > () ?"),
+        expanded.contains("name : __worth_proj_row . name :: < Task > () ?"),
         "{expanded}"
     );
     assert!(
-        expanded.contains("alias : __worth_proj_row . optional_name :: < __WorthProjRoot > () ?"),
+        expanded.contains("alias : __worth_proj_row . optional_name :: < Task > () ?"),
         "{expanded}"
     );
     assert!(

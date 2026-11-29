@@ -8,6 +8,7 @@ use syn::spanned::Spanned;
 use syn::{DeriveInput, Expr, Ident, LitInt, LitStr, Type};
 
 mod refinement;
+mod source_scope;
 
 const STRUCT_KEYS: &[&str] = &[
     "schema",
@@ -39,6 +40,7 @@ pub(super) struct ManagedIndexDeclaration {
     pub(super) provider_version: u32,
     pub(super) kind: Option<IndexProviderKind>,
     pub(super) source_scope: Option<Expr>,
+    pub(super) ordered_predecessor: Option<Type>,
     pub(super) structure: Option<Expr>,
     pub(super) membership: Option<Expr>,
     pub(super) maintenance: Option<Expr>,
@@ -111,6 +113,7 @@ struct StructKeys {
     provider_version: Once<u32>,
     kind: Once<IndexProviderKind>,
     source_scope: Once<Expr>,
+    ordered_predecessor: Once<Type>,
     structure: Once<Expr>,
     membership: Once<Expr>,
     maintenance: Once<Expr>,
@@ -134,6 +137,7 @@ impl ManagedIndexDeclaration {
             provider_version: Once::new("provider_version"),
             kind: Once::new("kind"),
             source_scope: Once::new("source_scope"),
+            ordered_predecessor: Once::new("source_scope"),
             structure: Once::new("structure"),
             membership: Once::new("membership"),
             maintenance: Once::new("maintenance"),
@@ -232,6 +236,7 @@ impl ManagedIndexDeclaration {
             provider_version,
             kind,
             source_scope: keys.source_scope.optional(),
+            ordered_predecessor: keys.ordered_predecessor.optional(),
             structure: keys.structure.optional(),
             membership: keys.membership.optional(),
             maintenance: keys.maintenance.optional(),
@@ -258,7 +263,7 @@ impl StructKeys {
                 .provider_version
                 .set(meta, parse_u32_version(meta, "provider_version")?),
             "kind" => self.kind.set(meta, parse_kind(meta)?),
-            "source_scope" => self.source_scope.set(meta, value(meta)?),
+            "source_scope" => self.read_source_scope(meta),
             "structure" => self.structure.set(meta, value(meta)?),
             "membership" => self.membership.set(meta, value(meta)?),
             "maintenance" => self.maintenance.set(meta, value(meta)?),

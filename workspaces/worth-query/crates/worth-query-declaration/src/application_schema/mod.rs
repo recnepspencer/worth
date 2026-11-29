@@ -83,6 +83,7 @@ mod mutation_intent_traits;
 mod mutation_precondition;
 mod mutation_precondition_authoring;
 mod mutation_references;
+mod operation_authorization;
 mod operation_component_read;
 mod operation_contract_cardinality;
 mod operation_definition;
@@ -250,12 +251,15 @@ pub use mutation_precondition::{
     ApplicationMutationPreconditionFamily, ApplicationMutationPreconditionTarget,
     TypedMutationPrecondition, TypedMutationPreconditions,
 };
+pub use operation_authorization::{
+    ApplicationOperationAuthorization, AuthorizationMode, PrincipalOnly, RequiresAbilities,
+};
 pub use operation_component_read::{
     ApplicationOperationComponentReadDefinition, ApplicationOperationComponentReadMeaning,
     WorthQueryPortableOperationComponentReadParts,
 };
 pub use operation_definition::{
-    ApplicationBodyRelationKey, InputMember, ApplicationOperationBody, ApplicationOperationBodyAuthoringDenial,
+    ApplicationBodyRelationKey, ApplicationOperationBody, ApplicationOperationBodyAuthoringDenial,
     ApplicationOperationBodyBuilder, ApplicationOperationBodyCaptureRole,
     ApplicationOperationBodyChildCreation, ApplicationOperationBodyChildCreationBuilder,
     ApplicationOperationBodyCreatedField, ApplicationOperationBodyCreation,
@@ -280,9 +284,9 @@ pub use operation_definition::{
     ApplicationOperationBodySuccession, ApplicationOperationBodySuccessionOutputMatch,
     ApplicationOperationBodyValue, ApplicationOperationBodyValueProgram,
     ApplicationOperationBodyValueSnapshot, ApplicationOperationDefinition,
-    ApplicationOperationDefinitionBuilder,
-    ApplicationSigningEvidenceRef, ApplicationSigningEvidenceSource,
-    TypedApplicationOperationBodyBuilder, TypedApplicationOperationBodyCreationBuilder,
+    ApplicationOperationDefinitionBuilder, ApplicationSigningEvidenceRef,
+    ApplicationSigningEvidenceSource, InputMember, TypedApplicationOperationBodyBuilder,
+    TypedApplicationOperationBodyCreationBuilder,
 };
 pub use operation_dependency_locus::ApplicationOperationDependencyLocus;
 pub use operation_marker_identity::ApplicationOperationMarkerIdentity;

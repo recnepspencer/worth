@@ -226,7 +226,15 @@ impl std::fmt::Display for ApplicationSchemaDeclarationDenial {
     }
 }
 
-impl std::error::Error for ApplicationSchemaDeclarationDenial {}
+impl std::error::Error for ApplicationSchemaDeclarationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InvalidApplicationDerivedRelation { cause, .. } => Some(cause),
+            Self::InvalidAuthorizationRule(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}
 
 impl ApplicationSchemaDeclarationDenial {
     pub(crate) fn program_body_dependency(operation: &str) -> Self {

@@ -1,25 +1,6 @@
 //! The declaration derives expand into the public traits and macros a
 //! hand-written declaration uses, so the same compile-time fences hold.
 //!
-//! Hand-authored inverse undo is unavailable through the declaration facade.
-//! The retired derive cannot declare an inverse action:
-//!
-//! ```compile_fail,E0433
-//! struct Restore;
-//!
-//! #[derive(worth_query_decl::facade::WorthQueryCorrection)]
-//! #[worth_query(inverse = Restore)]
-//! struct Correction;
-//! ```
-//!
-//! The same derive cannot opt an action into reapplication:
-//!
-//! ```compile_fail,E0433
-//! #[derive(worth_query_decl::facade::WorthQueryCorrection)]
-//! #[worth_query(reapply = true)]
-//! struct Correction;
-//! ```
-//!
 //! One board declared through `WorthQuerySchema`, `WorthQueryRecord` and
 //! `WorthQueryAction`:
 //!
@@ -87,42 +68,51 @@
 //! # }
 //! # worth_query_structured_value_binding!(pub Done for () { identity: "doc.board.done" });
 //! # worth_query_structured_value_binding!(pub Refused for () { identity: "doc.board.refused" });
+//! # #[derive(WorthQueryContext)]
+//! # #[worth_query(schema = Schema, principal_binding = Owner, mapping = Mapping, principal = Principal,
+//! #     principal_identity = u64, principal_identity_binding = U64ApplicationValueBinding,
+//! #     idempotency_key = u64, idempotency_identity = "doc.board.idempotency", denial = Refused)]
 //! # pub struct Context;
-//! # impl ApplicationBindingContext<Schema> for Context {
-//! #     type PrincipalBinding = Owner;
-//! #     type Mapping = Mapping;
-//! #     type Principal = Principal;
-//! #     type PrincipalIdentity = u64;
-//! #     type PrincipalIdentityBinding = U64ApplicationValueBinding;
-//! #     type IdempotencyKey = u64;
-//! #     type DenialBinding = Refused;
-//! #     const IDEMPOTENCY_IDENTITY: &'static str = "doc.board.idempotency";
-//! #     fn principal_binding() -> ApplicationPrincipalBindingRef<Schema, Owner, Mapping, Principal, u64, U64ApplicationValueBinding> {
-//! #         Owner::reference()
-//! #     }
-//! # }
+//!
+//! use worth_query_decl::facade::application_program::{
+//!     ApplicationRetainedCommit, ApplicationRootComposition, ApplicationActionDeliveryDeclaration,
+//! };
+//! #[derive(worth_query_decl::facade::WorthQueryFeature)]
+//! #[worth_query(schema = Schema, identity = "doc.board.feature")]
+//! pub struct BoardFeature;
+//! worth_query_ability!(pub RenameTaskAbility scoped_to Task, in Schema);
 //! const RENAME: ApplicationIdentityNamespace =
 //!     worth_query_identity_namespace!("doc.board.rename.v1", Binding => "doc.legacy.rename");
 //! #[derive(Clone, Debug, serde::Serialize, WorthQueryAction)]
 //! #[worth_query(schema = Schema, context = Context, namespace = RENAME, input = RenameInput,
 //!     operation = RenameTask, binding = RenameBinding, delivery = Renamed, result = Done,
-//!     decision = (), reads(Task), validate = titled)]
-//! pub struct Rename {
+//!     delivery_mode = ApplicationRetainedCommit, composition(ApplicationRootComposition, BoardFeature),
+//!     decision = (), reads(Task), access(read_fields: [TaskRow::COL.title];), authorize(RenameTaskAbility), validate = titled,
+//!     rename = "RenameTaskV1", legacy_ids(input = "doc.board.rename.input.v1"))]
+//! pub struct Rename<const N: usize> {
 //!     #[worth_query(scope = TaskKey)]
 //!     pub task: u64,
 //!     pub title: String,
 //! }
 //! /// Runs when WORTH captures the input, before any effect.
-//! fn titled(rename: &Rename) -> Result<(), &'static str> {
+//! fn titled<const N: usize>(rename: &Rename<N>) -> Result<(), &'static str> {
 //!     (!rename.title.trim().is_empty()).then_some(()).ok_or("a task needs a title")
 //! }
 //! use worth_query_decl::facade::application_operation::ApplicationMutationBinding;
-//! assert_eq!(<RenameBinding as ApplicationMutationBinding<Schema>>::IDENTITY, "doc.legacy.rename");
-//! assert_eq!(<RenameBinding as ApplicationMutationBinding<Schema>>::HANDLER_IDENTITY, "doc.board.rename.v1.handler");
-//! let blank = Rename { task: 1, title: " ".to_owned() };
-//! let denial = RenameInput::validate(&blank).expect_err("a blank title is refused");
+//! assert_eq!(<RenameBinding<4> as ApplicationMutationBinding<Schema>>::IDENTITY, "doc.legacy.rename");
+//! assert_eq!(<RenameBinding<4> as ApplicationMutationBinding<Schema>>::HANDLER_IDENTITY, "doc.board.rename.v1.handler");
+//! let blank = Rename::<4> { task: 1, title: " ".to_owned() };
+//! let denial = RenameInput::<4>::validate(&blank).expect_err("a blank title is refused");
 //! assert_eq!(denial.reason(), "a task needs a title");
-//! assert_eq!(denial.binding_identity().as_str(), "doc.board.rename.v1.input");
+//! assert_eq!(denial.binding_identity().as_str(), "doc.board.rename.input.v1");
+//! assert_eq!(RenameTask::<4>::reference().name(), "RenameTaskV1");
+//! fn requires_ability<T: OperationRequiresAbility<RenameTask<4>>>() {}
+//! requires_ability::<RenameTaskAbility>();
+//! fn typed_mode<Op: ApplicationOperationAuthorization<Schema, Mode = RequiresAbilities<(RenameTaskAbility,)>>>() {}
+//! typed_mode::<RenameTask<4>>();
+//! let selector = Rename::<4>::action_selector();
+//! assert_eq!(selector.composition_instance(), "root");
+//! assert!(matches!(selector.delivery(), ApplicationActionDeliveryDeclaration::RetainedCommit { .. }));
 //! ```
 //!
 //! `validate` names a `fn(&Action) -> Result<(), &'static str>`, exactly as

@@ -56,10 +56,6 @@ fn malformed_binary_values_are_refused() {
             "unions are not supported",
         ),
         (
-            "#[worth_query(identity = \"a.v1\")] struct Generic<T> { a: T }",
-            "does not support generic parameters",
-        ),
-        (
             "#[worth_query(identity = \"a.v1\")] struct BadAttr { #[worth_query(skip)] a: i64 }",
             "does not accept field-level",
         ),
@@ -131,8 +127,5 @@ fn raw_identifier_and_tuple_struct_expand_cleanly() {
     )
     .unwrap();
     let unit_expanded = expand(&unit).unwrap().to_string();
-    assert!(
-        unit_expanded.contains("__WorthBinaryValue { }"),
-        "{unit_expanded}"
-    );
+    assert!(unit_expanded.contains("UnitTag { }"), "{unit_expanded}");
 }

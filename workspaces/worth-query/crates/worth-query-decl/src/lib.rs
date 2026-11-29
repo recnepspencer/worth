@@ -37,6 +37,7 @@
 
 mod derive_contract;
 pub mod facade;
+mod gate_zero;
 mod managed_index_derive_contract;
 mod naming_derive_contract;
 pub mod program_transition;

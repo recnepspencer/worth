@@ -158,18 +158,13 @@ macro_rules! __worth_query_complete_feature {
     };
     (@members $head:tt $actions:tt $handlers:tt $bodies:tt $roles:tt $queries:tt $indexes:tt
         $invariants:tt $aliases:tt [$($spec:tt)*];
-        $kind:ident($Member:ty); $($rest:tt)*
+        provides($Port:ty); $($rest:tt)*
     ) => {
-        $crate::__worth_query_complete_feature!(@descriptive $kind);
         $crate::__worth_query_complete_feature!(@members $head $actions $handlers $bodies $roles
             $queries $indexes $invariants $aliases
-            [$($spec)* $kind($Member);]; $($rest)*
+            [$($spec)* provides($Port);]; $($rest)*
         );
     };
-    (@descriptive provides) => {};
-    (@descriptive derived_artifact) => {};
-    (@descriptive derived_collection) => {};
-    (@descriptive managed_computation) => {};
     (@members $head:tt $actions:tt $handlers:tt $bodies:tt $roles:tt $queries:tt $indexes:tt
         $invariants:tt $aliases:tt $spec:tt;
     ) => {

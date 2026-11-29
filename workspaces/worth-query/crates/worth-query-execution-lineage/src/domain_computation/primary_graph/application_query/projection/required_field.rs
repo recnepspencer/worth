@@ -1,6 +1,19 @@
 use super::*;
 
 impl<'row, Schema, Query> WorthQueryApplicationProjectionRow<'row, Schema, Query> {
+    /// Reads a payload slot of the relation occurrence that supplies this row.
+    pub fn relation_field<Slot, Field>(
+        &self,
+        selector: ApplicationQueryResultFieldRef<Query, Slot, Schema, Field>,
+    ) -> Result<Field::Value, WorthQueryApplicationProjectionDenial>
+    where
+        Field: worth_query_declaration::facade::application_schema::fragment::RelationSelection,
+        Query: ApplicationQueryMarkerIdentity<Schema>,
+        Slot: WorthQueryPortableType,
+    {
+        self.field(selector)
+    }
+
     pub fn disclosed_field<Slot, Entity, Aspect, Field, Value>(
         &self,
         selector: ApplicationQueryResultFieldRef<Query, Slot, Schema, Field>,
@@ -25,18 +38,26 @@ impl<'row, Schema, Query> WorthQueryApplicationProjectionRow<'row, Schema, Query
         use worth_query_declaration::facade::application_schema::ApplicationFieldBindingOwnerKind;
         let decode = match selector.source_owner() {
             ApplicationFieldBindingOwnerKind::Entity => self.decode.decode::<Field::Binding>(
-                selector.entity(), selector.aspect(), selector.field(), projected.value(),
+                selector.entity(),
+                selector.aspect(),
+                selector.field(),
+                projected.value(),
             ),
-            ApplicationFieldBindingOwnerKind::Relation => self.decode.decode_relation::<Field::Binding>(
-                selector.entity(), selector.aspect(), selector.field(), projected.value(),
-            ),
+            ApplicationFieldBindingOwnerKind::Relation => {
+                self.decode.decode_relation::<Field::Binding>(
+                    selector.entity(),
+                    selector.aspect(),
+                    selector.field(),
+                    projected.value(),
+                )
+            }
         };
         let value = decode.ok_or_else(|| {
-                projection_denial(
-                    WorthQueryApplicationProjectionDenialKind::FieldTypeMismatch,
-                    projected.result_path(),
-                )
-            })?;
+            projection_denial(
+                WorthQueryApplicationProjectionDenialKind::FieldTypeMismatch,
+                projected.result_path(),
+            )
+        })?;
         Ok(WorthQueryApplicationDisclosed::Disclosed(value))
     }
 

@@ -13,11 +13,6 @@ use std::collections::BTreeSet;
 use syn::{DeriveInput, Ident};
 
 pub(super) struct HygienicNames {
-    pub(super) schema_alias: Ident,
-    pub(super) result_alias: Ident,
-    pub(super) root_alias: Ident,
-    pub(super) bindings_alias: Ident,
-    pub(super) index_alias: Ident,
     pub(super) params_local: Ident,
     pub(super) input_local: Ident,
     pub(super) value_local: Ident,
@@ -40,11 +35,6 @@ impl HygienicNames {
         let mut used = collect_used_idents(input, spec);
         let mixed = Span::mixed_site();
         Self {
-            schema_alias: fresh_ident("__WorthQuerySchema", mixed, &mut used),
-            result_alias: fresh_ident("__WorthQueryResult", mixed, &mut used),
-            root_alias: fresh_ident("__WorthQueryRoot", mixed, &mut used),
-            bindings_alias: fresh_ident("__WorthQueryBindings", mixed, &mut used),
-            index_alias: fresh_ident("__WorthQueryIndex", mixed, &mut used),
             params_local: fresh_ident("__worth_query_params", mixed, &mut used),
             input_local: fresh_ident("__worth_query_input", mixed, &mut used),
             value_local: fresh_ident("__worth_query_param_val", mixed, &mut used),
@@ -67,6 +57,7 @@ impl HygienicNames {
 fn collect_used_idents(input: &DeriveInput, spec: &QueryDeclaration) -> BTreeSet<String> {
     let mut used = BTreeSet::new();
     collect_stream_idents(input.ident.to_token_stream(), &mut used);
+    collect_stream_idents(input.generics.to_token_stream(), &mut used);
     collect_stream_idents(spec.schema.to_token_stream(), &mut used);
     collect_stream_idents(spec.context.to_token_stream(), &mut used);
     collect_stream_idents(spec.namespace.to_token_stream(), &mut used);

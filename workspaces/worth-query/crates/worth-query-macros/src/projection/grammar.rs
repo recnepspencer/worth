@@ -1,18 +1,21 @@
 //! Projection keys, slots and the uniqueness their generated names require.
 use super::DERIVE;
-use crate::case::pascal_case;
 use crate::grammar::{
     flag, member_name, option_inner, peeled, selection_column, unknown_key, value, vec_inner,
     visit_keys, Once,
 };
 use crate::identity_member::{parse_member, DeclaredNamespace, RawMember};
-use std::collections::BTreeSet;
 use syn::{DeriveInput, Field, FieldsNamed, Ident, LitStr, Path, Type};
+
+mod slot_identity;
+use slot_identity::{distinct, identity, marker};
 
 const STRUCT_KEYS: &[&str] = &["schema", "root", "namespace", "member"];
 const FIELD_KEYS: &[&str] = &[
     "field",
+    "relation_field",
     "column",
+    "optional_aspect",
     "relation",
     "reverse_from",
     "nested",
@@ -21,14 +24,6 @@ const FIELD_KEYS: &[&str] = &[
     "slot",
     "selector",
 ];
-/// Inherent items every derived projection declares beside its selectors.
-const GENERATED: &[&str] = &[
-    "result_shape",
-    "result_shape_builder",
-    "project_row",
-    "PROJECTS_PERSISTENT_NAMES",
-];
-
 pub(super) struct ProjectionDeclaration {
     pub(super) schema: Type,
     pub(super) root: Type,
@@ -36,6 +31,7 @@ pub(super) struct ProjectionDeclaration {
     pub(super) slots: Vec<Slot>,
     /// Fields that project the row's own persistent name.
     pub(super) names: Vec<NameSlot>,
+    pub(super) skipped: Vec<Ident>,
 }
 
 /// A field projecting the persistent name the row's root entity carries. It
@@ -76,6 +72,8 @@ pub(super) enum SlotKind {
         selection: Type,
         column: LitStr,
         optional: bool,
+        optional_aspect: bool,
+        relation_payload: bool,
     },
     /// A traversed relation whose related rows project into a derived child.
     Relation(Traversal),
@@ -129,7 +127,12 @@ impl ProjectionDeclaration {
             ));
         }
         let (mut slots, mut names) = (Vec::new(), Vec::new());
+        let mut skipped = Vec::new();
         for field in &fields.named {
+            if crate::grammar::is_phantom_data(&field.ty) {
+                skipped.extend(field.ident.clone());
+                continue;
+            }
             match member(field, namespace.as_ref())? {
                 Member::Slot(slot) => slots.push(slot),
                 Member::Name(name) => names.push(name),
@@ -142,6 +145,7 @@ impl ProjectionDeclaration {
             namespace,
             slots,
             names,
+            skipped,
         })
     }
 }
@@ -149,10 +153,12 @@ impl ProjectionDeclaration {
 /// The keys that choose what a slot reads: a field or a traversed relation.
 struct KindKeys {
     selection: Once<Type>,
+    relation_payload: Once<Type>,
     column: Once<LitStr>,
     relation: Once<Type>,
     reverse_from: Once<Type>,
     nested: Once<Type>,
+    optional_aspect: Once<bool>,
 }
 
 /// A bare `name` key projects the row's persistent name; `name = ".."` names
@@ -163,17 +169,21 @@ fn member(field: &Field, namespace: Option<&DeclaredNamespace>) -> syn::Result<M
     let mut grouped = Once::<bool>::new("group_name");
     let mut kind = KindKeys {
         selection: Once::new("field"),
+        relation_payload: Once::new("relation_field"),
         column: Once::new("column"),
         relation: Once::new("relation"),
         reverse_from: Once::new("reverse_from"),
         nested: Once::new("nested"),
+        optional_aspect: Once::new("optional_aspect"),
     };
     let mut output = Once::<LitStr>::new("name");
     let mut explicit = Once::<LitStr>::new("slot");
     let mut selector = Once::<Ident>::new("selector");
     visit_keys(&field.attrs, |key, meta| match key {
         "field" => kind.selection.set(meta, value(meta)?),
+        "relation_field" => kind.relation_payload.set(meta, value(meta)?),
         "column" => kind.column.set(meta, value(meta)?),
+        "optional_aspect" => kind.optional_aspect.set(meta, flag(meta)?),
         "relation" => kind.relation.set(meta, value(meta)?),
         "reverse_from" => kind.reverse_from.set(meta, value(meta)?),
         "nested" => kind.nested.set(meta, value(meta)?),
@@ -194,10 +204,12 @@ fn member(field: &Field, namespace: Option<&DeclaredNamespace>) -> syn::Result<M
     if named.is_set() || group {
         let role = "a name slot, which projects the row's own persistent name";
         kind.selection.refuse_unless(false, role)?;
+        kind.relation_payload.refuse_unless(false, role)?;
         kind.column.refuse_unless(false, role)?;
         kind.relation.refuse_unless(false, role)?;
         kind.reverse_from.refuse_unless(false, role)?;
         kind.nested.refuse_unless(false, role)?;
+        kind.optional_aspect.refuse_unless(false, role)?;
         output.refuse_unless(false, role)?;
         explicit.refuse_unless(false, role)?;
         selector.refuse_unless(false, role)?;
@@ -228,10 +240,12 @@ fn member(field: &Field, namespace: Option<&DeclaredNamespace>) -> syn::Result<M
 fn slot_kind(keys: KindKeys, member: &Ident, ty: &Type) -> syn::Result<SlotKind> {
     let KindKeys {
         selection,
+        relation_payload,
         column,
         relation,
         reverse_from,
         nested,
+        optional_aspect,
     } = keys;
     if let (Some(span), true) = (relation.span(), selection.is_set()) {
         return Err(syn::Error::new(
@@ -240,7 +254,9 @@ fn slot_kind(keys: KindKeys, member: &Ident, ty: &Type) -> syn::Result<SlotKind>
         ));
     }
     if let Some(span) = relation.span() {
+        relation_payload.refuse_unless(false, "a relation traversal slot")?;
         column.refuse_unless(false, "a relation slot")?;
+        optional_aspect.refuse_unless(false, "a relation slot")?;
         let nested = nested.optional().ok_or_else(|| {
             syn::Error::new(
                 span,
@@ -258,15 +274,32 @@ fn slot_kind(keys: KindKeys, member: &Ident, ty: &Type) -> syn::Result<SlotKind>
     }
     reverse_from.refuse_unless(false, "a field slot")?;
     nested.refuse_unless(false, "a field slot")?;
-    let selection = selection.optional().ok_or_else(|| {
-        syn::Error::new(
-            member.span(),
-            "missing `#[worth_query(field = Selection)]`: name the record field selection \
+    let is_payload = relation_payload.is_set();
+    selection.refuse_unless(!is_payload, "a relation payload slot")?;
+    if let Some(span) = relation_payload.span() {
+        optional_aspect.refuse_unless(false, "a relation payload slot")?;
+        if option_inner(ty).is_some() {
+            return Err(syn::Error::new(
+                span,
+                "relation payload slots require a present value",
+            ));
+        }
+    }
+    let selection = relation_payload
+        .optional()
+        .or_else(|| selection.optional())
+        .ok_or_else(|| {
+            syn::Error::new(
+                member.span(),
+                "missing `#[worth_query(field = Selection)]`: name the record field selection \
              this slot projects, or `relation = Relation` for a traversed relation",
-        )
-    })?;
+            )
+        })?;
     let column = selection_column(&selection, column.optional(), member.span())?;
+    optional_aspect.refuse_unless(option_inner(ty).is_some(), "a field without an Option type")?;
     Ok(SlotKind::Field {
+        relation_payload: is_payload,
+        optional_aspect: optional_aspect.is_set(),
         optional: option_inner(ty).is_some(),
         selection,
         column,
@@ -287,79 +320,4 @@ fn traversal(relation: Type, reverse_from: Option<Type>, nested: Type, ty: &Type
         child: peeled(child).clone(),
         cardinality,
     }
-}
-
-/// An explicit `slot = ".."`, else the namespace's `slot.<name>`.
-fn identity(
-    explicit: Option<LitStr>,
-    namespace: Option<&DeclaredNamespace>,
-    member: &Ident,
-    output: &LitStr,
-) -> syn::Result<SlotIdentity> {
-    match (explicit, namespace) {
-        (Some(identity), _) => Ok(SlotIdentity::Explicit(identity)),
-        (None, Some(namespace)) => Ok(SlotIdentity::Derived(namespace.clone())),
-        (None, None) => Err(syn::Error::new(
-            member.span(),
-            format!(
-                "slot `{}` has no identity: add `namespace = NAMESPACE` to the struct \
-                 or `slot = \"wire.identity\"` to this field",
-                output.value()
-            ),
-        )),
-    }
-}
-
-/// The slot marker type, named after the output in PascalCase.
-fn marker(output: &LitStr) -> syn::Result<Ident> {
-    syn::parse_str::<Ident>(&pascal_case(&output.value()))
-        .map(|marker| Ident::new(&marker.to_string(), output.span()))
-        .map_err(|_| {
-            syn::Error::new(
-                output.span(),
-                format!(
-                    "slot `{}` cannot name its slot marker; use letters, digits and `_`",
-                    output.value()
-                ),
-            )
-        })
-}
-
-/// Output names, their markers, selectors and explicit identities are each
-/// unique, and no selector takes a generated function's name.
-fn distinct(slots: &[Slot]) -> syn::Result<()> {
-    let (mut outputs, mut markers, mut identities, mut selectors) = (
-        BTreeSet::new(),
-        BTreeSet::new(),
-        BTreeSet::new(),
-        BTreeSet::new(),
-    );
-    for slot in slots {
-        if !outputs.insert(slot.output.value()) {
-            return Err(duplicate(&slot.output, "slot"));
-        }
-        if !markers.insert(slot.marker.to_string()) {
-            return Err(duplicate(&slot.output, "slot marker for"));
-        }
-        let selector = member_name(&slot.selector);
-        if GENERATED.contains(&selector.as_str()) || !selectors.insert(selector.clone()) {
-            return Err(syn::Error::new(
-                slot.selector.span(),
-                format!(
-                    "selector `{selector}` is already declared for this projection; \
-                     rename it with `selector = ..`"
-                ),
-            ));
-        }
-        if let SlotIdentity::Explicit(identity) = &slot.identity
-            && !identities.insert(identity.value())
-        {
-            return Err(duplicate(identity, "slot identity"));
-        }
-    }
-    Ok(())
-}
-
-fn duplicate(at: &LitStr, what: &str) -> syn::Error {
-    syn::Error::new(at.span(), format!("duplicate {what} `{}`", at.value()))
 }

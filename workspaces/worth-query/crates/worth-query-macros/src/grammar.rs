@@ -10,6 +10,9 @@ use syn::{
     PathArguments, Token, Type, Variant,
 };
 
+mod header;
+pub(crate) use header::Header;
+
 const ATTRIBUTE: &str = "worth_query";
 
 /// Visits each key of every `#[worth_query(..)]` attribute, in source order.
@@ -140,7 +143,6 @@ pub(crate) fn named_fields<'a>(
     input: &'a DeriveInput,
     derive: &str,
 ) -> syn::Result<&'a FieldsNamed> {
-    no_generics(input, derive)?;
     match &input.data {
         Data::Struct(data) => match &data.fields {
             Fields::Named(fields) => Ok(fields),
@@ -160,7 +162,6 @@ pub(crate) fn named_or_unit_fields<'a>(
     input: &'a DeriveInput,
     derive: &str,
 ) -> syn::Result<Option<&'a FieldsNamed>> {
-    no_generics(input, derive)?;
     match &input.data {
         Data::Struct(data) => match &data.fields {
             Fields::Named(fields) => Ok(Some(fields)),
@@ -175,14 +176,19 @@ pub(crate) fn named_or_unit_fields<'a>(
     }
 }
 
-/// Refuses anything but a unit struct marker.
+/// A marker is unit or carries only type-level PhantomData.
 pub(crate) fn unit_struct(input: &DeriveInput, derive: &str) -> syn::Result<()> {
-    no_generics(input, derive)?;
     match &input.data {
-        Data::Struct(data) if matches!(data.fields, Fields::Unit) => Ok(()),
+        Data::Struct(data)
+            if matches!(data.fields, Fields::Unit)
+                || !data.fields.is_empty()
+                    && data.fields.iter().all(|field| is_phantom_data(&field.ty)) =>
+        {
+            Ok(())
+        }
         Data::Struct(data) => Err(syn::Error::new(
             data.fields.span(),
-            format!("#[derive({derive})] declares a marker; use a unit struct"),
+            format!("#[derive({derive})] declares a marker; use a unit struct or PhantomData"),
         )),
         Data::Enum(data) => Err(not_a_struct(data.enum_token.span, derive)),
         Data::Union(data) => Err(not_a_struct(data.union_token.span, derive)),
@@ -196,7 +202,6 @@ pub(crate) fn enum_variants<'a>(
     derive: &str,
     each: &str,
 ) -> syn::Result<&'a Punctuated<Variant, Token![,]>> {
-    no_generics(input, derive)?;
     let not_an_enum =
         |span| syn::Error::new(span, format!("#[derive({derive})] applies only to enums"));
     match &input.data {
@@ -207,16 +212,6 @@ pub(crate) fn enum_variants<'a>(
         Data::Enum(data) => Ok(&data.variants),
         Data::Struct(data) => Err(not_an_enum(data.struct_token.span)),
         Data::Union(data) => Err(not_an_enum(data.union_token.span)),
-    }
-}
-
-pub(crate) fn no_generics(input: &DeriveInput, derive: &str) -> syn::Result<()> {
-    match input.generics.params.first() {
-        Some(parameter) => Err(syn::Error::new(
-            parameter.span(),
-            format!("#[derive({derive})] does not support generic parameters"),
-        )),
-        None => Ok(()),
     }
 }
 
@@ -231,6 +226,11 @@ pub(crate) fn peeled(ty: &Type) -> &Type {
         Type::Paren(paren) => peeled(&paren.elem),
         other => other,
     }
+}
+
+pub(crate) fn is_phantom_data(ty: &Type) -> bool {
+    matches!(peeled(ty), Type::Path(path)
+        if path.path.segments.last().is_some_and(|segment| segment.ident == "PhantomData"))
 }
 
 /// `T` when `ty` is spelled `Option<T>` (any path ending in `Option`).

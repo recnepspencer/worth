@@ -7,6 +7,7 @@ use super::grammar::QueryDeclaration;
 use super::hygiene::HygienicNames;
 use super::predicates::{LiveMode, OrderDirection, PredicateRhs, TraversalDirection};
 use crate::facade_paths::{declaration, fragment};
+use crate::grammar::Header;
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
 use syn::DeriveInput;
@@ -14,22 +15,18 @@ use syn::DeriveInput;
 pub(super) fn managed_index_intent_impl(
     input: &DeriveInput,
     decl_spec: &QueryDeclaration,
-    names: &HygienicNames,
 ) -> Option<TokenStream> {
     let mi = decl_spec.managed_index.as_ref()?;
-    let (decl, request) = (declaration(), &input.ident);
+    let header = Header::new(input);
+    let (parameters, arguments, constraints) = header.split();
+    let (decl, request) = (declaration(), header.ident);
     let (schema, idx) = (&decl_spec.schema, &mi.index);
-    let (schema_alias, index_alias) = (&names.schema_alias, &names.index_alias);
     Some(quote! {
-        const _: () = {
-            type #schema_alias = #schema;
-            type #index_alias = #idx;
-            impl #decl::application_query::ApplicationManagedIndexQueryIntent<#schema_alias>
-                for #request
-            {
-                type Index = #index_alias;
-            }
-        };
+        impl #parameters #decl::application_query::ApplicationManagedIndexQueryIntent<#schema>
+            for #request #arguments #constraints
+        {
+            type Index = #idx;
+        }
     })
 }
 
@@ -39,13 +36,14 @@ pub(super) fn definition_builder(
     names: &HygienicNames,
 ) -> Option<TokenStream> {
     let def = decl_spec.definition.as_ref()?;
-    let (decl, frag, vis) = (declaration(), fragment(), &input.vis);
+    let header = Header::new(input);
+    let (parameters, arguments, constraints) = header.split();
+    let (decl, frag, vis) = (declaration(), fragment(), header.visibility);
     let (schema, query, result) = (&decl_spec.schema, &decl_spec.query, &decl_spec.result);
     let root = &def.root;
     let aq = quote!(#decl::application_query);
     let aschema = quote!(#decl::application_schema);
-    let (schema_alias, result_alias, root_alias) =
-        (&names.schema_alias, &names.result_alias, &names.root_alias);
+    let root_type = quote!(#root);
     let (shape_local, builder_local, clauses_local, related_local, encode_lit_fn, lit_bind_local) = (
         &names.shape_local,
         &names.builder_local,
@@ -56,11 +54,11 @@ pub(super) fn definition_builder(
     );
 
     let param_val = quote!(
-        <<Self as #aq::ApplicationQueryMarkerIdentity<#schema_alias>>::ParameterBinding
+        <<Self as #aq::ApplicationQueryMarkerIdentity<#schema>>::ParameterBinding
             as #aschema::ApplicationStructuredValueBinding>::Value
     );
-    let result_val = quote!(<#result_alias as #aschema::ApplicationStructuredValueBinding>::Value);
-    let scope_entity = quote!(<Self as #aq::ApplicationQueryMarkerIdentity<#schema_alias>>::Scope);
+    let result_val = quote!(<#result as #aschema::ApplicationStructuredValueBinding>::Value);
+    let scope_entity = quote!(<Self as #aq::ApplicationQueryMarkerIdentity<#schema>>::Scope);
 
     let cardinality = cardinality_expr(def.cardinality.as_ref());
     let disclosure = disclosure_expr(def.disclosure.as_ref());
@@ -97,7 +95,7 @@ pub(super) fn definition_builder(
         };
         Some(quote! {
             .#method(
-                <#idx as #aq::ApplicationManagedIndexBinding<#schema_alias>>::reference(),
+                <#idx as #aq::ApplicationManagedIndexBinding<#schema>>::reference(),
                 Self::#selector(),
             )
         })
@@ -109,15 +107,17 @@ pub(super) fn definition_builder(
         .map(|path| {
             let hops = path.hops.iter().map(|hop| {
                 let rel = &hop.relation;
-                match hop.direction {
-                    TraversalDirection::Forward => quote!(.forward(<#rel>::reference())),
-                    TraversalDirection::Reverse => quote!(.reverse(<#rel>::reference())),
+                match (hop.direction, hop.closure) {
+                    (TraversalDirection::Forward, false) => quote!(.forward(<#rel>::reference())),
+                    (TraversalDirection::Reverse, false) => quote!(.reverse(<#rel>::reference())),
+                    (TraversalDirection::Forward, true) => quote!(.forward_closure(<#rel>::reference())),
+                    (TraversalDirection::Reverse, true) => quote!(.reverse_closure(<#rel>::reference())),
                 }
             });
             quote_spanned! {path.span=>
                 .root_path(
                     #aq::ApplicationQueryRootPath::from(
-                        #aschema::ApplicationEntityRef::<#schema_alias, #scope_entity>::from_schema_identifier(
+                        #aschema::ApplicationEntityRef::<#schema, #scope_entity>::from_schema_identifier(
                             <#scope_entity as #frag::Entity>::NAME,
                         ),
                     )
@@ -142,7 +142,7 @@ pub(super) fn definition_builder(
         clauses_local,
         encode_lit_fn,
         lit_bind_local,
-        root_alias,
+        &root_type,
         &aq,
     );
     let related_blocks: Vec<TokenStream> = def
@@ -184,13 +184,25 @@ pub(super) fn definition_builder(
             /// `result_shape()` and the query's declared defaults and predicates.
             #[allow(dead_code)]
             #vis fn definition() -> #aq::ApplicationQueryDefinitionBuilder<
-                #schema_alias,
+                #schema,
                 Self,
                 #param_val,
                 #result_val,
                 #scope_entity,
             > {
                 Self::definition_with(<#result_val>::result_shape::<Self>())
+            }
+        }
+    });
+
+    let binding = &decl_spec.binding;
+    let registration = (!def.explicit_shape).then(|| {
+        quote! {
+            impl #parameters #aq::ApplicationQueryRegistration<#schema> for #query #arguments #constraints {
+                type Binding = #binding #arguments;
+                fn definition() -> #aq::RegisteredQueryDefinition<#schema, Self::Binding> {
+                    <#query #arguments>::definition()
+                }
             }
         }
     });
@@ -248,9 +260,6 @@ pub(super) fn definition_builder(
 
     Some(quote! {
         const _: () = {
-            type #schema_alias = #schema;
-            type #result_alias = #result;
-            type #root_alias = #root;
             #encode_lit_def
 
             const _: () = {
@@ -265,7 +274,8 @@ pub(super) fn definition_builder(
                 #[allow(dead_code, non_snake_case)]
                 fn #lit_bind_local() {}
 
-                impl #query {
+                #registration
+                impl #parameters #query #arguments #constraints {
                     #default_definition
 
                     /// Builds the query definition with an explicit result shape and
@@ -273,14 +283,14 @@ pub(super) fn definition_builder(
                     #[allow(dead_code)]
                     #vis fn definition_with(
                         #shape_local: #aq::TypedApplicationQueryResultShape<
-                            #schema_alias,
+                            #schema,
                             Self,
-                            #root_alias,
+                            #root,
                             #result_val,
-                            #result_alias,
+                            #result,
                         >,
                     ) -> #aq::ApplicationQueryDefinitionBuilder<
-                        #schema_alias,
+                        #schema,
                         Self,
                         #param_val,
                         #result_val,
@@ -289,7 +299,7 @@ pub(super) fn definition_builder(
                         #[allow(unused_mut)]
                         let mut #builder_local = #aq::ApplicationQueryDefinitionBuilder::declare(Self::reference())
                             .root(#aschema::ApplicationEntityRef::from_schema_identifier(
-                                <#root_alias as #frag::Entity>::NAME,
+                                <#root as #frag::Entity>::NAME,
                             ))
                             .scope(#aschema::ApplicationEntityRef::from_schema_identifier(
                                 <#scope_entity as #frag::Entity>::NAME,
