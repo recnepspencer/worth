@@ -3,7 +3,7 @@ use std::sync::Arc;
 use worth_relational::facade::{history::CommitId, publication::PatchStreamPosition};
 use worth_signal::facade::NodeId;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DeliveryCoalescing {
     /// Retain the latest cause. Superseded deliveries are counted as coalesced.
     KeepLatest,
@@ -11,14 +11,14 @@ pub enum DeliveryCoalescing {
     BoundedBatch(usize),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BackpressurePosture {
-    /// Reset the full window and report an overflow marker with the next delivery.
+    /// Reset a full consumer's backlog and report an overflow marker with the next delivery.
     OverflowMarker,
     /// Keep the newest bounded suffix and report how many older deliveries were lost.
     DropOldest,
-    /// Reject incoming deliveries while the window is full. Already committed source
-    /// transactions stay committed, and consumers receive the rejected count.
+    /// Reject incoming deliveries for a full consumer until it acknowledges its
+    /// retained prefix and rejection. Source transactions stay committed.
     BlockOrReject,
 }
 
@@ -33,8 +33,13 @@ pub enum BridgeLiveDeliveryCause {
     Relational(BridgeLiveResumeBasis),
     /// A settled native publication hint. Advance a catch-up cursor through
     /// an ordered touch observation, since settlement can complete out of order.
-    ScopedRelational { commit: CommitId, position: PatchStreamPosition },
-    RefreshRequired { through: Option<PatchStreamPosition> },
+    ScopedRelational {
+        commit: CommitId,
+        position: PatchStreamPosition,
+    },
+    RefreshRequired {
+        through: Option<PatchStreamPosition>,
+    },
     Signal(Box<[NodeId]>),
 }
 

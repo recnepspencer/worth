@@ -18,7 +18,7 @@ use super::{
     BridgeLiveSubscriptionConsumer, BridgeLiveSubscriptionWake, DeliveryCoalescing,
 };
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct BridgeLiveSubscriptionOptions {
     pub coalescing: DeliveryCoalescing,
     pub backpressure: BackpressurePosture,
@@ -262,7 +262,10 @@ impl BridgeLiveSubscriptionEngine {
             }
             if let Some(touch) = &registration.touch {
                 let branch = touch.branch();
-                let streams = registry.touch_branches.get_mut(branch).expect("registered touch branch");
+                let streams = registry
+                    .touch_branches
+                    .get_mut(branch)
+                    .expect("registered touch branch");
                 streams.remove(&id);
                 if streams.is_empty() {
                     registry.touch_branches.remove(branch);

@@ -245,7 +245,7 @@ impl BankAccountActivityLiveLease<'_> {
     }
 
     pub fn close(self) -> BankApplicationLiveCloseOutcome {
-        output::publish_close(self.query.close())
+        self.query.close()
     }
 }
 

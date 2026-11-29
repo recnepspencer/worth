@@ -326,9 +326,11 @@ fn resource_completion_and_writeback_follow_intersecting_native_touches() {
         .unwrap_or_else(|stop| panic!("{:?}", stop.into_parts().1));
     let c3 = write(10, 8003);
     contacts.resource.send(2, 29).unwrap();
-    assert_eq!(
-        resources.advance(&mut inflight).unwrap_err().kind(),
-        WorthQueryResourceStopKind::Completion
+    let refused = resources.advance(&mut inflight).unwrap_err();
+    assert_eq!(refused.kind(), WorthQueryResourceStopKind::Completion);
+    assert!(
+        refused.bridge_completion_report().is_some()
+            || refused.bridge_completion_rejection().is_some()
     );
     assert!(
         matches!(resources.state_governed(&inflight.receipt(), metadata()).unwrap(),
@@ -345,9 +347,14 @@ fn resource_completion_and_writeback_follow_intersecting_native_touches() {
     assert!(resources
         .prepare_result_writeback_governed(&inflight.receipt(), metadata(), None, effect)
         .is_err());
-    assert_eq!(
-        resources.revalidate_with_outcome(&mut inflight).unwrap(),
-        WorthQueryResourceRevalidation::Replaced
+    let WorthQueryResourceRevalidation::Replaced(lineage) =
+        resources.revalidate_with_outcome(&mut inflight).unwrap()
+    else {
+        panic!("expected a replacement with its Bridge lineage");
+    };
+    assert_ne!(
+        lineage.prior_request().request_identity(),
+        lineage.newer_request().request_identity(),
     );
     assert_eq!(
         resources

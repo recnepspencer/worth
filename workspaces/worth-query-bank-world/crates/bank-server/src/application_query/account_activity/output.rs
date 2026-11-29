@@ -16,7 +16,7 @@ use worth_query_host::facade::{
 };
 
 use crate::{
-    BankApplicationLiveCauseDenial, BankApplicationLiveCloseOutcome, BankApplicationLiveOverflow,
+    BankApplicationLiveCauseDenial, BankApplicationLiveOverflow,
     BankApplicationLiveProjectionDenial, BankAuthorizationDenial,
 };
 
@@ -231,9 +231,7 @@ pub(super) fn publish_live_outcome(
         }
         WorthQueryApplicationLiveOutcome::Pending => BankAccountActivityLiveOutcome::Pending,
         WorthQueryApplicationLiveOutcome::Overflow(overflow) => {
-            BankAccountActivityLiveOutcome::Overflow(BankApplicationLiveOverflow::from_query(
-                overflow,
-            ))
+            BankAccountActivityLiveOutcome::Overflow(overflow)
         }
         WorthQueryApplicationLiveOutcome::AuthorizationDenied(denial) => {
             BankAccountActivityLiveOutcome::AuthorizationDenied(
@@ -245,14 +243,10 @@ pub(super) fn publish_live_outcome(
         }
         WorthQueryApplicationLiveOutcome::StaleScope => BankAccountActivityLiveOutcome::StaleScope,
         WorthQueryApplicationLiveOutcome::ProjectionDenied(kind) => {
-            BankAccountActivityLiveOutcome::ProjectionDenied(
-                BankApplicationLiveProjectionDenial::from_query(kind),
-            )
+            BankAccountActivityLiveOutcome::ProjectionDenied(kind)
         }
         WorthQueryApplicationLiveOutcome::CauseDenied(kind) => {
-            BankAccountActivityLiveOutcome::CauseDenied(BankApplicationLiveCauseDenial::from_query(
-                kind,
-            ))
+            BankAccountActivityLiveOutcome::CauseDenied(kind)
         }
         WorthQueryApplicationLiveOutcome::Cancelled => BankAccountActivityLiveOutcome::Cancelled,
         WorthQueryApplicationLiveOutcome::DeadlineExceeded => {
@@ -263,10 +257,4 @@ pub(super) fn publish_live_outcome(
             BankAccountActivityLiveOutcome::Unavailable
         }
     }
-}
-
-pub(super) fn publish_close(
-    outcome: worth_query_host::facade::primary_graph::WorthQueryApplicationLiveCloseOutcome,
-) -> BankApplicationLiveCloseOutcome {
-    BankApplicationLiveCloseOutcome::from_query(outcome)
 }

@@ -35,7 +35,6 @@ pub struct WorthQueryWorkflowHistorySubscription {
     target: WorthQueryWorkflowReadTarget,
     support: [u8; 32],
     subscription: Option<WorthQueryLiveSubscription>,
-    cursor: u64,
     touches: Option<PatchStreamPosition>,
     discontinuous: bool,
 }
@@ -78,12 +77,11 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
             .live_delivery_ref();
         // The product envelope owns lifecycle and delivery overflow. Bridge
         // selects the scoped Native touches through the caller's read ceiling.
-        let subscription = source
-            .open(data.product().observation())
-            .map_err(|_| Denial::SubscriptionCapacity)?;
-        let cursor = subscription.cursor();
-        let basis = data.product().relational_basis().observation();
         let bridge = self.application().inner.runtime.bridge_ref().ordinary();
+        let subscription = source
+            .open(data.product().observation(), bridge)
+            .map_err(|_| Denial::SubscriptionCapacity)?;
+        let basis = data.product().relational_basis().observation();
         let touches = basis
             .commit_id()
             .map(|commit| bridge.touch_position_of(commit))
@@ -93,7 +91,6 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
             target: target.clone(),
             support,
             subscription: Some(subscription),
-            cursor,
             touches,
             discontinuous: touches.is_none(),
         })
@@ -132,7 +129,7 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
         let Some(subscription) = interest.subscription.as_ref() else {
             return Ok(WorthQueryWorkflowHistoryMark::Closed);
         };
-        let mut next = interest.cursor;
+        let mut delivery = None;
         let mut closed = false;
         match self
             .application()
@@ -140,7 +137,7 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
             .runtime
             .primary_provider_ref()
             .live_delivery_ref()
-            .poll(subscription, interest.cursor)
+            .poll(subscription)
         {
             WorthQueryLiveSourcePoll::Overflow { .. } => {
                 interest.discontinuous = true;
@@ -148,11 +145,7 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
             WorthQueryLiveSourcePoll::Closed => closed = true,
             WorthQueryLiveSourcePoll::Pending => {}
             WorthQueryLiveSourcePoll::Batch(batch) => {
-                next = batch
-                    .batch()
-                    .sequence
-                    .checked_add(1)
-                    .ok_or(Denial::Corrupt)?;
+                delivery = Some(batch);
             }
         }
         if interest.discontinuous {
@@ -186,8 +179,9 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
             return Ok(WorthQueryWorkflowHistoryMark::Overflow);
         }
         interest.touches = batch.through_position;
-        interest.cursor = next;
-        subscription.acknowledge_through(next);
+        if let Some(delivery) = delivery {
+            subscription.acknowledge(&delivery);
+        }
         if !batch.matched_commits().is_empty() {
             Ok(WorthQueryWorkflowHistoryMark::Changed)
         } else if closed {

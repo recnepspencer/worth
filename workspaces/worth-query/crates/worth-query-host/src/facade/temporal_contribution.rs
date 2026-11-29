@@ -17,7 +17,7 @@ pub use crate::temporal_contribution::{
 };
 #[doc(hidden)]
 pub use crate::temporal_contribution::{
-    recurring_installation_denial, recurring_invocation_failure, recurring_next_occurrence,
+    recurring_installation_denial, recurring_invocation_failure,
     recurring_next_occurrence_with_schedule,
 };
 pub use crate::temporal_contribution::{
@@ -34,3 +34,5 @@ pub use worth_query_declaration::facade::conditional::*;
 pub use worth_query_installation::facade::{
     WorthQueryConditionalEvaluationCondition, WorthQueryDeltaThreshold,
 };
+
+pub use worth_runtime_bridge::facade::BridgeManagedTemporalDenialKind;

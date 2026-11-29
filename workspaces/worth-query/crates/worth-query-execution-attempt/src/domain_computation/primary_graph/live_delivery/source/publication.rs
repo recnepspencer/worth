@@ -54,10 +54,6 @@ impl WorthQueryLiveDeliverySource {
             observation.selected_commit(),
             publication.composite_commit()
         );
-        let sequence = partition.next_sequence;
-        partition.next_sequence = sequence
-            .checked_add(1)
-            .expect("reservation proved live sequence capacity");
         partition.last_product_commit = Some(publication.composite_commit().clone());
         if resync {
             if let Some(epoch) = partition.resync_epoch.checked_add(1) {
@@ -91,7 +87,6 @@ impl WorthQueryLiveDeliverySource {
             .expect("active reservation owns a batch slot");
         slot.batch
             .set(WorthQueryLiveCommitBatch {
-                sequence,
                 publication,
                 product: crate::basis::WorthQueryProductObservationLease::from_observation(
                     observation,

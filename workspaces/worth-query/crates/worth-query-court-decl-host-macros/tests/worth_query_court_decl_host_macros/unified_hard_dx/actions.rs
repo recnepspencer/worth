@@ -3,9 +3,7 @@ use super::schema::*;
 use worth_foundational::facade::WorthValue;
 use worth_query_decl::facade::application_identity::ApplicationIdentityNamespace;
 use worth_query_decl::facade::application_schema::*;
-use worth_query_decl::facade::{
-    worth_query_identity_namespace, WorthQueryAction,
-};
+use worth_query_decl::facade::{worth_query_identity_namespace, WorthQueryAction};
 
 pub const SET_STATE_NS: ApplicationIdentityNamespace =
     worth_query_identity_namespace!("daymark.unified.set-state.v1");
@@ -254,4 +252,45 @@ pub fn rename_project_definition(
         .assign_input(ProjectFacts::label(), RenameProject::label_input())
         .finish_pure_definition()
         .expect("rename_project body admits")
+}
+
+const DISABLE_MAPPING_NS: ApplicationIdentityNamespace =
+    worth_query_identity_namespace!("daymark.unified.disable-mapping.v1");
+
+pub(super) fn watcher_identity(
+) -> worth_query_decl::facade::authentication::WorthQueryExternalPrincipalIdentity {
+    worth_query_decl::facade::authentication::WorthQueryExternalPrincipalIdentity::new(
+        super::program::DaymarkIssuer,
+        "watcher",
+    )
+    .unwrap()
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, WorthValue, serde::Deserialize, WorthQueryAction)]
+#[worth_query(
+    schema = DaymarkSchema,
+    context = DaymarkContext,
+    namespace = DISABLE_MAPPING_NS,
+    scope = ExternalIdentityField,
+    scope_const = watcher_identity(),
+    input = DisableMappingInput,
+    operation = DisableMappingOperation,
+    binding = DisableMappingBinding,
+    delivery = DisableMappingDelivery,
+    body,
+    program,
+    reads(ExternalMapping),
+)]
+pub struct DisableMapping {}
+
+pub fn disable_mapping_definition(
+) -> ApplicationOperationDefinition<DaymarkSchema, DisableMappingOperation, DisableMapping> {
+    DisableMappingOperation::reference()
+        .typed_body()
+        .assign(
+            ExternalIdentity::status(),
+            worth_query_decl::facade::authentication::WorthQueryPrincipalMappingStatus::Disabled,
+        )
+        .finish_pure_definition()
+        .expect("mapping disable body admits")
 }

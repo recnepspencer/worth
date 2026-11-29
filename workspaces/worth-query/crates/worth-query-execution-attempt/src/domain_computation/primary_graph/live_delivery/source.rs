@@ -13,11 +13,14 @@ pub use subscription::WorthQueryLiveSubscriptionCapacityExhausted;
 pub mod testing;
 
 use crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation;
-pub use custody::{WorthQueryLivePublicationReservation, WorthQueryLiveSubscription};
+pub use custody::{
+    WorthQueryLiveDelivery, WorthQueryLivePublicationReservation, WorthQueryLiveSubscription,
+};
 pub use predicate::{
     WorthQueryLivePredicateOpening, WorthQueryLivePredicatePreparation,
     WorthQueryLivePredicateSubscription,
 };
+use subscription::LiveWindowKey;
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
 
@@ -79,9 +82,8 @@ pub struct WorthQueryLiveDeliverySourceState {
 }
 
 pub struct WorthQueryLiveProductPartition {
-    windows: BTreeMap<u64, Arc<BridgeLivePublicationWindow<WorthQueryLiveCommitBatchCell>>>,
-    next_consumer: u64,
-    next_sequence: u64,
+    windows:
+        BTreeMap<LiveWindowKey, Arc<BridgeLivePublicationWindow<WorthQueryLiveCommitBatchCell>>>,
     last_product_commit: Option<worth_runtime_world::facade::CompositeCommitIdentity>,
     subscriber_count: usize,
     reservation_live: bool,
@@ -93,7 +95,6 @@ pub struct WorthQueryLiveProductPartition {
 }
 
 pub struct WorthQueryLiveCommitBatch {
-    pub sequence: u64,
     pub(super) publication: WorthQueryCommittedProductPublication,
     pub(super) product: crate::basis::WorthQueryProductObservationLease,
     pub(super) emissions: Vec<WorthQueryApplicationEmission>,
@@ -148,14 +149,14 @@ impl WorthQueryLiveCommitBatchCell {
 }
 
 pub enum WorthQueryLiveSourcePoll {
-    Batch(Arc<WorthQueryLiveCommitBatchCell>),
+    Batch(WorthQueryLiveDelivery),
     Pending,
     Overflow { missed: u64 },
     Closed,
 }
 
 pub enum WorthQueryLiveBoundedPoll {
-    Batch(Arc<WorthQueryLiveCommitBatchCell>),
+    Batch(WorthQueryLiveDelivery),
     Pending,
     Overflow { missed: u64 },
     Closed,
@@ -233,15 +234,11 @@ impl WorthQueryLiveDeliverySource {
         Ok(reservation)
     }
 
-    pub fn poll(
-        &self,
-        subscription: &WorthQueryLiveSubscription,
-        cursor: u64,
-    ) -> WorthQueryLiveSourcePoll {
+    pub fn poll(&self, subscription: &WorthQueryLiveSubscription) -> WorthQueryLiveSourcePoll {
         if !Arc::ptr_eq(&self.state, &subscription.state) {
             return WorthQueryLiveSourcePoll::Closed;
         }
-        subscription.poll(cursor)
+        subscription.poll()
     }
 
     /// Metered, authority-watermark-bounded poll for whole-result live leases.
@@ -252,7 +249,6 @@ impl WorthQueryLiveDeliverySource {
         &self,
         execution: &ExecutionRequest<'_, '_>,
         subscription: &WorthQueryLiveSubscription,
-        cursor: u64,
         authority_watermark: &worth_runtime_world::facade::CompositeCommitIdentity,
     ) -> Result<WorthQueryLiveBoundedPoll, WorthQueryLiveAdmissionDenial> {
         let state = self
@@ -275,7 +271,7 @@ impl WorthQueryLiveDeliverySource {
             return Ok(WorthQueryLiveBoundedPoll::HeadAdvanced);
         }
         drop(state);
-        Ok(match self.poll(subscription, cursor) {
+        Ok(match self.poll(subscription) {
             WorthQueryLiveSourcePoll::Batch(batch)
                 if batch.batch().publication.composite_commit() > authority_watermark =>
             {

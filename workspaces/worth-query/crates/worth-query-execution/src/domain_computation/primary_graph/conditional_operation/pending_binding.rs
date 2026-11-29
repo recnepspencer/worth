@@ -270,8 +270,7 @@ where
             bootstrap_commit_catch_up_pending: true,
             commit_watch: Default::default(),
             operation_totals: Default::default(),
-            pending_invalidations: super::lifecycle::WorthQueryPendingGranularInvalidations::empty(
-            ),
+            pending_invalidations: super::lifecycle::BridgePendingGranularInvalidations::empty(),
             inactive_bindings: Default::default(),
             inactive_reclaim_pending: false,
             next_evaluation_binding_ordinal: 1,

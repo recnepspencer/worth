@@ -378,3 +378,4 @@ fn live_subscription_expired_principal_clears_stale_rows() {
 }
 
 mod live_coalescing;
+mod managed_watch_delivery;

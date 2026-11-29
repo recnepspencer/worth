@@ -332,12 +332,12 @@ where
         let delivery = request.controls.delivery_options();
         let selected_scope = initial_read.scope_identity.clone();
         let selection = (delivery.coalescing == worth_runtime_bridge::facade::DeliveryCoalescing::KeepLatest)
-            .then(|| Box::new(move |batch: &worth_query_execution_attempt::facade::primary_graph::live_delivery::WorthQueryLiveCommitBatchCell| {
+            .then(|| worth_query_execution_attempt::facade::primary_graph::live_delivery::PublicationSelection::cause::<Binding>(selected_scope.clone(), move |batch| {
                 batch.contains_effect(Binding::effect(), |payload| {
                     <Binding::ScopeIdentityBinding as worth_query_declaration::facade::application_schema::ApplicationScalarValueBinding>::encode(&Binding::scope_identity(payload))
                         .is_ok_and(|identity| identity == selected_scope)
                 })
-            }) as _);
+            }));
         let queue = WorthQueryLiveCauseQueue::open(
             self.runtime.primary_provider.live_delivery_ref(),
             self.runtime.bridge.ordinary(),

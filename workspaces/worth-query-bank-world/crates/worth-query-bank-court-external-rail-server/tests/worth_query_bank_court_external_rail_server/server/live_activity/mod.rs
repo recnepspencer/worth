@@ -64,7 +64,7 @@ fn live_activity_delivers_only_matching_commits_as_fresh_reads() {
     assert_eq!(activity.entries().len(), 1);
     assert_eq!(update.receipt().inspect().result_count(), 1);
     assert!(update.receipt().inspect().terminal_resources_released());
-    let BankApplicationLiveCloseOutcome::Completed = live.close() else {
+    let BankApplicationLiveCloseOutcome::Completed(_) = live.close() else {
         panic!("live close must return its read-only terminal");
     };
 }
@@ -253,7 +253,7 @@ fn live_delivery_needs_result_cardinality_without_a_work_estimate() {
     assert!(update.receipt().inspect().terminal_resources_released());
     assert!(matches!(
         live.close(),
-        BankApplicationLiveCloseOutcome::Completed
+        BankApplicationLiveCloseOutcome::Completed(_)
     ));
 }
 

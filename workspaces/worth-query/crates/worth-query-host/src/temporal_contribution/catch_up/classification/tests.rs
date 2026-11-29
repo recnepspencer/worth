@@ -82,6 +82,12 @@ fn bridge_managed_temporal_retention_capacity_classifies_as_backpressured() {
             Some(WorthQueryTemporalCatchUpStatus::Backpressured)
         );
 
+        assert_eq!(
+            denials::classify_observation_failure_kind(
+                &WorthQueryConditionalClockObservationFailureKind::Bridge(kind),
+            ),
+            Some(WorthQueryTemporalCatchUpStatus::Backpressured),
+        );
         let recon_failure = WorthQueryConditionalClockObservationFailureKind::ReconstructionDenied(
             WorthQueryConditionalRuntimeInstallationDenialKind::ManagedTemporal(kind),
         );
@@ -93,9 +99,11 @@ fn bridge_managed_temporal_retention_capacity_classifies_as_backpressured() {
 
     assert_eq!(
         denials::classify_observation_failure_kind(
-            &WorthQueryConditionalClockObservationFailureKind::RetentionCapacityExhausted,
+            &WorthQueryConditionalClockObservationFailureKind::Bridge(
+                BridgeManagedTemporalDenialKind::ForeignClockTimeline,
+            ),
         ),
-        Some(WorthQueryTemporalCatchUpStatus::Backpressured)
+        None,
     );
 }
 

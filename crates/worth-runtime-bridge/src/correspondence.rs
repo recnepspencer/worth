@@ -73,8 +73,10 @@ pub use installed_witness::{
 pub(crate) use installed_witness::{InstalledCorrespondenceTarget, ProvenCorrespondenceTargets};
 pub use query_delivery::{
     assemble_granular_invalidation_delivery, bind_performed_signal_invalidation,
-    BridgeDeliveredTruthChange, BridgeGranularInvalidationDelivery,
+    BridgeDeliveredTruthChange, BridgeGranularInvalidationCoverage,
+    BridgeGranularInvalidationDelivery, BridgePendingGranularInvalidations,
     BridgePerformedSignalInvalidation, BridgePerformedSignalInvalidationDenial,
+    BridgeReleasedGranularInvalidations,
 };
 pub use rebuild_report::BridgeCorrespondenceRebuildReport;
 pub use registration::BridgeSemanticCorrespondenceRegistration;

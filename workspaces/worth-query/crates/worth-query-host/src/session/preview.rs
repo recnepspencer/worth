@@ -52,40 +52,58 @@ pub enum WorthQueryPreviewSubscriptionDenial {
 
 /// The Query live observation and its Bridge preview lifecycle.
 #[must_use]
-pub struct WorthQueryPreviewSubscription<'preview, 'home, Schema, Intent>
+pub struct WorthQueryPreviewSubscription<'home, Schema, Intent>
 where
     Schema: ApplicationSchema,
     Intent: ApplicationQueryIntent<Schema>,
     QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
 {
-    handle: &'preview BridgePreviewSessionHandle,
+    liveness: worth_runtime_bridge::facade::BridgePreviewSessionLivenessObserver,
     branch: worth_query_execution::facade::product::WorthQueryProductBranch,
-    subscription: WorthQueryTypedLiveSubscription<'home, Schema, Intent>,
+    subscription: Option<WorthQueryTypedLiveSubscription<'home, Schema, Intent>>,
 }
 
-impl<'home, Schema, Intent> WorthQueryPreviewSubscription<'_, 'home, Schema, Intent>
+impl<'home, Schema, Intent> WorthQueryPreviewSubscription<'home, Schema, Intent>
 where
     Schema: ApplicationSchema,
     Intent: ApplicationQueryIntent<Schema>,
     QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
 {
     pub fn current(&self) -> Option<&[QueryRow<Schema, Intent>]> {
-        self.subscription.current()
+        let _active = self.liveness.admit_active_session()?;
+        self.subscription.as_ref()?.current()
     }
 
     pub fn refresh<Program>(
         &mut self,
         session: &WorthQueryHostSession<'_, Schema, Program>,
     ) -> Result<Option<&[QueryRow<Schema, Intent>]>, WorthQueryTypedLiveRefreshDenial> {
-        self.subscription.refresh(&session.for_branch(self.branch))
+        if self.liveness.admit_active_session().is_none() {
+            self.subscription.take();
+            return Err(WorthQueryTypedLiveRefreshDenial::PreviewClosed);
+        }
+        let refreshed = self
+            .subscription
+            .as_mut()
+            .expect("active preview subscription")
+            .refresh(&session.for_branch(self.branch))
+            .map(|rows| rows.is_some());
+        let Some(_active) = self.liveness.admit_active_session() else {
+            self.subscription.take();
+            return Err(WorthQueryTypedLiveRefreshDenial::PreviewClosed);
+        };
+        Ok(if refreshed? {
+            self.subscription
+                .as_ref()
+                .and_then(|subscription| subscription.current())
+        } else {
+            None
+        })
     }
 
     pub fn close(self) -> Result<(), WorthQueryTypedLiveCloseDenial> {
-        self.subscription.close()
-    }
-
-    pub fn preview_handle(&self) -> &BridgePreviewSessionHandle {
-        self.handle
+        self.subscription
+            .map_or(Ok(()), |subscription| subscription.close())
     }
 }
 
@@ -137,11 +155,11 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
 
     /// Observe a typed preview query through Query's Bridge-backed live lane.
     /// The registration must be released before the preview can be settled.
-    pub fn subscribe_preview<'preview, Intent>(
+    pub fn subscribe_preview<Intent>(
         &self,
-        preview: &'preview WorthQueryPreviewFork<'home, Schema>,
+        preview: &WorthQueryPreviewFork<'home, Schema>,
         intent: Intent,
-    ) -> Result<WorthQueryPreviewSubscription<'preview, 'home, Schema, Intent>, WorthQueryPreviewSubscriptionDenial>
+    ) -> Result<WorthQueryPreviewSubscription<'home, Schema, Intent>, WorthQueryPreviewSubscriptionDenial>
     where
         Intent: ApplicationQueryIntent<Schema>,
         <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::ScopeBinding:
@@ -159,9 +177,9 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
             .subscribe(intent)
             .map_err(WorthQueryPreviewSubscriptionDenial::Open)?;
         Ok(WorthQueryPreviewSubscription {
-            handle,
+            liveness: handle.liveness_observer(),
             branch: preview.selected_branch(),
-            subscription,
+            subscription: Some(subscription),
         })
     }
 }

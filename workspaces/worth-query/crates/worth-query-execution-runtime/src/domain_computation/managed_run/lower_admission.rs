@@ -5,8 +5,8 @@ use worth_query_installation::facade::WorthQueryExecutionResourceEnvelope;
 use worth_runtime_bridge::facade::{
     BridgeAsyncRequestTruthViewBasis, BridgeBoundExecutionBasis, BridgeManagedExecutionIntent,
     BridgeManagedExecutionPartialEffectPosture, BridgeManagedExecutionStepContract,
-    BridgeManagedExecutionStepLimits, BridgeTruthViewSelector, HistoricalEvaluationDeclaration,
-    RuntimeBridge, RuntimeBridgeRelationalSource,
+    BridgeManagedExecutionStepLimits, BridgeTruthViewSelector, RuntimeBridge,
+    RuntimeBridgeRelationalSource,
 };
 
 use super::WorthQueryManagedRelationalObservation;
@@ -177,7 +177,7 @@ fn admit_native_execution_basis(
             ),
         });
     }
-    let (descriptor, packet, replay, diagnostics, delivery, product_observation) =
+    let (descriptor, evaluation, product_observation) =
         request.into_parts(bridge.policy().diagnostics_tier());
     let branch = worth_runtime_bridge::facade::TruthBranchIdentity::relational(
         descriptor.branch_id().clone(),
@@ -198,12 +198,12 @@ fn admit_native_execution_basis(
     .map_err(relational_basis_failure)?
     .with_product_owner(product_observation.as_ref());
     let snapshot = relational_basis.identity().snapshot_identity().clone();
-    let declaration = HistoricalEvaluationDeclaration::new(
-        BridgeTruthViewSelector::branch_snapshot(branch.clone(), snapshot.clone()),
-        replay,
-        diagnostics,
-        delivery,
-    );
+    let (declaration, packet) = evaluation
+        .with_selector(BridgeTruthViewSelector::branch_snapshot(
+            branch.clone(),
+            snapshot.clone(),
+        ))
+        .into_declaration();
     let planned = bridge
         .plan_truth_view_packet(declaration, packet, execution)
         .map_err(|failure| WorthQueryManagedLowerAdmissionFailure {

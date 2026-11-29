@@ -78,21 +78,23 @@ impl BridgeTruthViewEvaluationRequest {
         self
     }
 
-    pub fn selector(&self) -> &BridgeTruthViewSelector {
-        &self.selector
+    pub fn with_selector(mut self, selector: BridgeTruthViewSelector) -> Self {
+        self.selector = selector;
+        self
     }
 
-    pub(crate) fn declaration(&self) -> HistoricalEvaluationDeclaration {
-        HistoricalEvaluationDeclaration::new(
-            self.selector.clone(),
+    pub fn into_declaration(self) -> (HistoricalEvaluationDeclaration, SnapshotReadPacket) {
+        let declaration = HistoricalEvaluationDeclaration::new(
+            self.selector,
             self.replay_mode,
             self.diagnostics_tier,
             self.delivery_intent,
-        )
+        );
+        (declaration, self.read_packet)
     }
 
-    pub(crate) fn read_packet(&self) -> SnapshotReadPacket {
-        self.read_packet.clone()
+    pub fn selector(&self) -> &BridgeTruthViewSelector {
+        &self.selector
     }
 }
 

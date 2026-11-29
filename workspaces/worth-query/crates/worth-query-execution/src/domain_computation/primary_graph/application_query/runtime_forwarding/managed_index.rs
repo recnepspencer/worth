@@ -186,6 +186,8 @@ mod domain_computation_primary_graph_application_query_managed_index_receiver_wa
             binding: &WorthQueryInstalledApplicationQueryBinding<S, B>,
             external: &WorthQueryAuthenticatedExternalPrincipal<S>,
             plan: BoundPlan<'_, S, B>,
+            options: Option<worth_runtime_bridge::facade::BridgeLiveSubscriptionOptions>,
+            wake: Option<std::sync::Arc<worth_runtime_bridge::facade::BridgeLiveSubscriptionWake>>,
         ) -> Result<
             (
                 WorthQueryApplicationOneShotResult<B::Query, ResultValue<S, B>>,
@@ -198,8 +200,9 @@ mod domain_computation_primary_graph_application_query_managed_index_receiver_wa
             I: ApplicationManagedIndexBinding<S>,
             ResultValue<S, B>: WorthQueryApplicationProjection<S, B::Query>,
         {
-            self.inner
-                .open_application_managed_index_watch::<B, I>(phase, binding, external, plan)
+            self.inner.open_application_managed_index_watch::<B, I>(
+                phase, binding, external, plan, options, wake,
+            )
         }
     }
 }

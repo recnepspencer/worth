@@ -1,5 +1,7 @@
 //! Caller-owned projector, recurring invoker, and fire log for desktop temporal catch-up.
 
+mod recurring;
+
 mod mutation;
 mod principal;
 pub use mutation::*;
@@ -72,7 +74,10 @@ impl ReminderFireLog {
     }
 }
 
-pub struct ReminderProjector(pub worth_query_decl::facade::conditional::MissedTickPolicy);
+pub struct ReminderProjector(
+    pub worth_query_decl::facade::conditional::MissedTickPolicy,
+    pub worth_query_decl::facade::conditional::IntervalAnchor,
+);
 impl
     domain::WorthQueryTemporalIntentProjector<
         DesktopReminderNode,
@@ -148,14 +153,14 @@ impl
             ),
         }
         .map_err(|_| projection_failure("reminder record identity must encode"))?;
-        use worth_query_decl::facade::conditional::{IntervalAnchor, TemporalConditionSpec};
+        use worth_query_decl::facade::conditional::TemporalConditionSpec;
         if row.interval == 0 {
             Ok(candidate)
         } else {
             Ok(
                 candidate.with_temporal_condition(TemporalConditionSpec::interval(
                     row.interval,
-                    IntervalAnchor::Registration,
+                    self.1,
                     self.0,
                 )),
             )
@@ -175,6 +180,7 @@ fn projection_failure(
 #[derive(Clone, Default)]
 pub struct InvokerControls {
     state: Arc<Mutex<InvokerBehavior>>,
+    pub(super) interval_anchor: Option<worth_query_decl::facade::conditional::IntervalAnchor>,
     pub(super) missed_tick: Option<worth_query_decl::facade::conditional::MissedTickPolicy>,
 }
 
@@ -319,37 +325,7 @@ impl
         WorthQueryTemporalOccurrenceOutcome<FireReminderInput>,
         primary_graph::WorthQueryTemporalInvocationFailure,
     > {
-        let next_count = input.fired_count.saturating_add(1);
-        if next_count >= input.max_fires || input.interval == 0 {
-            return Ok(WorthQueryTemporalOccurrenceOutcome::Complete);
-        }
-        let next_due = schedule
-            .interval_successor()?
-            .expect("recurring projection carries interval");
-        let next_input = FireReminderInput {
-            identity: input.identity.clone(),
-            revision: next_revision,
-            due: next_due,
-            interval: input.interval,
-            max_fires: input.max_fires,
-            fired_count: next_count,
-        };
-        let next_input_identity = domain::WorthQueryTemporalOperationInputIdentity::declare(
-            format!("{}:{}:{}", input.identity, next_revision, next_due),
-        )
-        .map_err(invocation_rejected)?;
-        let next_idempotency = domain::WorthQueryTemporalIntentIdempotencyRelation::declare(&(
-            &input.identity,
-            next_revision,
-            next_due,
-        ))
-        .map_err(|denial| invocation_rejected(format!("{denial:?}")))?;
-        Ok(WorthQueryTemporalOccurrenceOutcome::Reschedule {
-            next_due_nanoseconds: next_due,
-            next_input,
-            next_input_identity,
-            next_idempotency,
-        })
+        recurring::next_reminder_occurrence(input, schedule, next_revision)
     }
 
     fn apply(

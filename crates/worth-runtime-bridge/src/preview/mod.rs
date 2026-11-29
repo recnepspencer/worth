@@ -142,8 +142,8 @@ impl RuntimeBridge {
 
 impl BridgePreviewSessionHandle {
     /// Release the snapshot pin when its product branch begins retirement.
-    /// The session stays live until its owner finishes or discards it.
     pub fn release_retained_source(&mut self) {
+        self.liveness.retire();
         self.retained_source = None;
     }
 

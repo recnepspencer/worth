@@ -4,11 +4,10 @@ use worth_query_installation::facade::{
 };
 use worth_runtime_bridge::facade::{
     AspectKeySelector, BridgeAspectRegistration, BridgeAspectRegistrationId,
-    BridgeConditionalRuntimeBuilder, BridgeMappingId,
-    BridgeMappingRegistration, BridgeRuntimePolicy, BridgeSealedRuntimeAssembly,
-    BridgeSourceCapability, BridgeSourceCapabilitySet, BridgeTruthViewSelector, CoarseRoutingMode,
-    MappingSelector, RuntimeBridge, RuntimeBridgeBuilder,
-    RuntimeBridgeRelationalSource, SignalInvalidationScope,
+    BridgeConditionalRuntimeBuilder, BridgeMappingId, BridgeMappingRegistration,
+    BridgeRuntimePolicy, BridgeSealedRuntimeAssembly, BridgeSourceCapability,
+    BridgeSourceCapabilitySet, BridgeTruthViewSelector, CoarseRoutingMode, MappingSelector,
+    RuntimeBridge, RuntimeBridgeBuilder, RuntimeBridgeRelationalSource, SignalInvalidationScope,
     SliceWideningPolicy, SnapshotReadContract, SourceDeclaration, SourceDeclarationIdentity,
     SubscriptionSliceKind, TruthDeltaSurfaceKind, TruthPatchScope, TruthPatchTargetSelector,
 };
@@ -36,8 +35,15 @@ pub struct WorthQueryApplicationBridgeInstallation {
 }
 
 impl WorthQueryApplicationBridgeInstallation {
-    pub fn latest_touch_position(&self) -> Result<Option<worth_relational::facade::publication::PatchStreamPosition>, WorthQueryPrimaryGraphInstallationDenial> {
-        self.ordinary.latest_touch_position().map_err(|cause| bridge_denial(format!("native publication cursor: {cause:?}")))
+    pub fn latest_touch_position(
+        &self,
+    ) -> Result<
+        Option<worth_relational::facade::publication::PatchStreamPosition>,
+        WorthQueryPrimaryGraphInstallationDenial,
+    > {
+        self.ordinary
+            .latest_touch_position()
+            .map_err(|cause| bridge_denial(format!("native publication cursor: {cause:?}")))
     }
 
     pub fn conditional_builder(&mut self) -> &mut BridgeConditionalRuntimeBuilder {
@@ -58,9 +64,9 @@ impl WorthQueryApplicationBridgeInstallation {
 fn finish_application_bridge(
     conditional: BridgeSealedRuntimeAssembly,
 ) -> WorthQueryInstalledApplicationBridge {
-    WorthQueryInstalledApplicationBridge::attach_home_bridge(
-        std::sync::Arc::new(std::sync::RwLock::new(conditional)),
-    )
+    WorthQueryInstalledApplicationBridge::attach_home_bridge(std::sync::Arc::new(
+        std::sync::RwLock::new(conditional),
+    ))
 }
 
 pub struct WorthQueryInstalledApplicationBridge {
@@ -71,7 +77,10 @@ impl WorthQueryInstalledApplicationBridge {
     fn attach_home_bridge(
         conditional: std::sync::Arc<std::sync::RwLock<BridgeSealedRuntimeAssembly>>,
     ) -> Self {
-        let ordinary = conditional.read().unwrap_or_else(std::sync::PoisonError::into_inner).serving_bridge();
+        let ordinary = conditional
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .serving_bridge();
         Self {
             custody: Some(InstalledBridgeCustody::Serving {
                 ordinary,
@@ -175,21 +184,6 @@ where
         .with_source_adapter(source)
         .build()
         .map_err(|error| bridge_denial(format!("{error:?}")).with_bridge_build_cause(error))
-}
-
-pub fn build_primary_graph_product_bridge<Schema>(
-    schema: &WorthQueryInstalledApplicationSchema<Schema>,
-    integration: &super::WorthQueryPrimaryGraphIntegrationHandle,
-) -> Result<RuntimeBridge, WorthQueryPrimaryGraphInstallationDenial>
-where
-    Schema: ApplicationSchema,
-{
-    build_application_runtime_bridge(
-        schema,
-        integration.layout_ref(),
-        integration.source_owner_ref().bridge_source(),
-        BridgeRuntimePolicy::operational(),
-    )
 }
 
 fn application_mappings<Schema>(

@@ -101,7 +101,7 @@ fn owning_deposit_and_replay_deliver_the_original_retained_commit() {
     assert_eq!(update.result().entries()[0].amount().minor_units(), 19);
     assert!(matches!(
         live.close(),
-        BankApplicationLiveCloseOutcome::Completed
+        BankApplicationLiveCloseOutcome::Completed(_)
     ));
     assert_eq!(
         account_activity(&fixture, &owner, account).len(),

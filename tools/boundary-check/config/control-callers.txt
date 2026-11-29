@@ -4359,3 +4359,10 @@ crates/worth-relational-lineage/ crates/worth-relational/src/tests/lineage/postu
 crates/worth-relational-lineage/ crates/worth-relational/src/tests/lineage/commit_name_preview_continuity_tests.rs
 crates/worth-relational-lineage/ crates/worth-relational/src/tests/lineage/untouched_keeper_merge.rs
 crates/worth-relational-lineage/ crates/worth-relational/src/tests/lineage/commit_name_preview_tests.rs
+
+# Inspect the actual Query publication partition from the three-subscriber Host court.
+workspaces/worth-query/crates/worth-query-execution-attempt/ workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_runtime/live_delivery_court_doors_for_test.rs
+workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/unified_hard_dx/session_policy_and_live_invalidation_courts/managed_watch_delivery.rs
+
+# Route the genuine Home head to qualify its read-only Bridge explanations.
+workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/unified_hard_dx/home_runtime_policy_courts.rs

@@ -4,10 +4,28 @@ use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::application_home_integration::{
     SignalRuntimeDiagnosticsSummary, WorthQuerySignalRuntimeDiagnosticsDenial,
 };
-use worth_runtime_bridge::facade::BridgePolicyProvenanceReport;
+use worth_runtime_bridge::facade::{
+    BridgeHistoricalEvaluationExplanation, BridgePolicyProvenanceReport, BridgeRouteExplanation,
+    BridgeStandardDiagnosticsExplanation,
+};
 
 impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Program> {
-    /// Materializes the installed Bridge baseline's policy provenance.
+    /// Returns the retained Bridge action explanation, when available.
+    pub fn explain_last_bridge_action(&self) -> Option<BridgeStandardDiagnosticsExplanation> {
+        self.primary_graph().explain_last_bridge_action()
+    }
+
+    /// Returns the retained Bridge route explanation, when available.
+    pub fn explain_last_bridge_route(&self) -> Option<BridgeRouteExplanation> {
+        self.primary_graph().explain_last_bridge_route()
+    }
+
+    /// Returns the retained Bridge evaluation explanation, when available.
+    pub fn explain_last_bridge_evaluation(&self) -> Option<BridgeHistoricalEvaluationExplanation> {
+        self.primary_graph().explain_last_bridge_evaluation()
+    }
+
+    /// Materializes the installed Bridge baseline’s policy provenance.
     pub fn bridge_policy_provenance_report(&self) -> BridgePolicyProvenanceReport {
         self.primary_graph().bridge_policy_provenance_report()
     }

@@ -61,8 +61,8 @@ impl RuntimeBridge {
         request: BridgeTruthViewEvaluationRequest,
         execution: worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<BridgeTruthViewEvaluation, BridgeDeliveryError> {
-        let planned =
-            self.plan_truth_view_packet(request.declaration(), request.read_packet(), execution)?;
+        let (declaration, read_packet) = request.into_declaration();
+        let planned = self.plan_truth_view_packet(declaration, read_packet, execution)?;
         let observation = self.materialize_truth_view_observation(planned, execution)?;
         let canonical_record = self.canonicalize_historical_evaluation_record(&observation);
         Ok(BridgeTruthViewEvaluation::new(

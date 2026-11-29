@@ -28,7 +28,7 @@ pub(super) struct AuthoritativeClockWork<'a, Schema> {
     pub(super) interest: CommitTouchInterest<'a>,
     /// Receives every invalidation consumed from the subscription, so a
     /// later failure or refused reading cannot drop it.
-    pub(super) pending: &'a mut super::WorthQueryPendingGranularInvalidations,
+    pub(super) pending: &'a mut super::BridgePendingGranularInvalidations,
     pub(super) retained_wakes: &'a mut [WorthQueryRetainedConditionalWake],
     pub(super) runtime_binding_identity: &'a str,
     pub(super) runtime_capability_identity: u64,

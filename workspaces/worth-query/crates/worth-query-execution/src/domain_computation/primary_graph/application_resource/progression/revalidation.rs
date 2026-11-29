@@ -59,13 +59,7 @@ where
             occurrence.result = None;
         }
     }
-    use super::super::WorthQueryResourceRevalidation as Outcome;
-    use worth_runtime_bridge::facade::BridgeOwnedAsyncManagedRevalidation as Native;
-    let outcome = match result.map_err(ResourceCause::Revalidation)? {
-        Native::Coalesced => Outcome::Coalesced,
-        Native::Denied => Outcome::Denied,
-        Native::Replaced(_) => Outcome::Replaced,
-    };
+    let outcome = result.map_err(ResourceCause::Revalidation)?;
     ensure_provider(runtime, execution, installed, row, None)?;
     Ok(outcome)
 }

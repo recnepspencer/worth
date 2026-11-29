@@ -1,7 +1,7 @@
 //! One pending whole-Parent notification uses the existing Live occupancy/ACK owner.
 use super::{
-    WorthQueryLiveCommitBatchCell, WorthQueryLiveDeliverySource,
-    WorthQueryLivePredicateSubscription, WorthQueryLiveSourcePoll,
+    WorthQueryLiveDelivery, WorthQueryLiveDeliverySource, WorthQueryLivePredicateSubscription,
+    WorthQueryLiveSourcePoll,
 };
 use crate::domain_computation::{
     managed_run::WorthQueryManagedLowerExecutionBasis,
@@ -11,17 +11,15 @@ use crate::domain_computation::{
         WorthQueryCommittedProductPublication,
     },
 };
-use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_runtime_bridge::facade::BridgeManagedQueueOccupancy;
 
 pub struct WorthQueryLivePredicateQueue {
     subscription: WorthQueryLivePredicateSubscription,
-    cursor: u64,
     pending: Option<Pending>,
 }
 struct Pending {
-    batch: Arc<WorthQueryLiveCommitBatchCell>,
+    batch: WorthQueryLiveDelivery,
     disposition: PredicateNoticeDisposition,
     occupancy: BridgeManagedQueueOccupancy,
 }
@@ -34,16 +32,20 @@ pub enum WorthQueryLivePredicatePoll {
 }
 impl WorthQueryLivePredicateQueue {
     pub fn new(subscription: WorthQueryLivePredicateSubscription) -> Self {
-        let cursor = subscription.subscription().cursor();
         Self {
             subscription,
-            cursor,
             pending: None,
         }
     }
     pub fn subscription(&self) -> &WorthQueryLivePredicateSubscription {
         &self.subscription
     }
+    pub fn acknowledged_resume_basis(
+        &self,
+    ) -> Option<worth_runtime_bridge::facade::BridgeLiveResumeBasis> {
+        self.subscription.subscription().acknowledged_resume_basis()
+    }
+
     pub fn front(
         &self,
     ) -> Option<(
@@ -69,7 +71,7 @@ impl WorthQueryLivePredicateQueue {
         }
         loop {
             SourceFactsAllocation::work(execution, 1)?;
-            let batch = match source.poll(self.subscription.subscription(), self.cursor) {
+            let batch = match source.poll(self.subscription.subscription()) {
                 WorthQueryLiveSourcePoll::Batch(batch) => batch,
                 WorthQueryLiveSourcePoll::Pending => {
                     return Ok(WorthQueryLivePredicatePoll::Pending)
@@ -101,15 +103,8 @@ impl WorthQueryLivePredicateQueue {
         }
     }
 
-    fn acknowledge_batch(&mut self, batch: &WorthQueryLiveCommitBatchCell) {
-        self.cursor = batch
-            .batch()
-            .sequence
-            .checked_add(1)
-            .expect("publication reserved sequence capacity");
-        self.subscription
-            .subscription()
-            .acknowledge_through(self.cursor);
+    fn acknowledge_batch(&self, batch: &WorthQueryLiveDelivery) {
+        self.subscription.subscription().acknowledge(batch);
     }
 
     pub fn acknowledge(

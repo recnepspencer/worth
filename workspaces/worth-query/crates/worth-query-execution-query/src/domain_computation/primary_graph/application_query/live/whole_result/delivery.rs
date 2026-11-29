@@ -257,7 +257,7 @@ where
                     .runtime
                     .primary_provider
                     .live_delivery_ref()
-                    .poll_funded_bounded(execution, subscription, self.cursor, &watermark)
+                    .poll_funded_bounded(execution, subscription, &watermark)
             };
             let poll = match poll_result {
                 Ok(poll) => poll,
@@ -319,19 +319,7 @@ where
                 }
             };
             let batch = batch_cell.batch();
-            let next_cursor = match batch.sequence.checked_add(1) {
-                Some(next) => next,
-                None => {
-                    return self.terminate_outcome(
-                        WorthQueryApplicationWholeResultLiveOutcome::Unavailable,
-                    );
-                }
-            };
-            let envelope = if self
-                .subscription
-                .as_ref()
-                .is_some_and(|source| source.has_coalesced_deliveries())
-            {
+            let envelope = if batch_cell.has_coalesced_deliveries() {
                 None
             } else {
                 batch
@@ -346,7 +334,7 @@ where
                     Err(outcome) => return outcome,
                 };
             if status == WholeResultFootprintStatus::Current {
-                self.acknowledge_through(next_cursor);
+                self.acknowledge(&batch_cell);
                 continue;
             }
             return self.refresh_and_deliver(
@@ -354,7 +342,7 @@ where
                 principal,
                 batch.publication().clone(),
                 batch.product().retained_clone(),
-                next_cursor,
+                &batch_cell,
                 watermark,
                 observer,
             );

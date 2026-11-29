@@ -284,7 +284,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 request.query.name(),
             ));
         }
-        let cursor = subscription.cursor();
 
         let access =
             WorthQueryApplicationQueryAccessContext::new(request.principal, &request.scope);
@@ -382,7 +381,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             basis: super::LiveBasisSlot(Some(basis)),
             read_completion: Some(read_completion),
             subscription: Some(subscription),
-            cursor,
             resume_basis: None,
             footprint: Some(footprint),
             initial: Some(snapshot),

@@ -186,7 +186,7 @@ impl WorthQueryConditionalRetainedResourceCounts {
 
 pub struct WorthQueryPreparedConditionalRuntimeBinding {
     pub(super) pending_invalidations:
-        super::pending_invalidations::WorthQueryPendingGranularInvalidations,
+        worth_runtime_bridge::facade::BridgePendingGranularInvalidations,
     pub(super) lowering: Arc<BridgeInstalledConditionalLowering>,
     pub(super) managed_clock: BridgeManagedClockBinding,
     pub(super) affinity: super::evaluation_affinity::WorthQueryConditionalEvaluationAffinity,
@@ -236,7 +236,7 @@ pub(in crate::domain_computation::primary_graph) struct WorthQueryInstalledTempo
     pub(in crate::domain_computation::primary_graph::conditional_operation) operation_totals:
         super::operation_totals::WorthQueryTemporalOperationTotals,
     pub(in crate::domain_computation::primary_graph::conditional_operation) pending_invalidations:
-        super::pending_invalidations::WorthQueryPendingGranularInvalidations,
+        worth_runtime_bridge::facade::BridgePendingGranularInvalidations,
     pub(in crate::domain_computation::primary_graph::conditional_operation) inactive_bindings:
         BTreeMap<
             crate::basis::WorthQueryProductBranchReadPosition,

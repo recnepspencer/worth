@@ -104,7 +104,7 @@ where
         })?;
     Ok(WorthQueryPreparedConditionalRuntimeBinding {
         pending_invalidations:
-            super::pending_invalidations::WorthQueryPendingGranularInvalidations::empty(),
+            worth_runtime_bridge::facade::BridgePendingGranularInvalidations::empty(),
         lowering,
         managed_clock,
         affinity: super::evaluation_affinity::WorthQueryConditionalEvaluationAffinity::new(
