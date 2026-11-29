@@ -54,6 +54,20 @@ impl PersistentNameBranchIndex {
         selection: &PersistentNameSelection,
         scope: &NamingReadScope,
     ) -> PersistentNameResolutionOutcome {
+        self.resolve_in_with(held, basis, selection, scope, &mut |_, _| {
+            Ok::<(), std::convert::Infallible>(())
+        })
+        .unwrap_or_else(|never| match never {})
+    }
+
+    pub(super) fn resolve_in_with<E>(
+        &self,
+        held: PersistentNameKey,
+        basis: CommitId,
+        selection: &PersistentNameSelection,
+        scope: &NamingReadScope,
+        admit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<PersistentNameResolutionOutcome, E> {
         let mut metrics = PersistentNameResolutionMetrics::default();
         let mut ended = Ended::default();
         let mut live = Vec::new();
@@ -62,9 +76,10 @@ impl PersistentNameBranchIndex {
             metrics: &mut metrics,
             footprint: &mut ended,
             scope,
+            admit,
         };
-        let result = self.resolve_counted(held, selection, walk, &mut live);
-        PersistentNameResolutionOutcome {
+        let result = self.resolve_counted(held, selection, walk, &mut live)?;
+        Ok(PersistentNameResolutionOutcome {
             result,
             metrics,
             footprint: PersistentNameResolutionFootprint {
@@ -72,16 +87,17 @@ impl PersistentNameBranchIndex {
                 ended_lineages: ended.lineages.into_iter().collect(),
                 ended_groups: ended.groups.into_iter().collect(),
             },
-        }
+        })
     }
 
-    fn resolve_counted<'s>(
+    fn resolve_counted<'s, E>(
         &'s self,
         held: PersistentNameKey,
         selection: &PersistentNameSelection,
-        walk: ForwardWalk<'_, 's>,
+        mut walk: ForwardWalk<'_, 's, E>,
         frontier: &mut Vec<PersistentNameTarget>,
-    ) -> Resolution {
+    ) -> Result<Resolution, E> {
+        (walk.admit)(1, 0)?;
         let basis = walk.basis;
         let empty_filter = match selection {
             PersistentNameSelection::BoundedByCarriers { carriers } => carriers.is_empty(),
@@ -89,52 +105,72 @@ impl PersistentNameBranchIndex {
             PersistentNameSelection::Exact | PersistentNameSelection::AllDescendants => false,
         };
         if empty_filter {
-            return Err(PersistentNameResolutionDenial::EmptySelectionFilter);
+            return Ok(Err(PersistentNameResolutionDenial::EmptySelectionFilter));
         }
         if let Some(retention_floor) = self.retention_floor()
             && basis < retention_floor
         {
-            return Err(PersistentNameResolutionDenial::BasisPruned {
+            return Ok(Err(PersistentNameResolutionDenial::BasisPruned {
                 basis,
                 retention_floor,
-            });
+            }));
         }
         walk.metrics.index_probes += 1;
         let unknown = PersistentNameResolutionDenial::UnknownName { name: held };
-        let entry = self.entry_in(&held, walk.scope).ok_or(unknown.clone())?;
-        let (since, state) = entry.state_at(basis).ok_or(unknown)?;
+        let Some(entry) = self.entry_in(&held, walk.scope) else {
+            return Ok(Err(unknown));
+        };
+        let Some((since, state)) = entry.state_at(basis) else {
+            return Ok(Err(unknown));
+        };
+        (walk.admit)(0, FRONTIER_ENTRY_BYTES)?;
         let mut live = BTreeMap::new();
         let retired_at = match state {
             NameState::Live(name) => {
                 live.insert(held, candidate(entry, name));
                 since
             }
-            NameState::Ended => self.walk_forward(held, entry, since, &mut live, walk),
+            NameState::Ended => self.walk_forward(held, entry, since, &mut live, &mut walk)?,
         };
+        for candidate in live.values() {
+            let units = match selection {
+                PersistentNameSelection::BoundedByCarriers { carriers } => (carriers.len() as u64)
+                    .saturating_mul(u64::from(
+                        usize::BITS - candidate.live.carriers.len().max(1).leading_zeros(),
+                    )),
+                PersistentNameSelection::KeepSide { discriminator } => discriminator.len() as u64,
+                _ => 1,
+            };
+            (walk.admit)(units, 0)?;
+        }
         frontier.extend(live.values().map(|found| found.live.target));
-        select(&live, retired_at, selection)
+        Ok(select(&live, retired_at, selection))
     }
 
     /// Breadth-first walk from an ended name, collecting live descendants at
     /// `basis`; returns the latest commit at which a reached name ended.
-    fn walk_forward<'index>(
+    fn walk_forward<'index, E>(
         &'index self,
         held: PersistentNameKey,
         entry: &'index NameEntry,
         ended_at: CommitId,
         live: &mut BTreeMap<PersistentNameKey, LiveCandidate<'index>>,
-        walk: ForwardWalk<'_, 'index>,
-    ) -> CommitId {
+        walk: &mut ForwardWalk<'_, 'index, E>,
+    ) -> Result<CommitId, E> {
         let ForwardWalk {
             basis,
             metrics,
             footprint,
             scope,
+            admit,
         } = walk;
+        let basis = *basis;
+        let scope = *scope;
         let mut retired_at = ended_at;
         let mut visited = HashSet::from([held]);
         let mut frontier = VecDeque::from([(held, entry, ended_at)]);
         while let Some((key, entry, ended_at)) = frontier.pop_front() {
+            admit(1, 0)?;
             metrics.event_visits += 1;
             footprint.lineages.extend(entry.lineage_ended_at(ended_at));
             if let PersistentNameKey::Group(group) = key {
@@ -142,10 +178,13 @@ impl PersistentNameBranchIndex {
             }
             retired_at = retired_at.max(ended_at);
             for successor in entry.edges_at(ended_at) {
+                admit(1, 0)?;
                 metrics.edge_visits += 1;
-                if !visited.insert(*successor) {
+                if visited.contains(successor) {
                     continue;
                 }
+                admit(1, FRONTIER_ENTRY_BYTES)?;
+                visited.insert(*successor);
                 metrics.index_probes += 1;
                 let Some(next) = self.entry_in(successor, scope) else {
                     continue;
@@ -161,16 +200,23 @@ impl PersistentNameBranchIndex {
                 }
             }
         }
-        retired_at
+        Ok(retired_at)
     }
 }
 
+// Upper bound for a discovered key's hash entry, queue entry, live or ended
+// map entry and result slots, including geometric collection growth.
+const FRONTIER_ENTRY_BYTES: u64 = (8 * std::mem::size_of::<PersistentNameKey>()
+    + 4 * std::mem::size_of::<PersistentNameTarget>()
+    + 24 * std::mem::size_of::<usize>()) as u64;
+
 /// What a forward walk reads at and records into.
-struct ForwardWalk<'walk, 's> {
+struct ForwardWalk<'walk, 's, E> {
     basis: CommitId,
     metrics: &'walk mut PersistentNameResolutionMetrics,
     footprint: &'walk mut Ended,
     scope: &'s NamingReadScope,
+    admit: &'walk mut dyn FnMut(u64, u64) -> Result<(), E>,
 }
 
 /// What ended along a walked path: record lineages and group names.

@@ -1,5 +1,4 @@
 //! Derived cohorts retain actual Native identity and complete prepared support.
-use super::derived_aggregate::DerivedAggregate as Cohort;
 use super::super::{
     prepared_scope::PreparedComponentCensus as Census,
     WorthQueryApplicationInvariantComponentSetBinding as Binding,
@@ -9,6 +8,7 @@ use super::component::{
     aggregate_denial,
     result::{ComponentContext, WorthQueryApplicationInvariantComponents},
 };
+use super::derived_aggregate::DerivedAggregate as Cohort;
 use super::{
     WorthQueryApplicationInvariantGraphMember as Member,
     WorthQueryApplicationInvariantReadView as View,
@@ -65,9 +65,9 @@ impl<S, Set, M> WorthQueryApplicationInvariantGraphComponents<S, Set, M> {
 
 impl<S> View<'_, S> {
     /// Select one actual derived cohort from a genuine entity or logical member.
-    pub fn graph_component_of<Set, M>(
+    pub fn graph_component_of<Set, M, Space>(
         &self,
-        binding: &Binding<S, Set, M>,
+        binding: &Binding<S, Set, M, Space>,
         member: &Member<S, M>,
     ) -> Result<WorthQueryApplicationInvariantGraphComponent<S, Set, M>, Denial> {
         self.check_binding(&binding.binding_identity)?;
@@ -86,9 +86,9 @@ impl<S> View<'_, S> {
     }
 
     /// Complete census consumes the Native-issued proof before any evaluation acquisition.
-    pub fn graph_components<Set, M>(
+    pub fn graph_components<Set, M, Space>(
         &self,
-        binding: &Binding<S, Set, M>,
+        binding: &Binding<S, Set, M, Space>,
     ) -> Result<WorthQueryApplicationInvariantGraphComponents<S, Set, M>, Denial> {
         self.check_binding(&binding.binding_identity)?;
         let source = binding
@@ -118,9 +118,9 @@ impl<S> View<'_, S> {
         })
     }
 
-    fn collect_graph_components<Set, M, G>(
+    fn collect_graph_components<Set, M, Space, G>(
         &self,
-        binding: &Binding<S, Set, M>,
+        binding: &Binding<S, Set, M, Space>,
         source: &worth_relational::facade::schema::DerivedRelationHandle,
         groups: impl ExactSizeIterator<Item = G>,
         group: impl Fn(G) -> (Key, Cohort),
@@ -166,9 +166,9 @@ impl<S> View<'_, S> {
         ))
     }
 
-    fn prepared_component_census<Set, M>(
+    fn prepared_component_census<Set, M, Space>(
         &self,
-        binding: &Binding<S, Set, M>,
+        binding: &Binding<S, Set, M, Space>,
     ) -> Result<Census, Denial> {
         let projected = matches!(binding.member_domain, Domain::Projected(_));
         let key = self
@@ -180,9 +180,9 @@ impl<S> View<'_, S> {
             .component_census(key, &self.relations, binding.definition, projected)
     }
 
-    fn graph_component<Set, M>(
+    fn graph_component<Set, M, Space>(
         &self,
-        binding: &Binding<S, Set, M>,
+        binding: &Binding<S, Set, M, Space>,
         native: Cohort,
         prepared: Prepared,
     ) -> Result<WorthQueryApplicationInvariantGraphComponent<S, Set, M>, Denial> {
@@ -205,9 +205,9 @@ impl<S> View<'_, S> {
         })
     }
 
-    fn qualified_component<Set, M, NativeMember, Members>(
+    fn qualified_component<Set, M, Space, NativeMember, Members>(
         &self,
-        binding: &Binding<S, Set, M>,
+        binding: &Binding<S, Set, M, Space>,
         group: &worth_relational::facade::runtime::AggregateRead<NativeMember>,
         members: impl Fn() -> Members,
         prepared: &Prepared,
@@ -231,11 +231,14 @@ impl<S> View<'_, S> {
         domain: &Domain,
     ) -> Result<Vec<Member<S, M>>, Denial> {
         self.retain_derived_result::<Member<S, M>>(members.len())?;
-        let mut result = Vec::with_capacity(members.len());
-        for key in members {
-            self.derived_result_checkpoint()?;
-            result.push(self.issue_member(&key, domain)?);
-        }
+        let result = worth_query_execution_lineage::facade::primary_graph::invariant_projection::graph_member::materialize_cohort(
+            Vec::with_capacity(members.len()),
+            members,
+            |key| {
+                self.derived_result_checkpoint()?;
+                self.issue_member(&key, domain)
+            },
+        )?;
         self.derived_result_checkpoint()?;
         Ok(result)
     }

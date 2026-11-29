@@ -1,4 +1,4 @@
-//! Crate-boundary internal port for `WorthQueryApplicationInvariantProjectionAuthority`
+//! Crate-boundary internal port for `WorthQueryApplicationProjectionAuthority`
 //! operation/native projection execution. Never exported on
 //! `worth-query-execution::facade` or Host.
 
@@ -13,10 +13,9 @@ use super::super::operation_reader::{
 };
 use super::super::work::WorthQueryInvariantProjectionWorkBudget;
 use super::super::{
-    WorthQueryApplicationInvariantProjectionAuthority,
-    WorthQueryApplicationInvariantProjectionReader, WorthQueryInvariantEntityIdentity,
-    WorthQueryInvariantProjectionDenial, WorthQueryInvariantProjectionWork,
-    WorthQueryOperationProjectionDenial,
+    WorthQueryApplicationInvariantProjectionReader, WorthQueryApplicationProjectionAuthority,
+    WorthQueryInvariantEntityIdentity, WorthQueryInvariantProjectionDenial,
+    WorthQueryInvariantProjectionWork, WorthQueryOperationProjectionDenial,
 };
 use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl;
 use crate::domain_computation::primary_graph::application_attempt::snapshot_lease::WorthQueryApplicationSnapshotLease;
@@ -76,7 +75,9 @@ pub trait ApplicationInvariantProjectionExecutionInternalPort<Schema: Applicatio
             >,
         >,
         predecessor_access: Option<&dyn SourceQueryReaderPort>,
-        source_context_use: Option<&std::cell::Cell<crate::domain_computation::primary_graph::handler::DecisionContextUse>>,
+        source_context_use: Option<
+            &std::cell::Cell<crate::domain_computation::primary_graph::handler::DecisionContextUse>,
+        >,
         projection: impl FnOnce(
             &mut WorthQueryApplicationOperationInvariantProjectionReader<
                 '_,
@@ -162,7 +163,7 @@ pub trait ApplicationInvariantProjectionExecutionInternalPort<Schema: Applicatio
 }
 
 impl<Schema: ApplicationSchema> ApplicationInvariantProjectionExecutionInternalPort<Schema>
-    for WorthQueryApplicationInvariantProjectionAuthority<Schema>
+    for WorthQueryApplicationProjectionAuthority<Schema>
 {
     fn project_operation_on_product<Operation, Output>(
         &self,
@@ -229,7 +230,9 @@ impl<Schema: ApplicationSchema> ApplicationInvariantProjectionExecutionInternalP
             >,
         >,
         predecessor_access: Option<&dyn SourceQueryReaderPort>,
-        source_context_use: Option<&std::cell::Cell<crate::domain_computation::primary_graph::handler::DecisionContextUse>>,
+        source_context_use: Option<
+            &std::cell::Cell<crate::domain_computation::primary_graph::handler::DecisionContextUse>,
+        >,
         projection: impl FnOnce(
             &mut WorthQueryApplicationOperationInvariantProjectionReader<
                 '_,

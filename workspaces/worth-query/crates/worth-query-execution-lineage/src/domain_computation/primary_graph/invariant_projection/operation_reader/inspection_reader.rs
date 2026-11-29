@@ -1,6 +1,6 @@
 //! A read-only operation envelope never receives an admission or a mutation root.
 use super::*;
-impl<S: ApplicationSchema> WorthQueryApplicationInvariantProjectionAuthority<S> {
+impl<S: ApplicationSchema> WorthQueryApplicationProjectionAuthority<S> {
     pub(crate) fn inspect_reader<O, T>(
         &self,
         reader: &mut WorthQueryApplicationInvariantProjectionReader<'_, S>,

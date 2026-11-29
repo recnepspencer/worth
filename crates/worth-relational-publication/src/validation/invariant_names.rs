@@ -10,6 +10,9 @@
 //! stale-basis conflict ([`ProposalNameSource::settle`]).
 
 use std::sync::OnceLock;
+#[path = "invariant_names/view.rs"]
+mod view;
+use view::ProposalNames;
 
 use worth_relational_contracts::internal_port as contracts;
 use worth_relational_lineage::internal_port as lineage;
@@ -19,10 +22,7 @@ use worth_relational_mutation::internal_port::validation::custom_rule::{
 };
 
 use contracts::history::data::coordinates::{BranchId, CommitId};
-use contracts::lineage::data::name_resolution::{PersistentNameKey, PersistentNameOfRecord};
-use contracts::lineage::data::{
-    LineageNameDenial, LineageRecordTarget, PersistentNameBirthParts, PersistentNameSubjectKind,
-};
+use contracts::lineage::data::{LineageNameDenial, PersistentNameSubjectKind};
 use contracts::schema::data::RelationalSchemaRegistry;
 use contracts::transactions::data::outcomes::transaction_commit_error::{
     TransactionCommitError, TransactionCommitErrorOwnerPort as _,
@@ -219,7 +219,29 @@ impl CustomInvariantNameSource for ProposalNameSource<'_> {
         let committed = self.proposal.basis.map(|basis| {
             <PersistentNameObservationView<'_> as ViewPort<'_>>::new(index, guard.scope(), basis)
         });
-        read(&ProposalNames { committed, pending });
+        let effects = &self.proposal.outcome.effect;
+        let groups_may_change = pending.is_some_and(|pending| {
+            pending.changes_record_names()
+                || effects.publication.has_entity_deletions
+                || !effects.publication.aggregate_partitions.facts().is_empty()
+                || !effects.adjacency.deltas.is_empty()
+                || self
+                    .proposal
+                    .outcome
+                    .created_entities
+                    .allocated_identities()
+                    .len()
+                    != 0
+                || self
+                    .proposal
+                    .naming_plan
+                    .is_some_and(|plan| !plan.groups.is_empty())
+        });
+        read(&ProposalNames {
+            committed,
+            pending,
+            groups_may_change,
+        });
         guard
             .settle()
             .map_err(|denial| Denial::IndexUnavailable(format!("{denial:?}")))?;
@@ -230,60 +252,10 @@ impl CustomInvariantNameSource for ProposalNameSource<'_> {
         let scheme = self.schema.persistent_name_scheme(scheme_id)?;
         Some((scheme.subject_kind(), scheme.subject_name().to_owned()))
     }
-}
 
-/// Committed names at the basis, overlaid with the commit's own when
-/// proposed. An empty branch has no committed names.
-struct ProposalNames<'v> {
-    committed: Option<PersistentNameObservationView<'v>>,
-    pending: Option<&'v PendingCommitNames>,
-}
-
-impl CustomInvariantNameView for ProposalNames<'_> {
-    fn record_name(&self, record: LineageRecordTarget) -> RecordName {
-        let pending = self.pending.and_then(|pending| pending.record_name(record));
-        if let Some(PendingRecordName::Named(name)) = pending {
-            return RecordName::Named(name);
-        }
-        let committed = match self.committed.map(|view| view.name_of_record(record)) {
-            Some(PersistentNameOfRecord::Live { name, .. }) => RecordName::Named(name),
-            Some(PersistentNameOfRecord::Ended { .. }) => RecordName::Ended,
-            Some(PersistentNameOfRecord::Unnamed) | None => RecordName::Unnamed,
-        };
-        // A record the commit retires ends the name it carried; one it never
-        // carried a name stays unnamed.
-        match (pending, committed) {
-            (Some(PendingRecordName::Ended), RecordName::Named(_)) => RecordName::Ended,
-            (_, committed) => committed,
-        }
-    }
-
-    fn recorded_name(
-        &self,
-        subject: PersistentNameSubjectKind,
-        digest: &[u8; 32],
-    ) -> Option<PersistentNameKey> {
-        self.pending
-            .and_then(|pending| pending.recorded_name(subject, digest))
-            .or_else(|| self.committed?.recorded_name(subject, digest))
-    }
-
-    fn scheme_of(&self, name: PersistentNameKey) -> Option<&str> {
-        match self.pending.and_then(|pending| pending.birth_of(name)) {
-            Some(birth) => Some(birth.parts().scheme_id()),
-            None => self.committed.as_ref()?.scheme_of(name),
-        }
-    }
-
-    fn birth_of(&self, name: PersistentNameKey) -> Option<&PersistentNameBirthParts> {
-        match self.pending.and_then(|pending| pending.birth_of(name)) {
-            Some(birth) => Some(birth.parts()),
-            None => self.committed.as_ref()?.birth_of(name),
-        }
-    }
-
-    fn born_record(&self, name: PersistentNameKey) -> Option<LineageRecordTarget> {
-        self.pending?.born_record(name)
+    fn group_scheme(&self, group: &str) -> Option<String> {
+        self.schema
+            .persistent_name_scheme_id(PersistentNameSubjectKind::Group, group)
     }
 }
 

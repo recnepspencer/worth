@@ -48,12 +48,23 @@ pub fn run_case(
     let _restore = Restore(place(Placement::Serial), bound(None));
     let source = WorthQueryCancellationSource::new();
     let contacts = Contacts::default();
-    let world = crate::domain_computation::primary_graph::tests::application_attempt::checked_invariant_hooks::world::install(AccountingRule {
-        checked,
-        work,
-        cancellation: cancel_in_preparation.then(|| source.clone()),
-        contacts: contacts.clone(),
-    });
+    fn install<const CHECKED: bool>(
+        contacts: Contacts,
+        work: bool,
+        cancellation: Option<WorthQueryCancellationSource>,
+    ) -> world::World {
+        world::install(AccountingRule::<CHECKED> {
+            contacts,
+            work,
+            cancellation,
+        })
+    }
+    let cancellation = cancel_in_preparation.then(|| source.clone());
+    let world = if checked {
+        install::<true>(contacts.clone(), work, cancellation)
+    } else {
+        install::<false>(contacts.clone(), work, cancellation)
+    };
     let scope = WorthQueryRequestScope::new(
         Some(std::time::Instant::now() + Duration::from_secs(60)),
         source.token(),

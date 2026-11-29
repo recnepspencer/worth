@@ -4,13 +4,16 @@ use crate::domain_computation::primary_graph::{
     component_selection::acquisition::{self, CohortSourceCapture, ComponentAcquisitionReader},
     root_path_selection::{RootPathOrientation, RootPathSelection},
 };
-impl<Schema: ApplicationSchema, Operation: ApplicationOperationMarkerIdentity<Schema>>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<
+        Schema: ApplicationSchema,
+        Operation: ApplicationOperationMarkerIdentity<Schema>,
+        const MUTABLE: bool,
+    > WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     pub(crate) fn collect_component_selection(
         &mut self,
         scope: &WorthQueryOperationComponentReadScope,
-        layout: &ComponentSetLayout,
+        layout: &ComponentSetBinding,
         root: EntityId,
         member: Option<EntityId>,
         pin: &RelationalPinnedRead<()>,
@@ -21,7 +24,7 @@ impl<Schema: ApplicationSchema, Operation: ApplicationOperationMarkerIdentity<Sc
         >,
     ) -> Result<(Vec<Arc<AggregateObservation>>, Vec<SourceFacts>), Denial> {
         let execution = *self.reader.execution;
-        let mut reader = OperationComponentAcquisition::<Schema, Operation> {
+        let mut reader = OperationComponentAcquisition::<Schema, Operation, MUTABLE> {
             reader: self,
             allocation: Arc::clone(allocation),
             scope,
@@ -43,21 +46,33 @@ impl<Schema: ApplicationSchema, Operation: ApplicationOperationMarkerIdentity<Sc
             .map_err(|cause| reader.native_denial(cause))
     }
 }
-struct OperationComponentAcquisition<'frame, 'reader, 'runtime, Schema, Operation> {
+struct OperationComponentAcquisition<
+    'frame,
+    'reader,
+    'runtime,
+    Schema,
+    Operation,
+    const MUTABLE: bool,
+> {
     allocation: Arc<crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation>,
     reader: &'frame mut WorthQueryApplicationOperationInvariantProjectionReader<
         'reader,
         'runtime,
         Schema,
         Operation,
+        MUTABLE,
     >,
     scope: &'frame WorthQueryOperationComponentReadScope,
-    layout: &'frame ComponentSetLayout,
+    layout: &'frame ComponentSetBinding,
     pin: &'frame RelationalPinnedRead<()>,
     subject: &'frame str,
 }
-impl<Schema: ApplicationSchema, Operation: ApplicationOperationMarkerIdentity<Schema>>
-    ComponentAcquisitionReader for OperationComponentAcquisition<'_, '_, '_, Schema, Operation>
+impl<
+        Schema: ApplicationSchema,
+        Operation: ApplicationOperationMarkerIdentity<Schema>,
+        const MUTABLE: bool,
+    > ComponentAcquisitionReader
+    for OperationComponentAcquisition<'_, '_, '_, Schema, Operation, MUTABLE>
 {
     type Error = Denial;
     fn paths(

@@ -5,12 +5,11 @@ use std::collections::BTreeSet;
 
 use worth_query_declaration::facade::application_naming::NameSelection;
 use worth_relational::facade::lineage::{
-    PersistentNameKey, PersistentNameObservationView, PersistentNameSelection,
-    PersistentNameSubjectKind,
+    PersistentNameKey, PersistentNameSelection, PersistentNameSubjectKind,
 };
 
 /// A declared selection as Relational's resolver takes it.
-pub(super) enum LoweredSelection {
+pub(crate) enum LoweredSelection {
     Relational(PersistentNameSelection),
     /// These requested carriers have no recorded birth at the basis, so no
     /// live descendant can be bounded by them until they are born.
@@ -21,9 +20,9 @@ pub(super) enum LoweredSelection {
 /// recorded at the basis.
 ///
 /// Complexity: O(carriers) expected probes.
-pub(super) fn lower_selection(
-    view: &PersistentNameObservationView<'_>,
+pub(crate) fn lower_selection(
     selection: &NameSelection,
+    recorded_name: impl Fn(PersistentNameSubjectKind, &[u8; 32]) -> Option<PersistentNameKey>,
 ) -> LoweredSelection {
     let lowered = match selection {
         NameSelection::Exact => PersistentNameSelection::Exact,
@@ -35,10 +34,9 @@ pub(super) fn lower_selection(
             let mut lowered = BTreeSet::new();
             let mut unrecorded = Vec::new();
             for carrier in carriers.as_slice() {
-                let recorded = view
-                    .recorded_name(PersistentNameSubjectKind::Entity, carrier.as_bytes())
+                let recorded = recorded_name(PersistentNameSubjectKind::Entity, carrier.as_bytes())
                     .or_else(|| {
-                        view.recorded_name(PersistentNameSubjectKind::Relation, carrier.as_bytes())
+                        recorded_name(PersistentNameSubjectKind::Relation, carrier.as_bytes())
                     });
                 match recorded {
                     Some(PersistentNameKey::Entity(identity))

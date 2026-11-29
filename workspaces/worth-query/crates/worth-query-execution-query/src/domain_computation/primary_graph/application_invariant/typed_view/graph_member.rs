@@ -8,6 +8,9 @@ use super::{
     WorthQueryApplicationInvariantReadView as View,
 };
 use crate::domain_computation::primary_graph::schema_layout::MemberDomainBinding as Domain;
+use worth_query_declaration::facade::application_schema::{
+    ApplicationProjectedDomain, ApplicationSchema, FiniteCase,
+};
 use worth_relational::facade::{
     identity::EntityId,
     schema::{NativeMemberKey, ObservedProjectedMember},
@@ -16,6 +19,50 @@ use worth_relational::facade::{
 enum Body<Schema, Member> {
     Entity(Entity<Schema, Member>),
     Projected(ObservedProjectedMember),
+}
+
+impl<S: ApplicationSchema, D: ApplicationProjectedDomain<S>>
+    WorthQueryApplicationInvariantGraphMember<S, D>
+{
+    pub fn case_of(&self) -> Option<D::Case> {
+        let NativeMemberKey::Projected(member) = self.projected_observation()?.key() else {
+            return None;
+        };
+        if member.domain.name != D::reference().name() {
+            return None;
+        }
+        D::Case::from_identifier(&member.case)
+    }
+}
+
+impl<S: ApplicationSchema> View<'_, S> {
+    pub fn cases_of<D: ApplicationProjectedDomain<S>>(
+        &self,
+        binding: &super::super::WorthQueryApplicationInvariantProjectedDomainBinding<S, D>,
+        carrier: &Entity<S, D::Carrier>,
+    ) -> Result<Vec<WorthQueryApplicationInvariantGraphMember<S, D>>, Denial> {
+        self.check_binding(&binding.binding_identity)?;
+        self.check_entity(carrier, binding.domain.parts().carrier)?;
+        let cases = &binding.domain.parts().cases;
+        self.retain_derived_result::<WorthQueryApplicationInvariantGraphMember<S, D>>(cases.len())?;
+        let mut result = Vec::with_capacity(cases.len());
+        for name in cases {
+            self.derived_result_checkpoint()?;
+            let case = binding
+                .domain
+                .case(name)
+                .ok_or_else(|| denial(Kind::ForeignBinding, "projected case roster"))?;
+            let member = self
+                .relations
+                .projected_member_from_carrier(&case, carrier.entity_id)
+                .map_err(super::derived_relation::native_denial)?;
+            self.reads.endpoint();
+            result.push(WorthQueryApplicationInvariantGraphMember {
+                body: Body::Projected(member),
+            });
+        }
+        Ok(result)
+    }
 }
 
 /// An observed entity or projected member, never a writable entity projection.

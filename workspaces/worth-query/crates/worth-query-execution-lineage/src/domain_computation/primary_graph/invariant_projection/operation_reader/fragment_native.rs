@@ -24,7 +24,7 @@ pub struct NativeFragmentRead<'a, 'r> {
     resolution:
         &'r crate::domain_computation::primary_graph::WorthQueryInstalledEntityResolutionContext,
 }
-impl<'r, S: ApplicationSchema, O> Reader<'_, 'r, S, O> {
+impl<'r, S: ApplicationSchema, O, const MUTABLE: bool> Reader<'_, 'r, S, O, MUTABLE> {
     pub fn native_fragment(&mut self) -> NativeFragmentRead<'_, 'r> {
         let resolution = self.reader.entity_resolution;
         let native = self.reader.native_read();

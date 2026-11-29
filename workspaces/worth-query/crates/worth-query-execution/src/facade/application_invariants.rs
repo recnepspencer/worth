@@ -16,13 +16,14 @@ pub use crate::domain_computation::primary_graph::application_invariant::{
     WorthQueryApplicationInvariantGraphComponent, WorthQueryApplicationInvariantGraphComponents,
     WorthQueryApplicationInvariantGraphMember, WorthQueryApplicationInvariantManagedIndexBinding,
     WorthQueryApplicationInvariantOrbit, WorthQueryApplicationInvariantProjectedCaseBinding,
-    WorthQueryApplicationInvariantReadView, WorthQueryApplicationInvariantRelation,
-    WorthQueryApplicationInvariantRelationBinding, WorthQueryApplicationInvariantRule,
-    WorthQueryApplicationInvariantScopePlanner, WorthQueryApplicationInvariantVerdict,
-    WorthQueryApplicationInvariantWalk, WorthQueryApplicationInvariantWalkIter,
-    WorthQueryApplicationInvariantWalkStep, WorthQueryEmptyInvariantRefusal,
-    WorthQueryInvariantAccessDenial, WorthQueryInvariantAccessDenialKind,
-    WorthQueryInvariantDerivedChanges, WorthQueryInvariantManagedIndexPair,
+    WorthQueryApplicationInvariantProjectedDomainBinding, WorthQueryApplicationInvariantReadView,
+    WorthQueryApplicationInvariantRelation, WorthQueryApplicationInvariantRelationBinding,
+    WorthQueryApplicationInvariantRule, WorthQueryApplicationInvariantScopePlanner,
+    WorthQueryApplicationInvariantVerdict, WorthQueryApplicationInvariantWalk,
+    WorthQueryApplicationInvariantWalkIter, WorthQueryApplicationInvariantWalkStep,
+    WorthQueryEmptyInvariantRefusal, WorthQueryInvariantAccessDenial,
+    WorthQueryInvariantAccessDenialKind, WorthQueryInvariantDerivedChanges,
+    WorthQueryInvariantFragment, WorthQueryInvariantManagedIndexPair,
     WorthQueryInvariantManagedIndexRead, WorthQueryInvariantNameDenial,
     WorthQueryInvariantRefusalDecodeDenial, WorthQueryPreparedInvariantDerivedChanges,
     WorthQueryPreparedInvariantManagedIndex,
@@ -30,6 +31,7 @@ pub use crate::domain_computation::primary_graph::application_invariant::{
 pub use crate::domain_computation::primary_graph::WorthQueryInvariantProjectionWork;
 pub use crate::domain_computation::primary_graph::{
     WorthQueryApplicationInvariantFactories, WorthQueryApplicationInvariantSchemaResolver,
+    WorthQueryInvariantComponentSetBindingDenial,
 };
 pub use crate::domain_computation::provider_session::decode_invariant_fields;
 pub use worth_foundational::facade::AspectValue;

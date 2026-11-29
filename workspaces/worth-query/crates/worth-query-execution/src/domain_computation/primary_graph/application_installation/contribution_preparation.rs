@@ -33,6 +33,7 @@ pub(super) fn prepare<Schema: ApplicationSchema>(
             conditionals,
             resources,
             managed_indexes,
+            readings,
         },
     ) = configured.into_parts().map_err(Denial::Contributions)?;
     super::program_admission::input_capture::validate(
@@ -74,6 +75,7 @@ pub(super) fn prepare<Schema: ApplicationSchema>(
             conditionals,
             resources,
             managed_indexes,
+            readings,
         },
         activation,
     ))

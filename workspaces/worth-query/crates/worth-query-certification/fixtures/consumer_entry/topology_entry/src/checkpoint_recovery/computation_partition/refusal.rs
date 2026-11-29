@@ -1,17 +1,14 @@
-//! Installation refuses an owner binding that does not serve the computation's
-//! declared execution, and a determinism contract it cannot honor.
+//! Installation checks the determinism contract the owner must honor.
 
 use worth_query_host::facade::application_contribution::{
-    WorthQueryComputationPartitionMembers, WorthQueryComputationPartitionPlan,
-    WorthQueryComputationPartitionView, WorthQueryDeterministicReducer,
     WorthQueryManagedComputationCheckpoint, WorthQueryManagedComputationDenial,
-    WorthQueryManagedComputationOwner, WorthQueryPartitionedComputationOwner,
+    WorthQueryManagedComputationOwner,
 };
 use worth_query_host::facade::application_installation::WorthQueryApplicationPreparationDenial;
 use worth_query_host::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenialKind;
 
-use super::demand::{RegionTotalsHandler, TotalRegions};
-use super::facts::{self, Entry, EntryData, InputDenial, Reader, Set};
+use super::demand::RegionTotalsHandler;
+use super::facts::Set;
 use super::owner::{Installed, RegionTotalsOwner, Setup};
 use super::*;
 
@@ -53,71 +50,6 @@ where
     }
 }
 
-/// A partitioned owner for the one partition every `Deterministic` computation
-/// has.
-struct OnePartitionOwner;
-impl WorthQueryPartitionedComputationOwner<CheckpointSchema, PlanarFinalOutputFeature, SerialTotals>
-    for OnePartitionOwner
-{
-    type Operation = TotalRegions;
-    type Item = Entry;
-    type Gathered = Vec<EntryData>;
-    type PartitionResult = f64;
-    type Output = f64;
-    type Stopped = u32;
-
-    fn partitions(
-        &self,
-        reader: &mut Reader<'_, '_, '_>,
-        set: &Set,
-    ) -> Result<WorthQueryComputationPartitionPlan<Entry>, InputDenial> {
-        Ok(facts::entries(reader, set)?)
-    }
-
-    fn partition_key(
-        &self,
-        _: &mut Reader<'_, '_, '_>,
-        _: &Set,
-        _: &Entry,
-    ) -> Result<ApplicationSingleComputationPartition, InputDenial> {
-        Ok(ApplicationSingleComputationPartition)
-    }
-
-    fn gather(
-        &self,
-        reader: &mut Reader<'_, '_, '_>,
-        _: &Set,
-        partition: WorthQueryComputationPartitionMembers<
-            '_,
-            ApplicationSingleComputationPartition,
-            Entry,
-        >,
-    ) -> Result<Vec<EntryData>, InputDenial> {
-        Ok(facts::gathered(reader, partition.items())?)
-    }
-
-    fn compute_partition(
-        &self,
-        partition: WorthQueryComputationPartitionView<
-            '_,
-            ApplicationSingleComputationPartition,
-            Vec<EntryData>,
-        >,
-        checkpoint: &mut WorthQueryManagedComputationCheckpoint<'_>,
-    ) -> Result<f64, WorthQueryManagedComputationDenial<u32>> {
-        checkpoint.advance(partition.items().len())?;
-        Ok(partition.gathered().iter().map(|entry| entry.value).sum())
-    }
-
-    fn reducer(&self) -> WorthQueryDeterministicReducer<f64> {
-        WorthQueryDeterministicReducer::canonical(|| -0.0, |left, right| left + right)
-    }
-
-    fn complete(&self, reduced: f64) -> Result<f64, u32> {
-        Ok(reduced)
-    }
-}
-
 /// A `Deterministic` computation bound to the single-partition owner: the
 /// binding every such computation already has.
 struct SerialOwner;
@@ -125,26 +57,6 @@ impl RegionTotalsBinding for SerialOwner {
     type Computation = SerialTotals;
     fn install(setup: &mut Setup<'_>) -> Installed {
         setup.computation::<PlanarFinalOutputFeature, SerialTotals, _>(WholeInputOwner)?;
-        Ok(RegionTotalsHandler::idle())
-    }
-}
-
-struct SerialOwnerOfPartitioned;
-impl RegionTotalsBinding for SerialOwnerOfPartitioned {
-    type Computation = RegionTotals;
-    fn install(setup: &mut Setup<'_>) -> Installed {
-        setup.computation::<PlanarFinalOutputFeature, RegionTotals, _>(WholeInputOwner)?;
-        Ok(RegionTotalsHandler::idle())
-    }
-}
-
-struct PartitionedOwnerOfSerial;
-impl RegionTotalsBinding for PartitionedOwnerOfSerial {
-    type Computation = SerialTotals;
-    fn install(setup: &mut Setup<'_>) -> Installed {
-        setup.partitioned_computation::<PlanarFinalOutputFeature, SerialTotals, _>(
-            OnePartitionOwner,
-        )?;
         Ok(RegionTotalsHandler::idle())
     }
 }
@@ -183,22 +95,6 @@ mod serial {
     #[test]
     fn deterministic_computation_keeps_its_single_partition_owner_binding() {
         assert_eq!(installation_refusal::<SerialOwner>(), None);
-    }
-
-    #[test]
-    fn partitioned_computation_refuses_the_single_partition_owner_binding() {
-        assert_eq!(
-        installation_refusal::<SerialOwnerOfPartitioned>(),
-        Some(WorthQueryPrimaryGraphInstallationDenialKind::ManagedComputationOwnerBindingMismatch)
-    );
-    }
-
-    #[test]
-    fn deterministic_computation_refuses_the_partitioned_owner_binding() {
-        assert_eq!(
-        installation_refusal::<PartitionedOwnerOfSerial>(),
-        Some(WorthQueryPrimaryGraphInstallationDenialKind::ManagedComputationOwnerBindingMismatch)
-    );
     }
 
     #[test]

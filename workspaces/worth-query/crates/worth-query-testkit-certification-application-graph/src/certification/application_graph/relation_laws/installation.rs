@@ -64,6 +64,14 @@ pub(super) fn seed_graph<L: LawPolicy>(
             )
             .field(node_key::<GraphSchema<L>>(), node),
         )?;
+        if L::LOGICAL_RELATIONS {
+            graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+                GraphEditor::reference::<L>(),
+                format!("graph-editor-{node}"),
+                key::<L>(node),
+                WorthQueryApplicationEntityKey::new("graph-operator").unwrap(),
+            ))?;
+        }
     }
     for leaf in 0..leaves {
         graph.bind_entity(

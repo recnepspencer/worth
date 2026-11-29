@@ -37,22 +37,7 @@ pub fn complete(
             n.checked_add(cohort.visibility.len())?.checked_add(1)
         })
         .ok_or_else(|| denied(Cause::ChargedBytesOverflow))?;
-    let meaning_bytes = [
-        meaning.query_type(),
-        meaning.slot_type(),
-        meaning.set(),
-        meaning.member(),
-        meaning.output_name(),
-    ]
-    .iter()
-    .try_fold(
-        size_of::<ApplicationQueryComponentMeaning>() + 2 * size_of::<usize>(),
-        |n, text| n.checked_add(text.len()),
-    )
-    .and_then(|n| u64::try_from(n).ok())
-    .ok_or_else(|| denied(Cause::ChargedBytesOverflow))?;
-    allocation.claim(execution, meaning_bytes).map_err(denied)?;
-    let meaning = Arc::new(meaning.clone());
+    let meaning = retain_meaning(execution, &allocation, plan.name, meaning)?;
     let mut roots = storage::vector(execution, &allocation, count).map_err(denied)?;
     let mut row_sources = BTreeMap::new();
     let mut all_bodies = storage::vector(
@@ -191,7 +176,31 @@ fn make_body(
     .ok_or_else(|| path_union::traversal_denial(plan.name))?;
     Ok(Arc::new(body))
 }
-fn make_source(
+pub(super) fn retain_meaning(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    allocation: &SourceFactsAllocation,
+    subject: &str,
+    meaning: &ApplicationQueryComponentMeaning,
+) -> Result<Arc<ApplicationQueryComponentMeaning>, WorthQueryApplicationReadExecutionDenial> {
+    let denied = |cause| super::super::super::denial::relational_read_denial(cause, subject);
+    let meaning_bytes = [
+        meaning.query_type(),
+        meaning.slot_type(),
+        meaning.set(),
+        meaning.member(),
+        meaning.output_name(),
+    ]
+    .iter()
+    .try_fold(
+        size_of::<ApplicationQueryComponentMeaning>() + 2 * size_of::<usize>(),
+        |n, text| n.checked_add(text.len()),
+    )
+    .and_then(|n| u64::try_from(n).ok())
+    .ok_or_else(|| denied(Cause::ChargedBytesOverflow))?;
+    allocation.claim(execution, meaning_bytes).map_err(denied)?;
+    Ok(Arc::new(meaning.clone()))
+}
+pub(super) fn make_source(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     plan: &ReadPlan<'_>,
     meaning: &Arc<ApplicationQueryComponentMeaning>,

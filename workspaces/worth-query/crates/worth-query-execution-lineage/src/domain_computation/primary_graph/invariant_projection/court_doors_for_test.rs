@@ -40,21 +40,21 @@ impl<Schema, Entity> WorthQueryInvariantEntityIdentity<Schema, Entity> {
     }
 }
 
-impl<Schema> WorthQueryApplicationInvariantProjectionAuthority<Schema> {
+impl<Schema> WorthQueryApplicationProjectionAuthority<Schema> {
     #[doc(hidden)]
     pub fn graph_for_test(&self) -> &WorthQueryPrimaryGraphIntegrationHandle {
         &self.graph
     }
 }
 
-impl<Schema> WorthQueryApplicationInvariantProjectionAuthority<Schema> {
+impl<Schema> WorthQueryApplicationProjectionAuthority<Schema> {
     #[doc(hidden)]
     pub fn layout_for_test(&self) -> &Arc<WorthQueryPrimaryGraphLayout> {
         &self.layout
     }
 }
 
-impl<Schema> WorthQueryApplicationInvariantProjectionAuthority<Schema>
+impl<Schema> WorthQueryApplicationProjectionAuthority<Schema>
 where
     Schema: ApplicationSchema,
 {

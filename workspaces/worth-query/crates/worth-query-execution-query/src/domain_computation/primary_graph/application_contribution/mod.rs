@@ -79,7 +79,7 @@ pub use producer::{
     WorthQueryProducerInputReuseContract, WorthQueryProducerInvariantRequirement,
     WorthQueryProducerLifecyclePosture, WorthQueryProducerObservationReadContract,
     WorthQueryProducerObservationReadDenial, WorthQueryProducerObservationReadOperation,
-    WorthQueryProducerOutputEquivalence, WorthQueryProducerOutputFamily,
+    WorthQueryProducerOutputEquivalence, WorthQueryProducerOutputFamily, WorthQueryProducerSpec,
     WorthQueryProjectedProducerDenial, WorthQueryRecordedProducerDenialEncodingRefusal,
     WorthQueryRecordedProducerDenialValue, WorthQuerySelectedApplicationProducer,
     WorthQueryUndeclaredProducerDenial, WorthQueryWorkflowAssessmentOutputFamily,

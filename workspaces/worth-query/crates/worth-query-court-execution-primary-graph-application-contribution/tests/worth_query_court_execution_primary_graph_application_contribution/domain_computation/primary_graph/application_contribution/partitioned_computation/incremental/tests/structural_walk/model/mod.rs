@@ -1,4 +1,5 @@
 //! Minimal real partitioned owner over the centrally installed walk schema.
+use worth_query_declaration::facade::application_program::PartitionedComputation;
 use worth_query_execution::facade::application_contribution::WorthQueryComputationInputDenial;
 use worth_query_execution::facade::application_contribution::WorthQueryComputationPartitionMembers;
 use worth_query_execution::facade::application_contribution::WorthQueryComputationPartitionPlan;
@@ -87,8 +88,7 @@ impl ApplicationManagedComputation<WalkSchema, Feature> for Computation {
     type Reuse = Reuse;
     type Stopped = Stopped;
     const IDENTITY: &'static str = "worth.query.test.structural-computation.v1";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::DeterministicPartitioned;
+    type Execution = PartitionedComputation;
 }
 #[derive(Default)]
 pub struct Owner {

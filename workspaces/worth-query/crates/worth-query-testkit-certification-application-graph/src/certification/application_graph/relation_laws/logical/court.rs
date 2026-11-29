@@ -77,3 +77,63 @@ pub fn assert_pair(world: &World<Logical>, root: u64, successor: u64, answer: &o
     );
     assert_eq!(answer.distances, [0, 1]);
 }
+
+mod component_authority {
+    use super::*;
+    use std::error::Error;
+
+    #[derive(Clone, Debug)]
+    struct EdgesOnly;
+
+    impl LawPolicy for EdgesOnly {
+        type Model = LogicalRecords;
+        const INTEGRITY: ApplicationRelationIntegrity = Logical::INTEGRITY;
+        const LOGICAL_RELATIONS: bool = true;
+        const LOGICAL_COMPONENT_READ: bool = false;
+
+        fn schema_declaration() -> Result<
+            ApplicationSchemaDeclaration<GraphSchema<Self>>,
+            ApplicationSchemaDeclarationDenial,
+        > {
+            fragment::declare(GraphSchema::<Self>(PhantomData))
+        }
+    }
+
+    pub fn assert_edges_only_refuses_component() {
+        let world = install::<EdgesOnly>(2, &[(0, 1), (1, 0)]);
+        let scope = request_scope();
+        let principal = authenticate_operator(world.application.installed_schema(), &scope);
+        let error = world
+            .application
+            .runtime()
+            .request(&principal, &scope)
+            .on_branch(world.application.current_world())
+            .advanced()
+            .mutate(operation::Intent::<EdgesOnly> {
+                input: operation::Input { root: 0 },
+                marker: PhantomData,
+            })
+            .without_source()
+            .idempotency(&1)
+            .execute_in_program(&world.application, Allocation::SystemAllocation)
+            .unwrap_err();
+        let mut source: &(dyn Error + 'static) = &error;
+        let refusal = loop {
+            if let Some(refusal) =
+                source.downcast_ref::<WorthQueryInvariantProjectionTraversalDenial>()
+            {
+                break refusal;
+            }
+            source = source
+                .source()
+                .expect("component refusal retains its traversal cause");
+        };
+        assert_eq!(
+            refusal.kind(),
+            WorthQueryInvariantProjectionTraversalDenialKind::UndeclaredDecisionTarget
+        );
+        world.close();
+    }
+}
+
+pub use component_authority::assert_edges_only_refuses_component;

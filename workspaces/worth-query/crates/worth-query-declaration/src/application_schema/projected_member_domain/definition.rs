@@ -1,6 +1,6 @@
 //! Versioned carrier/case meaning, independent of live graph authority.
 use super::{ApplicationProjectedMemberCaseRef, ApplicationProjectedMemberDomainRef};
-use crate::archive_decode_authority::{ArchiveDecodeAuthority, ARCHIVE_DECODE};
+use crate::archive_decode_authority::ArchiveDecodeAuthority;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ApplicationProjectedMemberDomainDefinitionDenial {
@@ -8,6 +8,7 @@ pub enum ApplicationProjectedMemberDomainDefinitionDenial {
     InvalidIdentifier,
     EmptyCases,
     DuplicateCase,
+    NonCanonicalCaseOrder,
     MissingCarrier,
     DuplicateDomain,
     EntityNameCollision,
@@ -29,12 +30,11 @@ pub struct ErasedApplicationProjectedMemberDomainDefinition {
 impl ErasedApplicationProjectedMemberDomainDefinition {
     pub const CURRENT_VERSION: u16 = 1;
 
-    /// Normalize semantic case order; duplicates remain visible to validation.
+    /// Preserve the portable roster so validation can refuse noncanonical input.
     pub fn from_untrusted_parts(
         _: ArchiveDecodeAuthority,
-        mut parts: WorthQueryPortableProjectedMemberDomainParts,
+        parts: WorthQueryPortableProjectedMemberDomainParts,
     ) -> Self {
-        parts.cases.sort();
         Self { parts }
     }
     pub fn parts(&self) -> &WorthQueryPortableProjectedMemberDomainParts {
@@ -66,15 +66,15 @@ impl<S, D, C> ApplicationProjectedMemberDomainDefinition<S, D, C> {
         self.cases.push(case.name().to_owned());
         Ok(self)
     }
-    pub(super) fn into_erased(self) -> ErasedApplicationProjectedMemberDomainDefinition {
-        ErasedApplicationProjectedMemberDomainDefinition::from_untrusted_parts(
-            ARCHIVE_DECODE,
-            WorthQueryPortableProjectedMemberDomainParts {
+    pub(super) fn into_erased(mut self) -> ErasedApplicationProjectedMemberDomainDefinition {
+        self.cases.sort();
+        ErasedApplicationProjectedMemberDomainDefinition {
+            parts: WorthQueryPortableProjectedMemberDomainParts {
                 semantic_version: ErasedApplicationProjectedMemberDomainDefinition::CURRENT_VERSION,
                 domain: self.reference.name().into(),
                 carrier: self.reference.carrier().into(),
                 cases: self.cases,
             },
-        )
+        }
     }
 }

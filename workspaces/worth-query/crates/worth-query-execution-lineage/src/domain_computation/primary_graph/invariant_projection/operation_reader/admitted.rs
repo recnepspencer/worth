@@ -23,13 +23,19 @@ impl SourceAccess<'_> {
     }
 }
 
-pub fn project<Schema, Operation, Scope, Output>(
-    authority: &WorthQueryApplicationInvariantProjectionAuthority<Schema>,
+pub fn project<Schema, Operation, Scope, Output, const MUTABLE: bool>(
+    authority: &WorthQueryApplicationProjectionAuthority<Schema>,
     reader: &mut WorthQueryApplicationInvariantProjectionReader<'_, Schema>,
     admission: &dyn AdmittedOperationPort,
     product: &crate::basis::WorthQueryProductBranchLease,
     projection: impl FnOnce(
-        &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>,
+        &mut WorthQueryApplicationOperationInvariantProjectionReader<
+            '_,
+            '_,
+            Schema,
+            Operation,
+            MUTABLE,
+        >,
         &WorthQueryInvariantEntityIdentity<Schema, Scope>,
     ) -> Output,
     source_access: SourceAccess<'_>,
@@ -48,7 +54,7 @@ pub fn project<Schema, Operation, Scope, Output>(
         runtime_authority: authority.runtime_authority,
         binding_identity: &authority.binding_identity,
         admission_identity: Some(admission.admission_identity()),
-        opaque_read_only: false,
+        opaque_read_only: !MUTABLE,
         selected_product: Some(product),
         admitted_root: Some(AdmittedReadRoot::from_admission(admission)),
         admitted_principal: Some(admission.principal_entity_id()),

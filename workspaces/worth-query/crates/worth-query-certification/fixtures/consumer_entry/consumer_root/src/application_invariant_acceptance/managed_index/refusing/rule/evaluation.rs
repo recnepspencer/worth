@@ -171,48 +171,34 @@ impl WorthQueryApplicationInvariantRule<Catalog> for Rule {
     type Scope = WorthQueryPreparedInvariantManagedIndex<Catalog, prefix::PrefixIndex>;
     type Refusal = ();
     type RefusalBinding = WorthQueryEmptyInvariantRefusal;
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
+    const USES_LEASE_BUDGET: bool = true;
     fn prepare_scope(
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Catalog>,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError> {
-        planner
-            .retain_managed_index(&self.index)
-            .map_err(WorthQueryApplicationInvariantError::from)
-    }
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Catalog>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Self::Scope, WorthQueryApplicationInvariantError>> {
-        Some(if budget.checkpoint(1) {
-            self.prepare_scope(planner).and_then(|prepared| {
+        let budget = planner.lease_budget();
+        if budget.checkpoint(1) {
+            (|| {
+                planner
+                    .retain_managed_index(&self.index)
+                    .map_err(WorthQueryApplicationInvariantError::from)
+            })()
+            .and_then(|prepared| {
                 self.lend(planner, &prepared, budget)?;
                 Ok(prepared)
             })
         } else {
             Err(WorthQueryApplicationInvariantError::Stopped)
-        })
+        }
     }
     fn evaluate(
         &self,
-        _: &WorthQueryApplicationInvariantContext<'_, '_, Catalog>,
-        _: &Self::Scope,
-    ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
-    {
-        Err(WorthQueryApplicationInvariantError::CheckedHookRequired)
-    }
-    fn evaluate_checked(
-        &self,
         context: &WorthQueryApplicationInvariantContext<'_, '_, Catalog>,
         scope: &Self::Scope,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>,
-    > {
-        Some(self.judge(context, scope, budget))
+    ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
+    {
+        let budget = context.lease_budget();
+        self.judge(context, scope, budget)
     }
 }
 fn execution(

@@ -1,13 +1,13 @@
 use super::{description_of, BoundedExport, BoundedFeature, RevisionSchema, SHARED_IDENTITY};
+use crate::application_program::PartitionedComputation;
 use crate::application_program::{
     ApplicationArtifactDependency, ApplicationArtifactRetention, ApplicationArtifactSuccession,
-    ApplicationComputationExecution, ApplicationComputationInput, ApplicationComputationPartition,
-    ApplicationComputationReuse, ApplicationComputationStopped, ApplicationDerivedArtifact,
-    ApplicationFeature, ApplicationFeatureSpec, ApplicationLocalityGranule,
-    ApplicationLocalityScope, ApplicationManagedComputation, ApplicationNoOutputGraph,
-    ApplicationProgramDefinition, ApplicationProgramOutputs, ApplicationRuleLeaf,
-    ApplicationSemanticChangeKind, ApplicationSemanticDiff, ApplicationSemanticFamily,
-    DeterminismContract, EquivalenceContractId,
+    ApplicationComputationInput, ApplicationComputationPartition, ApplicationComputationReuse,
+    ApplicationComputationStopped, ApplicationDerivedArtifact, ApplicationFeature,
+    ApplicationFeatureSpec, ApplicationLocalityGranule, ApplicationLocalityScope,
+    ApplicationManagedComputation, ApplicationNoOutputGraph, ApplicationProgramDefinition,
+    ApplicationProgramOutputs, ApplicationRuleLeaf, ApplicationSemanticChangeKind,
+    ApplicationSemanticDiff, ApplicationSemanticFamily, DeterminismContract, EquivalenceContractId,
 };
 
 struct MeaningLocality;
@@ -79,8 +79,7 @@ macro_rules! computation {
             type Reuse = $reuse;
             type Stopped = MeaningStopped;
             const IDENTITY: &'static str = "worth.query.tests.semantic-meaning-computation.v1";
-            const EXECUTION: ApplicationComputationExecution =
-                ApplicationComputationExecution::DeterministicPartitioned;
+            type Execution = PartitionedComputation;
             $(const DETERMINISM: DeterminismContract = $determinism;)?
         }
     };

@@ -3,6 +3,7 @@ pub(crate) use worth_query_testkit_certification_application_graph::facade::cert
 #[test]
 fn logical_rules_decisions_orbits_and_entity_root_count_share_actual_source_owners() {
     let world = install::<Logical>(6, &[(0, 1), (1, 0), (2, 3), (3, 2), (4, 5), (5, 4)]);
+    reading::assert_installed(&world);
     count(&world, 500);
     let first = checked(&world, 501, 0);
     assert_pair(&world, 0, 1, &first);
@@ -121,4 +122,14 @@ fn equal_logical_answer_does_not_lend_a_stale_physical_source_to_a_candidate() {
     drop(request);
     drop(principal);
     world.close();
+}
+
+#[test]
+fn an_installed_derived_edge_grant_cannot_read_its_component() {
+    assert_edges_only_refuses_component();
+}
+
+#[test]
+fn projected_census_retains_distinct_cohorts_with_the_same_carriers() {
+    query::assert_projected_census_retains_distinct_cohorts();
 }

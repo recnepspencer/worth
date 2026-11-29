@@ -11,7 +11,6 @@ use worth_query_execution::facade::application_invariants::WorthQueryApplication
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantRule;
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantScopePlanner;
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantVerdict;
-use worth_relational::facade::runtime::CustomInvariantLeaseBudget;
 
 pub const PREPARATION_UNITS: u64 = 3;
 pub const EVALUATION_UNITS: u64 = 5;
@@ -63,50 +62,34 @@ impl Contacts {
     }
 }
 
-pub struct AccountingRule {
-    pub checked: bool,
+pub struct AccountingRule<const CHECKED: bool> {
     pub work: bool,
     pub cancellation: Option<WorthQueryCancellationSource>,
     pub contacts: Contacts,
 }
-impl WorthQueryApplicationInvariantRule<HookSchema> for AccountingRule {
+impl<const CHECKED: bool> WorthQueryApplicationInvariantRule<HookSchema>
+    for AccountingRule<CHECKED>
+{
     type Refusal = ();
     type RefusalBinding =
         worth_query_execution::facade::application_invariants::WorthQueryEmptyInvariantRefusal;
     type Scope = ();
+    const USES_LEASE_BUDGET: bool = CHECKED;
     fn prepare_scope(
         &self,
-        _: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, HookSchema>,
+        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, HookSchema>,
     ) -> Result<(), WorthQueryApplicationInvariantError> {
-        self.contacts.ordinary.fetch_add(1, Ordering::SeqCst);
-        for _ in 0..if self.work { PREPARATION_UNITS } else { 0 } {
-            self.contacts.visits.fetch_add(1, Ordering::SeqCst);
+        if !CHECKED {
+            self.contacts.ordinary.fetch_add(1, Ordering::SeqCst);
+            for _ in 0..if self.work { PREPARATION_UNITS } else { 0 } {
+                self.contacts.visits.fetch_add(1, Ordering::SeqCst);
+            }
+            return Ok(());
         }
-        Ok(())
-    }
-    fn evaluate(
-        &self,
-        _: &WorthQueryApplicationInvariantContext<'_, '_, HookSchema>,
-        _: &(),
-    ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
-    {
-        self.contacts.ordinary.fetch_add(1, Ordering::SeqCst);
-        for _ in 0..if self.work { EVALUATION_UNITS } else { 0 } {
-            self.contacts.visits.fetch_add(1, Ordering::SeqCst);
-        }
-        Ok(WorthQueryApplicationInvariantVerdict::Pass)
-    }
-    fn supports_checked_preparation(&self) -> bool {
-        self.checked
-    }
-    fn prepare_scope_checked(
-        &self,
-        _: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, HookSchema>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<(), WorthQueryApplicationInvariantError>> {
+        let budget = planner.lease_budget();
         self.contacts.preparation.fetch_add(1, Ordering::SeqCst);
         if !budget.checkpoint(0) {
-            return Some(Err(WorthQueryApplicationInvariantError::Stopped));
+            return Err(WorthQueryApplicationInvariantError::Stopped);
         }
         if self.contacts.armed.load(Ordering::SeqCst)
             && let Some(source) = &self.cancellation
@@ -114,34 +97,40 @@ impl WorthQueryApplicationInvariantRule<HookSchema> for AccountingRule {
             source.cancel();
         }
         if !budget.checkpoint(0) {
-            return Some(Err(WorthQueryApplicationInvariantError::Stopped));
+            return Err(WorthQueryApplicationInvariantError::Stopped);
         }
         for _ in 0..if self.work { PREPARATION_UNITS } else { 0 } {
             if !budget.checkpoint(1) {
-                return Some(Err(WorthQueryApplicationInvariantError::Stopped));
+                return Err(WorthQueryApplicationInvariantError::Stopped);
             }
             self.contacts.visits.fetch_add(1, Ordering::SeqCst);
         }
-        Some(Ok(()))
+        Ok(())
     }
-    fn evaluate_checked(
+    fn evaluate(
         &self,
-        _: &WorthQueryApplicationInvariantContext<'_, '_, HookSchema>,
+        context: &WorthQueryApplicationInvariantContext<'_, '_, HookSchema>,
         _: &(),
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>,
-    > {
+    ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
+    {
+        if !CHECKED {
+            self.contacts.ordinary.fetch_add(1, Ordering::SeqCst);
+            for _ in 0..if self.work { EVALUATION_UNITS } else { 0 } {
+                self.contacts.visits.fetch_add(1, Ordering::SeqCst);
+            }
+            return Ok(WorthQueryApplicationInvariantVerdict::Pass);
+        }
+        let budget = context.lease_budget();
         self.contacts.evaluation.fetch_add(1, Ordering::SeqCst);
         if !budget.checkpoint(0) {
-            return Some(Err(WorthQueryApplicationInvariantError::Stopped));
+            return Err(WorthQueryApplicationInvariantError::Stopped);
         }
         for _ in 0..if self.work { EVALUATION_UNITS } else { 0 } {
             if !budget.checkpoint(1) {
-                return Some(Err(WorthQueryApplicationInvariantError::Stopped));
+                return Err(WorthQueryApplicationInvariantError::Stopped);
             }
             self.contacts.visits.fetch_add(1, Ordering::SeqCst);
         }
-        Some(Ok(WorthQueryApplicationInvariantVerdict::Pass))
+        Ok(WorthQueryApplicationInvariantVerdict::Pass)
     }
 }

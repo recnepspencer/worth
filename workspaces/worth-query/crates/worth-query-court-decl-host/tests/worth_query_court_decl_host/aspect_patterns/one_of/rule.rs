@@ -65,44 +65,24 @@ impl WorthQueryApplicationInvariantRule<Schema> for Rule {
     type Refusal = Refusal;
     type RefusalBinding = RefusalBinding;
     type Scope = Vec<WorthQueryApplicationInvariantEntity<Schema, Record>>;
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Schema>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Self::Scope, WorthQueryApplicationInvariantError<Refusal>>> {
-        Some(self.prepare(planner, budget))
-    }
-    fn evaluate_checked(
-        &self,
-        context: &WorthQueryApplicationInvariantContext<'_, '_, Schema>,
-        scope: &Self::Scope,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<
-            WorthQueryApplicationInvariantVerdict<Refusal>,
-            WorthQueryApplicationInvariantError<Refusal>,
-        >,
-    > {
-        Some(self.check(context, scope, budget))
-    }
+    const USES_LEASE_BUDGET: bool = true;
     fn prepare_scope(
         &self,
-        _: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Schema>,
+        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Schema>,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError<Refusal>> {
-        Err(WorthQueryApplicationInvariantError::CheckedHookRequired)
+        let budget = planner.lease_budget();
+        self.prepare(planner, budget)
     }
     fn evaluate(
         &self,
-        _: &WorthQueryApplicationInvariantContext<'_, '_, Schema>,
-        _: &Self::Scope,
+        context: &WorthQueryApplicationInvariantContext<'_, '_, Schema>,
+        scope: &Self::Scope,
     ) -> Result<
         WorthQueryApplicationInvariantVerdict<Refusal>,
         WorthQueryApplicationInvariantError<Refusal>,
     > {
-        Err(WorthQueryApplicationInvariantError::CheckedHookRequired)
+        let budget = context.lease_budget();
+        self.check(context, scope, budget)
     }
 }
 impl Rule {
@@ -230,6 +210,30 @@ impl Rule {
                     Refusal::Membership { subject, present },
                 ));
             }
+            let invalid = |_| {
+                WorthQueryInvariantAccessDenial::new(
+                    WorthQueryInvariantAccessDenialKind::InvalidValue,
+                    "installed record pattern",
+                )
+            };
+            let fragment = proposed.fragment(PatternModel).map_err(invalid)?;
+            let mut work = |_, _| Ok(());
+            let row = fragment.one_of(root, Meaning, &mut work).map_err(invalid)?;
+            let observed = match row {
+                MeaningRow::First(row) => [Some(row.first_value), None, None, None],
+                MeaningRow::Second(row) => [
+                    None,
+                    Some(row.second_value),
+                    Some(row.second_required),
+                    None,
+                ],
+                MeaningRow::Third(row) => [None, None, None, Some(row.third_value)],
+            };
+            assert_eq!(observed, values);
+            let identity = fragment
+                .record(root, Identity, &mut work)
+                .map_err(invalid)?;
+            assert_eq!(Some(identity.key), proposed.field(&self.key, root)?);
         }
         Ok(WorthQueryApplicationInvariantVerdict::Pass)
     }

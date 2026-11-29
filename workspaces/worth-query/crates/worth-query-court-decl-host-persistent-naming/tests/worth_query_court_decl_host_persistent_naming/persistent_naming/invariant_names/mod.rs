@@ -11,7 +11,9 @@ use super::outputs::MemberCut;
 use super::*;
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
-use worth_query_decl::facade::application_naming::{RecordedNameBirth, WorthQueryName};
+use worth_query_decl::facade::application_naming::{
+    NameSelection, RecordedNameBirth, ResolvedName, WorthQueryName,
+};
 use worth_query_host::facade::application_invariants::{
     WorthQueryApplicationInvariantContext, WorthQueryApplicationInvariantEntity,
     WorthQueryApplicationInvariantEntityBinding, WorthQueryApplicationInvariantError,
@@ -275,9 +277,32 @@ impl Rule {
         let name = proposed.name_of(member);
         let birth = name.as_ref().ok().map(|name| proposed.birth_of(name));
         let committed_birth = name.as_ref().ok().map(|name| committed.birth_of(name));
+        if let (
+            Ok(held),
+            Some(Ok(_)),
+            Some(Err(WorthQueryInvariantNameDenial::Read(
+                worth_query_host::facade::application_naming::ExecutionNameReadDenial::UnknownName,
+            ))),
+        ) = (&name, &birth, &committed_birth)
+        {
+            let Ok(ResolvedName::Exact(resolved)) =
+                proposed.resolve(&self.member, held, &NameSelection::Exact)?
+            else {
+                panic!("the proposed view must resolve its own newly named live member");
+            };
+            assert_eq!(resolved.entity_id(), member.entity_id());
+        }
         let committed = committed
             .reobserve_entity(&self.member, member)?
-            .map(|before| committed.name_of(&before));
+            .map(|before| {
+                let held = committed.name_of(&before)?;
+                let resolved = committed.resolve(&self.member, &held, &NameSelection::Exact)?;
+                let Ok(ResolvedName::Exact(resolved)) = resolved else {
+                    panic!("a named live committed member must resolve exactly");
+                };
+                assert_eq!(resolved.entity_id(), before.entity_id());
+                Ok(held)
+            });
         Ok(Seen::Member {
             phase,
             key,

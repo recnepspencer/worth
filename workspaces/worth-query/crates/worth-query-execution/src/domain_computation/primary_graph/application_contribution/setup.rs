@@ -4,6 +4,7 @@ mod derived_relation;
 mod feature;
 mod managed_index;
 mod producer;
+mod reading;
 pub use managed_index::WorthQueryManagedIndexProviderRegistration;
 mod resource;
 
@@ -46,6 +47,7 @@ where
     conditionals: &'a mut PendingConditionalRegistry<Schema>,
     managed_indexes:
         &'a mut super::super::application_query::managed_index::ManagedIndexProviderCatalog<Schema>,
+    readings: &'a mut super::super::ordinary_read::WorthQueryReadingTable,
     resources:
         &'a mut super::super::application_resource::installation::PendingResourceRegistry<Schema>,
 }
@@ -60,6 +62,7 @@ impl<'a, Schema: ApplicationSchema> WorthQueryApplicationContributionSetup<'a, S
         conditionals: &'a mut PendingConditionalRegistry<Schema>,
         resources: &'a mut super::super::application_resource::installation::PendingResourceRegistry<Schema>,
         managed_indexes: &'a mut super::super::application_query::managed_index::ManagedIndexProviderCatalog<Schema>,
+        readings: &'a mut super::super::ordinary_read::WorthQueryReadingTable,
     ) -> Self {
         Self {
             installed_schema,
@@ -70,6 +73,7 @@ impl<'a, Schema: ApplicationSchema> WorthQueryApplicationContributionSetup<'a, S
             conditionals,
             resources,
             managed_indexes,
+            readings,
         }
     }
 
@@ -88,6 +92,26 @@ impl<'a, Schema: ApplicationSchema> WorthQueryApplicationContributionSetup<'a, S
         )
     }
 
+    /// Installs a serial owner for a declared serial computation.
+    ///
+    /// ```compile_fail,E0271
+    /// use worth_query_declaration::facade::{
+    ///     application_program::{ApplicationFeature, ApplicationManagedComputation, PartitionedComputation},
+    ///     application_schema::ApplicationSchema,
+    /// };
+    /// use worth_query_execution::facade::application_contribution::{
+    ///     WorthQueryApplicationContributionSetup, WorthQueryManagedComputationOwner,
+    /// };
+    /// fn wrong_mode<S, F, C, O>(setup: &mut WorthQueryApplicationContributionSetup<'_, S>, owner: O)
+    /// where
+    ///     S: ApplicationSchema,
+    ///     F: ApplicationFeature<S>,
+    ///     C: ApplicationManagedComputation<S, F, Execution = PartitionedComputation>,
+    ///     O: WorthQueryManagedComputationOwner<S, F, C>,
+    /// {
+    ///     let _ = setup.computation::<F, C, O>(owner);
+    /// }
+    /// ```
     pub fn computation<Feature, Computation, Owner>(
         &mut self,
         owner: Owner,
@@ -101,13 +125,12 @@ impl<'a, Schema: ApplicationSchema> WorthQueryApplicationContributionSetup<'a, S
             worth_query_declaration::facade::application_program::ApplicationManagedComputation<
                 Schema,
                 Feature,
+                Execution = worth_query_declaration::facade::application_program::SerialComputation,
             >,
         Owner: super::WorthQueryManagedComputationOwner<Schema, Feature, Computation>,
     {
         self.handlers
-            .record_computation_owner::<Feature, Computation>(
-                worth_query_declaration::facade::application_program::ApplicationComputationExecution::Deterministic,
-            )?;
+            .record_computation_owner::<Feature, Computation>()?;
         Ok(super::WorthQueryInstalledManagedComputation::new(owner))
     }
 
@@ -125,17 +148,12 @@ impl<'a, Schema: ApplicationSchema> WorthQueryApplicationContributionSetup<'a, S
             worth_query_declaration::facade::application_program::ApplicationManagedComputation<
                 Schema,
                 Feature,
+                Execution = worth_query_declaration::facade::application_program::PartitionedComputation,
             >,
         Owner: super::WorthQueryPartitionedComputationOwner<Schema, Feature, Computation>,
-    {
-        if Computation::EXECUTION != worth_query_declaration::facade::application_program::ApplicationComputationExecution::DeterministicPartitioned {
-            return Err(WorthQueryPrimaryGraphInstallationDenial::new(
-                WorthQueryPrimaryGraphInstallationDenialKind::ManagedComputationOwnerBindingMismatch,
-                Computation::IDENTITY,
-            ));
-        }
+{
         self.handlers
-            .record_computation_owner::<Feature, Computation>(Computation::EXECUTION)?;
+            .record_computation_owner::<Feature, Computation>()?;
         let retention = if self.producers.retain_computation_of::<Owner::Operation>() {
             super::ComputationRetention::ProducerOperation
         } else {

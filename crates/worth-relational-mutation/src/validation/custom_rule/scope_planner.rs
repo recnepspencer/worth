@@ -14,6 +14,7 @@ use crate::contracts::validation::data::custom_rule::touched_scope::planned_reco
 use crate::contracts::validation::data::custom_rule::touched_scope::TouchedStructuralSet;
 use std::sync::Arc;
 
+mod budget;
 pub mod claim_nested;
 pub mod relation_endpoints;
 
@@ -313,20 +314,6 @@ impl<'runtime> CustomInvariantScopePlanner<'runtime> {
             work,
             proposal_identity: observation.proposal_identity().cloned(),
         }
-    }
-
-    /// Retains encoded preparation causes under the original validation meter.
-    pub fn refusal_budget(&self) -> &dyn super::CustomInvariantLeaseBudget {
-        &self.work
-    }
-
-    /// Checks the original request without charging work or opening a scope.
-    pub fn check_live(&self) -> Result<(), super::CustomInvariantInterruption> {
-        crate::contracts::validation::custom_rule::interruption::check_live(self.execution)
-    }
-
-    pub fn read_budget(&self) -> super::CustomInvariantReadBudget<'_> {
-        super::CustomInvariantReadBudget::new(self.execution, &self.work)
     }
 
     pub fn observation_kind(&self) -> InvariantObservationKind {

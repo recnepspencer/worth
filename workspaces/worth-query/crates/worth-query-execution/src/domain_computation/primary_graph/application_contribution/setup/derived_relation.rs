@@ -43,6 +43,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationContributionSetup<'_, Schem
             Schema,
             Feature,
             Partition = ApplicationDerivedRelationCountPartition,
+            Execution = PartitionedComputation,
         >,
         <Collection::Computation as ApplicationManagedComputation<Schema, Feature>>::Input:
             ApplicationComputationInput<Value = WorthQueryInvariantEntityIdentity<Schema, From>>,

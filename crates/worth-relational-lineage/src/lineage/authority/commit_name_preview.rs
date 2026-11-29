@@ -73,6 +73,10 @@ pub struct PendingCommitNames {
 }
 
 impl PendingCommitNames {
+    pub fn changes_record_names(&self) -> bool {
+        !self.records.is_empty()
+    }
+
     /// What the commit does to `record`'s name; `None` leaves it as committed.
     ///
     /// Complexity: O(log r) in the commit's r named records.

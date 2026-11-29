@@ -18,6 +18,7 @@ pub trait LawPolicy: Clone + std::fmt::Debug + Send + Sync + 'static {
     const DERIVED_RELATIONS: bool = false;
     const LOGICAL_RELATIONS: bool = false;
     const LOGICAL_CENSUS: bool = true;
+    const LOGICAL_COMPONENT_READ: bool = true;
     fn logical_read_observer() -> Option<
         std::sync::Arc<
             dyn Fn(

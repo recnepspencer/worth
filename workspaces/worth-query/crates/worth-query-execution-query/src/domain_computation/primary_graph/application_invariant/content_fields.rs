@@ -1,7 +1,10 @@
 //! Installed content field metadata, lowered once alongside each rule.
 use std::collections::BTreeMap;
 use worth_foundational::facade::AspectFieldLocator;
-use worth_query_declaration::facade::application_schema::ApplicationFieldBindingLocus;
+use worth_query_declaration::facade::application_schema::{
+    ApplicationFieldBindingLocus, ApplicationFieldBindingOwnerKind as Owner,
+    ApplicationFieldPresence as Presence,
+};
 use worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog;
 use worth_relational::facade::identity::KindId;
 
@@ -17,16 +20,48 @@ impl InvariantContentFields {
         let fields = bindings
             .bindings()
             .filter_map(|binding| {
-                binding.content_format()?;
                 let locus = binding.locus();
-                let field = layout.field(locus.entity(), locus.aspect(), locus.field())?;
+                let (kind, locator, absence, presence) = match locus.owner_kind() {
+                    Owner::Entity => {
+                        let field = layout.field(locus.entity(), locus.aspect(), locus.field())?;
+                        let contract = layout
+                            .aspect_contract(locus.entity(), field.locator.aspect().aspect_key())?;
+                        let presence = if layout.field_is_optional(locus.entity(), &field.locator) {
+                            Presence::Optional
+                        } else {
+                            Presence::Required
+                        };
+                        (
+                            field.entity_kind,
+                            &field.locator,
+                            contract.absence(),
+                            presence,
+                        )
+                    }
+                    Owner::Relation => {
+                        let relation = layout.relation(locus.entity())?;
+                        let locator = layout.relation_field_locator(
+                            locus.entity(),
+                            locus.aspect(),
+                            locus.field(),
+                        )?;
+                        let contract =
+                            layout.relation_aspect_contract(locus.entity(), locus.aspect())?;
+                        (
+                            relation.kind,
+                            locator,
+                            contract.absence(),
+                            Presence::Required,
+                        )
+                    }
+                };
                 Some((
                     locus.clone(),
                     InvariantContentField {
-                        kind: field.entity_kind,
-                        locator: field.locator.clone(),
-                        aspect_absence: layout.aspect_contract(locus.entity(), field.locator.aspect().aspect_key())?.absence(),
-                        presence: if layout.field_is_optional(locus.entity(), &field.locator) { worth_query_declaration::facade::application_schema::ApplicationFieldPresence::Optional } else { worth_query_declaration::facade::application_schema::ApplicationFieldPresence::Required },
+                        kind,
+                        locator: locator.clone(),
+                        aspect_absence: absence,
+                        presence,
                     },
                 ))
             })

@@ -34,8 +34,14 @@ use crate::domain_computation::primary_graph::{
     WorthQueryInvariantProjectionTraversalDenial, WorthQueryInvariantRelation,
 };
 
-impl<'reader, 'runtime, Schema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'reader, 'runtime, Schema, Operation>
+impl<'reader, 'runtime, Schema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<
+        'reader,
+        'runtime,
+        Schema,
+        Operation,
+        MUTABLE,
+    >
 where
     Schema: ApplicationSchema,
 {
@@ -189,26 +195,6 @@ where
             .require_field(identity.native_identity(), field.identity())
     }
 
-    /// Admits `identity` as a mutation target, as [`Self::mutation_target`]
-    /// does, and records the pre-image of each field of it the operation
-    /// declares both writable and readable (see
-    /// [`native_decision::NativeDecision::observe_declared_writes`]).
-    pub(in crate::domain_computation::primary_graph::invariant_projection) fn decision_write_target<
-        Entity,
-    >(
-        &mut self,
-        identity: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
-    ) -> Result<
-        crate::domain_computation::primary_graph::WorthQueryInvariantMutationTarget<Schema, Entity>,
-        WorthQueryInvariantProjectionTraversalDenial,
-    > {
-        let target = self.admitted_mutation_target(identity)?;
-        self.native_decision()
-            .observe_declared_writes(identity.native_identity())
-            .map_err(|denial| decision_traversal_denial(&denial))?;
-        Ok(target)
-    }
-
     pub fn require_decision_relation<Relation, From, To>(
         &mut self,
         relation: ApplicationRelationRef<Schema, Relation, From, To>,
@@ -248,6 +234,27 @@ where
         target: &ApplicationOperationDecisionReadTarget,
     ) -> Result<(), WorthQueryInvariantDecisionPlanDenial> {
         native_decision::admit_target(self.admitted_contracts.as_deref(), target)
+    }
+}
+
+impl<Schema: ApplicationSchema, Operation>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+{
+    /// Issue a target and record the pre-images of its declared readable writes.
+    pub(in crate::domain_computation::primary_graph::invariant_projection) fn decision_write_target<
+        Entity,
+    >(
+        &mut self,
+        identity: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
+    ) -> Result<
+        crate::domain_computation::primary_graph::WorthQueryInvariantMutationTarget<Schema, Entity>,
+        WorthQueryInvariantProjectionTraversalDenial,
+    > {
+        let target = self.admitted_mutation_target(identity)?;
+        self.native_decision()
+            .observe_declared_writes(identity.native_identity())
+            .map_err(|denial| decision_traversal_denial(&denial))?;
+        Ok(target)
     }
 }
 

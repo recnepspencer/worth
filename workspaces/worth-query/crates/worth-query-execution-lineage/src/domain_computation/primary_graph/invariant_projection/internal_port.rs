@@ -1,4 +1,4 @@
-//! Crate-boundary internal ports for `WorthQueryApplicationInvariantProjectionAuthority`
+//! Crate-boundary internal ports for `WorthQueryApplicationProjectionAuthority`
 //! lifecycle/snapshot access and `WorthQueryApplicationInvariantProjectionSnapshot`.
 //! Never exported on `worth-query-execution::facade` or Host.
 
@@ -17,9 +17,9 @@ use super::operation_reader::{
     DecisionReads, WorthQueryApplicationOperationInvariantProjectionReader,
 };
 use super::{
-    ConsumedOutputEvidence, WorthQueryApplicationInvariantProjectionAuthority,
-    WorthQueryApplicationInvariantProjectionReader,
-    WorthQueryApplicationInvariantProjectionSnapshot, WorthQueryRealizedProjectionScope,
+    ConsumedOutputEvidence, WorthQueryApplicationInvariantProjectionReader,
+    WorthQueryApplicationInvariantProjectionSnapshot, WorthQueryApplicationProjectionAuthority,
+    WorthQueryRealizedProjectionScope,
 };
 use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity;
 use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::RetainedSourceFacts;
@@ -82,7 +82,7 @@ pub trait ApplicationInvariantProjectionAuthorityInternalPort<Schema: Applicatio
 }
 
 impl<Schema: ApplicationSchema> ApplicationInvariantProjectionAuthorityInternalPort<Schema>
-    for WorthQueryApplicationInvariantProjectionAuthority<Schema>
+    for WorthQueryApplicationProjectionAuthority<Schema>
 {
     fn from_installation_parts(
         installed_operations: Arc<InstalledOperationCatalog>,

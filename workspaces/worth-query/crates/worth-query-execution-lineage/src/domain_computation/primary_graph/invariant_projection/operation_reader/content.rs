@@ -10,7 +10,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 use worth_query_installation::facade::ApplicationSchema;
 
-impl<S: ApplicationSchema, O> Reader<'_, '_, S, O> {
+impl<S: ApplicationSchema, O, const MUTABLE: bool> Reader<'_, '_, S, O, MUTABLE> {
     pub fn decision_content<E, F, C>(
         &mut self,
         identity: &WorthQueryInvariantEntityIdentity<S, E>,

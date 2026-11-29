@@ -1,12 +1,12 @@
 //! Retire the invariant authority's original graph source through that owner.
-use super::WorthQueryApplicationInvariantProjectionAuthority;
+use super::WorthQueryApplicationProjectionAuthority;
 use crate::domain_computation::primary_graph::{
     WorthQueryHomeRetirementDenial, WorthQueryOperationHomeRetirementProgress,
 };
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::runtime::RelationalRuntime;
 
-impl<Schema> WorthQueryApplicationInvariantProjectionAuthority<Schema> {
+impl<Schema> WorthQueryApplicationProjectionAuthority<Schema> {
     pub(crate) fn preflight_home_retirement(
         &self,
         request: &ExecutionRequest<'_, '_>,

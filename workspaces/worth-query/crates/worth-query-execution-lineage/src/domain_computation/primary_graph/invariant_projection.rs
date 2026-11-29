@@ -114,24 +114,9 @@ pub use realized_scope::WorthQueryRealizedProjectionScope;
 static NEXT_INVARIANT_PROJECTION_AUTHORITY: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(1);
 
-/// Installation-minted authority for domain invariant projection.
-///
-/// The application composition root may retain this while it owns the
-/// move-only primary-graph bootstrap. Ordinary consumers cannot construct it
-/// from runtime identities or application admissions.
-pub struct WorthQueryApplicationInvariantProjectionAuthority<Schema> {
-    installed_operations: Arc<worth_query_installation::facade::InstalledOperationCatalog>,
-    graph: WorthQueryPrimaryGraphIntegrationHandle,
-    layout: Arc<WorthQueryPrimaryGraphLayout>,
-    runtime_authority: WorthQueryRuntimeAuthorityIdentity,
-    binding_identity: ApplicationSchemaBindingIdentity,
-    entity_resolution: WorthQueryInstalledEntityResolutionContext,
-    authority_identity: u64,
-    value_bindings:
-        worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog,
-    program_activation: Option<super::program_occurrence::WorthQueryProgramActivationCell>,
-    _schema: PhantomData<fn() -> Schema>,
-}
+pub use super::ordinary_read::projection::WorthQueryApplicationProjectionAuthority;
+#[deprecated(note = "Use WorthQueryApplicationProjectionAuthority")]
+pub use super::ordinary_read::projection::WorthQueryApplicationProjectionAuthority as WorthQueryApplicationInvariantProjectionAuthority;
 
 /// A retained read of the main branch at one version, kept after an invariant
 /// projection completes.
@@ -178,7 +163,7 @@ pub struct WorthQueryInvariantMutationTarget<Schema, Entity> {
     _marker: PhantomData<fn() -> (Schema, Entity)>,
 }
 
-impl<Schema> WorthQueryApplicationInvariantProjectionAuthority<Schema>
+impl<Schema> WorthQueryApplicationProjectionAuthority<Schema>
 where
     Schema: ApplicationSchema,
 {

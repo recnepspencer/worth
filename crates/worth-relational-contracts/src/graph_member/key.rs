@@ -30,6 +30,39 @@ impl From<EntityId> for NativeMemberKey {
 }
 
 impl NativeMemberKey {
+    /// Bytes retained by a projected coordinate, including both shared allocations.
+    pub fn projected_storage_bytes(
+        domain: &ProjectedMemberDomainIdentity,
+        case: &str,
+    ) -> Option<u64> {
+        use projected_storage::ProjectedMemberStorageOwnerPort as _;
+        let coordinate =
+            std::mem::size_of::<ProjectedMemberCoordinate>() + 2 * std::mem::size_of::<usize>();
+        let bytes = domain
+            .owned_bytes()
+            .checked_add(case.len())?
+            .checked_add(coordinate)?;
+        u64::try_from(bytes)
+            .ok()?
+            .checked_add(ProjectedMemberStorage::control_bytes()?)
+    }
+
+    /// Construct a descriptive key from already-admitted storage. The key grants no observation authority.
+    pub fn projected_key(
+        domain: &ProjectedMemberDomainIdentity,
+        carrier: EntityId,
+        case: &str,
+    ) -> Self {
+        Self::Projected(
+            std::sync::Arc::new(ProjectedMemberCoordinate {
+                domain: domain.clone(),
+                carrier,
+                case: case.to_owned(),
+            })
+            .into(),
+        )
+    }
+
     pub const fn entity(&self) -> Option<EntityId> {
         match self {
             Self::Entity(entity) => Some(*entity),

@@ -1,7 +1,7 @@
 //! Native parent presence certifies the selected case before any row decoding.
 
-use super::read::{decode_record, Readable};
-use super::{FragmentDenial, ObservedEntity, Reading};
+use super::read::{decode_record, Readable, RecordReadPort};
+use super::FragmentDenial;
 use std::collections::BTreeMap;
 use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::application_schema::fragment::{
@@ -12,9 +12,8 @@ use worth_query_declaration::facade::application_schema::fragment::{
 type Selected<'a> = Option<(&'a AspectDefinition, BTreeMap<String, AspectValue>)>;
 
 fn observe_group<'a>(
-    access: &mut Reading<'_>,
+    access: &mut dyn RecordReadPort,
     fragment: &'a FragmentDefinition,
-    target: &super::ErasedObserved,
     entity: std::any::TypeId,
     entity_name: &'static str,
     group: &GroupDefinition,
@@ -28,7 +27,7 @@ fn observe_group<'a>(
                 member: case.name(),
             },
         )?;
-        if let Some(raw) = access.port.record(target, aspect)? {
+        if let Some(raw) = access.record(aspect)? {
             present.push(aspect.path().to_owned());
             if selected.is_none() {
                 selected = Some((aspect, raw));
@@ -46,9 +45,8 @@ fn observe_group<'a>(
 }
 
 fn read_group<Set, G, E>(
-    access: &mut Reading<'_>,
+    access: &mut dyn RecordReadPort,
     fragment: &FragmentDefinition,
-    target: &ObservedEntity<E>,
     work: &mut Set::Work<'_>,
 ) -> Result<Option<G::Row>, FragmentDenial>
 where
@@ -66,7 +64,6 @@ where
     let Some((aspect, raw)) = observe_group(
         access,
         fragment,
-        &target.erased,
         crate::equality_type_id::EqualityTypeId::of::<E>().into_external(),
         E::NAME,
         group,
@@ -75,18 +72,16 @@ where
         return Ok(None);
     };
     let mut decoded = None;
-    access
-        .port
-        .with_decode_admission(aspect.path(), &mut |admission| {
-            decoded = Some(G::Cases::decode(
-                aspect.meaning(),
-                &raw,
-                aspect.path(),
-                work,
-                admission,
-            )?);
-            Ok(())
-        })?;
+    access.with_decode_admission(aspect.path(), &mut |admission| {
+        decoded = Some(G::Cases::decode(
+            aspect.meaning(),
+            &raw,
+            aspect.path(),
+            work,
+            admission,
+        )?);
+        Ok(())
+    })?;
     Ok(Some(decoded.expect(
         "the original owner invokes its decode loan exactly once",
     )))
@@ -103,12 +98,11 @@ macro_rules! group_read {
         {
             type Output = $output;
             fn read(
-                access: &mut Reading<'_>,
+                access: &mut dyn RecordReadPort,
                 fragment: &FragmentDefinition,
-                target: &ObservedEntity<E>,
                 work: &mut Set::Work<'_>,
             ) -> Result<Self::Output, FragmentDenial> {
-                let value = read_group::<Set, G, E>(access, fragment, target, work)?;
+                let value = read_group::<Set, G, E>(access, fragment, work)?;
                 ($finish)(value)
             }
         }
@@ -134,9 +128,8 @@ macro_rules! case_read {
         {
             type Output = Option<A::Row>;
             fn read(
-                access: &mut Reading<'_>,
+                access: &mut dyn RecordReadPort,
                 fragment: &FragmentDefinition,
-                target: &ObservedEntity<E>,
                 work: &mut Set::Work<'_>,
             ) -> Result<Self::Output, FragmentDenial> {
                 let group =
@@ -149,7 +142,6 @@ macro_rules! case_read {
                 let Some((aspect, raw)) = observe_group(
                     access,
                     fragment,
-                    &target.erased,
                     crate::equality_type_id::EqualityTypeId::of::<E>().into_external(),
                     E::NAME,
                     group,

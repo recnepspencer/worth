@@ -63,12 +63,14 @@ fn malformed_roots_are_refused() {
 
 #[test]
 fn a_root_too_long_for_its_longest_role_is_refused() {
-    let fits = "r".repeat(MAXIMUM_APPLICATION_IDENTITY_BYTES - 1 - "idempotency".len());
+    let fits = "r".repeat(
+        MAXIMUM_APPLICATION_IDENTITY_BYTES - 1 - ApplicationIdentityRole::longest_segment(),
+    );
     let fits: &'static str = Box::leak(fits.into_boxed_str());
     assert_eq!(
         ApplicationIdentityNamespace::new(fits)
             .unwrap()
-            .idempotency()
+            .output_family()
             .len(),
         MAXIMUM_APPLICATION_IDENTITY_BYTES
     );

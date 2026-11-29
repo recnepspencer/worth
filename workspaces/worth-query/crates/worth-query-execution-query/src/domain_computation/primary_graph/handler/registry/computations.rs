@@ -20,13 +20,9 @@ pub struct ManagedComputationExpectation {
 }
 
 impl<Schema: ApplicationSchema> PendingMutationHandlerRegistry<Schema> {
-    /// Records the one owner of a managed computation. `binding` is the
-    /// execution posture the owner's binding serves: the declared posture must
-    /// be that one. A declared equivalence predicate is refused because no
-    /// installed predicate is visible here.
+    /// Records the one owner of a computation after its typed setup.
     pub fn record_computation_owner<Feature, Computation>(
         &mut self,
-        binding: ApplicationComputationExecution,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial>
     where
         Feature: worth_query_declaration::facade::application_program::ApplicationFeature<Schema>,
@@ -36,12 +32,6 @@ impl<Schema: ApplicationSchema> PendingMutationHandlerRegistry<Schema> {
                 Feature,
             >,
     {
-        if Computation::EXECUTION != binding {
-            return Err(denial(
-                DenialKind::ManagedComputationOwnerBindingMismatch,
-                Computation::IDENTITY,
-            ));
-        }
         if let DeterminismContract::ContractEquivalent(_) = Computation::DETERMINISM {
             return Err(denial(
                 DenialKind::ManagedComputationEquivalenceUnavailable,

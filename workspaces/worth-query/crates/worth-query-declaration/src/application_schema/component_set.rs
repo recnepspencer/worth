@@ -1,5 +1,5 @@
 //! Descriptive component-set meaning; installation owns its graph binding.
-use crate::archive_decode_authority::{ArchiveDecodeAuthority, ARCHIVE_DECODE};
+use crate::archive_decode_authority::ArchiveDecodeAuthority;
 use std::marker::PhantomData;
 
 use super::{ApplicationEntityRef, ApplicationRelationRef};
@@ -24,10 +24,8 @@ pub struct WorthQueryPortableApplicationComponentSetParts {
 impl ApplicationComponentSetMeaning {
     pub fn from_untrusted_parts(
         _: ArchiveDecodeAuthority,
-        mut parts: WorthQueryPortableApplicationComponentSetParts,
+        parts: WorthQueryPortableApplicationComponentSetParts,
     ) -> Self {
-        parts.relations.sort();
-        parts.relations.dedup();
         Self {
             name: parts.name,
             member: parts.member,
@@ -43,16 +41,23 @@ impl ApplicationComponentSetMeaning {
     pub fn relations(&self) -> &[String] {
         &self.relations
     }
+    pub fn has_canonical_roster(&self) -> bool {
+        self.relations.windows(2).all(|pair| pair[0] < pair[1])
+    }
 }
 
 /// A name selected by a schema, never permission to inspect its members.
-pub struct ApplicationComponentSetRef<Schema, Set, Entity> {
+pub struct ApplicationComponentSetRef<Schema, Set, Member, Space = Stored<Member>> {
     name: &'static str,
     member: super::ApplicationGraphMemberSelector<'static>,
-    _marker: PhantomData<fn() -> (Schema, Set, Entity)>,
+    _marker: PhantomData<fn() -> (Schema, Set, Member, Space)>,
 }
-impl<Schema, Set, Entity> Copy for ApplicationComponentSetRef<Schema, Set, Entity> {}
-impl<Schema, Set, Entity> Clone for ApplicationComponentSetRef<Schema, Set, Entity> {
+
+pub struct Stored<Entity>(PhantomData<fn() -> Entity>);
+pub struct Projected<Domain>(PhantomData<fn() -> Domain>);
+
+impl<S, Set, M, Space> Copy for ApplicationComponentSetRef<S, Set, M, Space> {}
+impl<S, Set, M, Space> Clone for ApplicationComponentSetRef<S, Set, M, Space> {
     fn clone(&self) -> Self {
         *self
     }
@@ -69,6 +74,9 @@ impl<Schema, Set, Entity> ApplicationComponentSetRef<Schema, Set, Entity> {
             _marker: PhantomData,
         }
     }
+}
+
+impl<S, Set, M, Space> ApplicationComponentSetRef<S, Set, M, Space> {
     pub const fn name(&self) -> &'static str {
         self.name
     }
@@ -78,9 +86,12 @@ impl<Schema, Set, Entity> ApplicationComponentSetRef<Schema, Set, Entity> {
     pub const fn member_selector(&self) -> super::ApplicationGraphMemberSelector<'static> {
         self.member
     }
+}
+
+impl<S, Set, D> ApplicationComponentSetRef<S, Set, D, Projected<D>> {
     pub const fn projected<Carrier>(
         name: &'static str,
-        domain: super::ApplicationProjectedMemberDomainRef<Schema, Entity, Carrier>,
+        domain: super::ApplicationProjectedMemberDomainRef<S, D, Carrier>,
     ) -> Self {
         Self {
             name,
@@ -109,14 +120,13 @@ impl<Schema, Set, Entity> ApplicationComponentSetDefinition<Schema, Set, Entity>
         self.relations.push(relation.name().to_owned());
         self
     }
-    pub(crate) fn into_meaning(self) -> ApplicationComponentSetMeaning {
-        ApplicationComponentSetMeaning::from_untrusted_parts(
-            ARCHIVE_DECODE,
-            WorthQueryPortableApplicationComponentSetParts {
-                name: self.reference.name.into(),
-                member: self.reference.member.name().into(),
-                relations: self.relations,
-            },
-        )
+    pub(crate) fn into_meaning(mut self) -> ApplicationComponentSetMeaning {
+        self.relations.sort();
+        self.relations.dedup();
+        ApplicationComponentSetMeaning {
+            name: self.reference.name.into(),
+            member: self.reference.member.name().into(),
+            relations: self.relations,
+        }
     }
 }

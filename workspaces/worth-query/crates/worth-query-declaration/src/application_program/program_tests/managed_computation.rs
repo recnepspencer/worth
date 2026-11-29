@@ -10,6 +10,7 @@ use crate::application_program::{
     ApplicationProgramValidationDenialKind, ApplicationSingleComputationPartition,
     DeterminismContract,
 };
+use crate::application_program::{PartitionedComputation, SerialComputation as SerialExecution};
 
 struct Locality;
 impl ApplicationLocalityScope for Locality {
@@ -52,7 +53,7 @@ impl ApplicationComputationStopped for Stopped {
     const IDENTITY: &'static str = "worth.query.tests.computation-stopped.v1";
 }
 macro_rules! computation {
-    ($computation:ident, $partition:ty, $execution:expr) => {
+    ($computation:ident, $partition:ty, $execution:ty) => {
         struct $computation;
         impl ApplicationManagedComputation<TestSchema, FlatFeature> for $computation {
             type Input = InputMeaning;
@@ -61,27 +62,21 @@ macro_rules! computation {
             type Reuse = Reuse;
             type Stopped = Stopped;
             const IDENTITY: &'static str = "worth.query.tests.managed-computation.v1";
-            const EXECUTION: ApplicationComputationExecution = $execution;
+            type Execution = $execution;
         }
     };
 }
-const PARTITIONED: ApplicationComputationExecution =
-    ApplicationComputationExecution::DeterministicPartitioned;
-computation!(Computation, Partition, PARTITIONED);
+computation!(Computation, Partition, PartitionedComputation);
 computation!(
     SerialComputation,
     ApplicationSingleComputationPartition,
-    ApplicationComputationExecution::Deterministic
+    SerialExecution
 );
-computation!(
-    KeyedSerialComputation,
-    Partition,
-    ApplicationComputationExecution::Deterministic
-);
+computation!(KeyedSerialComputation, Partition, SerialComputation);
 computation!(
     SinglePartitionedComputation,
     ApplicationSingleComputationPartition,
-    PARTITIONED
+    PartitionedComputation
 );
 
 struct Contributor;
@@ -167,7 +162,10 @@ fn computation_references_its_attached_artifact_without_copying_lifecycle_policy
     let computation = &program.features()[0].managed_computations()[0];
     assert_eq!(computation.identity(), Computation::IDENTITY);
     assert_eq!(computation.output_artifact(), Artifact::IDENTITY);
-    assert_eq!(computation.execution(), PARTITIONED);
+    assert_eq!(
+        computation.execution(),
+        ApplicationComputationExecution::DeterministicPartitioned
+    );
     assert_eq!(
         computation.determinism(),
         DeterminismContract::CanonicalBitwise,

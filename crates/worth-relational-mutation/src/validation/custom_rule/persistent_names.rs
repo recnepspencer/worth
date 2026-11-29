@@ -9,6 +9,9 @@
 //! nothing here mints, validates or copies a name.
 
 use crate::contracts::lineage::data::name_resolution::PersistentNameKey;
+use crate::contracts::lineage::data::name_resolution::{
+    PersistentNameResolutionOutcome, PersistentNameSelection,
+};
 use crate::contracts::lineage::data::{
     LineageNameDenial, LineageRecordTarget, PersistentNameBirthParts, PersistentNameSubjectKind,
 };
@@ -36,6 +39,23 @@ pub trait CustomInvariantNameView {
     /// The record this posture's own commit mints `name` for: `None` for a
     /// committed name, or in the committed posture.
     fn born_record(&self, name: PersistentNameKey) -> Option<LineageRecordTarget>;
+
+    fn resolve(
+        &self,
+        _held: PersistentNameKey,
+        _selection: &PersistentNameSelection,
+        _admit: &mut dyn FnMut(u64, u64) -> Result<(), CustomInvariantNameReadDenial>,
+    ) -> Result<PersistentNameResolutionOutcome, CustomInvariantNameReadDenial> {
+        Err(CustomInvariantNameReadDenial::Unavailable)
+    }
+
+    fn group_of_member(
+        &self,
+        _scheme: &str,
+        _member: crate::contracts::lineage::data::PersistentNameIdentity,
+    ) -> Result<Option<PersistentNameKey>, CustomInvariantNameReadDenial> {
+        Err(CustomInvariantNameReadDenial::Unavailable)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -58,6 +78,10 @@ pub enum CustomInvariantNameReadDenial {
     StaleBasis,
     /// The invariant's work budget is spent.
     WorkExhausted,
+    /// The original invariant payer refused a naming read.
+    Access(
+        crate::contracts::validation::data::custom_rule::access_denial::CustomInvariantAccessDenial,
+    ),
 }
 
 /// The owner's names for one validation.
@@ -69,6 +93,10 @@ pub trait CustomInvariantNameSource: Sync {
     ) -> Result<(), CustomInvariantNameReadDenial>;
     /// The installed scheme's subject class and declared subject name.
     fn scheme_subject(&self, scheme_id: &str) -> Option<(PersistentNameSubjectKind, String)>;
+
+    fn group_scheme(&self, _group: &str) -> Option<String> {
+        None
+    }
 }
 
 /// The names one invariant context reads, charged to its work meter.
@@ -129,6 +157,10 @@ impl CustomInvariantNameReads<'_> {
 
     pub fn scheme_subject(&self, scheme_id: &str) -> Option<(PersistentNameSubjectKind, String)> {
         self.source?.scheme_subject(scheme_id)
+    }
+
+    pub fn group_scheme(&self, group: &str) -> Option<String> {
+        self.source?.group_scheme(group)
     }
 }
 

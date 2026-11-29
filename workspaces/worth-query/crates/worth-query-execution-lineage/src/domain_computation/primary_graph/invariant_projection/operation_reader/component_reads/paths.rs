@@ -13,8 +13,11 @@ use worth_relational::facade::{
     runtime::{BoundedFrontierFieldEqualityTruthRead, PinnedStructuralWalkDenialKind},
     transactions::RelationalExecutionDenialCause as Cause,
 };
-impl<Schema: ApplicationSchema, Operation: ApplicationOperationMarkerIdentity<Schema>>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<
+        Schema: ApplicationSchema,
+        Operation: ApplicationOperationMarkerIdentity<Schema>,
+        const MUTABLE: bool,
+    > WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     pub(crate) fn select_component_paths(
         &mut self,

@@ -391,3 +391,9 @@ pub use worth_runtime_bridge::facade::{
     BackpressurePosture, BridgeLiveResumeBasis, BridgeLiveSubscriptionOptions,
     BridgeLiveSubscriptionWake, DeliveryCoalescing,
 };
+
+pub use crate::domain_computation::primary_graph::{
+    InspectProjectionReader, WorthQueryApplicationProjectionAuthority, WorthQueryReading,
+    WorthQueryReadingMeta, WorthQueryReadingRegistrationDenial, WorthQueryReadingTable,
+    WorthQuerySimpleReading,
+};

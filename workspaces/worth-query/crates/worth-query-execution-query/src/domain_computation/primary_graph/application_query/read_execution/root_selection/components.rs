@@ -14,7 +14,7 @@ use crate::domain_computation::primary_graph::{
     root_path_selection::{
         RootPathOrientation, RootPathReadBasis, RootPathSelection, RootPathSelectionRequest,
     },
-    schema_layout::ComponentSetLayout,
+    schema_layout::ComponentSetBinding,
     source_facts::{SourceFactReadDenial, SourceFacts, SourceFactsAllocation, SourceFactsBuilder},
 };
 use std::{collections::BTreeMap, sync::Arc};
@@ -24,6 +24,7 @@ use worth_query_declaration::facade::application_query::{
 use worth_relational::facade::{
     runtime::RelationalPinnedRead, transactions::RelationalExecutionDenialCause as Cause,
 };
+mod projected;
 mod sources;
 pub fn select(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -52,14 +53,9 @@ pub fn select(
     path_union::prepare_steps(execution, plan.contract.root_paths(), work, meaning.set())?;
     let interruption = NativeReadInterruption::new(work.interruption, meaning.set());
     let acquired = execution.run_native_with_checkpoint(|context| {
-        let control = || {
-            execution.consult().map_err(Cause::from)?;
-            interruption.checkpoint()
-        };
-        if !layout
-            .matches_native_definition(runtime, control)
-            .map_err(|cause| super::super::denial::relational_read_denial(cause, meaning.set()))?
-        {
+        interruption.checkpoint()
+            .map_err(|cause| super::super::denial::relational_read_denial(cause, meaning.set()))?;
+        if !layout.admits_schema(runtime.schema()) {
             return Err(path_union::traversal_denial(meaning.set()));
         }
         let allocation = SourceFactsAllocation::open(execution)
@@ -78,6 +74,9 @@ pub fn select(
             layout,
             interruption: &interruption,
         };
+        if matches!(&layout.member_domain, worth_relational::facade::schema::NativeMemberDomain::Projected { .. }) {
+            return projected::acquire(&mut reader, meaning, context).map(Acquired::Projected);
+        }
         let member = (meaning.selection() == ApplicationQueryComponentSelection::OfScopeMember)
             .then_some(plan.root);
         acquisition::acquire(
@@ -88,7 +87,7 @@ pub fn select(
             member,
             CohortSourceCapture::PerCohort,
             context,
-        )
+        ).map(Acquired::Stored)
     });
     if let Some(stop) = interruption.denial() {
         return Err(stop);
@@ -102,14 +101,26 @@ pub fn select(
             ))
         }
     };
-    sources::complete(acquired, meaning, execution, graph, plan, work)
+    match acquired {
+        Acquired::Stored(stored) => {
+            sources::complete(stored, meaning, execution, graph, plan, work)
+        }
+        Acquired::Projected(projected) => {
+            projected::complete(projected, meaning, execution, plan, work)
+        }
+    }
+}
+
+enum Acquired {
+    Stored(acquisition::AcquiredComponents),
+    Projected(projected::ProjectedCensus),
 }
 struct QueryComponentAcquisition<'frame, 'plan, 'work, 'execution, 'request> {
     allocation: Arc<SourceFactsAllocation>,
     basis: RootPathReadBasis<'frame, 'execution, 'request>,
     plan: &'frame ReadPlan<'plan>,
     work: &'frame mut RootSelectionWork<'work>,
-    layout: &'frame ComponentSetLayout,
+    layout: &'frame ComponentSetBinding,
     interruption: &'frame NativeReadInterruption<'work, 'plan>,
 }
 impl ComponentAcquisitionReader for QueryComponentAcquisition<'_, '_, '_, '_, '_> {

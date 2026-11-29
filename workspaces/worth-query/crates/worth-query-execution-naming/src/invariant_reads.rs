@@ -8,8 +8,10 @@
 //! another kind refuses typed and never decodes.
 
 use worth_query_declaration::facade::application_naming::{RecordedNameBirth, WorthQueryName};
-use worth_query_declaration::facade::application_schema::ApplicationEntityMarkerIdentity;
-use worth_relational::facade::identity::EntityId;
+use worth_query_declaration::facade::application_schema::{
+    fragment, ApplicationEntityMarkerIdentity,
+};
+use worth_relational::facade::identity::{EntityId, RelationId};
 use worth_relational::facade::lineage::{LineageRecordTarget, PersistentNameSubjectKind};
 use worth_relational::facade::runtime::{
     CustomInvariantNameReadDenial, CustomInvariantNameReads, CustomInvariantRecordName,
@@ -19,6 +21,7 @@ use crate::admission::{
     admit_birth_of, kind_verified_resolved_name, InInvariant, RecordedNames, RequestedSubject,
 };
 use crate::tracked_resolution::ExecutionNameReadDenial;
+pub mod resolution;
 
 /// The outer refusal is the invariant's name source; the inner one the read.
 pub type InvariantNameRead<T> =
@@ -81,13 +84,49 @@ pub fn invariant_entity_birth_of<Schema, Entity>(
 where
     Entity: ApplicationEntityMarkerIdentity<Schema>,
 {
-    let requested = entity::<Schema, Entity>();
+    birth_of(names, held, entity::<Schema, Entity>())
+}
+
+pub fn invariant_relation_name_of<Relation: fragment::Relation>(
+    names: &CustomInvariantNameReads<'_>,
+    relation_id: RelationId,
+) -> InvariantNameRead<WorthQueryName<Relation>> {
+    let record = LineageRecordTarget::Relation(relation_id);
+    names.read(|view| {
+        name_in(
+            &InInvariant { names, view },
+            view.record_name(record),
+            record,
+            relation::<Relation>(),
+        )
+    })
+}
+
+pub fn invariant_relation_birth_of<Relation: fragment::Relation>(
+    names: &CustomInvariantNameReads<'_>,
+    held: &WorthQueryName<Relation>,
+) -> InvariantNameRead<RecordedNameBirth<Relation>> {
+    birth_of(names, held, relation::<Relation>())
+}
+
+fn birth_of<K>(
+    names: &CustomInvariantNameReads<'_>,
+    held: &WorthQueryName<K>,
+    requested: RequestedSubject<'_>,
+) -> InvariantNameRead<RecordedNameBirth<K>> {
     names.read(|view| {
         let key = view
             .recorded_name(requested.kind, held.as_bytes())
             .ok_or(ExecutionNameReadDenial::UnknownName)?;
         admit_birth_of(&InInvariant { names, view }, key, requested)
     })
+}
+
+pub(crate) const fn relation<Relation: fragment::Relation>() -> RequestedSubject<'static> {
+    RequestedSubject {
+        kind: PersistentNameSubjectKind::Relation,
+        name: Relation::NAME,
+    }
 }
 
 pub(crate) const fn entity<Schema, Entity: ApplicationEntityMarkerIdentity<Schema>>(

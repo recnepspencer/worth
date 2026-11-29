@@ -115,6 +115,22 @@ impl<'index> PersistentNameObservationView<'index> {
         }
     }
 
+    /// The same selected-basis resolution with caller-funded traversal.
+    pub fn resolve_admitted<E>(
+        &self,
+        held: PersistentNameKey,
+        selection: &PersistentNameSelection,
+        admit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<PersistentNameResolutionOutcome, E> {
+        match self.index {
+            Some(index) => index.resolve_in_with(held, self.basis, selection, self.scope, admit),
+            None => {
+                admit(1, 0)?;
+                Ok(self.resolve(held, selection))
+            }
+        }
+    }
+
     /// The key the index recorded for `digest` under `subject`, only when its
     /// birth is visible at the basis. Bare bytes with no recorded birth open
     /// nothing.

@@ -54,7 +54,7 @@ pub use worth_query_execution_query::facade::domain_computation::primary_graph::
     WorthQueryProducerInputReuseContract, WorthQueryProducerInvariantRequirement,
     WorthQueryProducerLifecyclePosture, WorthQueryProducerObservationReadContract,
     WorthQueryProducerObservationReadDenial, WorthQueryProducerObservationReadOperation,
-    WorthQueryProducerOutputEquivalence, WorthQueryProducerOutputFamily,
+    WorthQueryProducerOutputEquivalence, WorthQueryProducerOutputFamily, WorthQueryProducerSpec,
     WorthQueryProjectedProducerDenial, WorthQueryPublishedComputationStateForTest,
     WorthQueryReadinessFieldUse, WorthQueryRecordedProducerDenialEncodingRefusal,
     WorthQueryRecordedProducerDenialValue, WorthQueryReductionInputDenial,

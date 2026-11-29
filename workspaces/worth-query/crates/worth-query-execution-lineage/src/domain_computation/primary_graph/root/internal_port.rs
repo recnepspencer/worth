@@ -8,6 +8,7 @@ use std::sync::Arc;
 use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
 use worth_relational::facade::runtime::RelationalRuntime;
 
+use super::super::ordinary_read::WorthQueryReadingTable;
 use super::super::schema_layout::WorthQueryPrimaryGraphLayout;
 use super::application_publication::ApplicationPublication;
 use super::{WorthQueryPrimaryGraph, WorthQueryPrimaryGraphIntegrationHandle};
@@ -39,6 +40,7 @@ pub trait PrimaryGraphInternalPort: Sized {
 
     fn with_workflow_retention(self, workflow_retention: Arc<dyn WorkflowRetentionPort>) -> Self;
     fn bind_truth_partition(&mut self, role: worth_foundational::facade::TruthPartitionRole);
+    fn install_readings(&mut self, readings: Option<WorthQueryReadingTable>);
     fn runtime_authority(&self) -> WorthQueryRuntimeAuthorityIdentity;
     fn relational_runtime_instance_id(&self) -> u64;
     fn layout(&self) -> &WorthQueryPrimaryGraphLayout;
@@ -98,6 +100,10 @@ impl PrimaryGraphInternalPort for WorthQueryPrimaryGraph {
 
     fn with_workflow_retention(self, workflow_retention: Arc<dyn WorkflowRetentionPort>) -> Self {
         Self::with_workflow_retention(self, workflow_retention)
+    }
+
+    fn install_readings(&mut self, readings: Option<WorthQueryReadingTable>) {
+        self.readings = readings.map(Arc::new);
     }
 
     fn bind_truth_partition(&mut self, role: worth_foundational::facade::TruthPartitionRole) {

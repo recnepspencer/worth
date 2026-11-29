@@ -23,7 +23,7 @@ pub struct BorrowedOperationProjection<Schema, Operation> {
     marker: PhantomData<fn() -> (Schema, Operation)>,
 }
 
-impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionAuthority<Schema> {
+impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema> {
     pub(crate) fn project_existing_operation<A, Output>(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

@@ -1,8 +1,37 @@
 use std::marker::PhantomData;
 
+use worth_query_declaration::facade::application_schema::ApplicationInvariantScopeTarget as Target;
 use worth_query_declaration::facade::application_schema::ApplicationSchemaBindingIdentity;
 mod derived_relation;
 mod managed_index;
+
+/// Why an invariant cannot bind a component roster at installation.
+#[derive(Debug, Eq, PartialEq)]
+pub enum WorthQueryInvariantComponentSetBindingDenial {
+    UnknownSet,
+    UnknownMemberDomain,
+    MemberMismatch,
+    UnknownCarrier,
+    UncoveredTarget(Target),
+}
+
+impl std::fmt::Display for WorthQueryInvariantComponentSetBindingDenial {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use WorthQueryInvariantComponentSetBindingDenial::*;
+        let reason = match self {
+            UnknownSet => "the component set is not installed",
+            UnknownMemberDomain => "the member domain is not installed",
+            MemberMismatch => "the member domain does not match the installed set",
+            UnknownCarrier => "a carrier kind has no installed entity",
+            UncoveredTarget(Target::Entity(name)) | UncoveredTarget(Target::Relation(name)) => {
+                return write!(output, "{name} requires invariant reads and applicability");
+            }
+        };
+        output.write_str(reason)
+    }
+}
+
+impl std::error::Error for WorthQueryInvariantComponentSetBindingDenial {}
 
 /// Borrowed, application-only view used while lowering one invariant factory.
 pub struct WorthQueryApplicationInvariantSchemaResolver<'layout, Schema> {
@@ -38,23 +67,32 @@ impl<Schema> WorthQueryApplicationInvariantSchemaResolver<'_, Schema> {
     /// Resolve a component set only when both declared reads and applicability
     /// cover its member kind and every physical coupling relation. This includes
     /// create/delete scheduling when an earlier complete census was empty.
-    pub fn typed_component_set<Set, Entity>(
+    pub fn typed_component_set<Set, Entity, Space>(
         &self,
         set: worth_query_declaration::facade::application_schema::ApplicationComponentSetRef<
             Schema,
             Set,
             Entity,
+            Space,
         >,
-    ) -> Option<
+    ) -> Result<
         super::super::application_invariant::WorthQueryApplicationInvariantComponentSetBinding<
             Schema,
             Set,
             Entity,
+            Space,
         >,
+        WorthQueryInvariantComponentSetBindingDenial,
     > {
-        use worth_query_declaration::facade::application_schema::ApplicationInvariantScopeTarget as Target;
-        let layout = self.layout.component_set(set.name())?;
-        let member_domain = self.layout.member_binding(set.member_selector())?;
+        use WorthQueryInvariantComponentSetBindingDenial as Denial;
+        let layout = self
+            .layout
+            .component_set(set.name())
+            .ok_or(Denial::UnknownSet)?;
+        let member_domain = self
+            .layout
+            .member_binding(set.member_selector())
+            .ok_or(Denial::UnknownMemberDomain)?;
         let member_kind = match &member_domain {
             super::super::schema_layout::MemberDomainBinding::Entity(kind) => *kind,
             super::super::schema_layout::MemberDomainBinding::Projected(domain) => {
@@ -62,38 +100,38 @@ impl<Schema> WorthQueryApplicationInvariantSchemaResolver<'_, Schema> {
             }
         };
         if layout.member.as_ref() != set.member() || member_kind != layout.member_kind {
-            return None;
+            return Err(Denial::MemberMismatch);
         }
-        let covered = |target: Target| {
-            self.descriptor.read_closure().contains(&target)
+        let require_coverage = |target: Target| {
+            if self.descriptor.read_closure().contains(&target)
                 && self.descriptor.applicability().contains(&target)
+            {
+                Ok(())
+            } else {
+                Err(Denial::UncoveredTarget(target))
+            }
         };
-        let member_name = self.layout.entity_name(member_kind)?;
-        if !covered(Target::Entity(member_name.to_owned()))
-            || layout
-                .sources
-                .iter()
-                .any(|(name, _)| !covered(Target::Relation(name.to_string())))
-        {
-            return None;
+        let require_entity = |kind| {
+            let name = self
+                .layout
+                .entity_name(kind)
+                .ok_or(Denial::UnknownCarrier)?;
+            require_coverage(Target::Entity(name.to_owned()))
+        };
+        require_entity(member_kind)?;
+        for (name, _) in &*layout.sources {
+            require_coverage(Target::Relation(name.to_string()))?;
         }
-        if layout
-            .carriers
-            .iter()
-            .any(|(name, _)| !covered(Target::Entity(name.to_string())))
-        {
-            return None;
+        for (name, _) in &*layout.carriers {
+            require_coverage(Target::Entity(name.to_string()))?;
         }
         if let Some(source) = &layout.source {
             for (_, from, to) in source.physical_sources() {
-                if !covered(Target::Entity(self.layout.entity_name(*from)?.to_owned()))
-                    || !covered(Target::Entity(self.layout.entity_name(*to)?.to_owned()))
-                {
-                    return None;
-                }
+                require_entity(*from)?;
+                require_entity(*to)?;
             }
         }
-        Some(super::super::application_invariant::WorthQueryApplicationInvariantComponentSetBinding {
+        Ok(super::super::application_invariant::WorthQueryApplicationInvariantComponentSetBinding {
             binding_identity: self.binding_identity.clone(),
             definition: layout.definition, member_kind: layout.member_kind,
             member_domain, source: layout.source.clone(),
@@ -163,9 +201,7 @@ impl<Schema> WorthQueryApplicationInvariantSchemaResolver<'_, Schema> {
                 locator: layout.locator.clone(),
                 aspect_absence,
                 presence: metadata.presence(),
-                decode: |value| {
-                    <Field::Binding as worth_query_declaration::facade::application_schema::ApplicationReadableScalarValueBinding>::decode(value).map_err(|error| format!("{error:?}"))
-                },
+                decode: <Field::Binding as worth_query_declaration::facade::application_schema::ApplicationReadableScalarValueBinding>::decode_admitted,
                 _marker: PhantomData,
             },
         )

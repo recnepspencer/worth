@@ -69,18 +69,33 @@ pub use worth_query_declaration::facade::application_program::{
     WorthQueryProducerLifecyclePosture, WorthQueryProducerOutputFamily,
 };
 
+type FamilySource<Schema, Family> = <Family as WorthQueryProducerOutputFamily<Schema>>::Source;
+type QueryValue<Schema, Binding> =
+    <<Binding as ApplicationQueryBinding<Schema>>::ResultBinding as ApplicationStructuredValueBinding>::Value;
+
+/// The source types of an authored producer, derived from its output family.
+pub trait WorthQueryProducerSpec<Schema: ApplicationSchema> {
+    type Source: ApplicationQueryBinding<Schema, Query = Self::SourceQuery>;
+    type SourceQuery;
+    type SourceValue;
+}
+
+impl<Schema, Binding> WorthQueryProducerSpec<Schema> for Binding
+where
+    Schema: ApplicationSchema,
+    Binding: WorthQueryApplicationProducerBinding<Schema>,
+{
+    type Source = FamilySource<Schema, Binding::OutputFamily>;
+    type SourceQuery = <Self::Source as ApplicationQueryBinding<Schema>>::Query;
+    type SourceValue = QueryValue<Schema, Self::Source>;
+}
+
 pub type ProducerSourceBinding<Schema, Binding> =
-    <<Binding as WorthQueryApplicationProducerBinding<Schema>>::OutputFamily as WorthQueryProducerOutputFamily<Schema>>::Source;
-pub type ProducerSourceQuery<Schema, Binding> = <<<Binding as WorthQueryApplicationProducerBinding<
-    Schema,
->>::OutputFamily as WorthQueryProducerOutputFamily<Schema>>::Source as ApplicationQueryBinding<
-    Schema,
->>::Query;
-pub type ProducerSourceValue<Schema, Binding> = <<<<Binding as WorthQueryApplicationProducerBinding<
-    Schema,
->>::OutputFamily as WorthQueryProducerOutputFamily<Schema>>::Source as ApplicationQueryBinding<
-    Schema,
->>::ResultBinding as ApplicationStructuredValueBinding>::Value;
+    <Binding as WorthQueryProducerSpec<Schema>>::Source;
+pub type ProducerSourceQuery<Schema, Binding> =
+    <Binding as WorthQueryProducerSpec<Schema>>::SourceQuery;
+pub type ProducerSourceValue<Schema, Binding> =
+    <Binding as WorthQueryProducerSpec<Schema>>::SourceValue;
 
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_contribution::producer::WorthQueryWorkflowAssessmentPosture;
 
@@ -92,7 +107,7 @@ where
     Schema: ApplicationSchema,
 {
     fn assessment_posture(
-        source: &<<Self::Source as ApplicationQueryBinding<Schema>>::ResultBinding as ApplicationStructuredValueBinding>::Value,
+        source: &QueryValue<Schema, Self::Source>,
     ) -> WorthQueryWorkflowAssessmentPosture;
 }
 
@@ -112,12 +127,12 @@ where
 
     fn operation_input(
         &self,
-        source: &<<<<Binding as WorthQueryApplicationProducerBinding<Schema>>::OutputFamily as WorthQueryProducerOutputFamily<Schema>>::Source as ApplicationQueryBinding<Schema>>::ResultBinding as ApplicationStructuredValueBinding>::Value,
+        source: &ProducerSourceValue<Schema, Binding>,
     ) -> <Binding::Operation as ApplicationMutationBinding<Schema>>::Input;
 
     fn idempotency_key(
         &self,
-        source: &<<<<Binding as WorthQueryApplicationProducerBinding<Schema>>::OutputFamily as WorthQueryProducerOutputFamily<Schema>>::Source as ApplicationQueryBinding<Schema>>::ResultBinding as ApplicationStructuredValueBinding>::Value,
+        source: &ProducerSourceValue<Schema, Binding>,
         source_identity: &[u8; 32],
     ) -> <Binding::Operation as ApplicationMutationBinding<Schema>>::IdempotencyKey;
 
@@ -139,7 +154,7 @@ where
     type Operation: ApplicationMutationBinding<
         Schema,
         SourceExpectation = ApplicationQueryMutationSource<
-            <<Self::OutputFamily as WorthQueryProducerOutputFamily<Schema>>::Source as ApplicationQueryBinding<Schema>>::Query,
+            <FamilySource<Schema, Self::OutputFamily> as ApplicationQueryBinding<Schema>>::Query,
         >,
         Input: ApplicationMutationInputScope<Schema, Self::Operation> + Clone + Send + Sync,
         ScopeBinding: ApplicationMutationScopeResolution<

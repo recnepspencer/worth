@@ -1,8 +1,8 @@
 //! Diagnostic reads have their own installed rule and frozen admission frame.
+use worth_query_execution::facade::application_invariants::CustomInvariantLeaseBudget;
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantError;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::observation::Entity;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::schema::*;
-use worth_relational::facade::runtime::CustomInvariantLeaseBudget;
 use worth_foundational::facade::RelationDirection;
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantContext;
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantEntityBinding;
@@ -139,21 +139,13 @@ impl WorthQueryApplicationInvariantRule<WalkSchema> for Rule {
     type Scope = Scope;
     type Refusal = ();
     type RefusalBinding = WorthQueryEmptyInvariantRefusal;
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
+    const USES_LEASE_BUDGET: bool = true;
     fn prepare_scope(
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, WalkSchema>,
     ) -> Result<Scope, WorthQueryApplicationInvariantError> {
-        self.prepare(planner, None)
-    }
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, WalkSchema>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Scope, WorthQueryApplicationInvariantError>> {
-        Some(self.prepare(planner, Some(budget)))
+        let budget = planner.lease_budget();
+        self.prepare(planner, Some(budget))
     }
     fn evaluate(
         &self,
@@ -161,26 +153,19 @@ impl WorthQueryApplicationInvariantRule<WalkSchema> for Rule {
         scope: &Scope,
     ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
     {
-        context
-            .check_live()
-            .map_err(WorthQueryApplicationInvariantError::from)?;
-        if self.probe.enabled && self.probe.armed.load(Ordering::SeqCst) {
-            (self.probe.callback)(context, scope, self);
-        }
-        Ok(WorthQueryApplicationInvariantVerdict::Pass)
-    }
-    fn evaluate_checked(
-        &self,
-        context: &WorthQueryApplicationInvariantContext<'_, '_, WalkSchema>,
-        scope: &Scope,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>,
-    > {
+        let budget = context.lease_budget();
         if !budget.checkpoint(0) {
-            return Some(Err(WorthQueryApplicationInvariantError::Stopped));
+            return Err(WorthQueryApplicationInvariantError::Stopped);
         }
-        Some(self.evaluate(context, scope))
+        (|| {
+            context
+                .check_live()
+                .map_err(WorthQueryApplicationInvariantError::from)?;
+            if self.probe.enabled && self.probe.armed.load(Ordering::SeqCst) {
+                (self.probe.callback)(context, scope, self);
+            }
+            Ok(WorthQueryApplicationInvariantVerdict::Pass)
+        })()
     }
 }
 

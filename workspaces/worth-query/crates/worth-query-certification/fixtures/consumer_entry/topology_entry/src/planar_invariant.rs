@@ -52,7 +52,7 @@ pub(crate) fn resolve_rule<Schema: TopologyModelBinding>(
         .ok_or("missing undeclared-access probe relation")?;
     let islands = resolver
         .typed_component_set(PlanarIslands::reference())
-        .ok_or("missing planar island component access")?;
+        .map_err(|denial| format!("missing planar island component access: {denial}"))?;
     Ok(PositiveTurnRule {
         islands,
         successor,
@@ -88,31 +88,11 @@ impl<Schema: TopologyModelBinding> WorthQueryApplicationInvariantRule<Schema>
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Schema>,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError> {
-        self.prepare_with_budget(planner, None)
+        let budget = planner.lease_budget();
+        self.prepare_with_budget(planner, Some(budget))
     }
 
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
-
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Schema>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Self::Scope, WorthQueryApplicationInvariantError>> {
-        Some(self.prepare_with_budget(planner, Some(budget)))
-    }
-
-    fn evaluate_checked(
-        &self,
-        context: &WorthQueryApplicationInvariantContext<'_, '_, Schema>,
-        scope: &Self::Scope,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>,
-    > {
-        Some(self.evaluate_with_budget(context, scope, Some(budget)))
-    }
+    const USES_LEASE_BUDGET: bool = true;
 
     fn evaluate(
         &self,
@@ -120,7 +100,8 @@ impl<Schema: TopologyModelBinding> WorthQueryApplicationInvariantRule<Schema>
         scope: &Self::Scope,
     ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
     {
-        self.evaluate_with_budget(context, scope, None)
+        let budget = context.lease_budget();
+        self.evaluate_with_budget(context, scope, Some(budget))
     }
 }
 

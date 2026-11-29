@@ -41,7 +41,7 @@ impl<'reader, 'runtime, Schema, Operation>
     }
 }
 
-impl<Schema> WorthQueryApplicationInvariantProjectionAuthority<Schema>
+impl<Schema> WorthQueryApplicationProjectionAuthority<Schema>
 where
     Schema: ApplicationSchema,
 {
