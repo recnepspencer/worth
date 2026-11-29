@@ -355,6 +355,18 @@ impl RelationalCanonicalPublicationRoutes {
             .is_some_and(|route| !route.settled.load(Ordering::Acquire))
     }
 
+    pub(crate) fn settled_performed_receipt(
+        &self,
+        id: CommitId,
+    ) -> Option<RelationalCommitReceipt> {
+        self.by_commit
+            .get(&id)
+            .filter(|route| {
+                route.performed.load(Ordering::Acquire) && route.settled.load(Ordering::Acquire)
+            })
+            .map(|route| route.commit.clone())
+    }
+
     pub(crate) fn performed_snapshot(&self) -> Vec<Arc<PositionedCanonicalCommit>> {
         self.performed_stream.positioned_snapshot()
     }

@@ -297,6 +297,18 @@ pub(crate) fn publication_requires_settlement(
         .requires_settlement(commit_id)
 }
 
+/// The immutable receipt of a settled performed commit route. It lives in
+/// `by_commit`, so it stays available after the envelope body goes cold
+/// without bypassing cold checkpoint admission checks.
+pub(crate) fn settled_performed_commit_receipt(
+    history: &RelationalPublicationHistory,
+    commit_id: CommitId,
+) -> Option<contracts::history::data::commit_receipt::RelationalCommitReceipt> {
+    history
+        .canonical_publication_routes
+        .settled_performed_receipt(commit_id)
+}
+
 pub fn canonical_publication_reservation_counters(
     history: &RelationalPublicationHistory,
 ) -> super::canonical_publication_routes::RelationalPatchPositionReservationCounters {

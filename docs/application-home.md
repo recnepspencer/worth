@@ -471,7 +471,7 @@ let limits = limits.with_residency_budget(ResidencyBudget {
     head_working_set_bytes: 32 * 1024 * 1024,      // current branch heads
     historical_working_set_bytes: 8 * 1024 * 1024, // history, time travel
     max_in_flight_fill_bytes: 4 * 1024 * 1024,     // concurrent cold loads
-    streaming_window_bytes: 256 * 1024,            // reserved for streaming
+    streaming_window_bytes: 256 * 1024,            // one streamed window or page
 });
 ```
 
@@ -483,23 +483,141 @@ operation and released when it ends. A scan reads one region at a time, so its
 memory stays under the budget however large the Home grows. Without a budget,
 residency is unbounded, as before.
 
-Size `head_working_set_bytes` to cover what is borrowed at the same moment:
-each concurrent reader's current region, plus the regions open transactions
-are editing. `max_in_flight_fill_bytes` caps bytes being loaded from cold
-storage at once. `streaming_window_bytes` is reserved for streamed large-value
-reads and is not consumed yet.
+`ResidencyBudget` (`worth_relational::facade::config::ResidencyBudget`, also
+re-exported as `host::historical_cursor::ResidencyBudget`) has four ceilings:
+
+| Field | Bounds | Size it to |
+|---|---|---|
+| `head_working_set_bytes` | Resident bytes for branch heads and the current mirror | What is borrowed at the same moment: each concurrent reader's current region, plus the regions open transactions are editing |
+| `historical_working_set_bytes` | Resident bytes for retained historical roots, time-travel reads and historical cursor pages | The historical pages your concurrent cursors hold at once. Historical reads never evict or reduce head bytes |
+| `max_in_flight_fill_bytes` | Encoded bytes being read from cold storage at the same moment, across region fills, historical member loads and value-reader windows | The cold I/O you are willing to queue; it caps concurrency, not total size |
+| `streaming_window_bytes` (`u32`) | One rolling-window step, one `ValueReader` window, and the projected bytes of one historical cursor page | At least the page `limit` times your largest projected row; a value reader allocates exactly one window for its whole life |
 
 When borrowed regions fill the whole budget and nothing can be evicted, the
 read or write that needs more memory is refused with
-`RelationalStorageUnavailableCause::MemoryExhausted`. Nothing has been
-published or partly read, and no panic occurs. The refusal is transient.
+`RelationalStorageUnavailableCause::MemoryExhausted` inside a
+`RelationalStorageUnavailable { subject, cause }`: on reads as
+`RelationalExecutionDenialCause::StorageUnavailable(..)`, during commit
+preparation as `CommitPreparationReason::StorageUnavailable(..)`. Nothing has
+been published or partly read, and no panic occurs. Relational's generic
+operator report classifies both as `DenialClass::Unavailable` with
+`Disposition::Escalate`, whatever the cause; it does not single out memory
+pressure. Match the cause yourself: `MemoryExhausted` is backpressure.
 Release borrows by finishing or dropping open reads, cursors and prepared
-transactions, then retry the same request. A server can map it to retry or
-HTTP 503. If the refusal keeps happening while the application is otherwise
-idle, the budget is too small for the workload.
+transactions, then retry the same request (a server can map it to HTTP 503). If
+the refusal keeps happening while the application is otherwise idle, the budget
+is too small for the workload.
 `RelationalRuntime::residency_pressure()` returns a
 `ResidencyPressureSnapshot` for each pool: resident and borrowed bytes, bytes
 in flight, completed evictions, and victims skipped because they were busy.
+It returns `None` when no budget is set.
+
+Historical reads report memory pressure through their own typed refusal; see
+[Read retained history with a resumable cursor](#read-retained-history-with-a-resumable-cursor).
+
+## Read retained history with a resumable cursor
+
+A historical cursor reads one retained revision in canonical key order, page by
+page, and hands back a token that resumes it later, including after a restart.
+The calls are on `host::WorthQueryApplicationHome`; the types are in
+`host::historical_cursor`.
+
+<!-- illustrative -->
+```rust,ignore
+// Illustrative: not compiled. `session`, `execution`, `intent`, `schema` and
+// `budget` belong to the application; pass the budget the Home opened with.
+let receipt = home.retain_historical_basis(
+    &session, "audit-2026-11", HistoricalBasisRetentionKind::PinLease, schema.clone(), budget,
+)?;
+let mut cursor = home.open_historical_query_cursor(
+    &session, &execution, receipt.commit_id, receipt.root_semantic_commitment,
+    intent.clone(), &schema, budget,
+)?;
+let page = cursor.next_page(&execution, 100)?;   // HistoricalCursorPage: rows(), has_more()
+let wire = page.checkpoint_token().encode_wire(); // opaque "whc1_..." string; store it
+drop(cursor);                                     // releases the reader loan
+
+// Later, in this process or after reopening the same Directory:
+let mut cursor = home.resume_historical_query_cursor_wire(
+    &session, &execution, &wire, intent, &schema, budget,
+)?;
+```
+
+- `retain_historical_basis` pins the current committed revision as an O(1)
+  copy-on-write retained branch: under Store's durable root pins in a Directory
+  Home, under a `VolatileRootPinTable` for a MemoryOnly Home's lifetime. The
+  `RetainedRevisionReceipt` carries `commit_id` and `root_semantic_commitment`.
+- Each open or resume takes a reader loan under Store's reclaim fence. While the
+  cursor lives, nothing it can still read is reclaimed. Pages are charged to the
+  historical pool and never promote history into the head working set.
+- The first historical call fixes the Home's historical pool with the budget
+  it is given; later calls reuse that pool.
+- `RetainedBasisToken` binds the Home, the retained commit, the root's semantic
+  commitment, the schema version, a digest of the query contract and a
+  canonical key position, under the Home's integrity key. It never records a
+  physical index offset. Discarding physical indexes, or consolidating the
+  basis's history, does not change what a resume returns: no row is skipped or
+  repeated.
+- A saved token resumes **if and only if its basis is still retained**: by a
+  live or archived branch, an active pin or lease, or the retention horizon
+  (`HistoricalBasisRetentionKind::{LiveBranch, ArchivedBranch, PinLease, RetentionHorizon}`).
+  Reader loans end with the process; the retention does not. A token from an
+  earlier open of the same Home is accepted. Once the basis is pruned, resume
+  returns `HistoryUnavailable` before admitting any read. It **never rebinds to
+  the current branch head**.
+
+`HistoricalReadDenial` implements `Reportable`:
+
+| Variant | `disposition()` | What to do |
+|---|---|---|
+| `HistoryUnavailable { commit_id }` | `Disposition::Final` | The basis was pruned or never retained. Start a new read on a revision you retain |
+| `UnsupportedHistoricalMeaning { schema_version }` | `Disposition::CorrectInput` | The schema, query contract or digest does not match the token. Resume with the same query and schema that opened it |
+| `MalformedToken(RetainedBasisTokenDecodeError)` | `CorrectInput` for a malformed, truncated or unsupported-version string; `Escalate` for `IntegrityMismatch` | Reject the input. A token that fails integrity decodes to `CorruptStorage` through `resume_historical_query_cursor_wire` |
+| `CorruptStorage { subject }` | `Disposition::Escalate` | Persisted bytes, a commitment, the token's integrity check or its Home binding failed. Do not retry |
+| `MemoryExhausted { requested_bytes, allowance_bytes }` | `Disposition::Retry(RetryHint::AfterBackoff)` | Active historical borrows saturated `historical_working_set_bytes`: drop other cursors and retry. The same variant reports a page whose projected rows exceed `streaming_window_bytes`; retrying with the same `limit` refuses again, so ask for fewer rows or raise the window |
+| `RequestStopped` | `Disposition::Retry(RetryHint::Immediate)` | The execution request was cancelled or its deadline passed |
+
+A refused `next_page` leaves the cursor and its token where they were.
+
+## Release history and reclaim space
+
+Space returns when nothing can still observe it. What an application controls is
+retention:
+
+- Drop cursors, snapshots, observations and prepared transactions when you are
+  done; each holds a reader loan or a borrow.
+- `home.prune_historical_basis(&session, commit_id, budget)` expires the
+  basis's pin and records the retained branch's retirement. The pin moves
+  `Active -> Expiring` at once: new resumes refuse with `HistoryUnavailable`,
+  while a cursor that already holds a loan reads to the end. The pin reaches
+  `Expired` when its last loan drains. `home.reconcile_historical_branch_retirements(&session, budget)`
+  closes retired branches whose loans have drained; retain and prune also run
+  it.
+- Retire branches and dispose of history you no longer promise (see
+  [After a crash](#after-a-crash-or-unclean-close) for how retirement and
+  disposal survive reopen).
+
+Physical reclamation belongs to Store. Its verified planner admits a displaced
+segment, extent or arena range only when nothing in the protected set reaches
+it (live readers, root pins and leases, and the roots upper owners project into
+it), a canonical successor checkpoint covers it (never a derived accelerator),
+and no unresolved obligation touches it; otherwise the artifact stays charged
+and a later pass retries. Reclamation runs in bounded passes off the commit path,
+so a local edit never pays for a scan of retained state, and a crash at any
+point of a retirement resumes without losing reachable data or freeing a range
+twice ([How WORTH works §15.1](how-it-works.md#151-store-durable-physical-survival)).
+The Query Host exposes no reclamation call or budget. The bounded pass,
+`ServingPhysicalRuntime::reclaim_within_budget(PhysicalReclaimBudget::new(max_artifacts, max_bytes))`,
+is a Store composition surface (`worth_store::physical_runtime`); it reports a
+`PhysicalReclaimPass` whose `end` is `Drained`, `BudgetExhausted` or
+`Denied(PhysicalRetirementDenial)` for an artifact that is still protected.
+
+Current limits. Nothing in the Home schedules reclaim passes yet; the bounded
+pass is driven by its Store composition caller. A pass retires only *displaced*
+artifacts: segments superseded by a segment rewrite and extents superseded by a
+copy. Retiring a branch or pruning history makes its data unreachable, but the
+bytes return to disk only after Store maintenance rewrites the segment that held
+them; deleting a branch does not by itself shrink the Home directory.
 
 ## Shared Scope Access
 

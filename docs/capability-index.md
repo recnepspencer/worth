@@ -63,6 +63,7 @@ Use these entry points to find an API and its worked use.
 | Drive and observe workflows from a desktop UI | Open a `WorthQueryApplicationHome`, then call `retain_workflow_spec(..)`. Borrow `home.workflow_vocabulary::<Spec>()` for Home requests or `session.workflow_vocabulary::<Spec>()` inside `owned.with_session(..)` or `owned.spawn_with_session(..)` | `host::` | Snapshot reads observe their pinned commit. Close releases owned sessions. Support additional program vocabularies before retaining runtime handles. Reacquire instance locators through governed reads after reopening |
 | Write a field from a hand-written handler without a discarded read | `reader.write_target(&entity)` (instead of `reader.mutation_target(&entity)`) in `OperationHandler::decide`, then `writer.write_field` / `write_optional_field` in `build_candidate` | `host::primary_graph` | Records the pre-image of every field of the target that the operation declares both readable (`read_fields`) and writable (`writes`), exactly as `reader.field` would, sealed with the decision: a competitor that commits a write to an observed field before the commit makes the attempt `Stale` (never a silent overwrite). Explicit because it widens the attempt's (and a later correction's) dependencies to all those fields; `mutation_target` keeps observing only what the handler read. A writable field not declared readable still refuses `UnobservedWrite` |
 | Read a collection larger than its query's result ceiling | `session.query_page(intent, width, after)`, `snapshot.query_page(..)` (one consistent basis for the whole walk), `owned.query_page(..)` → `WorthQueryPage<Row, Intent>`: `rows()`, `has_more()`, `next_cursor() -> Option<&WorthQueryPageCursor<Intent>>`, `into_parts()`; `session.query` is unchanged | `host::` | Keyset pages in the query's total order (declared `order_by`, then row identity), each row exactly once, including across runs of equal keys; `width` is bounded by the ceiling, the collection is not. Each page considers every selected candidate's ordering fields, retains a bounded page of eligible keys, and materializes only the page. A `Many` exact-root or root-path query pages; a wider-than-ceiling page refuses `ResultLimitExceeded`, a non-`Many` query `CardinalityMismatch`, and a managed-index, orbit (anchor-forward order) or component (whole-set metadata) selection `RequestMode`; without a declared ordering pages follow row identity. The cursor is opaque (it may carry hidden ordering values) and typed by its query |
+| Read a retained revision page by page and resume it after a restart | `home.retain_historical_basis(&session, label, HistoricalBasisRetentionKind::PinLease, schema, budget) -> RetainedRevisionReceipt`, `home.open_historical_query_cursor(&session, &execution, commit_id, root_semantic_commitment, intent, &schema, budget) -> HistoricalCursor`, `cursor.next_page(&execution, limit) -> HistoricalCursorPage` (`rows()`, `has_more()`, `checkpoint_token()`), `token.encode_wire()` (`whc1_...`), `home.resume_historical_query_cursor_wire(..)` / `resume_historical_query_cursor(..)`, `home.prune_historical_basis(&session, commit_id, budget)` | `host::`, `host::historical_cursor` | Each open or resume holds a reader loan under Store's reclaim fence; pages are charged to `historical_working_set_bytes` and bounded by `streaming_window_bytes`. A token resumes iff its basis is still retained; otherwise `HistoricalReadDenial::HistoryUnavailable` (`Disposition::Final`), never the current head. [Read retained history](application-home.md#read-retained-history-with-a-resumable-cursor) |
 | Tell a missing key or a taken unique key apart from a broken rule | `denial.keyed_entity() -> Option<&WorthQueryKeyedEntityRefusal>` on `WorthQuerySessionRunDenial`, `MutationHandlerExecutionDenial` and `HandlerExecutionDenial` (also `WorthQueryEntityResolutionDenial::keyed_entity`, `WorthQueryApplicationCommitDenial::keyed_entity`): `outcome()` (`NotFound` / `AlreadyExists`), `entity()`, `field()`, `key()`, and `field_label()` for messages (the field in words naming its entity once: `Order` / `OrderOrderId` reads `order id`) | `host::`, `host::primary_graph` | A handler `resolve_entity` miss (also through an application error whose `source()` reaches it) and an unresolved scope key render `NotFound`; a unique-field collision renders `Conflict` with an "already exists" sentence; a scope key matching several entities renders an explicit "more than one item matches" sentence instead of the generic internal-defect one |
 | Tell the user which business rule refused, without a UI-side precheck | Handler: `return HandlerResult::domain_refusal("lot_expired", "Lot 7 expired on 3 May.")` in `OperationHandler::decide` / `build_candidate` (body-denial contexts; any `Denial: From<WorthQueryDomainRefusal>`). Invariant: `type Refusal = WorthQueryDomainRefusal; type RefusalBinding = WorthQueryDomainRefusalBinding;` (`host::application_invariants`), return `Violation(WorthQueryDomainRefusal::new(code, message)?)`. Caller: `denial.domain_refusal() -> Option<WorthQueryDomainRefusal>` (`code()`, `message()`) on `WorthQuerySessionRunDenial`, `WorthQueryOwnedSessionDenial<..>` and `WorthQueryBackgroundDenial<..>` (`spawn_run`); `summary.domain_refusal()` on its `WorthQueryRefusalSummary`; `commit_denial.domain_refusal()` | `host::`, `host::primary_graph`, `host::application_invariants` | The code is 1–64 bytes `a-z` then `a-z0-9_.-`; the message 1–256 bytes, non-blank, no control characters, shown verbatim (`Validation`, not retryable). Both are checked before allocation and re-admitted on every decode (serde and canonical binding); an inadmissible reason is refused (`WorthQueryDomainRefusalDenial`), never truncated: from a handler it is an `ExecutionDenied` defect carrying the denial. Stock carriers: `WorthQueryOperationBodyDenial::DomainRefused`, `WorthQueryDomainRefusal` itself, `()`, `Infallible`; implement `WorthQueryDomainRefusalCarrier` for your own denial. Authorization, principal resolution and session expiry refuse before any handler or invariant runs, so `PermissionDenied` / `SessionExpired` never carry one; a refused invariant commits nothing |
 | Show a refusal to an end user without leaking `Debug` | `use worth_query_host::facade::WorthQueryUserFacingRefusal;` then `denial.user_message()`, `denial.refusal_category()` (`WorthQueryRefusalCategory`), `denial.retryable()`; implement the trait for your own domain denial to make `WorthQuerySessionRunDenial<D>` readable | `host::` | Implemented for Home open/close/retirement/checkpoint, Home limits (`RuntimeWorldBudgetDenial`), build identity, local time zone, local-process authentication and adapter admission, program transitions, session run, live open and refresh, managed-index denials, catch-up and refused catch-up occurrences, shared access, previews, source custody, declined stop evidence, operation-close refusals (`WorthQueryOperationCloseDenial`, e.g. from `close_unexecuted`), and every audit and eligibility read (record history, workflow audit, causal timeline, as-of snapshot, source provenance, referenced-by, eligibility, rosters and authority inventories; W10C); an action's own `validate = ..` reason is shown verbatim; messages are fixed sentences with no type names, identifiers or paths; keep `{denial:?}` for logs |
@@ -1850,9 +1851,12 @@ See [native paging and retention](../crates/worth-relational/API_OVERVIEW.md#bou
 
 ### Create independent component forks from retained truth
 
-Platform owners with a memory-only Native runtime can admit an original basis
+Platform owners can admit an original Native basis
 through `fork_port().admit_retained_fork_source(&basis)` and consume its typed
-source with `fork_retained_branch`. World's branch port admits an original
+source with `fork_retained_branch`; under a durable medium this is the durable
+`RetainedFork` transition described in
+[Durable Relational branch lifecycle](#durable-relational-branch-lifecycle).
+World's branch port admits an original
 `ProductBranchObservation` through `admit_retained_branch_source`, then consumes
 it with `create_product_branch_from_retained_source`. Supply real `ForkExact`
 destinations for both components; Signal must still match its original exact
@@ -1860,6 +1864,77 @@ source. Handle profile refusal and retain any partial effect owner through
 cleanup. See [Native retained forks](../crates/worth-relational/README.md#fork-an-actually-retained-root)
 and [World retained creation](../crates/worth-runtime-world/README.md#create-a-branch-from-retained-component-truth).
 
+### Durable Relational branch lifecycle
+
+Platform owners holding a `RelationalRuntime` (`worth_relational::facade`) drive
+branch lifecycle directly; each transition is durable before it is live, and a
+refusal or unresolved fate leaves the branch as it was.
+
+| Task | Entry point | Result and refusals |
+|---|---|---|
+| Fork from the active head | `rt.observe_fork_source(&branch)` then `rt.fork_branch(&execution, target, source)` | `RelationalForkOutcome`. The immutable source root is shared by identity; no base state is copied |
+| Fork from a historical (retained) root | `rt.fork_port().admit_retained_fork_source(&basis)` then `fork_retained_branch(&execution, target, source)` | `(RelationalForkOutcome, AdmittedRelationalBranchBasis)`. A durable medium records a `RetainedFork` transition naming the exact historical root; recovery rebuilds that root and replays the fork without copying base chunks |
+| Archive | `rt.archive_branch(&execution, &identity)` | `ArchivedRelationalBranch`. The branch keeps its selected root for historical reads and refuses new commits (`RelationalPublicationDenial::Archived`) |
+| Delete | `rt.delete_branch(&execution, &identity)` | `RelationalBranchDeletionOutcome::Deleted(DeletedRelationalBranch)`, or `WaitingForActiveOperations(RelationalBranchDeletionPending)` while operations still hold it. Only that branch's root reference is dropped; siblings and live readers keep theirs |
+| Reuse a deleted name | `rt.fork_branch(..)` naming the deleted branch | Refused with `RelationalForkDenial::RetiredTarget`, also after a crash and reopen; a crash at any barrier never resurrects the branch |
+| Prepare on several branches at once | `rt.prepare_branch_transaction(&execution, tx)` per branch, then `rt.publication_port().compare_and_publish(&execution, prepared)` | Preparation takes no whole-Store lock. At publication each candidate is revalidated and composed onto the Home frontier current at that moment, so a concurrent branch's published root is kept; a branch archived meanwhile refuses with `RelationalPublicationDenial::Archived` |
+
+Divergent branches over shared chunks keep distinct identities, ancestry and
+selected roots across restart. Store certifies these paths in the `store_m4_dst`
+scenarios S4 (lifecycle with crash cuts and reopen) and S9 (concurrent
+preparation and the archive race) in `worth-store-court-application`.
+
+### Resume a retained-basis historical cursor
+
+Applications use the Host calls in the
+[task index](#task-index) row "Read a retained revision page by page"; the full
+contract and the `HistoricalReadDenial` disposition table are in
+[Read retained history with a resumable cursor](application-home.md#read-retained-history-with-a-resumable-cursor).
+A `RetainedBasisToken` records a canonical key position, never a physical index
+offset, so a resume after `discard_auxiliary_indexes()` on the Home's
+`DurableHistoricalBasisStore` (or `MemoryHistoricalBasisStore`), or after the
+basis's history is consolidated, returns the same rows with none skipped or
+repeated. `HistoricalCursor::peek_borrowed_row` lends the last row as a
+`BorrowedHistoricalRow` tied to the cursor's reader loan; it cannot outlive the
+cursor.
+
+### Stream a large value in bounded windows
+
+`ValueReader` is a storage-owner primitive
+(`worth_relational_storage::internal_port::storage::residency::chunked::value_reader`);
+the Query Host does not wrap it. `open_value_reader(&accountant, &source, locator)`
+takes a `ValueLocator { member, offset, length, value_sha256 }` and allocates one
+window of at most `streaming_window_bytes`, charged to `max_in_flight_fill_bytes`
+before allocation. `next_window()` lends each window as a slice borrowed from the
+reader and returns `None` after the last; the read that reaches the end verifies
+the whole value's digest before returning the final window. Refusals are
+`ValueReadError::{MemoryExhausted { requested, available }, OutOfBounds, IntegrityMismatch, Member(cause)}`.
+There is no whole-value read, and a window cannot outlive its reader; the
+compile-fail fences in `docs/dx-reference/store_m4_spike/tests/real_ui/` keep it
+that way.
+
+### Growth laws under a fixed `ResidencyBudget`
+
+The `store_m4_dst` S10 scenario scales four axes independently by 10x under the
+same `ResidencyBudget`: database size on disk, record cardinality, pending
+reservations persisted across reopen, and retained commit history. On every
+axis it asserts:
+
+| Operation | Law | Measured as |
+|---|---|---|
+| Whole-Home pin plus Relational fork | O(1) | Zero cold members faulted at 1x and 10x; bytes written at 10x stay within a fixed bound of the 1x fork |
+| Local single-record edit | O(touched) | Cold members faulted at 10x stay within a fixed number of the 1x edit |
+| Checkpoint cutover | O(touched) | The carried pin roster equals a full-scan oracle, while the routes inspected stay within a constant factor of 1x and, on large roots, below the total route count |
+| Reopen | Bounded | The same number of cold members faulted at 1x and 10x, and a bounded number of cold commit reads |
+
+The laws are relative headroom checks between 1x and 10x, not fixture page
+totals. They bound cold reads, not residency: editing one record still makes
+its whole region resident, so a large placement group (for example a B-rep
+vertex with hundreds of incident faces) needs a head budget and an in-flight
+fill allowance that cover that region. The
+[consumer acceptance courts](../workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/consumer_acceptance/mod.rs)
+exercise these laws for Daymark, Bank World, WORTH CAD and Semantic Git
+consumers.
 ### Select retained entity payload while preserving current surrounding truth
 
 Platform owners with a memory-only Native runtime can transfer a pristine

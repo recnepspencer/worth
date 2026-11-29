@@ -373,11 +373,13 @@ Canonical commit payloads reference schema by digest and include projection mate
 on transitions. Self-contained checkpoint and artifact exports retain the vocabulary
 needed for cold readmission. Branch-root image version 5 and canonical artifact
 version 7 refuse prior encodings before admitting their different commitments.
-Native checkpoints are `CHK24` frames whose region members are `REG8` images. An
-earlier frame such as `CHK23` or `REG7` is refused before any body byte is read,
+Native checkpoints are `CHK25` frames whose region members are `REG8` images;
+the paged and chunked manifest grammar described below arrived with the
+Milestone 4 `CHK24`/`REG8` cutover. An earlier frame such as `CHK24`, `CHK23`
+or `REG7` is refused before any body byte is read,
 with the typed `RecoveryFailureClass::UnsupportedCheckpointVersion` or
 `RelationalStorageUnavailableCause::UnsupportedRegionImageVersion`; there is no
-dual-format reader. A `CHK24` manifest keeps the record-identity allocator's four
+dual-format reader. The manifest keeps the record-identity allocator's four
 tables (generation high-water marks, reusable slots, pending reservations and
 append frontiers) as content-addressed paged directories and retains only their
 fixed-size roots. Reopen reads none of their pages. The first allocation or
@@ -406,9 +408,13 @@ resolves the currently selected checkpoint so a later checkpoint serves later
 faults. A capture carries every prior page but the last and re-pages only the
 tail; the prior canonical roster is carried too, so covered commit bodies are
 not re-read.
-Every `CHK24` region leaf also records a chunk placement: each slot domain is
-cut into fixed 4096-slot chunks, sealed by one producer that derives each
-chunk's kind and adjacency summary before hashing it. The leaf keeps the Merkle
+Every region leaf also records a chunk placement (`RegionChunkPlacement`): each
+slot domain is cut into fixed 4096-slot chunks, sealed by one producer that
+derives each chunk's kind and adjacency summary (`ChunkKindAdjacencySummary`)
+before hashing it. An entity slot whose outgoing adjacency outgrows the `REG8`
+inline budget keeps its newest tail inline and spills the older prefix into
+content-addressed continuation pages, faulted page by page through the working
+set, so one high-degree vertex never needs a whole-slot buffer. The leaf keeps the Merkle
 root over the chunks' semantic entries (consolidating a chunk's history member
 never changes it), the member binding of every chunk, and the roster of chunk,
 continuation and directory members, which checkpoint custody pins. Admission
@@ -2017,6 +2023,82 @@ extensions, analysis, claim boundaries) exist but are dormant.
 To survive a restart, close the Home and reopen the same Directory; see
 [Use an Application Home](application-home.md). Do not build host persistence of
 platform truth as a substitute.
+
+#### Pins, chunked placement and safe reclamation
+
+Milestone 4 lets a Home serve data and history larger than memory, fork in
+O(1), and give space back without endangering a reader. Three Store mechanisms
+carry it; the application-facing contract is in
+[Bound the working set](application-home.md#bound-the-working-set) and
+[Release history and reclaim space](application-home.md#release-history-and-reclaim-space).
+
+**Whole-Home pins.** A pin is one constant-size entry naming one sealed
+`HomeRootManifest`: Native, World and Signal roots, the persistent product-name
+map (`product_map_root`) and the installed program digest. Pinning copies no
+base state and scans no record. World owns the port (`RuntimeWorldRetentionPort`)
+and the manifest ([§6.4](#64-runtime-world-the-product-branch)); Store owns the
+table. A Directory Home keeps it in the `store.root-pins` journal
+(`PhysicalRootPins`) and replays it on open before any retirement; a MemoryOnly
+Home runs the same state machine in a `VolatileRootPinTable`. A pin may overlay
+a parent pin, and its lease moves `Active -> Expiring -> Expired`
+(`LeaseState` in World, `RootPinState` in Store). `expire_lease` moves a pin to
+`Expiring` at once, which refuses new reader loans (`LeaseExpired`) but keeps
+the root and every ancestor overlay protected; the pin reaches `Expired` only
+when its last loan and its last live child pin drain. `NestedDropPolicy::RefuseIfPinnedByChild`
+refuses dropping a parent that still has children;
+`NestedDropPolicy::RetainUntilChildrenDrain` fences the parent now and releases
+it after its children. Dropping a `PinnedFrontierLease` releases its pin;
+`into_catalog_pin` binds it to a catalog entry (a named or archived branch, a
+tag) so it outlives the handle.
+
+**Chunked placement and paged reopen.** [§6.1](#61-relational-committed-truth)
+describes the format: fixed slot-range chunks per region leaf, each sealed into a
+`ChunkSemanticEntry` (the consolidation-invariant meaning, folded into the
+leaf's `root_semantic_merkle`) and a separately authenticated
+`ChunkLocatorBinding` (the members that hold it); per-slot continuation pages
+for oversized adjacency; summaries the sealing producer derives and checks before
+hashing, so a summary that says "absent" lets a cold scan skip a chunk and still
+agree with a full scan; and paged record-identity tables, record directories and
+commit index whose pages fault on demand. Reopen installs their fixed-size
+descriptors and reads pages only when a lookup touches them.
+
+**Writeback-fenced reuse.** An extent-arena byte range carries an
+`ExtentAllocationGeneration`, ordered by root publication generation and then
+by the WAL sequence of the durable barrier that freed it. Every such barrier
+advances it, including a candidate-extent cancellation that publishes no root,
+so a range is never reissued at a generation it held before. A range returns to
+the allocator only through the buffer pool's `WritebackFenceDrain`
+(`PhysicalResidencyPool::drain_writeback_fence`), in two phases. First it fences
+new writeback claims on every overlapping range; while an overlapping claim is
+still in flight it refuses with `WritebackFenceDrainDenial::WritebackInFlight`
+and the fence stays installed. Once the claims drain, it removes every
+overlapping resident frame and records the strictly newer generation in one
+step. It admits only after a durable barrier that permits reuse
+(`ArenaReuseBarrier::CompletedRetirement` or `CheckpointCoveredCancel`; anything
+earlier is `BarrierIncomplete`), and it refuses a generation that does not
+exceed every one seen on an overlapping range (`GenerationNotAdvanced`). A
+paused generation-`g` writeback can therefore never land on bytes reallocated
+at a newer generation.
+
+**Retirement and recovery.** A retired extent moves through four durable
+barriers: the retirement intent, the free-space root publication, the
+completion record, and allocator admission after the fence drain. A cancelled
+candidate extent is admitted only after a checkpoint covers its cancellation
+record. Recovery resumes from the newest durable barrier and may itself be
+interrupted. Only the process that publishes the free-space root admits that
+range to the allocator; a root already published was loaded by bootstrap, so
+resuming records completion without releasing the range a second time, however
+many crashes intervene. A reclamation pass
+(`ServingPhysicalRuntime::reclaim_within_budget` with a `PhysicalReclaimBudget`)
+runs off the commit path and retires at most its budget slice; an artifact that
+is still protected ends the pass with `PhysicalReclaimPassEnd::Denied` and stays
+charged for a later pass.
+
+The pure transition kernels behind pins (`PinTableKernel`), the reclaim planner
+(`reclamation_plan_validator`) and generation admission
+(`allocation_generation_guard`) are verified with Verus; Lean theorems in
+`proofs/lean/store_m4`, the TLA+ model `specs/tla/store_m4/StoreM4ScaleReclaim.tla`
+and the seeded `store_m4_dst` scenarios cover the composed barriers.
 
 ### 15.2 Network transport
 

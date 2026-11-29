@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.94"
 publish = false
-description = "Self-contained M4.0 Hard DX reference spike and external-crate trybuild compile-fail fences."
+description = "Milestone 4 DX reference executed against the real public crates, plus external-crate trybuild compile-fail fences."
 
 [workspace]
 
@@ -12,7 +12,11 @@ description = "Self-contained M4.0 Hard DX reference spike and external-crate tr
 debug = 0
 
 [dev-dependencies]
+sha2 = "0.10"
+tracking-allocator = { version = "0.4", default-features = false }
 trybuild = "1"
+worth-execution = { path = "../../../crates/worth-execution" }
+worth-foundational = { path = "../../../crates/worth-foundational" }
 worth-relational = { path = "../../../crates/worth-relational" }
 worth-relational-storage = { path = "../../../crates/worth-relational-storage" }
 worth-runtime-world = { path = "../../../crates/worth-runtime-world" }
