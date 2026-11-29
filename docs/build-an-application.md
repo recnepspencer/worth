@@ -10028,19 +10028,20 @@ envelopes, named-clock plumbing, and reconstruction bindings separately. Use
    in the binding spec so Query observes, verifies against the projected due
    coordinate, and writes `revision`, `lifecycle`, and `due` atomically in the
    same commit as `apply`.
-5. **Pump missed occurrences on reopen** by resolving the installed conditional
-   with `home.runtime().conditional::<Binding>()` and passing it, its clock,
-   and the selected branch to `pump_temporal_catch_up_until`. Use
-   `pump_temporal_catch_up` to pump at the current coordinate. Both have
-   `_observing` forms and accept a policy bounded by
-   `1..=MAX_TEMPORAL_CATCH_UP_STEPS`. Every step runs under the
-   caller's original leased or lease-free `ExecutionRequest::serial` budget,
-   deadline, and cancellation end-to-end, retains owed granular invalidation
-   batches on the returned `WorthQueryTemporalCatchUpReport`
-   (`take_granular_invalidation_batches()`) or streams them directly to the
-   callback, and exposes `fired()`, `skipped()`, `remaining()`, and typed
-   `status()` (`CaughtUp`, `StepLimitReached`, `BudgetExhausted`, `Cancelled`,
-   `AuthorizationRefused`, `OperationRefused`, `Backpressured`, `ClockStopped`,
+5. **Pump missed occurrences on reopen** with
+   `session.schedule().catch_up_until::<Binding>(now, policy)`. The Session
+   resolves the installed binding and supplies the execution budget, deadline,
+   and cancellation. The desktop clock is Home-wide per binding. Occurrences
+   fire on the Session's branch under the installed rule's authority.
+   Runtime integrations can use the low-level `pump_temporal_catch_up_until`
+   or `pump_temporal_catch_up` with an explicit execution request. Their
+   `_observing` forms stream delivery batches. The catch-up policy allows
+   `1..=MAX_TEMPORAL_CATCH_UP_STEPS`. Catch-up retains owed granular invalidation
+   batches on the returned `WorthQueryTemporalCatchUpReport`, where they can
+   be drained with `take_granular_invalidation_batches()`. The report exposes
+   `fired()`, `skipped()`, `remaining()`, and typed `status()` (`CaughtUp`,
+   `StepLimitReached`, `BudgetExhausted`, `Cancelled`, `AuthorizationRefused`,
+   `OperationRefused`, `Backpressured`, `ClockStopped`,
    `BlockedByRetainedDecision`, `ObservationFailed`, or post-progress
    `StepRefused`, which preserves earlier progress and owed granular
    invalidation batches instead of dropping them in a raw `Err`). Partial-batch

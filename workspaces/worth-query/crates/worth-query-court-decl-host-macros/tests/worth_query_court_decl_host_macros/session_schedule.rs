@@ -1,5 +1,8 @@
 //! Recurring catch-up and durable progress through the ordinary Session schedule.
-use std::{marker::PhantomData, path::Path, time::Duration};
+use std::{marker::PhantomData, time::Duration};
+#[path = "session_schedule_refusals.rs"]
+mod refusals;
+use refusals::{config, TestDirectory};
 use worth_query_decl::facade::{
     application_identity::ApplicationIdentityNamespace,
     application_query::ApplicationQueryParameterSet,
@@ -353,30 +356,19 @@ fn seed(
     graph.bind_relation(link)
 }
 
-fn open(path: &Path, clock: &WorthQueryAdmissionClock) -> Home<Program> {
-    let authoring = Config {
-        feature: Runtime::new(),
-        recurrence: WorthQueryRecurringConfig::new(owner(), clock.clone()),
-    };
-    let config = WorthQueryHomeConfig::new(worth_query_default_build_id!(), (authoring,))
-        .with_clock(clock.clone())
-        .with_initial_state(|_, graph, schema| seed(graph, schema));
-    Home::open_directory(path, config).expect("open the recurring-rule Directory Home")
-}
-
 #[test]
 fn schedule_catches_up_missed_occurrences_once_across_directory_reopen() {
     use RuleLifecycle::{Active, Completed};
     use WorthQueryTemporalCatchUpStatus::{CaughtUp, StepLimitReached};
-    let path = std::env::temp_dir().join(format!("worth-session-schedule-{}", std::process::id()));
-    std::fs::create_dir(&path).expect("create a fresh Directory Home");
+    let directory = TestDirectory::new();
     let clock = WorthQueryAdmissionClock::system();
     for (steps, status, fired, expected) in [
         (1, StepLimitReached, 1, (2, 20, 1, Active)),
         (4, CaughtUp, 2, (4, 30, 3, Completed)),
         (4, CaughtUp, 0, (4, 30, 3, Completed)),
     ] {
-        let home = open(&path, &clock);
+        let home = Home::open_directory(directory.path(), config(&clock))
+            .expect("open the recurring-rule Directory Home");
         let session = home.local_session(owner(), &clock).unwrap();
         let query = ReadRules { hub: "hub".into() };
         let before = session.query_result(query.clone()).unwrap();
@@ -396,5 +388,4 @@ fn schedule_catches_up_missed_occurrences_once_across_directory_reopen() {
         drop(report);
         home.retire(DEFAULT_HOST_EXECUTION_POLICY).unwrap();
     }
-    std::fs::remove_dir_all(path).unwrap();
 }
