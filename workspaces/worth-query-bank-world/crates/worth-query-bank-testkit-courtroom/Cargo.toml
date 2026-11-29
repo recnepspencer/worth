@@ -34,7 +34,6 @@ worth-query-bank-testkit-server = { path = "../worth-query-bank-testkit-server" 
 worth-query-host = { workspace = true }
 worth-execution = { workspace = true }
 worth-foundational = { workspace = true }
-worth-query-package-archive = { path = "../../../worth-query/crates/worth-query-package-archive" }
 
 [lints]
 workspace = true

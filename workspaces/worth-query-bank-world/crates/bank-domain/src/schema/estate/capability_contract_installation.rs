@@ -250,25 +250,21 @@ where
         },
     )
     .expect("estate rail inbound bounds are usable");
+    let completion = operation.definition().external_effect_with_inbound(
+        EstateDeathNotificationEffect::reference(),
+        correlation_family,
+        inbound,
+    );
+    let completion = if capability == EstateCapabilityOperation::NotifyDeath {
+        completion
+            .on_complete_operation::<VerifyDeathNoticeOp>()
+            .expect("the estate rail has one completion operation")
+    } else {
+        completion
+    };
     match declared_aftermath_for(capability) {
-        Some(contract) => operation
-            .definition()
-            .external_effect_with_inbound(
-                EstateDeathNotificationEffect::reference(),
-                correlation_family,
-                inbound,
-            )
-            .aftermath(contract)
-            .finish(),
-        None => operation
-            .definition()
-            .external_effect_with_inbound(
-                EstateDeathNotificationEffect::reference(),
-                correlation_family,
-                inbound,
-            )
-            .no_aftermath()
-            .finish(),
+        Some(contract) => completion.aftermath(contract).finish(),
+        None => completion.no_aftermath().finish(),
     }
 }
 

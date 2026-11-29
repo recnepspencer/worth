@@ -7,6 +7,7 @@ use bank_server::{
     BankEstateRailCompletionRoute, BankIdentityRuntime, BankPaymentRailCompletionRoute,
 };
 use ed25519_dalek::SigningKey;
+use worth_execution::MonotonicDeadline;
 use worth_query_host::facade::admission::authenticated_principal::WorthQueryRequestScope;
 use worth_query_host::facade::primary_graph::{
     WorthQueryInboundAdmissionDenial, WorthQueryInboundCostObservation,
@@ -48,7 +49,7 @@ pub(in crate::http::server) struct BankRailMaintenancePool {
     pub(super) transport_selected: usize,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(in crate::http::server) struct BankRailMaintenanceBatch {
     pub(in crate::http::server) selected: usize,
     /// Estate and payment each retain independent signed and transport work.
@@ -61,7 +62,7 @@ pub(in crate::http::server) struct BankRailMaintenanceBatch {
     pub(in crate::http::server) outstanding_dispatches: u64,
     pub(in crate::http::server) retained_accepted_occurrences: u64,
     pub(in crate::http::server) unavailable_routes: u8,
-    pub(in crate::http::server) next_expiry_unix_seconds: Option<u64>,
+    pub(in crate::http::server) next_wake: Option<MonotonicDeadline>,
 }
 
 impl From<WorthQueryInboundMaintenanceReport> for BankRailMaintenanceBatch {
@@ -85,7 +86,7 @@ impl From<WorthQueryInboundMaintenanceReport> for BankRailMaintenanceBatch {
             outstanding_dispatches: 0,
             retained_accepted_occurrences: 0,
             unavailable_routes: 0,
-            next_expiry_unix_seconds: report.next_expiry_unix_seconds(),
+            next_wake: None,
         }
     }
 }
@@ -159,11 +160,7 @@ fn combine_maintenance(
         outstanding_dispatches: 0,
         retained_accepted_occurrences: 0,
         unavailable_routes,
-        next_expiry_unix_seconds: estate
-            .next_expiry_unix_seconds
-            .into_iter()
-            .chain(payment.next_expiry_unix_seconds)
-            .min(),
+        next_wake: None,
     })
 }
 
@@ -189,6 +186,14 @@ impl<A: BankRailCompletionRuntime> BankRailCompletionRoute for InstalledRoute<A>
             .maintain_payment_rail_completion(&self.payment, request)
             .map(BankRailMaintenanceBatch::from);
         let mut batch = combine_maintenance(estate, payment)?;
+        batch.next_wake = MonotonicDeadline::meet_optional(
+            self.application
+                .runtime()
+                .next_estate_rail_completion_wake(&self.estate),
+            self.application
+                .runtime()
+                .next_payment_rail_completion_wake(&self.payment),
+        );
         for cost in [
             self.application
                 .runtime()
@@ -265,7 +270,9 @@ impl<A: BankRailCompletionRuntime> BankRailCompletionRoute for InstalledRoute<A>
                         BankCustodyAckPosture::PermanentDenied
                     }
                     WorthQueryInboundPermanentDenialKind::CallbackRejected => {
-                        return Err(WorthQueryInboundAdmissionDenial::AuthenticatedPermanent(proof));
+                        return Err(WorthQueryInboundAdmissionDenial::AuthenticatedPermanent(
+                            proof,
+                        ));
                     }
                 };
                 return Ok(BankSignedCustodyOutcome::PermanentlyDenied(
@@ -292,7 +299,9 @@ impl<A: BankRailCompletionRuntime> BankRailCompletionRoute for InstalledRoute<A>
             }
             WorthQueryInboundReceiptPosture::Rejected => {
                 return Err(WorthQueryInboundAdmissionDenial::AuthenticatedPermanent(
-                    receipt.rejection().expect("a rejected receipt carries refusal evidence"),
+                    receipt
+                        .rejection()
+                        .expect("a rejected receipt carries refusal evidence"),
                 ));
             }
         };
@@ -362,7 +371,7 @@ mod tests {
             performed: 1,
             ..Default::default()
         };
-        let combined = combine_maintenance(Ok(estate), Ok(payment)).unwrap();
+        let combined = combine_maintenance(Ok(estate.clone()), Ok(payment.clone())).unwrap();
         assert_eq!(combined.pools[0].signed_selected, 4);
         assert_eq!(combined.pools[1].transport_selected, 1);
         let denial = WorthQueryInboundAdmissionDenial::RecoveryUnavailable;

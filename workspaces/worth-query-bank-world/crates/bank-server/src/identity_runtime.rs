@@ -348,8 +348,17 @@ fn prepare_seeds(
     seeds
         .into_iter()
         .map(|seed| {
-            seed.prepare()
-                .map_err(BankIdentityRuntimeBuildError::PrincipalKey)
+            let seed = seed
+                .prepare()
+                .map_err(BankIdentityRuntimeBuildError::PrincipalKey)?;
+            if seed.principal_id == bank_domain::schema::RAIL_COMPLETION_PRINCIPAL
+                || seed.external_identity == crate::inbound_completion::rail_completion_principal()
+            {
+                return Err(BankIdentityRuntimeBuildError::WorldSeed(
+                    BankWorldSeedDenial::ReservedRailPrincipal,
+                ));
+            }
+            Ok(seed)
         })
         .collect()
 }

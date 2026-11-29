@@ -11,7 +11,7 @@ use worth_query_host::facade::admission::authenticated_principal::{
 
 use super::route::BankRailCompletionRoute;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BankRailCloseAssessment {
     /// Counts overlap: pending recovery, dispatched provenance, and accepted
     /// replay custody are separate owner views, not additive obligations.
@@ -22,12 +22,12 @@ pub enum BankRailCloseAssessment {
         /// Co-committed dispatch provenance not yet released by the owner.
         outstanding_dispatches: u64,
         /// Live accepted custody slots; compact terminal replay is signaled
-        /// separately by `next_expiry_unix_seconds`.
+        /// separately by `next_wake`.
         retained_accepted_occurrences: u64,
         blocked: usize,
         unavailable_routes: u8,
         /// Earliest terminal replay cleanup, including compact replay entries.
-        next_expiry_unix_seconds: Option<u64>,
+        next_wake: Option<worth_execution::MonotonicDeadline>,
     },
     /// The installed route could not complete its bounded assessment.
     Unavailable,
@@ -84,7 +84,7 @@ impl BankRailCompletionContinuation {
                 retained_accepted_occurrences: report.retained_accepted_occurrences,
                 blocked: report.blocked,
                 unavailable_routes: report.unavailable_routes,
-                next_expiry_unix_seconds: report.next_expiry_unix_seconds,
+                next_wake: report.next_wake,
             },
             Ok(Err(_)) | Err(_) => BankRailCloseAssessment::Unavailable,
         }
@@ -100,8 +100,8 @@ impl BankRailCompletionContinuation {
 }
 
 impl BankRailCompletionClose {
-    pub const fn assessment(&self) -> BankRailCloseAssessment {
-        self.assessment
+    pub fn assessment(&self) -> BankRailCloseAssessment {
+        self.assessment.clone()
     }
 
     pub fn into_continuation(self) -> BankRailCompletionContinuation {

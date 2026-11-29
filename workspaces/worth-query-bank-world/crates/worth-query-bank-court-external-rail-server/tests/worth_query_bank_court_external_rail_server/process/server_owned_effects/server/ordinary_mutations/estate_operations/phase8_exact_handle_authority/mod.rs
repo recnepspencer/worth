@@ -101,7 +101,7 @@ fn expiry_decision_is_consumed_only_by_the_bank_transition() {
         .live_receipt()
         .expect("fresh source retains its full native owner");
     let handle = world.open_recovery(receipt);
-    authorization_time.set_wall_unix_nanos((5_601) * 1_000_000_000);
+    authorization_time.advance(std::time::Duration::from_secs(3_601));
     let evaluation = world
         .fixture
         .world

@@ -17,6 +17,7 @@ mod policy_installation;
 mod relations;
 mod request_projection;
 mod values;
+mod verify_death_notice;
 
 pub use capability_contracts::*;
 pub use effects::*;
@@ -26,6 +27,10 @@ pub use mutation_bindings::*;
 pub use policies::*;
 pub use relations::*;
 pub use values::*;
+pub(crate) use verify_death_notice::install_rail_completion_policy;
+pub use verify_death_notice::{
+    VerifyDeathNotice, VerifyDeathNoticeBinding, VerifyDeathNoticeOp, RAIL_COMPLETION_PRINCIPAL,
+};
 
 use worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder;
 

@@ -3,6 +3,69 @@ use super::*;
 use worth_query_host::facade::primary_graph::WorthQueryInboundPendingReason;
 
 #[test]
+fn atomic_dispatch_completed_on_retry_waits_for_signed_publication_across_reopen() {
+    use dispatch::inbound_action::AtomicNoticeIntent;
+    use worth_query_host::facade::primary_graph::WorthQueryExternalDispatchPreparationDenial;
+
+    let owners = Owners::new();
+    let lease = checkpoint_capture::lease(128 << 20);
+    let execution = worth_execution::ExecutionRequest::leased(&lease);
+    let (home, rail) = owners.open(
+        execution,
+        true,
+        &[Outcome::LostResponse, Outcome::Completed],
+    );
+    let (_, scope) = pending_support::scope();
+    let effect = emit_notice(&home, AtomicNoticeIntent(0x8423), 0x8423, &scope);
+    assert!(matches!(
+        home.runtime()
+            .runtime()
+            .durable_dispatch_custody(&effect.token)
+            .and_then(|custody| custody.observation()),
+        Some(Observation::Unresolved(_))
+    ));
+    let dispatch = |home: &Home, rail: &ScriptedRail| {
+        let runtime = home.runtime().runtime();
+        runtime
+            .with_application_advancement(&scope, |phase| {
+                let owner = runtime
+                    .observe_committed_dispatch_outbox_by_correlation(&phase, &effect.correlation)
+                    .unwrap();
+                runtime.perform_committed_external_dispatch_for_test(
+                    &phase.borrowed_request_for_test(),
+                    &phase,
+                    rail,
+                    owner,
+                    &scope,
+                )
+            })
+            .unwrap()
+    };
+    assert!(dispatch(&home, &rail).unwrap().is_external_completion());
+    assert_eq!(
+        home.runtime()
+            .runtime()
+            .durable_dispatch_custody(&effect.token)
+            .and_then(|custody| custody.observation()),
+        Some(Observation::Completed)
+    );
+    assert!(matches!(
+        dispatch(&home, &rail),
+        Err(WorthQueryExternalDispatchPreparationDenial::CompletionPublicationPending)
+    ));
+    assert_eq!(rail.contacts().len(), 2);
+    close(home, &execution);
+
+    let (home, rail) = owners.open(execution, false, &[]);
+    assert!(matches!(
+        dispatch(&home, &rail),
+        Err(WorthQueryExternalDispatchPreparationDenial::CompletionPublicationPending)
+    ));
+    assert!(rail.contacts().is_empty());
+    close(home, &execution);
+}
+
+#[test]
 fn a_no_effect_terminal_ack_remains_maintainable_after_the_callback_caller_leaves() {
     let owners = Owners::new();
     let lease = checkpoint_capture::lease(128 << 20);
@@ -49,7 +112,9 @@ fn a_no_effect_terminal_ack_remains_maintainable_after_the_callback_caller_leave
             .reclaimed(),
         0
     );
-    owners.now.step_wall_back(std::time::Duration::from_secs(30));
+    owners
+        .now
+        .step_wall_back(std::time::Duration::from_secs(30));
     owners.expire_messages();
     assert!(wake.is_elapsed());
     assert_eq!(

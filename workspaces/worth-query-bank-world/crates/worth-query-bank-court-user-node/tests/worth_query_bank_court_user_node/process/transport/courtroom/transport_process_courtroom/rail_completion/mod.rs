@@ -163,7 +163,7 @@ async fn completed_rail_callback() {
     let bank_user_node::BankUserNodeMutationOutcome::Forwarded {
         response:
             bank_http_adapter::BankHttpMutationOutcome::Completed {
-                sequence, ..
+                sequence, source, ..
             },
     } = resumed
     else {
@@ -260,7 +260,13 @@ async fn completed_rail_callback() {
         contacts_before_retry + 1,
     )
     .await;
-    replay::assert_original_notice_replays(&client, node_address, &request).await;
+    replay::assert_original_notice_replays(&client, node_address, &request, &source.relational)
+        .await;
+    assert_eq!(
+        contact_barrier::count(rail.local_addr()).await,
+        contacts_before_retry + 1,
+        "recorded replay makes no rail contact"
+    );
     assert_eq!(proxy.captured().len(), 2, "replay cannot dispatch again");
 
     duplicate::assert_exact_callbacks(&client, bank_address, &captured[0]).await;

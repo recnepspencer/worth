@@ -33,7 +33,10 @@ pub use payment_rows::{
 };
 #[path = "records/estate_rows.rs"]
 mod estate_rows;
-pub use estate_rows::{BranchIdentity, DeathNoticeRecord, EstateCaseRecord, LegalAuthorityRecord};
+pub use estate_rows::{
+    BranchIdentity, DeathNoticeRecord, DeathNoticeRecordValue, EstateCaseRecord,
+    LegalAuthorityRecord,
+};
 #[path = "records/capability_rows.rs"]
 mod capability_rows;
 pub use capability_rows::{CapabilityGrantRecord, EmergencyAccessRecord, MandatoryReviewRecord};

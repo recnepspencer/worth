@@ -2,14 +2,19 @@ pub(crate) use worth_query_bank_testkit_server::facade::estate_operations::phase
 
 #[test]
 fn safe_retry_names_a_pending_completion_publication_then_the_completion() {
-    let (world, handle, token, _original) =
+    let (world, handle, token, original) =
         completed_before_the_source_installs("safe-retry-publication-pending", 83);
     let handle = refused_retry(
         &world,
         handle,
         WorthQueryRecoveryHandleDenialKind::CompletionPublicationPending,
     );
-    let route = install_source(&world);
+    let bank = &world.fixture.world.runtime;
+    let route = install_completion_source(bank, original.live_receipt().unwrap());
+    assert_eq!(
+        deliver_completion(bank, &route),
+        worth_query_host::facade::primary_graph::WorthQueryInboundReceiptPosture::Performed
+    );
     refused_retry(
         &world,
         handle,
@@ -22,6 +27,6 @@ fn safe_retry_names_a_pending_completion_publication_then_the_completion() {
             .runtime
             .observe_estate_rail_completion(&route, token)
             .is_some(),
-        "the retry published the retained completion into the terminal owner"
+        "the authenticated callback published the retained completion into the terminal owner"
     );
 }

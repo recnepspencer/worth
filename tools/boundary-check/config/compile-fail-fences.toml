@@ -310,3 +310,14 @@ crate_manifest = "workspaces/worth-query/crates/worth-query-execution-attempt/Ca
 fixture = "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/authorization/decision_facts/authorization/delegation_activation.rs"
 expected_codes = ["E0624"]
 law = "Delegation activation facts are issued by the installed narrowing observation."
+
+[[fences]]
+id = "query.bank_rail_completion_cannot_rewrite_notice_identity"
+milestone = "query-pass-2"
+phase = "P2-3A"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query-bank-world/Cargo.toml"
+crate_manifest = "workspaces/worth-query-bank-world/crates/bank-domain/Cargo.toml"
+fixture = "workspaces/worth-query-bank-world/crates/bank-domain/src/schema/estate/verify_death_notice.rs"
+expected_codes = ["E0277"]
+law = "Bank's rail completion can verify the observed notice without granting authority to change its identity."

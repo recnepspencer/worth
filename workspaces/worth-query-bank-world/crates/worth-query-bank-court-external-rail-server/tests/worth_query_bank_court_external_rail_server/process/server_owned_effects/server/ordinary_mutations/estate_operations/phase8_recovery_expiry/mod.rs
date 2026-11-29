@@ -48,7 +48,7 @@ fn clock_advanced_expiry_terminalizes_through_bank() {
         .live_receipt()
         .expect("fresh source retains its full native owner");
     let handle = world.open_recovery(receipt);
-    authorization_time.set_wall_unix_nanos((5_601) * 1_000_000_000);
+    authorization_time.advance(std::time::Duration::from_secs(3_601));
     let BankRecoveryExpiryEvaluation::Expired(decision) = world
         .fixture
         .world

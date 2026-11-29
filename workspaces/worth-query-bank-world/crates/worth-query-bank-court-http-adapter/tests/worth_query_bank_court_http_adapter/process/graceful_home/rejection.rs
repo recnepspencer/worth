@@ -28,6 +28,9 @@ use super::operation::FAMILY;
 worth_query_effect!(pub UnservedNoticeEffect for RailHomeSchema, payload EstateDeathNotificationRequestBinding);
 worth_query_operation!(pub UnservedNotice for RailHomeSchema, input EstateActionInputBinding);
 worth_query_operation_emits!(UnservedNotice => [UnservedNoticeEffect]);
+impl ApplicationOperationAuthorization<RailHomeSchema> for UnservedNotice {
+    type Mode = PrincipalOnly;
+}
 impl Registration<RailHomeSchema> for UnservedNotice {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<RailHomeSchema>,
@@ -56,6 +59,7 @@ impl Registration<RailHomeSchema> for UnservedNotice {
                     )
                     .finish(),
             )
+            .operation_requires_principal(op)
             .operation_projection_work_budget(op, 1)
             .operation_emit(op, UnservedNoticeEffect::reference()))
     }
@@ -153,7 +157,9 @@ impl OperationHandler<RailHomeSchema, UnservedNoticeBinding> for UnservedNoticeH
         let payload = EstateDeathNotificationRequest::new(estate, notice, subject);
         match writer.emit_external(UnservedNoticeEffect::reference(), payload) {
             Ok(()) => Ok(notice.get()),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

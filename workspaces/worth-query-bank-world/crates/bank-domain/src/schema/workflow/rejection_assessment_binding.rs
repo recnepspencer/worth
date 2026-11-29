@@ -44,6 +44,12 @@ worth_query_structured_value_binding!(pub RejectedPaymentAssessmentDenialBinding
 worth_query_operation!(pub PublishRejectedPaymentAssessment for BankSchema, input RejectedPaymentAssessmentInputBinding;
     reads [PaymentIntent];
 );
+impl worth_query_decl::facade::application_schema::ApplicationOperationAuthorization<BankSchema>
+    for PublishRejectedPaymentAssessment
+{
+    type Mode = worth_query_decl::facade::application_schema::PrincipalOnly;
+}
+
 pub struct RejectedPaymentAssessmentOutputs;
 
 /// The approved payment an assessment preserves.
@@ -69,7 +75,6 @@ pub struct RejectedPaymentAssessmentBinding;
 type AssessmentScope = ApplicationMutationFieldScope<PaymentIdentityField>;
 
 impl ApplicationMutationBinding<BankSchema> for RejectedPaymentAssessmentBinding {
-
     type Input = RejectedPaymentAssessmentInput;
     type InputBinding = RejectedPaymentAssessmentInputBinding;
     type Result = RejectedPaymentAssessmentPublished;
@@ -137,6 +142,7 @@ pub(crate) fn install_rejected_payment_assessment(
                 .no_aftermath()
                 .finish(),
         )
+        .operation_requires_principal(PublishRejectedPaymentAssessment::reference())
         .operation_projection_work_budget(PublishRejectedPaymentAssessment::reference(), 1_024)
         .operation_read_field(
             PublishRejectedPaymentAssessment::reference(),

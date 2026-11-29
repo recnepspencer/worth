@@ -14,7 +14,7 @@ use super::super::{
     install_approved_business_payment_authority, install_approved_payment_assessment,
     install_payment_approval_grant_minting, install_rejected_payment_assessment,
     operations::*,
-    posting_integrity::posting_integrity_invariant,
+    posting_integrity::BankPostingIntegrity,
     precondition_manifest::install_payment_preconditions,
     program_manifest::{install_money_programs, install_payment_program},
     ApprovedBusinessPaymentAdvanceBinding, ApprovedBusinessPaymentAdvanceOperation,
@@ -29,10 +29,7 @@ pub struct BankPayments;
 impl ApplicationSchemaContribution<BankSchema> for BankPayments {
     const IDENTITY: ApplicationSchemaContributionIdentity =
         ApplicationSchemaContributionIdentity::new("worth.bank.payments.v1");
-    type Members = (
-        crate::schema::PaymentRecords,
-        Contracts,
-    );
+    type Members = (crate::schema::PaymentRecords, Contracts);
 }
 impl BankPayments {
     pub const fn reference() -> ApplicationSchemaContributionRef<BankSchema, Self> {
@@ -107,7 +104,7 @@ impl Registration<BankSchema> for Contracts {
             let schema = install_payment_approval_grant_minting(schema);
             let schema = install_payment_preconditions(schema);
             let schema = install_payment_decision_reads(schema)
-                .invariant(posting_integrity_invariant())
+                .invariant(BankPostingIntegrity::definition())
                 .policy(DistinctApproverPolicy::reference())
                 .effect(AccountActivityEffect::reference())
                 .effect(ApprovedPaymentSettlementEffect::reference())

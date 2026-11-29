@@ -284,9 +284,12 @@ async fn assert_live_fixture_admits(application: &CausalHttpApplication, account
     use worth_query_host::facade::primary_graph::WorthQueryApplicationLiveControls;
 
     let cancellation = WorthQueryCancellationSource::new();
+    let clock = application.runtime.request_clock();
     let scope = WorthQueryRequestScope::new(
-        Some(worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system().now() + Duration::from_secs(5)),
-        cancellation.token(), worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system());
+        Some(clock.now() + Duration::from_secs(5)),
+        cancellation.token(),
+        clock.clone(),
+    );
     let principal = application.authenticate(&scope).await;
     let controls = WorthQueryApplicationLiveControls::bounded(scope, 16, 8).unwrap();
     match application

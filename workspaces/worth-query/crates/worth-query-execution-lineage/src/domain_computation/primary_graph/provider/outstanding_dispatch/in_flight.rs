@@ -6,5 +6,6 @@ pub enum WorthQueryOutstandingInFlightDenial {
     PendingPublication,
     OriginalMismatch,
     TerminalReached,
+    CompletionPublicationPending,
     CapacityExhausted,
 }

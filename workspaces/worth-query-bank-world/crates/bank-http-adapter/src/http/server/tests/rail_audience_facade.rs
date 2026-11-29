@@ -83,7 +83,7 @@ async fn public_payment_wait_and_callback_installation_refuse_unowned_completion
             retained_accepted_occurrences: 0,
             blocked: 0,
             unavailable_routes: 0,
-            next_expiry_unix_seconds: None,
+            next_wake: None,
         }
     );
 }

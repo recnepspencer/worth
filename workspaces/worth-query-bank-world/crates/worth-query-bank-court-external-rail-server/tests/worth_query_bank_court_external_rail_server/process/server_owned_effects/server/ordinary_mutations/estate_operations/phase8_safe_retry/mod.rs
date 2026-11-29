@@ -230,7 +230,7 @@ fn expired_handle_safe_retry_denies_before_transport() {
     let attempts_before = world.transport.attempts().len();
     let admissions_before = world.transport.admission_count();
 
-    authorization_time.set_wall_unix_nanos((5_601) * 1_000_000_000);
+    authorization_time.advance(std::time::Duration::from_secs(3_601));
     let denied = world
         .fixture
         .world

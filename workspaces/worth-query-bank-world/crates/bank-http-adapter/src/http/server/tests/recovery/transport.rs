@@ -132,7 +132,7 @@ async fn expired_query_recovery_replay_reports_operator_required() {
         )
         .await,
     );
-    time.set_wall_unix_nanos(5_601 * 1_000_000_000);
+    time.advance(Duration::from_secs(3_601));
     let replay = notify(&client, server.local_address(), &action, "expired-replay").await;
     let replay = close_notification(&client, server.local_address(), replay).await;
     assert!(matches!(

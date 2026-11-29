@@ -20,6 +20,9 @@ worth_query_decl::facade::worth_query_structured_value_binding!(InputBinding for
     identity: "worth.rust.unit"
 });
 worth_query_decl::facade::worth_query_operation!(RemoveFacts for RemovalSchema, input InputBinding);
+impl ApplicationOperationAuthorization<RemovalSchema> for RemoveFacts {
+    type Mode = PrincipalOnly;
+}
 
 worth_query_decl::facade::worth_query_operation_removes_aspects!(RemoveFacts => [OptionalFacts]);
 
@@ -39,6 +42,7 @@ impl ApplicationSchema for RemovalSchema {
                     .no_aftermath()
                     .finish(),
             )
+            .operation_requires_principal(RemoveFacts::reference())
             .operation_read_field(RemoveFacts::reference(), Value::at("Value"))
             .operation_read_field(RemoveFacts::reference(), Sibling::at("Sibling"))
             .operation_remove_aspect(RemoveFacts::reference(), OptionalFacts::reference())

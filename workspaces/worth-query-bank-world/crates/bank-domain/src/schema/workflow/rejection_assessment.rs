@@ -50,18 +50,19 @@ impl WorthQueryApplicationOutputDemand<BankSchema> for RejectedPaymentAssessment
         PaymentDetailRequest::new(self.payment)
     }
 }
+#[derive(worth_query_decl::facade::WorthQueryProducer)]
+#[worth_query(
+    schema = BankSchema,
+    identity = "worth.bank.rejected-payment-assessment.producer.v1",
+    operation = RejectedPaymentAssessmentBinding,
+    family = RejectedPaymentAssessmentOutputFamily,
+    provider = RejectedPaymentAssessmentProvider,
+    role = RejectedPaymentAssessmentOutput,
+    applicability = APPLICABILITY,
+    reuse = "exact-source",
+)]
 pub struct RejectedPaymentAssessmentProducer;
 pub struct RejectedPaymentAssessmentProvider;
-impl WorthQueryApplicationProducerBinding<BankSchema> for RejectedPaymentAssessmentProducer {
-    type Operation = RejectedPaymentAssessmentBinding;
-    type OutputFamily = RejectedPaymentAssessmentOutputFamily;
-    type Provider = RejectedPaymentAssessmentProvider;
-    type OutputRole = RejectedPaymentAssessmentOutput;
-    const IDENTITY: &'static str = "worth.bank.rejected-payment-assessment.producer.v1";
-    const APPLICABILITY: &'static [WorthQueryProducerApplicability] = APPLICABILITY;
-    const REQUIRED_INVARIANTS: &'static [WorthQueryProducerInvariantRequirement] = &[];
-    const REUSE_POLICY: &'static str = "exact-source";
-}
 impl WorthQueryApplicationProducerProvider<BankSchema, RejectedPaymentAssessmentProducer>
     for RejectedPaymentAssessmentProvider
 {

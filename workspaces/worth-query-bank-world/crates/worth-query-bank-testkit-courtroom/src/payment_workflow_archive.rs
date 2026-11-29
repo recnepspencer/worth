@@ -17,7 +17,7 @@ pub use worth_query_host::facade::declaration::application_schema::{
 };
 pub use worth_query_host::facade::declaration::authentication::WorthQueryExternalPrincipalIdentity;
 pub use worth_query_host::facade::domain::WorthQueryApplicationWorkflowInstallationDenialKind;
-pub use worth_query_package_archive::facade::{
+pub use worth_query_host::packages::{
     decode_workflow_definition_draft, encode_workflow_definition_draft,
     WorthQueryPackageArchiveLimits, WorthQueryWorkflowDefinitionDraftDenialKind,
 };

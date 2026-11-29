@@ -6,6 +6,9 @@
 use super::*;
 use worth_query_host::facade::{
     admission::authentication_event::WorthQueryAuthenticationEventSigningOwner,
+    application_entry::{
+        WorthQueryApplicationInboundOccurrences, WorthQueryApplicationInboundOccurrencesExt as _,
+    },
     application_installation::{
         WorthQueryWorkflowRuntimeBindingDenial, WorthQueryWorkflowVocabulary,
     },
@@ -119,6 +122,15 @@ impl<'a> From<&'a BankApplicationCustody>
 }
 
 impl BankIdentityRuntime {
+    pub(crate) fn inbound(&self) -> WorthQueryApplicationInboundOccurrences<'_, BankSchema> {
+        match &self.runtime {
+            BankApplicationCustody::Memory(runtime) => {
+                runtime.program_runtime().runtime().inbound_occurrences()
+            }
+            BankApplicationCustody::Home(home) => home.inbound(),
+        }
+    }
+
     /// Release Bank authentication and projection borrows before closing the actual Home.
     /// A caller holding a Memory installation receives its original runtime back.
     pub fn into_home(self) -> Result<BankWorkflowHome, Self> {

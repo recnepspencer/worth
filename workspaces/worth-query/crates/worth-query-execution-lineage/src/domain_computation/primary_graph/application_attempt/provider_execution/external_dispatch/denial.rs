@@ -238,6 +238,7 @@ pub const fn from_in_flight(
     use WorthQueryOutstandingInFlightDenial as InFlight;
     match denial {
         InFlight::TerminalReached => Preparation::AlreadyCompleted,
+        InFlight::CompletionPublicationPending => Preparation::CompletionPublicationPending,
         InFlight::Missing => {
             Preparation::AttemptAdmissionDenied(Attempt::OutstandingDispatchMissing)
         }

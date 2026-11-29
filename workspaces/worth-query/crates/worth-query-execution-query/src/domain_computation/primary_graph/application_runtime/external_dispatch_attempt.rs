@@ -127,12 +127,12 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         if committed.record().inbound().is_some() && committed.record().operation_slot().is_none() {
             return Err(WorthQueryExternalDispatchAdmissionDenial::MissingInboundOperationSlot);
         }
+        self.refuse_completed_external_effect(committed.record())?;
         if committed.record().inbound().is_some()
             && self.has_retained_installed_transport_completion(committed.record().correlation())
         {
             return Err(WorthQueryExternalDispatchAdmissionDenial::CompletedTransportRetained);
         }
-        self.refuse_completed_external_effect(committed.record())?;
         let ordinal = if self
             .runtime
             .product_runtime

@@ -10,9 +10,9 @@ use bank_domain::schema::{
     RecognizeEstateExecutorMutationBinding, RejectPaymentMutationBinding,
     RejectedPaymentAssessmentBinding, RejectedPaymentAssessmentProducer,
     RejectedPaymentAssessmentProvider, RejectedPaymentAssessmentReadiness,
-    ReleaseEstateMutationBinding,
-    RetransmitEstateDeathNoticeMutationBinding, ReverseJournalMutationBinding,
-    RevokeAccountAccessMutationBinding, SendMoneyMutationBinding, WithdrawMutationBinding,
+    ReleaseEstateMutationBinding, RetransmitEstateDeathNoticeMutationBinding,
+    ReverseJournalMutationBinding, RevokeAccountAccessMutationBinding, SendMoneyMutationBinding,
+    VerifyDeathNoticeBinding, WithdrawMutationBinding,
 };
 use worth_query_host::facade::{
     application_contribution::{
@@ -32,8 +32,8 @@ use crate::mutation_handlers::{
     DisburseEstateHandler, FreezeEstateAccountHandler, GrantAccountAccessHandler,
     InitiateBusinessPaymentHandler, NotifyEstateDeathHandler, OpenEstateCaseHandler,
     RecognizeEstateExecutorHandler, RejectPaymentHandler, RejectedPaymentAssessmentHandler,
-    ReleaseEstateHandler, RetransmitEstateDeathNoticeHandler,
-    ReverseJournalHandler, RevokeAccountAccessHandler, SendMoneyHandler, WithdrawHandler,
+    ReleaseEstateHandler, RetransmitEstateDeathNoticeHandler, ReverseJournalHandler,
+    RevokeAccountAccessHandler, SendMoneyHandler, WithdrawHandler,
 };
 
 pub struct BankAccountsProvider;
@@ -122,6 +122,9 @@ impl WorthQueryApplicationContribution<BankSchema> for BankEstateProvider {
         setup: &mut WorthQueryApplicationContributionSetup<'_, BankSchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         setup.handler::<NotifyEstateDeathMutationBinding, _>(NotifyEstateDeathHandler)?;
+        setup.handler::<VerifyDeathNoticeBinding, _>(
+            crate::inbound_completion::VerifyDeathNoticeHandler,
+        )?;
         setup.handler::<RetransmitEstateDeathNoticeMutationBinding, _>(
             RetransmitEstateDeathNoticeHandler,
         )?;

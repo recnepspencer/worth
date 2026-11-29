@@ -26,42 +26,22 @@ impl fragment::Record<BranchIdentityValue> for BankRecordsBindings {
         })
     }
 }
-pub struct DeathNoticeRecord;
-impl fragment::Aspect for DeathNoticeRecord {
-    const NAME: &'static str = "DeathNoticeRecord";
-    type Row = DeathNoticeRecordValue;
-}
 impl DeathNoticeRecord {
     pub fn reference() -> AspectSelection<EstateRecords, DeathNotice, Self> {
         aspect(EstateRecords, DeathNotice, Self)
     }
 }
+
+#[derive(worth_query_decl::facade::WorthQueryRecord)]
+#[worth_query(
+    bindings = BankRecordsBindings, aspect = DeathNoticeRecord,
+    fragment = EstateRecords, entity = DeathNotice, columns_only,
+)]
 pub struct DeathNoticeRecordValue {
+    #[worth_query(equality)]
     pub death_notice_identity_field: DeathNoticeId,
+    #[worth_query(equality)]
     pub death_notice_status_field: DeathNoticeStatus,
-}
-impl fragment::Record<DeathNoticeRecordValue> for BankRecordsBindings {
-    fn record() -> impl fragment::Shape<DeathNoticeRecordValue, Self> {
-        fragment::field(
-            "DeathNoticeIdentityField",
-            |row: &DeathNoticeRecordValue| row.death_notice_identity_field,
-        )
-        .equality_queryable(true)
-        .and("DeathNoticeStatusField", |row: &DeathNoticeRecordValue| {
-            row.death_notice_status_field
-        })
-        .equality_queryable(true)
-        .build(
-            |death_notice_identity_field,
-             death_notice_status_field,
-             _: &mut ValueDecodeAdmission<'_>| {
-                Ok::<_, std::convert::Infallible>(DeathNoticeRecordValue {
-                    death_notice_identity_field,
-                    death_notice_status_field,
-                })
-            },
-        )
-    }
 }
 pub struct EstateCaseRecord;
 impl fragment::Aspect for EstateCaseRecord {

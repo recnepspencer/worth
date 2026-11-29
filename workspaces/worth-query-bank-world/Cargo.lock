@@ -171,7 +171,6 @@ dependencies = [
  "worth-query-bank-testkit-server",
  "worth-query-decl",
  "worth-query-host",
- "worth-query-package-archive",
 ]
 
 [[package]]
@@ -247,6 +246,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "worth-execution",
  "worth-foundational",
  "worth-query-bank-testkit",
  "worth-query-decl",
@@ -3785,7 +3785,6 @@ dependencies = [
  "worth-query-bank-testkit",
  "worth-query-bank-testkit-server",
  "worth-query-host",
- "worth-query-package-archive",
 ]
 
 [[package]]

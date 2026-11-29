@@ -1,9 +1,4 @@
-//! Safe retry after the one terminal effect owner already holds completion.
-//!
-//! 9.17.7 converges synchronous completion, safe retry and inbound completion
-//! on one terminal owner. Once that owner holds completion, no new physical
-//! attempt is admitted: safe retry returns `AlreadyCompleted` with the live
-//! handle, contacts nothing, and the consequence owner still holds one effect.
+//! Court fixture for a completion authenticated against committed Bank provenance.
 
 pub use std::sync::Arc;
 
@@ -20,13 +15,45 @@ pub use worth_query_host::facade::publication::application_aftermath::WorthQuery
 pub use super::phase8_cross_gate::world;
 pub use crate::facade::support::request_scope;
 
-/// The Bank process installs its estate rail source before serving. This
-/// journey completes through the transport, so no callback is authenticated.
-pub struct EstateRailSource;
+/// Stand-in at the installed authentication boundary. Correlation and payload
+/// are the values independently bound to the original Bank outbox.
+pub struct EstateRailSource(bank_server::BankCommittedDispatchOutboxObservation);
+
+pub fn install_completion_source(
+    bank: &bank_server::BankIdentityRuntime,
+    receipt: &bank_server::BankCommitReceipt,
+) -> bank_server::BankEstateRailCompletionRoute {
+    let outbox = bank
+        .with_application_advancement(&request_scope(), |phase| {
+            bank.observe_committed_dispatch_outbox(&phase, receipt)
+        })
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    bank.install_estate_rail_completion_verifier(Arc::new(EstateRailSource(outbox)))
+        .expect("the estate rail source installs once")
+}
+
+pub fn deliver_completion(
+    bank: &bank_server::BankIdentityRuntime,
+    route: &bank_server::BankEstateRailCompletionRoute,
+) -> worth_query_host::facade::primary_graph::WorthQueryInboundReceiptPosture {
+    use worth_query_host::facade::admission::authenticated_principal::{
+        WorthQueryCancellationSource, WorthQueryRequestScope,
+    };
+    let scope = WorthQueryRequestScope::new(
+        None,
+        WorthQueryCancellationSource::new().token(),
+        bank.request_clock().clone(),
+    );
+    bank.receive_estate_rail_completion(route, b"estate-completion", &scope)
+        .expect("the authenticated completion reaches its original outbox")
+        .posture()
+}
 
 impl WorthQueryInboundOccurrenceVerifier for EstateRailSource {
     fn audience(&self) -> &str {
-        "bank-estate-safe-retry"
+        "bank-estate-completion-court"
     }
 
     fn source_identity(&self) -> &str {
@@ -34,21 +61,33 @@ impl WorthQueryInboundOccurrenceVerifier for EstateRailSource {
     }
 
     fn protocol_identity(&self) -> &BoundaryProtocolIdentity {
-        static IDENTITY: BoundaryProtocolIdentity =
-            BoundaryProtocolIdentity::new("bank.estate.death-notification");
-        &IDENTITY
+        self.0.protocol_identity()
     }
 
     fn protocol_version(&self) -> BoundaryProtocolVersion {
-        BoundaryProtocolVersion::new(1)
+        self.0.protocol_version()
     }
 
     fn verify(
         &self,
-        _envelope: &[u8],
-        _now_unix_seconds: u64,
-        _maximum_work: std::num::NonZeroU64,
+        envelope: &[u8],
+        now: u64,
+        _: std::num::NonZeroU64,
     ) -> Result<WorthQueryInboundOccurrenceClaims, WorthQueryInboundVerificationDenial> {
-        Err(WorthQueryInboundVerificationDenial::AuthenticationFailed)
+        assert_eq!(envelope, b"estate-completion");
+        Ok(WorthQueryInboundOccurrenceClaims {
+            audience: self.audience().into(),
+            source_identity: self.source_identity().into(),
+            key_epoch: 1,
+            message_identity: [3; 32],
+            signed_meaning_digest: [4; 32],
+            issued_at_unix_seconds: now,
+            expires_at_unix_seconds: now + 60,
+            protocol_identity: self.protocol_identity().clone(),
+            protocol_version: self.protocol_version(),
+            correlation_family: self.0.correlation_family().into(),
+            correlation_token: *self.0.correlation(),
+            payload: self.0.payload().to_vec(),
+        })
     }
 }

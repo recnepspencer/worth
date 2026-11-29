@@ -30,6 +30,9 @@ pub const FAMILY: &str = "estate-death-notice-rail";
 worth_query_effect!(pub EstateDeathNotificationEffect for RailHomeSchema, payload EstateDeathNotificationRequestBinding);
 worth_query_operation!(pub NotifyRail for RailHomeSchema, input EstateActionInputBinding);
 worth_query_operation_emits!(NotifyRail => [EstateDeathNotificationEffect]);
+impl ApplicationOperationAuthorization<RailHomeSchema> for NotifyRail {
+    type Mode = PrincipalOnly;
+}
 impl Registration<RailHomeSchema> for NotifyRail {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<RailHomeSchema>,
@@ -79,6 +82,7 @@ impl Registration<RailHomeSchema> for NotifyRail {
                     )
                     .finish(),
             )
+            .operation_requires_principal(op)
             .operation_projection_work_budget(op, 1)
             .operation_emit(op, EstateDeathNotificationEffect::reference()))
     }
@@ -177,7 +181,9 @@ impl OperationHandler<RailHomeSchema, NotifyRailBinding> for NotifyRailHandler {
         let payload = EstateDeathNotificationRequest::new(estate, notice, subject);
         match writer.emit_external(EstateDeathNotificationEffect::reference(), payload) {
             Ok(()) => Ok(notice.get()),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

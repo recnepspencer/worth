@@ -47,6 +47,7 @@ struct OutstandingDispatchEntry {
     /// the dispatch's terminal is released.
     original: Option<OutstandingDispatchOriginal>,
     in_flight: u64,
+    awaiting_atomic_completion: bool,
     terminal_world: Option<CompositeCommitIdentity>,
 }
 
@@ -127,6 +128,7 @@ impl OutstandingDispatchOwner {
                 commit: None,
                 original: None,
                 in_flight: 0,
+                awaiting_atomic_completion: false,
                 terminal_world: None,
             },
         );

@@ -61,7 +61,7 @@ async fn orderly_close_exposes_unresolved_and_keeps_exact_route_for_later_cue() 
             retained_accepted_occurrences: 0,
             blocked: 1,
             unavailable_routes: 1,
-            next_expiry_unix_seconds: None,
+            next_wake: None,
         }
     );
     assert_eq!(
@@ -72,7 +72,7 @@ async fn orderly_close_exposes_unresolved_and_keeps_exact_route_for_later_cue() 
             retained_accepted_occurrences: 0,
             blocked: 0,
             unavailable_routes: 0,
-            next_expiry_unix_seconds: None,
+            next_wake: None,
         }
     );
     assert_eq!(route.calls.load(Ordering::Acquire), 2);
