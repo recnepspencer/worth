@@ -139,6 +139,7 @@ pub struct WorthQueryPrimaryRelationLayout {
 #[derive(Clone, Debug)]
 pub struct WorthQueryPrimaryFieldLayout {
     pub record_presence: Option<AspectFieldLocator>,
+    pub requires_record_write: bool,
     pub entity_kind: KindId,
     pub locator: AspectFieldLocator,
     /// Whether the schema declares the field equality-queryable.

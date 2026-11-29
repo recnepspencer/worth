@@ -218,7 +218,9 @@ worth_query_portable_type!(SetRetentionInput => "worth.query.certification.docum
 worth_query_structured_value_binding!(pub SetRetentionInputBinding for SetRetentionInput {
     identity: "worth.query.certification.document-retention.set-input.v1"
 });
-worth_query_operation!(pub SetRetention for DocumentRetentionSchema, input SetRetentionInputBinding);
+worth_query_operation!(pub SetRetention for DocumentRetentionSchema, input SetRetentionInputBinding;
+    writes [DocumentRetentionField]
+);
 impl worth_query_decl::facade::application_schema::OperationRequiresAbility<SetRetention>
     for operation_authorization::ManageOwnedDocument
 {

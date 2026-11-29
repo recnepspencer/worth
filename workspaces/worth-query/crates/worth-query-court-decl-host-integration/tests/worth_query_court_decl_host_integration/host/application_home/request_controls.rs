@@ -1,4 +1,5 @@
 //! Installed Home request controls at public preview, inspection and close entry points.
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use super::*;
 use fixture::schema::{
     ExternalIdentity, ExternalMapping, HomeRecords, MappingTarget, Principal, PrincipalIdentity,
@@ -251,7 +252,7 @@ fn directory_home_checks_captured_deadlines_and_retains_pre_cancelled_close() {
     let Err(WorthQueryHomeClosePolicyRefused::Interrupted {
         owner,
         cause: WorthQueryRequestInterruption::Cancelled,
-    }) = home.close_with_policy_in_scope(policy, &cancelled)
+    }) = home.close_with(WorthQueryHomeCloseOptions::in_scope(policy, &cancelled))
     else {
         panic!("cancelled close must return the serving Home");
     };
@@ -263,9 +264,9 @@ fn directory_home_checks_captured_deadlines_and_retains_pre_cancelled_close() {
     let Err(WorthQueryHomeClosePolicyRefused::Admission {
         owner,
         cause: worth_execution::LeaseDenial::MemoryLimitExceedsParent,
-    }) = owner.close_with_policy(oversized)
+    }) = owner.close_with(oversized)
     else {
         panic!("close must refuse memory above the installed ceiling");
     };
-    owner.close_with_policy(policy).unwrap().reclaim();
+    owner.close_with(policy).unwrap().reclaim();
 }

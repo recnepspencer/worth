@@ -1,6 +1,7 @@
 //! A commit-boundary invariant's domain refusal crosses the session boundary
 //! with its exact code and message, and the refused commit leaves the Home as
 //! it was.
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock,
     primary_graph::{
@@ -68,5 +69,7 @@ fn a_bin_capacity_violation_refuses_with_its_code_and_leaves_the_home_untouched(
     assert!(home.committed_basis_version().changed_since(before));
     assert_eq!(lot(&home, &clock, 1).quantity, BIN_CAPACITY);
     drop((owned, session));
-    home.close_clean().expect("Home closes");
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .expect("Home closes")
+        .reclaim();
 }

@@ -6,6 +6,7 @@
 //! 2. A `#[derive(WorthQueryRow)]` containing a custom heap-backed scalar type
 //!    implementing `KnownProjectedHeapBytes` accurately trips `streaming_window_bytes`.
 
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
@@ -188,7 +189,9 @@ fn retained_basis_cursor_derived_row_custom_heap_scalar_trips_streaming_window_b
     );
 
     drop((blob_cur, session, me));
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     let _ = std::fs::remove_dir_all(path);
 }
 

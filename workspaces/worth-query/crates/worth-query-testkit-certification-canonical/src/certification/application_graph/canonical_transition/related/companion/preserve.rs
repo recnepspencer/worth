@@ -6,7 +6,9 @@ pub struct Input {
     pub identity: String,
 }
 worth_query_structured_value_binding!(pub InputBinding for Input { identity: "canonical-companion.preserve.input.v1" });
-worth_query_operation!(pub PreserveCompanion for CanonicalSchema, input InputBinding);
+worth_query_operation!(pub PreserveCompanion for CanonicalSchema, input InputBinding;
+    writes [CompanionValueField]
+);
 worth_query_operation_reads!(PreserveCompanion => [Companion]);
 
 pub struct Binding;

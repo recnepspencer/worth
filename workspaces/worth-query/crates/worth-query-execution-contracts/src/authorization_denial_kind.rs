@@ -192,3 +192,69 @@ impl From<WorthQueryProductBranchAdmissionDenial> for WorthQueryOperationAuthori
         }
     }
 }
+
+use worth_execution::report::Disposition::{Escalate, Retry};
+use worth_execution::report::RetryHint::{AfterBackoff, AfterBasisAdvance, WithFreshAuthority};
+
+worth_query_admission::query_denial_report!(WorthQueryOperationAuthorizationDenialKind, denial => {
+    use worth_query_admission::integration::denial_report::DenialDescription;
+    use worth_query_admission::query_denial_description as describe;
+    let (cause, code): (&dyn worth_execution::report::Reportable, _) = match denial {
+        Self::Stopped(Ok(cause)) => (cause, describe!(@code "query.authorization.execution-request")),
+        Self::Stopped(Err(cause @ WorthQueryProviderSessionControlStopKind::Cancelled)) =>
+            (cause, describe!(@code "query.authorization.cancelled")),
+        Self::Stopped(Err(cause @ WorthQueryProviderSessionControlStopKind::TimedOut)) =>
+            (cause, describe!(@code "query.authorization.deadline-exceeded")),
+        Self::Refused(cause) => return DenialDescription::forward(cause),
+    };
+    DenialDescription::from_cause(code, "Query authorization stopped during execution.", cause)
+}; denial => match denial {
+    Self::Stopped(Ok(cause)) => Some(cause),
+    Self::Stopped(Err(cause)) => Some(cause),
+    Self::Refused(cause) => Some(cause),
+});
+
+worth_query_admission::query_denial_report!(
+    WorthQueryOperationAuthorizationRefusalKind, denial => {
+    use worth_query_admission::integration::denial_report::DenialDescription;
+    use worth_execution::report::{DenialClass, Disposition};
+    let (class, disposition) = match denial {
+        Self::ProductSecurityBasis(cause) => return DenialDescription::from_cause(denial.code(), "The authorization basis was refused.", cause),
+        Self::ExpiredAuthentication => (DenialClass::Authorization, Retry(WithFreshAuthority)),
+        Self::StaleIncarnation | Self::StaleInstalledSchema | Self::StaleInstalledOperation
+        | Self::StalePrincipal | Self::StaleScope | Self::StaleAuthorization
+        | Self::DelegationLineageChanged => (DenialClass::Conflict, Retry(AfterBasisAdvance)),
+        Self::CanonicalWorkDenied | Self::GrantSelectionLimitExceeded => (DenialClass::Exhausted, Disposition::Final),
+        Self::ActiveSnapshotCapacityExhausted { .. } | Self::RetentionCapacityExhausted
+        | Self::WorkflowActorEvidenceUnavailable | Self::TrustedTimeUnavailable
+        | Self::GraphWorkAdmissionUnavailable => (DenialClass::Unavailable, Retry(AfterBackoff)),
+        Self::SnapshotIdentityExhausted | Self::RetentionIdentityExhausted
+        | Self::AdmissionIdentityExhausted | Self::PolicyNotInstalled => (DenialClass::Unavailable, Disposition::Escalate),
+        Self::InvalidOperationInput => (DenialClass::InvalidInput, Disposition::CorrectInput),
+        Self::InputNotAdmitted | Self::ForeignPhase | Self::CapabilityProjectionRejected
+        | Self::ElevationProjectionRejected | Self::InvalidInstalledPolicy
+        | Self::RelationalObservationRejected | Self::BridgeEvaluationRejected
+        | Self::WorkflowActorSourceInvalid | Self::InconsistentDecision => (DenialClass::Defect, Disposition::Escalate),
+        Self::ForeignRuntime | Self::MutationPreconditionRejected
+        | Self::CapabilityGrantMissing | Self::CapabilityAuthorizationMissing
+        | Self::WorkflowActorContextRequired | Self::WorkflowActorAbsent
+        | Self::WorkflowActorComparisonMismatch | Self::PurposeMismatch
+        | Self::ExplicitDenyRuleMatched | Self::ConflictRuleMatched
+        | Self::SeparationOfDutyRuleMatched | Self::DistinctActorRuleMatched
+        | Self::CapabilityRequired | Self::CapabilityNotRequired | Self::CapabilityExpired
+        | Self::ElevationRequired | Self::ElevationNotApplicable | Self::ElevationExpired
+        | Self::ElevationInactive | Self::ElevationSelfApproval | Self::ElevationApproverConflict
+        | Self::ElevationTransitionRequired | Self::ElevationLifecycleRoleMismatch
+        | Self::ElevationRequestRejected | Self::ElevationApprovalRejected
+        | Self::ElevationCloseRejected | Self::MandatoryReviewRejected | Self::ElevationDurationExceeded
+        | Self::DelegationRejected | Self::DelegationTransitionRequired | Self::DelegationDepthExceeded
+        | Self::DelegationCycle | Self::ScopeMismatch | Self::PermissionDenied => (DenialClass::Authorization, Disposition::Reauthorize),
+    };
+    DenialDescription::new(denial.code(), class, "Query authorization refused the request.")
+        .with_disposition(disposition)
+}; denial => match denial {
+    Self::ProductSecurityBasis(cause) => Some(cause),
+    _ => None,
+});
+
+mod report_code;

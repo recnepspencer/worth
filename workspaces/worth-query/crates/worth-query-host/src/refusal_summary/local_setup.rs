@@ -54,6 +54,7 @@ impl WorthQueryUserFacingRefusal for RuntimeWorldBudgetDenial {
                 "The app's storage limits are set up incorrectly. Please report this problem.",
             ),
         }
+        .with_report(self)
     }
 }
 
@@ -69,6 +70,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryLocalCalendarDenial {
                 "That date or time is outside the range the app can show.",
             ),
         }
+        .with_report(self)
     }
 }
 

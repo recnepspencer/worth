@@ -32,6 +32,6 @@ fn account_discovery_result_limit_denies_before_projecting_an_oversized_union() 
     assert!(matches!(
         outcome,
         Err(BankApplicationQueryDenial::Execution(denial))
-            if denial.kind() == BankApplicationOneShotDenialKind::ResultLimitExceeded
+            if denial.kind() == WorthQueryApplicationOneShotDenialKind::ResultLimitExceeded
     ));
 }

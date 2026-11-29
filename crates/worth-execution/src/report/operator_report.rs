@@ -93,6 +93,10 @@ impl OperatorReport {
 
 /// A boundary error with an owned classification and explicit diagnostic projection.
 ///
+/// Refused operations can retain thread-affine custody. Project the denial on
+/// its owning thread. The resulting report contains only disclosed values and
+/// can be passed independently to a diagnostic sink.
+///
 /// ```
 /// use std::{error::Error, fmt};
 /// use worth_execution::report::{
@@ -124,10 +128,22 @@ impl OperatorReport {
 /// sink.emit(&report);
 /// assert_eq!(sink.take_reports(), vec![report]);
 /// ```
-pub trait Reportable: Error + Send + Sync + ReportProjection + 'static {
+pub trait Reportable: Error + ReportProjection + 'static {
     fn denial_class(&self) -> DenialClass;
     fn disposition(&self) -> Disposition;
     fn report_code(&self) -> ReportCode;
+
+    /// Read the classification, guidance, code and standard summary together.
+    /// Owners with routed causes can compute these fields in one traversal.
+    #[doc(hidden)]
+    fn report_parts(&self) -> (DenialClass, Disposition, ReportCode, &'static str) {
+        (
+            self.denial_class(),
+            self.disposition(),
+            self.report_code(),
+            self.diagnostic_summary(),
+        )
+    }
 
     /// Static wording approved for the standard audience.
     fn diagnostic_summary(&self) -> &'static str {
@@ -191,16 +207,17 @@ impl<T: Reportable> ReportProjection for T {
 }
 
 fn project(error: &dyn Reportable, detail: DiagnosticDetail) -> OperatorReport {
+    let (denial_class, disposition, report_code, standard_summary) = error.report_parts();
     let summary = match detail {
         DiagnosticDetail::Redacted => "Operation denied.",
-        DiagnosticDetail::Standard | DiagnosticDetail::Forensic => error.diagnostic_summary(),
+        DiagnosticDetail::Standard | DiagnosticDetail::Forensic => standard_summary,
     };
     let (chain, chain_end) = project_chain(error, detail);
 
     OperatorReport {
-        denial_class: error.denial_class(),
-        disposition: error.disposition(),
-        report_code: error.report_code(),
+        denial_class,
+        disposition,
+        report_code,
         summary,
         detail: disclose(detail, || error.forensic_detail()),
         chain,
@@ -243,5 +260,17 @@ fn disclose(level: DiagnosticDetail, detail: impl FnOnce() -> Option<String>) ->
         DiagnosticDetail::Forensic => {
             detail().map_or(ReportDetail::Unavailable, ReportDetail::Disclosed)
         }
+    }
+}
+
+impl Reportable for std::convert::Infallible {
+    fn denial_class(&self) -> DenialClass {
+        match *self {}
+    }
+    fn disposition(&self) -> Disposition {
+        match *self {}
+    }
+    fn report_code(&self) -> ReportCode {
+        match *self {}
     }
 }

@@ -63,7 +63,7 @@ fn disposal_returns_original_handle_on_refusal_then_native_receipt() {
     };
     assert_eq!(
         cause.kind(),
-        BankAuthorizationDenialKind::CapabilityGrantMissing
+        WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::CapabilityGrantMissing)
     );
     let handle = handle.expect("admission refusal returns that original handle");
     assert_eq!(

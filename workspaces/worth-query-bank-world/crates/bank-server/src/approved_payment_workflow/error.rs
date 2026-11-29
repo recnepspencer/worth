@@ -61,9 +61,7 @@ impl std::fmt::Display for BankApprovedPaymentWorkflowError {
             Self::Authentication(denial) => denial.fmt(formatter),
             Self::Definition(denial) => denial.fmt(formatter),
             Self::OperationCapture(owner) => owner.denial().fmt(formatter),
-            Self::OperationConstruction(denial) => {
-                write!(formatter, "workflow operation construction: {denial:?}")
-            }
+            Self::OperationConstruction(denial) => denial.fmt(formatter),
             Self::OperationBinding(denial) => denial.fmt(formatter),
             Self::DefinitionBinding(denial) => denial.fmt(formatter),
             Self::DefinitionPublication(denial) => denial.fmt(formatter),

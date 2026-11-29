@@ -6,15 +6,9 @@ pub(super) fn advancement(
     denial: worth_query_host::facade::application_contribution::WorthQueryAdvancementDenial,
 ) -> BankHttpDenial {
     use worth_query_host::facade::application_contribution::WorthQueryAdvancementDenial as Denial;
-    use worth_query_host::facade::application_contribution::WorthQueryManagedComputationInterruption as Interruption;
     match denial {
         Denial::Resource(cause) => super::mutation_application::execution_resource(cause),
-        Denial::Interrupted(Interruption::Cancelled) => {
-            BankHttpDenial::new(Kind::Cancelled, Next::Retry)
-        }
-        Denial::Interrupted(Interruption::DeadlineExceeded) => {
-            BankHttpDenial::new(Kind::DeadlineExceeded, Next::Retry)
-        }
+        Denial::Interrupted(_) => super::operator_denial::denial(&denial),
         Denial::NestedOpening => BankHttpDenial::new(Kind::InternalDenied, Next::ContactOperator),
         Denial::NestedStopped | Denial::Panicked => {
             BankHttpDenial::new(Kind::InternalDenied, Next::None)
@@ -26,16 +20,12 @@ pub(super) fn advancement(
 pub(super) fn request(
     cause: worth_query_host::facade::runtime::WorkCeilingDenial,
 ) -> BankHttpDenial {
-    use worth_query_host::facade::{
-        primary_graph::WorthQueryProviderSessionControlStopKind as Control,
-        runtime::{LeaseDenial, MapKernelStop, MemoryLimitLevel, WorkCeilingDenial as Request},
+    use worth_query_host::facade::runtime::{
+        LeaseDenial, MapKernelStop, MemoryLimitLevel, WorkCeilingDenial as Request,
     };
     match cause {
-        Request::Stopped(MapKernelStop::Cancelled) => {
-            super::mutation_application::pending_execution_stop(Err(Control::Cancelled))
-        }
-        Request::Stopped(MapKernelStop::DeadlineElapsed) => {
-            super::mutation_application::pending_execution_stop(Err(Control::TimedOut))
+        Request::Stopped(MapKernelStop::Cancelled | MapKernelStop::DeadlineElapsed) => {
+            super::operator_denial::denial(&cause)
         }
         Request::Admission(LeaseDenial::MemoryExhausted(limit)) => match limit {
             worth_query_host::facade::runtime::MemoryLimitDenial::CounterOverflow { .. } => {
@@ -74,15 +64,7 @@ pub(super) fn request(
 pub(super) fn physical_allocation(
     cause: worth_query_host::facade::runtime::ExecutionPhysicalAllocationDenialKind,
 ) -> BankHttpDenial {
-    use worth_query_host::facade::runtime::ExecutionPhysicalAllocationDenialKind as Physical;
-    match cause {
-        Physical::Allocator => BankHttpDenial::new(Kind::Unavailable, Next::Retry),
-        Physical::Layout
-        | Physical::CapacityMismatch
-        | Physical::WriteBeyondReserved
-        | Physical::UninitializedElement
-        | Physical::IncompleteSeal => operator_denial(),
-    }
+    super::operator_denial::denial(&cause)
 }
 
 fn operator_denial() -> BankHttpDenial {

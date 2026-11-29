@@ -100,3 +100,5 @@ impl OperationHandler<SourceOnlyRetentionSchema, SetRetentionBinding> for Retent
         })
     }
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<SetRetention> for DocumentRetentionField {}

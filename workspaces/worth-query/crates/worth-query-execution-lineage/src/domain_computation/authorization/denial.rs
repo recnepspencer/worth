@@ -122,20 +122,16 @@ impl WorthQueryOperationAuthorizationDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryOperationAuthorizationDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "operation authorization denied: {:?} ({})",
-            self.kind, self.subject
-        )
-    }
-}
+worth_query_admission::query_denial_report!(
+    WorthQueryOperationAuthorizationDenial,
+    denial => worth_query_admission::integration::denial_report::DenialDescription::forward(denial.kind.as_ref())
+);
 
 impl std::error::Error for WorthQueryOperationAuthorizationDenial {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         self.workflow_actor_source_denial()
             .map(|cause| cause as &(dyn std::error::Error + 'static))
+            .or(Some(self.kind.as_ref()))
     }
 }
 

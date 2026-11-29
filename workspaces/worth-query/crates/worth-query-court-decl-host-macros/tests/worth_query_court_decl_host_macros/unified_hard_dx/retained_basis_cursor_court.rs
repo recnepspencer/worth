@@ -1,19 +1,20 @@
 //! End-to-end Store M4.4 `S5` retained-basis historical Query cursor court
 //! over a real persistent Directory `WorthQueryApplicationHome` (`DaymarkHome`).
 
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use std::path::Path;
 
 use worth_foundational::facade::CanonicalDate;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock,
     historical_cursor::{
-        CancellationSource, Disposition, ExecutionRequest, HistoricalBasisRetentionKind,
-        HistoricalCursor, HistoricalReadDenial, Reportable, ResidencyBudget,
-        RetainedBasisTokenDecodeError, SchemaId, SchemaVersionId, SchemaVersionIdentity,
-        SerialMemoryBudget, SerialRequest, RETAINED_BASIS_TOKEN_PREFIX,
+        CancellationSource, ExecutionRequest, HistoricalBasisRetentionKind, HistoricalCursor,
+        HistoricalReadDenial, ResidencyBudget, RetainedBasisTokenDecodeError, SchemaId,
+        SchemaVersionId, SchemaVersionIdentity, SerialMemoryBudget, SerialRequest,
+        RETAINED_BASIS_TOKEN_PREFIX,
     },
     primary_graph::*,
-    WorthQueryApplicationHome, WorthQueryHomeConfig,
+    Disposition, Reportable, WorthQueryApplicationHome, WorthQueryHomeConfig,
 };
 
 use super::actions::SetTaskState;
@@ -103,7 +104,6 @@ fn query_home_retained_basis_cursor_resumes_exact_projected_rows_across_mutation
         None,
     );
     let exec = ExecutionRequest::serial(&serial);
-
     let (receipt, asc_p1_rows, asc_wire, desc_p1_rows, desc_wire, ready_wire) = {
         let home = open_daymark_backlog(&path, &clock);
         let me = owner(&home, &clock);
@@ -206,7 +206,7 @@ fn query_home_retained_basis_cursor_resumes_exact_projected_rows_across_mutation
         home.checkpoint(&exec).expect("checkpoint after mutations");
         drop(session);
         drop(me);
-        home.close_clean().expect("close clean before reopen");
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT).expect("close clean before reopen").reclaim();
         (
             receipt,
             asc_p1_rows,
@@ -367,7 +367,7 @@ fn query_home_retained_basis_cursor_resumes_exact_projected_rows_across_mutation
         drop(live_cur);
         home.checkpoint(&exec).expect("checkpoint after prune");
         drop((session, me));
-        home.close_clean().expect("close clean after prune");
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT).expect("close clean after prune").reclaim();
     }
 
     // Reopen after prune: resuming wire token MUST refuse HistoryUnavailable (Final).
@@ -394,7 +394,7 @@ fn query_home_retained_basis_cursor_resumes_exact_projected_rows_across_mutation
         );
         assert_eq!(err.disposition(), Disposition::Final);
         drop((session, me));
-        home.close_clean().expect("final close clean");
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT).expect("final close clean").reclaim();
     }
     let _ = std::fs::remove_dir_all(path);
 }

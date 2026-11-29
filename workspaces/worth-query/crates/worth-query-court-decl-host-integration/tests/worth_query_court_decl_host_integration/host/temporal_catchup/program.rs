@@ -219,6 +219,11 @@ impl<Schedule: ReminderSchedule> WorthQueryApplicationConditionalBinding<Desktop
         )
         .map_err(|denial| match denial {
             WorthQueryDesktopTemporalInstallationDenial::RuntimeInstallation(denial) => denial,
+            WorthQueryDesktopTemporalInstallationDenial::ConditionalOperation(denial)
+                if denial.kind() == domain::WorthQueryConditionalApplicationOperationDenialKind::ClockWakeMismatch =>
+            {
+                WorthQueryOutputReadinessContractDenial::from_detail("clock-wake-mismatch").into()
+            }
             other => WorthQueryOutputReadinessContractDenial::from_detail(other.to_string()).into(),
         })?;
         Ok(temporal)

@@ -18,7 +18,9 @@ pub enum Denial {
 worth_query_structured_value_binding!(pub InputBinding for SetStatus {identity:"proposal-application.grant-status.input.v1"});
 worth_query_structured_value_binding!(pub ResultBinding for Changed {identity:"proposal-application.grant-status.result.v1"});
 worth_query_structured_value_binding!(pub DenialBinding for Denial {identity:"proposal-application.grant-status.denial.v1"});
-worth_query_operation!(pub ChangeGrant for Schema,input InputBinding);
+worth_query_operation!(pub ChangeGrant for Schema,input InputBinding;
+    writes [GrantStatus]
+);
 
 worth_query_operation_requires!(ChangeGrant=>[ManageGrants]);
 fn key(input: &SetStatus) -> String {

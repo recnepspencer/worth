@@ -62,7 +62,7 @@ fn safe_retry_of_already_completed_effect_adds_no_contact_and_no_physical_conseq
         match denied {
             BankEstateProgressionDenial::Recovery(denied) => assert_eq!(
                 denied.kind(),
-                BankRecoveryDenialKind::AlreadyCompleted,
+                WorthQueryRecoveryHandleDenialKind::AlreadyCompleted,
                 "retry {retry} must name the terminal completion"
             ),
             other => panic!("expected AlreadyCompleted, got {other:?}"),

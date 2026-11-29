@@ -97,3 +97,10 @@ impl WorthQueryApplicationLiveControls {
 #[cfg(test)]
 #[path = "controls_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryApplicationLiveControlDenial, "query.live.controls", "Live subscription controls are invalid.",
+    match {
+        Self::ZeroBufferCapacity | Self::ZeroMaterializedRecordLimit => (InvalidInput),
+    }
+);

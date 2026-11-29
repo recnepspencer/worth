@@ -5,7 +5,8 @@
 // §8 proposes a `Home<P>` / `Request` facade that has not shipped. Until it does,
 // the same contracts are reached through the owners that exist today: a
 // `RelationalRuntime` configured with a `ResidencyBudget`, the retained-basis
-// historical store, Store's bounded `ValueReader`, and World's retention port.
+// historical store, the bounded `ValueReader` on `worth_relational::facade::storage`,
+// and World's retention port.
 
 use std::fmt::Debug;
 
@@ -15,12 +16,10 @@ use worth_relational::facade::config::ResidencyBudget;
 use worth_relational::facade::history::{BranchId, CommitId};
 use worth_relational::facade::mvcc::{RelationalPublicationOutcome, RelationalTransactionIntent};
 use worth_relational::facade::runtime::RelationalRuntime;
+use worth_relational::facade::storage::ChunkMemberSource;
+use worth_relational::facade::storage::WorkingSetAccountant;
+use worth_relational::facade::storage::{open_value_reader, ValueLocator, ValueReadError};
 use worth_relational::facade::transactions::WorkerIntentBatch;
-use worth_relational_storage::internal_port::storage::residency::chunked::member_io::ChunkMemberSource;
-use worth_relational_storage::internal_port::storage::residency::chunked::value_reader::{
-    open_value_reader, ValueLocator, ValueReadError,
-};
-use worth_relational_storage::internal_port::storage::residency::working_set::WorkingSetAccountant;
 use worth_runtime_world::facade::{
     HistoricalBasisRow, HistoricalQueryContract, HistoricalReadDenial, LeaseState,
     NestedDropPolicy, PinScope, PinSpec, RetentionPortDenial, RuntimeWorldRetentionPort,

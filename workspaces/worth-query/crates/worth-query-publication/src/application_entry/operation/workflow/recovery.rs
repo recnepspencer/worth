@@ -204,3 +204,14 @@ pub(super) fn inbound_without_recovery(
             )
         )
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowEffectRecoveryDenial, "query.workflow.effect_recovery", "The workflow effect could not be recovered.",
+    match {
+        Self::Admission(cause) => (from cause),
+        Self::Inspection(cause) => (from cause),
+        Self::Recovery(cause) => (from cause),
+        Self::Owner(_) => (Unavailable),
+        Self::NativeHandleConsumed => (Conflict),
+    }
+);

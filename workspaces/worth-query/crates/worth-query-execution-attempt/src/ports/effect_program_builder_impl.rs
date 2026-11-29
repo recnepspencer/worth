@@ -49,7 +49,6 @@ impl<Schema, Operation, Input, Scope>
         Self::initialize_body_field(self, target, field, value)
     }
 
-
     fn field_locator(
         &self,
         entity: &str,
@@ -134,6 +133,8 @@ impl<Schema, Operation, Input, Scope>
         value: &C::Value,
     ) -> Result<(), ContentWriteDenial>
     where
+        F::WriteMarker:
+            worth_query_declaration::facade::application_schema::OperationWrites<Operation>,
         F: RecordSelection<Entity = E>,
         F::Binding: ApplicationContentReferenceBinding,
         C: ApplicationContentBinding,

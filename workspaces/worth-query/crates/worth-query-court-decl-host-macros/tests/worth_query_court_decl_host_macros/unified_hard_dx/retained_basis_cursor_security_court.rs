@@ -3,6 +3,7 @@
 //! 1. Page-1 and resume binding against mismatched Query or Snapshot receipts.
 //! 2. Shared boundary-codec field limit rejecting >2048-byte text sort keys before checkpoint.
 
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use std::fmt::Write as _;
 use std::num::NonZeroUsize;
 use std::path::Path;
@@ -135,19 +136,21 @@ fn retained_basis_cursor_rejects_mismatched_query_and_snapshot_receipts_on_page_
 
     // Mint a genuine executor page from TasksByPriority at State A (same snapshot, DIFFERENT query).
     let wrong_query_page_1 = TasksByPriority { project: 2 }
-        .execute_window_in_session(
+        .execute_in_session(
             &session,
             None,
-            WorthQueryApplicationRootWindow::first(NonZeroUsize::new(2).unwrap()),
+            Some(WorthQueryApplicationRootWindow::first(NonZeroUsize::new(2).unwrap())),
+            None,
         )
         .unwrap()
         .into_root_window_page()
         .unwrap();
     let wrong_query_page_2 = TasksByPriority { project: 2 }
-        .execute_window_in_session(
+        .execute_in_session(
             &session,
             None,
-            WorthQueryApplicationRootWindow::first(NonZeroUsize::new(2).unwrap()),
+            Some(WorthQueryApplicationRootWindow::first(NonZeroUsize::new(2).unwrap())),
+            None,
         )
         .unwrap()
         .into_root_window_page()
@@ -172,19 +175,21 @@ fn retained_basis_cursor_rejects_mismatched_query_and_snapshot_receipts_on_page_
         })
         .unwrap();
     let wrong_snapshot_page_1 = BacklogTasks { project: 2 }
-        .execute_window_in_session(
+        .execute_in_session(
             &session,
             None,
-            WorthQueryApplicationRootWindow::first(NonZeroUsize::new(2).unwrap()),
+            Some(WorthQueryApplicationRootWindow::first(NonZeroUsize::new(2).unwrap())),
+            None,
         )
         .unwrap()
         .into_root_window_page()
         .unwrap();
     let wrong_snapshot_page_2 = BacklogTasks { project: 2 }
-        .execute_window_in_session(
+        .execute_in_session(
             &session,
             None,
-            WorthQueryApplicationRootWindow::first(NonZeroUsize::new(2).unwrap()),
+            Some(WorthQueryApplicationRootWindow::first(NonZeroUsize::new(2).unwrap())),
+            None,
         )
         .unwrap()
         .into_root_window_page()
@@ -293,7 +298,7 @@ fn retained_basis_cursor_rejects_mismatched_query_and_snapshot_receipts_on_page_
     drop(res_wrong_s);
 
     drop((store, session, me));
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
     let _ = std::fs::remove_dir_all(path);
 }
 
@@ -355,7 +360,7 @@ fn retained_basis_cursor_paginates_large_text_sort_keys_with_compact_sealed_posi
         assert!(!wire.contains("A_SORTKEY_PAYLOAD_"));
         assert!(!wire.contains("QV9TT1JUS0VZX1BBWUxPQURf"));
         drop((cursor, session, me));
-        home.close_clean().unwrap();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
         wire
     };
     {
@@ -377,7 +382,7 @@ fn retained_basis_cursor_paginates_large_text_sort_keys_with_compact_sealed_posi
         assert_eq!(keys, vec![101, 102]);
         assert!(!p2.has_more());
         drop((resumed, session, me));
-        home.close_clean().unwrap();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
     }
     let _ = std::fs::remove_dir_all(path);
 }

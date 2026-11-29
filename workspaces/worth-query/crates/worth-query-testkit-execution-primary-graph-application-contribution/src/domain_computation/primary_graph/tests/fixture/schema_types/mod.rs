@@ -166,19 +166,25 @@ worth_query_declaration::worth_query_portable_type!(
 worth_query_declaration::worth_query_structured_value_binding!(pub TouchAccountInputBinding for TouchAccountInput { identity: "worth.query.test.touch-account-input.v1" });
 worth_query_operation!(pub TouchAccountOperation for IdentityExecutionSchema, input TouchAccountInputBinding);
 worth_query_declaration::worth_query_structured_value_binding!(pub WrongFieldRetentionInputBinding for WrongFieldRetentionInput { identity: "worth.query.test.wrong-field-retention-input.v1" });
-worth_query_operation!(pub WrongFieldRetentionOperation for IdentityExecutionSchema, input WrongFieldRetentionInputBinding);
+worth_query_operation!(pub WrongFieldRetentionOperation for IdentityExecutionSchema, input WrongFieldRetentionInputBinding;
+    writes [AccountLabel]
+);
 worth_query_declaration::worth_query_structured_value_binding!(pub ExactStatusRetentionInputBinding for ExactStatusRetentionInput { identity: "worth.query.test.exact-status-retention-input.v1" });
 worth_query_operation!(pub ExactStatusRetentionOperation for IdentityExecutionSchema, input ExactStatusRetentionInputBinding);
 worth_query_declaration::worth_query_structured_value_binding!(pub MultiFieldRetentionInputBinding for MultiFieldRetentionInput { identity: "worth.query.test.multi-field-retention-input.v1" });
 worth_query_operation!(pub MultiFieldRetentionOperation for IdentityExecutionSchema, input MultiFieldRetentionInputBinding);
 worth_query_declaration::worth_query_structured_value_binding!(pub MultiTouchInputBinding for MultiTouchInput { identity: "worth.query.test.multi-touch-input.v1" });
-worth_query_operation!(pub MultiTouchOperation for IdentityExecutionSchema, input MultiTouchInputBinding);
+worth_query_operation!(pub MultiTouchOperation for IdentityExecutionSchema, input MultiTouchInputBinding;
+    writes [AccountStatus]
+);
 worth_query_declaration::worth_query_structured_value_binding!(pub ChangeOwnershipInputBinding for ChangeOwnershipInput { identity: "worth.query.test.change-ownership-input.v1" });
 worth_query_operation!(pub ChangeOwnershipOperation for IdentityExecutionSchema, input ChangeOwnershipInputBinding);
 worth_query_declaration::worth_query_structured_value_binding!(pub MutationFreeEmitInputBinding for MutationFreeEmitInput { identity: "worth.query.test.mutation-free-emit-input.v1" });
 worth_query_operation!(pub MutationFreeEmitOperation for IdentityExecutionSchema, input MutationFreeEmitInputBinding);
 worth_query_declaration::worth_query_structured_value_binding!(pub PatchAccountDraftInputBinding for PatchAccountDraftInput { identity: "worth.query.test.patch-account-draft-input.v1" });
-worth_query_operation!(pub PatchAccountDraftOperation for IdentityExecutionSchema, input PatchAccountDraftInputBinding);
+worth_query_operation!(pub PatchAccountDraftOperation for IdentityExecutionSchema, input PatchAccountDraftInputBinding;
+    writes [AccountNote, AccountScore]
+);
 worth_query_operation_requires!(TouchAccountOperation => [ViewAccount]);
 worth_query_operation_requires!(WrongFieldRetentionOperation => [ViewAccount]);
 worth_query_operation_requires!(ExactStatusRetentionOperation => [ViewAccount]);

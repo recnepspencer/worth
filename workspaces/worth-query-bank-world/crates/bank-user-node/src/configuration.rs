@@ -154,7 +154,14 @@ pub(crate) enum BankUserNodeConfigurationError {
 
 impl std::fmt::Display for BankUserNodeConfigurationError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "invalid Bank user-node configuration: {self:?}")
+        formatter.write_str(match self {
+            Self::InvalidIssuer => "The Bank user-node issuer is invalid.",
+            Self::InvalidClientId => "The Bank user-node client identity is invalid.",
+            Self::InvalidClientSecret => "The Bank user-node client credential is invalid.",
+            Self::InvalidIntrospectionUrl => "The Bank user-node introspection URL is invalid.",
+            Self::InvalidRevocationUrl => "The Bank user-node revocation URL is invalid.",
+            Self::InvalidBankServerOrigin => "The Bank user-node server origin is invalid.",
+        })
     }
 }
 

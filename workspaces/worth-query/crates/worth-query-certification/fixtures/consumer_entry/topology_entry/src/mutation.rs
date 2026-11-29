@@ -14,7 +14,9 @@ pub struct PlanarMutation {
     pub operation: PlanarOperation,
 }
 worth_query_structured_value_binding!(pub PlanarMutationInputBinding for PlanarMutation { identity: "worth.query.certification.planar-mutation-input.v2" });
-worth_query_operation!(pub MutatePlanar for Schema: TopologySchemaBinding, input PlanarMutationInputBinding);
+worth_query_operation!(pub MutatePlanar for Schema: TopologySchemaBinding, input PlanarMutationInputBinding;
+    writes [PositionY, Length]
+);
 worth_query_operation_reads!(MutatePlanar => [Body, PlanarSuccessor]);
 
 worth_query_operation_creates!(MutatePlanar => [Body]);

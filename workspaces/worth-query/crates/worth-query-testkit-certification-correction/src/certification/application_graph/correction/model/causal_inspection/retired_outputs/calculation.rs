@@ -19,7 +19,9 @@ pub struct SourceChanged;
 worth_query_structured_value_binding!(pub InputBinding for Calculate { identity: "retired-output.calculation-input.v1" });
 worth_query_structured_value_binding!(pub ResultBinding for Published { identity: "retired-output.calculation-result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for SourceChanged { identity: "retired-output.calculation-denial.v1" });
-worth_query_operation!(pub CalculateRetainedNumber for NumericSchema, input InputBinding);
+worth_query_operation!(pub CalculateRetainedNumber for NumericSchema, input InputBinding;
+    writes [Calculated]
+);
 
 pub struct Outputs;
 pub struct RetainedNumber;

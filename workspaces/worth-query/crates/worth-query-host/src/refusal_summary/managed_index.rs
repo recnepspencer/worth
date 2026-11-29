@@ -1,14 +1,11 @@
 //! Managed-index refusals: watch close, rebuild and readiness.
-use worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption as Interruption;
 use worth_query_execution::facade::primary_graph::{
     WorthQueryManagedIndexDenial, WorthQueryManagedIndexDenialCause as Cause,
     WorthQueryManagedIndexRefusal as Refusal,
 };
 
 use super::live_open::live_open;
-use super::request::{
-    BUSY, CANCELLED, CAPACITY, INTERNAL, STALE, STORAGE, TIMED_OUT, VERSION_MISMATCH,
-};
+use super::request::{BUSY, CAPACITY, INTERNAL, STALE, STORAGE, VERSION_MISMATCH};
 use super::stops::{native, principal_resolution, work};
 use super::summary::{
     WorthQueryRefusalCategory as Category, WorthQueryRefusalSummary as Summary,
@@ -30,8 +27,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryManagedIndexDenial {
             Cause::Refused(refusal) => refused(refusal),
             Cause::Execution(cause) => native(cause),
             Cause::Request(cause) => work(&cause),
-            Cause::Interrupted(Interruption::Cancelled) => CANCELLED,
-            Cause::Interrupted(Interruption::DeadlineExceeded) => TIMED_OUT,
+            Cause::Interrupted(_) => return Summary::from_denial(self),
             Cause::Scope(cause) => cause.user_summary(),
             Cause::QueryAdmission(cause) => cause.user_summary(),
             Cause::QueryRead(cause) => cause.user_summary(),
@@ -43,6 +39,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryManagedIndexDenial {
             Cause::Work(_) | Cause::NativeSource(_) => STORAGE,
             Cause::Installation(_) => INTERNAL,
         }
+        .with_report(self)
     }
 }
 
@@ -55,31 +52,12 @@ fn refused(refusal: Refusal) -> Summary {
         | Refusal::SnapshotUnavailable => INDEX_PREPARING,
         Refusal::Disposed => INDEX_CLOSED,
         Refusal::IndexNotInstalled(_) => VERSION_MISMATCH,
-        Refusal::EpochExhausted
-        | Refusal::RegistrationCapacityExceeded
-        | Refusal::RegistrationIdentityExhausted
-        | Refusal::SessionIdentityExhausted
-        | Refusal::ManagedRunIdentityExhausted
-        | Refusal::InstallationAccountingOverflow
-        | Refusal::CapacityAccountingOverflow => CAPACITY,
-        Refusal::ForeignPhase
-        | Refusal::ForeignBinding
-        | Refusal::UnsupportedMode
-        | Refusal::NotIndexParent
-        | Refusal::MissingProvider
-        | Refusal::MissingProbe
-        | Refusal::ForeignAssociation
-        | Refusal::SessionAuthorityMismatch
-        | Refusal::ForeignSelection
-        | Refusal::ForeignContext
-        | Refusal::InvariantOwned
-        | Refusal::PlanAffinityMismatch
-        | Refusal::BasisBranchMismatch
-        | Refusal::TerminalReleaseMismatch
-        | Refusal::MutationSession
-        | Refusal::ForeignBasis
-        | Refusal::ForeignGraph
-        | Refusal::ForeignReadProof
-        | Refusal::ForeignReadIntent => INTERNAL,
+        Refusal::InstallationAccountingOverflow | Refusal::CapacityAccountingOverflow => CAPACITY,
+        _ if worth_execution::report::Reportable::denial_class(&refusal)
+            == worth_execution::report::DenialClass::Exhausted =>
+        {
+            return Summary::from_denial(&refusal)
+        }
+        _ => INTERNAL,
     }
 }

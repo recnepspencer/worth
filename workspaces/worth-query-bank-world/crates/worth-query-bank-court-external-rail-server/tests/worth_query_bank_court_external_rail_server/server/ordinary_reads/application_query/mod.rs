@@ -70,8 +70,8 @@ fn installed_account_activity_denies_a_mapped_stranger_before_plan_authority() {
         denial,
         BankApplicationQueryDenial::Admission(error)
             if error.kind()
-                == BankApplicationQueryAdmissionDenialKind::Authorization(
-                    BankAuthorizationDenialKind::PermissionDenied
+                == WorthQueryApplicationQueryAdmissionDenialKind::Authorization(
+                    WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::PermissionDenied)
                 )
     ));
 }

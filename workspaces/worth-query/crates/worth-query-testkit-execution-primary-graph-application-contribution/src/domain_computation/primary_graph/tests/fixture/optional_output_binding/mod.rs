@@ -209,3 +209,5 @@ impl OperationHandler<IdentityExecutionSchema, OptionalOutputMutationBinding>
 
 #[path = "source_disclosure/mod.rs"]
 pub mod source_disclosure;
+
+impl worth_query_declaration::facade::application_schema::OperationWrites<OptionalOutputOperation> for AccountStatus {}

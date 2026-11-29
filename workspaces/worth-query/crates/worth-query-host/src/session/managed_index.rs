@@ -240,11 +240,7 @@ where
         let scope = self.fresh_scope();
         let principal = self.call_principal();
         let request = self.request_as(&principal, &scope);
-        let query_req = request.query(intent.clone());
-        let query_req = match self.settings.query_result_limit {
-            Some(limit) => query_req.limit_results(limit),
-            None => query_req,
-        };
+        let query_req = self.limit_query(request.query(intent.clone()));
         let (initial, watch) = self
             .with_funded_advancement(&scope, |phase| {
                 query_req.watch_index_with_delivery_in_advancement::<Intent::Index>(
@@ -363,3 +359,16 @@ where
         .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest)?
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryTypedManagedIndexRefreshDenial, "query.host.managed_index.refresh", "The managed index view could not refresh.",
+    match {
+        Self::Query(cause) => (from cause),
+        Self::Overflow{..} => (Conflict),
+        Self::SessionExpired => (Authorization, Retry(RetryHint::WithFreshAuthority)),
+        Self::Closed => (NotFound),
+        Self::Unavailable => (Unavailable, Retry(RetryHint::AfterBackoff)),
+    }
+);
+
+use worth_execution::report::{Disposition::Retry, RetryHint};

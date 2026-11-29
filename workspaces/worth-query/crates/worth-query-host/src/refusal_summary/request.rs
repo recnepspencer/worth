@@ -1,8 +1,6 @@
 //! Request-level refusals shared by actions, queries and corrections.
 use worth_query_execution::facade::{
-    application_contribution::{
-        WorthQueryAdvancementDenial, WorthQueryManagedComputationInterruption,
-    },
+    application_contribution::WorthQueryAdvancementDenial,
     primary_graph::{
         MutationHandlerExecutionDenial, WorthQueryApplicationCommitDenialKind as CommitDenialKind,
         WorthQueryApplicationUncommitted, WorthQueryKeyedEntityOutcome,
@@ -70,12 +68,8 @@ pub(super) const VERSION_MISMATCH: Summary = Summary::with_message(
 impl WorthQueryUserFacingRefusal for WorthQueryAdvancementDenial {
     fn user_summary(&self) -> Summary {
         match self {
-            Self::Resource(_) => CAPACITY,
-            Self::Interrupted(WorthQueryManagedComputationInterruption::Cancelled) => CANCELLED,
-            Self::Interrupted(WorthQueryManagedComputationInterruption::DeadlineExceeded) => {
-                TIMED_OUT
-            }
-            Self::NestedOpening | Self::NestedStopped | Self::Panicked => INTERNAL,
+            Self::Resource(_) => CAPACITY.with_report(self),
+            _ => Summary::from_denial(self),
         }
     }
 }
@@ -88,6 +82,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryOperationBodyDenial {
             Self::RequirementUnmet { .. } | Self::DeclaredRequirementUnmet { .. } => RULE_REFUSED,
             Self::DomainRefused(refusal) => refusal.user_summary(),
         }
+        .with_report(self)
     }
 }
 
@@ -118,6 +113,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryApplicationRequestMutationDenial 
             | Self::CapabilityInstallation(_)
             | Self::SignedCreation(_) => INTERNAL,
         }
+        .with_report(self)
     }
 }
 
@@ -125,7 +121,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryApplicationRequestMutationDenial 
 impl WorthQueryUserFacingRefusal for MutationHandlerExecutionDenial {
     fn user_summary(&self) -> Summary {
         if let Some(keyed) = self.keyed_entity() {
-            return keyed.user_summary();
+            return keyed.user_summary().with_report(self);
         }
         match self {
             Self::Handler(_) | Self::Projection(_) => RULE_REFUSED,
@@ -136,6 +132,7 @@ impl WorthQueryUserFacingRefusal for MutationHandlerExecutionDenial {
             | Self::HandlerNotInstalled => VERSION_MISMATCH,
             Self::ForeignAdvancementPhase(_) | Self::WorkflowControl => INTERNAL,
         }
+        .with_report(self)
     }
 }
 
@@ -162,6 +159,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryApplicationRequestQueryDenial {
                 INTERNAL
             }
         }
+        .with_report(self)
     }
 }
 
@@ -189,6 +187,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryApplicationUncommitted {
             ),
             Self::ProductPreparationRefused(_) => STORAGE,
         }
+        .with_report(self)
     }
 }
 
@@ -199,5 +198,6 @@ impl WorthQueryUserFacingRefusal for WorthQueryKeyedEntityRefusal {
             WorthQueryKeyedEntityOutcome::NotFound => MISSING_ITEM,
             WorthQueryKeyedEntityOutcome::AlreadyExists => ALREADY_EXISTS,
         }
+        .with_report(self)
     }
 }

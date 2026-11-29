@@ -120,3 +120,12 @@ pub(in crate::domain_computation::primary_graph::application_installation::home_
     )
     .map_err(|cause| home_source_denial(format!("Home Native source attachment denied: {cause:?}")))
 }
+
+worth_query_admission::query_denial_report!(QueryHomeInitialStateDenial, denial => {
+    use worth_query_admission::query_denial_description as describe;
+    match denial {
+        Self::Panicked => describe!("query.home.initialize.panicked", Defect, "The Home initializer panicked."),
+        Self::Callback(_) => describe!("query.home.initialize.refused", InvalidInput, "The Home initializer refused its input."),
+    }
+});
+impl std::error::Error for QueryHomeInitialStateDenial {}

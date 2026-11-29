@@ -18,7 +18,9 @@ pub enum Denied {
 worth_query_structured_value_binding!(pub InputBinding for EditNotes {identity:"where-filter.edit.input.v1"});
 worth_query_structured_value_binding!(pub ResultBinding for Edited {identity:"where-filter.edit.result.v1"});
 worth_query_structured_value_binding!(pub DenialBinding for Denied {identity:"where-filter.edit.denial.v1"});
-worth_query_operation!(pub EditTask for Schema, input InputBinding);
+worth_query_operation!(pub EditTask for Schema, input InputBinding;
+    writes [Notes]
+);
 worth_query_operation_reads!(EditTask => [Contains]);
 worth_query_operation_creates!(EditTask => [Project]);
 fn project(input: &EditNotes) -> u64 {

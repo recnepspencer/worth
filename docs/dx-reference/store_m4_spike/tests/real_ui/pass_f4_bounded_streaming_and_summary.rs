@@ -5,7 +5,7 @@ use worth_relational_storage::internal_port::storage::residency::chunked::chunk_
 use worth_relational_storage::internal_port::storage::residency::chunked::summary_scan::{
     scan_chunks, ChunkScan, ScanPruning,
 };
-use worth_relational_storage::internal_port::storage::residency::chunked::value_reader::ValueReader;
+use worth_relational::facade::storage::ValueReader;
 use worth_store_application::AdmittedQueryWindowPage;
 
 pub fn lawful_bounded_streaming_and_summary(

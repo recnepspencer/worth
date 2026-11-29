@@ -1,7 +1,8 @@
 //! Existing semantic courts consume real owning completion, never resubmit a retained intent.
 use crate::{
-    BankApplication, BankAuthenticatedPrincipal, BankClosedCapabilityCommand, BankCommitDenialKind,
-    BankCommitDenialStage, BankEstateProgressionDenial, BankIdentityRuntime,
+    BankApplication, BankAuthenticatedPrincipal, BankClosedCapabilityCommand,
+    BankEstateProgressionDenial, BankIdentityRuntime, WorthQueryApplicationCommitDenialKind,
+    WorthQueryApplicationCommitDenialStage,
 };
 use bank_domain::{estate::EstateAction, proposals::BankIdempotencyKey, schema::BankSchema};
 use worth_query_host::facade::{
@@ -21,8 +22,8 @@ pub(crate) enum CommandCourtOutcome {
     Committed(BankClosedCapabilityCommand),
     RecoveredCommitted(BankClosedCapabilityCommand),
     Denied {
-        kind: BankCommitDenialKind,
-        stage: BankCommitDenialStage,
+        kind: WorthQueryApplicationCommitDenialKind,
+        stage: WorthQueryApplicationCommitDenialStage,
     },
 }
 
@@ -89,8 +90,8 @@ fn complete<'runtime, D>(
                     let denial = map(denial);
                     if matches!(denial, BankEstateProgressionDenial::IdempotencyIntentDrift) {
                         Ok(CommandCourtOutcome::Denied {
-                            kind: BankCommitDenialKind::IdempotencyIntentDrift,
-                            stage: BankCommitDenialStage::Idempotency,
+                            kind: WorthQueryApplicationCommitDenialKind::IdempotencyIntentDrift,
+                            stage: WorthQueryApplicationCommitDenialStage::Idempotency,
                         })
                     } else { Err(denial) }
                 }

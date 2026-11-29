@@ -86,14 +86,13 @@ impl WorthQueryUserFacingRefusal for WorthQueryTypedLiveRefreshDenial {
             Self::Closed | Self::PreviewClosed => LIVE_CLOSED,
             Self::SessionExpired => SESSION_EXPIRED,
         }
+        .with_report(self)
     }
 }
 
 impl WorthQueryUserFacingRefusal for WorthQueryTypedLiveCloseDenial {
     fn user_summary(&self) -> Summary {
-        match self {
-            Self::Unavailable => BUSY,
-        }
+        Summary::from_denial(self)
     }
 }
 
@@ -106,6 +105,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryTypedManagedIndexRefreshDenial {
             Self::Unavailable => BUSY,
             Self::Closed => LIVE_CLOSED,
         }
+        .with_report(self)
     }
 }
 
@@ -130,6 +130,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryLocalSessionDenial {
             Self::Admission(cause) => cause.user_summary(),
             Self::Authentication(cause) => cause.user_summary(),
         }
+        .with_report(self)
     }
 }
 
@@ -139,6 +140,7 @@ impl WorthQueryUserFacingRefusal for WorthQuerySessionSnapshotDenial {
             Self::ExecutionRequest(cause) => cause.user_summary(),
             Self::ProductSelection(_) => BUSY,
         }
+        .with_report(self)
     }
 }
 
@@ -151,6 +153,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryTemporalCatchUpDenial {
                 INTERNAL
             }
         }
+        .with_report(self)
     }
 }
 
@@ -174,6 +177,9 @@ impl WorthQueryUserFacingRefusal for SharedAccessDenial {
                 "The other app sent something this app couldn't understand.",
             ),
             Self::BudgetRefused(_) => CAPACITY,
+            Self::GrantMutationStopped(_) | Self::GrantMutationAdmission(_) => {
+                return Summary::from_denial(self)
+            }
             Self::WatchRefused(_) => LIVE_CLOSED,
             Self::DirectoryHomeRequired => Summary::with_message(
                 Category::Unsupported,
@@ -203,5 +209,6 @@ impl WorthQueryUserFacingRefusal for WorthQueryScopeGrantRefusal {
                 Summary::with_message(Category::Validation, "That sharing invitation isn't valid.")
             }
         }
+        .with_report(self)
     }
 }

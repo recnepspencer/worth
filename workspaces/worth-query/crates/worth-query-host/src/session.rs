@@ -59,6 +59,7 @@ mod preview;
 mod query_execution;
 mod query_intent;
 mod renewal;
+mod resources;
 mod snapshot;
 mod truth_writeback;
 pub use truth_writeback::QueryTruthWritebackAuthority;
@@ -364,3 +365,18 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         lease::with_policy_advancement(self.home.primary_graph(), self.settings.policy, scope, body)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    impl [DomainDenial: worth_execution::report::Reportable]
+    WorthQuerySessionRunDenial<DomainDenial>,
+    "query.host.session.run", "The session could not complete the operation.",
+    match {
+        Self::Request(cause) => (from cause),
+        Self::DomainDenied(cause) => (from cause),
+        Self::Uncommitted(cause) => (from cause),
+        Self::AlreadyCommitted(_) | Self::RecoveredCommitted(_) | Self::IdempotencyIntentDrift => (Conflict),
+        Self::AutoIdempotencyKeysExhausted => (Exhausted),
+        Self::Cancelled => (Cancelled),
+        Self::DeadlineExceeded => (DeadlineElapsed),
+    }
+);

@@ -1,24 +1,15 @@
 //! Entity resolution uses the shipped HTTP instruction and wire status/code.
-use super::{entity, BankEntityResolutionDenialKind as Entity, Kind, Next};
-use worth_query_host::facade::application_contribution::{
-    WorthQueryManagedComputationResourceDenial as Resource, WorthQueryMemoryLimitLevel as Level,
-};
-use worth_query_host::facade::primary_graph::WorthQueryProviderSessionDenialKind as Execution;
-fn resource(denial: Resource) -> Entity {
-    Entity::ExecutionRequest(Execution::ExecutionResource {
-        denial,
-        partition_identity: Some(3),
-        policy_ancestor: Some(2),
-    })
-}
-fn assert_answer(cause: Entity, kind: Kind, action: Next, status: u16, code: &str) {
-    let answer = entity(cause);
+use super::{entity, Entity, Kind, Next, Resolve};
+use worth_query_host::facade::primary_graph::RelationalExecutionDenialCause as Native;
+
+fn assert_answer(cause: Native, kind: Kind, action: Next, status: u16, code: &str) {
+    let answer = entity(&Entity::new(Resolve::Stopped(cause), "private subject"));
     assert_eq!(
         answer,
         super::super::super::protocol::BankHttpDenial::new(kind, action)
     );
     assert_eq!(
-        super::super::routes::response_status(answer.kind).as_u16(),
+        super::super::operator_denial::response_status(answer.kind).as_u16(),
         status
     );
     assert_eq!(
@@ -29,14 +20,14 @@ fn assert_answer(cause: Entity, kind: Kind, action: Next, status: u16, code: &st
 #[test]
 fn entity_stop_controls_keep_retry_status_and_wire_code() {
     assert_answer(
-        Entity::Cancelled,
+        Native::Cancelled,
         Kind::Cancelled,
         Next::Retry,
         408,
         "cancelled",
     );
     assert_answer(
-        Entity::DeadlineExceeded,
+        Native::DeadlineElapsed,
         Kind::DeadlineExceeded,
         Next::Retry,
         408,
@@ -46,19 +37,18 @@ fn entity_stop_controls_keep_retry_status_and_wire_code() {
 #[test]
 fn entity_stop_request_ceilings_ask_for_correction() {
     for denial in [
-        Resource::MemoryLimit {
+        Native::DeclaredMemoryExhausted {
             requested: 43,
             admitted: 17,
-            level: Level::Declared,
         },
-        Resource::MemoryLimit {
+        Native::PolicyMemoryExhausted {
             requested: 43,
             admitted: 17,
-            level: Level::Policy,
+            ancestor: 2,
         },
     ] {
         assert_answer(
-            resource(denial),
+            denial,
             Kind::MalformedRequest,
             Next::CorrectRequest,
             400,
@@ -67,24 +57,23 @@ fn entity_stop_request_ceilings_ask_for_correction() {
     }
 }
 #[test]
-fn entity_stop_process_pressure_and_capacity_keep_retry() {
-    for cause in [
-        resource(Resource::MemoryLimit {
+fn entity_stop_process_pressure_keeps_retry() {
+    assert_answer(
+        Native::ProcessMemoryExhausted {
             requested: 43,
             admitted: 17,
-            level: Level::Process,
-        }),
-        Entity::ExecutionRequest(Execution::ActiveSnapshotCapacityExhausted {
-            maximum_active_snapshots: 2,
-        }),
-    ] {
-        assert_answer(cause, Kind::Unavailable, Next::Retry, 503, "unavailable");
-    }
+        },
+        Kind::Unavailable,
+        Next::Retry,
+        503,
+        "unavailable",
+    );
 }
+
 #[test]
 fn entity_stop_misuse_names_the_operator() {
     assert_answer(
-        resource(Resource::NestedLeaseMisuse),
+        Native::UnrelatedNestedLease,
         Kind::InternalDenied,
         Next::ContactOperator,
         500,
@@ -95,7 +84,7 @@ fn entity_stop_misuse_names_the_operator() {
 #[test]
 fn entity_stop_work_keeps_master_narrow_request_status_and_code() {
     assert_answer(
-        resource(Resource::WorkExhausted),
+        Native::WorkExhausted,
         Kind::ResourceExhausted,
         Next::NarrowRequest,
         429,

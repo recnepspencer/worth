@@ -103,3 +103,13 @@ self, query_limits: Option<std::num::NonZeroUsize>, phase: &worth_query_executio
         execution::execute(phase, self, query_limits)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryApplicationQueryBatchDenial, "query.request.batch", "The application query batch was refused.",
+    match {
+        Self::Resource{item:_,denial:cause} => (from cause),
+        Self::Item{index:_,cause} => (from cause),
+        Self::Cancelled => (Cancelled),
+        Self::DeadlineExceeded => (DeadlineElapsed),
+    }
+);

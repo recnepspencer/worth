@@ -211,7 +211,10 @@ fn compact_selected_segment(serving: &ServingPhysicalRuntime) {
 /// Store maintenance: compact the selected segment twice (the second rewrite
 /// displaces bytes no older root can read), let a successor checkpoint move the
 /// root past them, then reclaim. Returns `(retired bytes, segment bytes before
-/// reclaim, segment bytes after reclaim)`.
+/// reclaim, segment bytes after reclaim)`. "Before" is measured after the
+/// rewrites, so this proves displaced generations retire under live pins; it
+/// does not prove retired branch records leave the Home (Store has no inline
+/// record drop yet; see the Database Foundation roadmap's open gaps).
 pub(super) fn compact_and_reclaim(
     home: &WorldHome,
     location: &Path,

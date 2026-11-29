@@ -47,14 +47,12 @@ pub enum WorthQueryHomeRetirementDenialCause {
     ),
 }
 
-impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Schema, Program> {
-    /// Starts retiring this Home; see [`WorthQueryHomeRetirement::try_retire`].
-    pub fn into_retirement(self) -> WorthQueryHomeRetirement<Schema, Program> {
-        WorthQueryHomeRetirement::Open(Box::new(self))
-    }
-}
-
 impl<Schema: ApplicationSchema, Program: 'static> WorthQueryHomeRetirement<Schema, Program> {
+    /// Takes ownership of a Home for retirement and reclamation.
+    pub fn new(home: WorthQueryApplicationHome<Schema, Program>) -> Self {
+        Self::Open(Box::new(home))
+    }
+
     /// Closes (or continues closing) the Home under `policy` and reclaims its
     /// retired Query resources. On refusal the retirement keeps the Home.
     pub fn try_retire(
@@ -63,8 +61,11 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryHomeRetirement<Schem
     ) -> Result<(), (Self, WorthQueryHomeRetirementStop)> {
         use WorthQueryHomeClosePolicyRefused as Refused;
         let refused = match self {
-            Self::Open(home) => match home.close_clean_with_policy(policy) {
-                Ok(_) => return Ok(()),
+            Self::Open(home) => match home.close_with(policy) {
+                Ok(closed) => {
+                    closed.reclaim();
+                    return Ok(());
+                }
                 Err(Refused::Admission { owner, cause }) => (Self::Open(owner), cause),
                 Err(Refused::Interrupted { owner, cause }) => {
                     return Err((
@@ -134,8 +135,8 @@ impl<Schema: ApplicationSchemaComposition, Program: 'static>
             Ok(refused) => refused,
             Err(unretained) => return WorthQueryDirectoryOpenRetired::Unretained(unretained),
         };
-        let refusal = format!("{refused:?}");
-        match refused.close_with_policy(policy) {
+        let refusal = refused.detail();
+        match refused.close(policy) {
             Ok(closed) => {
                 closed.reclaim();
                 WorthQueryDirectoryOpenRetired::Retired { refusal }
@@ -150,17 +151,34 @@ impl<Schema: ApplicationSchemaComposition, Program> std::fmt::Display
 {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Unretained(denial) => write!(formatter, "the Home did not open: {denial:?}"),
+            Self::Unretained(_) => formatter.write_str("The Home did not open."),
             Self::Retired { refusal } => {
                 write!(
                     formatter,
                     "the Home did not open and was released: {refusal}"
                 )
             }
-            Self::RetirementRefused { refusal, close } => write!(
+            Self::RetirementRefused { refusal, .. } => write!(
                 formatter,
-                "the Home did not open ({refusal}) and releasing it refused: {close:?}"
+                "the Home did not open ({refusal}) and releasing it was refused"
             ),
         }
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryHomeRetirementDenialCause, "query.host.retirement.close", "The Home close owner refused retirement.",
+    match {
+        Self::World(cause) => (from cause.as_ref()),
+        Self::Query(cause) => (from cause.as_ref()),
+    }
+);
+
+worth_query_admission::query_denial_report!(
+    WorthQueryHomeRetirementStop, "query.host.retirement", "The Home could not retire.",
+    match {
+        Self::Admission(cause) => (from cause),
+        Self::Interrupted(cause) => (from cause),
+        Self::Close { cause, .. } => (from cause),
+    }
+);

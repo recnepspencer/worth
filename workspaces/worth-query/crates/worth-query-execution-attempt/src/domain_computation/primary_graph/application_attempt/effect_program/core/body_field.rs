@@ -1,6 +1,22 @@
 //! Installed record and operation-body fields retain one effect boundary.
 use super::*;
 impl EffectCore<'_> {
+    pub(in super::super) fn scalar_body_field_locator(
+        &self,
+        field: &ApplicationFieldBindingLocus,
+    ) -> Result<&AspectFieldLocator, WorthQueryApplicationAttemptDenial> {
+        self.layout
+            .field(field.entity(), field.aspect(), field.field())
+            .filter(|layout| !layout.requires_record_write)
+            .map(|layout| &layout.locator)
+            .ok_or_else(|| {
+                denial(
+                    WorthQueryApplicationAttemptDenialKind::UndeclaredEffect,
+                    field.field(),
+                )
+            })
+    }
+
     pub fn write_body_value(
         &mut self,
         target: Target<'_>,
@@ -19,7 +35,7 @@ impl EffectCore<'_> {
                 field.field(),
             ));
         };
-        let locator = self.field_locator(field.entity(), field.aspect(), field.field())?;
+        let locator = self.scalar_body_field_locator(field)?.clone();
         if self.layout.field_is_optional(field.entity(), &locator) {
             return Err(denial(
                 WorthQueryApplicationAttemptDenialKind::UndeclaredEffect,
@@ -46,7 +62,7 @@ impl EffectCore<'_> {
                 field.field(),
             ));
         };
-        let locator = self.field_locator(field.entity(), field.aspect(), field.field())?;
+        let locator = self.scalar_body_field_locator(field)?.clone();
         if !self.layout.field_is_optional(field.entity(), &locator) {
             return Err(denial(
                 WorthQueryApplicationAttemptDenialKind::UndeclaredEffect,

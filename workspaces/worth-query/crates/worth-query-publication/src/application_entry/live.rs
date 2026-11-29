@@ -279,7 +279,11 @@ where
         {
             Ok(selected) => selected,
             Err(Selection::Stopped(stop)) => return Ok(self.lease.end_with_read_stop(stop)),
-            Err(cause @ (Selection::Refused(_) | Selection::BridgeBasis(_) | Selection::Activation(_))) => {
+            Err(
+                cause @ (Selection::Refused(_)
+                | Selection::BridgeBasis(_)
+                | Selection::Activation(_)),
+            ) => {
                 return Err(WorthQueryApplicationLiveNextDenial::ProductSelection(cause));
             }
         };
@@ -326,3 +330,32 @@ where
         self.lease.close()
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryApplicationLiveOpenRequestDenial, "query.request.live_open", "The application live request could not open.",
+    match {
+        Self::ExecutionRequest(cause) => (from cause),
+        Self::CapabilityAdmission(cause) => (from cause),
+        Self::ProductSelection(cause) => (from cause),
+        Self::PrincipalResolution(cause) => (from cause),
+        Self::ScopeResolution(cause) => (from cause),
+        Self::Open(cause) => (from cause),
+        Self::RetainedBasis | Self::Controls(_) => (InvalidInput),
+        Self::ForeignRuntime => (Authorization),
+        Self::InputPreparation(cause) => (InvalidInput; cause),
+        Self::BindingInstallation(cause) => (Defect; cause),
+        Self::Limit(cause) => (Exhausted; cause),
+        Self::CapabilityInstallation(cause) => (Defect; cause),
+    }
+);
+
+worth_query_admission::query_denial_report!(
+    WorthQueryApplicationLiveNextDenial, "query.request.live_next", "The application live read could not advance.",
+    match {
+        Self::ExecutionRequest(cause) => (from cause),
+        Self::ProductSelection(cause) => (from cause),
+        Self::PrincipalResolution(cause) => (from cause),
+        Self::ForeignApplication | Self::ForeignBranch => (Authorization),
+        Self::BindingInstallation(cause) => (Defect; cause),
+    }
+);

@@ -19,7 +19,9 @@ pub enum Denial {}
 worth_query_structured_value_binding!(pub InputBinding for Refresh { identity: "managed-geometry.refresh.input.v2" });
 worth_query_structured_value_binding!(pub ResultBinding for Refreshed { identity: "managed-geometry.refresh.result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for Denial { identity: "managed-geometry.refresh.denial.v1" });
-worth_query_operation!(pub RefreshDirectory for Catalog, input InputBinding);
+worth_query_operation!(pub RefreshDirectory for Catalog, input InputBinding;
+    writes [DirectoryNote]
+);
 worth_query_operation_reads!(RefreshDirectory => [Directory]);
 
 pub struct Binding;

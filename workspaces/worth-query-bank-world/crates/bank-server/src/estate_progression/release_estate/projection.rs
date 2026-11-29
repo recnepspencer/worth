@@ -41,9 +41,9 @@ pub enum BankEstateReleaseProjectionDenial {
     ReviewEstateCardinality { observed: usize },
     ReviewEstateMismatch,
     ReviewPrincipalCardinality { observed: usize },
-    EntityResolution(crate::BankEntityResolutionDenial),
-    DecisionPlan(crate::BankInvariantDecisionPlanDenial),
-    Traversal(crate::BankInvariantProjectionTraversalDenial),
+    EntityResolution(WorthQueryEntityResolutionDenial),
+    DecisionPlan(WorthQueryInvariantDecisionPlanDenial),
+    Traversal(WorthQueryInvariantProjectionTraversalDenial),
 }
 
 pub(crate) fn project_release_readiness(
@@ -266,30 +266,19 @@ fn project_release_review(
 
 impl From<WorthQueryEntityResolutionDenial> for BankEstateReleaseProjectionDenial {
     fn from(denial: WorthQueryEntityResolutionDenial) -> Self {
-        Self::EntityResolution(crate::BankEntityResolutionDenial::from_query(denial.kind()))
+        Self::EntityResolution(denial)
     }
 }
 
-impl From<WorthQueryInvariantDecisionPlanDenial> for BankEstateReleaseProjectionDenial {
-    fn from(denial: WorthQueryInvariantDecisionPlanDenial) -> Self {
-        Self::DecisionPlan(crate::BankInvariantDecisionPlanDenial::from_query(
-            denial.kind(),
-        ))
-    }
-}
-
-impl From<WorthQueryInvariantProjectionTraversalDenial> for BankEstateReleaseProjectionDenial {
-    fn from(denial: WorthQueryInvariantProjectionTraversalDenial) -> Self {
-        Self::Traversal(crate::BankInvariantProjectionTraversalDenial::from_query(
-            denial.kind(),
-        ))
-    }
-}
+crate::bank_projection::projection_sources!(
+    BankEstateReleaseProjectionDenial,
+    InvalidInput,
+    worth_query_host::facade::Disposition::CorrectInput,
+    EntityResolution
+);
 
 impl std::fmt::Display for BankEstateReleaseProjectionDenial {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{self:?}")
+        formatter.write_str("The estate release projection was refused.")
     }
 }
-
-impl std::error::Error for BankEstateReleaseProjectionDenial {}

@@ -283,16 +283,6 @@ impl WorthQueryPrimaryGraphInstallationDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryPrimaryGraphInstallationDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "primary graph installation denied: {:?} ({})",
-            self.kind, self.subject
-        )
-    }
-}
-
-impl std::error::Error for WorthQueryPrimaryGraphInstallationDenial {}
+mod report;
 
 pub mod installation_conversion;

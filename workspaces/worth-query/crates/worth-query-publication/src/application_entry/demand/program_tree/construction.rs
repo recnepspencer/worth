@@ -175,3 +175,14 @@ where
         construct(core, &request)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryProgramOutputConstructionDenial, "query.program.output.construct", "The program output could not be constructed.",
+    match {
+        Self::Execution(cause) => (from cause),
+        Self::Observation(cause) => (from cause),
+        Self::FreshRequestMismatch => (Authorization),
+        Self::UndeclaredRoot => (NotFound),
+        Self::Program(_) => (Unavailable),
+    }
+);

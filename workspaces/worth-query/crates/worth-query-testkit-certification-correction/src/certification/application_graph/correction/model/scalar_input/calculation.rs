@@ -20,7 +20,9 @@ pub struct SourceChanged;
 worth_query_structured_value_binding!(pub InputBinding for Calculate { identity: "numeric-scalar.calculate-input.v1" });
 worth_query_structured_value_binding!(pub ResultBinding for Published { identity: "numeric-scalar.calculate-result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for SourceChanged { identity: "numeric-scalar.calculate-denial.v1" });
-worth_query_operation!(pub CalculateScalar for NumericSchema, input InputBinding);
+worth_query_operation!(pub CalculateScalar for NumericSchema, input InputBinding;
+    writes [Calculated, Total]
+);
 
 pub struct Outputs;
 pub struct NumberOutput;

@@ -280,3 +280,18 @@ impl crate::ports::ProductUnpublishedRecoveryInternalPort for WorthQueryProductU
         Ok(outcome)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryProductUnpublishedRecoveryReleaseDenial, "query.publication.recovery_release", "The original unpublished effect could not be released.",
+    match {
+        Self::OriginalBinding(cause) => (from cause),
+        Self::Execution(cause) => (from cause),
+        Self::World(cause) => (from cause),
+        Self::OriginalBindingMismatch => (Authorization),
+        Self::RecoveredPending | Self::ProviderBusy | Self::CleanupCapacityExhausted => (Unavailable, Retry(RetryHint::AfterBackoff)),
+        Self::RecoveredEvidenceRequired | Self::RecoveredIndeterminate => (Indeterminate),
+        Self::RecoveredRefused => (Conflict),
+    }
+);
+
+use worth_execution::report::{Disposition::Retry, RetryHint};

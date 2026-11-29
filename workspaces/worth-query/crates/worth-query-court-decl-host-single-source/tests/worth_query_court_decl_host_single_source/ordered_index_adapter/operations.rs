@@ -309,3 +309,5 @@ impl OperationHandler<DaymarkSchema, DeleteTaskBinding> for DeleteTaskHandler {
         }
     }
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<RescheduleTaskOp> for StartMinField {}

@@ -43,20 +43,15 @@ pub enum WorthQueryDesktopTemporalInstallationDenial {
     RuntimeInstallation(WorthQueryConditionalRuntimeInstallationDenial),
 }
 
-impl std::fmt::Display for WorthQueryDesktopTemporalInstallationDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::SchemaMemberMissing(role) => {
-                write!(formatter, "desktop temporal schema member missing: {role}")
-            }
-            Self::ConditionalOperation(denial) => write!(formatter, "{denial:?}"),
-            Self::Contract(detail) => formatter.write_str(detail),
-            Self::RuntimeInstallation(denial) => write!(formatter, "{denial:?}"),
-        }
+worth_query_admission::query_denial_report!(
+    WorthQueryDesktopTemporalInstallationDenial,
+    "query.host.temporal.installation",
+    "The desktop temporal contribution could not be installed.",
+    match {
+        Self::RuntimeInstallation(cause) => (from cause),
+        Self::ConditionalOperation(_) | Self::SchemaMemberMissing(_) | Self::Contract(_) => (InvalidInput),
     }
-}
-
-impl std::error::Error for WorthQueryDesktopTemporalInstallationDenial {}
+);
 
 /// Installed desktop temporal handle returned by [`install_desktop_temporal_operation`].
 ///
@@ -289,7 +284,9 @@ where
     LifecycleField: RecordSelection<Entity = IntentEntity, Value = LifecycleValue> + 'static,
     LifecycleField::Binding: ApplicationReadableScalarValueBinding<Value = LifecycleValue>,
     LifecycleValue: Clone + Send + Sync + 'static,
-    DueField: WorthQueryTemporalDueFieldWriter<Schema, IntentEntity>,
+    RevisionField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<ApplicationOperation>,
+    LifecycleField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<ApplicationOperation>,
+    DueField: WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, ApplicationOperation>,
     Authorization: WorthQueryTemporalOperationAuthorization<Schema, ApplicationOperation, Input, Scope>
         + 'static,
 {

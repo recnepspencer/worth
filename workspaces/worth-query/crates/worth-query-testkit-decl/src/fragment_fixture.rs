@@ -33,6 +33,7 @@ impl Entity for Item {
         (
             Option<Label>,
             Option<Note>,
+            Option<super::fragment_edit_fixture::MixedNote>,
             Exclusive<Form>,
             Option<super::fragment_codec_fixture::OwnedValue>,
         ),
@@ -286,6 +287,10 @@ pub fn samples(binding: &RecordBinding) -> Vec<Box<dyn BindingSample>> {
         return super::fragment_context_fixture::samples(binding.value_type());
     }
     let value = binding.value_type();
+    use super::fragment_edit_fixture::MixedNoteRow;
+    if value == TypeId::of::<MixedNoteRow>() {
+        return vec![row_sample(MixedNoteRow { key: 17, content: Some(42) })];
+    }
     if value == TypeId::of::<super::fragment_extension_fixture::EdgeWeightRow>() {
         return vec![row_sample(
             super::fragment_extension_fixture::EdgeWeightRow(7),

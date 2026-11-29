@@ -26,7 +26,9 @@ report!(TransactionCommitError, error => {
                 CommitPreparationReason::SelectedBranchRoot(_) => (Conflict, Reauthorize),
                 CommitPreparationReason::ProposalIdentityOrdinalExhausted
                 | CommitPreparationReason::SymbolIdentityExhausted => (Exhausted, Final),
-                CommitPreparationReason::StorageUnavailable(_) => (Unavailable, Escalate),
+                CommitPreparationReason::StorageUnavailable(unavailable) => {
+                    (unavailable.denial_class(), unavailable.disposition())
+                }
                 CommitPreparationReason::ManagedIndexSource => (Unavailable, Final),
                 CommitPreparationReason::SemanticResult(_) => (InvalidInput, CorrectInput),
             };
@@ -48,7 +50,7 @@ report!(TransactionCommitError, error => {
         }
         Commit::PublicationDeferred { deferred: RelationalPublicationDeferred::PatchPositionReservationContended, .. } =>
             (Unavailable, Retry(RetryHint::AfterBackoff), "relational.commit.reservation_contended"),
-        Commit::PublicationDeferred { .. } => (Unavailable, Final, "relational.commit.publication_deferred"),
+        Commit::PublicationDeferred { deferred, .. } => (deferred.denial_class(), deferred.disposition(), "relational.commit.publication_deferred"),
         Commit::PublicationFailed { failure, .. } => {
             let (class, disposition) = match failure.kind() {
                 RelationalPublicationFailureKind::PreparedBasisDescriptor(cause)
@@ -83,7 +85,7 @@ display_error!(TransactionCommitError, value => &value.detail(); value => match 
     TransactionCommitError::PublicationDeferred { deferred, .. } => Some(deferred),
     TransactionCommitError::PublicationFailed { failure, .. } => Some(failure),
     TransactionCommitError::DurabilityUnresolved { unresolved, .. } => Some(unresolved),
-    TransactionCommitError::Interrupted { .. } => None,
+    TransactionCommitError::Interrupted { interruption, .. } => Some(interruption),
 });
 
 report!(CommitConflict, error => {
@@ -133,7 +135,10 @@ display_error!(ConflictClass, cause => &cause.detail(); cause => match cause {
 
 display_error!(CommitPreparationError, error => &error.detail(); error =>
     error.storage_unavailable().map(|cause| cause as &dyn Error));
-display_error!(RelationalPublicationDeferred, _error => "Publication was deferred."; _error => None);
+display_error!(RelationalPublicationDeferred, value => value.diagnostic_summary(); value => match value {
+    RelationalPublicationDeferred::CompanionPreflight(cause) => Some(cause),
+    _ => None,
+});
 display_error!(RelationalPublicationFailure, error => error.detail(); error => match error.kind() {
     RelationalPublicationFailureKind::PreparedBasisDescriptor(cause)
     | RelationalPublicationFailureKind::NextBasisAdmission(cause)

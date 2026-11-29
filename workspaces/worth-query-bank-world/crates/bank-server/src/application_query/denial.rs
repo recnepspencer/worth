@@ -1,22 +1,22 @@
-//! Bank-owned closed descriptions of public application-query denials.
-mod output_settlement;
+//! Query lane failures retain their original typed owners.
+pub use worth_query_host::facade::primary_graph::WorthQueryOutputDemandDenialKind;
 
-mod admission;
-mod execution;
-mod installation;
+pub use worth_query_host::facade::admission::application_query::WorthQueryApplicationQueryParameterDenialKind;
+pub use worth_query_host::facade::domain::{
+    WorthQueryApplicationCapabilityInstallationDenialKind,
+    WorthQueryApplicationQueryInstallationDenialKind,
+};
+pub use worth_query_host::facade::primary_graph::{
+    WorthQueryApplicationContinuationDenialKind, WorthQueryApplicationLiveOpenDenialKind,
+    WorthQueryApplicationOneShotDenialKind, WorthQueryApplicationProjectionDenialKind,
+    WorthQueryApplicationQueryAdmissionDenialKind,
+};
 
-pub use admission::{
-    BankApplicationQueryAdmissionDenialKind, BankApplicationQueryParameterDenialKind,
-    BankGraphReadPlanReviewDenialKind,
-};
-pub use execution::{
-    BankApplicationContinuationDenialKind, BankApplicationLiveOpenDenialKind,
-    BankApplicationOneShotDenialKind, BankApplicationPreviewSessionDenialKind,
-    BankApplicationProjectionDenialKind, BankProductSelectionDenialKind,
-};
-pub use installation::{
-    BankApplicationCapabilityInstallationDenialKind, BankApplicationQueryInstallationDenialKind,
-};
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BankApplicationPreviewSessionDenialKind {
+    Cancelled,
+    DeadlineExceeded,
+}
 
 use worth_query_host::facade::application_entry::{
     WorthQueryApplicationHistorySelectionDenial, WorthQueryApplicationLiveOpenRequestDenial,
@@ -30,51 +30,11 @@ use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationContinuationDenial, WorthQueryApplicationLiveOpenDenial,
     WorthQueryApplicationOneShotDenial, WorthQueryApplicationQueryAdmissionDenial,
     WorthQueryEntityResolutionDenial, WorthQueryOperationAuthorizationDenial,
-    WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind,
-    WorthQueryPrincipalResolutionDenialKind, WorthQueryProductBranchAdmissionDenial,
+    WorthQueryOutputDemandDenial, WorthQueryPrincipalResolutionDenialKind,
+    WorthQueryProductBranchAdmissionDenial,
 };
 
-use crate::{
-    BankAuthorizationDenial, BankAuthorizationDenialKind, BankEntityResolutionDenial,
-    BankEntityResolutionDenialKind,
-};
-use admission::admission;
-use execution::{authorization, continuation, live, one_shot, product_selection};
-use installation::{capability_installation, query_installation};
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BankApplicationQueryLaneDenial<Kind> {
-    kind: Box<Kind>,
-    authorization: Option<BankAuthorizationDenial>,
-}
-
-pub use output_settlement::BankApplicationOutputSettlementDenialKind;
-
-impl<Kind> BankApplicationQueryLaneDenial<Kind>
-where
-    Kind: Copy,
-{
-    pub const fn kind(&self) -> Kind {
-        *self.kind
-    }
-
-    pub const fn authorization(&self) -> Option<BankAuthorizationDenial> {
-        self.authorization
-    }
-
-    fn from_query(
-        kind: Kind,
-        authorization: Option<&WorthQueryOperationAuthorizationDenial>,
-    ) -> Self {
-        Self {
-            kind: Box::new(kind),
-            authorization: authorization
-                .cloned()
-                .map(BankAuthorizationDenial::from_query),
-        }
-    }
-}
-
+use crate::BankAuthorizationDenial;
 #[derive(Debug)]
 pub enum BankApplicationQueryDenial {
     ExecutionRequest(
@@ -87,21 +47,21 @@ pub enum BankApplicationQueryDenial {
     LiveRetainedBasis,
     LiveForeignRuntime,
     LiveControls(worth_query_host::facade::primary_graph::WorthQueryApplicationLiveControlDenial),
-    Installation(BankApplicationQueryInstallationDenialKind),
-    CapabilityInstallation(BankApplicationCapabilityInstallationDenialKind),
+    Installation(WorthQueryApplicationQueryInstallationDenialKind),
+    CapabilityInstallation(WorthQueryApplicationCapabilityInstallationDenialKind),
     CapabilityAdmission(BankAuthorizationDenial),
-    ScopeResolution(BankEntityResolutionDenial),
+    ScopeResolution(WorthQueryEntityResolutionDenial),
     PrincipalResolution(WorthQueryPrincipalResolutionDenialKind),
     Limit(WorthQueryApplicationQueryLimitDenial),
-    ProductSelection(BankProductSelectionDenialKind),
+    ProductSelection(WorthQueryProductBranchAdmissionDenial),
     HistoricalCommitUnavailable,
     PreviewSession(BankApplicationPreviewSessionDenialKind),
-    Admission(BankApplicationQueryLaneDenial<BankApplicationQueryAdmissionDenialKind>),
-    Execution(BankApplicationQueryLaneDenial<BankApplicationOneShotDenialKind>),
-    OutputSettlement(BankApplicationOutputSettlementDenialKind),
+    Admission(WorthQueryApplicationQueryAdmissionDenial),
+    Execution(WorthQueryApplicationOneShotDenial),
+    OutputSettlement(WorthQueryOutputDemandDenialKind),
     ManagedIndex(Box<worth_query_host::facade::primary_graph::WorthQueryManagedIndexDenial>),
-    ContinuationExecution(BankApplicationQueryLaneDenial<BankApplicationContinuationDenialKind>),
-    LiveOpen(BankApplicationQueryLaneDenial<BankApplicationLiveOpenDenialKind>),
+    ContinuationExecution(WorthQueryApplicationContinuationDenial),
+    LiveOpen(WorthQueryApplicationLiveOpenDenial),
 }
 
 impl BankApplicationQueryDenial {
@@ -211,13 +171,13 @@ impl BankApplicationQueryDenial {
     }
 
     pub(crate) fn from_installation(denial: WorthQueryApplicationQueryInstallationDenial) -> Self {
-        Self::Installation(query_installation(denial.kind()))
+        Self::Installation(denial.kind())
     }
 
     pub(crate) fn from_capability_installation(
         denial: WorthQueryApplicationCapabilityInstallationDenial,
     ) -> Self {
-        Self::CapabilityInstallation(capability_installation(denial.kind()))
+        Self::CapabilityInstallation(denial.kind())
     }
 
     pub(crate) fn from_capability_admission(
@@ -227,47 +187,33 @@ impl BankApplicationQueryDenial {
     }
 
     pub(crate) fn from_scope_resolution(denial: WorthQueryEntityResolutionDenial) -> Self {
-        Self::ScopeResolution(BankEntityResolutionDenial::from_query(denial.kind()))
+        Self::ScopeResolution(denial)
     }
 
-    pub(crate) fn from_product_selection(
-        denial: WorthQueryProductBranchAdmissionDenial,
-    ) -> Self {
-        Self::ProductSelection(product_selection(denial))
+    pub(crate) fn from_product_selection(denial: WorthQueryProductBranchAdmissionDenial) -> Self {
+        Self::ProductSelection(denial)
     }
 
     pub(crate) fn from_admission(denial: WorthQueryApplicationQueryAdmissionDenial) -> Self {
-        Self::Admission(BankApplicationQueryLaneDenial::from_query(
-            admission(denial.kind()),
-            denial.authorization_denial(),
-        ))
+        Self::Admission(denial)
     }
 
     pub(crate) fn from_execution(denial: WorthQueryApplicationOneShotDenial) -> Self {
-        Self::Execution(BankApplicationQueryLaneDenial::from_query(
-            one_shot(denial.kind()),
-            denial.authorization_denial(),
-        ))
+        Self::Execution(denial)
     }
 
     fn from_output_settlement(denial: WorthQueryOutputDemandDenial) -> Self {
-        Self::OutputSettlement(denial.kind().into())
+        Self::OutputSettlement(denial.kind())
     }
 
     pub(crate) fn from_continuation_execution(
         denial: WorthQueryApplicationContinuationDenial,
     ) -> Self {
-        Self::ContinuationExecution(BankApplicationQueryLaneDenial::from_query(
-            continuation(denial.kind()),
-            denial.authorization_denial(),
-        ))
+        Self::ContinuationExecution(denial)
     }
 
     /// Adapt the original owned live admission refusal through the Bank cause mapping.
     pub fn from_live_open(denial: WorthQueryApplicationLiveOpenDenial) -> Self {
-        Self::LiveOpen(BankApplicationQueryLaneDenial::from_query(
-            live(denial.kind()),
-            denial.authorization_denial(),
-        ))
+        Self::LiveOpen(denial)
     }
 }

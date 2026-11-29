@@ -178,9 +178,12 @@ where
                 Input,
                 Scope,
             > + 'static,
+        RevisionField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<ApplicationOperation>,
+        LifecycleField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<ApplicationOperation>,
         DueField: super::super::operation_invocation::WorthQueryTemporalDueFieldWriter<
             Schema,
             IntentEntity,
+            ApplicationOperation,
         >,
     {
         self.validate_application_binding_scope(&binding)?;

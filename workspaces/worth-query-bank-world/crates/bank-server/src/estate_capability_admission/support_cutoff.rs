@@ -97,7 +97,7 @@ fn revoked_support_cuts_active_use_but_not_close_or_mandatory_review() {
     };
     assert_eq!(
         denial.kind(),
-        crate::BankAuthorizationDenialKind::StaleAuthorization
+        crate::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::StaleAuthorization)
     );
 
     let closed = fixture
@@ -188,7 +188,7 @@ fn revoked_request_support_cannot_be_replaced_during_approval() {
     };
     assert_eq!(
         denial.kind(),
-        crate::BankAuthorizationDenialKind::StaleAuthorization
+        crate::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::StaleAuthorization)
     );
 
     let observed = governance_readback(&fixture, &requester);

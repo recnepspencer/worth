@@ -6,8 +6,63 @@ pub use worth_execution::report;
 #[doc(hidden)]
 #[macro_export]
 macro_rules! query_denial_report {
+    ($error:ty, $code:literal, $summary:literal, match {
+        $($pattern:pat $(if $guard:expr)? => $description:tt),+ $(,)?
+    }) => {
+        $crate::query_denial_report!(impl [] $error, $code, $summary, match {
+            $($pattern $(if $guard)? => $description),+
+        });
+    };
+    (impl [$($bound:tt)*] $error:ty, $code:literal, $summary:literal, match {
+        $($pattern:pat $(if $guard:expr)? => $description:tt),+ $(,)?
+    }) => {
+        $crate::query_denial_report!(impl [$($bound)*] $error, denial => {
+            match denial {
+                $($pattern $(if $guard)? => $crate::query_denial_report!(@describe $code, $summary, $description)),+
+            }
+        });
+        impl<$($bound)*> std::error::Error for $error {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                match self {
+                    $($pattern $(if $guard)? => $crate::query_denial_report!(@source $description)),+
+                }
+            }
+        }
+    };
+    (@describe $code:literal, $summary:literal, ($class:ident; $source:expr)) => {
+        $crate::query_denial_description!($code, $class, $summary)
+    };
+    (@source ($class:ident; $source:expr)) => { Some($source) };
+    (@describe $code:literal, $summary:literal, (from $cause:expr)) => {
+        $crate::query_denial_description!($code, from $cause, $summary)
+    };
+    (@describe $code:literal, $summary:literal, ($class:ident, $disposition:expr)) => {
+        $crate::query_denial_description!($code, $class, $summary).with_disposition($disposition)
+    };
+    (@describe $code:literal, $summary:literal, ($class:ident)) => {
+        $crate::query_denial_description!($code, $class, $summary)
+    };
+    (@source (from $cause:expr)) => { Some($cause) };
+    (@source $description:tt) => { None };
+    ($error:ty, $name:ident => $description:expr; $value:ident => $source:expr) => {
+        $crate::query_denial_report!($error, $name => $description);
+
+        impl std::error::Error for $error {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                let $value = self;
+                $source
+            }
+        }
+    };
+    ($error:ty, forwarding $field:ident) => {
+        $crate::query_denial_report!(
+            $error, denial => $crate::integration::denial_report::DenialDescription::forward(&denial.$field);
+            denial => Some(&denial.$field)
+        );
+    };
     (impl [$($bound:tt)*] $error:ty, $name:ident => $description:expr) => {
         impl<$($bound)*> $error {
+            #[allow(unused_variables, reason = "source-only bindings belong to Error::source")]
             pub(crate) fn report_description(&self) -> $crate::integration::denial_report::DenialDescription {
                 let $name = self;
                 $description
@@ -31,6 +86,16 @@ macro_rules! query_denial_report {
 
             fn report_code(&self) -> $crate::integration::denial_report::report::ReportCode {
                 self.report_description().code()
+            }
+
+            fn report_parts(&self) -> (
+                $crate::integration::denial_report::report::DenialClass,
+                $crate::integration::denial_report::report::Disposition,
+                $crate::integration::denial_report::report::ReportCode,
+                &'static str,
+            ) {
+                let report = self.report_description();
+                (report.class(), report.disposition(), report.code(), report.summary())
             }
 
             fn diagnostic_summary(&self) -> &'static str {
@@ -111,7 +176,23 @@ impl DenialDescription {
         summary: &'static str,
         cause: &dyn report::Reportable,
     ) -> Self {
-        Self::new(code, cause.denial_class(), summary).with_disposition(cause.disposition())
+        let (class, disposition, _, _) = cause.report_parts();
+        Self {
+            code,
+            class,
+            summary,
+            disposition,
+        }
+    }
+
+    pub fn forward(cause: &dyn report::Reportable) -> Self {
+        let (class, disposition, code, summary) = cause.report_parts();
+        Self {
+            code,
+            class,
+            summary,
+            disposition,
+        }
     }
 
     pub const fn code(&self) -> ReportCode {

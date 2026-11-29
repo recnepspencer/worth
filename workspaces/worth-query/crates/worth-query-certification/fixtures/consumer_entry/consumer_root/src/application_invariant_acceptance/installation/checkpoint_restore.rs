@@ -116,7 +116,7 @@ pub(in crate::application_invariant_acceptance) fn close_directory_program<P: 's
     worth_query_host::facade::application_contribution::with_bootstrap_advancement(
         directory_policy(),
         |phase| {
-            home.close_in_advancement(&phase)
+            home.close(&phase.execution_request())
                 .unwrap_or_else(|refused| panic!("directory Home close refused: {refused:?}"))
                 .reclaim();
         },

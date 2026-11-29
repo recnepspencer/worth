@@ -1,0 +1,120 @@
+//! Consumer journey through the funded Session resource and writeback entrances.
+use super::*;
+use worth_query_host::facade::application_entry::WorthQueryGovernedReadAccess;
+use worth_query_testkit_certification_operation::facade::certification::source_only::capability::readback::ReadBinding;
+
+#[test]
+fn session_resource_result_can_be_retained_and_written_back() {
+    let directory = std::env::temp_dir().join(format!(
+        "worth-session-resource-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos(),
+    ));
+    let serial = worth_execution::SerialRequest::from_memory(
+        worth_execution::SerialMemoryBudget::new(Some(256 << 20)),
+        worth_execution::CancellationSource::new().token(),
+        None,
+    );
+    let execution = worth_execution::ExecutionRequest::serial(&serial);
+    let contacts = Arc::new(Contacts::default());
+    let home = with_bootstrap_advancement_from_request(execution, |phase| {
+        request(
+            directory.clone(),
+            contacts.clone(),
+            Arc::new(AtomicUsize::new(0)),
+        )
+        .open_in_advancement(&phase)
+    })
+    .unwrap()
+    .unwrap();
+    let scope = request_scope();
+    let actor = authenticate(&home, 1, &scope);
+    let session = home.session(&actor);
+    let exhausted =
+        session
+            .clone()
+            .with_budget(worth_query_host::facade::runtime::ExecutionBudget::new(
+                std::num::NonZeroUsize::MIN,
+                Some(0),
+                Some(0),
+            ));
+    assert!(!matches!(
+        exhausted.with_resources(|resources| resources.start::<Resource>(99)),
+        Ok(Ok(_))
+    ));
+    assert_eq!(contacts.resource.counts(), (0, 0, 0));
+    let access = WorthQueryGovernedReadAccess::new(
+        metadata::ResourceDisclosure::reference(),
+        metadata::InspectResource::reference(),
+        metadata::MetadataInput {
+            identity: DOCUMENT_IDENTITY.to_owned(),
+        },
+    );
+    let metadata = || {
+        session
+            .admit_read_access::<ReadBinding, _, _, _>(&access)
+            .unwrap()
+    };
+    let (staged, mut handle) = session
+        .with_resources(|resources| {
+            // This installed definition specifies all twelve policy families.
+            let mut handle = resources.start::<Resource>(41).unwrap_or_else(|stop| {
+                panic!("resource start refused: {:?}", stop.into_parts().1.kind())
+            });
+            let identity = handle.obligation_identity().unwrap();
+            assert_eq!(contacts.resource.input(0), 41);
+            contacts.resource.send(0, 23).unwrap();
+            resources.advance(&mut handle).unwrap();
+            let state = resources
+                .retained_state_governed::<Resource, _, _, _>(&41, identity, metadata())
+                .unwrap();
+            assert!(!state.released);
+            assert!(resources
+                .discharge_retained::<Resource>(&41, identity)
+                .is_err());
+            let result = resources
+                .with_result_governed(&handle.receipt(), metadata(), |value| *value)
+                .unwrap();
+            assert_eq!(result, Some(23));
+            let staged = resources
+                .prepare_result_writeback_governed(&handle.receipt(), metadata(), None, effect)
+                .unwrap()
+                .unwrap();
+            (staged, handle)
+        })
+        .unwrap();
+    {
+        let authority = session
+            .truth_writeback_authority(mutation, |_| false)
+            .unwrap();
+        assert!(authority.writeback_resource(&staged).committed().is_some());
+    }
+    drop(staged);
+    assert_eq!(
+        session
+            .query(ReadRetention {
+                identity: DOCUMENT_IDENTITY.to_owned()
+            })
+            .unwrap()[0]
+            .retention_days,
+        23,
+    );
+    let selected = session.snapshot().unwrap().selected_commit().clone();
+    let publications = home
+        .performed_publication_page(&execution, None, std::num::NonZeroUsize::new(16).unwrap())
+        .unwrap();
+    assert!(publications
+        .rows()
+        .iter()
+        .any(|row| row.commit().identity() == &selected));
+    drop(publications);
+    session
+        .with_resources(|resources| resources.close(&mut handle))
+        .unwrap()
+        .unwrap();
+    home.close(&execution).unwrap().reclaim();
+    std::fs::remove_dir_all(directory).unwrap();
+}

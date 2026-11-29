@@ -38,12 +38,6 @@ pub enum WorthQueryWorkflowInputDenial {
     Binding(WorthQueryWorkflowOperationBindingDenial),
     Construction(WorthQueryOperationConstructionDenial),
 }
-impl std::fmt::Display for WorthQueryWorkflowInputDenial {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "workflow input selection: {self:?}")
-    }
-}
-impl std::error::Error for WorthQueryWorkflowInputDenial {}
 
 /// Original funded descriptions, one per qualified node or one unqualified entry per binding.
 /// Entries transfer once, only to the existing native owning workflow operation.
@@ -217,3 +211,15 @@ impl<
         Ok(context.inputs)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowInputDenial, "query.workflow.input", "The workflow input could not be bound.",
+    match {
+        Self::CaptureAdmission(cause) => (from cause),
+        Self::Binding(cause) => (from cause),
+        Self::Construction(cause) => (from cause),
+        Self::AlreadyTransferred => (Conflict),
+        Self::CaptureBranchMismatch | Self::NotGuarded => (Authorization),
+        Self::Capture(_) | Self::UnqualifiedTarget | Self::DuplicateBinding | Self::DuplicateTarget | Self::NotSupplied => (InvalidInput),
+    }
+);

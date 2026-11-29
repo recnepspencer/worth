@@ -13,6 +13,8 @@ macro_rules! split_phase {
                 creates: [Node, Realization]; links: [GeneratedBy, Realizes]; deletes: [Node, Realization]; unlinks: [GeneratedBy, Realizes];
             });
             pub type Operation = $operation;
+            impl OperationWrites<Operation> for RealizedValue {}
+            impl OperationWrites<Operation> for Value {}
             impl OperationReads<Operation> for OutputNext {}
             impl OperationLinks<Operation> for OutputNext {}
             impl OperationUnlinks<Operation> for OutputNext {}

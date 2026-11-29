@@ -98,15 +98,15 @@ fn assert_replacement_watch_does_not_alias_stale(
 
     c2.send_watch_poll_id(stale_id).unwrap();
     assert!(s2.serve_once(Duration::from_secs(2)).unwrap());
-    assert_eq!(
+    assert!(matches!(
         c2.recv_watch_poll_id::<SharedProjectSchema, SharedProjectProgram>(),
         Err(SharedAccessDenial::WatchRefused(
             WatchRefusalReason::WatchNotFound
         ))
-    );
+    ));
     w2.send_poll().unwrap();
     assert!(s2.serve_once(Duration::from_secs(2)).unwrap());
-    assert_eq!(w2.recv_poll(), Ok(RemoteWatchPollOutcome::Pending));
+    assert_eq!((w2.recv_poll()).unwrap(), RemoteWatchPollOutcome::Pending);
     assert_eq!(s2.active_watch_count(), 1);
     s2.close();
 }

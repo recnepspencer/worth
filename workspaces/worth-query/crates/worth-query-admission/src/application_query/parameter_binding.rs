@@ -256,10 +256,10 @@ fn canonical_work_denial(
     WorthQueryApplicationQueryParameterDenial::new(kind, parameter)
 }
 
-crate::query_denial_report!(WorthQueryApplicationQueryParameterDenial, denial => {
+crate::query_denial_report!(WorthQueryApplicationQueryParameterDenialKind, denial => {
     use crate::query_denial_description as describe;
     use WorthQueryApplicationQueryParameterDenialKind as Kind;
-    match denial.kind {
+    match denial {
         Kind::CanonicalEntryBudgetExceeded | Kind::CanonicalEncodedByteBudgetExceeded =>
             describe!("query.admission.application_query_parameter", Exhausted, "Query parameters exceeded the canonical encoding budget."),
         Kind::UnsupportedSortImplementation(_) =>
@@ -271,4 +271,6 @@ crate::query_denial_report!(WorthQueryApplicationQueryParameterDenial, denial =>
     }
 });
 
-impl std::error::Error for WorthQueryApplicationQueryParameterDenial {}
+impl std::error::Error for WorthQueryApplicationQueryParameterDenialKind {}
+
+crate::query_denial_report!(WorthQueryApplicationQueryParameterDenial, forwarding kind);

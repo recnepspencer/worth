@@ -26,6 +26,7 @@ macro_rules! phase {
                     writes: [Key::at("Key"), ParentName::at("ParentName"), Value::at("Value"), Width::at("Width"), Produced::at("Produced")]; creates: [Node]; read_relations: [GeneratedBy]; links: [GeneratedBy]; }
             );
             pub type Operation = $operation;
+            impl OperationWrites<Operation> for Produced {}
             pub struct Binding;
             impl ApplicationMutationBinding<Schema> for Binding {
                 type Input = Input; type InputBinding = InputBinding;

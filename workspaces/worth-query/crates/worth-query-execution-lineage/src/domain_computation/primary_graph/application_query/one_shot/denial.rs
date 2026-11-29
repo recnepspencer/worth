@@ -234,18 +234,6 @@ pub fn retain_reconstruction_result<T>(
     result
 }
 
-impl std::fmt::Display for WorthQueryApplicationOneShotDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "application-query one-shot denied: {:?} for {} ({})",
-            self.kind, self.payload.query, self.payload.subject
-        )
-    }
-}
-
-impl std::error::Error for WorthQueryApplicationOneShotDenial {}
-
 #[cfg(test)]
 mod tests {
     use super::{denial, WorthQueryApplicationOneShotDenialKind};
@@ -290,3 +278,39 @@ impl worth_execution::ChargedBytes for WorthQueryApplicationOneShotDenial {
 }
 
 mod court_doors_for_test;
+
+worth_query_admission::query_denial_report!(WorthQueryApplicationOneShotDenialKind, denial => {
+    use worth_query_admission::query_denial_description as describe;
+    use worth_execution::report::{Disposition, RetryHint};
+    let (class, disposition) = match denial {
+        Self::Content(cause) => return describe!("query.one_shot_read", from cause, "Application query execution was refused."),
+        Self::ExecutionRequest(cause) => return describe!("query.one_shot_read", from cause, "Application query execution was refused."),
+        Self::Authorization(cause) => return describe!("query.one_shot_read", from cause, "Application query execution was refused."),
+        Self::Projection(cause) => return describe!("query.one_shot_read", from cause, "Application query execution was refused."),
+        Self::ForeignPlan => (worth_execution::report::DenialClass::Authorization, Disposition::Reauthorize),
+        Self::StaleInstalledQuery | Self::StalePrincipal | Self::StaleScope => (worth_execution::report::DenialClass::Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
+        Self::Cancelled => (worth_execution::report::DenialClass::Cancelled, Disposition::Final),
+        Self::DeadlineExceeded => (worth_execution::report::DenialClass::DeadlineElapsed, Disposition::Final),
+        Self::RetentionCapacityExhausted | Self::RetentionIdentityExhausted | Self::SnapshotIdentityExhausted | Self::ResultLimitExceeded | Self::ResultBufferLimitExceeded | Self::WorkLimitExceeded | Self::SourceIdentityExhausted | Self::ActiveSnapshotCapacityExhausted{..} => (worth_execution::report::DenialClass::Exhausted, Disposition::Final),
+        Self::CardinalityMismatch | Self::SourceObservationAllocation{..} => (worth_execution::report::DenialClass::Defect, Disposition::Escalate),
+        Self::BasisUnavailable | Self::ExpiredBasis | Self::BasisReleaseFailed | Self::PredicateIndexUnavailable | Self::TraversalUnavailable | Self::ProjectionUnavailable | Self::ExpressionContextUnavailable | Self::ExpressionContextIncomplete | Self::ProjectionInspectionUnavailable | Self::ProjectionInspectionIncomplete => (worth_execution::report::DenialClass::Unavailable, Disposition::Retry(RetryHint::AfterBackoff)),
+    };
+    worth_query_admission::integration::denial_report::DenialDescription::new(
+        describe!(@code "query.one_shot_read"), class, "Application query execution was refused.",
+    ).with_disposition(disposition)
+}; denial => match denial {
+    Self::Content(cause) => Some(cause),
+    Self::ExecutionRequest(cause) => Some(cause),
+    Self::Authorization(cause) => Some(cause),
+    Self::Projection(cause) => Some(cause),
+    _ => None,
+});
+
+worth_query_admission::query_denial_report!(WorthQueryApplicationOneShotDenial, denial => {
+    use worth_query_admission::integration::denial_report::DenialDescription;
+    denial.authorization_denial().map_or_else(
+        || DenialDescription::forward(&denial.kind),
+        |cause| DenialDescription::forward(cause),
+    )
+}; denial => denial.authorization_denial().map(|cause| cause as &dyn std::error::Error)
+    .or(Some(&denial.kind)));

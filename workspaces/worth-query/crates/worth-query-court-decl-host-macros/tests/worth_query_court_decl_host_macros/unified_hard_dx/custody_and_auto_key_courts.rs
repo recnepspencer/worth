@@ -2,6 +2,7 @@
 //! close protection, and restart-safe auto idempotency keys under frozen
 //! clocks and pre-occupied keys.
 use worth_query_host::facade::PreviewMode;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use worth_query_host::facade::{
     admission::authenticated_principal::{
         WorthQueryAdmissionClock, WorthQueryAdmissionTimeController, WorthQueryCancellationSource,
@@ -123,7 +124,9 @@ fn continue_preview_recovery_preserves_recovery_custody_on_refusal() {
         assert_eq!(preview.label(), "Recovered-Preview");
         drop(preview);
     }
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     std::fs::remove_dir_all(path).unwrap();
 }
 
@@ -175,7 +178,9 @@ fn auto_keys_survive_frozen_clock_restarts_and_preoccupied_keys() {
                 })
                 .expect("commit 1 under frozen clock succeeds");
         };
-        home.close_clean().unwrap();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+            .unwrap()
+            .reclaim();
     }
 
     {
@@ -198,7 +203,9 @@ fn auto_keys_survive_frozen_clock_restarts_and_preoccupied_keys() {
                 "DONE"
             );
         }
-        home.close_clean().unwrap();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+            .unwrap()
+            .reclaim();
     }
     std::fs::remove_dir_all(path).unwrap();
 

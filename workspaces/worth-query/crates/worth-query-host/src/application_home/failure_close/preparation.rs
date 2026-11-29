@@ -59,31 +59,20 @@ pub(super) enum BootstrapFailure {
 impl BootstrapFailure {
     pub(super) fn detail(&self) -> String {
         match self {
-            Self::InitialState(cause) => format!("{cause:?}"),
             Self::Seed(cause) => cause.to_string(),
-            Self::Root(cause) => format!("{cause:?}"),
-            Self::Maintenance(cause) => format!("{cause:?}"),
+            _ => "Home opening preparation refused.".to_owned(),
         }
     }
 }
 impl<Schema: ApplicationSchemaComposition, Program> WorldQueryPreparation<Schema, Program> {
     pub(super) fn detail(&self) -> String {
         match self {
-            Self::TransitionComposition { _cause, .. } => format!("{_cause:?}"),
-            Self::TransitionSignal { _query } => format!("{:?}", _query.reason()),
-            Self::TransitionProgramme { _handoff, .. } => format!("{:?}", _handoff.reason()),
-            Self::ExistingComposition { _cause, .. } => format!("{_cause:?}"),
             Self::ExistingSource(query) => query.reason().to_string(),
-            Self::ExistingMaintenance { _cause, .. } => format!("{_cause:?}"),
-            Self::ExistingRoot { _cause, .. } => format!("{_cause:?}"),
             Self::ExistingAttachment(query) => query.detail(),
-            Self::Composition { _cause, .. } => format!("{_cause:?}"),
             Self::Source(query) => query.reason().to_string(),
             Self::Bootstrap { _cause, .. } => _cause.detail(),
             Self::Attachment(query) => query.detail(),
-            Self::Custody { _cause, .. } => format!("{_cause:?}"),
-            Self::OwnerAdmission { _cause, .. } => format!("{_cause:?}"),
-            Self::HistoricalBranchReconciliation { _cause, .. } => format!("{_cause:?}"),
+            _ => "The Home opening remains unprepared.".to_owned(),
         }
     }
 }

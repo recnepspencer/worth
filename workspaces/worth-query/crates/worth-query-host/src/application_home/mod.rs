@@ -20,12 +20,13 @@ mod retirement;
 mod runtime;
 mod transition;
 mod workflow;
-pub use checkpoint::WorthQueryApplicationHomeCheckpointDenial;
+mod world_management;
+pub use checkpoint::{WorthQueryApplicationHomeCheckpointDenial, WorthQueryHomeCheckpointPort};
 pub use close::{
     WorthQueryApplicationHomeClosePhase, WorthQueryApplicationHomeCloseRefused,
     WorthQueryApplicationHomeCloseReport, WorthQueryApplicationHomeClosed,
 };
-pub use close_policy::WorthQueryHomeClosePolicyRefused;
+pub use close_policy::{WorthQueryHomeCloseOptions, WorthQueryHomeClosePolicyRefused};
 pub use desktop_open::{
     WorthQueryDirectoryOpenDenial, DEFAULT_HOST_EXECUTION_POLICY,
     DEFAULT_HOST_EXECUTION_WORK_CEILING,

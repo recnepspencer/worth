@@ -57,6 +57,12 @@ Use these entry points to find an API and its worked use.
 | Run actions, typed queries, live subscriptions & managed-index watches | `let session = home.session(&me);` → `session.run`, `session.run_with_key`, `session.run_governed`, `session.query -> Vec<Row>`, `session.subscribe -> WorthQueryTypedLiveSubscription`, `session.subscribe_owned -> WorthQueryOwnedLiveSubscription` (no Home borrow: store it beside the Home in a GUI `App`; closing or retiring the Home on the thread that opened it closes it, after which `refresh` refuses `Closed`; its lease is thread-pinned, so a Home retired on another thread refuses until the subscription is dropped or `refresh_owned` through the detached session closes it), `session.into_owned() -> WorthQueryOwnedSession` (a `'static`, `Send + Sync` session with no Home borrow: `owned.run`, `owned.query`, `owned.subscribe`, `owned.with_session(|s| ..)` for the full API, `live.refresh_owned(&owned)`; closing or retiring the Home on any thread releases it and calls refuse `HomeClosed`), `session.snapshot() -> WorthQuerySessionSnapshot` (several typed queries at one pinned committed basis: `snapshot.query`, `snapshot.selected_commit()`, released on drop), `session.watch`, `session.ensure_index_ready(intent)` / `session.ensure_default_index_ready::<Query>()` | `host::` | Re-admits principal and grants fresh every call; restart-safe auto keys; bounded finite defaults (`with_policy` / `with_budget` / `on_branch`) |
 | Fork, compare, observe and settle a preview | `home.fork_preview(label, PreviewMode::RelationalOnly)`, `session.compare_to_main(&preview, intent)`, `session.subscribe_preview(&preview, intent)` | `host::` | Memory Homes support `RelationalOnly`, `SignalOnly`, `Both` and `ReadOverlay`. Directory Homes support `RelationalOnly` and `ReadOverlay`. `preview.branch()` supplies an editable branch when Relational is forked. Close live observation before `preview.discard(&home)` or `home.adopt_preview(preview)`. Adoption requires the exact expected source, refuses read overlays, and moves the World root. Directory Homes reopen on the adopted branch. |
 | Close a Home with the caller's stop controls | `home.close_with_policy_in_scope(policy, &scope)` | `host::` | Validates work, memory, workers and determinism against installed policy. Memory and Directory Homes close through their original World. Resume after admission refusal preserves owned sessions, subscriptions, commit watches and retained bases. A sealed close retains its continuation, and retirement reports the exact phase and typed cause. |
+| Inspect or manage the Home's installed World | `home.installed_product_branches(&request)`, `home.trace_product_branch_ancestry(&request, occurrence, limit)`, `home.inspect_world_retention(&request, &key)`, `home.performed_publication_page(&request, after, limit)`, `home.close_blockers(&request)` | `host::world_management` | Inventory is descriptive. `observe_installed_product_branches` retains exact bases for `fork_retained_branch`. Memory forks admit the exact retained Relational source and the original exact Signal source. Directory retained forks refuse with a typed World admission denial. |
+| Inspect or settle World and Store custody | `home.inspect_world_effects`, `home.continue_world_effects`, `home.checkpoint_port()`, `home.historical_basis_store`, `home.recover_persisted_historical_basis_catalog` | `host::world_management` | Supply the caller's execution request for inspection or settlement. The checkpoint port borrows Store's selected checkpoint owner. Directory close settles result-snapshot cleanup through Store. Whole-frontier pins require a World-installed retention owner. The current Home compositions do not attach one. |
+| Walk a disclosed relation with depth and node bounds | `session.bounded_relation_walk(WorthQueryRelationWalkRequest { ... })` | `host::connectivity` | Walk follows the declared direction of a complete self-relation over the governed query's selected roots. The result carries original Query observations. Exceeding either limit returns a read refusal. |
+| Inspect checked ordered-index summaries | `node.summary()`, `host::ordered_index::root_summary(&nodes, &control)` | `host::ordered_index` | Read the stored pruning summary through metered access to the tree's checked root. An empty tree returns `None`. |
+| Manage an installed async resource under a session | `session.with_resources(\|resources\| ...)`, `session.admit_read_access::<Binding, _, _, _>(&access)` | `host::primary_graph` | The resource callback uses the session's principal, branch, cancellation, deadline and execution budget for start, advance, revalidation, retained results and discharge. Return a prepared writeback from the callback and commit it through the Session writeback authority. |
+| Author portable temporal conditions | `TemporalConditionSpec::{after, at_or_after, debounce, throttle, stale_after, interval}`, `IntervalAnchor`, `MissedTickPolicy` | `host::temporal_contribution`, `decl::conditional` | Install against the declared named-clock binding. Intervals carry their anchor and missed-tick policy. |
 | Commit a derived patch through a governed action | `session.truth_writeback_authority(map, is_unchanged)`, `authority.writeback_resource(&prepared)`, `authority.writeback_conditional(&prepared, feedback)` | `host::writeback` | Stage from an admitted Resource Result or a computed source retained by `clock.observe_for_writeback(...)`. The adapter admits the current principal and capability on the canonical root, uses the action's idempotency binding and invariant lane, and returns Bridge causality evidence. `take_uncommitted()` retains Query settlement custody if publication stops after preparation. |
 | Keep one desktop session valid for the life of the process | `let session = home.local_session(WorthQueryLocalProcessPrincipal::new(identity, Audience, Method, lifetime)?, &clock)?;` (optionally `.into_owned()`), or `home.session(&me).with_principal_renewal(source)`; pass `session.current_principal()` (the renewed proof) to Home calls that take a principal with any `WorthQuerySessionPrincipalSource` (an admitted local-process adapter is one) | `host::` | Renews the proof once it enters the last quarter of its lifetime, shared by clones and owned sessions; an expired proof refuses as `WorthQueryRefusalCategory::SessionExpired` (retryable, never `PermissionDenied`), and a live refresh with an expired proof refuses `SessionExpired` without ending the subscription (its snapshot is withheld until a fresh poll confirms or replaces it) |
 | Commit and read without blocking a UI thread (no async runtime) | `owned.spawn_run(intent)`, `owned.spawn_query(intent)`, `owned.spawn_with_session(\|s\| ..)` on a `WorthQueryOwnedSession` → `WorthQueryPending<T, D>`: `is_ready()`, `try_take() -> Option<Result<T, WorthQueryBackgroundDenial<D>>>`, `wait()`, `wait_timeout(d)`, `.with_waker(\|\| ctx.request_repaint())` | `host::` | Calls run in order on the session's one call worker (bounded queue `DEFAULT_BACKGROUND_QUEUE_CAPACITY`; a full queue completes the handle `Busy` before running). `WorthQueryBackgroundDenial`: `HomeClosed`, `Denied(D)` (the ordinary typed denial), `Busy`, `Panicked` (contained; the worker keeps serving), `Stopped`, `AlreadyTaken`; a handle always completes, never hangs. The worker holds no runtime: closing the Home makes queued calls refuse `HomeClosed`, and a close during a running call refuses (retry) instead of blocking |
@@ -470,7 +476,9 @@ Use `RuntimeWorldOwner::history_custody_port()` to issue
 a weak port for exact publication protection. The returned guard retains that
 publication against history reclamation until it drops.
 
-Whole-Home frontier pins: a Home's `frontier_retention()` (Store Application) implements
+Whole-Home frontier pins: a Home's `frontier_retention()` (Store Application; public on
+Directory `WorldReadmittedApplicationHome` and `ReadmittedApplicationHome` in release
+builds, returning `DurableHomeRetention`) implements
 World's `RuntimeWorldRetentionPort`: `capture_and_pin_frontier(PinSpec)` returns a
 `PinnedFrontierLease` holding a sealed `HomeRootManifest`; `expire_lease`,
 `lease_state`, `pinned_manifest` and `settle_drained` drive `Active -> Expiring -> Expired`
@@ -1551,6 +1559,25 @@ retained workflow pages. Supply opaque-reference choices or native
 carry-compatible intent to adoption, and handle its typed workflow denials.
 Request instance-enumeration authorization separately from definition metadata.
 
+### Typed record updates
+
+The declaration facet exposes `fragment::Column<Key>` and `ColumnKey` for
+zero-sized, nominal selectors usable in projections and edits. Record builders
+declare column posture with `.posture(ColumnPosture::Key)` or
+`.posture(ColumnPosture::ReadOnly)`, and can override a legacy scalar default
+with `ColumnPosture::Writable`. Use `.then(other_fields)` to compose wider
+records. Nested `Option<Record>` carries a structural presence column and
+refuses malformed partial rows.
+
+On a fragment candidate view, `apply_edit` accepts an `EntityEdit` built from
+`FieldEdit::Keep`, `Set(value)`, and `Clear` for optional scalar columns.
+Whole-row writes on existing entities require every column to be writable.
+Use whole-row writes for nested optional entity records and exclusive case
+transitions. Scalar relation initialization also refuses nested record members.
+Hand-written scalar writes require `OperationWrites<Op>` on the selector's
+nominal key or on the type alias for path-based selectors. Installed operation
+admission checks the exact column in either case.
+
 ### Explicit optional aspects
 
 Applications declare whole-aspect absence with
@@ -1902,9 +1929,10 @@ cursor.
 
 ### Stream a large value in bounded windows
 
-`ValueReader` is a storage-owner primitive
-(`worth_relational_storage::internal_port::storage::residency::chunked::value_reader`);
-the Query Host does not wrap it. `open_value_reader(&accountant, &source, locator)`
+`ValueReader` is public on `worth_relational::facade::storage` together with
+`open_value_reader`, `ValueLocator`, `ValueReadError`, `ChunkMemberSource`,
+`RelationalDurableMemberLocator` and `WorkingSetAccountant`; the Query Host does
+not wrap it. `open_value_reader(&accountant, &source, locator)`
 takes a `ValueLocator { member, offset, length, value_sha256 }` and allocates one
 window of at most `streaming_window_bytes`, charged to `max_in_flight_fill_bytes`
 before allocation. `next_window()` lends each window as a slice borrowed from the
@@ -2680,3 +2708,13 @@ schedule and interval regeneration. Owned request-response declarations can
 carry all twelve Signal resource policy families. The standard async writeback
 entry accepts admitted completions and classified supersessions. It returns
 the supersession evidence before staging any mutation.
+
+### Disclose a Query denial to an operator
+
+Import `Reportable`, `ReportProjection` and `DiagnosticDetail` from
+`worth_query_host::facade`. Project a reportable denial with
+`denial.to_operator_report(DiagnosticDetail::Redacted)` at an external
+boundary, or select `Standard` for the owner's static summary. Read
+`denial_class()` and `disposition()` from the resulting `OperatorReport`.
+A retry disposition carries its `RetryHint`. See
+[Boundary denial reports](coding-guidelines/diagnostic_reports.md).

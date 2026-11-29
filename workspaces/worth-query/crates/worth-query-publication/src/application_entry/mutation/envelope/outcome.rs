@@ -95,6 +95,14 @@ pub struct WorthQueryEditStageDomainDenial {
     pub(super) brand: Arc<()>,
     pub(super) outcome: Option<WorthQueryApplicationUncommitted>,
 }
+impl std::fmt::Debug for WorthQueryEditStageDomainDenial {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WorthQueryEditStageDomainDenial")
+            .finish_non_exhaustive()
+    }
+}
+
 impl WorthQueryEditStageDomainDenial {
     pub fn commit_outcome(&self) -> Option<&WorthQueryApplicationUncommitted> {
         self.outcome.as_ref()
@@ -126,6 +134,7 @@ impl WorthQueryEditStageDomainDenial {
 }
 
 /// The exact execution or interruption cause, beside its original abort outcome.
+#[derive(Debug)]
 pub struct WorthQueryEditStageExecutionDenial {
     pub(super) failure: AuthoredStageExecutionDenial,
     pub(super) outcome: WorthQueryApplicationUncommitted,
@@ -227,3 +236,29 @@ pub(super) fn settled<D: Send + 'static, R: 'static>(
         Outcome::Committed { .. } => unreachable!("preparation never publishes a candidate"),
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryEditStageResultDenial, "query.edit.stage_result", "The edit stage result could not be read.",
+    match {
+        Self::ForeignEnvelope => (Authorization),
+        Self::WrongStageResult => (InvalidInput),
+    }
+);
+
+worth_query_admission::query_denial_report!(
+    WorthQueryEditStageDomainDenial,
+    "query.edit.stage.domain",
+    Invariant,
+    "The application edit stage was refused."
+);
+impl std::error::Error for WorthQueryEditStageDomainDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.outcome
+            .as_ref()
+            .map(|cause| cause as &dyn std::error::Error)
+    }
+}
+
+worth_query_admission::query_denial_report!(
+    WorthQueryEditStageExecutionDenial, forwarding outcome
+);

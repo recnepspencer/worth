@@ -10,7 +10,7 @@ pub use std::sync::Arc;
 pub use bank_external_rail::test_control::FaultScript;
 pub use bank_server::{
     BankCommitRecoveryHandle, BankEstateProgressionDenial, BankEstateRailCompletionRoute,
-    BankRecoveryDenialKind,
+    WorthQueryRecoveryHandleDenialKind,
 };
 pub use worth_query_host::facade::publication::application_aftermath::WorthQueryPublishedExternalEffectPostureKind;
 
@@ -55,7 +55,7 @@ pub fn completed_before_the_source_installs(
 pub fn refused_retry(
     world: &CrossGateWorld,
     handle: BankCommitRecoveryHandle,
-    expected: BankRecoveryDenialKind,
+    expected: WorthQueryRecoveryHandleDenialKind,
 ) -> BankCommitRecoveryHandle {
     let specialist = world.fixture.authenticate_specialist();
     let denied = world

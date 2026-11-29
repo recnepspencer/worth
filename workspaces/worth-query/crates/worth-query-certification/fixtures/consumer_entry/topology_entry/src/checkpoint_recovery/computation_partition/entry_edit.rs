@@ -142,7 +142,9 @@ impl EntryEdit {
 worth_query_structured_value_binding!(pub(super) EntryEditInputBinding for EntryEdit {
     identity: "worth.query.certification.entry-edit-input.v1"
 });
-worth_query_operation!(pub(super) EditEntry for Schema: TopologySchemaBinding, input EntryEditInputBinding);
+worth_query_operation!(pub(super) EditEntry for Schema: TopologySchemaBinding, input EntryEditInputBinding;
+    writes [EntrySetWeight, EntryValueBits]
+);
 worth_query_operation_reads!(EditEntry =>[Body,EntrySet,EntrySetMember,SetEntry]);
 
 worth_query_operation_creates!(EditEntry => [SetEntry]);

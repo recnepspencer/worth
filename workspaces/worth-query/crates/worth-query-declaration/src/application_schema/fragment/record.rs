@@ -1,7 +1,7 @@
 //! A binding set owns each value's representation, independently of its aspects.
 
 use super::super::{ApplicationReadableScalarValueBinding, ApplicationValue, ValueDecodeAdmission};
-use super::{Columns, RecordRefusal, ValueColumns};
+use super::{ColumnPosture, Columns, RecordRefusal, ValueColumns};
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
 
@@ -16,6 +16,7 @@ pub trait BindingSet: Sized + 'static {
 
 pub trait Scalar<T: 'static>: BindingSet {
     type Binding: ApplicationReadableScalarValueBinding<Value = T>;
+    /// Legacy default for declarations that omit a per-column posture.
     const WRITABLE: bool = true;
     fn content_format() -> Option<super::super::ApplicationContentBindingRecipe> {
         None
@@ -49,6 +50,16 @@ pub trait Shape<T, Bindings: BindingSet>: private::Sealed {
         prefix: &str,
     ) -> Result<BTreeMap<String, ApplicationValue>, RecordRefusal> {
         self.encode(value, prefix)
+    }
+    #[doc(hidden)]
+    fn encode_field_into(
+        &self,
+        value: &T,
+        prefix: &str,
+        output: &mut BTreeMap<String, ApplicationValue>,
+    ) -> Result<(), RecordRefusal> {
+        output.extend(self.encode_field(value, prefix)?);
+        Ok(())
     }
     #[doc(hidden)]
     fn decode_field(
@@ -133,7 +144,8 @@ pub struct Column {
         super::super::ApplicationFieldBindingLocus,
     ) -> super::super::ApplicationFieldBindingRecipe,
     pub(crate) presence: super::super::ApplicationFieldPresence,
-    pub(crate) writable: bool,
+    pub(crate) posture: ColumnPosture,
+    pub(crate) within_optional_record: bool,
     pub(crate) equality: bool,
     pub(crate) unique: bool,
 }
@@ -149,7 +161,7 @@ where
         fields: (Accessor {
             name,
             get,
-            read_only: false,
+            posture: None,
             equality_queryable: false,
             unique: false,
             marker: PhantomData,
@@ -161,7 +173,7 @@ where
 pub struct Accessor<Value, Get> {
     pub(crate) name: &'static str,
     pub(crate) get: Get,
-    pub(crate) read_only: bool,
+    pub(crate) posture: Option<ColumnPosture>,
     pub(crate) equality_queryable: bool,
     pub(crate) unique: bool,
     pub(crate) marker: PhantomData<fn() -> Value>,

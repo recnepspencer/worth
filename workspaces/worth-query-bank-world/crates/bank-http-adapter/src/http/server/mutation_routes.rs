@@ -2,7 +2,8 @@
 use super::super::protocol::{
     BankHttpDenialKind, BankHttpMutationOutcome, BankHttpMutationRequest,
 };
-use super::routes::{response_status, BankHttpRouteState};
+use super::operator_denial::response_status;
+use super::routes::BankHttpRouteState;
 use axum::{
     extract::{rejection::JsonRejection, State},
     http::StatusCode,

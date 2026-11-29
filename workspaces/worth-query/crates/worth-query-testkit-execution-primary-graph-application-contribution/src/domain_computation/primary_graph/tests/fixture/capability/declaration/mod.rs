@@ -102,9 +102,13 @@ impl ApplicationStructuredValueBinding for CapabilityTouchOperationInputBinding 
     }
 }
 
-worth_query_operation!(pub CapabilityTouchOperation for IdentityExecutionSchema, input CapabilityTouchOperationInputBinding);
+worth_query_operation!(pub CapabilityTouchOperation for IdentityExecutionSchema, input CapabilityTouchOperationInputBinding;
+    writes [super::super::AccountLabel]
+);
 worth_query_declaration::worth_query_structured_value_binding!(pub ComposedCapabilityTouchOperationInputBinding for CapabilityTouchInput { identity: "worth.query.test.capability-touch-input.v1" });
-worth_query_operation!(pub ComposedCapabilityTouchOperation for IdentityExecutionSchema, input ComposedCapabilityTouchOperationInputBinding);
+worth_query_operation!(pub ComposedCapabilityTouchOperation for IdentityExecutionSchema, input ComposedCapabilityTouchOperationInputBinding;
+    writes [super::super::AccountLabel]
+);
 
 impl ApplicationCapabilityRequest<IdentityExecutionSchema, TouchAccountCapability>
     for CapabilityTouchInput

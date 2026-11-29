@@ -266,3 +266,5 @@ impl From<crate::descriptor::ApplicationHomeDescriptorDenial> for ApplicationHom
         Self::Descriptor(cause)
     }
 }
+
+mod denial_report;

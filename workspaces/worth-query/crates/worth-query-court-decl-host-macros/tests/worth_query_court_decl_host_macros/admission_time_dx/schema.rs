@@ -158,3 +158,6 @@ pub struct StampDecision {
     pub target: WorthQueryInvariantMutationTarget<DatedSchema, Lot>,
     pub stamped_at: CanonicalTimestamp,
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<StampLotOp> for EffectiveOn {}
+impl worth_query_decl::facade::application_schema::OperationWrites<StampLotOp> for StampedAt {}

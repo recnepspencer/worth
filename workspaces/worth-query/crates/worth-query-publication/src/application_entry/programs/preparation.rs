@@ -128,3 +128,12 @@ where
         }).map_err(|cause| WorthQueryApplicationProgramAdoptionPreparationDenial::Adoption(worth_query_execution::facade::primary_graph::WorthQueryBranchAdoptionPreparationDenial::ExecutionDenied(cause)))?
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryApplicationProgramAdoptionPreparationDenial, "query.program.adoption", "The application program adoption could not be prepared.",
+    match {
+        Self::ProductSelection(cause) => (from cause),
+        Self::Authorization(_) => (Authorization),
+        Self::Adoption(_) => (Unavailable),
+    }
+);

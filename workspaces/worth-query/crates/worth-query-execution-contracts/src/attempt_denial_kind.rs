@@ -176,3 +176,29 @@ pub enum WorthQueryApplicationAttemptDenialKind {
     WorkflowApprovalDelegationChanged,
     WorkflowApprovalAuthorityDenied,
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryApplicationAttemptDenialKind, "query.attempt", "The application attempt was refused.",
+    match {
+        Self::ValueDecode(cause) => (from cause),
+        Self::ExecutionRequest(cause) => (from cause),
+        Self::EffectExecution(cause) => (from cause),
+        Self::Cancelled | Self::WorkflowInstanceCancelled => (Cancelled),
+        Self::DeadlineExceeded | Self::WorkflowInstanceDeadlineElapsed => (DeadlineElapsed),
+        Self::MissingAuthoritativeFact | Self::WorkflowInstanceOriginalIntentNotFound | Self::WorkflowInstanceHistoryUnavailable | Self::WorkflowDefinitionRetired => (NotFound),
+        Self::StaleEntityIdentity | Self::SourceChanged | Self::WorkflowDefinitionSuperseded | Self::WorkflowApprovalPrincipalStale | Self::WorkflowApprovalDelegationChanged => (Conflict, Retry(RetryHint::AfterBasisAdvance)),
+        Self::WorkflowOperationInOwnerCustody | Self::WorkflowTransitionOperationUnsettled
+        | Self::WorkflowInstanceNotCompleted => (Conflict),
+        Self::WorkflowDefinitionCompilationUnavailable | Self::WorkflowDefinitionIntentIdentityUnavailable
+        | Self::WorkflowInstanceIntentIdentityUnavailable | Self::WorkflowTransitionIdentityUnavailable => (Unavailable),
+        Self::UniqueValueTaken | Self::MutationPreconditionMismatch | Self::WorkflowTransitionAlreadySettled | Self::WorkflowInstanceAlreadySucceeded | Self::WorkflowInstanceCompleted | Self::WorkflowInstanceMigrated | Self::WorkflowInstanceTerminated => (Conflict),
+        Self::StorageUnavailable | Self::ManagedIndexSourceDenied | Self::RetainedSourceStorageDenied | Self::SourceRetired | Self::UniqueIndexUnavailable | Self::WorkflowLineageUnavailable | Self::WorkflowTrustedTimeUnavailable | Self::WorkflowInstanceOriginalIntentUnavailable | Self::WorkflowPredecessorOutputUnavailable => (Unavailable),
+        Self::DecisionFactBudgetExceeded | Self::CandidateCapacityExceeded | Self::AllocationDenied | Self::WorkflowInstanceCapacityUnavailable | Self::WorkflowLineageCapacityUnavailable | Self::WorkflowInstanceEvidenceCapacityUnavailable | Self::WorkflowHistoryReconstructionBudgetExceeded => (Exhausted),
+        Self::ForeignPhase | Self::ForeignApplication | Self::CurrentAuthorityDenied | Self::OutsideRealizedReadScope | Self::ForeignEffectTarget | Self::ForeignOutputRole | Self::ForeignConditionalDefinitionChange | Self::WorkflowDefinitionAuthorityMismatch | Self::WorkflowInstanceAuthorityMismatch | Self::WorkflowTransitionAuthorityMismatch | Self::WorkflowApprovalGrantUnavailable | Self::WorkflowApprovalExpired | Self::WorkflowApprovalAuthorityDenied => (Authorization),
+        Self::ContentInconsistency | Self::InvalidAuthoritativeValue | Self::IncompleteDecisionReadSet | Self::DecisionDependencyMismatch | Self::UnobservedWrite | Self::WorkflowInstanceOriginalIntentAmbiguous => (Defect),
+        Self::AmbiguousRelation | Self::OutputRoleCardinalityMismatch => (Invariant),
+        _ => (InvalidInput),
+    }
+);
+
+use worth_execution::report::{Disposition::Retry, RetryHint};

@@ -60,6 +60,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryHomeRetirementStop {
             Self::Interrupted(cause) => interruption(*cause),
             Self::Close { .. } => STILL_CLOSING,
         }
+        .with_report(self)
     }
 }
 
@@ -78,6 +79,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryApplicationHomeCheckpointDenial {
             ),
             Self::Directory(_) => STORAGE,
         }
+        .with_report(self)
     }
 }
 

@@ -69,3 +69,21 @@ impl From<worth_execution::ExecutionRequestArrayDenial> for WorthQueryApplicatio
 #[cfg(test)]
 #[path = "denial_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryApplicationHistoryDenial, "query.record_history", "The application history read was refused.",
+    match {
+        Self::Query(cause) => (from cause),
+        Self::Read(cause) => (from cause),
+        Self::Authorization(cause) => (from cause),
+        Self::World(cause) => (from cause),
+        Self::Principal(cause) => (from cause),
+        Self::Scope(cause) => (from cause),
+        Self::Selection(cause) => (from cause),
+        Self::Request(cause) => (from cause),
+        Self::MetadataDisclosureRefused => (Authorization),
+        Self::SubjectMismatch | Self::InvalidContinuation => (Defect),
+        Self::CaptureLimitExceeded | Self::StorageLimitExceeded | Self::SizeOverflow | Self::Allocation(_) => (Exhausted),
+        Self::Native(_) | Self::BasisReleaseFailed => (Unavailable),
+    }
+);

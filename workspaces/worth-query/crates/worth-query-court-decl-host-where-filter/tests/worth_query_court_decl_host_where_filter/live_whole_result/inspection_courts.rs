@@ -9,6 +9,7 @@ use worth_query_host::facade::{
     connectivity::{
         ConnectivityInspectionBudget, SelectedConnectivity as Graph,
         SelectedConnectivityRequest as Select, WorthQueryConnectivityRequest,
+        WorthQueryRelationWalkLimits, WorthQueryRelationWalkRequest,
     },
     runtime::ExecutionAllocationPolicy,
     PreviewMode, WorthQueryApplicationHomeLocation as Location, WorthQueryHostSession,
@@ -172,6 +173,58 @@ fn connectivity_retains_exact_edge_facts_and_refuses_undisclosed_influence() {
     );
     assert!(matches!(
         connectivity(LimitedTopologyIntent { project: "p1".into() }, Select::Components).inspect_at(&pin),
+        Err(worth_query_host::facade::application_entry::WorthQueryApplicationRequestQueryDenial::Execution(cause))
+            if matches!(cause.kind(), worth_query_host::facade::primary_graph::WorthQueryApplicationOneShotDenialKind::ProjectionUnavailable)
+    ));
+    let walk = |subject, maximum_depth, maximum_nodes| {
+        let request = connectivity(subject, Select::Components);
+        WorthQueryRelationWalkRequest {
+            subject: request.subject,
+            read: request.read,
+            relation_slot: request.relation_slot,
+            root: id(1),
+            limits: WorthQueryRelationWalkLimits {
+                maximum_depth,
+                maximum_nodes,
+            },
+            budget: request.budget,
+        }
+    };
+    let subject = || TopologyIntent {
+        project: "p1".into(),
+    };
+    assert_eq!(
+        session
+            .bounded_relation_walk(walk(subject(), 2, 3))
+            .unwrap()
+            .connectivity,
+        Graph::BreadthFirst(vec![id(1), id(2), id(3)]),
+    );
+    assert!(matches!(
+        session.bounded_relation_walk(walk(subject(), 1, 3)),
+        Err(worth_query_host::facade::application_entry::WorthQueryApplicationRequestQueryDenial::Execution(cause))
+            if matches!(cause.kind(), worth_query_host::facade::primary_graph::WorthQueryApplicationOneShotDenialKind::WorkLimitExceeded)
+    ));
+    assert!(matches!(
+        session.bounded_relation_walk(walk(subject(), 2, 2)),
+        Err(worth_query_host::facade::application_entry::WorthQueryApplicationRequestQueryDenial::Execution(cause))
+            if matches!(cause.kind(), worth_query_host::facade::primary_graph::WorthQueryApplicationOneShotDenialKind::WorkLimitExceeded)
+    ));
+    let limited = connectivity(
+        LimitedTopologyIntent {
+            project: "p1".into(),
+        },
+        Select::Components,
+    );
+    assert!(matches!(
+        session.bounded_relation_walk(WorthQueryRelationWalkRequest {
+            subject: limited.subject,
+            read: limited.read,
+            relation_slot: limited.relation_slot,
+            root: id(1),
+            limits: WorthQueryRelationWalkLimits { maximum_depth: 2, maximum_nodes: 3 },
+            budget: limited.budget,
+        }),
         Err(worth_query_host::facade::application_entry::WorthQueryApplicationRequestQueryDenial::Execution(cause))
             if matches!(cause.kind(), worth_query_host::facade::primary_graph::WorthQueryApplicationOneShotDenialKind::ProjectionUnavailable)
     ));

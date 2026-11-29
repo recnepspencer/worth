@@ -7,10 +7,14 @@ fn safe_retry_names_a_pending_completion_publication_then_the_completion() {
     let handle = refused_retry(
         &world,
         handle,
-        BankRecoveryDenialKind::CompletionPublicationPending,
+        WorthQueryRecoveryHandleDenialKind::CompletionPublicationPending,
     );
     let route = install_source(&world);
-    refused_retry(&world, handle, BankRecoveryDenialKind::AlreadyCompleted);
+    refused_retry(
+        &world,
+        handle,
+        WorthQueryRecoveryHandleDenialKind::AlreadyCompleted,
+    );
     assert!(
         world
             .fixture

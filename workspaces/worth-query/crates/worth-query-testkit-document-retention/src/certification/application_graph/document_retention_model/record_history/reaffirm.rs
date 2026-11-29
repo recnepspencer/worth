@@ -6,7 +6,9 @@ use super::super::workflow::operation_authorization;
 pub use super::*;
 pub use worth_query_host::facade::{declaration::application_operation::*, primary_graph::*, *};
 
-worth_query_operation!(pub ReaffirmRetention for DocumentRetentionSchema, input SetRetentionInputBinding);
+worth_query_operation!(pub ReaffirmRetention for DocumentRetentionSchema, input SetRetentionInputBinding;
+    writes [DocumentRetentionField]
+);
 impl worth_query_decl::facade::application_schema::OperationRequiresAbility<ReaffirmRetention>
     for operation_authorization::ManageOwnedDocument
 {

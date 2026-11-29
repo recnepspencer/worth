@@ -105,3 +105,5 @@ pub fn declare(
         )
         .application_mutation_binding::<Binding>()
 }
+
+impl worth_query_declaration::facade::application_schema::OperationWrites<Operation> for RealizedValue {}

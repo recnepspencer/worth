@@ -42,7 +42,7 @@ impl domain::WorthQueryHostConditionalPredicateProvider<RejectedPaymentAssessmen
                     .ok_or_else(|| unsupported("payment status field is absent"))?;
                 Some(
                     PaymentStatusBinding::decode(raw)
-                        .map_err(|cause| unsupported(format!("payment status codec: {cause:?}")))?,
+                        .map_err(|_| unsupported("payment status codec refused."))?,
                 )
             }
         };

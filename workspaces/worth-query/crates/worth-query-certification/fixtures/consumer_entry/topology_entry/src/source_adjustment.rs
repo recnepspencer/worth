@@ -161,3 +161,5 @@ impl<Schema: TopologySchemaBinding>
     type Admission =
         worth_query_decl::facade::application_operation::ApplicationConventionalAdmission;
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<AdjustPlanarSource> for PositionY {}

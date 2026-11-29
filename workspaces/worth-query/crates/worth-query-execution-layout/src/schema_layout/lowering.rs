@@ -239,6 +239,16 @@ impl WorthQueryPrimaryGraphLayout {
             )?;
             relation_layouts.insert(relation.clone(), layout);
         }
+        for locus in value_bindings.fragments().optional_record_fields() {
+            let key = (
+                locus.entity().to_owned(),
+                locus.aspect().to_owned(),
+                locus.field().to_owned(),
+            );
+            if let Some(field) = fields.get_mut(&key) {
+                field.requires_record_write = true;
+            }
+        }
         let provider_kind = roles.platform_first(|| {
             next_provider_kind_id(
                 existing_registry,

@@ -128,6 +128,7 @@ impl<Schema, Program> std::fmt::Debug for WorthQueryApplicationHomeCloseRefused<
     }
 }
 impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Schema, Program> {
+    /// Closes under a request whose execution funding is already admitted.
     pub fn close(
         self,
         request: &ExecutionRequest<'_, '_>,
@@ -141,16 +142,6 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Sche
                 refusal.funding = funding.map(Box::new);
                 refusal
             })
-    }
-
-    pub fn close_in_advancement(
-        self,
-        phase: &worth_query_execution::facade::application_contribution::WorthQueryBootstrapAdvancementPhase<'_>,
-    ) -> Result<
-        WorthQueryApplicationHomeClosed,
-        WorthQueryApplicationHomeCloseRefused<Schema, Program>,
-    > {
-        self.close(&phase.execution_request())
     }
 
     #[inline(never)]
@@ -266,8 +257,8 @@ impl<Schema, Program> WorthQueryApplicationHomeCloseRefused<Schema, Program> {
 
     pub fn detail(&self) -> String {
         match (self.directory_denial(), self.query_denial()) {
-            (Some(cause), _) => format!("{cause:?}"),
-            (_, Some(cause)) => format!("{cause:?}"),
+            (Some(cause), _) => cause.to_string(),
+            (_, Some(cause)) => cause.to_string(),
             _ => "close refused".to_owned(),
         }
     }
@@ -308,5 +299,31 @@ pub(super) fn classify_released_query<Schema, Program>(
                 retired_query,
             }),
         ),
+    }
+}
+
+worth_query_admission::query_denial_report!(
+    impl [Schema: 'static, Program: 'static]
+    WorthQueryApplicationHomeCloseRefused<Schema, Program>, denial => {
+        use worth_query_admission::query_denial_description as describe;
+        match (denial.directory_denial(), denial.query_denial()) {
+            (Some(cause), _) => describe!("query.host.close", from cause, "The Home could not close."),
+            (_, Some(cause)) => describe!("query.host.close", from cause, "The Home could not close."),
+            _ => describe!("query.host.close", Defect, "The Home close refusal lost its cause."),
+        }
+    }
+);
+
+impl<Schema, Program> std::error::Error for WorthQueryApplicationHomeCloseRefused<Schema, Program>
+where
+    Schema: 'static,
+    Program: 'static,
+{
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match (self.directory_denial(), self.query_denial()) {
+            (Some(cause), _) => Some(cause),
+            (_, Some(cause)) => Some(cause),
+            _ => None,
+        }
     }
 }

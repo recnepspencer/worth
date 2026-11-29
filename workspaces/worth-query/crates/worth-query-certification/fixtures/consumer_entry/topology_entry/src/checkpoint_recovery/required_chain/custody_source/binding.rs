@@ -158,3 +158,5 @@ pub(in crate::checkpoint_recovery::required_chain) fn declare<Schema: TopologySc
         .operation_write(operation, Length::at("Length"))
         .application_mutation_binding::<ValueSourceBinding<Schema>>()
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<PublishValueSource> for Length {}

@@ -74,6 +74,7 @@ macro_rules! child_phase {
                 writes: [MemberKey::at("MemberKey"), MemberValue::at("MemberValue")];
                 creates: [Member]; links: [ModelMember];
             });
+            impl OperationWrites<$operation> for MemberValue {}
             pub type Operation = $operation;
             pub struct Outputs;
             pub struct Primary;

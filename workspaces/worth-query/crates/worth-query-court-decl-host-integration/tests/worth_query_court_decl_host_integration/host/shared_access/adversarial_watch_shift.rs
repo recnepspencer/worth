@@ -258,7 +258,10 @@ fn assert_poll_rejects_shifted_alias(
     assert_eq!(server.active_watch_count(), 1);
     watch.send_poll().unwrap();
     assert!(server.serve_once(Duration::from_secs(2)).unwrap());
-    assert_eq!(watch.recv_poll(), Ok(RemoteWatchPollOutcome::Pending));
+    assert_eq!(
+        (watch.recv_poll()).unwrap(),
+        RemoteWatchPollOutcome::Pending
+    );
 
     // Shift ProjectAlias="Project2" onto Project1 while Project2 keeps ProjectKey="Project2".
     owner_set_alias(home, "Project2", "Detached2");
@@ -269,12 +272,12 @@ fn assert_poll_rejects_shifted_alias(
     // WatchProjectByAliasCapability admits Entity(Project1) != bound Entity(Project2) -> StaleScope.
     watch.send_poll().unwrap();
     assert!(server.serve_once(Duration::from_secs(2)).unwrap());
-    assert_eq!(
+    assert!(matches!(
         watch.recv_poll(),
         Err(SharedAccessDenial::AuthorizationRefused(
             AuthorizationRefusalReason::StaleScope
         ))
-    );
+    ));
     assert_eq!(server.active_watch_count(), 0);
 }
 
@@ -300,13 +303,13 @@ fn assert_open_rejects_shifted_alias(
         )
         .unwrap();
     assert!(server.serve_once(Duration::from_secs(2)).unwrap());
-    assert_eq!(
+    assert!(matches!(
         alice
             .recv_watch_open::<SharedProjectSchema, AliasWatchProgram>()
             .err(),
         Some(SharedAccessDenial::AuthorizationRefused(
             AuthorizationRefusalReason::CapabilityDenied
         ))
-    );
+    ));
     assert_eq!(server.active_watch_count(), 0);
 }

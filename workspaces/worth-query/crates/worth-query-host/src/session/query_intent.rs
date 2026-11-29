@@ -12,6 +12,7 @@ use worth_query_declaration::facade::{
         fragment::RecordSelection, ApplicationScalarValueBinding, ApplicationSchema,
     },
 };
+use worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase;
 use worth_query_execution::facade::primary_graph::{
     compute_admitted_request_binding_digest, WorthQueryApplicationProjection,
     WorthQueryApplicationRootWindow, WorthQueryManagedIndex,
@@ -51,39 +52,9 @@ pub trait WorthQuerySessionQuery<Schema: ApplicationSchema>:
     fn execute_in_session<Program>(
         self,
         session: &WorthQueryHostSession<'_, Schema, Program>,
-    ) -> Result<
-        WorthQueryPublishedApplicationResult<QueryMarker<Schema, Self>, Self::Row>,
-        WorthQueryApplicationRequestQueryDenial,
-    >;
-
-    #[doc(hidden)]
-    fn execute_at_in_session<Program>(
-        self,
-        session: &WorthQueryHostSession<'_, Schema, Program>,
-        observation: &WorthQueryApplicationReadObservation,
-    ) -> Result<
-        WorthQueryPublishedApplicationResult<QueryMarker<Schema, Self>, Self::Row>,
-        WorthQueryApplicationRequestQueryDenial,
-    >;
-
-    #[doc(hidden)]
-    fn execute_window_in_session<Program>(
-        self,
-        session: &WorthQueryHostSession<'_, Schema, Program>,
         at: Option<&WorthQueryApplicationReadObservation>,
-        window: WorthQueryApplicationRootWindow,
-    ) -> Result<
-        WorthQueryPublishedApplicationResult<QueryMarker<Schema, Self>, Self::Row>,
-        WorthQueryApplicationRequestQueryDenial,
-    >;
-
-    #[doc(hidden)]
-    fn execute_window_in_session_with_execution<Program>(
-        self,
-        session: &WorthQueryHostSession<'_, Schema, Program>,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        at: Option<&WorthQueryApplicationReadObservation>,
-        window: WorthQueryApplicationRootWindow,
+        window: Option<WorthQueryApplicationRootWindow>,
+        execution: Option<worth_execution::ExecutionRequest<'_, '_>>,
     ) -> Result<
         WorthQueryPublishedApplicationResult<QueryMarker<Schema, Self>, Self::Row>,
         WorthQueryApplicationRequestQueryDenial,
@@ -128,49 +99,9 @@ where
     fn execute_in_session<Program>(
         self,
         session: &WorthQueryHostSession<'_, Schema, Program>,
-    ) -> Result<
-        WorthQueryPublishedApplicationResult<QueryMarker<Schema, Self>, Self::Row>,
-        WorthQueryApplicationRequestQueryDenial,
-    > {
-        let scope = session.fresh_scope();
-        let principal = session.call_principal();
-        let request = session.request_as(&principal, &scope);
-        let query_req = request.query(self);
-        let query_req = match session.settings.query_result_limit {
-            Some(limit) => query_req.limit_results(limit),
-            None => query_req,
-        };
-        session
-            .with_funded_advancement(&scope, |phase| query_req.execute_in_advancement(&phase))
-            .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest)?
-    }
-
-    fn execute_at_in_session<Program>(
-        self,
-        session: &WorthQueryHostSession<'_, Schema, Program>,
-        observation: &WorthQueryApplicationReadObservation,
-    ) -> Result<
-        WorthQueryPublishedApplicationResult<QueryMarker<Schema, Self>, Self::Row>,
-        WorthQueryApplicationRequestQueryDenial,
-    > {
-        let scope = session.fresh_scope();
-        let principal = session.call_principal();
-        let request = session.request_as(&principal, &scope);
-        let query_req = request.at(observation).query(self);
-        let query_req = match session.settings.query_result_limit {
-            Some(limit) => query_req.limit_results(limit),
-            None => query_req,
-        };
-        session
-            .with_funded_advancement(&scope, |phase| query_req.execute_in_advancement(&phase))
-            .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest)?
-    }
-
-    fn execute_window_in_session<Program>(
-        self,
-        session: &WorthQueryHostSession<'_, Schema, Program>,
         at: Option<&WorthQueryApplicationReadObservation>,
-        window: WorthQueryApplicationRootWindow,
+        window: Option<WorthQueryApplicationRootWindow>,
+        execution: Option<worth_execution::ExecutionRequest<'_, '_>>,
     ) -> Result<
         WorthQueryPublishedApplicationResult<QueryMarker<Schema, Self>, Self::Row>,
         WorthQueryApplicationRequestQueryDenial,
@@ -178,52 +109,29 @@ where
         let scope = session.fresh_scope();
         let principal = session.call_principal();
         let request = session.request_as(&principal, &scope);
-        let query_req = match at {
+        let query = match at {
             Some(observation) => request.at(observation).query(self),
             None => request.query(self),
-        }
-        .window(window);
-        let query_req = match session.settings.query_result_limit {
-            Some(limit) => query_req.limit_results(limit),
-            None => query_req,
         };
-        session
-            .with_funded_advancement(&scope, |phase| query_req.execute_in_advancement(&phase))
-            .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest)?
-    }
-
-    fn execute_window_in_session_with_execution<Program>(
-        self,
-        session: &WorthQueryHostSession<'_, Schema, Program>,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        at: Option<&WorthQueryApplicationReadObservation>,
-        window: WorthQueryApplicationRootWindow,
-    ) -> Result<
-        WorthQueryPublishedApplicationResult<QueryMarker<Schema, Self>, Self::Row>,
-        WorthQueryApplicationRequestQueryDenial,
-    > {
-        let scope = session.fresh_scope();
-        let principal = session.call_principal();
-        let request = session.request_as(&principal, &scope);
-        let query_req = match at {
-            Some(observation) => request.at(observation).query(self),
-            None => request.query(self),
-        }
-        .window(window);
-        let query_req = match session.settings.query_result_limit {
-            Some(limit) => query_req.limit_results(limit),
-            None => query_req,
+        let query = match window {
+            Some(window) => query.window(window),
+            None => query,
         };
-        session
-            .home
-            .primary_graph()
-            .with_scoped_execution_request_advancement(
-                *execution,
-                session.settings.policy,
-                &scope,
-                |phase| query_req.execute_in_advancement(&phase),
-            )
-            .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest)?
+        let query = session.limit_query(query);
+        let execute = |phase: WorthQueryAdvancementPhase<'_>| query.execute_in_advancement(&phase);
+        match execution {
+            Some(execution) => session
+                .home
+                .primary_graph()
+                .with_scoped_execution_request_advancement(
+                    execution,
+                    session.settings.policy,
+                    &scope,
+                    execute,
+                ),
+            None => session.with_funded_advancement(&scope, execute),
+        }
+        .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest)?
     }
 
     fn derive_historical_query_digest<Program>(

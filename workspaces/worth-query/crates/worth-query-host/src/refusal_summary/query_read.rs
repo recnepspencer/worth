@@ -9,10 +9,9 @@ use worth_query_execution::facade::primary_graph::{
 };
 
 use super::request::{
-    AMBIGUOUS_KEY, BAD_INPUT, BUSY, CANCELLED, CAPACITY, INTERNAL, MISSING_ITEM, PERMISSION, STALE,
-    STORAGE, TIMED_OUT,
+    AMBIGUOUS_KEY, BAD_INPUT, BUSY, CAPACITY, INTERNAL, MISSING_ITEM, PERMISSION, STALE, STORAGE,
 };
-use super::stops::{authorization, native, projection, session};
+use super::stops::{authorization, content, native, projection, session};
 use super::summary::{WorthQueryRefusalSummary as Summary, WorthQueryUserFacingRefusal};
 
 impl WorthQueryUserFacingRefusal for WorthQueryApplicationOneShotDenial {
@@ -23,31 +22,12 @@ impl WorthQueryUserFacingRefusal for WorthQueryApplicationOneShotDenial {
             Read::Projection(kind) => projection(&kind),
             Read::ExecutionRequest(kind) => session(&kind),
             Read::StaleScope => MISSING_ITEM,
-            Read::Cancelled => CANCELLED,
-            Read::DeadlineExceeded => TIMED_OUT,
-            Read::StaleInstalledQuery => STALE,
-            Read::Content(_) => STORAGE,
-            Read::BasisUnavailable
-            | Read::ExpiredBasis
-            | Read::BasisReleaseFailed
-            | Read::PredicateIndexUnavailable
-            | Read::TraversalUnavailable
-            | Read::ProjectionUnavailable
-            | Read::ExpressionContextUnavailable
-            | Read::ExpressionContextIncomplete
-            | Read::ProjectionInspectionUnavailable
-            | Read::ProjectionInspectionIncomplete => BUSY,
-            Read::ActiveSnapshotCapacityExhausted { .. }
-            | Read::RetentionCapacityExhausted
-            | Read::RetentionIdentityExhausted
-            | Read::SnapshotIdentityExhausted
-            | Read::ResultLimitExceeded
-            | Read::ResultBufferLimitExceeded
-            | Read::WorkLimitExceeded
-            | Read::SourceIdentityExhausted
-            | Read::SourceObservationAllocation { .. } => CAPACITY,
-            Read::ForeignPlan | Read::CardinalityMismatch => INTERNAL,
+            Read::Content(cause) => content(&cause),
+            Read::SourceObservationAllocation { .. } => CAPACITY,
+            Read::ForeignPlan => INTERNAL,
+            _ => return Summary::from_denial(self),
         }
+        .with_report(self)
     }
 }
 
@@ -59,35 +39,18 @@ impl WorthQueryUserFacingRefusal for WorthQueryApplicationContinuationDenial {
             Page::Projection(kind) => projection(&kind),
             Page::ExecutionRequest(kind) => session(&kind),
             Page::StaleScope => MISSING_ITEM,
-            Page::Cancelled => CANCELLED,
-            Page::DeadlineExceeded => TIMED_OUT,
-            Page::StaleInstalledQuery
-            | Page::ContinuationBoundaryRejected
-            | Page::ContinuationGenerationChanged => STALE,
-            Page::Content(_) => STORAGE,
-            Page::BasisUnavailable
-            | Page::ExpiredBasis
-            | Page::BasisReleaseFailed
-            | Page::PredicateIndexUnavailable
-            | Page::TraversalUnavailable
-            | Page::ContinuationIndexUnavailable
-            | Page::ProjectionUnavailable => BUSY,
-            Page::RetentionCapacityExhausted
-            | Page::RetentionIdentityExhausted
-            | Page::SnapshotIdentityExhausted
-            | Page::ResultLimitExceeded
-            | Page::ResultBufferLimitExceeded
-            | Page::WorkLimitExceeded => CAPACITY,
-            Page::ForeignPlan | Page::CardinalityMismatch | Page::ContinuationPageWidthInvalid => {
-                INTERNAL
-            }
+            Page::ContinuationBoundaryRejected => STALE,
+            Page::Content(cause) => content(&cause),
+            Page::ForeignPlan | Page::ContinuationPageWidthInvalid => INTERNAL,
+            _ => return Summary::from_denial(self),
         }
+        .with_report(self)
     }
 }
 
 impl WorthQueryUserFacingRefusal for WorthQueryApplicationQueryAdmissionDenial {
     fn user_summary(&self) -> Summary {
-        admission(&self.kind())
+        admission(&self.kind()).with_report(self)
     }
 }
 
@@ -99,24 +62,9 @@ pub(super) fn admission(kind: &Admit) -> Summary {
         | Admit::DisclosureAuthorizationMismatch
         | Admit::InternalComputationDenied => PERMISSION,
         Admit::StaleScope => MISSING_ITEM,
-        Admit::Cancelled => CANCELLED,
-        Admit::DeadlineExceeded => TIMED_OUT,
-        Admit::StaleBasis | Admit::StaleContinuation => STALE,
         Admit::Parameter(_) => BAD_INPUT,
-        Admit::ExpiredBasis
-        | Admit::BasisUnavailable
-        | Admit::BranchMaterializationSuspended
-        | Admit::RuntimeSupportUnavailable
-        | Admit::GraphWorkAdmissionUnavailable => BUSY,
-        Admit::ActiveSnapshotCapacityExhausted { .. }
-        | Admit::SnapshotIdentityExhausted
-        | Admit::RetentionCapacityExhausted
-        | Admit::RetentionIdentityExhausted
-        | Admit::WorkLimitExceeded
-        | Admit::ReadmissionPreparationMemoryExhausted
-        | Admit::CanonicalWorkDenied => CAPACITY,
-        Admit::InstalledQuery(_)
-        | Admit::ForeignPrincipal
+        Admit::ExpiredBasis => BUSY,
+        Admit::ForeignPrincipal
         | Admit::ForeignScope
         | Admit::ScopeTypeMismatch
         | Admit::BasisUnsupported
@@ -129,11 +77,11 @@ pub(super) fn admission(kind: &Admit) -> Summary {
         | Admit::ContinuationProviderMismatch
         | Admit::ContinuationPageWidthUnsupported
         | Admit::LaneUnsupported
-        | Admit::DisclosureGovernanceRequired
-        | Admit::DisclosureContractInvalid
         | Admit::GraphReadPlan(_)
         | Admit::ExecutionShapeUnsupported => INTERNAL,
+        _ => return Summary::from_denial(kind),
     }
+    .with_report(kind)
 }
 
 impl WorthQueryUserFacingRefusal for WorthQueryEntityResolutionDenial {
@@ -160,5 +108,6 @@ impl WorthQueryUserFacingRefusal for WorthQueryEntityResolutionDenial {
                 | Refused::ForeignResolutionTruth,
             ) => INTERNAL,
         }
+        .with_report(self)
     }
 }

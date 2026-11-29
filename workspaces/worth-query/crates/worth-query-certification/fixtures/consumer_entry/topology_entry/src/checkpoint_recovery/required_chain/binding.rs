@@ -77,7 +77,9 @@ pub(super) fn cancel_during_next_decision(
 worth_query_structured_value_binding!(pub(super) ChainInputBinding for ChainInput {
     identity: "worth.query.certification.consumed-chain-input.v1"
 });
-worth_query_operation!(pub(super) PublishChain for Schema: TopologySchemaBinding, input ChainInputBinding);
+worth_query_operation!(pub(super) PublishChain for Schema: TopologySchemaBinding, input ChainInputBinding;
+    writes [Length]
+);
 worth_query_operation_reads!(PublishChain => [Body]);
 
 pub(super) struct ChainBinding<Schema>(PhantomData<fn() -> Schema>);

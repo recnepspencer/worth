@@ -12,9 +12,9 @@ use worth_query_host::facade::primary_graph::{
 
 use super::super::{
     recovery_types::map_expiry, BankCommitRecoveryHandle, BankEstateProgressionDenial,
-    BankRecoveryClaimStatus, BankRecoveryDenial, BankRecoveryDisposalDenial,
-    BankRecoveryDisposalReceipt, BankRecoveryExpiryDecision, BankRecoveryExpiryEvaluation,
-    BankRecoveryInspection, BankRecoveryTransitionReceipt,
+    BankRecoveryClaimStatus, BankRecoveryDisposalDenial, BankRecoveryDisposalReceipt,
+    BankRecoveryExpiryDecision, BankRecoveryExpiryEvaluation, BankRecoveryInspection,
+    BankRecoveryTransitionReceipt, WorthQueryRecoveryHandleDenial,
 };
 use crate::{BankAuthenticatedPrincipal, BankCommitReceipt, BankIdentityRuntime};
 
@@ -22,22 +22,21 @@ impl BankIdentityRuntime {
     pub fn commit_recovery_claim_status(
         &self,
         receipt: &BankCommitReceipt,
-    ) -> Result<BankRecoveryClaimStatus, BankRecoveryDenial> {
+    ) -> Result<BankRecoveryClaimStatus, WorthQueryRecoveryHandleDenial> {
         receipt
             .recovery_evidence()
             .recovery_claim_status(self.application_runtime())
             .map(BankRecoveryClaimStatus::from_query)
-            .map_err(BankRecoveryDenial::from_query)
     }
 
     pub fn open_commit_recovery(
         &self,
         receipt: &BankCommitReceipt,
-    ) -> Result<BankCommitRecoveryHandle, BankRecoveryDenial> {
+    ) -> Result<BankCommitRecoveryHandle, WorthQueryRecoveryHandleDenial> {
         self.application_runtime().with_host_advancement(|phase| {
             receipt.recovery_evidence().mint_recovery_handle(&phase, self.application_runtime())
-                .map(|query| BankCommitRecoveryHandle { query }).map_err(BankRecoveryDenial::from_query)
-        }).map_err(|cause| BankRecoveryDenial::from_query(worth_query_host::facade::primary_graph::WorthQueryRecoveryHandleDenial::new(worth_query_host::facade::primary_graph::WorthQueryRecoveryHandleDenialKind::CompletionExecutionRequest(cause))))?
+                .map(|query| BankCommitRecoveryHandle { query })
+        }).map_err(|cause| WorthQueryRecoveryHandleDenial::new(worth_query_host::facade::primary_graph::WorthQueryRecoveryHandleDenialKind::CompletionExecutionRequest(cause)))?
     }
 
     pub(super) fn admit_commit_recovery_effect(
@@ -252,11 +251,10 @@ impl BankIdentityRuntime {
     pub fn evaluate_commit_recovery_expiry(
         &self,
         handle: &BankCommitRecoveryHandle,
-    ) -> Result<BankRecoveryExpiryEvaluation, BankRecoveryDenial> {
+    ) -> Result<BankRecoveryExpiryEvaluation, WorthQueryRecoveryHandleDenial> {
         self.application_runtime()
             .evaluate_recovery_expiry(handle.query())
             .map(map_expiry)
-            .map_err(BankRecoveryDenial::from_query)
     }
 
     pub fn expire_commit_recovery(

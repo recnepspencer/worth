@@ -5,22 +5,22 @@ use super::*;
 fn ordinary_output_failures_preserve_recovery_actions() {
     for (cause, expected, status) in [
         (
-            BankApplicationOutputSettlementDenialKind::RetentionBudgetExceeded,
+            WorthQueryOutputDemandDenialKind::RetentionBudgetExceeded,
             BankHttpDenial::new(Kind::ResourceExhausted, Next::NarrowRequest),
             429,
         ),
         (
-            BankApplicationOutputSettlementDenialKind::Cancelled,
+            WorthQueryOutputDemandDenialKind::Cancelled,
             BankHttpDenial::new(Kind::Cancelled, Next::Retry),
             408,
         ),
         (
-            BankApplicationOutputSettlementDenialKind::RequiredSuccessorStateUnavailable,
+            WorthQueryOutputDemandDenialKind::RequiredSuccessorStateUnavailable,
             BankHttpDenial::new(Kind::InternalDenied, Next::None),
             500,
         ),
         (
-            BankApplicationOutputSettlementDenialKind::ForeignDemand,
+            WorthQueryOutputDemandDenialKind::ForeignDemand,
             BankHttpDenial::new(Kind::Stale, Next::Refresh),
             409,
         ),
@@ -28,12 +28,12 @@ fn ordinary_output_failures_preserve_recovery_actions() {
         let answer = query_denial(BankApplicationQueryDenial::OutputSettlement(cause));
         assert_eq!(answer, expected);
         assert_eq!(
-            super::super::routes::response_status(answer.kind).as_u16(),
+            super::super::operator_denial::response_status(answer.kind).as_u16(),
             status
         );
     }
     assert_eq!(
-        super::super::routes::response_status(Kind::Unavailable),
+        super::super::operator_denial::response_status(Kind::Unavailable),
         axum::http::StatusCode::SERVICE_UNAVAILABLE
     );
     assert_eq!(
@@ -51,28 +51,18 @@ fn required_output_structure_denials_preserve_source_and_terminal_posture() {
         home_program_transition::{EntityId, PartitionId},
         primary_graph::WorthQueryOutputDemandDenialKind as Query,
     };
-    use BankApplicationOutputSettlementDenialKind as Bank;
-
     let source = EntityId::new(PartitionId::new(1), 0, 1);
-    for (query, expected) in [
-        (
-            Query::CyclicRequiredOutputOccurrences { source },
-            Bank::CyclicRequiredOutputOccurrences { source },
-        ),
-        (
-            Query::RequiredOutputParentUnavailable { source },
-            Bank::RequiredOutputParentUnavailable { source },
-        ),
+    for cause in [
+        Query::CyclicRequiredOutputOccurrences { source },
+        Query::RequiredOutputParentUnavailable { source },
     ] {
-        let bank = Bank::from(query);
-        assert_eq!(bank, expected);
-        let answer = query_denial(BankApplicationQueryDenial::OutputSettlement(bank));
+        let answer = query_denial(BankApplicationQueryDenial::OutputSettlement(cause));
         assert_eq!(
             answer,
             BankHttpDenial::new(Kind::InternalDenied, Next::None)
         );
         assert_eq!(
-            super::super::routes::response_status(answer.kind),
+            super::super::operator_denial::response_status(answer.kind),
             axum::http::StatusCode::INTERNAL_SERVER_ERROR
         );
     }

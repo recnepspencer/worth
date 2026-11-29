@@ -159,7 +159,7 @@ impl<S, E: Entity> InvariantRecordRead<'_, '_, S, E> {
         for authored in aspect
             .fields()
             .iter()
-            .filter(|field| !field.internal_presence())
+            .filter(|field| !field.root_presence())
         {
             let bound = installed(authored)?;
             if let Some(value) = bound

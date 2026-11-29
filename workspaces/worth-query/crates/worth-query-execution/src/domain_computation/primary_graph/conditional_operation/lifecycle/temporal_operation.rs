@@ -85,7 +85,9 @@ where
     LifecycleField::Binding: worth_query_installation::facade::ApplicationReadableScalarValueBinding<Value = LifecycleValue>,
     LifecycleValue: Clone + Send + Sync + 'static,
     Authorization: super::super::WorthQueryTemporalOperationAuthorization<Schema, ApplicationOperation, Input, Scope> + 'static,
-    DueField: super::super::operation_invocation::WorthQueryTemporalDueFieldWriter<Schema, IntentEntity>,
+    RevisionField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<ApplicationOperation>,
+    LifecycleField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<ApplicationOperation>,
+    DueField: super::super::operation_invocation::WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, ApplicationOperation>,
 {
     fn handoff_to_home(
         &mut self,

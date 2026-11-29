@@ -73,7 +73,9 @@ pub struct Decision {
 worth_query_structured_value_binding!(pub InputBinding for Edit { identity: "maintained-catalog.authoring.input.v1" });
 worth_query_structured_value_binding!(pub ResultBinding for Changed { identity: "maintained-catalog.authoring.result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for Denial { identity: "maintained-catalog.authoring.denial.v1" });
-worth_query_operation!(pub AuthorCatalog for Catalog, input InputBinding);
+worth_query_operation!(pub AuthorCatalog for Catalog, input InputBinding;
+    writes [ItemEnabled, DirectoryNote]
+);
 worth_query_decl::facade::worth_query_operation_links!(AuthorCatalog => [catalog_authorization::DirectoryParent<Directory>]);
 worth_query_operation_reads!(AuthorCatalog => [Directory,Item,Contains,BoxGrant,GrantResource]);
 worth_query_operation_creates!(AuthorCatalog => [Directory, Item]);

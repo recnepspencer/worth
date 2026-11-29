@@ -14,7 +14,6 @@ mod lifecycle_facts;
 pub(crate) mod notify_death;
 pub(crate) mod open_estate_case;
 mod progression_failure;
-mod projection_denial;
 pub(crate) mod recognize_executor;
 mod recovery;
 mod recovery_types;
@@ -29,24 +28,21 @@ pub use delegation::{
     BankRevocationCaptureFailure, BankRevocationCommand, BankRevocationPreparation,
 };
 pub use denial::{
-    BankEstateIdempotencyResolutionDenial, BankEstateLifecycleProjectionDenial,
-    BankEstateOperationProjectionDenial, BankEstateProgressionDenial, BankRecoveryDenial,
-    BankRecoveryDenialKind,
+    BankEstateLifecycleProjectionDenial, BankEstateOperationProjectionDenial,
+    BankEstateProgressionDenial, WorthQueryRecoveryHandleDenial,
+    WorthQueryRecoveryHandleDenialKind,
 };
 pub use disburse_estate::BankEstateDisbursementProjectionDenial;
 pub use elevation_lifecycle::{
     BankApprovedEstateElevation, BankEstateElevationApprovalOutcome,
     BankEstateElevationCloseOutcome, BankEstateElevationClosureKind,
-    BankEstateElevationRequestOutcome, BankEstateMandatoryReview,
-    BankEstateMandatoryReviewOutcome, BankRequestedEstateElevation, BankReviewedEstateElevation,
+    BankEstateElevationRequestOutcome, BankEstateMandatoryReview, BankEstateMandatoryReviewOutcome,
+    BankRequestedEstateElevation, BankReviewedEstateElevation,
 };
 pub use freeze_account::BankEstateFreezeProjectionDenial;
 pub use notify_death::BankDeathNotificationProjectionDenial;
 pub use open_estate_case::BankEstateCaseOpeningProjectionDenial;
 pub use progression_failure::BankEstateProgressionFailure;
-pub use projection_denial::{
-    BankInvariantDecisionPlanDenial, BankInvariantProjectionTraversalDenial,
-};
 pub use recognize_executor::BankExecutorRecognitionProjectionDenial;
 pub use recovery_types::{
     BankCommitRecoveryHandle, BankRecoveryClaimStatus, BankRecoveryDisposalDenial,
@@ -56,3 +52,4 @@ pub use recovery_types::{
     BankRecoverySupportTruth, BankRecoveryTransitionDenial, BankRecoveryTransitionReceipt,
 };
 pub use release_estate::BankEstateReleaseProjectionDenial;
+pub use worth_query_host::facade::primary_graph::WorthQueryInvariantDecisionPlanDenial;

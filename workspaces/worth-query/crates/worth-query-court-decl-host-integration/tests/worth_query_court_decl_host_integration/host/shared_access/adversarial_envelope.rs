@@ -245,7 +245,7 @@ fn assert_envelope_budget_refuses_and_allows(
     let observed = Arc::new(AtomicUsize::new(usize::MAX));
     let oversized_with_envelope = BoundedQueryPayload::fixed(200, Arc::clone(&observed));
     assert!(oversized_with_envelope.body_len <= max_frame_bytes as usize);
-    assert_eq!(
+    assert!(matches!(
         alice.send_query::<SharedProjectSchema, EnvelopeBudgetProgram>(
             &ProjectId::project1(),
             &oversized_with_envelope,
@@ -253,13 +253,13 @@ fn assert_envelope_budget_refuses_and_allows(
         Err(SharedAccessDenial::BudgetRefused(
             BudgetRefusalReason::RequestLimitExceeded
         ))
-    );
+    ));
     let remaining = observed.load(Ordering::SeqCst);
     assert!(
         remaining > 0 && remaining < oversized_with_envelope.body_len,
         "single request writer must deduct envelope overhead before query encoding (remaining={remaining})"
     );
-    assert_eq!(
+    assert!(matches!(
         alice.send_watch_open::<SharedProjectSchema, EnvelopeBudgetProgram>(
             &ProjectId::project1(),
             &oversized_with_envelope,
@@ -267,7 +267,7 @@ fn assert_envelope_budget_refuses_and_allows(
         Err(SharedAccessDenial::BudgetRefused(
             BudgetRefusalReason::RequestLimitExceeded
         ))
-    );
+    ));
     assert_eq!(server.active_watch_count(), 0);
 
     let fits = BoundedQueryPayload::fixed(32, Arc::new(AtomicUsize::new(0)));
@@ -321,7 +321,7 @@ fn assert_exact_257_byte_capacity_ceiling(
     );
 
     let overflow_258 = BoundedQueryPayload::fill_remaining(true);
-    assert_eq!(
+    assert!(matches!(
         client.send_query::<SharedProjectSchema, EnvelopeBudgetProgram>(
             &ProjectId::project1(),
             &overflow_258,
@@ -329,7 +329,7 @@ fn assert_exact_257_byte_capacity_ceiling(
         Err(SharedAccessDenial::BudgetRefused(
             BudgetRefusalReason::RequestLimitExceeded
         ))
-    );
+    ));
     assert!(
         overflow_258.observed_capacity.load(Ordering::SeqCst) <= 257,
         "258th-byte refusal must not grow capacity past 257 (got {})",

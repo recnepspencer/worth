@@ -1,7 +1,5 @@
 //! Exact typed refusal topology for shared access and remote transport.
 
-use std::fmt;
-
 /// Why remote authentication failed before touching Home data.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub enum AuthenticationRefusalReason {
@@ -56,7 +54,7 @@ pub enum WatchRefusalReason {
 }
 
 /// Complete typed refusal surface for shared scope access and remote transport.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Debug)]
 pub enum SharedAccessDenial {
     AuthenticationRefused(AuthenticationRefusalReason),
     AuthorizationRefused(AuthorizationRefusalReason),
@@ -68,6 +66,8 @@ pub enum SharedAccessDenial {
     InvalidGrantIdentifier,
     InvalidAuthConfiguration,
     GrantMutationRefused(String),
+    GrantMutationStopped(worth_query_execution::facade::application_contribution::WorthQueryAdvancementDenial),
+    GrantMutationAdmission(Box<worth_query_publication::facade::application_entry::WorthQueryApplicationRequestMutationDenial>),
     HostUnavailable,
     TransportIo(String),
 }
@@ -118,7 +118,9 @@ impl SharedAccessDenial {
             Self::DirectoryHomeRequired => (601, 0, 0),
             Self::InvalidGrantIdentifier => (602, 0, 0),
             Self::InvalidAuthConfiguration => (603, 0, 0),
-            Self::GrantMutationRefused(_) => (604, 0, 0),
+            Self::GrantMutationRefused(_)
+            | Self::GrantMutationStopped(_)
+            | Self::GrantMutationAdmission(_) => (604, 0, 0),
             Self::HostUnavailable => (605, 0, 0),
             Self::TransportIo(_) => (606, 0, 0),
             Self::NonLoopbackAddressRefused => (607, 0, 0),
@@ -181,10 +183,21 @@ impl SharedAccessDenial {
     }
 }
 
-impl fmt::Display for SharedAccessDenial {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "shared access denied: {self:?}")
+worth_query_admission::query_denial_report!(
+    SharedAccessDenial, "query.host.shared_access", "Shared access was refused.",
+    match {
+        Self::GrantMutationStopped(cause) => (from cause),
+        Self::GrantMutationAdmission(cause) => (from cause.as_ref()),
+        Self::AuthenticationRefused(AuthenticationRefusalReason::StaleIncarnation) => (Conflict),
+        Self::AuthenticationRefused(AuthenticationRefusalReason::TokenExpired) => (
+            Authorization, worth_execution::report::Disposition::Retry(worth_execution::report::RetryHint::WithFreshAuthority)
+        ),
+        Self::AuthorizationRefused(AuthorizationRefusalReason::ScopeNotFound) => (NotFound),
+        Self::AuthenticationRefused(_) | Self::AuthorizationRefused(_) | Self::NonLoopbackAddressRefused => (Authorization),
+        Self::InvalidGrantIdentifier | Self::DirectoryHomeRequired | Self::ProtocolRefused(_) => (InvalidInput),
+        Self::InvalidAuthConfiguration => (Defect),
+        Self::BudgetRefused(_) => (Exhausted),
+        Self::WatchRefused(_) | Self::HostUnavailable | Self::TransportIo(_) => (Unavailable, worth_execution::report::Disposition::Retry(worth_execution::report::RetryHint::AfterBackoff)),
+        Self::GrantMutationRefused(_) => (Invariant),
     }
-}
-
-impl std::error::Error for SharedAccessDenial {}
+);

@@ -17,7 +17,9 @@ pub struct Denied;
 worth_query_structured_value_binding!(pub InputBinding for Input { identity: "canonical-transition.edit.input.v1" });
 worth_query_structured_value_binding!(pub ResultBinding for Edited { identity: "canonical-transition.edit.result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for Denied { identity: "canonical-transition.edit.denial.v1" });
-worth_query_operation!(pub Edit for CanonicalSchema, input InputBinding);
+worth_query_operation!(pub Edit for CanonicalSchema, input InputBinding;
+    writes [DocumentValueField]
+);
 
 pub struct EditBinding;
 impl ApplicationMutationAdmissionBinding<CanonicalSchema> for EditBinding {

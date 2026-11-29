@@ -169,3 +169,5 @@ pub struct ShipDecision {
     pub target: WorthQueryInvariantMutationTarget<StockSchema, Lot>,
     pub remaining: u64,
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<ShipLotOp> for Quantity {}

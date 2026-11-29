@@ -48,7 +48,7 @@ where
     LifecycleField::Binding: ApplicationReadableScalarValueBinding<Value = LifecycleValue>,
     LifecycleValue: Clone,
     Authorization: WorthQueryTemporalOperationAuthorization<Schema, Operation, Input, Scope>,
-    DueField: WorthQueryTemporalDueFieldWriter<Schema, IntentEntity>,
+    DueField: WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, Operation>,
 {
     pub(in crate::domain_computation::primary_graph::conditional_operation) fn admit_current_projection<Principal, PrincipalIdentity, Clock>(
         &self,

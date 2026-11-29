@@ -5,7 +5,7 @@ use super::{ErasedCandidate, ErasedObserved, FragmentDenial};
 use std::collections::BTreeMap;
 use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::application_schema::fragment::{
-    AspectDefinition, GroupDefinition, RelationDefinition,
+    AspectDefinition, GroupDefinition, RecordFieldDefinition, RelationDefinition,
 };
 
 pub struct Reading<'a, Port: ?Sized = dyn AdmittedReadPort + 'a> {
@@ -62,6 +62,12 @@ pub trait AdmittedReadPort: ReadPort {
     ) -> Result<WorthQueryInvariantMutationTarget<(), ()>, FragmentDenial>;
 }
 pub trait WritePort {
+    fn edit(
+        &mut self,
+        target: &ErasedCandidate,
+        aspect: &AspectDefinition,
+        changes: Vec<(&RecordFieldDefinition, Option<AspectValue>)>,
+    ) -> Result<(), FragmentDenial>;
     fn case_record(
         &mut self,
         target: &ErasedCandidate,

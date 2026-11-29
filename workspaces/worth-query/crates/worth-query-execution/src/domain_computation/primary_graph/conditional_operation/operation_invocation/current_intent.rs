@@ -53,7 +53,7 @@ _execution: &worth_execution::ExecutionRequest<'_, '_>,
         RevisionValue: Clone,
         LifecycleField::Binding: ApplicationReadableScalarValueBinding<Value = LifecycleValue>,
         LifecycleValue: Clone,
-        DueField: super::WorthQueryTemporalDueFieldWriter<Schema, IntentEntity>,
+        DueField: super::WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, Operation>,
     {
         let _read_observation = super::super::read_observation::IntentReadObservation::enter();
         let intent = match reader.resolve_entity(self.identity_field, identity) {
@@ -116,7 +116,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
         RevisionValue: Clone,
         LifecycleField::Binding: ApplicationReadableScalarValueBinding<Value = LifecycleValue>,
         LifecycleValue: Clone,
-        DueField: super::WorthQueryTemporalDueFieldWriter<Schema, IntentEntity>,
+        DueField: super::WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, Operation>,
     {
         let _read_observation = super::super::read_observation::IntentReadObservation::enter();
         let identity_value = IdentityField::Binding::decode(record_identity)

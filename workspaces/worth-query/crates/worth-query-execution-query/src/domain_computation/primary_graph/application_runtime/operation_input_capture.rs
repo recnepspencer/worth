@@ -44,12 +44,7 @@ impl WorthQueryOperationInputCaptureDenial {
         }
     }
 }
-impl std::fmt::Display for WorthQueryOperationInputCaptureDenial {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "operation input capture refused: {self:?}")
-    }
-}
-impl std::error::Error for WorthQueryOperationInputCaptureDenial {}
+
 struct FrozenInput<Value> {
     payload: ExecutionArray<Value>,
 }
@@ -86,3 +81,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         Ok(encoded)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryOperationInputCaptureDenial, "query.operation.capture", "The operation input could not be captured.",
+    match {
+        Self::Execution(cause) => (from cause),
+        Self::Allocation(cause) => (from cause),
+        Self::Encoding(_) => (InvalidInput),
+    }
+);

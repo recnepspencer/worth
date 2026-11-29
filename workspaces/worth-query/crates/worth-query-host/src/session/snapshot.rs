@@ -166,6 +166,6 @@ impl<'home, Schema: ApplicationSchema, Program>
         WorthQueryPublishedApplicationResult<QueryMarker<Schema, Intent>, Intent::Row>,
         WorthQueryApplicationRequestQueryDenial,
     > {
-        intent.execute_at_in_session(self.session, &self.observation)
+        intent.execute_in_session(self.session, Some(&self.observation), None, None)
     }
 }

@@ -9,7 +9,9 @@ use worth_query_decl::facade::{
 
 use super::*;
 
-worth_query_operation!(pub EditPlanar for Schema: TopologySchemaBinding, input PlanarMutationInputBinding);
+worth_query_operation!(pub EditPlanar for Schema: TopologySchemaBinding, input PlanarMutationInputBinding;
+    writes [PositionY, Length]
+);
 worth_query_operation_reads!(EditPlanar => [Body, PlanarSuccessor]);
 
 worth_query_operation_creates!(EditPlanar => [Body]);

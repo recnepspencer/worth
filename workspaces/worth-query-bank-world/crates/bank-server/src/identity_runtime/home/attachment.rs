@@ -81,7 +81,7 @@ impl std::fmt::Debug for BankHomeOpenRefused {
 }
 impl std::fmt::Display for BankHomeOpenRefused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Bank Home opening refused: {self:?}")
+        f.write_str("The Bank Home could not open.")
     }
 }
 impl std::error::Error for BankHomeOpenRefused {}

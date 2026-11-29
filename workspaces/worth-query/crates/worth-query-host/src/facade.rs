@@ -3,7 +3,7 @@
 //! Start with the unified application facade:
 //! - Open or reopen a persistent Home in one call via [`WorthQueryApplicationHome::open_directory`]
 //!   with [`WorthQueryHomeConfig::desktop_default`], check [`WorthQueryApplicationHome::open_disposition`],
-//!   and retire cleanly with [`WorthQueryApplicationHome::close_clean`].
+//!   and retire with [`WorthQueryApplicationHome::close`].
 //! - Create a reusable session via [`WorthQueryApplicationHome::session`] (`home.session(me)`)
 //!   with bounded defaults (`DEFAULT_HOST_EXECUTION_POLICY`) and run actions (`session.run(..)`),
 //!   typed queries (`session.query(..)`), live subscriptions ([`WorthQueryTypedLiveSubscription`]),
@@ -242,6 +242,10 @@
 //!         .correlate()?.accept()?.execute(scope)
 //! }
 //! ```
+pub use worth_execution::report::{
+    DenialClass, DiagnosticDetail, Disposition, OperatorReport, ReportCode, ReportProjection,
+    Reportable, RetryHint,
+};
 pub use worth_query_admission::facade as admission;
 pub use worth_query_declaration::facade as declaration;
 pub use worth_query_declaration::{
@@ -279,7 +283,7 @@ pub use crate::application_home::{
     WorthQueryApplicationHomeOpenRefused, WorthQueryApplicationHomeOpenRefusedPhase,
     WorthQueryApplicationHomeOpeningCloseRefused, WorthQueryApplicationHomeOpeningClosed,
     WorthQueryApplicationHomeRequest, WorthQueryApplicationHomeTransitionRequired,
-    WorthQueryDirectoryOpenDenial, WorthQueryDirectoryOpenRetired,
+    WorthQueryDirectoryOpenDenial, WorthQueryDirectoryOpenRetired, WorthQueryHomeCloseOptions,
     WorthQueryHomeClosePolicyRefused, WorthQueryHomeConfig, WorthQueryHomeOpenDisposition,
     WorthQueryHomeProgramTransition, WorthQueryHomeProgramTransitionDenial,
     WorthQueryHomeProgramTransitionOpenPhase, WorthQueryHomeProgramTransitionOpenRefused,
@@ -337,7 +341,7 @@ pub use worth_query_installation::facade::{
 };
 pub use worth_query_installation::worth_query_conditional_node;
 pub use worth_query_macros::*;
-pub use worth_query_publication::facade as publication;
+pub mod publication;
 pub use worth_query_publication::facade::application_entry;
 pub use writeback::QueryTruthWritebackAuthority;
 /// Relational data for a Home transition author, without owner authority.
@@ -368,6 +372,7 @@ pub use crate::source_custody::{
     WorthQuerySourceCustodyPhase, WorthQuerySourceCustodyStep, WorthQuerySourceCustodyWithdrawal,
 };
 pub mod temporal_contribution;
+pub mod world_management;
 pub use worth_foundational::facade::{CanonicalDigestId, DurableOwnerFamily};
 /// Typed refusal from fresh authored-program installation before Home service.
 pub use worth_query_execution::facade::application_home_integration::QueryHomeSignalProgramPreparationDenial;
@@ -386,7 +391,6 @@ pub use worth_runtime_bridge::facade::{
     BridgeRuntimePosture, BridgeStandardDiagnosticsExplanation,
 };
 pub use worth_runtime_world::facade::RuntimeWorldExecutionPlacement;
-
 pub use worth_query_execution::facade::application_home_integration::{
     WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial,
 };

@@ -3,8 +3,8 @@
 //! advancement, every step admitting the read and metadata capabilities afresh
 //! for the request's principal. Nothing here widens disclosure: the SubjectRead
 //! keeps its own governance and the history metadata contract its own.
-use super::governance::QueryGovernance;
 use super::super::{WorthQueryApplicationRequest, WorthQueryGovernedReadAccess};
+use super::governance::QueryGovernance;
 use super::*;
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityRequest,
@@ -269,3 +269,12 @@ impl<'application, Schema: ApplicationSchema> HistoryReader<'application, '_, '_
             .map_err(WorthQueryGovernedHistoryDenial::Request)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryGovernedHistoryDenial, "query.request.history", "The governed history could not be read.",
+    match {
+        Self::Request(cause) => (from cause),
+        Self::History(cause) => (from cause),
+        Self::Installation(_) => (Defect),
+    }
+);

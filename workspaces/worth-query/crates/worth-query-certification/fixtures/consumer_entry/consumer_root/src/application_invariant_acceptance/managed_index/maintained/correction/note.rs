@@ -33,7 +33,9 @@ pub enum Denial {
 worth_query_structured_value_binding!(pub InputBinding for Input { identity: "maintained-catalog.recorded-note.input.v1" });
 worth_query_structured_value_binding!(pub ResultBinding for Changed { identity: "maintained-catalog.recorded-note.result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for Denial { identity: "maintained-catalog.recorded-note.denial.v1" });
-worth_query_operation!(pub WriteNote for Catalog, input InputBinding);
+worth_query_operation!(pub WriteNote for Catalog, input InputBinding;
+    writes [DirectoryNote]
+);
 worth_query_operation_reads!(WriteNote => [Directory,Starts,Ends]);
 
 fn scope(input: &Input) -> String {

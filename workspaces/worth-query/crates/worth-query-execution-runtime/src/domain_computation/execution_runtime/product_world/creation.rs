@@ -28,6 +28,7 @@ pub enum WorthQueryProductBranchCreationDenial {
     CoordinationUnavailable,
     ProgramSupportUnavailable,
     World(RuntimeWorldServiceDenial<RuntimeWorldBranchAdmissionDenial>),
+    RetainedSource(worth_runtime_world::facade::RuntimeWorldRetainedBranchAdmissionDenial),
 }
 
 impl WorthQueryProductRuntime {
@@ -100,6 +101,57 @@ impl WorthQueryProductRuntime {
             ),
         }
         .map_err(WorthQueryProductBranchCreationDenial::World)?;
+        Ok(self.complete_branch_creation(
+            source.observation(),
+            outcome,
+            reservation,
+            output_lineage.as_deref(),
+        ))
+    }
+
+    /// Compose Query activation and lineage around the original World retained fork.
+    #[doc(hidden)]
+    pub fn create_retained_product_branch(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        source: &worth_runtime_world::facade::ProductBranchObservation,
+        program: Option<&ApplicationProgramRevision>,
+        intent: ProductBranchCreationIntent,
+        cancellation: &RuntimeWorldCancellationToken,
+        output_lineage: &dyn crate::ports::ForkLineagePort,
+    ) -> Result<WorthQueryProductBranchCreationOutcome, WorthQueryProductBranchCreationDenial> {
+        use worth_runtime_world::facade::RuntimeWorldRetainedBranchAdmissionDenial as RetainedDenial;
+        use WorthQueryProductBranchCreationDenial as Denial;
+        let world = &self.fields().owner;
+        let branch = world.branch_port();
+        let admitted = branch
+            .admit_retained_branch_source_with_request(execution, source)
+            .map_err(Denial::RetainedSource)?;
+        if !world.owns_memory_world() {
+            return Err(Denial::RetainedSource(RetainedDenial::Branch(
+                RuntimeWorldServiceDenial::Denied(
+                    RuntimeWorldBranchAdmissionDenial::HomeCreationRequestRequired,
+                ),
+            )));
+        }
+        let reservation = self
+            .fields()
+            .activations
+            .reserve_for_source_program(program)
+            .map_err(Denial::Activation)?;
+        let outcome = branch
+            .create_product_branch_from_retained_source(execution, admitted, intent, cancellation)
+            .map_err(Denial::World)?;
+        Ok(self.complete_branch_creation(source, outcome, Some(reservation), Some(output_lineage)))
+    }
+
+    fn complete_branch_creation(
+        &self,
+        source: &worth_runtime_world::facade::ProductBranchObservation,
+        outcome: RuntimeWorldBranchCreationOutcome,
+        reservation: Option<super::activation::registry::WorthQueryProductActivationReservation>,
+        output_lineage: Option<&dyn crate::ports::ForkLineagePort>,
+    ) -> WorthQueryProductBranchCreationOutcome {
         if matches!(
             &outcome,
             RuntimeWorldBranchCreationOutcome::Performed(_)
@@ -107,7 +159,7 @@ impl WorthQueryProductRuntime {
         ) {
             super::published_effect::record();
         }
-        Ok(match outcome {
+        match outcome {
             RuntimeWorldBranchCreationOutcome::NoEffect(actual) => {
                 WorthQueryProductBranchCreationOutcome::NoEffect(
                     WorthQueryProductBranchCreationNoEffect::from_world(actual),
@@ -119,10 +171,10 @@ impl WorthQueryProductRuntime {
                 )
             }
             RuntimeWorldBranchCreationOutcome::Performed(observation) => {
-                if let Some(reservation) = reservation.take() {
+                if let Some(reservation) = reservation {
                     reservation.commit(&observation);
-                    if let Some(lineage) = output_lineage.take() {
-                        lineage.register_fork(source.observation(), &observation);
+                    if let Some(lineage) = output_lineage {
+                        lineage.register_fork(source, &observation);
                     }
                 }
                 WorthQueryProductBranchCreationOutcome::Performed(observation)
@@ -135,7 +187,7 @@ impl WorthQueryProductRuntime {
                 );
                 WorthQueryProductBranchCreationOutcome::ProductUnpublished(recovery)
             }
-        })
+        }
     }
 }
 
@@ -174,6 +226,11 @@ worth_query_admission::query_denial_report!(WorthQueryProductBranchCreationDenia
             Unavailable,
             "Product branch creation: program support unavailable.",
         ),
+        Self::RetainedSource(cause) => description!(
+            "query.runtime.product_branch_creation.retained_source",
+            from cause,
+            "World refused the retained branch source.",
+        ),
         Self::World(cause) => worth_query_admission::integration::denial_report::DenialDescription::from_cause(
             worth_execution::report::ReportCode::new("query.runtime.product_branch_creation.world").expect("static report code"),
             "World refused product branch creation.",
@@ -186,6 +243,7 @@ impl std::error::Error for WorthQueryProductBranchCreationDenial {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::World(cause) => Some(cause),
+            Self::RetainedSource(cause) => Some(cause),
             Self::Activation(cause) => Some(cause),
             Self::CoordinationFunding(cause) => Some(cause),
             Self::ProgramSource(..) => None,

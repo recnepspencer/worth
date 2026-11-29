@@ -247,3 +247,5 @@ impl From<QueryOriginalOperationRecord> for QueryObligationRecord {
         Self::OriginalOperation(record)
     }
 }
+
+mod denial_report;

@@ -102,3 +102,5 @@ impl OperationHandler<IdentityExecutionSchema, LabelBinding> for LabelHandler {
         }
     }
 }
+
+impl worth_query_declaration::facade::application_schema::OperationWrites<EditLabel> for AccountLabel {}

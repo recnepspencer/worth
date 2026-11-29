@@ -222,10 +222,23 @@ pub enum WorthQueryWorkflowRuntimeBindingDenial {
     ConflictingVocabularyCoverage,
 }
 
-impl std::fmt::Display for WorthQueryWorkflowRuntimeBindingDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "workflow runtime binding denied: {self:?}")
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowRuntimeBindingDenial, "query.workflow.runtime_binding", "The runtime could not bind the workflow.",
+    match {
+        Self::DurableStateAdmission(cause) => (from cause),
+        Self::SigningOwner(cause) => (from cause),
+        Self::ForeignSchema | Self::ForeignRuntime | Self::ForeignProgram |
+        Self::ForeignAuthenticationOwner => (Authorization),
+        Self::StaleIncarnation => (Conflict, worth_execution::report::Disposition::Retry(worth_execution::report::RetryHint::WithFreshAuthority)),
+        Self::RuntimeKeepaliveRetained => (Conflict, worth_execution::report::Disposition::Retry(worth_execution::report::RetryHint::AfterBackoff)),
+        Self::WorkflowSpecNotRetained => (NotFound),
+        Self::AlreadySupported | Self::ConflictingVocabularyCoverage => (Conflict),
     }
-}
+);
 
-impl std::error::Error for WorthQueryWorkflowRuntimeBindingDenial {}
+worth_query_admission::query_denial_report!(
+    impl [S: ApplicationSchema + 'static, T: ApplicationWorkflowSpec<Schema = S> + 'static, P: 'static]
+    WorthQueryWorkflowRuntimeBindingRefusal<S, T, P>,
+    "query.workflow.runtime_binding_refused", "The original workflow binding remains with its owner.",
+    match { Self { denial, .. } => (from denial) }
+);

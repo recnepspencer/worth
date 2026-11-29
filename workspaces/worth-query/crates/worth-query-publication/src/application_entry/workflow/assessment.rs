@@ -74,18 +74,6 @@ impl WorthQueryWorkflowAssessmentDemandPreparationDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryWorkflowAssessmentDemandPreparationDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "workflow assessment demand denied: {:?}",
-            self.kind
-        )
-    }
-}
-
-impl std::error::Error for WorthQueryWorkflowAssessmentDemandPreparationDenial {}
-
 /// A demand for the assessment a workflow instance awaits. `start` admits it.
 pub struct WorthQueryWorkflowAssessmentDemandRequest<
     'application,
@@ -121,10 +109,12 @@ where
     Demand: WorthQueryApplicationOutputDemand<Schema>,
 {
     pub(super) fn new(
-        application: &'application worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-        principal: &'principal worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal<Schema>,
-        scope: &'scope worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
-        branch: worth_query_execution::facade::product::WorthQueryProductBranch,
+        request: &crate::application_entry::WorthQueryApplicationRequest<
+            'application,
+            'principal,
+            'scope,
+            Schema,
+        >,
         workflow: WorthQueryWorkflowVocabulary<'application, Schema, Spec>,
         required: RequiredWorkflowAssessment,
         demand: Demand,
@@ -133,16 +123,10 @@ where
             return Err(WorthQueryWorkflowAssessmentDemandPreparationDenial::contract_mismatch());
         }
         Ok(Self {
-            branch,
+            branch: request.branch,
             required,
             workflow,
-            demand: WorthQueryApplicationOutputDemandRequest::new(
-                application,
-                principal,
-                scope,
-                branch,
-                demand,
-            ),
+            demand: request.demand(demand),
         })
     }
 
@@ -338,3 +322,13 @@ use advancement::advance_assessment_in_advancement;
 
 mod advanced;
 pub use advanced::{WorthQueryAdvancedAssessmentObservation, WorthQueryAdvancedAssessmentRequest};
+
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowAssessmentDemandPreparationDenialKind, "query.workflow.assessment", "The workflow assessment demand could not be prepared.",
+    match {
+        Self::NotAwaitingAssessment | Self::RequirementMismatch => (Conflict),
+        Self::ContractMismatch => (InvalidInput),
+    }
+);
+
+worth_query_admission::query_denial_report!(WorthQueryWorkflowAssessmentDemandPreparationDenial, forwarding kind);

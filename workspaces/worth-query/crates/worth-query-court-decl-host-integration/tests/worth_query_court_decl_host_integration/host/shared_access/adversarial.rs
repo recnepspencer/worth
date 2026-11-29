@@ -74,12 +74,12 @@ fn open_exclusive_directory_home(
         true,
     )
     .expect("memory home opens");
-    assert_eq!(
+    assert!(matches!(
         mem_home
             .serve_remote("127.0.0.1:0".parse().unwrap(), make_auth_config())
             .err(),
         Some(SharedAccessDenial::DirectoryHomeRequired)
-    );
+    ));
     drop(mem_home);
 
     let home = open_shared_home(
@@ -121,15 +121,15 @@ fn assert_framing_rejections(
     huge_header[8..12].copy_from_slice(&(u32::MAX - 1).to_be_bytes());
     raw_client.write_raw_bytes(&huge_header).unwrap();
     assert!(server.serve_once(Duration::from_secs(5)).unwrap());
-    assert_eq!(
+    assert!(matches!(
         raw_client.read_refusal_frame(),
         Ok(SharedAccessDenial::ProtocolRefused(
             ProtocolRefusalReason::FrameTooLarge {
-                requested: u32::MAX - 1,
+                requested,
                 maximum: 2048,
             }
-        ))
-    );
+        )) if requested == u32::MAX - 1
+    ));
 
     let bad_magic = server.handle_frame(b"NOPE\x01\x01\x00\x00\x00\x00\x00\x00");
     assert_eq!(&bad_magic[0..6], b"WQS1\x01\xFF");
@@ -157,10 +157,10 @@ fn assert_auth_rejections(
             )
             .unwrap();
         assert!(server.serve_once(Duration::from_secs(5)).unwrap());
-        assert_eq!(
+        assert!(matches!(
             client.recv_query::<SharedProjectSchema, SharedProjectProgram>(),
-            Err(SharedAccessDenial::AuthenticationRefused(expected_reason))
-        );
+            Err(SharedAccessDenial::AuthenticationRefused(reason)) if reason == expected_reason
+        ));
     }
 }
 
@@ -245,7 +245,7 @@ fn assert_watch_budget_and_owner_isolation(
         )
         .unwrap();
     assert!(server.serve_once(Duration::from_secs(5)).unwrap());
-    assert_eq!(
+    assert!(matches!(
         c_bob
             .recv_watch_open::<SharedProjectSchema, SharedProjectProgram>()
             .err(),
@@ -255,19 +255,22 @@ fn assert_watch_budget_and_owner_isolation(
                 maximum: 1,
             }
         ))
-    );
+    ));
 
     alice_watch.set_auth_token(bob_tok);
     alice_watch.send_poll().unwrap();
     assert!(server.serve_once(Duration::from_secs(5)).unwrap());
-    assert_eq!(
+    assert!(matches!(
         alice_watch.recv_poll(),
         Err(SharedAccessDenial::WatchRefused(
             WatchRefusalReason::WatchNotFound
         ))
-    );
+    ));
     alice_watch.set_auth_token(alice_tok);
     alice_watch.send_poll().unwrap();
     assert!(server.serve_once(Duration::from_secs(5)).unwrap());
-    assert_eq!(alice_watch.recv_poll(), Ok(RemoteWatchPollOutcome::Pending));
+    assert_eq!(
+        (alice_watch.recv_poll()).unwrap(),
+        RemoteWatchPollOutcome::Pending
+    );
 }

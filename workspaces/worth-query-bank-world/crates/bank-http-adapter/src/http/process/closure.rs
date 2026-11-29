@@ -4,6 +4,7 @@
 )]
 //! Process failures retain the genuine listener, mutation or Home close owner.
 use std::sync::Arc;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 
 use crate::{
     AuthentikBankIdentity, BankHttpMutationContinuation, BankHttpServer, BankHttpServerClose,
@@ -72,7 +73,7 @@ pub(super) async fn finish(
         .primary_graph()
         .installed_execution_policy()
         .unwrap_or(worth_query_host::facade::DEFAULT_HOST_EXECUTION_POLICY);
-    home.close_with_policy_in_scope(policy, scope)
+    home.close_with(WorthQueryHomeCloseOptions::in_scope(policy, scope))
         .map_err(BankHttpProcessCloseRefused::Home)?
         .reclaim();
     Ok(())
@@ -94,7 +95,7 @@ impl std::fmt::Display for BankHttpProcessCloseRefused {
             }
             Self::IdentityInUse(_) => f.write_str("Bank Home still has an HTTP identity borrower"),
             Self::Memory(_) => f.write_str("Bank process requires an owned Directory Home"),
-            Self::Home(refusal) => write!(f, "Bank Home close refused: {refusal:?}"),
+            Self::Home(refusal) => write!(f, "Bank Home close refused. {refusal}"),
         }
     }
 }

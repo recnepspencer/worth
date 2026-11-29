@@ -61,22 +61,6 @@ impl From<worth_query_execution::publication_boundary::discovery_currentness::Wo
     }
 }
 
-impl std::fmt::Display for WorthQueryPerformedMutationExecutionDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "performed mutation denied: {self:?}")
-    }
-}
-
-impl std::error::Error for WorthQueryPerformedMutationExecutionDenial {}
-
-impl std::fmt::Display for WorthQueryRequiredOutputPreparationDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "required output preparation denied: {self:?}")
-    }
-}
-
-impl std::error::Error for WorthQueryRequiredOutputPreparationDenial {}
-
 impl WorthQueryRequiredOutputPreparationDenial {
     pub(in crate::application_entry) fn advancement(
         cause: worth_query_execution::facade::application_contribution::WorthQueryAdvancementDenial,
@@ -92,13 +76,9 @@ impl WorthQueryRequiredOutputPreparationDenial {
         &mut self,
     ) -> Option<&mut worth_query_execution::facade::primary_graph::WorthQueryOutputDemandDenial>
     {
-        use crate::application_entry::{
-            WorthQueryApplicationOutputDemandDenial as Demand,
-        };
+        use crate::application_entry::WorthQueryApplicationOutputDemandDenial as Demand;
         match self {
-            Self::DemandExecution(cause)
-            | Self::Demand(Demand::Demand(cause))
-                => Some(cause),
+            Self::DemandExecution(cause) | Self::Demand(Demand::Demand(cause)) => Some(cause),
             _ => None,
         }
     }
@@ -122,3 +102,28 @@ impl WorthQueryRequiredOutputPreparationDenial {
 #[cfg(test)]
 #[path = "denial_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryRequiredOutputPreparationDenial, "query.request.output_preparation", "A required application output could not be prepared.",
+    match {
+        Self::SourceQuery(cause) => (from cause),
+        Self::ReadObservation(cause) => (from cause),
+        Self::DemandExecution(cause) => (from cause),
+        Self::Demand(cause) => (from cause),
+        Self::ForeignProgram => (Authorization),
+        Self::UndeclaredOutputRoot | Self::MissingPerformedDelivery | Self::MissingSource | Self::Closed => (NotFound),
+        Self::Dependencies(_) => (Conflict),
+        Self::Connection(_) => (InvalidInput),
+    }
+);
+
+worth_query_admission::query_denial_report!(
+    WorthQueryPerformedMutationExecutionDenial, "query.request.performed_mutation", "The performed mutation could not be prepared.",
+    match {
+        Self::Mutation(cause) => (from cause),
+        Self::ForeignProgram => (Authorization),
+        Self::UndeclaredOutputRoot => (NotFound),
+        Self::Connection(_) => (InvalidInput),
+        Self::Action(_) => (Defect),
+    }
+);

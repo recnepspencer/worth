@@ -15,7 +15,9 @@ use worth_query_execution::facade::primary_graph::{
     WorthQueryApplicationProjection, WorthQueryApprovedElevation,
 };
 use worth_query_publication::facade::{
-    application_entry::WorthQueryApplicationRequestQueryDenial,
+    application_entry::{
+        WorthQueryApplicationQueryRequest, WorthQueryApplicationRequestQueryDenial,
+    },
     domain_computation::WorthQueryPublishedApplicationResult,
 };
 
@@ -45,7 +47,7 @@ where
         WorthQueryPublishedApplicationResult<QueryMarker<Schema, Intent>, Intent::Row>,
         WorthQueryApplicationRequestQueryDenial,
     > {
-        intent.execute_in_session(self)
+        intent.execute_in_session(self, None, None, None)
     }
 
     /// Makes the managed index answering `intent` ready (rebuilding only a
@@ -85,11 +87,7 @@ where
         let scope = self.fresh_scope();
         let principal = self.call_principal();
         let request = self.request_as(&principal, &scope);
-        let query_req = request.query(intent);
-        let query_req = match self.settings.query_result_limit {
-            Some(limit) => query_req.limit_results(limit),
-            None => query_req,
-        };
+        let query_req = self.limit_query(request.query(intent));
         self.with_funded_advancement(&scope, |phase| {
             query_req.execute_governed_in_advancement(&phase, capability, operation, input)
         })
@@ -122,16 +120,24 @@ where
         let scope = self.fresh_scope();
         let principal = self.call_principal();
         let request = self.request_as(&principal, &scope);
-        let query_req = request.query(intent);
-        let query_req = match self.settings.query_result_limit {
-            Some(limit) => query_req.limit_results(limit),
-            None => query_req,
-        };
+        let query_req = self.limit_query(request.query(intent));
         self.with_funded_advancement(&scope, |phase| {
             query_req
                 .execute_approved_in_advancement(&phase, approved, capability, operation, input)
         })
         .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest)?
         .map(|published| published.into_rows())
+    }
+}
+
+impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Program> {
+    pub(super) fn limit_query<'home, 'principal, 'scope, Intent: ApplicationQueryIntent<Schema>>(
+        &self,
+        query: WorthQueryApplicationQueryRequest<'home, 'principal, 'scope, Schema, Intent>,
+    ) -> WorthQueryApplicationQueryRequest<'home, 'principal, 'scope, Schema, Intent> {
+        match self.settings.query_result_limit {
+            Some(limit) => query.limit_results(limit),
+            None => query,
+        }
     }
 }

@@ -117,3 +117,16 @@ fn denial(
         member: member.into(),
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryInvariantAggregateDenial, forwarding kind);
+worth_query_admission::query_denial_report!(
+    WorthQueryInvariantAggregateDenialKind, "query.invariant.aggregate", "The invariant aggregate could not be computed.",
+    match {
+        Self::ReadExecution(Ok(cause)) => (from cause),
+        Self::ReadExecution(Err(cause)) => (from cause),
+        Self::RelationNotInstalled | Self::FieldNotInstalled => (NotFound),
+        Self::ForeignIdentity => (Authorization),
+        Self::WorkBudgetExceeded | Self::ArithmeticOverflow | Self::SourceCountOverflow => (Exhausted),
+        Self::AmbiguousSourceRelation | Self::InvalidScalar => (Invariant),
+    }
+);

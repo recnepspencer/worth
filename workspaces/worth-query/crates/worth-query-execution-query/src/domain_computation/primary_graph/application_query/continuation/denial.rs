@@ -107,14 +107,39 @@ impl WorthQueryApplicationContinuationDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryApplicationContinuationDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "application-query continuation denied: {:?} ({})",
-            self.kind, self.subject
-        )
-    }
-}
+worth_query_admission::query_denial_report!(WorthQueryApplicationContinuationDenialKind, denial => {
+    use worth_query_admission::query_denial_description as describe;
+    use worth_execution::report::{Disposition, RetryHint};
+    let (class, disposition) = match denial {
+        Self::Content(cause) => return describe!("query.continuation_read", from cause, "Application query execution was refused."),
+        Self::ExecutionRequest(cause) => return describe!("query.continuation_read", from cause, "Application query execution was refused."),
+        Self::Authorization(cause) => return describe!("query.continuation_read", from cause, "Application query execution was refused."),
+        Self::Projection(cause) => return describe!("query.continuation_read", from cause, "Application query execution was refused."),
+        Self::ForeignPlan => (worth_execution::report::DenialClass::Authorization, Disposition::Reauthorize),
+        Self::StaleInstalledQuery | Self::StalePrincipal | Self::StaleScope | Self::ContinuationGenerationChanged => (worth_execution::report::DenialClass::Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
+        Self::Cancelled => (worth_execution::report::DenialClass::Cancelled, Disposition::Final),
+        Self::DeadlineExceeded => (worth_execution::report::DenialClass::DeadlineElapsed, Disposition::Final),
+        Self::RetentionCapacityExhausted | Self::RetentionIdentityExhausted | Self::SnapshotIdentityExhausted | Self::ResultLimitExceeded | Self::ResultBufferLimitExceeded | Self::WorkLimitExceeded => (worth_execution::report::DenialClass::Exhausted, Disposition::Final),
+        Self::CardinalityMismatch => (worth_execution::report::DenialClass::Defect, Disposition::Escalate),
+        Self::BasisUnavailable | Self::ExpiredBasis | Self::BasisReleaseFailed | Self::PredicateIndexUnavailable | Self::TraversalUnavailable | Self::ProjectionUnavailable | Self::ContinuationIndexUnavailable => (worth_execution::report::DenialClass::Unavailable, Disposition::Retry(RetryHint::AfterBackoff)),
+        Self::ContinuationBoundaryRejected | Self::ContinuationPageWidthInvalid => (worth_execution::report::DenialClass::InvalidInput, Disposition::CorrectInput),
+    };
+    worth_query_admission::integration::denial_report::DenialDescription::new(
+        describe!(@code "query.continuation_read"), class, "Application query execution was refused.",
+    ).with_disposition(disposition)
+}; denial => match denial {
+    Self::Content(cause) => Some(cause),
+    Self::ExecutionRequest(cause) => Some(cause),
+    Self::Authorization(cause) => Some(cause),
+    Self::Projection(cause) => Some(cause),
+    _ => None,
+});
 
-impl std::error::Error for WorthQueryApplicationContinuationDenial {}
+worth_query_admission::query_denial_report!(WorthQueryApplicationContinuationDenial, denial => {
+    use worth_query_admission::integration::denial_report::DenialDescription;
+    denial.authorization_denial().map_or_else(
+        || DenialDescription::forward(&denial.kind),
+        |cause| DenialDescription::forward(cause),
+    )
+}; denial => denial.authorization_denial().map(|cause| cause as &dyn std::error::Error)
+    .or(Some(&denial.kind)));

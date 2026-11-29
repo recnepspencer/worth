@@ -157,3 +157,5 @@ pub fn commit_same_record(
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     )
 }
+
+impl worth_query_declaration::facade::application_schema::OperationWrites<MultiFieldRetentionOperation> for AccountStatus {}

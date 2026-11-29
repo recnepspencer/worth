@@ -26,28 +26,18 @@ pub enum WorthQueryApplicationPreparationDenial {
     ProgramAdmissionIncomplete,
 }
 
-impl std::fmt::Display for WorthQueryApplicationPreparationDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "application preparation denied: {self:?}")
+worth_query_admission::query_denial_report!(
+    WorthQueryApplicationPreparationDenial, "query.application.preparation",
+    "The application could not be prepared.",
+    match {
+        Self::Contributions(cause) | Self::Graph(cause) | Self::InitialState(cause) |
+        Self::Publication(cause) => (from cause),
+        Self::ConditionalPublication(cause) => (from cause),
+        Self::Package(cause) => (InvalidInput; cause),
+        Self::Schema(cause) => (InvalidInput; cause),
+        Self::Program(cause) => (InvalidInput; cause),
+        Self::Admission(_) | Self::WorkflowAuthorityRequiresProgram => (Authorization),
+        Self::Runtime(_) | Self::ProgramAdmissionIncomplete => (Defect),
+        Self::ConditionalProgramMismatch => (InvalidInput),
     }
-}
-
-impl std::error::Error for WorthQueryApplicationPreparationDenial {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Package(error) => Some(error),
-            Self::Admission(_)
-            | Self::Runtime(_)
-            | Self::ConditionalProgramMismatch
-            | Self::ProgramAdmissionIncomplete => None,
-            Self::WorkflowAuthorityRequiresProgram => None,
-            Self::Schema(error) => Some(error),
-            Self::Contributions(error)
-            | Self::Graph(error)
-            | Self::InitialState(error)
-            | Self::Publication(error) => Some(error),
-            Self::ConditionalPublication(_) => None,
-            Self::Program(error) => Some(error),
-        }
-    }
-}
+);

@@ -1,6 +1,10 @@
 //! A real installed call fences World close before any service is sealed.
 use super::*;
 use std::sync::mpsc;
+use worth_query_host::facade::{
+    ApplicationHomeCloseDenial, RuntimeWorldCloseDenial, RuntimeWorldServiceDenial,
+    WorthQueryApplicationHomeClosePhase,
+};
 
 #[test]
 fn active_installed_call_refuses_before_world_seal_and_resumes_the_same_home() {
@@ -37,10 +41,13 @@ fn active_installed_call_refuses_before_world_seal_and_resumes_the_same_home() {
         .close(&execution)
         .err()
         .expect("an actual admitted call prevents World sealing");
-    // Host exposes this owner's typed denial through its existing diagnostic.
-    // Native sharing or Bridge retention has a different actual cause and
-    // cannot restore this pre-seal World posture.
-    assert_eq!(refused.detail(), "World(Denied(InFlightCriticalSection))");
+    assert_eq!(refused.phase(), WorthQueryApplicationHomeClosePhase::WorldAdmission);
+    assert!(matches!(
+        refused.directory_denial(),
+        Some(ApplicationHomeCloseDenial::World(RuntimeWorldServiceDenial::Denied(
+            RuntimeWorldCloseDenial::InFlightCriticalSection
+        )))
+    ));
     let home = refused
         .resume()
         .unwrap_or_else(|refused| panic!("same Home pre-seal resume: {refused:?}"));

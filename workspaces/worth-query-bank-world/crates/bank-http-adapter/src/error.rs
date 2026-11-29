@@ -19,7 +19,7 @@ pub enum AuthentikOidcAdapterBuildError {
 
 impl std::fmt::Display for AuthentikOidcAdapterBuildError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "Authentik OIDC adapter build failed: {self:?}")
+        formatter.write_str("The Authentik OIDC adapter could not be built.")
     }
 }
 
@@ -38,7 +38,7 @@ pub enum AuthentikOidcFlowError {
 
 impl std::fmt::Display for AuthentikOidcFlowError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "Authentik authorization flow failed: {self:?}")
+        formatter.write_str("The Authentik authorization flow failed.")
     }
 }
 

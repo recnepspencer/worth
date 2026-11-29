@@ -123,3 +123,23 @@ pub enum WorthQueryMutationCleanupFailureKind {
     AffinityInconsistent,
     CompletionInconsistent,
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryManagedRunCleanupFailureKind, "query.managed_run.cleanup",
+    "The managed run's cleanup could not complete.",
+    match {
+        Self::ProviderMemoryRetained | Self::QueueRelease(_) => (
+            Unavailable, worth_execution::report::Disposition::Retry(worth_execution::report::RetryHint::AfterBackoff)
+        ),
+        Self::BridgeFinalization(_) => (Indeterminate),
+    }
+);
+
+worth_query_admission::query_denial_report!(
+    WorthQueryMutationCleanupFailureKind, "query.mutation.cleanup",
+    "The mutation's cleanup could not complete.",
+    match {
+        Self::Native(cause) => (from cause),
+        Self::AffinityInconsistent | Self::CompletionInconsistent => (Defect),
+    }
+);

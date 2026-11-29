@@ -172,3 +172,19 @@ pub enum WorthQueryOperationAdvanceDenial {
 #[cfg(test)]
 #[path = "fixed_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryOperationAdvanceDenial, "query.operation.advance", "The operation could not advance.",
+    match {
+        Self::Original(cause) => (from cause),
+        Self::Execution(cause) => (from cause),
+        Self::Mutation(cause) => (from cause),
+        Self::Recovery(cause) => (from cause),
+        Self::Outputs(cause) => (from cause),
+        Self::Observation(cause) => (from cause),
+        Self::FreshRequestMismatch => (Authorization),
+        Self::NativeTerminal => (Conflict),
+        Self::Program(_) | Self::RecoveryCarrierUnavailable => (Unavailable),
+        Self::Action(_) => (Defect),
+    }
+);

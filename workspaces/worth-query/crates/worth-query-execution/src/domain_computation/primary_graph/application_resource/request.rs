@@ -24,6 +24,7 @@ pub use inspection::{
     WorthQueryResourceCleanupDetail, WorthQueryResourceState, WorthQueryResourceWritebackDenial,
 };
 use std::sync::Arc;
+use worth_execution::ExecutionResourceLease;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
 };
@@ -41,6 +42,7 @@ pub struct WorthQueryApplicationResourcesRequest<'application, 'principal, 'requ
     external: &'principal WorthQueryAuthenticatedExternalPrincipal<Schema>,
     request: &'request WorthQueryRequestScope,
     branch: crate::basis::WorthQueryProductBranch,
+    lease: Option<ExecutionResourceLease<'application>>,
 }
 
 type AccessScope<Schema, Binding> = <<<Binding as ApplicationResourceBinding<Schema>>::Access as ApplicationQueryBinding<Schema>>::ScopeBinding as ApplicationQueryScopeBinding<Schema>>::Scope;
@@ -59,7 +61,17 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             external,
             request,
             branch,
+            lease: None,
         }
+    }
+}
+
+impl<'application, Schema> WorthQueryApplicationResourcesRequest<'application, '_, '_, Schema> {
+    /// Charge resource actions to the caller's lease while preserving their original scope.
+    #[doc(hidden)]
+    pub fn with_execution_lease(mut self, lease: ExecutionResourceLease<'application>) -> Self {
+        self.lease = Some(lease);
+        self
     }
 }
 

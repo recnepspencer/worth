@@ -129,3 +129,12 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRetainedRequest<'_, '_, '_,
             .map_err(Denial::ExecutionRequest)?
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowObservationDenial, "query.workflow.observation", "The workflow observation was refused.",
+    match {
+        Self::ExecutionRequest(cause) => (from cause),
+        Self::ProductSelection(cause) => (from cause),
+        Self::Read(cause) => (from cause),
+    }
+);

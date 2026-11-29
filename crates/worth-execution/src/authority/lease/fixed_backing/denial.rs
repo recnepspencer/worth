@@ -115,16 +115,85 @@ impl crate::ChargedBytes for ExecutionAllocationDenial {
     }
 }
 
-impl std::fmt::Display for ExecutionAllocationDenial {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "payload backing refused: {:?}; checked payload quote {:?}",
-            self.kind, self.requested_payload_bytes
-        )
+use crate::report::{DenialClass, Disposition, ReportCode, Reportable, RetryHint};
+
+impl ExecutionPhysicalAllocationDenialKind {
+    fn posture(self) -> (DenialClass, Disposition) {
+        match self {
+            Self::Allocator => (
+                DenialClass::Unavailable,
+                Disposition::Retry(RetryHint::AfterBackoff),
+            ),
+            Self::Layout
+            | Self::CapacityMismatch
+            | Self::WriteBeyondReserved
+            | Self::UninitializedElement
+            | Self::IncompleteSeal => (DenialClass::Defect, Disposition::Escalate),
+        }
     }
 }
-impl std::error::Error for ExecutionAllocationDenial {}
+
+impl Reportable for ExecutionPhysicalAllocationDenialKind {
+    fn denial_class(&self) -> DenialClass {
+        self.posture().0
+    }
+    fn disposition(&self) -> Disposition {
+        self.posture().1
+    }
+    fn report_code(&self) -> ReportCode {
+        ReportCode::new("execution.allocation.physical").expect("static report code")
+    }
+    fn diagnostic_summary(&self) -> &'static str {
+        "Physical backing refused the allocation."
+    }
+}
+
+impl std::fmt::Display for ExecutionPhysicalAllocationDenialKind {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.diagnostic_summary())
+    }
+}
+
+impl std::error::Error for ExecutionPhysicalAllocationDenialKind {}
+
+impl Reportable for ExecutionAllocationDenial {
+    fn denial_class(&self) -> DenialClass {
+        match self.classify() {
+            ExecutionAllocationDenialClass::Request(cause) => cause.denial_class(),
+            ExecutionAllocationDenialClass::Physical(cause) => cause.denial_class(),
+        }
+    }
+
+    fn disposition(&self) -> Disposition {
+        match self.classify() {
+            ExecutionAllocationDenialClass::Request(cause) => cause.disposition(),
+            ExecutionAllocationDenialClass::Physical(cause) => cause.disposition(),
+        }
+    }
+
+    fn report_code(&self) -> ReportCode {
+        ReportCode::new("execution.allocation").expect("static report code")
+    }
+
+    fn diagnostic_summary(&self) -> &'static str {
+        "Execution refused the backing allocation."
+    }
+}
+
+impl std::fmt::Display for ExecutionAllocationDenial {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.diagnostic_summary())
+    }
+}
+
+impl std::error::Error for ExecutionAllocationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match &self.kind {
+            ExecutionAllocationDenialKind::Lease(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests;

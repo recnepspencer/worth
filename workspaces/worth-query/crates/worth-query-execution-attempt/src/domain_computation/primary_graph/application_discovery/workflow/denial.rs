@@ -27,3 +27,25 @@ pub enum WorthQueryWorkflowReadDenial {
     Principal(crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenial),
     Authorization(WorthQueryOperationAuthorizationDenial),
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowReadDenial, "query.workflow.read", "The workflow read was refused.",
+    match {
+        Self::Work(cause) => (from cause),
+        Self::Allocation(cause) => (from cause),
+        Self::Relational(cause) => (from cause),
+        Self::Preparation(cause) => (from cause),
+        Self::Inspection(cause) => (from cause),
+        Self::Execution(cause) => (from cause),
+        Self::Principal(cause) => (from cause),
+        Self::Authorization(cause) => (from cause),
+        Self::PolicyMismatch | Self::Phase(_) => (Authorization),
+        Self::SubscriptionCapacity => (Exhausted),
+        Self::ContinuationMismatch => (Conflict, Retry(RetryHint::AfterBasisAdvance)),
+        Self::SelectedIndexUnavailable | Self::BasisUnavailable | Self::PinnedRead(_) | Self::Reconstruction(_) | Self::Page(_) | Self::PageShape(_) | Self::Index(_) => (Unavailable),
+        Self::Corrupt | Self::Installation(_) => (Defect),
+        Self::UnsupportedInstanceProtocol(_) => (InvalidInput),
+    }
+);
+
+use worth_execution::report::{Disposition::Retry, RetryHint};

@@ -64,13 +64,6 @@ impl WorthQueryDomainRefusal {
     }
 }
 
-/// Renders the operator message; log `{:?}` to keep the code as well.
-impl std::fmt::Display for WorthQueryDomainRefusal {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.message)
-    }
-}
-
 /// Decoding admits the same grammar as [`WorthQueryDomainRefusal::new`], so a
 /// stored or transported denial can never carry an invalid refusal.
 impl<'de> Deserialize<'de> for WorthQueryDomainRefusal {
@@ -90,3 +83,12 @@ impl<'de> Deserialize<'de> for WorthQueryDomainRefusal {
         Ok(refusal)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryDomainRefusal,
+    "query.operation.domain_refusal",
+    Invariant,
+    "An application rule refused the operation.",
+);
+
+impl std::error::Error for WorthQueryDomainRefusal {}

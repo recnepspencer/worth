@@ -41,3 +41,25 @@ pub enum WorthQueryApplicationCapabilityDelegationDenial<PreparationDenial> {
     IdempotencyIntentDrift,
     Preparation(PreparationDenial),
 }
+
+worth_query_admission::query_denial_report!(
+    impl [PreparationDenial: worth_execution::report::Reportable]
+    WorthQueryApplicationCapabilityDelegationDenial<PreparationDenial>,
+    "query.capability.delegation", "The capability delegation could not be prepared.",
+    match {
+        Self::ExecutionRequest(cause) => (from cause),
+        Self::Program(cause) => (from cause),
+        Self::InputCapture(cause) => (from cause),
+        Self::ProductSelection(cause) => (from cause),
+        Self::PrincipalResolution(cause) => (from cause),
+        Self::Authorization(cause) => (from cause),
+        Self::Idempotency(cause) => (from cause),
+        Self::Preparation(cause) => (from cause),
+        Self::ProgramMismatch | Self::IdempotencyIntentDrift => (Conflict),
+        Self::PrincipalMismatch => (Authorization),
+        Self::IdentityEncoding(_) => (InvalidInput),
+        Self::Recovery(_) => (Indeterminate),
+        Self::PrincipalBindingInstallation(_) | Self::CapabilityInstallation(_)
+        | Self::OperationInstallation(_) => (Defect),
+    }
+);

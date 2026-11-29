@@ -9,7 +9,7 @@ pub use std::sync::Arc;
 
 pub use bank_external_rail::test_control::FaultScript;
 pub use bank_external_rail::LedgerStatus;
-pub use bank_server::{BankEstateProgressionDenial, BankRecoveryDenialKind};
+pub use bank_server::{BankEstateProgressionDenial, WorthQueryRecoveryHandleDenialKind};
 pub use worth_foundational::facade::{BoundaryProtocolIdentity, BoundaryProtocolVersion};
 pub use worth_query_host::facade::primary_graph::{
     WorthQueryInboundOccurrenceClaims, WorthQueryInboundOccurrenceVerifier,

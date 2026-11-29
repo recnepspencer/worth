@@ -169,3 +169,18 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema>
             .map_err(Denial::ExecutionRequest)?
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryCapabilityLifecycleIdempotencyDenial, "query.capability.idempotency", "The capability lifecycle key could not be resolved.",
+    match {
+        Self::ExecutionRequest(cause) => (from cause),
+        Self::Program(cause) => (from cause),
+        Self::ProductSelection(cause) => (from cause),
+        Self::PrincipalResolution(cause) => (from cause),
+        Self::Authorization(cause) => (from cause),
+        Self::Idempotency(cause) => (from cause),
+        Self::ProgramMismatch => (Conflict),
+        Self::PrincipalBindingInstallation(_) | Self::CapabilityInstallation(_) | Self::OperationInstallation(_) => (Defect),
+        Self::IdentityEncoding(_) => (InvalidInput),
+    }
+);

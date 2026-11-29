@@ -253,3 +253,11 @@ where
 }
 
 mod idempotency;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryApplicationProgramMigrationPreparationDenial, "query.request.program_migration", "The program migration could not be prepared.",
+    match {
+        Self::Request(cause) => (from cause),
+        Self::Migration(_) => (Conflict),
+    }
+);

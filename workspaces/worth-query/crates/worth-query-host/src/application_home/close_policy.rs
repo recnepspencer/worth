@@ -20,6 +20,52 @@ use worth_query_admission::facade::authenticated_principal::{
     WorthQueryCancellationSource, WorthQueryRequestInterruption, WorthQueryRequestScope,
 };
 
+/// Funding and stop controls for closing a Home.
+pub enum WorthQueryHomeCloseOptions<'request, 'authority> {
+    /// Uses an already admitted execution request, including its stop controls.
+    Request(ExecutionRequest<'request, 'authority>),
+    /// Admits a lease under the Home's installed policy and process authority.
+    Policy {
+        policy: ExecutionRequestPolicy,
+        scope: Option<&'request WorthQueryRequestScope>,
+    },
+}
+
+impl<'request, 'authority: 'request> WorthQueryHomeCloseOptions<'request, 'authority> {
+    /// The desktop default with a fresh, uncancelled request and no deadline.
+    pub const DEFAULT: Self = Self::Policy {
+        policy: super::DEFAULT_HOST_EXECUTION_POLICY,
+        scope: None,
+    };
+
+    pub const fn in_scope(
+        policy: ExecutionRequestPolicy,
+        scope: &'request WorthQueryRequestScope,
+    ) -> Self {
+        Self::Policy {
+            policy,
+            scope: Some(scope),
+        }
+    }
+}
+
+impl<'request, 'authority: 'request> From<&ExecutionRequest<'request, 'authority>>
+    for WorthQueryHomeCloseOptions<'request, 'authority>
+{
+    fn from(request: &ExecutionRequest<'request, 'authority>) -> Self {
+        Self::Request(*request)
+    }
+}
+
+impl From<ExecutionRequestPolicy> for WorthQueryHomeCloseOptions<'_, '_> {
+    fn from(policy: ExecutionRequestPolicy) -> Self {
+        Self::Policy {
+            policy,
+            scope: None,
+        }
+    }
+}
+
 /// The installed policy and its process authority can survive World sealing.
 #[derive(Clone)]
 pub(super) struct HomeCloseFunding {
@@ -43,6 +89,15 @@ impl HomeCloseFunding {
     ) -> Self {
         let (policy, authority) = limits.execution_funding();
         Self { policy, authority }
+    }
+
+    fn admit_lease(
+        funding: Option<&Self>,
+        request: LeaseRequest,
+    ) -> Result<ExecutionResourceLease<'static>, LeaseDenial> {
+        funding
+            .ok_or(LeaseDenial::NoActiveExecutionScope)?
+            .lease(request)
     }
 
     fn lease(&self, request: LeaseRequest) -> Result<ExecutionResourceLease<'static>, LeaseDenial> {
@@ -87,10 +142,11 @@ impl<Owner, CloseRefused: std::fmt::Debug> std::fmt::Debug
 }
 
 impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Schema, Program> {
-    /// Closes this Home using an owned serial lease with the requested budgets.
-    pub fn close_with_policy(
+    /// Closes this Home, keeping its owner or close continuation on refusal.
+    /// Reclaim the returned Query custody outside the close's execution request.
+    pub fn close_with<'request, 'authority: 'request>(
         self,
-        policy: ExecutionRequestPolicy,
+        options: impl Into<WorthQueryHomeCloseOptions<'request, 'authority>>,
     ) -> Result<
         WorthQueryApplicationHomeClosed,
         WorthQueryHomeClosePolicyRefused<
@@ -98,69 +154,29 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Sche
             WorthQueryApplicationHomeCloseRefused<Schema, Program>,
         >,
     > {
-        with_close_policy(self, policy, None, Self::request_close_lease, Self::close)
-    }
-
-    /// Closes the Home under installed ceilings and this request's stop controls.
-    pub fn close_with_policy_in_scope(
-        self,
-        policy: ExecutionRequestPolicy,
-        scope: &WorthQueryRequestScope,
-    ) -> Result<
-        WorthQueryApplicationHomeClosed,
-        WorthQueryHomeClosePolicyRefused<
-            Self,
-            WorthQueryApplicationHomeCloseRefused<Schema, Program>,
-        >,
-    > {
-        with_close_policy(
-            self,
-            policy,
-            Some(scope),
-            Self::request_close_lease,
-            Self::close,
-        )
+        with_close_options(self, options.into(), Self::request_close_lease, Self::close)
     }
 
     fn request_close_lease(
         &self,
         request: LeaseRequest,
     ) -> Result<ExecutionResourceLease<'static>, LeaseDenial> {
-        use worth_query_execution::facade::primary_graph::WorthQueryExecutionLeaseDenial;
-        let graph = self.primary_graph();
-        let installed = graph
-            .installed_execution_policy()
-            .ok_or(LeaseDenial::NoActiveExecutionScope)?;
-        validate_installed_execution_policy(request.policy, installed)?;
-        match graph.request_execution_lease(request.clone()) {
-            Ok(lease) => Ok(lease.into_owned()),
-            Err(WorthQueryExecutionLeaseDenial::Unavailable) => {
-                serial_close_lease(request, installed)
-            }
-            Err(WorthQueryExecutionLeaseDenial::Lease(denial)) => Err(denial),
-        }
+        HomeCloseFunding::admit_lease(HomeCloseFunding::from_home(self).as_ref(), request)
     }
 }
 
 impl<Schema: ApplicationSchema, Program: 'static>
     WorthQueryApplicationHomeCloseRefused<Schema, Program>
 {
-    /// Re-admits a serial lease and continues the same Home close.
+    /// Continues this Home close using its retained execution funding.
     pub fn try_close_with_policy(
         self,
         policy: ExecutionRequestPolicy,
     ) -> Result<WorthQueryApplicationHomeClosed, WorthQueryHomeClosePolicyRefused<Self, Self>> {
-        with_close_policy(
+        with_close_options(
             self,
-            policy,
-            None,
-            |owner, request| {
-                owner
-                    .funding
-                    .as_deref()
-                    .ok_or(LeaseDenial::NoActiveExecutionScope)?
-                    .lease(request)
-            },
+            policy.into(),
+            |owner, request| HomeCloseFunding::admit_lease(owner.funding.as_deref(), request),
             Self::try_close,
         )
     }
@@ -169,10 +185,10 @@ impl<Schema: ApplicationSchema, Program: 'static>
 impl<Schema: ApplicationSchemaComposition, Program: 'static>
     WorthQueryApplicationHomeOpenRefused<Schema, Program>
 {
-    /// Closes the exact Home retained by a refused opening under an owned serial lease.
-    pub fn close_with_policy(
+    /// Closes the exact Home retained by this refused opening.
+    pub fn close<'request, 'authority: 'request>(
         self,
-        policy: ExecutionRequestPolicy,
+        options: impl Into<WorthQueryHomeCloseOptions<'request, 'authority>>,
     ) -> Result<
         WorthQueryApplicationHomeOpeningClosed,
         WorthQueryHomeClosePolicyRefused<
@@ -180,18 +196,11 @@ impl<Schema: ApplicationSchemaComposition, Program: 'static>
             WorthQueryApplicationHomeOpeningCloseRefused<Schema, Program>,
         >,
     > {
-        with_close_policy(
+        with_close_options(
             self,
-            policy,
-            None,
-            |owner, request| {
-                owner
-                    .funding
-                    .as_deref()
-                    .ok_or(LeaseDenial::NoActiveExecutionScope)?
-                    .lease(request)
-            },
-            Self::close,
+            options.into(),
+            |owner, request| HomeCloseFunding::admit_lease(owner.funding.as_deref(), request),
+            Self::close_request,
         )
     }
 }
@@ -199,36 +208,34 @@ impl<Schema: ApplicationSchemaComposition, Program: 'static>
 impl<Schema: ApplicationSchemaComposition, Program: 'static>
     WorthQueryApplicationHomeOpeningCloseRefused<Schema, Program>
 {
-    /// Re-admits a serial lease and continues the same refused-opening close.
+    /// Continues this refused-opening close using its retained execution funding.
     pub fn try_close_with_policy(
         self,
         policy: ExecutionRequestPolicy,
     ) -> Result<WorthQueryApplicationHomeOpeningClosed, WorthQueryHomeClosePolicyRefused<Self, Self>>
     {
-        with_close_policy(
+        with_close_options(
             self,
-            policy,
-            None,
-            |owner, request| {
-                owner
-                    .funding
-                    .as_deref()
-                    .ok_or(LeaseDenial::NoActiveExecutionScope)?
-                    .lease(request)
-            },
+            policy.into(),
+            |owner, request| HomeCloseFunding::admit_lease(owner.funding.as_deref(), request),
             Self::try_close,
         )
     }
 }
 
-fn with_close_policy<Owner, Closed, CloseRefused>(
+fn with_close_options<Owner, Closed, CloseRefused>(
     owner: Owner,
-    policy: ExecutionRequestPolicy,
-    scope: Option<&WorthQueryRequestScope>,
+    options: WorthQueryHomeCloseOptions<'_, '_>,
     admit: impl FnOnce(&Owner, LeaseRequest) -> Result<ExecutionResourceLease<'static>, LeaseDenial>,
     close: impl FnOnce(Owner, &ExecutionRequest<'_, '_>) -> Result<Closed, CloseRefused>,
 ) -> Result<Closed, WorthQueryHomeClosePolicyRefused<Owner, CloseRefused>> {
     use WorthQueryHomeClosePolicyRefused as Refused;
+    let (policy, scope) = match options {
+        WorthQueryHomeCloseOptions::Request(request) => {
+            return close(owner, &request).map_err(Refused::Close);
+        }
+        WorthQueryHomeCloseOptions::Policy { policy, scope } => (policy, scope),
+    };
     if let Some(cause) = scope.and_then(WorthQueryRequestScope::interruption) {
         return Err(Refused::Interrupted {
             owner: Box::new(owner),
@@ -266,3 +273,14 @@ fn serial_close_lease(
     let policy = constrain_against_installed_serial(request.policy, installed)?;
     ExecutionResourceLease::serial(LeaseRequest { policy, ..request })
 }
+
+worth_query_admission::query_denial_report!(
+    impl [Owner: 'static, CloseRefused: worth_execution::report::Reportable]
+    WorthQueryHomeClosePolicyRefused<Owner, CloseRefused>,
+    "query.host.close_policy", "The Home could not close with the request policy.",
+    match {
+        Self::Admission { cause, .. } => (from cause),
+        Self::Interrupted { cause, .. } => (from cause),
+        Self::Close(cause) => (from cause),
+    }
+);

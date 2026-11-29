@@ -149,3 +149,5 @@ impl<const DESTINATION: u64> worth_query_decl::facade::application_schema::fragm
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (super::program::BodyContribution<DESTINATION>,);
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<SetRetention> for DocumentRetentionField {}

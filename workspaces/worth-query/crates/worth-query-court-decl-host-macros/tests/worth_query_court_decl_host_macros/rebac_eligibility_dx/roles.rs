@@ -210,3 +210,5 @@ impl OperationHandler<QmsSchema, PublishDocumentBinding> for PublishDocumentHand
         .into()
     }
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<RevokeAssignmentOp> for Active {}

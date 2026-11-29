@@ -66,3 +66,13 @@ impl WorthQueryOutputReadCleanup {
         self.custody.receipt()
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryOutputReadCloseDenial, "query.output_read.close", "The output read could not close.",
+    match {
+        Self::Execution(cause) => (from cause),
+        Self::Cleanup(cause) => (from cause),
+        Self::ForeignDemand => (Authorization),
+        Self::NativePublicationRetained | Self::ProducerRecoveryRetained | Self::Recovery(_) | Self::Owner(_) => (Unavailable),
+    }
+);

@@ -2,6 +2,7 @@
 //! build: managed-index rebuild, queries and actions need no custom policy.
 //! Reads go through one generic `WorthQuerySessionQuery` bound and the Home
 //! retires through `WorthQueryHomeRetirement`.
+use worth_query_host::facade::WorthQueryHomeRetirement;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock,
     application_installation::ApplicationBuildIdentity, WorthQueryApplicationHome,
@@ -57,9 +58,8 @@ fn titles(home: &DaymarkHome, clock: &WorthQueryAdmissionClock, prefix: &str) ->
 }
 
 fn retire(home: DaymarkHome) {
-    if let Err((_, stop)) = home
-        .into_retirement()
-        .try_retire(DEFAULT_HOST_EXECUTION_POLICY)
+    if let Err((_, stop)) =
+        WorthQueryHomeRetirement::new(home).try_retire(DEFAULT_HOST_EXECUTION_POLICY)
     {
         panic!("the Home retires: {stop:?}");
     }

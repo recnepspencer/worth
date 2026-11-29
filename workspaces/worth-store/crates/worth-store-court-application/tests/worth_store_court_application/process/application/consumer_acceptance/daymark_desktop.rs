@@ -1,7 +1,8 @@
 //! Daymark (local desktop app): sustained task editing under a tight desktop
 //! `ResidencyBudget`, bounded reopen (`G7`), `O(touched)` local edits as history
 //! grows `10x`, a historical audit cursor that survives restart without
-//! rebinding to `HEAD`, and disk space returned after history and branch retirement.
+//! rebinding to `HEAD`, and history pruning that is final (never `HEAD`) followed
+//! by Store maintenance that retires displaced segment generations.
 use super::{commit, create_record, fork, member_reads, open_budgeted, retire_and_reclaim};
 use crate::process::application::historical_cursors::drain_cursor;
 use worth_execution::report::{Disposition, Reportable};
@@ -21,7 +22,7 @@ const TASKS_PER_LIST: usize = 3;
 
 fn desktop_budget() -> ResidencyBudget {
     ResidencyBudget {
-        head_working_set_bytes: 512 * 1024,
+        head_working_set_bytes: 96 * 1024,
         historical_working_set_bytes: 128 * 1024,
         max_in_flight_fill_bytes: 128 * 1024,
         streaming_window_bytes: 16 * 1024,
@@ -139,8 +140,7 @@ fn audit_query(
 }
 
 #[test]
-fn daymark_audit_cursor_resumes_across_restart_never_rebinds_to_head_and_retirement_returns_space()
-{
+fn daymark_audit_cursor_resumes_across_restart_never_rebinds_to_head_and_pruned_history_is_final() {
     let dir = tempfile::tempdir().unwrap();
     let location = dir.path().join("daymark-audit");
     let request = crate::workload::serial_request();
@@ -240,7 +240,7 @@ fn daymark_audit_cursor_resumes_across_restart_never_rebinds_to_head_and_retirem
         .iter()
         .all(|row| !row.payload.windows(9).any(|w| w == b"renamed-9")));
 
-    // Retiring the audit and a scratch branch: history is final, never HEAD, and space returns.
+    // Pruning the audit and retiring a scratch branch: history is final, never HEAD.
     let runtime = home.home.relational().runtime();
     let scratch = BranchId("daymark-scratch".into());
     fork(runtime, &execution, &main, &scratch);
@@ -268,7 +268,7 @@ fn daymark_audit_cursor_resumes_across_restart_never_rebinds_to_head_and_retirem
     let (retired, before, after) = retire_and_reclaim(&home, &location, &[scratch], &execution);
     assert!(
         retired > 0 && after < before,
-        "Daymark retirement must return disk space: retired={retired} before={before} after={after}"
+        "maintenance after retirement retires displaced generations: retired={retired} before={before} after={after}"
     );
     crate::durable_run::world::close(home, &execution);
 }

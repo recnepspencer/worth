@@ -148,7 +148,7 @@ fn foreign_principal_safe_retry_denies_before_transport() {
         BankEstateProgressionDenial::Authorization(d) => {
             assert_eq!(
                 d.kind(),
-                bank_server::BankAuthorizationDenialKind::CapabilityGrantMissing,
+                bank_server::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::CapabilityGrantMissing),
                 "deceased safe-retry must miss a live capability grant, got {:?}",
                 d.kind()
             );
@@ -192,7 +192,7 @@ fn unresolved_redispatch_retains_the_handle_for_a_later_completed_attempt() {
     assert!(matches!(
         denial,
         BankEstateProgressionDenial::Recovery(ref denied)
-            if denied.kind() == BankRecoveryDenialKind::UnresolvedExternalPosture
+            if denied.kind() == WorthQueryRecoveryHandleDenialKind::UnresolvedExternalPosture
     ));
     let handle = retained.expect("unresolved transport must preserve the same live handle");
     assert_eq!(world.transport.completed_effect_count(), 0);
@@ -244,7 +244,7 @@ fn expired_handle_safe_retry_denies_before_transport() {
     );
     match denied {
         BankEstateProgressionDenial::Recovery(d) => {
-            assert_eq!(d.kind(), BankRecoveryDenialKind::Expired);
+            assert_eq!(d.kind(), WorthQueryRecoveryHandleDenialKind::Expired);
         }
         other => panic!("expected Expired, got {other:?}"),
     }

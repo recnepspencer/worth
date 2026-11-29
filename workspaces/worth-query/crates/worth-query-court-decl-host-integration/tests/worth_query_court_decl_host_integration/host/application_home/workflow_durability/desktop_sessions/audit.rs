@@ -23,9 +23,6 @@ use worth_query_host::facade::{
         WorthQueryApplicationCommitReceipt, WorthQueryApplicationHistoryCaptureLimits,
         WorthQueryApplicationHistoryPageLimits,
     },
-    publication::application_entry::{
-        WorthQueryApplicationHistorySelectionDenial, WorthQueryApplicationMutationOutcome,
-    },
     runtime::ExecutionAllocationPolicy,
     WorthQuerySessionSnapshot,
 };

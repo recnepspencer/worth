@@ -18,7 +18,9 @@ pub enum Denial {}
 worth_query_structured_value_binding!(pub InputBinding for RequestItem { identity: "maintained-generated.request-input.v1" });
 worth_query_structured_value_binding!(pub ResultBinding for Changed { identity: "maintained-generated.request-result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for Denial { identity: "maintained-generated.request-denial.v1" });
-worth_query_operation!(pub RequestGeneratedItem for Catalog, input InputBinding);
+worth_query_operation!(pub RequestGeneratedItem for Catalog, input InputBinding;
+    writes [DirectoryNote]
+);
 worth_query_operation_reads!(RequestGeneratedItem => [Directory, Item]);
 worth_query_operation_creates!(RequestGeneratedItem => [Item, Directory]);
 worth_query_operation_links!(RequestGeneratedItem => [Contains, Entries, Previous, catalog_authorization::DirectoryParent<Directory>]);

@@ -49,41 +49,6 @@ pub enum WorthQueryOrdinaryWorkflowPublicationDenial {
     Preparation(WorthQueryWorkflowDefinitionPublicationPreparationDenial),
 }
 
-impl std::fmt::Display for WorthQueryOrdinaryWorkflowPublicationDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::RuntimeMismatch => {
-                formatter.write_str("workflow runtime belongs to another application")
-            }
-            Self::ProductSelection(denial) => {
-                write!(formatter, "workflow product selection denied: {denial:?}")
-            }
-            Self::InvalidDefinition(denial) => {
-                write!(formatter, "invalid authored workflow: {denial}")
-            }
-            Self::UnsupportedDefinition(denial) => write!(
-                formatter,
-                "workflow installation rejected definition: {denial}"
-            ),
-            Self::Preparation(denial) => write!(
-                formatter,
-                "workflow publication preparation denied: {denial}"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for WorthQueryOrdinaryWorkflowPublicationDenial {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::RuntimeMismatch | Self::ProductSelection(_) => None,
-            Self::InvalidDefinition(denial) => Some(denial),
-            Self::UnsupportedDefinition(denial) => Some(denial),
-            Self::Preparation(denial) => Some(denial),
-        }
-    }
-}
-
 /// A workflow definition ready to publish. `publish` names its expected predecessor.
 pub struct WorthQueryOrdinaryWorkflowDraft<'application, 'principal, 'scope, Schema, Intent, Spec>
 where
@@ -262,3 +227,13 @@ where
 }
 
 mod entry;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryOrdinaryWorkflowPublicationDenial, "query.workflow.publication", "The ordinary workflow could not be published.",
+    match {
+        Self::ProductSelection(cause) => (from cause),
+        Self::Preparation(cause) => (from cause),
+        Self::RuntimeMismatch => (Authorization),
+        Self::InvalidDefinition(_) | Self::UnsupportedDefinition(_) => (InvalidInput),
+    }
+);

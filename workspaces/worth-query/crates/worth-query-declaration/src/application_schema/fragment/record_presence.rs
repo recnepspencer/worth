@@ -6,6 +6,10 @@ use crate::application_schema::{
 };
 
 pub(crate) const COLUMN: &str = "__record_presence";
+
+pub(super) fn is_marker(path: &str) -> bool {
+    path.rsplit('.').next() == Some(COLUMN)
+}
 pub(super) fn definition(entity: &str, aspect: &str, path: &str) -> RecordFieldDefinition {
     RecordFieldDefinition {
         content: None,
@@ -15,7 +19,8 @@ pub(super) fn definition(entity: &str, aspect: &str, path: &str) -> RecordFieldD
         ),
         presence: ApplicationFieldPresence::Required,
         internal_presence: true,
-        writable: true,
+        posture: super::ColumnPosture::Writable,
+        within_optional_record: false,
         equality: false,
         unique: false,
     }

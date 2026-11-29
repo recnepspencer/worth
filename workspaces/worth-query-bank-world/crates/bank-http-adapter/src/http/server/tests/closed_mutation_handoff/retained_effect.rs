@@ -102,8 +102,8 @@ async fn abandoned_http_close_handoff_preserves_original_dispatch_and_recovery()
         panic!("one notification failure")
     };
     assert!(!failure.run_identity.is_empty());
-    assert!(!failure.graph_session_identity.is_empty());
-    assert!(!failure.failure.is_empty());
+    assert!(failure.graph_session_identity.parse::<u64>().unwrap() > 0);
+    assert_eq!(failure.failure, "Operation denied.");
     let pending_wire = serde_json::to_value(&notified).unwrap();
     assert_eq!(
         serde_json::from_value::<BankHttpEstateNotificationOutcome>(pending_wire).unwrap(),

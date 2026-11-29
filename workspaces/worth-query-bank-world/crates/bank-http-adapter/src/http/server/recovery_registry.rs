@@ -4,8 +4,8 @@ use std::time::Duration;
 use bank_domain::estate::EstateAction;
 use bank_server::{
     BankCommitRecoveryHandle, BankEstateProgressionDenial, BankIdentityRuntime,
-    BankRecoveryDenialKind, BankRecoveryExpiryEvaluation, BankRecoverySafeRetryDenial,
-    BankRecoverySafeRetryReceipt,
+    BankRecoveryExpiryEvaluation, BankRecoverySafeRetryDenial, BankRecoverySafeRetryReceipt,
+    WorthQueryRecoveryHandleDenialKind,
 };
 use rand::distributions::{Alphanumeric, DistString};
 use rand::rngs::OsRng;
@@ -122,7 +122,8 @@ impl BankHttpRecoveryRegistry {
                 record.handle = handle;
                 match denial {
                     BankEstateProgressionDenial::Recovery(recovery)
-                        if recovery.kind() == BankRecoveryDenialKind::AlreadyCompleted =>
+                        if recovery.kind()
+                            == WorthQueryRecoveryHandleDenialKind::AlreadyCompleted =>
                     {
                         record.settled = Some(RecoverySettlement::AlreadyCompleted);
                         BankHttpRecoveryRetry::AlreadyCompleted {

@@ -104,7 +104,9 @@ pub enum Decision {
 worth_query_structured_value_binding!(pub InputBinding for Edit { identity: "maintained-geometry.edit-input.v1" });
 worth_query_structured_value_binding!(pub ResultBinding for Changed { identity: "maintained-geometry.changed.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for Denial { identity: "maintained-geometry.denial.v1" });
-worth_query_operation!(pub EditGeometry for Catalog, input InputBinding);
+worth_query_operation!(pub EditGeometry for Catalog, input InputBinding;
+    writes [VertexRegion]
+);
 worth_query_operation_reads!(EditGeometry => [Directory,Edge,Vertex,Starts,Ends,ContainsEdge]);
 worth_query_operation_creates!(EditGeometry => [Vertex, Edge]);
 worth_query_operation_links!(EditGeometry => [ContainsEdge, Starts, Ends]);

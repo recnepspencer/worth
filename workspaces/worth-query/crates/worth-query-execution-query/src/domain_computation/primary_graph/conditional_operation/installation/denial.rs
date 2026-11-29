@@ -135,3 +135,46 @@ pub fn foreign_binding_denial(
         subject,
     )
 }
+
+use worth_execution::report::{Disposition::Retry, RetryHint};
+
+worth_query_admission::query_denial_report!(
+    WorthQueryConditionalRuntimeInstallationDenial, forwarding kind
+);
+worth_query_admission::query_denial_report!(
+    WorthQueryConditionalRuntimeInstallationDenialKind,
+    "query.conditional.installation",
+    "The conditional runtime could not be installed.",
+    match {
+        Self::Content(cause) => (from cause),
+        Self::Readiness(cause) => (from &**cause),
+        Self::ReadExecution(Ok(cause)) => (from cause),
+        Self::ReadExecution(Err(cause)) => (from cause),
+        Self::PrimaryGraphPublication(cause) => (from &**cause),
+        Self::BridgeConditional(cause) if matches!(**cause,
+            worth_runtime_bridge::facade::BridgeConditionalDenialKind::ConditionalRetentionCapacity |
+            worth_runtime_bridge::facade::BridgeConditionalDenialKind::ConditionalTargetReferenceExhausted) =>
+            (Exhausted),
+        Self::BridgeConditional(_) => (InvalidInput),
+        Self::ManagedTemporal(
+            worth_runtime_bridge::facade::BridgeManagedTemporalDenialKind::IntentCapacityExhausted |
+            worth_runtime_bridge::facade::BridgeManagedTemporalDenialKind::RetentionCapacityExhausted
+        ) => (Exhausted),
+        Self::ManagedTemporal(worth_runtime_bridge::facade::BridgeManagedTemporalDenialKind::IntentRevisionConflict) =>
+            (Conflict, Retry(RetryHint::AfterBasisAdvance)),
+        Self::ManagedTemporal(_) => (InvalidInput),
+        Self::ManagedCleanupRetained(cause) => (from cause),
+        Self::RetentionAllocation(cause) => (from cause),
+        Self::ForeignBinding => (Authorization),
+        Self::ActiveSnapshotCapacityExhausted { .. } | Self::RetentionCapacityExhausted |
+        Self::RetentionIdentityExhausted | Self::SnapshotIdentityExhausted => (Exhausted),
+        Self::RuntimeKeepaliveRetained | Self::ResourceCleanupRetained =>
+            (Conflict, Retry(RetryHint::AfterBackoff)),
+        Self::RebindRequired => (Conflict, Retry(RetryHint::WithFreshAuthority)),
+        Self::ReconstructionPrincipal | Self::ReconstructionScope | Self::ReconstructionQuery |
+        Self::ReconstructionProjection | Self::ReconstructionIntent => (Unavailable),
+        Self::AuthoredProviderSourceRequired | Self::ApplicationHomeOwnsLifecycle |
+        Self::DuplicateBinding | Self::IncompleteBindingInventory => (InvalidInput),
+        Self::BridgeRejected => (Defect),
+    }
+);

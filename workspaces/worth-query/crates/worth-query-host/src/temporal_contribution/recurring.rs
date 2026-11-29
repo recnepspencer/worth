@@ -181,9 +181,9 @@ pub struct WorthQueryRecurringScheduleDecision<Schema, Entity> {
 #[doc(hidden)]
 pub fn recurring_invocation_failure(
     kind: WorthQueryTemporalInvocationFailureKind,
-    cause: impl std::fmt::Debug,
+    _cause: impl std::fmt::Debug,
 ) -> WorthQueryTemporalInvocationFailure {
-    WorthQueryTemporalInvocationFailure::new(kind, format!("{cause:?}"))
+    WorthQueryTemporalInvocationFailure::new(kind, "Recurring operation refused.".to_owned())
 }
 
 /// Authors the next rule-row input using the installed Signal interval policy.
@@ -252,6 +252,6 @@ fn occurrence_identities(
         WorthQueryTemporalOperationInputIdentity::declare(format!("{}:{}:{}", key.0, key.1, key.2))
             .map_err(|denial| denial.to_string())?;
     let idempotency = WorthQueryTemporalIntentIdempotencyRelation::declare(&key)
-        .map_err(|denial| format!("{denial:?}"))?;
+        .map_err(|_denial| "Recurring operation refused.".to_owned())?;
     Ok((input, idempotency))
 }

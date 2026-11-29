@@ -28,7 +28,9 @@ pub struct MissingValue;
 worth_query_structured_value_binding!(pub InputBinding for Edit { identity: "numeric-correction.edit.input.v1" });
 worth_query_structured_value_binding!(pub ResultBinding for Edited { identity: "numeric-correction.edit.result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for MissingValue { identity: "numeric-correction.edit.denial.v1" });
-worth_query_operation!(pub EditNumber for NumericSchema, input InputBinding);
+worth_query_operation!(pub EditNumber for NumericSchema, input InputBinding;
+    writes [Calculated, Primary]
+);
 worth_query_operation_reads!(EditNumber => [Number, AuthoredReference]);
 
 impl ApplicationDeclaredOperation<NumericSchema> for EditNumber {

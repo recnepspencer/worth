@@ -152,3 +152,19 @@ impl WorthQueryCommittedDispatchOutboxOwnerObservation {
         self.work
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryCommittedDispatchOutboxReadDenial,
+    "query.dispatch.owner_read", "The committed dispatch record could not be read.",
+    match {
+        Self::ReadExecution(Ok(cause)) => (from cause),
+        Self::ReadExecution(Err(cause)) => (from cause),
+        Self::PendingPublication | Self::CommittedIndexUnavailable | Self::ActiveSnapshotCapacityExhausted { .. } =>
+            (Unavailable, worth_execution::report::Disposition::Retry(worth_execution::report::RetryHint::AfterBackoff)),
+        Self::Missing | Self::ExactCommitUnavailable => (NotFound),
+        Self::SnapshotIdentityExhausted => (Exhausted),
+        Self::ForeignPhase | Self::ForeignRuntime => (Authorization),
+        Self::AmbiguousCorrelation | Self::WrongRecordKind | Self::NotAuthoritative | Self::Malformed
+        | Self::CommitMismatch | Self::RecordMismatch => (Defect),
+    }
+);

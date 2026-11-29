@@ -335,3 +335,19 @@ mod court_doors_for_test;
 #[cfg(test)]
 #[path = "commit_outcome_inline_type_budget.rs"]
 pub mod inline_type_budget;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryApplicationUncommitted, "query.commit.uncommitted", "The application commit did not return a new committed result.",
+    match {
+        Self::Denied(cause) => (from cause),
+        Self::CleanupRequired(_) | Self::ProductUnpublished(_) | Self::ProductPreparationPending(_) | Self::Indeterminate(_) => (Indeterminate),
+        Self::ProductStale(_) | Self::Stale(_) => (Conflict, Retry(RetryHint::AfterBasisAdvance)),
+        Self::ProductPreparationRefused(_) | Self::Deferred(_) => (Unavailable),
+        Self::OutputAdopted(_) => (Conflict),
+        Self::Cancelled => (Cancelled),
+        Self::TimedOut => (DeadlineElapsed),
+        Self::NoEffect(_) | Self::Aborted => (Conflict),
+    }
+);
+
+use worth_execution::report::{Disposition::Retry, RetryHint};

@@ -1,6 +1,5 @@
 //! Existing-field writes retain exact observation and parent-conflict requirements.
 use super::*;
-use std::collections::BTreeMap;
 use worth_foundational::facade::PortableAspectContractBasis;
 use worth_relational::facade::transactions::AspectMutationMode;
 impl EffectCore<'_> {
@@ -11,7 +10,7 @@ impl EffectCore<'_> {
         encoder: &dyn FieldEncoder,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
         let column = self.layout.record_column(field)?;
-        if !column.writable() {
+        if !column.writable() || column.within_optional_record() {
             return Err(denial(
                 WorthQueryApplicationAttemptDenialKind::UndeclaredEffect,
                 column.path(),
@@ -64,6 +63,7 @@ impl EffectCore<'_> {
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
         let column = self.layout.record_column(field)?;
         if !column.writable()
+            || column.within_optional_record()
             || column.presence()
                 != worth_query_installation::facade::ApplicationFieldPresence::Optional
         {
@@ -162,11 +162,19 @@ impl EffectCore<'_> {
                     field.field(),
                 )
             })?;
-        let position = self
-            .field_write_positions
-            .position(field.entity(), entity_id);
-        self.reserve_effects(usize::from(position.is_none()))?;
         let write = WorthQueryApplicationOptionalFieldWrite { contract, value };
+        self.retain_field_writes(field.entity(), entity_id, mode, [(locator, write)])
+    }
+
+    pub(super) fn retain_field_writes(
+        &mut self,
+        entity: &str,
+        entity_id: EntityId,
+        mode: AspectMutationMode,
+        writes: impl IntoIterator<Item = (AspectFieldLocator, WorthQueryApplicationOptionalFieldWrite)>,
+    ) -> Result<usize, WorthQueryApplicationAttemptDenial> {
+        let position = self.field_write_positions.position(entity, entity_id);
+        self.reserve_effects(usize::from(position.is_none()))?;
         if let Some(position) = position {
             self.revise_effect(position);
             let WorthQueryApplicationRealizedEffect::PatchEntityFields {
@@ -180,19 +188,19 @@ impl EffectCore<'_> {
             if mode == AspectMutationMode::UpsertOptionalOrNoopClear {
                 *posture = mode;
             }
-            fields.insert(locator, write);
+            fields.extend(writes);
             return Ok(position);
         }
         let position = self.effects.len();
         self.effects
             .push(WorthQueryApplicationRealizedEffect::PatchEntityFields {
-                entity: field.entity().to_owned(),
+                entity: entity.to_owned(),
                 entity_id,
                 mode,
-                fields: BTreeMap::from([(locator, write)]),
+                fields: writes.into_iter().collect(),
             });
         self.field_write_positions
-            .remember(field.entity(), entity_id, position);
+            .remember(entity, entity_id, position);
         Ok(position)
     }
 }

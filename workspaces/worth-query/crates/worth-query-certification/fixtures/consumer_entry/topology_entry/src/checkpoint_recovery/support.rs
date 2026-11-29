@@ -324,7 +324,7 @@ impl<Schema: ApplicationSchema, Program: 'static> DirectoryApp<Schema, Program> 
         self.cleanup_dir = false;
         let home = self.home.take().expect("directory Home is open");
         directory::with_directory_bootstrap(|phase| {
-            home.close_in_advancement(phase)
+            home.close(&phase.execution_request())
                 .unwrap_or_else(|refused| panic!("directory Home close refused: {refused:?}"))
                 .reclaim();
         });
@@ -352,7 +352,7 @@ impl<Schema: ApplicationSchema, Program: 'static> Drop for DirectoryApp<Schema, 
     fn drop(&mut self) {
         if let Some(home) = self.home.take() {
             directory::with_directory_bootstrap(|phase| {
-                if let Ok(closed) = home.close_in_advancement(phase) {
+                if let Ok(closed) = home.close(&phase.execution_request()) {
                     closed.reclaim();
                 }
             });

@@ -25,8 +25,13 @@ pub(in crate::http::server) fn commit_denial(
         | Denial::CoupledRefusalWithoutSubject
         | Denial::RequiredOutputPreparationMissing => operator_denial(),
         Denial::OriginalEffectReleased => BankHttpDenial::new(BankHttpDenialKind::OriginalEffectReleased, BankHttpNextAction::ContactOperator),
-        Denial::IdempotencyPreparationBusy => BankHttpDenial::new(BankHttpDenialKind::Unavailable, BankHttpNextAction::Retry),
-        Denial::DomainValueRejected => BankHttpDenial::new(BankHttpDenialKind::MalformedRequest, BankHttpNextAction::CorrectRequest),
+        Denial::IdempotencyPreparationBusy | Denial::DomainValueRejected
+        | Denial::CustomInvariantDenied | Denial::ProductBasisStale
+        | Denial::StaleIncarnation | Denial::ProgramNotActiveOnOccurrence { .. }
+        | Denial::IdempotencyIntentUnverifiable
+        | Denial::ExecutionWorkerPanicked { .. }
+        | Denial::ExecutionUncheckedCustomKernel { .. }
+        | Denial::ExecutionIdentitiesNotCanonical { .. } => super::super::operator_denial::denial(&kind),
         Denial::StorageUnavailable(failure) => super::super::relational_execution_denial::denial(worth_query_host::facade::primary_graph::RelationalExecutionDenialCause::StorageUnavailable(failure)),
         Denial::SignedCreationAuthentication {
             kind: Authentication::Cancelled,
@@ -60,16 +65,6 @@ pub(in crate::http::server) fn commit_denial(
         | Denial::SigningLifecycleRepresentationCapacity
         | Denial::SigningLifecycleObservation { .. } => operator_denial(),
         Denial::ExecutionResource { denial, .. } => execution_resource(denial),
-        Denial::ExecutionWorkerPanicked { .. } => operator_denial(),
-        Denial::ExecutionUncheckedCustomKernel { .. } => operator_denial(),
-        Denial::ExecutionIdentitiesNotCanonical { .. } => operator_denial(),
-        Denial::ProductBasisStale => {
-            BankHttpDenial::new(BankHttpDenialKind::Stale, BankHttpNextAction::Refresh)
-        }
-        Denial::CustomInvariantDenied => BankHttpDenial::new(
-            BankHttpDenialKind::MalformedRequest,
-            BankHttpNextAction::CorrectRequest,
-        ),
         Denial::IdempotencyIntentDrift => BankHttpDenial::new(
             BankHttpDenialKind::Stale,
             BankHttpNextAction::CorrectRequest,
@@ -78,10 +73,6 @@ pub(in crate::http::server) fn commit_denial(
         Denial::IdempotencyForeignAffinity => {
             BankHttpDenial::new(BankHttpDenialKind::Stale, BankHttpNextAction::Refresh)
         }
-        Denial::IdempotencyIntentUnverifiable => BankHttpDenial::new(
-            BankHttpDenialKind::InternalDenied,
-            BankHttpNextAction::ContactOperator,
-        ),
         Denial::UniqueValueTaken
         | Denial::WorkflowSettlementDenied { .. }
         | Denial::ElevationTransitionRequired
@@ -119,9 +110,7 @@ pub(in crate::http::server) fn commit_denial(
             BankHttpDenialKind::Unavailable,
             BankHttpNextAction::ContactOperator,
         ),
-        Denial::StaleIncarnation | Denial::ProgramNotActiveOnOccurrence { .. } => {
-            BankHttpDenial::new(BankHttpDenialKind::Stale, BankHttpNextAction::Refresh)
-        }
+
     }
 }
 

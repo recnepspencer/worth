@@ -27,7 +27,9 @@ fn key(input: &Link) -> String {
     input.key.clone()
 }
 worth_query_structured_value_binding!(pub Input for Link { identity: "adjacency-correction.link.input.v1" });
-worth_query_operation!(pub ConfigureAdjacencyLink for NumericSchema, input Input);
+worth_query_operation!(pub ConfigureAdjacencyLink for NumericSchema, input Input;
+    writes [Primary]
+);
 worth_query_operation_reads!(ConfigureAdjacencyLink => [Number, AuthoredReference]);
 
 impl OperationLinks<ConfigureAdjacencyLink> for AuthoredReference {}

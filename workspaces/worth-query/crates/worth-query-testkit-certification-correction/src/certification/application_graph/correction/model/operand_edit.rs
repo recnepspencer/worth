@@ -17,7 +17,9 @@ pub struct OperandEdit {
     pub value: Option<u64>,
 }
 worth_query_structured_value_binding!(pub InputBinding for OperandEdit { identity: "numeric-correction.operand-input.v1" });
-worth_query_operation!(pub EditOperand for NumericSchema, input InputBinding);
+worth_query_operation!(pub EditOperand for NumericSchema, input InputBinding;
+    writes [Operand]
+);
 
 fn key(input: &OperandEdit) -> String {
     input.key.clone()

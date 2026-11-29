@@ -201,7 +201,9 @@ where
     LifecycleValue: Clone + Send + Sync + 'static,
     Authorization: super::WorthQueryTemporalOperationAuthorization<Schema, ApplicationOperation, Input, Scope>
         + 'static,
-    DueField: super::operation_invocation::WorthQueryTemporalDueFieldWriter<Schema, IntentEntity>,
+    RevisionField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<ApplicationOperation>,
+    LifecycleField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<ApplicationOperation>,
+    DueField: super::operation_invocation::WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, ApplicationOperation>,
 {
     fn binding_identity(&self) -> &str {
         self.binding_identity.support_identity()

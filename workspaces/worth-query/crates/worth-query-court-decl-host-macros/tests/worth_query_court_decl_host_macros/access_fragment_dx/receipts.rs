@@ -89,3 +89,5 @@ impl OperationHandler<StockSchema, ReceiveBinding> for Receiver {
         }
     }
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<ReceiveOp> for OnHand {}

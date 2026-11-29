@@ -82,3 +82,14 @@ where
             .map_err(WorthQueryOutputCurrentnessDenial::Output)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryOutputCurrentnessDenial, "query.request.output_currentness", "The required output could not be confirmed current.",
+    match {
+        Self::ExecutionRequest(cause) => (from cause),
+        Self::Observation(cause) => (from cause),
+        Self::Source(cause) => (from cause),
+        Self::Output(cause) => (from cause),
+        Self::ForeignBranch => (Authorization),
+    }
+);

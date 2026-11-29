@@ -1,6 +1,7 @@
 //! A registry onboards a brand-new user on an open Home: authority is granted
 //! through ordinary relationships, eligibility and execution follow, a
 //! duplicate identity can never map twice, and all of it survives reopen.
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use worth_query_decl::facade::application_schema::{ApplicationSchema, ApplicationSchemaMember};
 use worth_query_host::facade::eligibility::WorthQueryAbilityEligibility as Verdict;
 use worth_query_host::facade::primary_graph::WorthQueryOperationBodyDenial;
@@ -85,7 +86,9 @@ fn a_user_onboarded_at_runtime_is_granted_eligible_acts_and_survives_reopen() {
             .expect("alice sees D1's approvers");
         assert_eq!(roster.verdict(&identity(FRANK.0)), Some(Verdict::Denied));
         assert!(approves(&frank, "D3"), "frank's own session acts");
-        home.close_clean().expect("the Home closes cleanly");
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+            .expect("the Home closes cleanly")
+            .reclaim();
     }
     let home = open(&path, &clock);
     let frank = session(&home, &clock, FRANK.0);

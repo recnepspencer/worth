@@ -11,7 +11,7 @@ use bank_domain::{
 use super::fixture::{
     emergency_request_world, request_scope, GrantSpec, APPROVER_UPPER_BOUND_GRANT, ESTATE, GRANT,
 };
-use crate::{BankCommitDenialKind, BankEstateElevationRequestOutcome};
+use crate::{BankEstateElevationRequestOutcome, WorthQueryApplicationCommitDenialKind};
 
 #[test]
 fn request_entry_replays_exact_input_and_denies_changed_reason() {
@@ -87,7 +87,7 @@ fn request_entry_replays_exact_input_and_denies_changed_reason() {
     assert!(matches!(
         drift,
         BankEstateElevationRequestOutcome::Denied {
-            kind: BankCommitDenialKind::IdempotencyIntentDrift,
+            kind: WorthQueryApplicationCommitDenialKind::IdempotencyIntentDrift,
             ..
         }
     ));

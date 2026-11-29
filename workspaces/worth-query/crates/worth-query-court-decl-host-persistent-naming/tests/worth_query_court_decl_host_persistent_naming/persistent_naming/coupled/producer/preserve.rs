@@ -98,3 +98,5 @@ impl OperationHandler<Schema, Binding> for Handler {
         }
     }
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<PiecesPreserve> for MemberValue {}

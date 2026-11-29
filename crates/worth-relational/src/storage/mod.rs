@@ -9,3 +9,4 @@ pub(crate) mod access;
 pub(crate) mod authority;
 pub(crate) mod data;
 pub(crate) mod residency;
+pub(crate) mod value_streaming;

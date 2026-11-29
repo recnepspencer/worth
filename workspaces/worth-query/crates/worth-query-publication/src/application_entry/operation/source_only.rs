@@ -290,3 +290,15 @@ impl<
 #[cfg(test)]
 #[path = "source_only_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+worth_query_admission::query_denial_report!(
+    WorthQuerySourceOnlyDenial, "query.operation.source_only", "The source-only operation was refused.",
+    match {
+        Self::Original(cause) => (from cause),
+        Self::Execution(cause) => (from cause),
+        Self::Mutation(cause) => (from cause),
+        Self::Recovery(cause) => (from cause),
+        Self::Cleanup(cause) => (from cause),
+        Self::History(cause) => (from cause),
+    }
+);

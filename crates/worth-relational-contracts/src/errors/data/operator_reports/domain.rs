@@ -6,7 +6,11 @@ use crate::derived_relation::definition::DerivedRelationDenial;
 use crate::execution::denial_cause::RelationalExecutionDenialCause;
 use crate::lineage::data::naming_denial::LineageNameDenial;
 use crate::projected_member_domain::definition::ProjectedMemberDomainDenial;
+use crate::storage::data::storage_unavailable::{
+    RelationalStorageUnavailable, RelationalStorageUnavailableCause,
+};
 use crate::validation::data::custom_rule::refusal::CustomInvariantRefusal;
+use worth_execution::report::RetryHint;
 use DenialClass::*;
 use Disposition::*;
 
@@ -18,7 +22,8 @@ report!(RelationalExecutionDenialCause, cause => {
         Cause::Content(cause) => content_description(cause),
         _ => {
             let (class, disposition) = match cause {
-                Cause::StorageUnavailable(_) | Cause::HistoricalVisibility(_) => (Unavailable, Escalate),
+                Cause::StorageUnavailable(unavailable) => (unavailable.denial_class(), unavailable.disposition()),
+                Cause::HistoricalVisibility(_) => (Unavailable, Escalate),
                 Cause::PolicyMemoryExhausted { .. } | Cause::ProcessMemoryExhausted { .. }
                 | Cause::DeclaredMemoryExhausted { .. } | Cause::WorkExhausted
                 | Cause::ResultCapacityExceeded | Cause::ScratchCapacityExceeded
@@ -73,7 +78,13 @@ fn content_description(
     use RelationalContentRejection as Cause;
     let (class, disposition) = match cause {
         Cause::MissingContent => (NotFound, CorrectInput),
-        Cause::BackingUnavailable { .. } | Cause::HistoryNotResident => (Unavailable, Escalate),
+        Cause::BackingUnavailable { cause, .. } => match cause {
+            RelationalStorageUnavailableCause::MemoryExhausted => {
+                (Exhausted, Retry(RetryHint::AfterBackoff))
+            }
+            _ => (Unavailable, Escalate),
+        },
+        Cause::HistoryNotResident => (Unavailable, Escalate),
         Cause::IntegrityMismatch | Cause::EncodingInconsistency | Cause::ArithmeticOverflow => {
             (Defect, Escalate)
         }
@@ -173,10 +184,17 @@ macro_rules! typed_leaf_error {
         display_error!($type, _value => $summary; _value => None);
     };
 }
-typed_leaf_error!(
-    crate::storage::data::storage_unavailable::RelationalStorageUnavailable,
-    "Relational storage was unavailable."
-);
+report!(RelationalStorageUnavailable, unavailable => {
+    use RelationalStorageUnavailableCause as Cause;
+    // Memory saturation is transient pressure, exactly as a historical read's
+    // `MemoryExhausted`; every proven-damage or source failure escalates.
+    let (class, disposition) = match unavailable.cause {
+        Cause::MemoryExhausted => (Exhausted, Retry(RetryHint::AfterBackoff)),
+        _ => (Unavailable, Escalate),
+    };
+    (class, disposition, "relational.storage.unavailable", "Relational storage was unavailable.")
+});
+display_error!(RelationalStorageUnavailable);
 typed_leaf_error!(
     crate::visibility::snapshot_states::historical_denial::HistoricalVisibilityDenial,
     "Historical visibility was refused."

@@ -26,28 +26,15 @@ pub enum MutationHandlerExecutionDenial {
     HandlerNotInstalled,
 }
 
-impl std::fmt::Display for MutationHandlerExecutionDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::DurableBindingAdmission(cause) => cause.fmt(formatter),
-            Self::DurableStateAdmission(cause) => cause.fmt(formatter),
-            Self::ForeignAdvancementPhase(_) => {
-                formatter.write_str("the phase belongs to another installed runtime")
-            }
-            Self::Projection(denial) => denial.fmt(formatter),
-            Self::Attempt(denial) => denial.fmt(formatter),
-            Self::Handler(denial) => denial.fmt(formatter),
-            Self::WorkflowControl => formatter.write_str(
-                "the workflow kernel records this control binding; no mutation handler serves it",
-            ),
-            Self::InputNotAdmitted => {
-                formatter.write_str("the mutation input was not admitted by this operation")
-            }
-            Self::HandlerNotInstalled => {
-                formatter.write_str("no mutation handler is installed for this binding")
-            }
-        }
+worth_query_admission::query_denial_report!(
+    MutationHandlerExecutionDenial, "query.mutation_handler", "The mutation handler could not execute.",
+    match {
+        Self::DurableStateAdmission(cause) => (from cause),
+        Self::DurableBindingAdmission(cause) => (Defect; cause),
+        Self::Attempt(cause) => (from cause),
+        Self::ForeignAdvancementPhase(_) | Self::WorkflowControl => (Authorization),
+        Self::Projection(_) | Self::Handler(_) => (Invariant),
+        Self::InputNotAdmitted => (InvalidInput),
+        Self::HandlerNotInstalled => (Defect),
     }
-}
-
-impl std::error::Error for MutationHandlerExecutionDenial {}
+);

@@ -71,6 +71,22 @@ impl WorthQueryApplicationProjectionDenial {
     }
 }
 
-worth_query_admission::query_denial_report!(WorthQueryApplicationProjectionDenial, _denial => worth_query_admission::query_denial_description!("query.contracts.application_projection", InvalidInput, "Application projection denied."));
+worth_query_admission::query_denial_report!(WorthQueryApplicationProjectionDenialKind, denial => {
+    use worth_query_admission::query_denial_description as describe;
+    use worth_execution::report::Disposition;
+    let (class, disposition) = match denial {
+        Self::ValueDecode(cause) => return describe!("query.result_projection", from cause, "Application query result projection was refused."),
+        Self::FieldOmitted | Self::RelationOmitted | Self::DomainProjectionRejected => (worth_execution::report::DenialClass::Authorization, Disposition::Reauthorize),
+        Self::PersistentNamesUnavailable => (worth_execution::report::DenialClass::Unavailable, Disposition::Final),
+        Self::PersistentNameMissing => (worth_execution::report::DenialClass::NotFound, Disposition::Final),
+        Self::FieldNotProjected | Self::FieldContractMismatch | Self::FieldTypeMismatch | Self::RelationNotProjected | Self::RelationContractMismatch | Self::RelationCardinalityMismatch | Self::PersistentNameKindMismatch => (worth_execution::report::DenialClass::Defect, Disposition::Escalate),
+    };
+    worth_query_admission::integration::denial_report::DenialDescription::new(
+        describe!(@code "query.result_projection"), class, "Application query result projection was refused.",
+    ).with_disposition(disposition)
+}; denial => match denial {
+    Self::ValueDecode(cause) => Some(cause),
+    _ => None,
+});
 
-impl std::error::Error for WorthQueryApplicationProjectionDenial {}
+worth_query_admission::query_denial_report!(WorthQueryApplicationProjectionDenial, forwarding kind);

@@ -13,18 +13,6 @@ pub enum WorthQueryScopeGrantRefusal {
     InvalidGrantKey,
 }
 
-impl std::fmt::Display for WorthQueryScopeGrantRefusal {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Self::GranteeMappingDisabled => "the grantee's principal mapping is disabled",
-            Self::GranteeUnmapped => "the grantee's mapping links no principal",
-            Self::InvalidGrantKey => "the grant identifier is not a valid entity key",
-        })
-    }
-}
-
-impl std::error::Error for WorthQueryScopeGrantRefusal {}
-
 /// Declares a schema's stock scope access in module `module`.
 ///
 /// ```text
@@ -100,3 +88,11 @@ macro_rules! worth_query_scope_access {
         }
     };
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryScopeGrantRefusal, "query.host.scope_grant", "The scope grant could not be prepared.",
+    match {
+        Self::GranteeMappingDisabled | Self::GranteeUnmapped => (NotFound),
+        Self::InvalidGrantKey => (InvalidInput),
+    }
+);

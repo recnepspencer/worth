@@ -310,13 +310,11 @@ pub(in crate::http::server) fn install<A: BankRailCompletionRuntime>(
     let estate = application
         .runtime()
         .install_estate_rail_completion_verifier(configuration.estate_verifier())
-        .map_err(|denial| io::Error::other(format!("rail completion installation: {denial:?}")))?;
+        .map_err(|_| io::Error::other("rail completion installation refused."))?;
     let payment = application
         .runtime()
         .install_payment_rail_completion_verifier(Arc::new(configuration.payment_verifier()))
-        .map_err(|denial| {
-            io::Error::other(format!("payment completion installation: {denial:?}"))
-        })?;
+        .map_err(|_| io::Error::other("Payment completion installation was refused."))?;
     Ok(Arc::new(InstalledRoute {
         application,
         estate,

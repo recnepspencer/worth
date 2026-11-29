@@ -149,6 +149,9 @@ macro_rules! __worth_query_scope_access_actions {
             pub grant_id: ::std::string::String,
         }
 
+        impl $crate::facade::declaration::application_schema::OperationWrites<RevokeScopeAccessOperation>
+            for Active {}
+
         /// Assigns one grant inactive.
         pub struct ScopeRevokeHandler;
         impl $crate::facade::primary_graph::OperationHandler<$Schema, RevokeScopeAccessBinding> for ScopeRevokeHandler {
