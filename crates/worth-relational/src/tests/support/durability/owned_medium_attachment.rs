@@ -61,7 +61,11 @@ impl DurableMedium for OwnedMediumAttachment {
     fn publish(&self, artifact: &CommitArt) -> Fate<String> {
         self.0.publish_commit(artifact)
     }
-    fn publish_transition(&self, artifact: &TransArt) -> Fate<String> {
+    fn publish_transition(
+        &self,
+        artifact: &TransArt,
+        _request: &Req<'_, '_>,
+    ) -> Fate<String> {
         self.0.publish_transition(artifact)
     }
 }

@@ -2,13 +2,11 @@
 use super::*;
 use crate::branch::{RelationalBranchCreationPlan as Native, SignalBranchCreationPlan as Signal};
 use crate::durability::*;
-use worth_relational::facade::branch::{
-    AdmittedRelationalForkSourceBasis, RelationalForkTargetReservation,
-};
+use worth_relational::facade::branch::RelationalForkTargetReservation;
 #[derive(Debug)]
 pub(super) struct UnsubmittedCreationOwners {
     subject: WorldDurableArtifact,
-    _native_source: Option<AdmittedRelationalForkSourceBasis>,
+    _native_source: Option<DurableCreationNativeSource>,
     _native_target: Option<RelationalForkTargetReservation>,
     _signal_binding: Option<crate::lifecycle::PreparedWorldSignalFork>,
 }

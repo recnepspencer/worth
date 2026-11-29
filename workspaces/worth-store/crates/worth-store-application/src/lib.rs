@@ -26,6 +26,7 @@ mod relational_preparation;
 mod request_stage;
 mod resolve;
 mod signal_medium;
+mod storage;
 #[cfg(test)]
 mod tests;
 mod world_section;

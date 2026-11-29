@@ -108,6 +108,30 @@ pub struct OrderedJournalPublication {
 }
 
 impl OrderedJournalPublication {
+    /// Admit both the input and the framed copy held through journal settlement.
+    pub fn new_for_request(
+        position: u64,
+        payload: &[u8],
+        placement: AdmittedRecordPlacementPolicy,
+        deadline: PhysicalMutationDeadline,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<Self, worth_execution::WorkCeilingDenial> {
+        let bytes = (payload.len() as u64)
+            .checked_mul(2)
+            .and_then(|bytes| bytes.checked_add(frame::MAXIMUM_HEADER_BYTES as u64))
+            .ok_or(worth_execution::WorkCeilingDenial::Admission(
+                worth_execution::LeaseDenial::ChargedBytesOverflow,
+            ))?;
+        let input_memory = request.reserve_retained_memory(bytes)?;
+        Ok(Self {
+            position,
+            payload: payload.to_vec(),
+            placement,
+            deadline,
+            input_memory,
+        })
+    }
+
     /// Carries the encoder's original input charge until actual settlement.
     pub fn with_input_memory(
         mut self,
@@ -185,6 +209,29 @@ pub enum OrderedJournalPublicationFailure {
     CompletedWithoutRecord,
     /// Reading the current head failed before any effect.
     Read(OrderedJournalReadFailure),
+}
+
+impl OrderedJournalPublicationFailure {
+    /// Returns the original request stop when the journal can prove this call
+    /// never submitted a mutation.
+    pub fn request_stop_before_submission(&self) -> Option<worth_execution::MapKernelStop> {
+        let cause = match self {
+            Self::OwnedStart(cause) => cause.as_ref(),
+            Self::OwnedPublication(custody)
+                if matches!(
+                    custody.cause(),
+                    OrderedJournalOperationFailure::OriginalRequestStopped(_)
+                ) && custody.observe().mutation_identity().is_none() =>
+            {
+                custody.cause()
+            }
+            _ => return None,
+        };
+        match cause {
+            OrderedJournalOperationFailure::OriginalRequestStopped(stop) => Some(*stop),
+            _ => None,
+        }
+    }
 }
 
 impl std::fmt::Debug for OrderedJournalPublicationFailure {

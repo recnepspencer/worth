@@ -25,6 +25,7 @@ pub mod frame;
 pub mod payload_wire;
 pub mod readmission;
 pub mod readmission_refusal;
+mod request_encoding;
 pub mod retained_export;
 
 pub use contracts::durability::branch_transition_artifact::encode_denial::RelationalBranchTransitionArtifactEncodeDenial;

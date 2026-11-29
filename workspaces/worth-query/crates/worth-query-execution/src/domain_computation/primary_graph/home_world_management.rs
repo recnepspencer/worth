@@ -51,50 +51,44 @@ pub fn fork_home_retained_branch<S: ApplicationSchema>(
 ) -> Result<WorthQueryProductBranchCreationOutcome, WorthQueryRetainedBranchForkDenial> {
     use WorthQueryRetainedBranchForkDenial as Denial;
     let runtime = application.inner.runtime.product_runtime_ref();
-    let program = if runtime.owner_ref().owns_memory_world() {
-        if source.owner_identity() != runtime.owner_ref().owner_identity() {
-            use worth_runtime_world::facade::{
-                RuntimeWorldBranchAdmissionDenial, RuntimeWorldServiceDenial,
-            };
-            return Err(Denial::Admission(
-                RuntimeWorldRetainedBranchAdmissionDenial::Branch(
-                    RuntimeWorldServiceDenial::Denied(
-                        RuntimeWorldBranchAdmissionDenial::ForeignOwner,
-                    ),
-                ),
-            ));
-        }
-        execution.consult().map_err(|stop| {
-            Denial::Admission(RuntimeWorldRetainedBranchAdmissionDenial::Request(stop))
-        })?;
-        Some(
-            inspect_selected_program(
-                execution,
-                application.inner(),
-                source.basis().relational_basis(),
-            )
-            .map_err(Denial::Program)?,
-        )
-    } else {
-        None
-    };
-    let lineage = crate::domain_computation::runtime_ports::OutputLineageForkAdapter(
-        application
-            .inner
-            .runtime
-            .primary_provider_ref()
-            .graph_ref()
-            .output_lineage_ref()
-            .clone(),
+    if source.owner_identity() != runtime.owner_ref().owner_identity() {
+        use worth_runtime_world::facade::{
+            RuntimeWorldBranchAdmissionDenial, RuntimeWorldServiceDenial,
+        };
+        return Err(Denial::Admission(
+            RuntimeWorldRetainedBranchAdmissionDenial::Branch(RuntimeWorldServiceDenial::Denied(
+                RuntimeWorldBranchAdmissionDenial::ForeignOwner,
+            )),
+        ));
+    }
+    execution.consult().map_err(|stop| {
+        Denial::Admission(RuntimeWorldRetainedBranchAdmissionDenial::Request(stop))
+    })?;
+    let program = inspect_selected_program(
+        execution,
+        application.inner(),
+        source.basis().relational_basis(),
+    )
+    .map_err(Denial::Program)?;
+    let lineage = std::sync::Arc::new(
+        crate::domain_computation::runtime_ports::OutputLineageForkAdapter(
+            application
+                .inner
+                .runtime
+                .primary_provider_ref()
+                .graph_ref()
+                .output_lineage_ref()
+                .clone(),
+        ),
     );
     runtime
         .create_retained_product_branch(
             execution,
             source,
-            program.as_ref().map(|program| program.revision()),
+            Some(program.revision()),
             intent,
             cancellation,
-            &lineage,
+            lineage,
         )
         .map_err(|cause| match cause {
             WorthQueryProductBranchCreationDenial::RetainedSource(cause) => {

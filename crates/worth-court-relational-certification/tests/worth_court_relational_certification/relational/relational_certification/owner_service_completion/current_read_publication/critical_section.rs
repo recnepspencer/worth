@@ -63,8 +63,9 @@ impl RelationalDurableMedium for ObservedMedium {
     fn publish_transition(
         &self,
         artifact: &RelationalBranchTransitionArtifact,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> DurablePublicationFate<String> {
-        self.journal.publish_transition(artifact)
+        self.journal.publish_transition(artifact, request)
     }
 }
 

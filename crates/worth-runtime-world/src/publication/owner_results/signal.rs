@@ -21,6 +21,21 @@ enum CompositeSignalOwnerResultKind {
 }
 
 impl CompositeSignalOwnerResult {
+    /// Reactivate the same Signal original from retained creation custody.
+    pub(crate) fn restore_progress(
+        self,
+        retained: super::super::SignalAttemptProgressPosture,
+    ) -> super::super::SignalAttemptProgress {
+        use super::super::SignalAttemptProgress as Progress;
+        match self.result {
+            CompositeSignalOwnerResultKind::RetainedExact => Progress::summary(retained),
+            CompositeSignalOwnerResultKind::Advanced(actual) => Progress::advanced_arc(actual),
+            CompositeSignalOwnerResultKind::Forked(actual) => Progress::forked(actual),
+            CompositeSignalOwnerResultKind::Durable(actual) => Progress::durable(actual),
+            CompositeSignalOwnerResultKind::Unresolved(original) => Progress::unresolved(original),
+        }
+    }
+
     pub(crate) fn durable(
         result: std::sync::Arc<super::super::durable_signal::WorldDurableSignalResult>,
     ) -> Self {

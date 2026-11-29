@@ -7,6 +7,85 @@ use worth_execution::{
 };
 
 #[test]
+fn archive_retry_reports_reopen_after_an_unresolved_archive() {
+    let funding = crate::test_execution_policy::serial_request();
+    let request = ExecutionRequest::serial(&funding);
+    let mut fixture = Fixture::journal(&request);
+    let root = root(&mut fixture, &request);
+    let RuntimeWorldBranchCreationOutcome::Performed(child) =
+        create(&fixture, &request, &root, "archive-child", false, false)
+    else {
+        panic!("the child must be installed before archival");
+    };
+    let RuntimeWorldBranchCreationOutcome::Performed(sibling) =
+        create(&fixture, &request, &root, "archive-sibling", false, false)
+    else {
+        panic!("the sibling must be installed before archival");
+    };
+    let port = fixture.world.branch_port();
+
+    fixture.recorder.undecide_next(false);
+    assert!(matches!(
+        port.archive_branch(&request, child.lifecycle_incarnation()),
+        Err(RuntimeWorldBranchArchiveDenial::ReopenRequired)
+    ));
+    assert!(matches!(
+        port.archive_branch(&request, child.lifecycle_incarnation()),
+        Err(RuntimeWorldBranchArchiveDenial::ReopenRequired)
+    ));
+    assert!(matches!(
+        port.archive_branch(&request, sibling.lifecycle_incarnation()),
+        Err(RuntimeWorldBranchArchiveDenial::ReopenRequired)
+    ));
+}
+
+#[test]
+fn archive_requires_a_decision_for_retained_creation_custody_after_reopen() {
+    use worth_execution::report::{Disposition, Reportable};
+
+    let funding = crate::test_execution_policy::serial_request();
+    let request = ExecutionRequest::serial(&funding);
+    let mut fixture = Fixture::journal(&request);
+    let root = root(&mut fixture, &request);
+    let RuntimeWorldBranchCreationOutcome::Performed(child) =
+        create(&fixture, &request, &root, "archive-child", false, false)
+    else {
+        panic!("the child must be installed before archival");
+    };
+    let name = child.branch_identity().name().clone();
+    fixture.recorder.crash_after(1);
+    let pending = create(&fixture, &request, &root, "undecided", true, false);
+    assert!(matches!(
+        pending,
+        RuntimeWorldBranchCreationOutcome::ProductUnpublished(_)
+    ));
+    drop((pending, child, root));
+
+    let fixture = fixture.reopen(&request);
+    let inventory = fixture
+        .world
+        .observation_port()
+        .installed_product_branches(&request)
+        .unwrap();
+    let occurrence = inventory
+        .branches()
+        .iter()
+        .find(|branch| branch.branch_identity().name() == &name)
+        .unwrap()
+        .lifecycle_incarnation();
+    let denial = fixture
+        .world
+        .branch_port()
+        .archive_branch(&request, occurrence)
+        .unwrap_err();
+    assert!(matches!(
+        denial,
+        RuntimeWorldBranchArchiveDenial::RecoveryPending
+    ));
+    assert_eq!(denial.disposition(), Disposition::Escalate);
+}
+
+#[test]
 fn cancelled_leased_retirement_stops_before_contacting_the_pending_medium() {
     let funding = crate::test_execution_policy::serial_request();
     let setup = ExecutionRequest::serial(&funding);

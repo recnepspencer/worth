@@ -220,6 +220,19 @@ pub(crate) trait RuntimeWorldBranchService:
     super::availability::RuntimeWorldAvailability
 {
     fn root_product_occurrence(&self) -> Option<crate::identity::ProductBranchIncarnation>;
+    fn check_out_branch(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        occurrence: crate::identity::ProductBranchIncarnation,
+    ) -> Result<crate::branch::ProductBranchCheckout, crate::branch::ProductBranchCheckoutDenial>;
+    fn archive_branch(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        occurrence: crate::identity::ProductBranchIncarnation,
+    ) -> Result<
+        crate::branch::ProductBranchReferenceSnapshot,
+        crate::branch::RuntimeWorldBranchArchiveDenial,
+    >;
     fn adopt_product_root(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,

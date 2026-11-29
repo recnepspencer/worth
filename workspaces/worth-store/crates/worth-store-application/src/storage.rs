@@ -1,0 +1,96 @@
+//! Physical maintenance on the Store selected by an admitted application Home.
+use worth_execution::{ExecutionRequest, WorkCeilingDenial};
+use worth_store::physical_runtime::{
+    BlobFacadeDenial, ManagedPhysicalIntegrityScrubHandle, ManagedPhysicalIntegrityScrubProgress,
+    ManagedPhysicalIntegrityScrubRequest, PhysicalBlobFacade, PhysicalIntegrityScrubCancellation,
+    PhysicalIntegrityScrubRequestDenial, PhysicalReclaimBudget, PhysicalReclaimPass,
+};
+
+pub struct ApplicationHomeStorage<'home> {
+    pub(crate) context: &'home crate::home_context::HomeContext,
+}
+
+#[derive(Debug)]
+pub enum ApplicationHomeScrubDenial {
+    Request(WorkCeilingDenial),
+    Admission(PhysicalIntegrityScrubRequestDenial),
+}
+
+#[derive(Debug)]
+pub struct ApplicationHomeReclaimStopped {
+    pub retired_artifacts: u64,
+    pub retired_bytes: u64,
+    pub cause: WorkCeilingDenial,
+}
+
+pub struct ApplicationHomeScrub {
+    handle: ManagedPhysicalIntegrityScrubHandle,
+}
+
+impl ApplicationHomeStorage<'_> {
+    /// Borrow the Store's bounded blob ingest and selected-read facade.
+    pub fn blobs(&self) -> Result<PhysicalBlobFacade<'_>, BlobFacadeDenial> {
+        self.context.serving.blobs()
+    }
+
+    /// Retains the exact selected Native, Signal, World, and branch frontier.
+    pub fn frontier_retention(&self) -> crate::home_retention::DurableHomeRetention {
+        self.context.frontier_retention()
+    }
+
+    /// Reclaim displaced storage with a request checkpoint at each step.
+    pub fn reclaim_within_budget(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        budget: PhysicalReclaimBudget,
+    ) -> Result<PhysicalReclaimPass, ApplicationHomeReclaimStopped> {
+        self.context
+            .serving
+            .reclaim_within_request(request, budget)
+            .map_err(|(pass, cause)| ApplicationHomeReclaimStopped {
+                retired_artifacts: pass.retired_artifacts,
+                retired_bytes: pass.retired_bytes,
+                cause,
+            })
+    }
+
+    /// Start a bounded diagnostic session on explicit Store-issued targets.
+    pub fn scrub(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        request: ManagedPhysicalIntegrityScrubRequest,
+    ) -> Result<ApplicationHomeScrub, ApplicationHomeScrubDenial> {
+        let targets = request.targets().len() as u64;
+        let (admission, _) = execution
+            .run_native_with_checkpoint(|context| {
+                if context.has_accounting() {
+                    context.checkpoint(targets)
+                } else {
+                    context.poll()
+                }
+            })
+            .map_err(ApplicationHomeScrubDenial::Request)?;
+        admission
+            .map_err(WorkCeilingDenial::Stopped)
+            .map_err(ApplicationHomeScrubDenial::Request)?;
+        let handle = self
+            .context
+            .serving
+            .start_physical_integrity_scrub(request)
+            .map_err(ApplicationHomeScrubDenial::Admission)?;
+        Ok(ApplicationHomeScrub { handle })
+    }
+}
+
+impl ApplicationHomeScrub {
+    pub fn next_window(
+        &mut self,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<ManagedPhysicalIntegrityScrubProgress, WorkCeilingDenial> {
+        self.handle.next_window_in(execution)
+    }
+
+    pub fn cancellation(&self) -> PhysicalIntegrityScrubCancellation {
+        self.handle.cancellation()
+    }
+}

@@ -12,6 +12,7 @@ use crate::identity::{
 use super::super::ports::{RuntimeWorldBranchCreationOutcome, RuntimeWorldBranchCreationRequest};
 use super::RuntimeWorldOwnerRoot;
 
+mod archive;
 mod creation;
 mod creation_forks;
 mod durable_creation;
@@ -83,6 +84,9 @@ where
             .branches
             .branch_cell(expected.branch_identity())
             .ok_or(RuntimeWorldBranchAdmissionDenial::RetiredBranch)?;
+        if cell.is_retired_or_retiring() {
+            return Err(RuntimeWorldBranchAdmissionDenial::RetiredBranch);
+        }
         if expected
             .mismatch_against_snapshot(&cell.atomic_snapshot())
             .is_some()

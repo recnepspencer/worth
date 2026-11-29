@@ -54,6 +54,15 @@ pub struct CompositeOwnerExecutionResults {
 }
 
 impl CompositeOwnerExecutionResults {
+    pub(crate) fn restore_creation_progress(
+        self,
+        mut progress: super::CompositeAttemptProgress,
+    ) -> super::CompositeAttemptProgress {
+        let restored = self.signal.restore_progress(progress.signal_posture());
+        progress.set_signal(restored);
+        progress
+    }
+
     pub(crate) fn settled_relational_parts(
         &self,
     ) -> Option<(

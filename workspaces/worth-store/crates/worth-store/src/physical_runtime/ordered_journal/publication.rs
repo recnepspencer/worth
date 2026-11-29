@@ -38,7 +38,16 @@ impl OrderedJournal<'_> {
         &self,
         publication: OrderedJournalPublication,
     ) -> Result<OrderedJournalPublished, Failure> {
-        self.drive(self.start_owned_after_writer(publication))
+        self.drive(self.start_owned_after_writer(publication, None))
+    }
+
+    /// Serialize with the current writer while retaining the original request's controls.
+    pub fn publish_after_writer_in(
+        &self,
+        publication: OrderedJournalPublication,
+        interruption: worth_execution::ExecutionInterruptionView,
+    ) -> Result<OrderedJournalPublished, Failure> {
+        self.drive(self.start_owned_after_writer(publication, Some(interruption)))
     }
     fn drive(
         &self,

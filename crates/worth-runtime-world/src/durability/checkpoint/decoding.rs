@@ -155,7 +155,7 @@ fn read_rows(
         let allowed = match &record.record {
             WorldRecord::Branch { .. }
             | WorldRecord::BranchCreated(_)
-            | WorldRecord::BranchRetired { .. }
+            | WorldRecord::BranchClosed { .. }
             | WorldRecord::RootAdopted { .. } => branch,
             WorldRecord::OpenAttempt(_)
             | WorldRecord::CreationIntent(_)

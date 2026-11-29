@@ -7,8 +7,8 @@ const EXPECTED_PRODUCT_BASIS_DESCRIPTION_VERSION: u16 = 1;
 
 /// Store this value as ordinary domain data, then ask the installed runtime to
 /// select it again. Its fields retain neither readers nor execution authority.
-/// Coordinates are scoped to the original live installation, not process-restart
-/// restoration or a portable model identity.
+/// Directory coordinates can be readmitted by the same Home after reopening.
+/// Memory coordinates remain scoped to the original live installation.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorthQueryExpectedProductBasisDescription {

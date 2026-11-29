@@ -10,6 +10,31 @@ where
     fn root_product_occurrence(&self) -> Option<ProductBranchIncarnation> {
         self.state.branches.root_occurrence()
     }
+    fn check_out_branch(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        occurrence: ProductBranchIncarnation,
+    ) -> Result<crate::branch::ProductBranchCheckout, crate::branch::ProductBranchCheckoutDenial>
+    {
+        use crate::branch::ProductBranchCheckoutDenial as Denial;
+        let _call = self.try_admit_call().ok_or(Denial::Unavailable)?;
+        let cell = self
+            .state
+            .branches
+            .branch_cell_by_lifecycle(occurrence)
+            .ok_or(Denial::Unavailable)?;
+        admit_branch_gesture(request).map_err(Denial::Request)?;
+        cell.check_out()
+    }
+
+    fn archive_branch(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        occurrence: ProductBranchIncarnation,
+    ) -> Result<ProductBranchReferenceSnapshot, crate::branch::RuntimeWorldBranchArchiveDenial>
+    {
+        RuntimeWorldOwnerRoot::archive_branch(self, request, occurrence)
+    }
 
     fn adopt_product_root(
         &self,
@@ -104,4 +129,17 @@ where
     ) -> Result<ProductBranchRetirementReport, RuntimeWorldBranchRetirementDenial> {
         self.retire_observed_branch(observed, execution)
     }
+}
+
+pub(super) fn admit_branch_gesture(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+) -> Result<(), worth_execution::WorkCeilingDenial> {
+    let (admission, _) = execution.run_native_with_checkpoint(|context| {
+        if context.has_accounting() {
+            context.checkpoint(1)
+        } else {
+            context.poll()
+        }
+    })?;
+    admission.map_err(worth_execution::WorkCeilingDenial::Stopped)
 }

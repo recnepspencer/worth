@@ -75,6 +75,12 @@ pub(crate) struct WorldRelationalEvidence {
     pub(crate) position: u64,
     pub(crate) digest: [u8; 32],
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum WorldBranchClosure {
+    Retired,
+    Archived,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum WorldRecord {
     Owner {
@@ -99,9 +105,10 @@ pub(crate) enum WorldRecord {
         selected: DurableWorldHead,
         publishing_incarnation: HomeIncarnation,
     },
-    BranchRetired {
+    BranchClosed {
         head: DurableWorldHead,
         retiring_incarnation: HomeIncarnation,
+        closure: WorldBranchClosure,
     },
     HistoryRetired {
         owner: DurableWorldOwnerIdentity,
@@ -127,7 +134,7 @@ impl WorldRecord {
     pub(crate) fn owner(&self) -> DurableWorldOwnerIdentity {
         match self {
             Self::Owner { owner } => *owner,
-            Self::Branch { head, .. } | Self::BranchRetired { head, .. } => head.branch.owner(),
+            Self::Branch { head, .. } | Self::BranchClosed { head, .. } => head.branch.owner(),
             Self::RootAdopted { expected, .. } => expected.branch.owner(),
             Self::HistoryRetired { owner, .. } => *owner,
             Self::CreationIntent(intent) => intent.association.attempt().owner(),
@@ -148,7 +155,7 @@ impl WorldRecord {
             | Self::Branch { .. }
             | Self::BranchCreated(_)
             | Self::RootAdopted { .. }
-            | Self::BranchRetired { .. } => WorldDurableJournal::Branches,
+            | Self::BranchClosed { .. } => WorldDurableJournal::Branches,
             Self::OpenAttempt(_)
             | Self::PlannedSignalLeg(_)
             | Self::Released { .. }
@@ -218,7 +225,7 @@ impl WorldDurableArtifact {
             | WorldRecord::CreationIntent(_)
             | WorldRecord::BranchCreated(_)
             | WorldRecord::CreationReleased { .. }
-            | WorldRecord::BranchRetired { .. }
+            | WorldRecord::BranchClosed { .. }
             | WorldRecord::RootAdopted { .. }
             | WorldRecord::HistoryRetired { .. } => None,
         }

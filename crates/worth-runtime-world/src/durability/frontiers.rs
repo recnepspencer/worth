@@ -53,7 +53,7 @@ impl WorldIdentityFrontiers {
             }
             WorldRecord::CreationIntent(intent) => self.include_creation(intent),
             WorldRecord::BranchCreated(created) => self.include_creation(&created.intent),
-            WorldRecord::BranchRetired { head, .. } => {
+            WorldRecord::BranchClosed { head, .. } => {
                 include(
                     &mut self.branch,
                     head.incarnation.ordinal(),

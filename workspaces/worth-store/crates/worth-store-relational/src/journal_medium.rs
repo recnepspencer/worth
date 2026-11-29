@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 mod initial_inputs;
+mod transition_publication;
 
 use worth_relational::facade::durability::{
     DurablePublicationFate, RelationalBranchTransitionArtifact, RelationalCanonicalCommitArtifact,
@@ -231,12 +232,9 @@ impl RelationalDurableMedium for StoreJournalMedium {
     fn publish_transition(
         &self,
         artifact: &RelationalBranchTransitionArtifact,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> DurablePublicationFate<String> {
-        self.publish_entry(
-            self.serving().branch_transitions(),
-            artifact.sequence().0,
-            artifact.as_bytes(),
-        )
+        self.publish_branch_transition(artifact, request)
     }
 }
 

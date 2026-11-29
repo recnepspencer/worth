@@ -139,6 +139,38 @@ impl RelationalForkPort {
         source: AdmittedRelationalForkSourceBasis,
         association: crate::history::data::RelationalCallerAssociation,
     ) -> Result<super::RelationalAssociatedFork, ForkStop> {
+        self.fork_reserved_associated_input(
+            execution,
+            reservation,
+            ForkSourceInput::Current(source),
+            association,
+        )
+    }
+
+    /// Publish a durable associated fork from the exact retained Native basis.
+    /// The source must still be live, but its current head may have advanced.
+    pub fn fork_reserved_associated_retained_with_basis(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        reservation: RelationalForkTargetReservation,
+        source: crate::branch::AdmittedRelationalRetainedForkSource,
+        association: crate::history::data::RelationalCallerAssociation,
+    ) -> Result<super::RelationalAssociatedFork, ForkStop> {
+        self.fork_reserved_associated_input(
+            execution,
+            reservation,
+            ForkSourceInput::Retained(source),
+            association,
+        )
+    }
+
+    fn fork_reserved_associated_input(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        reservation: RelationalForkTargetReservation,
+        source: ForkSourceInput,
+        association: crate::history::data::RelationalCallerAssociation,
+    ) -> Result<super::RelationalAssociatedFork, ForkStop> {
         self.admit_home_program_fork()
             .map_err(RelationalBranchTransitionStop::Denied)?;
         let medium = self
@@ -158,9 +190,17 @@ impl RelationalForkPort {
             .map_err(RelationalBranchTransitionStop::RequestStopped)?;
         let association = association.with_decoded_memory(memory);
         let step = LiveBranchTransitionStep::associated(medium, execution, association);
-        self.fork_reserved_with_hooks(execution, &step, reservation, source, || {}, || {}, true)
-            .map(super::publication::ForkInstallationOutcome::into_association)
-            .map_err(Into::into)
+        self.fork_reserved_input_with_hooks(
+            execution,
+            &step,
+            reservation,
+            source,
+            || {},
+            || {},
+            true,
+        )
+        .map(super::publication::ForkInstallationOutcome::into_association)
+        .map_err(Into::into)
     }
 
     fn admit_home_program_fork(&self) -> Result<(), RelationalForkDenial> {

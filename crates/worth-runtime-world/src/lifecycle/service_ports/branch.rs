@@ -8,6 +8,31 @@ pub struct RuntimeWorldBranchPort {
     owner: Weak<dyn RuntimeWorldBranchService + Send + Sync>,
 }
 impl RuntimeWorldBranchPort {
+    /// Hold a live checkout while a session targets this occurrence.
+    pub fn check_out_branch(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        occurrence: crate::identity::ProductBranchIncarnation,
+    ) -> Result<crate::branch::ProductBranchCheckout, crate::branch::ProductBranchCheckoutDenial>
+    {
+        self.service()
+            .map_err(|_| crate::branch::ProductBranchCheckoutDenial::Unavailable)?
+            .check_out_branch(request, occurrence)
+    }
+    /// Archive an inactive branch while keeping its exact ancestry and pins.
+    pub fn archive_branch(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        occurrence: crate::identity::ProductBranchIncarnation,
+    ) -> Result<
+        crate::branch::ProductBranchReferenceSnapshot,
+        crate::branch::RuntimeWorldBranchArchiveDenial,
+    > {
+        self.service()
+            .map_err(|_| crate::branch::RuntimeWorldBranchArchiveDenial::OwnerUnavailable)?
+            .archive_branch(request, occurrence)
+    }
+
     /// The installed root selector. This observation retains no history or lease.
     pub fn root_product_occurrence(&self) -> Option<crate::identity::ProductBranchIncarnation> {
         self.owner.upgrade()?.root_product_occurrence()

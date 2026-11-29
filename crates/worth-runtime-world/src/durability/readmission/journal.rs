@@ -130,7 +130,7 @@ impl WorldCheckpointImage {
                     execution,
                 )?;
             }
-            WorldRecord::BranchRetired { .. } => {
+            WorldRecord::BranchClosed { .. } => {
                 self.collect_branch_retirement(record.clone(), position, digest, execution)?
             }
             WorldRecord::HistoryRetired { .. } => {

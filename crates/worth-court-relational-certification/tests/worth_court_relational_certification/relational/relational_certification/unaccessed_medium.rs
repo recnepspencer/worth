@@ -42,6 +42,7 @@ impl RelationalDurableMedium for UnaccessedMedium {
     fn publish_transition(
         &self,
         _: &RelationalBranchTransitionArtifact,
+        _request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> DurablePublicationFate<String> {
         panic!("unsupported profile must not publish medium transitions")
     }

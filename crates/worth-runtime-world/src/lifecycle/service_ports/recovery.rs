@@ -178,6 +178,27 @@ impl RuntimeWorldRecoveryPort {
         request.consult().map_err(Denial::Request)?;
         self.inspect_effects(handle).map_err(Denial::Recovery)
     }
+
+    /// Reclaim the expected source retained by this exact recovery row.
+    /// On reopen callers obtain a fresh handle from the recovered catalog.
+    /// This observation does not consume the row or grant continuation.
+    pub fn reclaim_expected(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        handle: &crate::recovery::ProductUnpublishedRecoveryHandle,
+    ) -> Result<
+        crate::branch::ProductBranchObservation,
+        crate::recovery::RuntimeWorldRecoveryRequestDenial,
+    > {
+        use crate::recovery::{
+            RuntimeWorldRecoveryDenial, RuntimeWorldRecoveryRequestDenial as Denial,
+        };
+        request.consult().map_err(Denial::Request)?;
+        self.service()
+            .map_err(|cause| Denial::Recovery(RuntimeWorldRecoveryDenial::OwnerUnavailable(cause)))?
+            .reclaim_expected(handle)
+            .map_err(Denial::Recovery)
+    }
     pub fn release_effects(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

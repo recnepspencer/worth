@@ -1,5 +1,42 @@
 use super::cutover::{start, view};
 use super::*;
+
+#[test]
+fn cancellation_between_journal_admission_and_submission_proves_no_effect() {
+    let world =
+        PhysicalResidencyStoreWorld::initialize_for_recovery("journal-cancel-before-submit")
+            .unwrap();
+    let journal = world.serving().canonical_commits().unwrap();
+    let memory = SerialMemoryBudget::new(None);
+    let cancellation = CancellationSource::new();
+    let (operation, recovery) = start(&world, &memory, &cancellation, None, BYTES);
+    let before = world.serving().physical_mutation_observation();
+
+    cancellation.cancel();
+    let OrderedJournalPublicationStep::Failed(custody) = operation.step(&journal) else {
+        panic!("the stopped request advanced");
+    };
+    let failure = OrderedJournalPublicationFailure::OwnedPublication(Box::new(custody));
+    assert_eq!(
+        failure.request_stop_before_submission(),
+        Some(worth_execution::MapKernelStop::Cancelled)
+    );
+    assert_eq!(world.serving().physical_mutation_observation(), before);
+    assert!(journal.head().unwrap().is_none());
+    assert_eq!(memory.charged_memory_bytes(), 0);
+
+    journal
+        .publish(OrderedJournalPublication::new(
+            1,
+            BYTES.to_vec(),
+            world.placement(),
+            PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
+        ))
+        .unwrap();
+    assert_eq!(journal.read(1, 1024).unwrap().bytes(), BYTES);
+    drop((failure, recovery));
+}
+
 #[test]
 fn duplicate_controls_and_foreign_receiver_do_not_replace_the_actual_journal_step() {
     let world = PhysicalResidencyStoreWorld::initialize_for_recovery("journal-admission").unwrap();

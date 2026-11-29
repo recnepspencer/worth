@@ -15,6 +15,7 @@
 //! unchanged on proven `NoEffect`).
 pub(in crate::physical_runtime) mod event;
 mod loan;
+mod request;
 pub(in crate::physical_runtime) mod restore;
 
 use crate::physical_runtime::{
@@ -24,6 +25,7 @@ use crate::physical_runtime::{
 use crate::pin_table::{RootPinDenial, RootPinDropPolicy, RootPinExpiry, RootPinId, RootPinState};
 use event::{RootPinEvent, MAXIMUM_PIN_PAYLOAD_BYTES};
 pub use loan::PhysicalRootPinLoan;
+pub use request::PhysicalRootPinRequestDenial;
 
 /// The journal holding Store's durable root pin entries.
 pub const PHYSICAL_ROOT_PINS: &str = "store.root-pins";
@@ -78,6 +80,16 @@ impl<'runtime> PhysicalRootPins<'runtime> {
         payload: Vec<u8>,
         write: PhysicalRootPinWrite,
     ) -> Result<PhysicalRootPinReceipt, RootPinDenial> {
+        self.pin_current_with(parent, policy, payload, &mut |event| self.append(event, write))
+    }
+
+    fn pin_current_with(
+        &self,
+        parent: Option<RootPinId>,
+        policy: RootPinDropPolicy,
+        payload: Vec<u8>,
+        append: &mut dyn FnMut(&RootPinEvent) -> Result<(), AppendFate>,
+    ) -> Result<PhysicalRootPinReceipt, RootPinDenial> {
         if payload.len() > MAXIMUM_PIN_PAYLOAD_BYTES {
             return Err(RootPinDenial::PayloadTooLarge);
         }
@@ -95,7 +107,7 @@ impl<'runtime> PhysicalRootPins<'runtime> {
             inline_tail: crate::physical_runtime::stability::inline_tail_of(&root),
             payload,
         };
-        match self.append(&event, write) {
+        match append(&event) {
             Ok(()) => {
                 #[cfg(any(test, feature = "certification-test-authority"))]
                 crate::physical_runtime::barrier_trace::record_physical_barrier(
@@ -130,11 +142,19 @@ impl<'runtime> PhysicalRootPins<'runtime> {
         pin: RootPinId,
         write: PhysicalRootPinWrite,
     ) -> Result<RootPinState, RootPinDenial> {
+        self.expire_with(pin, &mut |event| self.append(event, write))
+    }
+
+    fn expire_with(
+        &self,
+        pin: RootPinId,
+        append: &mut dyn FnMut(&RootPinEvent) -> Result<(), AppendFate>,
+    ) -> Result<RootPinState, RootPinDenial> {
         let registry = self.serving.root_protection();
         let pins = registry.pins();
         let _journal = pins.lock_journal();
         if pins.expiry(pin)? == RootPinExpiry::BeginExpiring {
-            match self.append(&RootPinEvent::Expiring { pin }, write) {
+            match append(&RootPinEvent::Expiring { pin }) {
                 Ok(()) => {
                     pins.expire(pin)?;
                     #[cfg(any(test, feature = "certification-test-authority"))]
@@ -153,19 +173,26 @@ impl<'runtime> PhysicalRootPins<'runtime> {
                 }
             }
         }
-        self.settle(pin, write)?;
+        self.settle(pin, append)?;
         pins.state(pin).ok_or(RootPinDenial::PinNotFound)
     }
 
     /// Maintenance step: complete every drained `Expiring` pin and its drained
     /// `Expiring` ancestors. Returns how many pins reached `Expired`.
     pub fn settle_drained(&self, write: PhysicalRootPinWrite) -> Result<usize, RootPinDenial> {
+        self.settle_drained_with(&mut |event| self.append(event, write))
+    }
+
+    fn settle_drained_with(
+        &self,
+        append: &mut dyn FnMut(&RootPinEvent) -> Result<(), AppendFate>,
+    ) -> Result<usize, RootPinDenial> {
         let registry = self.serving.root_protection();
         let pins = registry.pins();
         let _journal = pins.lock_journal();
         let before = pins.live_pins();
         for pin in pins.drained()? {
-            self.settle(pin, write)?;
+            self.settle(pin, append)?;
         }
         Ok(before.saturating_sub(pins.live_pins()))
     }
@@ -209,7 +236,11 @@ impl<'runtime> PhysicalRootPins<'runtime> {
         self.serving.root_protection().pins().restored()
     }
 
-    fn settle(&self, pin: RootPinId, write: PhysicalRootPinWrite) -> Result<(), RootPinDenial> {
+    fn settle(
+        &self,
+        pin: RootPinId,
+        append: &mut dyn FnMut(&RootPinEvent) -> Result<(), AppendFate>,
+    ) -> Result<(), RootPinDenial> {
         let registry = self.serving.root_protection();
         let pins = registry.pins();
         let mut next = Some(pin);
@@ -217,8 +248,7 @@ impl<'runtime> PhysicalRootPins<'runtime> {
             if pins.expiry(current)? != RootPinExpiry::Complete {
                 return Ok(());
             }
-            self.append(&RootPinEvent::Expired { pin: current }, write)
-                .map_err(storage)?;
+            append(&RootPinEvent::Expired { pin: current }).map_err(storage)?;
             pins.expire(current)?;
             #[cfg(any(test, feature = "certification-test-authority"))]
             crate::physical_runtime::barrier_trace::record_physical_barrier(

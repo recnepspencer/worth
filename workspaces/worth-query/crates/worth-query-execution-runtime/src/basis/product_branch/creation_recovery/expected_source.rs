@@ -1,10 +1,12 @@
-//! Same-original publication with the exact expected-source lease still in custody.
+//! Recover the exact expected source from live Query custody or its World row.
 use super::*;
 use crate::basis::WorthQueryProductBranchLease;
 use crate::domain_computation::{
     execution_runtime::product_world::WorthQueryProductRuntime,
     primary_graph::WorthQueryAdvancementPhase,
 };
+use worth_execution::ExecutionRequest;
+use worth_runtime_world::facade::RuntimeWorldRecoveryRequestDenial as WorldDenial;
 
 pub trait ProductBranchCreationRecoveryInternalPort: Sized {
     fn continue_with_expected_source(
@@ -38,18 +40,66 @@ impl ProductBranchCreationRecoveryInternalPort for WorthQueryProductBranchCreati
                 recovery: self,
             });
         }
-        let Some(source) = self.expected_source.take() else {
-            return Err(WorthQueryProductBranchCreationRecoveryFailure {
-                denial: WorthQueryProductBranchRecoveryDenial::OriginalSourceUnavailable,
-                recovery: self,
-            });
+        let execution = match phase
+            .checked_execution_request_for(runtime)
+            .and_then(|request| {
+                request.consult().map_err(advancement_stop)?;
+                Ok(request)
+            }) {
+            Ok(execution) => execution,
+            Err(cause) => {
+                return Err(WorthQueryProductBranchCreationRecoveryFailure {
+                    denial: WorthQueryProductBranchRecoveryDenial::Execution(cause),
+                    recovery: self,
+                })
+            }
+        };
+        let (source, components) = match self.expected_source.take() {
+            Some(source) => (source.source, Some(source.components)),
+            None => match self.readmit_original_expected_source(runtime, &execution) {
+                Ok(source) => (source, None),
+                Err(denial) => {
+                    return Err(WorthQueryProductBranchCreationRecoveryFailure {
+                        denial,
+                        recovery: self,
+                    });
+                }
+            },
         };
         match self.continue_in_advancement(phase) {
-            Ok(outcome) => Ok((outcome, source.source)),
+            Ok(outcome) => Ok((outcome, source)),
             Err(mut failure) => {
-                failure.recovery.expected_source = Some(source);
+                if let Some(components) = components {
+                    failure.recovery = failure.recovery.retain_expected_source(source, components);
+                }
                 Err(failure)
             }
         }
     }
 }
+
+impl WorthQueryProductBranchCreationRecovery {
+    fn readmit_original_expected_source(
+        &self,
+        runtime: &WorthQueryProductRuntime,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<WorthQueryProductBranchLease, WorthQueryProductBranchRecoveryDenial> {
+        let observation = match &self.effects {
+            Some(effects) => effects.expected_head().clone(),
+            None => self
+                .recovery
+                .reclaim_expected(execution, &self.handle)
+                .map_err(|cause| match cause {
+                    WorldDenial::Request(cause) => {
+                        WorthQueryProductBranchRecoveryDenial::Execution(advancement_stop(cause))
+                    }
+                    WorldDenial::Recovery(cause) => map_recovery_denial(cause),
+                })?,
+        };
+        runtime
+            .lease_from_observation(observation)
+            .map_err(|_| WorthQueryProductBranchRecoveryDenial::OriginalSourceUnavailable)
+    }
+}
+
+use crate::domain_computation::primary_graph::application_contribution::execution_denial::advancement_scope_stop as advancement_stop;

@@ -5,9 +5,11 @@ use worth_runtime_world::facade::*;
 use worth_store_testkit_application_oracle::{home_opening, world_home};
 
 mod adversarial_reopen;
+mod archive;
 mod disposal;
 mod horizon_fidelity;
 mod quiescent_kill;
+mod retained_fork;
 
 pub(super) fn create_branch(
     fixture: &world_home::WorldHomeFixture,
@@ -57,7 +59,7 @@ pub(super) fn create_branch_with_fork_prefix(
     .unwrap();
     let port = fixture.home.world().branch_port();
     let cancellation = RuntimeWorldCancellationSource::new();
-    let mut outcome = port
+    let outcome = port
         .create_home_product_branch(
             execution,
             RuntimeWorldHomeBranchCreationRequest::new(
@@ -68,6 +70,15 @@ pub(super) fn create_branch_with_fork_prefix(
             &cancellation.token(),
         )
         .unwrap();
+    finish_branch_creation(&port, execution, &cancellation, outcome)
+}
+
+fn finish_branch_creation(
+    port: &RuntimeWorldBranchPort,
+    execution: &ExecutionRequest<'_, '_>,
+    cancellation: &RuntimeWorldCancellationSource,
+    mut outcome: RuntimeWorldBranchCreationOutcome,
+) -> ProductBranchObservation {
     loop {
         match outcome {
             RuntimeWorldBranchCreationOutcome::Performed(observed) => return observed,

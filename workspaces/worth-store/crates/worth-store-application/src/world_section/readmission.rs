@@ -291,6 +291,23 @@ where
     pub fn frontier_retention(&self) -> crate::home_retention::DurableHomeRetention {
         self.home.frontier_retention()
     }
+
+    pub fn storage(&self) -> crate::ApplicationHomeStorage<'_> {
+        self.home.storage()
+    }
+
+    pub fn reclaim_expected(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        handle: &worth_runtime_world::facade::ProductUnpublishedRecoveryHandle,
+    ) -> Result<
+        worth_runtime_world::facade::ProductBranchObservation,
+        worth_runtime_world::facade::RuntimeWorldRecoveryRequestDenial,
+    > {
+        self.world()
+            .recovery_port()
+            .reclaim_expected(execution, handle)
+    }
     /// Durable retained-basis historical cursor store over this Home's physical Store.
     pub fn historical_basis_store(
         &self,

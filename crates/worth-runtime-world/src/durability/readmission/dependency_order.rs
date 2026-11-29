@@ -126,6 +126,13 @@ impl WorldCheckpointImage {
         let source = self
             .recorded_reference(&created.intent.source)
             .ok_or(Denial::MissingPredecessor)?;
+        if self
+            .retired_branches
+            .get(&created.intent.source.incarnation)
+            .is_some_and(|closed| closed.is_archived() && closed.position() < recorded.position())
+        {
+            return Err(Denial::BranchLineage);
+        }
         if source.origin_position() >= recorded.position() {
             return Err(Denial::BranchLineage);
         }

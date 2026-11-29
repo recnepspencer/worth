@@ -154,6 +154,16 @@ where
             self.root.to_arc();
         RuntimeWorldBranchPort::new(Arc::downgrade(&service))
     }
+    pub fn archive_branch(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        occurrence: crate::identity::ProductBranchIncarnation,
+    ) -> Result<
+        crate::branch::ProductBranchReferenceSnapshot,
+        crate::branch::RuntimeWorldBranchArchiveDenial,
+    > {
+        self.branch_port().archive_branch(request, occurrence)
+    }
     pub fn lifecycle_port(&self) -> RuntimeWorldLifecyclePort {
         let service: Arc<dyn super::ports::RuntimeWorldLifecycleService + Send + Sync> =
             self.root.to_arc();

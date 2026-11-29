@@ -18,6 +18,7 @@ pub struct InstalledProductBranchMetadata {
     pub(crate) branch: ProductBranchIdentity,
     pub(crate) incarnation: ProductBranchIncarnation,
     pub(crate) head_commit: CompositeCommitIdentity,
+    pub(crate) archived: bool,
 }
 
 impl InstalledProductBranchMetadata {
@@ -35,6 +36,10 @@ impl InstalledProductBranchMetadata {
 
     pub const fn selected_commit(&self) -> &CompositeCommitIdentity {
         &self.head_commit
+    }
+
+    pub const fn is_archived(&self) -> bool {
+        self.archived
     }
 }
 

@@ -157,6 +157,8 @@ fn refused_unsubmitted_release_disposition_requires_reopen_and_only_releases() {
         attempt: pending.attempt_identity().ordinal(),
         custody: pending.identity().ordinal(),
         incarnation: incarnation.ordinal(),
+        expected_commit: parent.selected_commit().ordinal(),
+        expected_revision: parent.reference_generation().get(),
     };
     drop(pending);
     let cancellation = RuntimeWorldCancellationSource::new();

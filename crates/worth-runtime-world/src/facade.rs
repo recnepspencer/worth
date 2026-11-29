@@ -53,9 +53,9 @@ pub use crate::branch::{
     ProductExactHistoryDenial, ProductExactHistoryPage, RecoveredRuntimeWorldRootAuthority,
     RelationalBranchCreationPlan, RetainedProductBranchCreationSource, RuntimeWorldBootstrapIntent,
     RuntimeWorldBootstrapNoEffectCause, RuntimeWorldBootstrapOutcome,
-    RuntimeWorldBranchAdmissionDenial, RuntimeWorldBranchRetirementDenial,
-    RuntimeWorldRetainedBranchAdmissionDenial, SignalBranchCreationPlan,
-    WorldDurableBootstrapOutcome, WorldDurableBootstrapRefusal,
+    RuntimeWorldBranchAdmissionDenial, RuntimeWorldBranchArchiveDenial,
+    RuntimeWorldBranchRetirementDenial, RuntimeWorldRetainedBranchAdmissionDenial,
+    SignalBranchCreationPlan, WorldDurableBootstrapOutcome, WorldDurableBootstrapRefusal,
 };
 
 pub use crate::budget::{

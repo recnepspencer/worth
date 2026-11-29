@@ -47,7 +47,13 @@ pub use crate::home_context::{
 pub use crate::home_request::ApplicationHomeRequest;
 #[cfg(feature = "certification-test-authority")]
 pub use crate::home_retention::certification_set_m4_omit_product_map_root;
-pub use crate::home_retention::{volatile::VolatileHomeRetention, DurableHomeRetention};
+pub use crate::home_retention::{
+    volatile::VolatileHomeRetention, ApplicationFrontierRetentionDenial, DurableHomeRetention,
+};
+pub use crate::storage::{
+    ApplicationHomeReclaimStopped, ApplicationHomeScrub, ApplicationHomeScrubDenial,
+    ApplicationHomeStorage,
+};
 #[cfg(feature = "certification-test-authority")]
 pub use crate::open::physical_admission::ApplicationHomeCertificationProfile;
 pub use crate::open::physical_admission::{

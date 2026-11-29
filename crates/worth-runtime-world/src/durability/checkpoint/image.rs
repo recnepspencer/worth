@@ -83,7 +83,7 @@ impl WorldImageHead {
             | WorldRecord::Continued { .. }
             | WorldRecord::CreationIntent(_)
             | WorldRecord::CreationReleased { .. }
-            | WorldRecord::BranchRetired { .. }
+            | WorldRecord::BranchClosed { .. }
             | WorldRecord::RootAdopted { .. }
             | WorldRecord::HistoryRetired { .. } => unreachable!("branch origin"),
         };
@@ -161,7 +161,7 @@ fn branch_fields(
     DurableCompositeCommitIdentity,
 ) {
     match &record.record {
-        WorldRecord::Branch { head, .. } | WorldRecord::BranchRetired { head, .. } => {
+        WorldRecord::Branch { head, .. } | WorldRecord::BranchClosed { head, .. } => {
             (&head.branch, head.incarnation, head.commit)
         }
         WorldRecord::BranchCreated(created) => {

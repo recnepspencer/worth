@@ -133,6 +133,7 @@ pub trait RelationalDurableMedium: Send + Sync + std::fmt::Debug {
     fn publish_transition(
         &self,
         artifact: &RelationalBranchTransitionArtifact,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> DurablePublicationFate<String>;
 }
 

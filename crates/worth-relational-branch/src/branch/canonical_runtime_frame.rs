@@ -24,6 +24,18 @@ use crate::branch::reference::observation::RelationalBranchObservationConstructi
 const CANONICAL_ROOT_IDENTITY: u64 = 0;
 
 impl RelationalBranchBasisDescriptor {
+    /// Compare durable basis meaning across runtime incarnations. Callers
+    /// establish owner affinity separately. This supplies no live authority.
+    pub fn matches_recorded_basis(&self, recorded: &Self) -> bool {
+        if self.descriptor_version() != recorded.descriptor_version() {
+            return false;
+        }
+        matches!(
+            (self.in_canonical_frame(), recorded.in_canonical_frame()),
+            (Ok(actual), Ok(expected)) if actual == expected
+        )
+    }
+
     /// This descriptor as a canonical artifact records it: the runtime and
     /// reference in the canonical frame and no process-local root identity.
     /// Commitments, truth version and posture are durable meaning and stay.
