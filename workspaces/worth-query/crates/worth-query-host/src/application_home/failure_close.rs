@@ -70,7 +70,7 @@ use preparation::*;
 impl<Schema: ApplicationSchemaComposition, Program: 'static>
     WorthQueryApplicationHomeOpenRefused<Schema, Program>
 {
-    pub fn close(
+    pub(super) fn close_request(
         mut self,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<

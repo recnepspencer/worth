@@ -6,37 +6,19 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
 use worth_query_declaration::facade::{
-    application_operation::{
-        ApplicationMutationBinding, ApplicationMutationIntent, ApplicationMutationScopeResolution,
-        NoApplicationMutationSource,
-    },
-    application_program::ApplicationProgramDefinition,
-    application_query::{
-        ApplicationQueryBinding, ApplicationQueryIntent, ApplicationQueryScopeResolution,
-    },
-    application_schema::ApplicationSchema,
+    application_program::ApplicationProgramDefinition, application_schema::ApplicationSchema,
 };
 use worth_query_execution::facade::{
-    application_installation::WorthQueryProgramApplicationRuntime,
-    primary_graph::WorthQueryApplicationProjection,
-};
-use worth_query_publication::facade::application_entry::{
-    WorthQueryApplicationLiveOpenRequestDenial, WorthQueryApplicationRequestQueryDenial,
+    application_installation::WorthQueryProgramApplicationRuntime, product::WorthQueryCommitPulse,
 };
 
-use super::{
-    QueryBinding, QueryMarker, QueryRow, SessionHome, SessionSettings,
-    WorthQueryAutoIdempotencyKey, WorthQueryHostSession, WorthQueryOwnedLiveSubscription,
-    WorthQueryPage, WorthQueryPageCursor, WorthQuerySessionCommit, WorthQuerySessionQuery,
-    WorthQuerySessionRunDenial,
-};
+use super::{SessionHome, SessionSettings, WorthQueryHostSession};
 use crate::application_home::owned_holds::{OwnedRuntimeHold, OwnedRuntimeHolds};
 use crate::background::call_worker::CallWorker;
 use crate::background::commit_watch::{
     CommitWatchRegistry, WorthQueryCommitWatchDenial, WorthQueryCommitWatchGuard,
     WorthQueryCommittedBasisVersion,
 };
-use worth_query_execution::facade::product::WorthQueryCommitPulse;
 
 mod background_calls;
 
@@ -51,8 +33,8 @@ pub enum WorthQueryOwnedSessionDenial<Denial> {
 /// A session with no Home borrow, from [`WorthQueryHostSession::into_owned`].
 ///
 /// Clones share one hold on the Home's runtime. [`Self::with_session`] lends
-/// the complete borrowed API for one call; `run`, `query` and `subscribe`
-/// cover the common calls directly. A renewing session keeps renewing.
+/// the borrowed API. Use [`Self::try_with_session`] for a fallible operation.
+/// A renewing session keeps renewing.
 pub struct WorthQueryOwnedSession<Schema: ApplicationSchema, Program> {
     custody: Arc<OwnedRuntime<Schema, Program>>,
     holds: Arc<OwnedRuntimeHolds>,
@@ -143,10 +125,7 @@ where
     /// [`WorthQueryHostSession::current_principal`]: the proof the next call
     /// acts under, renewed first when due.
     pub fn current_principal(&self) -> WorthQueryAuthenticatedExternalPrincipal<Schema> {
-        match &self.settings.renewal {
-            Some(renewal) => renewal.current(),
-            None => self.settings.principal.clone(),
-        }
+        self.settings.call_principal().into_owned()
     }
 
     /// [`WorthQueryApplicationHome::committed_basis_version`](crate::application_home::WorthQueryApplicationHome::committed_basis_version)
@@ -199,7 +178,9 @@ where
         Ok(body(&session))
     }
 
-    fn call<T, D>(
+    /// Lends the borrowed API and preserves a typed operation refusal alongside
+    /// the possibility that the Home has already closed.
+    pub fn try_with_session<T, D>(
         &self,
         body: impl FnOnce(&WorthQueryHostSession<'_, Schema, Program>) -> Result<T, D>,
     ) -> Result<T, WorthQueryOwnedSessionDenial<D>> {
@@ -207,78 +188,6 @@ where
             Ok(outcome) => outcome.map_err(WorthQueryOwnedSessionDenial::Denied),
             Err(_) => Err(WorthQueryOwnedSessionDenial::HomeClosed),
         }
-    }
-
-    /// [`WorthQueryHostSession::run`] through this owned session.
-    pub fn run<Intent>(
-        &self,
-        intent: Intent,
-    ) -> Result<
-        WorthQuerySessionCommit<<Intent::Binding as ApplicationMutationBinding<Schema>>::Result>,
-        WorthQueryOwnedSessionDenial<
-            WorthQuerySessionRunDenial<
-                <Intent::Binding as ApplicationMutationBinding<Schema>>::Denial,
-            >,
-        >,
-    >
-    where
-        Intent: ApplicationMutationIntent<Schema> + Clone + Send + Sync,
-        Intent::Binding:
-            ApplicationMutationBinding<Schema, SourceExpectation = NoApplicationMutationSource>,
-        <Intent::Binding as ApplicationMutationBinding<Schema>>::Input: Clone + Send + Sync,
-        <Intent::Binding as ApplicationMutationBinding<Schema>>::IdempotencyKey:
-            WorthQueryAutoIdempotencyKey,
-        <Intent::Binding as ApplicationMutationBinding<Schema>>::ScopeBinding:
-            ApplicationMutationScopeResolution<
-                Schema,
-                <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
-            >,
-    {
-        self.call(|session| session.run(intent))
-    }
-
-    /// [`WorthQueryHostSession::query`] through this owned session.
-    pub fn query<Intent: WorthQuerySessionQuery<Schema>>(
-        &self,
-        intent: Intent,
-    ) -> Result<
-        Vec<Intent::Row>,
-        WorthQueryOwnedSessionDenial<WorthQueryApplicationRequestQueryDenial>,
-    > {
-        self.call(|session| session.query(intent))
-    }
-
-    /// [`WorthQueryHostSession::query_page`] through this owned session.
-    pub fn query_page<Intent: WorthQuerySessionQuery<Schema>>(
-        &self,
-        intent: Intent,
-        width: std::num::NonZeroUsize,
-        after: Option<&WorthQueryPageCursor<Intent>>,
-    ) -> Result<
-        WorthQueryPage<Intent::Row, Intent>,
-        WorthQueryOwnedSessionDenial<WorthQueryApplicationRequestQueryDenial>,
-    > {
-        self.call(|session| session.query_page(intent, width, after))
-    }
-
-    /// [`WorthQueryHostSession::subscribe_owned`] through this owned session.
-    pub fn subscribe<Intent>(
-        &self,
-        intent: Intent,
-    ) -> Result<
-        WorthQueryOwnedLiveSubscription<Schema, Intent>,
-        WorthQueryOwnedSessionDenial<WorthQueryApplicationLiveOpenRequestDenial>,
-    >
-    where
-        Intent: ApplicationQueryIntent<Schema>,
-        <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::ScopeBinding:
-            ApplicationQueryScopeResolution<
-                Schema,
-                <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
-            >,
-        QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
-{
-        self.call(|session| session.subscribe_owned(intent))
     }
 }
 

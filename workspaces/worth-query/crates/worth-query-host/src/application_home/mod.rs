@@ -26,7 +26,7 @@ pub use close::{
     WorthQueryApplicationHomeClosePhase, WorthQueryApplicationHomeCloseRefused,
     WorthQueryApplicationHomeCloseReport, WorthQueryApplicationHomeClosed,
 };
-pub use close_policy::WorthQueryHomeClosePolicyRefused;
+pub use close_policy::{WorthQueryHomeCloseOptions, WorthQueryHomeClosePolicyRefused};
 pub use desktop_open::{
     WorthQueryDirectoryOpenDenial, DEFAULT_HOST_EXECUTION_POLICY,
     DEFAULT_HOST_EXECUTION_WORK_CEILING,

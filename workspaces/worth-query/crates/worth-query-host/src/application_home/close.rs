@@ -128,6 +128,7 @@ impl<Schema, Program> std::fmt::Debug for WorthQueryApplicationHomeCloseRefused<
     }
 }
 impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Schema, Program> {
+    /// Closes under a request whose execution funding is already admitted.
     pub fn close(
         self,
         request: &ExecutionRequest<'_, '_>,
@@ -141,16 +142,6 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Sche
                 refusal.funding = funding.map(Box::new);
                 refusal
             })
-    }
-
-    pub fn close_in_advancement(
-        self,
-        phase: &worth_query_execution::facade::application_contribution::WorthQueryBootstrapAdvancementPhase<'_>,
-    ) -> Result<
-        WorthQueryApplicationHomeClosed,
-        WorthQueryApplicationHomeCloseRefused<Schema, Program>,
-    > {
-        self.close(&phase.execution_request())
     }
 
     #[inline(never)]

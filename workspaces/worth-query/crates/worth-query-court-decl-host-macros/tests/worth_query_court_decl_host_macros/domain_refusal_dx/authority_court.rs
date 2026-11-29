@@ -1,6 +1,7 @@
 //! Authority and session refusals fire before any handler or invariant runs,
 //! so a caller who may not act learns nothing about the business rule.
 use std::time::Duration;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionTimeController,
@@ -95,5 +96,7 @@ fn a_revoked_principal_is_refused_permission_without_learning_the_rule() {
         ),
         (40, 12)
     );
-    home.close_clean().expect("Home closes");
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .expect("Home closes")
+        .reclaim();
 }

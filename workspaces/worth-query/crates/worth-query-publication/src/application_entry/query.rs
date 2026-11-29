@@ -1,4 +1,4 @@
-use std::num::NonZeroUsize;
+use std::{num::NonZeroUsize, sync::Arc};
 use worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase as AdvancementPhase;
 
 use crate::domain_computation::{publish_application_result, WorthQueryPublishedApplicationResult};
@@ -14,11 +14,11 @@ use worth_query_declaration::facade::{
 };
 use worth_query_execution::facade::primary_graph::{
     WorthQueryApplicationProjection, WorthQueryApplicationQueryAccessContext,
-    WorthQueryPrimaryGraphApplicationRuntime, WorthQueryPrincipalResolutionMode,
-    WorthQueryProductQueryControls,
+    WorthQueryApplicationReadObservation, WorthQueryPrimaryGraphApplicationRuntime,
+    WorthQueryPrincipalResolutionMode, WorthQueryProductQueryControls,
 };
 
-use super::WorthQueryApplicationRequestQueryDenial;
+use super::{WorthQueryApplicationRequest, WorthQueryApplicationRequestQueryDenial};
 
 pub(in crate::application_entry) mod admitted;
 mod continuation;
@@ -70,42 +70,16 @@ where
     Intent: ApplicationQueryIntent<Schema>,
 {
     pub(super) const fn new(
-        application: &'application WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-        principal: &'principal WorthQueryAuthenticatedExternalPrincipal<Schema>,
-        scope: &'scope WorthQueryRequestScope,
-        branch: worth_query_execution::facade::product::WorthQueryProductBranch,
+        request: &WorthQueryApplicationRequest<'application, 'principal, 'scope, Schema>,
+        retained: Option<Arc<WorthQueryApplicationReadObservation>>,
         intent: Intent,
     ) -> Self {
         Self {
-            application,
-            principal,
-            scope,
-            branch,
-            retained: None,
-            intent,
-            limits: None,
-            retain_expression_context: false,
-            retain_projection_for_inspection: false,
-            root_window: None,
-        }
-    }
-
-    pub(super) fn new_at(
-        application: &'application WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-        principal: &'principal WorthQueryAuthenticatedExternalPrincipal<Schema>,
-        scope: &'scope WorthQueryRequestScope,
-        branch: worth_query_execution::facade::product::WorthQueryProductBranch,
-        observation: std::sync::Arc<
-            worth_query_execution::facade::primary_graph::WorthQueryApplicationReadObservation,
-        >,
-        intent: Intent,
-    ) -> Self {
-        Self {
-            application,
-            principal,
-            scope,
-            branch,
-            retained: Some(observation),
+            application: request.application,
+            principal: request.principal,
+            scope: request.scope,
+            branch: request.branch,
+            retained,
             intent,
             limits: None,
             retain_expression_context: false,

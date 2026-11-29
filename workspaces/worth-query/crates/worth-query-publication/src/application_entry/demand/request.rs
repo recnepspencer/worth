@@ -1,10 +1,13 @@
-use std::num::NonZeroUsize;
+use crate::application_entry::WorthQueryApplicationRequest;
+use std::{num::NonZeroUsize, sync::Arc};
 
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
 };
 use worth_query_execution::facade::application_contribution::WorthQueryApplicationOutputDemand;
-use worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
+use worth_query_execution::facade::primary_graph::{
+    WorthQueryApplicationReadObservation, WorthQueryPrimaryGraphApplicationRuntime,
+};
 use worth_query_installation::facade::ApplicationSchema;
 
 /// Optional restrictions on the convenience settlement attempt policy.
@@ -89,39 +92,16 @@ where
     Demand: WorthQueryApplicationOutputDemand<Schema>,
 {
     pub(in crate::application_entry) const fn new(
-        application: &'application WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-        principal: &'principal WorthQueryAuthenticatedExternalPrincipal<Schema>,
-        scope: &'scope WorthQueryRequestScope,
-        branch: worth_query_execution::facade::product::WorthQueryProductBranch,
+        request: &WorthQueryApplicationRequest<'application, 'principal, 'scope, Schema>,
+        observation: Option<Arc<WorthQueryApplicationReadObservation>>,
         demand: Demand,
     ) -> Self {
         Self {
-            application,
-            principal,
-            scope,
-            branch,
-            observation: None,
-            demand,
-            controls: None,
-        }
-    }
-
-    pub(in crate::application_entry) fn new_at(
-        application: &'application WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-        principal: &'principal WorthQueryAuthenticatedExternalPrincipal<Schema>,
-        scope: &'scope WorthQueryRequestScope,
-        branch: worth_query_execution::facade::product::WorthQueryProductBranch,
-        observation: std::sync::Arc<
-            worth_query_execution::facade::primary_graph::WorthQueryApplicationReadObservation,
-        >,
-        demand: Demand,
-    ) -> Self {
-        Self {
-            application,
-            principal,
-            scope,
-            branch,
-            observation: Some(observation),
+            application: request.application,
+            principal: request.principal,
+            scope: request.scope,
+            branch: request.branch,
+            observation,
             demand,
             controls: None,
         }

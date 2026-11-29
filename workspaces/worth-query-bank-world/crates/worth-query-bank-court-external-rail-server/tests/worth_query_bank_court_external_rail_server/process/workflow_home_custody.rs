@@ -1,4 +1,5 @@
 //! The ordinary Home carries the Bank workflow vocabulary across graceful reopening.
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use bank_domain::{
     model::{BankPrincipalId, BankSnapshotVersion},
     proposals::BankSnapshotBuilder,
@@ -49,7 +50,9 @@ fn directory_home_keeps_bank_workflow_custody_through_close_and_reopen() {
             .workflow_vocabulary::<ApprovedBusinessPaymentWorkflow>()
             .unwrap();
         assert!(std::ptr::eq(vocabulary.runtime(), home.primary_graph()));
-        home.close_clean().unwrap();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+            .unwrap()
+            .reclaim();
     }
     std::fs::remove_dir_all(directory).unwrap();
 }

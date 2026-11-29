@@ -1,5 +1,6 @@
 //! A desktop-style value owns its Home and an owned live subscription side by
 //! side, receives another session's change, and retires with it still open.
+use worth_query_host::facade::WorthQueryHomeRetirement;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock, WorthQueryOwnedLiveSubscription,
     DEFAULT_HOST_EXECUTION_POLICY,
@@ -74,9 +75,8 @@ fn a_struct_owns_its_home_and_an_owned_live_subscription_and_retires_with_it_ope
 
     // Retirement closes the held subscription itself: no drop ordering is owed.
     let Board { ready, home } = board;
-    if let Err((_, stop)) = home
-        .into_retirement()
-        .try_retire(DEFAULT_HOST_EXECUTION_POLICY)
+    if let Err((_, stop)) =
+        WorthQueryHomeRetirement::new(home).try_retire(DEFAULT_HOST_EXECUTION_POLICY)
     {
         panic!("retirement closes an open owned subscription: {stop:?}");
     }

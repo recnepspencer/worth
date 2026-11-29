@@ -1,4 +1,5 @@
 //! A conservative index with case-sensitive row-local title refinement.
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use super::schema::*;
 use super::{add, ids, open, owner, titled, SparseHome};
 use std::convert::Infallible;
@@ -123,6 +124,8 @@ fn derived_registration_returns_exact_hits_and_rejects_coarse_hits() {
     session.ensure_index_ready(probe()).unwrap();
     assert_eq!(ids(&session.query(probe()).unwrap()), [1]);
 
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     std::fs::remove_dir_all(path).unwrap();
 }

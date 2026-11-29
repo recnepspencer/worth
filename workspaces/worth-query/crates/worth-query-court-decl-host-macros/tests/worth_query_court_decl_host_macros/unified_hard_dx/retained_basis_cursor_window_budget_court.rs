@@ -6,6 +6,7 @@
 //! 3. Budget enforcement on the final projected typed `Row` (refusing an
 //!    application projector that expands a tiny stored row past `streaming_window_bytes`).
 
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use std::fmt::Write as _;
 use std::num::NonZeroUsize;
 
@@ -99,12 +100,12 @@ pub(super) fn assert_cross_substitution_refused<Intent>(
     let width = NonZeroUsize::new(page_limit).unwrap();
     let wrong_p1 = req_b
         .clone()
-        .execute_window_in_session(session, None, WorthQueryApplicationRootWindow::first(width))
+        .execute_in_session(session, None, Some(WorthQueryApplicationRootWindow::first(width)), None)
         .unwrap()
         .into_root_window_page()
         .unwrap();
     let wrong_p2 = req_b
-        .execute_window_in_session(session, None, WorthQueryApplicationRootWindow::first(width))
+        .execute_in_session(session, None, Some(WorthQueryApplicationRootWindow::first(width)), None)
         .unwrap()
         .into_root_window_page()
         .unwrap();
@@ -226,7 +227,7 @@ fn retained_basis_cursor_rejects_cross_substituted_parameter_and_scope_receipts(
     );
 
     drop((store, session, me));
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
     let _ = std::fs::remove_dir_all(path);
 }
 
@@ -340,7 +341,7 @@ fn retained_basis_cursor_enforces_streaming_window_during_materialization_and_ex
         HistoricalReadDenial::MemoryExhausted { requested_bytes, allowance_bytes: 512 } if requested_bytes >= 32 * 1024
     ));
     drop((cur, session, me));
-    home_huge.close_clean().unwrap();
+    home_huge.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
     let _ = std::fs::remove_dir_all(&path);
 
     let path2 = temp_home_path("retained-basis-expanding-projector");
@@ -378,6 +379,6 @@ fn retained_basis_cursor_enforces_streaming_window_during_materialization_and_ex
         "expanding projector must refuse MemoryExhausted with >=4096 B, got {exp_err:?}"
     );
     drop((exp_cur, session2, me2));
-    home_exp.close_clean().unwrap();
+    home_exp.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
     let _ = std::fs::remove_dir_all(&path2);
 }

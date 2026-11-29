@@ -114,13 +114,7 @@ where
     where
         Intent: ApplicationQueryIntent<Schema>,
     {
-        WorthQueryApplicationQueryRequest::new(
-            self.application,
-            self.principal,
-            self.scope,
-            self.branch,
-            intent,
-        )
+        WorthQueryApplicationQueryRequest::new(self, None, intent)
     }
 
     pub fn mutate<Intent>(
@@ -167,13 +161,7 @@ where
     where
         Demand: worth_query_execution::facade::application_contribution::WorthQueryApplicationOutputDemand<Schema>,
 {
-        WorthQueryApplicationOutputDemandRequest::new(
-            self.application,
-            self.principal,
-            self.scope,
-            self.branch,
-            demand,
-        )
+        WorthQueryApplicationOutputDemandRequest::new(self, None, demand)
     }
 
     /// Enters branch-local application-program inspection and adoption.
@@ -273,12 +261,9 @@ where
     where
         Intent: ApplicationQueryIntent<Schema>,
     {
-        WorthQueryApplicationQueryRequest::new_at(
-            self.application,
-            self.principal,
-            self.scope,
-            self.branch,
-            std::sync::Arc::clone(&self.observation),
+        WorthQueryApplicationQueryRequest::new(
+            &self.base_request(),
+            Some(std::sync::Arc::clone(&self.observation)),
             intent,
         )
     }
@@ -290,12 +275,9 @@ where
     where
         Demand: worth_query_execution::facade::application_contribution::WorthQueryApplicationOutputDemand<Schema>,
 {
-        WorthQueryApplicationOutputDemandRequest::new_at(
-            self.application,
-            self.principal,
-            self.scope,
-            self.branch,
-            std::sync::Arc::clone(&self.observation),
+        WorthQueryApplicationOutputDemandRequest::new(
+            &self.base_request(),
+            Some(std::sync::Arc::clone(&self.observation)),
             demand,
         )
     }

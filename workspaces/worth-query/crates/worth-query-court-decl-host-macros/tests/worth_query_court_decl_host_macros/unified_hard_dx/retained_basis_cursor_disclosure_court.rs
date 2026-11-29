@@ -4,6 +4,7 @@
 //! a single plaintext byte of the hidden ordering value into the `whc1_...`
 //! wire token, its decoded payload, `canonical_key_position()`, or `Debug`.
 
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use std::num::NonZeroUsize;
 use std::time::Duration;
 
@@ -328,7 +329,9 @@ fn retained_basis_cursor_hides_governed_ordering_values_in_wire_token_and_resume
         assert_eq!(p1_keys, vec![6, 5]);
         drop(cursor);
         drop((store, session, me));
-        home.close_clean().expect("close clean before reopen");
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+            .expect("close clean before reopen")
+            .reclaim();
         (p1_keys, wire, binding)
     };
 
@@ -366,7 +369,9 @@ fn retained_basis_cursor_hides_governed_ordering_values_in_wire_token_and_resume
         assert_eq!(all_keys, vec![6, 5, 4, 3, 2, 1]);
         drop(resumed);
         drop((store, me));
-        home.close_clean().expect("final close clean");
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+            .expect("final close clean")
+            .reclaim();
     }
     let _ = std::fs::remove_dir_all(path);
 }

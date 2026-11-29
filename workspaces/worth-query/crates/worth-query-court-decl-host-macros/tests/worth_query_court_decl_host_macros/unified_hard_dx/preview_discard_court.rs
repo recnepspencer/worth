@@ -1,5 +1,7 @@
 //! Preview isolation, live observation and explicit branch retirement.
 use worth_foundational::facade::CanonicalDate;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
+use worth_query_host::facade::WorthQueryHomeRetirement;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock,
     application_installation::ApplicationBuildIdentity, PreviewMode, WorthQueryApplicationHome,
@@ -79,7 +81,7 @@ fn memory_home_closes_directly_and_after_a_query_admission_refusal() {
     let clock = WorthQueryAdmissionClock::system();
     let policy = DEFAULT_HOST_EXECUTION_POLICY;
     let home = open_memory(&clock);
-    let closed = home.close_with_policy(policy).expect("one Memory close");
+    let closed = home.close_with(policy).expect("one Memory close");
     assert!(matches!(
         closed.outcome(),
         WorthQueryApplicationHomeCloseReport::Memory(_)
@@ -88,7 +90,7 @@ fn memory_home_closes_directly_and_after_a_query_admission_refusal() {
 
     let home = open_memory(&clock);
     let blocker = home.runtime().clone();
-    let refusal = match home.close_with_policy(policy) {
+    let refusal = match home.close_with(policy) {
         Err(WorthQueryHomeClosePolicyRefused::Close(refusal)) => refusal,
         _ => panic!("the external alias blocks Query close"),
     };
@@ -101,7 +103,7 @@ fn memory_home_closes_directly_and_after_a_query_admission_refusal() {
     let home = open_memory(&clock);
     let blocker = home.runtime().clone();
     let Err((retirement, WorthQueryHomeRetirementStop::Close { phase, cause })) =
-        home.into_retirement().try_retire(policy)
+        WorthQueryHomeRetirement::new(home).try_retire(policy)
     else {
         panic!("retirement must retain the exact Query admission stop");
     };
@@ -289,6 +291,8 @@ fn directory_preview_rejects_signal_forks_before_creating_components() {
         preview.discard(&home).unwrap();
     }
     drop(session);
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     std::fs::remove_dir_all(path).unwrap();
 }

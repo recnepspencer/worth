@@ -9,6 +9,7 @@
 //!    sum nested child heap bytes via derived `KnownProjectedHeapBytes` and enforce
 //!    `streaming_window_bytes` end-to-end.
 
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock,
     historical_cursor::{
@@ -75,7 +76,7 @@ fn retained_basis_cursor_rejects_empty_text_vs_zero_symbol_parameter_substitutio
         1,
     );
     drop((store, session, me));
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
     let _ = std::fs::remove_dir_all(path);
 }
 
@@ -152,7 +153,7 @@ fn retained_basis_cursor_enforces_streaming_window_on_high_fanout_relations_and_
         "{err_pred:?}"
     );
     drop((cur_pred, session, me));
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
     let _ = std::fs::remove_dir_all(path_fanout);
 
     let path_nested = temp_home_path("retained-basis-nested-vec-heap");
@@ -203,7 +204,7 @@ fn retained_basis_cursor_enforces_streaming_window_on_high_fanout_relations_and_
         "derived KnownProjectedHeapBytes must sum all nested Vec<TaskRow> children"
     );
     drop((session2, me2));
-    home2.close_clean().unwrap();
+    home2.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
     let _ = std::fs::remove_dir_all(path_nested);
 }
 
@@ -226,11 +227,12 @@ fn retained_basis_cursor_streamed_adjacency_aborts_on_tight_work_ceiling() {
     let me = owner(&home, &clock);
     let session = home.session(&me);
     let ok = ProjectTasksOutline { project: 2 }
-        .execute_window_in_session(
+        .execute_in_session(
             &session,
             None,
-            WorthQueryApplicationRootWindow::first(NonZeroUsize::new(1).unwrap())
-                .with_max_projected_bytes(1024 * 1024),
+            Some(WorthQueryApplicationRootWindow::first(NonZeroUsize::new(1).unwrap())
+                .with_max_projected_bytes(1024 * 1024)),
+            None,
         )
         .expect("generous work ceiling succeeds");
     assert_eq!(ok.into_rows()[0].tasks.len(), 48);
@@ -244,11 +246,12 @@ fn retained_basis_cursor_streamed_adjacency_aborts_on_tight_work_ceiling() {
             ExecutionBudget::new(NonZeroUsize::MIN, None, Some(ceiling)),
         );
         let bounded = home.session(&me).with_policy(policy);
-        ProjectTasksOutline { project }.execute_window_in_session(
+        ProjectTasksOutline { project }.execute_in_session(
             &bounded,
             None,
-            WorthQueryApplicationRootWindow::first(NonZeroUsize::new(1).unwrap())
-                .with_max_projected_bytes(1024 * 1024),
+            Some(WorthQueryApplicationRootWindow::first(NonZeroUsize::new(1).unwrap())
+                .with_max_projected_bytes(1024 * 1024)),
+            None,
         )
     };
     let (mut lo, mut hi) = (1u64, 50_000u64);
@@ -285,7 +288,7 @@ fn retained_basis_cursor_streamed_adjacency_aborts_on_tight_work_ceiling() {
     );
 
     drop((session, me));
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
     let _ = std::fs::remove_dir_all(path);
 }
 
@@ -391,6 +394,6 @@ fn retained_basis_cursor_next_page_enforces_caller_execution_request_work_ceilin
     );
 
     drop((session, me));
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
     let _ = std::fs::remove_dir_all(path);
 }

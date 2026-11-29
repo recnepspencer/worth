@@ -1,6 +1,7 @@
 //! One edit envelope stamps one instant across a body birth, a handler and
 //! the commit invariant, even under a source that ticks on every read; a
 //! Directory Home reopens a birth with its original stamp.
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use crate::time::TickingClock;
 use crate::time::{controlled_at, unix_nanos};
 use std::path::PathBuf;
@@ -82,7 +83,9 @@ fn a_directory_home_reopens_a_birth_with_its_original_stamp_after_the_clock_move
             .run(OpenTicket { desk: 1, ticket: 3 })
             .expect("the birth commits");
         if clean {
-            home.close_clean().expect("Home closes");
+            home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+                .expect("Home closes")
+                .reclaim();
         } else {
             drop(home);
         }
@@ -94,6 +97,8 @@ fn a_directory_home_reopens_a_birth_with_its_original_stamp_after_the_clock_move
             .run(OpenTicket { desk: 1, ticket: 4 })
             .expect("a birth after reopen commits");
         assert_eq!(ticket(&home, 4).created_at, at(2026, 12, 15, 12, 0));
-        home.close_clean().expect("Home closes");
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+            .expect("Home closes")
+            .reclaim();
     }
 }

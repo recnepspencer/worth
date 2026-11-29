@@ -1,6 +1,7 @@
 //! End-to-end Store M4.4 branch retirement custody & streaming-window byte-budget
 //! courts (Findings 4 & 7) on persistent Directory `WorthQueryApplicationHome`.
 
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use worth_query_host::facade::PreviewMode;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock,
@@ -61,7 +62,7 @@ fn retained_basis_cursor_recovers_planned_branch_intent_and_retains_refused_clos
         assert!(store.inflight_retain_branches().contains(&name));
         drop(preview);
         drop((store, session, me));
-        home.close_clean().unwrap();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
         name
     };
     // Cold reopen: Home startup MUST automatically retire the crash-leftover
@@ -99,7 +100,7 @@ fn retained_basis_cursor_recovers_planned_branch_intent_and_retains_refused_clos
             .unwrap();
         assert!(!still_exists, "cold Home reopen must close orphaned branch");
         drop((store, session, me));
-        home.close_clean().unwrap();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
     }
 
     // Part B: refused close_branch (ActiveBranchProtected) during BOTH cold reopen
@@ -117,7 +118,7 @@ fn retained_basis_cursor_recovers_planned_branch_intent_and_retains_refused_clos
         home.reconcile_historical_branch_retirements(&session, budget);
         assert!(store.pending_retire_branches().contains(&active_name));
         drop((store, session, me));
-        home.close_clean().unwrap();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
         active_name
     };
     {
@@ -133,7 +134,7 @@ fn retained_basis_cursor_recovers_planned_branch_intent_and_retains_refused_clos
             "refused cold-open close_branch must preserve durable pending_retire_branches"
         );
         drop(store);
-        home.close_clean().unwrap();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
     }
     {
         let home = open_custom_daymark(&path_c, &clock, vec![(100, "Alpha".into())]);
@@ -155,7 +156,7 @@ fn retained_basis_cursor_recovers_planned_branch_intent_and_retains_refused_clos
         assert!(!store.pending_retire_branches().contains(&active_name));
         assert!(home.close_branch(old_active).is_err());
         drop((store, session, me));
-        home.close_clean().unwrap();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
     }
     let _ = std::fs::remove_dir_all(path_a);
     let _ = std::fs::remove_dir_all(path_b);
@@ -195,7 +196,7 @@ fn retained_basis_cursor_enforces_streaming_window_bytes_on_projected_heap_rows(
             )
             .unwrap();
         drop((session, me));
-        home.close_clean().unwrap();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
         receipt
     };
 
@@ -228,7 +229,7 @@ fn retained_basis_cursor_enforces_streaming_window_bytes_on_projected_heap_rows(
             "expected MemoryExhausted on oversized first projected row, got {err:?}"
         );
         drop((cursor, session, me));
-        home.close_clean().unwrap();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
     }
 
     // Reopen with streaming_window_bytes = 3000 (fits 1 projected row ~2408B, cannot fit 2).
@@ -267,7 +268,7 @@ fn retained_basis_cursor_enforces_streaming_window_bytes_on_projected_heap_rows(
         }
         assert_eq!(keys, vec![100, 101, 102, 103]);
         drop((cursor, session, me));
-        home.close_clean().unwrap();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
     }
     let _ = std::fs::remove_dir_all(path);
 }
@@ -391,7 +392,7 @@ fn retained_basis_cursor_fences_active_retain_against_concurrent_reconciliation(
     Arc::try_unwrap(home)
         .ok()
         .expect("sole home owner")
-        .close_clean()
-        .unwrap();
+        .close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap().reclaim();
     let _ = std::fs::remove_dir_all(path);
 }

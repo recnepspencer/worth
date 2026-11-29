@@ -3,7 +3,7 @@
 //! Start with the unified application facade:
 //! - Open or reopen a persistent Home in one call via [`WorthQueryApplicationHome::open_directory`]
 //!   with [`WorthQueryHomeConfig::desktop_default`], check [`WorthQueryApplicationHome::open_disposition`],
-//!   and retire cleanly with [`WorthQueryApplicationHome::close_clean`].
+//!   and retire with [`WorthQueryApplicationHome::close`].
 //! - Create a reusable session via [`WorthQueryApplicationHome::session`] (`home.session(me)`)
 //!   with bounded defaults (`DEFAULT_HOST_EXECUTION_POLICY`) and run actions (`session.run(..)`),
 //!   typed queries (`session.query(..)`), live subscriptions ([`WorthQueryTypedLiveSubscription`]),
@@ -283,7 +283,7 @@ pub use crate::application_home::{
     WorthQueryApplicationHomeOpenRefused, WorthQueryApplicationHomeOpenRefusedPhase,
     WorthQueryApplicationHomeOpeningCloseRefused, WorthQueryApplicationHomeOpeningClosed,
     WorthQueryApplicationHomeRequest, WorthQueryApplicationHomeTransitionRequired,
-    WorthQueryDirectoryOpenDenial, WorthQueryDirectoryOpenRetired,
+    WorthQueryDirectoryOpenDenial, WorthQueryDirectoryOpenRetired, WorthQueryHomeCloseOptions,
     WorthQueryHomeClosePolicyRefused, WorthQueryHomeConfig, WorthQueryHomeOpenDisposition,
     WorthQueryHomeProgramTransition, WorthQueryHomeProgramTransitionDenial,
     WorthQueryHomeProgramTransitionOpenPhase, WorthQueryHomeProgramTransitionOpenRefused,
@@ -341,7 +341,7 @@ pub use worth_query_installation::facade::{
 };
 pub use worth_query_installation::worth_query_conditional_node;
 pub use worth_query_macros::*;
-pub use worth_query_publication::facade as publication;
+pub mod publication;
 pub use worth_query_publication::facade::application_entry;
 pub use writeback::QueryTruthWritebackAuthority;
 /// Relational data for a Home transition author, without owner authority.

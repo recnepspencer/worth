@@ -1,5 +1,5 @@
 //! Preview and audit use the same Home that registered the workflow.
-use worth_query_host::facade::PreviewMode;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use super::*;
 use document::schema::Document;
 use worth_query_host::facade::{
@@ -54,7 +54,9 @@ fn registered_workflow_home_keeps_what_if_previews_available() {
     ));
 
     drop(authentication);
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
 }
 
 #[test]

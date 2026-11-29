@@ -204,7 +204,7 @@ fn handler_uses_question_mark_across_reads_relations_and_writes_with_default_cap
     }
 
     let closed = home
-        .close_with_policy(ExecutionRequestPolicy::new(
+        .close_with(ExecutionRequestPolicy::new(
             ExecutionPosture::Serial,
             DeterminismContract::CanonicalBitwise,
             ExecutionBudget::new(std::num::NonZeroUsize::MIN, Some(256 << 20), None),

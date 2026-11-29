@@ -1,5 +1,6 @@
 //! End-to-end Daymark acceptance courts exercising Target DX #1, #2, #3, #4, #5, #6 & #8.
 use std::path::{Path, PathBuf};
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 
 use worth_foundational::facade::{CanonicalDate, CanonicalTemporalTextDenial};
 use worth_query_host::facade::{
@@ -150,7 +151,9 @@ fn target_dx_1_2_3_5_8_unified_query_session_directory_open_managed_index_and_te
             vec![2, 3]
         );
     }
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
 
     // Reopen existing Directory Home -> Opened disposition + persisted state + cold index ready!
     let home = open_daymark(&path, &clock);
@@ -189,7 +192,9 @@ fn target_dx_1_2_3_5_8_unified_query_session_directory_open_managed_index_and_te
             vec![1, 2]
         );
     }
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     std::fs::remove_dir_all(path).unwrap();
 }
 
@@ -272,6 +277,8 @@ fn target_dx_6_whole_result_live_subscription_wakes_on_blocker_and_due_date_not_
         );
         sub.close().unwrap();
     }
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     std::fs::remove_dir_all(path).unwrap();
 }

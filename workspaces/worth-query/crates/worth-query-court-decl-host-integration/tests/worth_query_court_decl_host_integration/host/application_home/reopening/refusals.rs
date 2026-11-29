@@ -52,7 +52,7 @@ fn assert_initializer_panic_refuses_and_closes(
     ));
     assert_eq!(refused.to_string(), "The Home initializer panicked.");
     refused
-        .close_with_policy(worth_foundational::facade::ExecutionRequestPolicy::new(
+        .close(worth_foundational::facade::ExecutionRequestPolicy::new(
             worth_foundational::facade::ExecutionPosture::Serial,
             worth_foundational::facade::DeterminismContract::CanonicalBitwise,
             worth_foundational::facade::ExecutionBudget::new(

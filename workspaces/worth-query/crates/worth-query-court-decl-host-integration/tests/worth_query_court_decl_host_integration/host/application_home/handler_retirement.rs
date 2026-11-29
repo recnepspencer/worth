@@ -131,8 +131,7 @@ fn handler_declared_refusal_preserves_the_same_serving_query_until_supplier_rele
         .unwrap_or_else(|refused| panic!("genuine Directory opening: {refused:?}"))
     };
     let policy = home.primary_graph().installed_execution_policy().unwrap();
-    let Err((retirement, stop)) = home.into_retirement().try_retire(policy)
-    else {
+    let Err((retirement, stop)) = WorthQueryHomeRetirement::new(home).try_retire(policy) else {
         panic!("the supplier explicitly refuses");
     };
     let WorthQueryHomeRetirementStop::Close {

@@ -298,7 +298,7 @@ fn erased_source_custody_survives_interrupted_frames_and_recovers_typed_evidence
 
     drop(principal);
     let closed = home
-        .close_with_policy(ExecutionRequestPolicy::new(
+        .close_with(ExecutionRequestPolicy::new(
             ExecutionPosture::Serial,
             DeterminismContract::CanonicalBitwise,
             ExecutionBudget::new(std::num::NonZeroUsize::MIN, Some(128 * 1024 * 1024), None),
