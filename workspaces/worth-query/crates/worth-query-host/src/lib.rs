@@ -349,6 +349,7 @@
 
 mod access_fragment_contract;
 mod application_home;
+mod authority_fences;
 mod audit;
 mod background;
 mod capability_command_contract;

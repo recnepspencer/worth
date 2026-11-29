@@ -249,6 +249,7 @@ fn expired_atomic_callback_principal_can_retry_after_renewal() {
     close(home, &execution);
 }
 
+mod completion_dst;
 mod rejection;
 
 type Claims = worth_query_host::facade::primary_graph::WorthQueryInboundOccurrenceClaims;

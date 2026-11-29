@@ -17,6 +17,7 @@ use worth_query_host::facade::{
 };
 mod audit;
 mod deadline;
+mod deadline_dst;
 mod opening;
 mod passive_reads;
 mod session_requests;
