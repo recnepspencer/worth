@@ -40,7 +40,7 @@ impl BranchBoundRelationalTransaction {
             .check_live()
             .map_err(super::RelationalTransactionStagingDenial::from)
             .map_err(staging)?;
-        self.replace_content_for_authoring(execution, content)?;
+        self.replace_ordinary_authoring_content(execution, content)?;
         self.replace_authoring_overlay(overlay, footprint);
         Ok(())
     }
@@ -54,11 +54,19 @@ impl BranchBoundRelationalTransaction {
             && self.appendix_adoption.is_none()
     }
 
-    pub(super) fn replace_content_for_authoring(
+    /// Replace attachments when handing an already-staged ordinary body to validation.
+    /// A refusal preserves the transaction's previously admitted attachments.
+    pub fn replace_ordinary_authoring_content(
         &mut self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         content: &crate::content::RelationalContentAttachments,
     ) -> Result<(), TransactionCommitError> {
+        if !self.is_ordinary_authoring_body() {
+            return Err(origin_denial("replacing content requires an ordinary authoring body"));
+        }
+        if self.content.is_empty() && content.is_empty() {
+            return Ok(());
+        }
         let previous = std::mem::take(&mut self.content);
         if let Err(cause) = self.attach_content(execution, content) {
             self.content = previous;

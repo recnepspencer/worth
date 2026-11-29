@@ -1,6 +1,6 @@
 //! Lower only the revised slots and new suffix of an ordinary authoring body.
 use super::effect_lowering::{
-    lower_provider_effect, CreatedEffectReferences, ObservedFactIndex,
+    lower_provider_effect, AspectContracts, CreatedEffectReferences, ObservedFactIndex,
     WorthQueryLoweredProviderEffect,
 };
 use super::{
@@ -14,7 +14,7 @@ use worth_relational::facade::{
 
 pub(in super::super) fn lower(
     partition: PartitionId,
-    layout: &crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout,
+    contracts: &AspectContracts<'_>,
     completed: &super::super::CompletedFactRoutes,
     effects: &[WorthQueryApplicationRealizedEffect],
     revised: &BTreeSet<usize>,
@@ -41,12 +41,9 @@ pub(in super::super) fn lower(
         });
     let created =
         CreatedEffectReferences::new(if needs_created_refs { effects } else { &[] }, partition);
-    let contracts = |entity: &str, aspect: &worth_foundational::facade::AspectKey| {
-        layout.aspect_binding(entity, aspect)
-    };
     let lower = |effect: &WorthQueryApplicationRealizedEffect| match lower_provider_effect(
         &facts,
-        &contracts,
+        contracts,
         &created,
         partition,
         effect.clone(),
@@ -64,3 +61,6 @@ pub(in super::super) fn lower(
     }
     Ok((revised, suffix))
 }
+
+#[cfg(test)]
+mod partition_tests;

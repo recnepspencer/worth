@@ -58,15 +58,13 @@ impl<'facts, 'layout, Facts: FactSequence + ?Sized>
         application_effect_count: usize,
         routes: std::sync::Arc<super::super::FactRoutes>,
     ) -> Self {
-        let mutation_partition = effects[..application_effect_count]
+        let creation = effects[..application_effect_count]
             .iter()
             .find_map(|effect| match effect {
-                WorthQueryApplicationRealizedEffect::CreateEntity { partition, .. } => {
-                    Some(partition.resolve(mutation_partition))
-                }
+                WorthQueryApplicationRealizedEffect::CreateEntity { partition, .. } => Some(*partition),
                 _ => None,
-            })
-            .unwrap_or(mutation_partition);
+            });
+        let mutation_partition = super::application_mutation_partition(mutation_partition, creation);
         Self {
             facts: ObservedFactIndex::completed(facts, routes),
             contracts,

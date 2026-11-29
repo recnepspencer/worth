@@ -45,7 +45,7 @@ pub struct SavepointTransaction {
 }
 
 impl SavepointTransaction {
-    pub const fn mutation_partition(&self) -> PartitionId {
+    pub const fn issued_mutation_partition(&self) -> PartitionId {
         self.partition
     }
 }
@@ -230,14 +230,16 @@ impl<S, O, I, Scope> Builder<S, O, I, Scope> {
         &mut self,
         execution: &ExecutionRequest<'_, '_>,
     ) -> Result<(), WorthQuerySavepointDenial> {
-        use super::super::provider_binding::{prepare_savepoint_batch, prepare_savepoint_edits};
+        use super::super::provider_binding::{
+            application_mutation_partition, prepare_savepoint_batch, prepare_savepoint_edits,
+        };
         let default_partition = self.savepoint_transaction_mut().partition;
-        let partition = self
-            .creation_partition
-            .map_or(default_partition, |creation| {
-                creation.resolve(default_partition)
-            });
+        let partition = application_mutation_partition(default_partition, self.creation_partition);
         let content = &self.content_attachments;
+        let layout = &self.layout;
+        let contracts = |entity: &str, aspect: &worth_foundational::facade::AspectKey| {
+            layout.aspect_binding(entity, aspect)
+        };
         let transaction = self.savepoints.transaction.as_deref_mut().expect("authoring transaction");
         let suffix_has_emission = self.effects[self.savepoints.staged_effect_count..]
             .iter()
@@ -246,7 +248,7 @@ impl<S, O, I, Scope> Builder<S, O, I, Scope> {
         {
             let (revised, suffix) = prepare_savepoint_edits::lower(
                 partition,
-                &self.layout,
+                &contracts,
                 &self.read_set.effect_routes,
                 &self.effects,
                 &self.savepoints.revised_effects,
@@ -268,7 +270,7 @@ impl<S, O, I, Scope> Builder<S, O, I, Scope> {
         if !edited {
             let batch = prepare_savepoint_batch(
                 default_partition,
-                &self.layout,
+                &contracts,
                 &self.read_set.effect_routes,
                 &self.effects,
             )?;

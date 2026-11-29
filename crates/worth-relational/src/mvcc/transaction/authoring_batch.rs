@@ -62,7 +62,7 @@ impl BranchBoundRelationalTransaction {
             .check_live()
             .map_err(RelationalTransactionStagingDenial::from)
             .map_err(staging)?;
-        self.replace_content_for_authoring(execution, content)?;
+        self.replace_ordinary_authoring_content(execution, content)?;
         for (slot, next) in revisions {
             let prior = std::mem::replace(&mut self.overlay.batches[0].intents[slot], next);
             self.record_authoring_undo(slot, prior);
