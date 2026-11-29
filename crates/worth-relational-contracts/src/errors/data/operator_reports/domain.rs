@@ -78,7 +78,13 @@ fn content_description(
     use RelationalContentRejection as Cause;
     let (class, disposition) = match cause {
         Cause::MissingContent => (NotFound, CorrectInput),
-        Cause::BackingUnavailable { .. } | Cause::HistoryNotResident => (Unavailable, Escalate),
+        Cause::BackingUnavailable { cause, .. } => match cause {
+            RelationalStorageUnavailableCause::MemoryExhausted => {
+                (Exhausted, Retry(RetryHint::AfterBackoff))
+            }
+            _ => (Unavailable, Escalate),
+        },
+        Cause::HistoryNotResident => (Unavailable, Escalate),
         Cause::IntegrityMismatch | Cause::EncodingInconsistency | Cause::ArithmeticOverflow => {
             (Defect, Escalate)
         }

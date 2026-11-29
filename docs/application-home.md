@@ -501,7 +501,8 @@ read or write that needs more memory is refused with
 preparation as `CommitPreparationReason::StorageUnavailable(..)`. Nothing has
 been published or partly read, and no panic occurs. `RelationalStorageUnavailable`
 carries its own operator report, and every wrapper (execution denial, commit
-preparation, canonical artifact encoding) forwards it: `MemoryExhausted` reports
+preparation, canonical artifact encoding, durability, content rejection) forwards
+it: `MemoryExhausted` reports
 `DenialClass::Exhausted` with `Disposition::Retry(RetryHint::AfterBackoff)`,
 exactly as a historical read's `HistoricalReadDenial::MemoryExhausted`; every
 other cause (missing member, damage, integrity mismatch, source failure) stays
