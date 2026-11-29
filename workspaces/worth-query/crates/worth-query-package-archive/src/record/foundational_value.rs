@@ -1,3 +1,4 @@
+use crate::record::application_schema::wire_vocabulary::{decode_bool, write_bool};
 use worth_foundational::facade::{
     AspectValue, CanonicalBigInt, CanonicalDate, CanonicalDecimal, CanonicalF32, CanonicalF64,
     CanonicalRational, CanonicalTime, CanonicalTimestamp, CanonicalTimestampTz, ContentRefId,
@@ -131,18 +132,6 @@ pub(super) fn decode_aspect_value(input: &mut BinaryInput<'_>) -> Result<AspectV
         27 => AspectValue::ContentRef(ContentRefId(input.array()?)),
         _ => return Err(Denial::new(Kind::UnsupportedRecordVariant)),
     })
-}
-
-pub(super) fn write_bool(output: &mut dyn BinaryEncodingSink, value: bool) -> Result<(), Denial> {
-    output.u16(if value { 1 } else { 0 })
-}
-
-pub(super) fn decode_bool(input: &mut BinaryInput<'_>) -> Result<bool, Denial> {
-    match input.u16()? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(Denial::new(Kind::InvalidBooleanEncoding)),
-    }
 }
 
 fn tagged(

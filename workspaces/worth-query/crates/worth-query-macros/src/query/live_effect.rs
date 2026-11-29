@@ -8,9 +8,10 @@
 //! and the definition's `live_root_by` step, so no cause or intent is
 //! written by hand.
 use super::grammar::QueryDeclaration;
+use super::hygiene::HygienicNames;
 use crate::facade_paths::{declaration, fragment};
+use proc_macro2::TokenStream;
 use proc_macro2::TokenTree;
-use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote};
 use syn::parse::ParseStream;
 use syn::{DeriveInput, Ident, Token, Type};
@@ -113,6 +114,7 @@ pub(in crate::query) fn cause_items(
     input: &DeriveInput,
     decl_spec: &QueryDeclaration,
     live: &LiveEffect,
+    names: &HygienicNames,
 ) -> TokenStream {
     let (decl, frag, vis, request) = (declaration(), fragment(), &input.vis, &input.ident);
     let (schema, query, namespace) = (&decl_spec.schema, &decl_spec.query, &decl_spec.namespace);
@@ -121,9 +123,9 @@ pub(in crate::query) fn cause_items(
     let cause = cause_marker(input);
     let doc = format!("Live cause of `{request}`: a committed effect invalidates one root.");
     let (schema_alias, payload, key) = (
-        Ident::new("WorthLiveSchema", Span::mixed_site()),
-        Ident::new("payload", Span::mixed_site()),
-        Ident::new("key", Span::mixed_site()),
+        &names.schema_alias,
+        &names.live_payload,
+        &names.live_payload_key,
     );
     let aq = quote!(#decl::application_query);
     let aschema = quote!(#decl::application_schema);
@@ -139,6 +141,10 @@ pub(in crate::query) fn cause_items(
         #decl::worth_query_portable_type!(#cause => #decl::worth_query_identity!(#namespace, live_cause));
         const _: () = {
             type #schema_alias = #schema;
+            #[allow(dead_code)]
+            fn #payload() {}
+            #[allow(dead_code)]
+            fn #key() {}
             impl #aq::ApplicationQueryLiveCauseBinding<#schema_alias, #query, #scope_entity, #scope_entity>
                 for #cause
             {

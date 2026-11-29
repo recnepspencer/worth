@@ -64,6 +64,10 @@ worth_query_application_contribution! {
     }
 }
 
+fixture_owner_authorization!(FixtureOwnerAuthorization for BoardSchema in Records, Owner;
+    AddOneOp, AddTwoOp, AddThreeOp, AddFourOp, AddFiveOp, AddSixOp, AddSevenOp, AddEightOp, AddNineOp, AddTenOp, ResetMainOp, SetByLabelOp,
+);
+
 worth_query_application_program! {
     pub program BoardProgram for BoardSchema {
         identity: "multi-operation.dx.program.v1",
@@ -76,7 +80,7 @@ worth_query_application_program! {
         >,
         contribution: BoardContribution {
             identity: "multi-operation.dx.contribution.v1",
-            members: [Records, OwnerBinding],
+            members: [Records, OwnerBinding, FixtureOwnerAuthorization],
         },
         feature_definition: (AdderActions, DutyActions, ReadActions),
     }

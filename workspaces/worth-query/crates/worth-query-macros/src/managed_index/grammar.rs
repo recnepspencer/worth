@@ -2,6 +2,7 @@
 use super::DERIVE;
 use crate::case::snake_case;
 use crate::grammar::{member_name, unit_struct, unknown_key, value, visit_keys_for, Once};
+use crate::identifier_token::validate_identifier_token;
 use syn::meta::ParseNestedMeta;
 use syn::spanned::Spanned;
 use syn::{DeriveInput, Expr, Ident, LitInt, LitStr, Type};
@@ -192,7 +193,7 @@ impl ManagedIndexDeclaration {
         let name = keys.name.optional().unwrap_or_else(|| {
             LitStr::new(&snake_case(&member_name(&input.ident)), input.ident.span())
         });
-        validate_token(&name, "name")?;
+        validate_identifier_token(&name, "name")?;
         let provider = match (keys.provider.span(), keys.namespace.span()) {
             (Some(_), Some(dup_span)) => {
                 return Err(syn::Error::new(
@@ -202,12 +203,12 @@ impl ManagedIndexDeclaration {
             }
             (Some(_), None) => {
                 let p = keys.provider.required(missing, DERIVE)?;
-                validate_token(&p, "provider")?;
+                validate_identifier_token(&p, "provider")?;
                 p
             }
             (None, Some(_)) => {
                 let ns = keys.namespace.required(missing, DERIVE)?;
-                validate_token(&ns, "namespace")?;
+                validate_identifier_token(&ns, "namespace")?;
                 LitStr::new(&format!("{}.v{provider_version}", ns.value()), ns.span())
             }
             (None, None) => LitStr::new(
@@ -358,17 +359,6 @@ fn parse_kind(meta: &ParseNestedMeta<'_>) -> syn::Result<IndexProviderKind> {
             format!("unsupported `kind = {name}(..)` or wrong argument count"),
         )),
     }
-}
-
-fn validate_token(lit: &LitStr, key: &str) -> syn::Result<()> {
-    let text = lit.value();
-    if !worth_foundational::facade::is_valid_identifier_text(&text) {
-        return Err(syn::Error::new(
-            lit.span(),
-            format!("`{key}` must be non-empty and contain no whitespace"),
-        ));
-    }
-    Ok(())
 }
 
 pub(super) fn bare_ident(expr: &Expr) -> Option<&Ident> {

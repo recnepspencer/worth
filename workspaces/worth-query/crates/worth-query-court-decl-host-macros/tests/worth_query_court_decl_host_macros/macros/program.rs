@@ -14,12 +14,16 @@ worth_query_decl::facade::worth_query_principal_issuer!(BoardIssuer);
 worth_query_decl::facade::worth_query_authentication_audience!(HostAudience);
 worth_query_decl::facade::worth_query_authentication_method!(LocalProcessMethod);
 
+fixture_owner_authorization!(FixtureOwnerAuthorization for Schema in Board, Principal;
+    RenameTask, RescheduleTask, RetitleFirstTask, CompleteTask,
+);
+
 worth_query_application_program! {
     pub program Program for Schema {
         identity: "macros.program.v1",
         contribution: Contribution {
             identity: "macros.board-contribution.v1",
-            members: [Board, PrincipalBinding],
+            members: [Board, PrincipalBinding, FixtureOwnerAuthorization],
         },
         feature: BoardFeature => BoardDefinition / BoardRuntime {
             identity: "macros.board.feature.v1",

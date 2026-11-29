@@ -117,7 +117,10 @@ pub fn declaration<const R: usize, const F: usize, const REVERSE: bool>(
     assert!(matches!(R, 2 | 4 | 8 | 18 | 40));
     assert!((1..=16).contains(&F));
     let schema = records::builder::<Model<R, F, REVERSE>, F>(R, REVERSE)?;
+    let (schema, ability) =
+        authorization::declare_self_policy::<_, authorization::ApplyAbility>(schema);
     schema
+        .operation_requires_ability(operation(), ability)
         .operation(
             operation()
                 .definition()

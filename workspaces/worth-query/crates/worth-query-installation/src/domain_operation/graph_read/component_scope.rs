@@ -18,8 +18,12 @@ impl WorthQueryOperationComponentReadScope {
         schema: ApplicationSchemaBindingIdentity,
         meaning: ApplicationOperationComponentReadMeaning,
     ) -> Self {
-        use sha2::{Digest, Sha256};
-        let meaning_identity = Sha256::digest(meaning.canonical_record().as_bytes()).into();
+        use worth_foundational::Sha256Digest;
+        let meaning_identity = {
+            let mut digest = Sha256Digest::default();
+            digest.update(meaning.canonical_record().as_bytes());
+            digest.finish()
+        };
         let paths = meaning
             .paths()
             .iter()

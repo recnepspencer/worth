@@ -3,6 +3,7 @@ use super::{
     ApplicationOperationBodyRequirementDenial as Denial, ApplicationOperationBodyRequirementOperand,
 };
 use crate::application_schema::operation_definition::body::ApplicationOperationBodyExpression;
+use crate::archive_decode_authority::ArchiveDecodeAuthority;
 use worth_foundational::expression_api::{
     CompiledExpression, ExpressionProfile, ExpressionSchema, ExpressionType,
 };
@@ -11,10 +12,17 @@ pub struct ApplicationOperationBodyRequirementExpression(ApplicationOperationBod
 impl ApplicationOperationBodyRequirementExpression {
     pub const PROFILE: ExpressionProfile = ApplicationOperationBodyExpression::PROFILE;
     pub(super) fn decode(
+        authority: ArchiveDecodeAuthority,
         bytes: &[u8],
         operands: &[ApplicationOperationBodyRequirementOperand],
     ) -> Result<Self, Denial> {
-        ApplicationOperationBodyExpression::decode(bytes, operands, &ExpressionType::Bool).map(Self)
+        ApplicationOperationBodyExpression::decode(
+            authority,
+            bytes,
+            operands,
+            &ExpressionType::Bool,
+        )
+        .map(Self)
     }
     pub fn expression(&self) -> &ApplicationOperationBodyExpression {
         &self.0

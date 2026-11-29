@@ -47,7 +47,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionReader<'
             .relation(relation)
             .cloned()
             .ok_or_else(missing)?;
-        let (anchor_kind, endpoint_kind, endpoint_name) = match direction {
+        let (anchor_kind, endpoint_kind, endpoint_name) = match *direction {
             Direction::Outgoing => (layout.from, layout.to, to.as_str()),
             Direction::Incoming => (layout.to, layout.from, from.as_str()),
         };
@@ -77,15 +77,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionReader<'
         // The one adjacency owner: admitted, charged, and served through a
         // successor's own-output view (#277).
         let records = self
-            .read_adjacency(
-                relation,
-                identity.entity_id,
-                layout.kind,
-                match direction {
-                    Direction::Outgoing => RelationDirection::Forward,
-                    Direction::Incoming => RelationDirection::Reverse,
-                },
-            )
+            .read_adjacency(relation, identity.entity_id, layout.kind, *direction)
             .map_err(HandlerExecutionDenial::new)?;
         let bytes = records
             .len()
@@ -104,7 +96,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionReader<'
         context.checkpoint(sorting).map_err(stopped)?;
         let mut ids = Vec::with_capacity(records.len());
         for record in records {
-            let endpoint = match direction {
+            let endpoint = match *direction {
                 Direction::Outgoing => record.target,
                 Direction::Incoming => record.source,
             };

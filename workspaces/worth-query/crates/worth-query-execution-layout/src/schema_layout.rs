@@ -61,10 +61,9 @@ mod support_admission;
 mod unique_fields;
 mod workflow_reads;
 
-
 use crate::outbox_layout::WorthQueryDispatchOutboxLayout;
 use crate::workflow_schema::WorthQueryWorkflowLayout;
-use application_layout_lowering::{field_capability_keys, lower_fields, lower_relation_layouts};
+use application_layout_lowering::{field_capability_keys, lower_field};
 use capability_grant_join::{lower_capability_grant_joins, WorthQueryCapabilityGrantJoinLayout};
 use continuation_ordering::{
     lower_continuation_orderings, WorthQueryPrimaryContinuationOrderingLayout,
@@ -106,8 +105,7 @@ pub struct WorthQueryPrimaryGraphLayout {
     relation_payload: relation_payload::ApplicationRelationPayloadLayout,
     unique_fields: unique_fields::WorthQueryUniqueFieldNames,
     aspect_contracts: BTreeMap<String, BTreeMap<AspectKey, DeclaredAspectContractBinding>>,
-    equality_field_keys: BTreeMap<AspectKey, BTreeSet<FieldKey>>,
-    projection_field_keys: BTreeMap<AspectKey, BTreeSet<FieldKey>>,
+    field_capabilities: BTreeMap<AspectKey, BTreeMap<FieldKey, bool>>,
     continuation_orderings: Vec<WorthQueryPrimaryContinuationOrderingLayout>,
     capability_grant_joins: BTreeMap<(String, String), WorthQueryCapabilityGrantJoinLayout>,
     forbidden_self_grant_relations: BTreeSet<KindId>,

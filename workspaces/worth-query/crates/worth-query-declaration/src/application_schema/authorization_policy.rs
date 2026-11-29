@@ -29,11 +29,7 @@ pub enum ApplicationAuthorizationPathEffect {
     Deny,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub enum ApplicationAuthorizationTraversalDirection {
-    Forward,
-    Reverse,
-}
+pub use worth_foundational::facade::RelationDirection as ApplicationAuthorizationTraversalDirection;
 
 /// The kernel comparison a declared predicate or constraint applies.
 ///

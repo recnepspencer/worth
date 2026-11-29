@@ -1682,6 +1682,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "worth-query-court-decl-package-archive"
+version = "0.1.0"
+dependencies = [
+ "worth-query-decl",
+ "worth-query-testkit-package-archive",
+]
+
+[[package]]
 name = "worth-query-court-execution"
 version = "0.1.0"
 dependencies = [

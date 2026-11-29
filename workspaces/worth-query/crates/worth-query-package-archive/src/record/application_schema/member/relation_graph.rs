@@ -3,7 +3,7 @@ use super::super::wire_vocabulary::{decode_optional, write_optional};
 use crate::denial::{
     WorthQueryPackageArchiveDenial as Denial, WorthQueryPackageArchiveDenialKind as Kind,
 };
-use crate::record::foundational_value::{decode_bool, write_bool};
+use crate::record::application_schema::wire_vocabulary::{decode_bool, write_bool};
 use crate::record::{
     decode_budget::RecordDecodeAttempt,
     sequence::{decode_sequence, write_sequence},

@@ -1,3 +1,4 @@
+use crate::record::application_schema::wire_vocabulary::decode_bool;
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 use worth_query_installation::facade::*;
 
@@ -264,14 +265,6 @@ fn quantity_family(tag: u16) -> Result<WorthQueryQuantityValueFamily, Denial> {
         2 => Ok(WorthQueryQuantityValueFamily::Float32),
         3 => Ok(WorthQueryQuantityValueFamily::Float64),
         _ => unsupported(),
-    }
-}
-
-fn decode_bool(input: &mut BinaryInput<'_>) -> Result<bool, Denial> {
-    match input.u16()? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(Denial::new(Kind::InvalidBooleanEncoding)),
     }
 }
 

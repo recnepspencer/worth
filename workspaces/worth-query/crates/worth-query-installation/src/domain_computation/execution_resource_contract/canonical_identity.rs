@@ -1,11 +1,11 @@
-use sha2::{Digest, Sha256};
+use worth_foundational::Sha256Digest;
 
 use super::WorthQueryExecutionResourceContract;
 
 pub(super) fn canonical_resource_contract_token(
     contract: &WorthQueryExecutionResourceContract,
 ) -> String {
-    let mut hasher = Sha256::new();
+    let mut hasher = Sha256Digest::default();
     let atomic = contract.strategies().iter().any(|s| s.envelope().boundary() == worth_query_declaration::facade::domain_computation::WorthQueryExecutionBoundary::Atomic);
     hash_text(
         &mut hasher,
@@ -17,7 +17,7 @@ pub(super) fn canonical_resource_contract_token(
     );
     let WorthQueryExecutionResourceContract::Declared { strategies } = contract else {
         hash_text(&mut hasher, "undeclared");
-        return format!("{:x}", hasher.finalize());
+        return worth_foundational::facade::CanonicalDigestId::new(hasher.finish()).render_hex();
     };
     hash_text(&mut hasher, "declared");
     hash_u64(&mut hasher, strategies.len() as u64);
@@ -81,16 +81,16 @@ pub(super) fn canonical_resource_contract_token(
             hash_u64(&mut hasher, value);
         }
     }
-    format!("{:x}", hasher.finalize())
+    worth_foundational::facade::CanonicalDigestId::new(hasher.finish()).render_hex()
 }
 
-fn hash_text(hasher: &mut Sha256, value: &str) {
+fn hash_text(hasher: &mut Sha256Digest, value: &str) {
     hash_u64(hasher, value.len() as u64);
     hasher.update(value.as_bytes());
 }
 
-fn hash_u64(hasher: &mut Sha256, value: u64) {
-    hasher.update(value.to_le_bytes());
+fn hash_u64(hasher: &mut Sha256Digest, value: u64) {
+    hasher.update(&value.to_le_bytes());
 }
 
 #[cfg(test)]

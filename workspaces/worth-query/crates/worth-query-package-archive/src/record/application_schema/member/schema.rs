@@ -1,3 +1,4 @@
+use crate::record::application_schema::wire_vocabulary;
 use worth_foundational::facade::{AspectContractRevision, AspectIdentity};
 use worth_query_declaration::facade::application_schema::{
     ApplicationRelationIntegrity, ApplicationSchemaMember,
@@ -9,23 +10,38 @@ use crate::denial::{
     WorthQueryPackageArchiveDenial as Denial, WorthQueryPackageArchiveDenialKind as Kind,
 };
 
-use super::super::super::{foundational_aspect, foundational_value};
+use super::super::super::foundational_aspect;
+use super::super::{
+    canonical_value_reference,
+    wire_vocabulary::{decode_optional, write_optional},
+};
 use crate::record::decode_budget::RecordDecodeAttempt;
 mod relation_integrity;
 
-pub(super) fn require_supported_field_codec(
-    member: &ApplicationSchemaMember,
-) -> Result<(), Denial> {
-    if matches!(
-        member,
+pub(super) const CANONICAL_FIELD_TAG: u16 = 62;
+
+pub(super) fn field_tag(member: &ApplicationSchemaMember) -> u16 {
+    match member {
         ApplicationSchemaMember::Field {
-            canonical: Some(_),
+            canonical: Some(_), ..
+        } => CANONICAL_FIELD_TAG,
+        ApplicationSchemaMember::Field {
+            content_format: Some(_),
+            frame: Some(_),
             ..
-        }
-    ) {
-        return Err(Denial::new(Kind::UnsupportedCanonicalValueContract));
+        } => 54,
+        ApplicationSchemaMember::Field {
+            content_format: Some(_),
+            ..
+        } => 53,
+        ApplicationSchemaMember::Field { frame: Some(_), .. } => 25,
+        ApplicationSchemaMember::Field { .. } => 3,
+        _ => unreachable!("field tag requires a field member"),
     }
-    Ok(())
+}
+
+pub(super) fn is_field_tag(tag: u16) -> bool {
+    matches!(tag, 3 | 25 | 53 | 54 | CANONICAL_FIELD_TAG)
 }
 
 pub(super) fn write(
@@ -100,7 +116,7 @@ fn write_field(
         field,
         presence,
         scalar_family,
-        canonical: _,
+        canonical,
         content_format,
         value_type,
         unit,
@@ -121,13 +137,20 @@ fn write_field(
     super::super::wire_vocabulary::write_optional(output, unit.as_ref(), |output, unit| {
         output.text(unit)
     })?;
-    if let Some(frame) = frame {
+    if let Some(canonical) = canonical {
+        canonical_value_reference::write_field_contract(output, canonical)?;
+        write_optional(output, frame.as_deref(), |output, frame| output.text(frame))?;
+    } else if let Some(frame) = frame {
         output.text(frame)?;
     }
-    foundational_value::write_bool(output, *writable)?;
-    foundational_value::write_bool(output, *equality_queryable)?;
-    foundational_value::write_bool(output, *unique)?;
-    if let Some(identity) = content_format {
+    wire_vocabulary::write_bool(output, *writable)?;
+    wire_vocabulary::write_bool(output, *equality_queryable)?;
+    wire_vocabulary::write_bool(output, *unique)?;
+    if canonical.is_some() {
+        write_optional(output, content_format.as_ref(), |output, identity| {
+            output.raw_bytes(identity)
+        })?;
+    } else if let Some(identity) = content_format {
         output.raw_bytes(identity)?;
     }
     Ok(())
@@ -177,24 +200,32 @@ pub(super) fn decode(
             revision: AspectContractRevision(input.u64()?),
             absence: super::super::super::foundational_aspect::decode_absence(input)?,
         },
-        3 | 25 | 53 | 54 => ApplicationSchemaMember::Field {
+        tag if is_field_tag(tag) => ApplicationSchemaMember::Field {
             entity: input.text()?.to_owned(),
             aspect: input.text()?.to_owned(),
             field: input.text()?.to_owned(),
             presence: decode_presence(input)?,
             scalar_family: foundational_aspect::decode_scalar_type(input)?,
-            canonical: None,
             value_type: input.text()?.to_owned(),
             unit: super::super::wire_vocabulary::decode_optional(input, |input| {
                 Ok(input.text()?.to_owned())
             })?,
-            frame: matches!(tag,25 | 54)
-                .then(|| input.text().map(str::to_owned))
+            canonical: (tag == CANONICAL_FIELD_TAG)
+                .then(|| canonical_value_reference::decode_field_contract(input))
                 .transpose()?,
-            writable: foundational_value::decode_bool(input)?,
-            equality_queryable: foundational_value::decode_bool(input)?,
-            unique: foundational_value::decode_bool(input)?,
-            content_format: matches!(tag,53 | 54).then(|| input.array()).transpose()?,
+            frame: if tag == CANONICAL_FIELD_TAG {
+                decode_optional(input, |input| input.text().map(str::to_owned))?
+            } else {
+                matches!(tag, 25 | 54).then(|| input.text().map(str::to_owned)).transpose()?
+            },
+            writable: wire_vocabulary::decode_bool(input)?,
+            equality_queryable: wire_vocabulary::decode_bool(input)?,
+            unique: wire_vocabulary::decode_bool(input)?,
+            content_format: if tag == CANONICAL_FIELD_TAG {
+                decode_optional(input, |input| input.array())?
+            } else {
+                matches!(tag, 53 | 54).then(|| input.array()).transpose()?
+            },
         },
         4 | 26 => ApplicationSchemaMember::Relation {
             relation: input.text()?.to_owned(),

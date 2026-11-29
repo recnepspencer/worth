@@ -181,12 +181,6 @@ impl WorthQueryPrimaryGraphLayout {
 
         for (entity, kind_id) in &entity_kinds {
             let declarations = contracts_by_entity.remove(entity).unwrap_or_default();
-            for binding in &declarations.aspects {
-                aspect_contracts
-                    .entry(entity.clone())
-                    .or_default()
-                    .insert(binding.aspect_key(), binding.clone());
-            }
             registry = registry_lowering::register_entity_with_contracts(
                 registry,
                 &schema_id,
@@ -195,8 +189,26 @@ impl WorthQueryPrimaryGraphLayout {
                 *kind_id,
                 declarations,
             )?;
+            let registered = registry
+                .entity_registration(*kind_id)
+                .map_err(relational_schema_denial)?;
+            let aspects = &registered.aspect_contract_declarations.aspects;
+            if !aspects.is_empty() {
+                aspect_contracts.insert(
+                    entity.clone(),
+                    aspects
+                        .iter()
+                        .map(|binding| (binding.aspect_key(), binding.clone()))
+                        .collect(),
+                );
+            }
         }
+        let mut fields = BTreeMap::new();
+        let mut relation_layouts = BTreeMap::new();
+        let mut selector_members = authorization_selectors::SelectorMembers::default();
         for member in schema.members() {
+            selector_members.collect(member);
+            lower_field(member, &entity_kinds, value_bindings, &mut fields)?;
             let worth_query_installation::facade::ApplicationSchemaMember::Relation {
                 relation,
                 from,
@@ -206,18 +218,26 @@ impl WorthQueryPrimaryGraphLayout {
             else {
                 continue;
             };
+            let layout = WorthQueryPrimaryRelationLayout {
+                kind: required_kind(&relation_kinds, relation)?,
+                from: required_kind(&entity_kinds, from)?,
+                to: required_kind(&entity_kinds, to)?,
+                source_max: integrity.cardinality.source_max,
+                orbit: integrity.orbit,
+            };
             registry = register_application_relation(
                 registry,
                 &schema_id,
                 schema_version_id,
                 relation,
-                required_kind(&relation_kinds, relation)?,
-                required_kind(&entity_kinds, from)?,
-                required_kind(&entity_kinds, to)?,
+                layout.kind,
+                layout.from,
+                layout.to,
                 integrity,
                 &entity_kinds,
                 contracts_by_relation.remove(relation).unwrap_or_default(),
             )?;
+            relation_layouts.insert(relation.clone(), layout);
         }
         let provider_kind = roles.platform_first(|| {
             next_provider_kind_id(
@@ -264,7 +284,6 @@ impl WorthQueryPrimaryGraphLayout {
             &relation_kinds,
             &mut roles,
         )?;
-        let relation_layouts = lower_relation_layouts(schema, &entity_kinds, &relation_kinds)?;
         let (registry, bootstrap_publication) = bootstrap_publication::lower(
             registry,
             native_contracts.maximum_aspect_identity(),
@@ -284,7 +303,6 @@ impl WorthQueryPrimaryGraphLayout {
             lower_capability_grant_joins(schema, &entity_kinds, &relation_layouts)?;
         let forbidden_self_grant_relations =
             super::self_grant::lower_forbidden_self_grants(schema, &relation_layouts)?;
-        let fields = lower_fields(schema, &entity_kinds, value_bindings)?;
         let (registry, managed_sources) = managed_source::lower(
             sources,
             registry,
@@ -294,12 +312,9 @@ impl WorthQueryPrimaryGraphLayout {
             &relation_kinds,
             &fields,
         )?;
-        let authorization_selectors =
-            authorization_selectors::WorthQueryAuthorizationSelectors::lower(schema);
+        let authorization_selectors = selector_members.lower();
         let unique_fields = unique_fields::WorthQueryUniqueFieldNames::lower(&fields);
-        let equality_field_keys =
-            field_capability_keys(fields.values().filter(|layout| layout.equality_queryable));
-        let projection_field_keys = field_capability_keys(fields.values());
+        let field_capabilities = field_capability_keys(fields.values());
 
         let (registry, persistent_names) =
             persistent_naming::lower(registry, schema, &entity_kinds, &relation_kinds)?;
@@ -330,8 +345,7 @@ impl WorthQueryPrimaryGraphLayout {
                 relation_payload,
                 unique_fields,
                 aspect_contracts,
-                equality_field_keys,
-                projection_field_keys,
+                field_capabilities,
                 continuation_orderings,
                 capability_grant_joins,
                 forbidden_self_grant_relations,

@@ -3,7 +3,7 @@
 use super::{Builder, Denial, Lowering};
 use crate::application_schema::fragment::AspectDefinition;
 use crate::application_schema::{ApplicationSchemaMember, AspectContractRevision, AspectIdentity};
-use sha2::{Digest, Sha256};
+use worth_foundational::Sha256Digest;
 
 pub(super) fn emit<S>(
     mut builder: Builder<S>,
@@ -129,14 +129,14 @@ pub(super) fn revision(
         .into_result()
         .map_err(|_| Denial::InvalidRecordRevision)?;
     let digest = derive_canonical_digest(ready);
-    let mut hash = Sha256::new();
+    let mut hash = Sha256Digest::default();
     hash.update(b"worth.record.contract.v1");
     hash.update(digest.value().bytes());
-    hash.update([u8::from(group_contract.is_some())]);
+    hash.update(&[u8::from(group_contract.is_some())]);
     if let Some(group) = group_contract {
         hash.update(group);
     }
-    let bytes = hash.finalize();
+    let bytes = hash.finish();
     Ok(AspectContractRevision(u64::from_le_bytes(
         bytes[..8]
             .try_into()

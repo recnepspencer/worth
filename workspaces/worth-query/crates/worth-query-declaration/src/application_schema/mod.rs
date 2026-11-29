@@ -320,6 +320,8 @@ pub use shape::{
     ApplicationAspectMeaningChange, ApplicationAspectMeaningPredecessorDenial,
     ApplicationAspectValueMeaning, ApplicationFieldValueMeaning, ApplicationValueMeaningDenial,
 };
+#[doc(hidden)]
+pub use value_binding::DerivedBinaryWireField;
 pub use value_binding::{
     decode_application_binary_value, decode_application_canonical_value,
     decode_application_canonical_value_with_admission, decode_application_document,

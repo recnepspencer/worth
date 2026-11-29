@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use sha2::{Digest, Sha256};
+use worth_foundational::Sha256Digest;
 use worth_query_declaration::facade::application_naming::{
     validate_discriminator_identity, validate_role_name, validate_scheme_identifier,
     ApplicationNameSchemeDenial, ErasedApplicationNameScheme,
@@ -55,21 +55,8 @@ pub(super) fn validate_and_lower_scheme(
         }
     }
 
-    // 2. Construct directed prerequisite graph: `prereq -> dependent`.
-    let mut outgoing = BTreeMap::<String, BTreeSet<String>>::new();
-    let mut direct_deps = BTreeMap::<String, BTreeSet<String>>::new();
-    for role in role_positions.keys() {
-        outgoing.insert(role.clone(), BTreeSet::new());
-        direct_deps.insert(role.clone(), BTreeSet::new());
-    }
-
-    for pair in scheme.role_order().windows(2) {
-        outgoing
-            .get_mut(&pair[0])
-            .expect("role registered")
-            .insert(pair[1].clone());
-    }
-
+    let mut direct_deps = BTreeMap::<&str, BTreeSet<String>>::new();
+    let mut cyclic_dependency = None;
     for dep in scheme.role_dependencies() {
         validate_role_name(scheme_id, dep.role())?;
         validate_role_name(scheme_id, dep.depends_on())?;
@@ -82,13 +69,15 @@ pub(super) fn validate_and_lower_scheme(
                 depends_on: dep.depends_on().to_owned(),
             });
         }
-        outgoing
-            .get_mut(dep.depends_on())
-            .expect("prerequisite role registered")
-            .insert(dep.role().to_owned());
+        let role_rank = role_positions[dep.role()];
+        let prerequisite_rank = role_positions[dep.depends_on()];
+        if prerequisite_rank >= role_rank {
+            let edge = (role_rank, prerequisite_rank);
+            cyclic_dependency = Some(cyclic_dependency.map_or(edge, |previous| edge.min(previous)));
+        }
         direct_deps
-            .get_mut(dep.role())
-            .expect("dependent role registered")
+            .entry(dep.role())
+            .or_default()
             .insert(dep.depends_on().to_owned());
     }
 
@@ -103,20 +92,29 @@ pub(super) fn validate_and_lower_scheme(
         }
     }
 
-    // 3. Verify acyclicity with deterministic Kahn topological sort.
-    let ordered_roles = topological_sort_roles(scheme_id, &role_positions, &outgoing)?;
-    let mut roles = Vec::with_capacity(ordered_roles.len());
+    // The role order already forms a path through every role. A prerequisite
+    // at or after its dependent closes a cycle along that declared path.
+    if let Some((role_rank, prerequisite_rank)) = cyclic_dependency {
+        let mut cycle = scheme.role_order()[role_rank..=prerequisite_rank].to_vec();
+        cycle.push(scheme.role_order()[role_rank].clone());
+        return Err(ApplicationNameSchemeDenial::CyclicRoleOrder {
+            scheme_id: scheme_id.to_owned(),
+            cycle,
+        });
+    }
+
+    let mut roles = Vec::with_capacity(scheme.role_order().len());
     let mut role_ranks = BTreeMap::new();
-    for (rank, role) in ordered_roles.into_iter().enumerate() {
+    for (rank, role) in scheme.role_order().iter().enumerate() {
         let rank_u32 = u32::try_from(rank).expect("role count fits u32");
         role_ranks.insert(role.clone(), rank_u32);
         let depends_on = direct_deps
-            .remove(&role)
+            .remove(role.as_str())
             .unwrap_or_default()
             .into_iter()
             .collect();
         roles.push(InstalledNameRoleLayout {
-            role,
+            role: role.clone(),
             topological_rank: rank_u32,
             depends_on,
         });
@@ -146,156 +144,45 @@ pub(super) fn validate_and_lower_scheme(
     })
 }
 
-fn topological_sort_roles(
-    scheme_id: &str,
-    role_positions: &BTreeMap<String, usize>,
-    outgoing: &BTreeMap<String, BTreeSet<String>>,
-) -> Result<Vec<String>, ApplicationNameSchemeDenial> {
-    let mut indegree = BTreeMap::<String, usize>::new();
-    for role in role_positions.keys() {
-        indegree.insert(role.clone(), 0);
-    }
-    for targets in outgoing.values() {
-        for target in targets {
-            *indegree.get_mut(target).expect("target registered") += 1;
-        }
-    }
-
-    let mut ready = BTreeSet::<(usize, String)>::new();
-    for (role, &deg) in &indegree {
-        if deg == 0 {
-            ready.insert((role_positions[role], role.clone()));
-        }
-    }
-
-    let mut ordered = Vec::with_capacity(role_positions.len());
-    while let Some((_, role)) = ready.pop_first() {
-        ordered.push(role.clone());
-        if let Some(targets) = outgoing.get(&role) {
-            for target in targets {
-                let deg = indegree.get_mut(target).expect("target registered");
-                *deg -= 1;
-                if *deg == 0 {
-                    ready.insert((role_positions[target], target.clone()));
-                }
-            }
-        }
-    }
-
-    if ordered.len() != role_positions.len() {
-        let cycle = extract_cycle(outgoing, &indegree);
-        return Err(ApplicationNameSchemeDenial::CyclicRoleOrder {
-            scheme_id: scheme_id.to_owned(),
-            cycle,
-        });
-    }
-    Ok(ordered)
-}
-
-fn extract_cycle(
-    outgoing: &BTreeMap<String, BTreeSet<String>>,
-    indegree: &BTreeMap<String, usize>,
-) -> Vec<String> {
-    let remaining: BTreeSet<&str> = indegree
-        .iter()
-        .filter_map(|(role, &deg)| (deg > 0).then_some(role.as_str()))
-        .collect();
-    let mut visited = BTreeSet::new();
-    let mut stack = Vec::<String>::new();
-    let mut on_stack = BTreeMap::<String, usize>::new();
-
-    for &start in &remaining {
-        if visited.contains(start) {
-            continue;
-        }
-        if let Some(cycle) = dfs_cycle(
-            start,
-            outgoing,
-            &remaining,
-            &mut visited,
-            &mut stack,
-            &mut on_stack,
-        ) {
-            return cycle;
-        }
-    }
-    remaining.into_iter().map(str::to_owned).collect()
-}
-
-fn dfs_cycle<'a>(
-    node: &'a str,
-    outgoing: &'a BTreeMap<String, BTreeSet<String>>,
-    remaining: &BTreeSet<&str>,
-    visited: &mut BTreeSet<&'a str>,
-    stack: &mut Vec<String>,
-    on_stack: &mut BTreeMap<String, usize>,
-) -> Option<Vec<String>> {
-    visited.insert(node);
-    on_stack.insert(node.to_owned(), stack.len());
-    stack.push(node.to_owned());
-
-    if let Some(targets) = outgoing.get(node) {
-        for next in targets {
-            if !remaining.contains(next.as_str()) {
-                continue;
-            }
-            if let Some(&cycle_start) = on_stack.get(next) {
-                let mut cycle = stack[cycle_start..].to_vec();
-                cycle.push(next.clone());
-                return Some(cycle);
-            }
-            if !visited.contains(next.as_str())
-                && let Some(cycle) = dfs_cycle(next, outgoing, remaining, visited, stack, on_stack)
-            {
-                return Some(cycle);
-            }
-        }
-    }
-
-    stack.pop();
-    on_stack.remove(node);
-    None
-}
-
 fn compute_layout_digest(
     scheme: &ErasedApplicationNameScheme,
     roles: &[InstalledNameRoleLayout],
     discriminator_referenced_roles: &[String],
 ) -> [u8; 32] {
-    let mut hasher = Sha256::new();
+    let mut hasher = Sha256Digest::default();
     hasher.update(INSTALLED_NAME_SCHEME_DOMAIN);
     write_str(&mut hasher, scheme.scheme_id());
     write_str(&mut hasher, scheme.subject_kind().canonical_name());
     write_str(&mut hasher, scheme.subject_name());
-    hasher.update([u8::from(scheme.split_capable())]);
+    hasher.update(&[u8::from(scheme.split_capable())]);
     match scheme.split_discriminator_identity() {
         Some(id) => {
-            hasher.update([1]);
+            hasher.update(&[1]);
             write_str(&mut hasher, id);
         }
-        None => hasher.update([0]),
+        None => hasher.update(&[0]),
     }
-    hasher.update((discriminator_referenced_roles.len() as u64).to_be_bytes());
+    hasher.update(&(discriminator_referenced_roles.len() as u64).to_be_bytes());
     for role in discriminator_referenced_roles {
         write_str(&mut hasher, role);
     }
-    hasher.update([u8::from(scheme.require_authored_occurrence())]);
+    hasher.update(&[u8::from(scheme.require_authored_occurrence())]);
     if scheme.structural_identity() {
         write_str(&mut hasher, "structural-identity");
     }
-    hasher.update((roles.len() as u64).to_be_bytes());
+    hasher.update(&(roles.len() as u64).to_be_bytes());
     for role in roles {
         write_str(&mut hasher, role.role());
-        hasher.update(role.topological_rank().to_be_bytes());
-        hasher.update((role.depends_on().len() as u64).to_be_bytes());
+        hasher.update(&role.topological_rank().to_be_bytes());
+        hasher.update(&(role.depends_on().len() as u64).to_be_bytes());
         for dep in role.depends_on() {
             write_str(&mut hasher, dep);
         }
     }
-    hasher.finalize().into()
+    hasher.finish()
 }
 
-fn write_str(hasher: &mut Sha256, value: &str) {
-    hasher.update((value.len() as u64).to_be_bytes());
+fn write_str(hasher: &mut Sha256Digest, value: &str) {
+    hasher.update(&(value.len() as u64).to_be_bytes());
     hasher.update(value.as_bytes());
 }

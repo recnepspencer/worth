@@ -86,6 +86,10 @@ impl WorthQueryFeatureDefinition<DatedSchema> for DatedDefinition {
     }
 }
 
+fixture_owner_authorization!(FixtureOwnerAuthorization for DatedSchema in Records, Owner;
+    StampLotOp,
+);
+
 worth_query_application_program! {
     pub program DatedProgram for DatedSchema {
         identity: "admission-time.dx.program.v1",
@@ -98,7 +102,7 @@ worth_query_application_program! {
         >,
         contribution: DatedContribution {
             identity: "admission-time.dx.contribution.v1",
-            members: [Records, OwnerBinding],
+            members: [Records, OwnerBinding, FixtureOwnerAuthorization],
         },
         feature_definition: DatedDefinition,
     }

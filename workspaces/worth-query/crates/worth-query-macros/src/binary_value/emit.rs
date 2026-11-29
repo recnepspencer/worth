@@ -4,6 +4,7 @@
 //! `const _: ()` hygiene.
 use super::grammar::{BinaryValueDeclaration, StructShape};
 use super::hygiene::HygienicNames;
+use super::wire_field::emit_wire_field;
 use crate::facade_paths::declaration;
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
@@ -86,6 +87,7 @@ pub(super) fn binary_value(input: &DeriveInput, spec: &BinaryValueDeclaration) -
     let decode_fields = emit_decode_fields(spec, &names, &aschema);
     let construct_value = emit_construct(spec, &names);
     let inner_shadows = emit_inner_shadows(&names);
+    let wire_field = emit_wire_field(&names, &aschema);
 
     let doc = format!("Versioned binary value binding for `{ident}`.");
     quote! {
@@ -106,6 +108,8 @@ pub(super) fn binary_value(input: &DeriveInput, spec: &BinaryValueDeclaration) -
 
                 struct #delegate_struct;
 
+                #wire_field
+
                 impl #aschema::BinaryValueDelegate for #delegate_struct {
                     type Value = #value_alias;
                     const MAXIMUM_WIRE_BYTES: usize = #wire_bytes_const;
@@ -125,6 +129,15 @@ pub(super) fn binary_value(input: &DeriveInput, spec: &BinaryValueDeclaration) -
                         #admission_param: &mut #aschema::ValueDecodeAdmission<'_>,
                     ) -> ::core::result::Result<Self::Value, #aschema::ValueCodecDenial> {
                         #admission_param.admit(#wire_bytes_const, 0)?;
+                        Self::decode_fields(#bytes_param, #admission_param)
+                    }
+                }
+
+                impl #delegate_struct {
+                    fn decode_fields(
+                        #bytes_param: &[u8],
+                        #admission_param: &mut #aschema::ValueDecodeAdmission<'_>,
+                    ) -> ::core::result::Result<#value_alias, #aschema::ValueCodecDenial> {
                         let ::core::option::Option::Some((&#observed_local, #rest_local)) =
                             #bytes_param.split_first()
                         else {

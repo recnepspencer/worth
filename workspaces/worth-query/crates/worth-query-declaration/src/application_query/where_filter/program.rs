@@ -2,11 +2,10 @@
 use super::{
     ApplicationQueryWhereFilterDenial as Denial, ApplicationQueryWhereFilterOperand as Operand,
 };
-use crate::archive_decode_authority::ArchiveDecodeAuthority;
+use crate::{archive_decode_authority::ArchiveDecodeAuthority, expression_admission};
 use std::{cmp::Ordering, sync::Arc};
 use worth_foundational::expression_api::{
-    expressions, CompiledExpression, ExpressionDraft, ExpressionFunctionCatalog, ExpressionProfile,
-    ExpressionSchema, ExpressionType,
+    CompiledExpression, ExpressionDraft, ExpressionProfile, ExpressionSchema, ExpressionType,
 };
 
 /// A Boolean Foundation expression admitted once over exact operand types.
@@ -23,16 +22,16 @@ pub struct ApplicationQueryWhereFilterProgram {
 
 impl ApplicationQueryWhereFilterProgram {
     /// The ceilings every where filter is read, admitted and evaluated under.
-    pub const PROFILE: ExpressionProfile = ExpressionProfile::interactive();
+    pub const PROFILE: ExpressionProfile = expression_admission::PROFILE;
 
     /// Readmits encoded draft bytes over `operands` as an untrusted artifact.
     /// This grants no read or execution authority.
     pub fn from_untrusted(
-        _: ArchiveDecodeAuthority,
+        authority: ArchiveDecodeAuthority,
         operands: Vec<Operand>,
         draft: &[u8],
     ) -> Result<Self, Denial> {
-        let draft = expressions().reading_within(Self::PROFILE).decode(draft)?;
+        let draft = expression_admission::decode_draft(authority, draft)?;
         Self::admit(operands, &draft)
     }
 
@@ -64,14 +63,12 @@ impl ApplicationQueryWhereFilterProgram {
                 Ok::<_, Denial>(schema.operand(operand.name(), ty)?)
             })?
             .build();
-        let catalog = ExpressionFunctionCatalog::builder(&schema, Self::PROFILE).build();
-        let admitted = draft.admit_as(&schema, &catalog, Self::PROFILE, &ExpressionType::Bool)?;
-        if operands
-            .iter()
-            .any(|operand| !admitted.slots().any(|(slot, _)| slot == operand.name()))
-        {
-            return Err(Denial::UnusedOperand);
-        }
+        let admitted = expression_admission::admit_draft(draft, &schema, &ExpressionType::Bool)?;
+        expression_admission::require_used_operands(
+            operands.iter().map(Operand::name),
+            |name| expression_admission::reads(&admitted, name),
+            Denial::UnusedOperand,
+        )?;
         let semantic_material = worth_foundational::facade::canonical_basis_sequence_material(
             admitted.identity().basis(),
         )

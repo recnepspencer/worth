@@ -117,7 +117,7 @@ pub(in crate::application_schema::operation_definition::body) fn append_operands
                 part(relation);
                 part(from);
                 part(to);
-                part(match direction {
+                part(match *direction {
                     Direction::Outgoing => "outgoing",
                     Direction::Incoming => "incoming",
                 });

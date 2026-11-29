@@ -1,8 +1,7 @@
 //! Public archive protocol surface.
 //!
-//! This archive version refuses canonical value field contracts with
-//! `UnsupportedCanonicalValueContract` before encoding. It cannot yet preserve
-//! their portable shape and admission bounds; it never drops that metadata.
+//! Canonical value field references carry descriptions of codec shape and
+//! admission bounds. A decoded reference still requires typed installation.
 
 pub use crate::application_program::{
     decode_application_program_description, encode_application_program_description,

@@ -1,4 +1,4 @@
-use sha2::{Digest, Sha256};
+use worth_foundational::Sha256Digest;
 use worth_query_declaration::facade::application_naming::{
     ApplicationGroupContinuityRule, ApplicationGroupSchemeDenial, ApplicationNameSchemeDenial,
     ApplicationNameSubjectKind, ErasedApplicationGroupNameScheme,
@@ -77,22 +77,22 @@ fn compute_group_layout_digest(
     anchor_role: Option<&str>,
     boundary_role: Option<&str>,
 ) -> [u8; 32] {
-    let mut hasher = Sha256::new();
+    let mut hasher = Sha256Digest::default();
     hasher.update(INSTALLED_GROUP_NAME_SCHEME_DOMAIN);
     hasher.update(name_scheme_digest);
-    hasher.update([continuity_rule.canonical_tag()]);
+    hasher.update(&[continuity_rule.canonical_tag()]);
     write_optional_str(&mut hasher, anchor_role);
     write_optional_str(&mut hasher, boundary_role);
-    hasher.finalize().into()
+    hasher.finish()
 }
 
-fn write_optional_str(hasher: &mut Sha256, value: Option<&str>) {
+fn write_optional_str(hasher: &mut Sha256Digest, value: Option<&str>) {
     match value {
         Some(text) => {
-            hasher.update([1]);
-            hasher.update((text.len() as u64).to_be_bytes());
+            hasher.update(&[1]);
+            hasher.update(&(text.len() as u64).to_be_bytes());
             hasher.update(text.as_bytes());
         }
-        None => hasher.update([0]),
+        None => hasher.update(&[0]),
     }
 }

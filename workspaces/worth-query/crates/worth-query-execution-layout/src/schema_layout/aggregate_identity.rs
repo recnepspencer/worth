@@ -1,8 +1,8 @@
 //! Query declaration binds one Native aggregate owner, outside the application catalog.
 use std::collections::BTreeMap;
 
-use sha2::{Digest, Sha256};
 use worth_foundational::facade::AggregateDefinitionIdentity;
+use worth_foundational::Sha256Digest;
 use worth_query_declaration::facade::application_schema::ApplicationGraphMemberSelector as Member;
 use worth_query_installation::facade::{
     ApplicationSchemaMember, ErasedApplicationSchemaDeclaration,

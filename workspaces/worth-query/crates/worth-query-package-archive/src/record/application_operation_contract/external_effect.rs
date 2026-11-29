@@ -1,3 +1,4 @@
+use crate::record::application_schema::wire_vocabulary;
 use worth_foundational::facade::{BoundaryProtocolIdentity, BoundaryProtocolVersion};
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 use worth_query_declaration::facade::application_schema::{
@@ -18,7 +19,7 @@ pub(super) fn write(
     output: &mut dyn BinaryEncodingSink,
     effect: Option<&WorthQueryPortableExternalEffectContractRecord>,
 ) -> Result<(), Denial> {
-    super::super::foundational_value::write_bool(output, effect.is_some())?;
+    wire_vocabulary::write_bool(output, effect.is_some())?;
     let Some(effect) = effect else {
         return Ok(());
     };
@@ -33,7 +34,7 @@ pub(super) fn write(
 pub(super) fn decode(
     input: &mut BinaryInput<'_>,
 ) -> Result<Option<WorthQueryPortableExternalEffectContractRecord>, Denial> {
-    if !super::super::foundational_value::decode_bool(input)? {
+    if !wire_vocabulary::decode_bool(input)? {
         return Ok(None);
     }
     let correlation_family = WorthQueryExternalEffectCorrelationFamily::new(input.text()?)

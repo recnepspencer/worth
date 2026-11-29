@@ -192,12 +192,14 @@ fn renamed_wire_definition(
         .expect("renamed-wire body admits")
 }
 
+fixture_owner_authorization!(FixtureOwnerAuthorization for NegativeSchema in Board, Principal; RenamedWireTask);
+
 worth_query_application_program! {
     pub program NegativeProgram for NegativeSchema {
         identity: "macros.parity.negative-program.v1",
         contribution: NegativeContribution {
             identity: "macros.parity.negative-contribution.v1",
-            members: [Board, GenericBoardPrincipal],
+            members: [Board, GenericBoardPrincipal, FixtureOwnerAuthorization],
         },
         feature: NegativeFeature => NegativeDefinition / NegativeRuntime {
             identity: "macros.parity.negative-feature.v1",

@@ -19,15 +19,15 @@ impl WorthQueryOperationDerivedSourceReadScope {
     }
     /// Exact installed association, never a Native source observation.
     pub fn association_identity(&self) -> [u8; 32] {
-        use sha2::{Digest, Sha256};
-        let mut digest = Sha256::new();
+        use worth_foundational::Sha256Digest;
+        let mut digest = Sha256Digest::default();
         digest.update(b"worth-query:installed-derived-source:v1");
-        digest.update(self.schema.runtime_ordinal().to_be_bytes());
-        digest.update(self.schema.generation().to_be_bytes());
+        digest.update(&self.schema.runtime_ordinal().to_be_bytes());
+        digest.update(&self.schema.generation().to_be_bytes());
         digest.update(self.schema.package_identity().bytes());
         digest.update(self.schema.schema_identity().bytes());
-        digest.update((self.relation.len() as u64).to_be_bytes());
+        digest.update(&(self.relation.len() as u64).to_be_bytes());
         digest.update(self.relation.as_bytes());
-        digest.finalize().into()
+        digest.finish()
     }
 }

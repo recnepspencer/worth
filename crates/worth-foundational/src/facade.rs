@@ -335,7 +335,9 @@ pub use crate::identifiers::{
 
 pub use crate::discriminator_scan::{
     scan_name_discriminator_references, DiscriminatorScanError, DiscriminatorScanErrorKind,
-    NAME_DISCRIMINATOR_DOMAIN_TAG,
+    NAME_DISCRIMINATOR_DOMAIN_TAG, TAG_BOOL, TAG_FIELD, TAG_I16, TAG_I32, TAG_I64, TAG_I8,
+    TAG_NAME_REF, TAG_NESTED_DISCRIMINATOR, TAG_OPTION_NONE, TAG_OPTION_SOME, TAG_PAIR, TAG_TEXT,
+    TAG_U16, TAG_U32, TAG_U64, TAG_U8, TAG_UUID, TAG_VARIANT,
 };
 
 pub use crate::cross_context_policy::CrossContextPolicy;

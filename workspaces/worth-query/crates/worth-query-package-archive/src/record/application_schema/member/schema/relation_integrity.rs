@@ -1,6 +1,6 @@
 //! The complete owned relation-integrity record grammar.
-use super::super::super::super::foundational_value::{decode_bool, write_bool};
 use super::super::super::wire_vocabulary::{decode_optional, write_optional};
+use crate::record::application_schema::wire_vocabulary::{decode_bool, write_bool};
 use crate::{
     binary_encoding::BinaryEncodingSink,
     binary_input::BinaryInput,

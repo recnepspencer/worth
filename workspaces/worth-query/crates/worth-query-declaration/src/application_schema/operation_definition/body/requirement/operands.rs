@@ -14,11 +14,7 @@ use worth_foundational::{
 };
 
 /// The scope endpoint from which a collection is read.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub enum ApplicationOperationBodyRequirementDirection {
-    Outgoing,
-    Incoming,
-}
+pub use worth_foundational::facade::RelationDirection as ApplicationOperationBodyRequirementDirection;
 
 /// A field observation or distinct related-item count, never a caller value.
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -108,7 +104,7 @@ impl ApplicationOperationBodyRequirementSource {
                 to,
                 direction,
                 ..
-            } => match direction {
+            } => match *direction {
                 ApplicationOperationBodyRequirementDirection::Outgoing => from,
                 ApplicationOperationBodyRequirementDirection::Incoming => to,
             },

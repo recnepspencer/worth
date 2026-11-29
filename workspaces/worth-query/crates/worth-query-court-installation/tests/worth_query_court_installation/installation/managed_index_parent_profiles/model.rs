@@ -120,6 +120,7 @@ pub fn principal_binding<S: ModelSchema>() -> ApplicationPrincipalBindingRef<
     )
 }
 pub struct CloseAssessment;
+impl OperationRequiresAbility<super::decision_read::DecisionOperation> for CloseAssessment {}
 pub struct ManagedParentPolicy;
 pub fn ability<S: ModelSchema>() -> ApplicationAbilityRef<S, CloseAssessment, Principal<S>> {
     ApplicationAbilityRef::from_schema_identifiers("CloseAssessment", "Principal")

@@ -1,7 +1,7 @@
 //! Descriptive portable grammar; Rust names and TypeId are not wire identity.
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub enum ValueShape {
     Primitive(ValuePrimitive),
     Sequence(Box<ValueShape>),
@@ -30,7 +30,7 @@ pub enum ValueShapeDepth {
     Recursive,
 }
 
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct ValueTaggedVariantShape {
     pub(crate) name: String,
     pub(crate) fields: Vec<ValueFieldShape>,
@@ -44,7 +44,7 @@ impl ValueTaggedVariantShape {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub enum ValuePrimitive {
     Bool,
     I8,
@@ -59,7 +59,7 @@ pub enum ValuePrimitive {
     Unit,
 }
 
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct ValueFieldShape {
     name: String,
     pub(crate) shape: ValueShape,
@@ -79,7 +79,7 @@ impl ValueFieldShape {
     }
 }
 
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct ValueVariantShape {
     name: String,
     pub(crate) payload: Option<ValueShape>,

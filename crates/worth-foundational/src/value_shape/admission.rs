@@ -44,6 +44,34 @@ impl ValueDecodeBounds {
         }
     }
 
+    /// Recover bounds from a portable grammar description. A remaining depth
+    /// of zero is representable after descending through a finite depth budget.
+    pub fn from_description(
+        maximum_wire_bytes: Option<usize>,
+        maximum_string_bytes: Option<usize>,
+        maximum_sequence_length: Option<usize>,
+        maximum_depth: Option<usize>,
+    ) -> Option<Self> {
+        if [
+            maximum_wire_bytes,
+            maximum_string_bytes,
+            maximum_sequence_length,
+        ]
+        .into_iter()
+        .flatten()
+        .any(|maximum| maximum == 0 || maximum == usize::MAX)
+            || maximum_depth == Some(usize::MAX)
+        {
+            return None;
+        }
+        Some(Self {
+            maximum_wire_bytes,
+            maximum_string_bytes,
+            maximum_sequence_length,
+            maximum_depth,
+        })
+    }
+
     pub const fn maximum_wire_bytes(self) -> Option<usize> {
         self.maximum_wire_bytes
     }

@@ -1,12 +1,22 @@
 /// Direction relative to a stored relation's source and target.
 #[derive(
-    Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, serde::Serialize, serde::Deserialize,
+    Clone, Copy, Debug, Eq, Hash, PartialEq, Ord, PartialOrd, serde::Serialize, serde::Deserialize,
 )]
 pub enum RelationDirection {
     /// Follow source to target.
     Forward,
     /// Follow target to source.
     Reverse,
+}
+
+impl RelationDirection {
+    /// Follow a relation out of the operation body's scope.
+    #[allow(non_upper_case_globals)]
+    pub const Outgoing: Self = Self::Forward;
+
+    /// Follow a relation into the operation body's scope.
+    #[allow(non_upper_case_globals)]
+    pub const Incoming: Self = Self::Reverse;
 }
 
 #[cfg(test)]

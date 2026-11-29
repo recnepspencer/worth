@@ -1,15 +1,15 @@
-use sha2::{Digest, Sha256};
+use worth_foundational::Sha256Digest;
 
 use super::WorthQueryExecutionResourceRequest;
 
 pub(super) fn canonical_resource_request_identity(
     request: &WorthQueryExecutionResourceRequest,
 ) -> String {
-    let mut hasher = Sha256::new();
+    let mut hasher = Sha256Digest::default();
     let atomic = request.boundary() == super::WorthQueryExecutionBoundary::Atomic;
-    let hash = |hasher: &mut Sha256, value: &str| {
+    let hash = |hasher: &mut Sha256Digest, value: &str| {
         if atomic {
-            hasher.update((value.len() as u64).to_le_bytes());
+            hasher.update(&(value.len() as u64).to_le_bytes());
             hasher.update(value.as_bytes());
         } else {
             hash(hasher, value);
@@ -54,10 +54,10 @@ pub(super) fn canonical_resource_request_identity(
         hash(&mut hasher, posture.as_str());
     }
     hash(&mut hasher, request.cancellation_safe_point().as_str());
-    format!("{:x}", hasher.finalize())
+    worth_foundational::facade::CanonicalDigestId::new(hasher.finish()).render_hex()
 }
 
-fn hash(hasher: &mut Sha256, value: &str) {
-    hasher.update(value.len().to_le_bytes());
+fn hash(hasher: &mut Sha256Digest, value: &str) {
+    hasher.update(&value.len().to_le_bytes());
     hasher.update(value.as_bytes());
 }

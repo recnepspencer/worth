@@ -25,12 +25,16 @@ worth_query_decl::facade::worth_query_principal_issuer!(pub BoardIssuer);
 worth_query_decl::facade::worth_query_authentication_audience!(pub BoardAudience);
 worth_query_decl::facade::worth_query_authentication_method!(pub LocalProcess);
 
+fixture_owner_authorization!(FixtureOwnerAuthorization for BoardSchema in Records, Owner where OwnerFacts::owner_id => 1;
+    project_access::GrantScopeAccessOperation, project_access::RevokeScopeAccessOperation, RenameProjectOp,
+);
+
 worth_query_application_program! {
     pub program BoardProgram for BoardSchema {
         identity: "scope.access.dx.program.v1",
         contribution: BoardContribution {
             identity: "scope.access.dx.contribution.v1",
-            members: [Records, OwnerBinding, project_access::ScopeAccessMembers, ProjectRenamedEffect],
+            members: [Records, OwnerBinding, FixtureOwnerAuthorization, project_access::ScopeAccessMembers, ProjectRenamedEffect],
         },
         feature: BoardFeature => BoardDefinition / BoardRuntime {
             identity: "scope.access.dx.feature.v1",

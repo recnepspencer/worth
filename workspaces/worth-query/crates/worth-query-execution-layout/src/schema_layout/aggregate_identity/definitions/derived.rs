@@ -86,15 +86,15 @@ fn identity(
     member: Member<'_>,
     relation: &str,
 ) -> AggregateDefinitionIdentity {
-    let mut hash = Sha256::new();
+    let mut hash = Sha256Digest::default();
     hash.update(prefix);
     for text_value in [schema.owner(), schema.name(), name, member.name(), relation] {
         text(&mut hash, text_value);
     }
-    hash.update([match member {
+    hash.update(&[match member {
         Member::Entity(_) => 1,
         Member::Projected(_) => 2,
     }]);
-    hash.update(schema.major().to_be_bytes());
-    AggregateDefinitionIdentity::from_bytes(hash.finalize().into())
+    hash.update(&schema.major().to_be_bytes());
+    AggregateDefinitionIdentity::from_bytes(hash.finish())
 }

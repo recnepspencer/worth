@@ -6,8 +6,15 @@ pub struct Authorization;
 impl Fragment for Authorization {
     const NAME: &'static str = "authorization";
     type Bindings = Set;
-    type Members = (Records<2, 1, false>, Mapping, Principal);
+    type Members = (Records<2, 1, false>, Principals);
 }
+pub struct Principals;
+impl Fragment for Principals {
+    const NAME: &'static str = "principals";
+    type Bindings = Set;
+    type Members = (Mapping, Principal);
+}
+
 pub struct Mapping;
 pub struct Principal;
 pub struct External;

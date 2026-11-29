@@ -2,10 +2,10 @@
 use super::{
     ApplicationOperationBodyRequirementDenial, ApplicationOperationBodyRequirementOperand,
 };
+use crate::{archive_decode_authority::ArchiveDecodeAuthority, expression_admission};
 use std::{cmp::Ordering, sync::Arc};
 use worth_foundational::expression_api::{
-    expressions, AdmittedExpression, CompiledExpression, ExpressionProfile, ExpressionSchema,
-    ExpressionType,
+    AdmittedExpression, CompiledExpression, ExpressionProfile, ExpressionSchema, ExpressionType,
 };
 
 /// A Foundation expression compiled once over exact native body sources.
@@ -21,8 +21,9 @@ pub struct ApplicationOperationBodyExpression {
 }
 
 impl ApplicationOperationBodyExpression {
-    pub const PROFILE: ExpressionProfile = ExpressionProfile::interactive();
+    pub const PROFILE: ExpressionProfile = expression_admission::PROFILE;
     pub(super) fn decode(
+        authority: ArchiveDecodeAuthority,
         bytes: &[u8],
         operands: &[ApplicationOperationBodyRequirementOperand],
         result_type: &ExpressionType,
@@ -52,13 +53,8 @@ impl ApplicationOperationBodyExpression {
             builder = builder.operand(operand.name(), ty)?;
         }
         let schema = builder.build();
-        let draft = expressions().reading_within(Self::PROFILE).decode(bytes)?;
-        let catalog = worth_foundational::expression_api::ExpressionFunctionCatalog::builder(
-            &schema,
-            Self::PROFILE,
-        )
-        .build();
-        let admitted = draft.admit_as(&schema, &catalog, Self::PROFILE, result_type)?;
+        let draft = expression_admission::decode_draft(authority, bytes)?;
+        let admitted = expression_admission::admit_draft(&draft, &schema, result_type)?;
         let compiled = admitted.compile();
         let semantic_material = worth_foundational::facade::canonical_basis_sequence_material(
             admitted.identity().basis(),
@@ -84,7 +80,7 @@ impl ApplicationOperationBodyExpression {
         &self.compiled
     }
     pub fn reads(&self, name: &str) -> bool {
-        self.admitted.slots().any(|(slot, _)| slot == name)
+        expression_admission::reads(&self.admitted, name)
     }
     pub fn semantic_material(&self) -> &str {
         &self.semantic_material

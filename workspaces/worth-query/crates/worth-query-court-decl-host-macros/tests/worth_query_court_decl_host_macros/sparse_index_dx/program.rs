@@ -22,12 +22,16 @@ worth_query_decl::facade::worth_query_authentication_method!(SparseMethod);
 worth_query_decl::facade::worth_query_authentication_audience!(SparseAudience);
 worth_query_decl::facade::worth_query_principal_issuer!(SparseIssuer);
 
+fixture_owner_authorization!(FixtureOwnerAuthorization for SparseSchema in Records, Owner;
+    AddTaskOp, EditTaskOp,
+);
+
 worth_query_application_program! {
     pub program SparseProgram for SparseSchema {
         identity: "sparse.dx.program.v1",
         contribution: SparseContribution {
             identity: "sparse.dx.contribution.v1",
-            members: [Records, OwnerBinding],
+            members: [Records, OwnerBinding, FixtureOwnerAuthorization],
         },
         managed_indexes: [TitleIndex, FocusIndex, RefinedTitleIndex],
         feature: SparseFeature => SparseDefinition / SparseRuntime {

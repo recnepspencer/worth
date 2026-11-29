@@ -1,8 +1,8 @@
 //! Each case carries its owner's enum injection and checked row decoder.
 
 use super::super::{Aspect, OneOf, Record};
-use sha2::{Digest, Sha256};
 use std::any::TypeId;
+use worth_foundational::Sha256Digest;
 
 #[derive(Clone, Debug)]
 pub struct CaseDefinition {
@@ -61,16 +61,16 @@ pub struct GroupDefinition {
 impl GroupDefinition {
     pub(super) fn of<G: OneOf>(mut cases: Vec<CaseDefinition>, optional: bool) -> Self {
         cases.sort_by_key(|case| case.name);
-        let mut hash = Sha256::new();
+        let mut hash = Sha256Digest::default();
         let domain = "worth.one-of.v1";
-        hash.update((domain.len() as u64).to_le_bytes());
+        hash.update(&(domain.len() as u64).to_le_bytes());
         hash.update(domain.as_bytes());
-        hash.update([u8::from(optional)]);
+        hash.update(&[u8::from(optional)]);
         // Stored exclusivity depends on the roster and absence rule. Rust
         // markers, row types and binding sets retain typed dispatch metadata;
         // each case's own portable fields and codecs derive its row revision.
         for case in &cases {
-            hash.update((case.name.len() as u64).to_le_bytes());
+            hash.update(&(case.name.len() as u64).to_le_bytes());
             hash.update(case.name.as_bytes());
         }
         Self {
@@ -79,7 +79,7 @@ impl GroupDefinition {
             row: TypeId::of::<G::Row>(),
             optional,
             cases,
-            contract: hash.finalize().into(),
+            contract: hash.finish(),
         }
     }
     pub fn marker(&self) -> TypeId {

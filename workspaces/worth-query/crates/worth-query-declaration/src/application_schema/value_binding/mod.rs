@@ -36,6 +36,8 @@ mod representation_identity;
 mod scalar;
 mod structured;
 
+#[doc(hidden)]
+pub use binary_wire::DerivedBinaryWireField;
 pub use binary_wire::{
     worth_binary_checked_wire_bytes, WorthBinaryWireField, WorthQueryDefaultValueBinding,
 };

@@ -91,6 +91,10 @@ impl WorthQueryFeatureDefinition<DeskSchema> for DeskDefinition {
     }
 }
 
+fixture_owner_authorization!(FixtureOwnerAuthorization for DeskSchema in Records, Owner;
+    OpenTicketOp, NoteDeskOp,
+);
+
 worth_query_application_program! {
     pub program DeskProgram for DeskSchema {
         identity: "body-admission-time.dx.program.v1",
@@ -103,7 +107,7 @@ worth_query_application_program! {
         >,
         contribution: DeskContribution {
             identity: "body-admission-time.dx.contribution.v1",
-            members: [Records, OwnerBinding],
+            members: [Records, OwnerBinding, FixtureOwnerAuthorization],
         },
         feature_definition: DeskDefinition,
     }

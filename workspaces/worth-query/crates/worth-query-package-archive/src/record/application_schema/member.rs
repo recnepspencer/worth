@@ -33,7 +33,7 @@ mod schema;
 mod source_disclosure;
 mod vocabulary;
 
-fn require_supported_field_codec(member: &ApplicationSchemaMember) -> Result<(), Denial> {
+fn require_member_shape(member: &ApplicationSchemaMember) -> Result<(), Denial> {
     managed_index::require_shape(member)?;
     projected_member_domain::require_shape(member)?;
     inspection::require_shape(member)?;
@@ -41,9 +41,8 @@ fn require_supported_field_codec(member: &ApplicationSchemaMember) -> Result<(),
     if let ApplicationSchemaMember::DerivedComponentSet { definition } = member {
         derived_component_set::require_shape(definition)?;
     }
-    schema::require_supported_field_codec(member)?;
     if let ApplicationSchemaMember::RelationAspect { definition } = member {
-        relation_aspect::require_supported_field_codec(definition)?;
+        relation_aspect::require_shape(definition)?;
     }
     Ok(())
 }
@@ -52,7 +51,7 @@ pub(super) fn require_encoding_contract(
     member: &ApplicationSchemaMember,
     maximum_depth: u32,
 ) -> Result<(), Denial> {
-    require_supported_field_codec(member)?;
+    require_member_shape(member)?;
     if let ApplicationSchemaMember::ApplicationResource { definition } = member {
         resource::require_encoding_contract(definition)?;
     }
@@ -98,7 +97,7 @@ pub(super) fn write(
     output: &mut dyn BinaryEncodingSink,
     member: &ApplicationSchemaMember,
 ) -> Result<(), Denial> {
-    require_supported_field_codec(member)?;
+    require_member_shape(member)?;
     if let ApplicationSchemaMember::ApplicationResource { definition } = member {
         resource::require_encoding_contract(definition)?;
     }
@@ -224,15 +223,17 @@ pub(super) fn decode(
 
         36 => history::decode(input, budget)
             .map(|definition| ApplicationSchemaMember::ApplicationHistoryQuery { definition }),
-        tag @ (relation_aspect::LEGACY_TAG | relation_aspect::INDEXED_TAG) => {
-            relation_aspect::decode(tag, input, budget)
-                .map(|definition| ApplicationSchemaMember::RelationAspect { definition })
-        }
+        tag @ (relation_aspect::LEGACY_TAG
+        | relation_aspect::INDEXED_TAG
+        | relation_aspect::CANONICAL_TAG) => relation_aspect::decode(tag, input, budget)
+            .map(|definition| ApplicationSchemaMember::RelationAspect { definition }),
         40 => Ok(ApplicationSchemaMember::OperationComponentRead {
             definition: super::super::operation_component_read::decode(input, budget)?,
         }),
         38 => component_set::decode(input, budget),
-        tag @ 1..=5 | tag @ 25..=26 | tag @ 52..=54 => schema::decode(tag, input, budget),
+        tag @ (1..=5 | 25..=26 | 52..=54 | schema::CANONICAL_FIELD_TAG) => {
+            schema::decode(tag, input, budget)
+        }
         tag @ (6..=10 | 33 | 59) => capability::decode(tag, input, budget),
         tag @ 11..=14 | tag @ 16..=18 | tag @ (29 | 30 | 35) => {
             operation::decode(tag, input, budget)
@@ -254,8 +255,7 @@ pub(super) fn member_tag(member: &ApplicationSchemaMember) -> u16 {
         ApplicationSchemaMember::DecisionReadScope { .. } => 55,
         ApplicationSchemaMember::OperationDecisionReadScope { .. } => 56,
         ApplicationSchemaMember::ContentFormat { .. } => 52,
-        ApplicationSchemaMember::Field { content_format: Some(_), frame: Some(_), .. } => 54,
-        ApplicationSchemaMember::Field { content_format: Some(_), .. } => 53,
+        ApplicationSchemaMember::Field { .. } => schema::field_tag(member),
         ApplicationSchemaMember::InvariantManagedIndexSource { .. } => 49,
         ApplicationSchemaMember::ScalarAspectField { .. } => 50,
         ApplicationSchemaMember::ManagedIndex { .. } => 48,
@@ -276,8 +276,6 @@ pub(super) fn member_tag(member: &ApplicationSchemaMember) -> u16 {
         ApplicationSchemaMember::ApplicationInvariant { .. } => 27,
         ApplicationSchemaMember::Entity { .. } => 1,
         ApplicationSchemaMember::Aspect { .. } => 2,
-        ApplicationSchemaMember::Field { frame: Some(_), .. } => 25,
-        ApplicationSchemaMember::Field { .. } => 3,
         ApplicationSchemaMember::Relation { integrity, .. }
             if *integrity
                 != worth_query_declaration::facade::application_schema::ApplicationRelationIntegrity::same_context_unbounded_retain_dangling().into() =>

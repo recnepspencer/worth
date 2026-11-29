@@ -11,13 +11,7 @@ use crate::application_schema::fragment;
 
 /// Which way one hop crosses its relation, walking from the named record
 /// toward its owner.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub enum NameOwnerHopDirection {
-    /// From the relation's declaring entity to its target.
-    Forward,
-    /// From the relation's target back to its declaring entity.
-    Reverse,
-}
+pub use worth_foundational::facade::RelationDirection as NameOwnerHopDirection;
 
 /// One declared hop of an owner chain: a relation, its declared endpoints,
 /// and the way the chain crosses it.

@@ -1,7 +1,7 @@
 use worth_foundational::facade::{
     AbsenceLaw, AspectContract, AspectContractRevision, AspectEvolutionPolicy, AspectIdentity,
-    AspectKey, AspectMask, AspectShape, CanonicalFieldPath, FieldDeclaration, FieldKey,
-    FieldRequirement, ProjectionMask, ScalarAspectType, StructAspectShape,
+    AspectKey, AspectMask, AspectShape, CanonicalDigestId, CanonicalFieldPath, FieldDeclaration,
+    FieldKey, FieldRequirement, ProjectionMask, ScalarAspectType, StructAspectShape,
 };
 
 use crate::binary_encoding::BinaryEncodingSink;
@@ -10,6 +10,7 @@ use crate::denial::{
     WorthQueryPackageArchiveDenial as Denial, WorthQueryPackageArchiveDenialKind as Kind,
 };
 
+use super::application_schema::wire_vocabulary;
 use super::decode_budget::RecordDecodeAttempt;
 use super::sequence::{
     decode_sequence, require_canonical_sequence, require_canonical_sequence_by, write_sequence,
@@ -141,60 +142,35 @@ fn write_field_declaration(
     output: &mut dyn BinaryEncodingSink,
     field: &FieldDeclaration,
 ) -> Result<(), Denial> {
-    if field.codec().is_some() {
-        return Err(Denial::new(Kind::UnsupportedCanonicalValueContract));
-    }
     output.text(field.key().as_str())?;
-    write_scalar_type_dyn(output, field.value_type())?;
+    write_scalar_type(output, field.value_type())?;
     output.u16(requirement_tag(field.requirement()))?;
     output.u16(absence_tag(field.absence()))?;
     output.u16(evolution_tag(field.evolution()))
 }
 
-fn decode_field_declaration(input: &mut BinaryInput<'_>) -> Result<FieldDeclaration, Denial> {
+fn decode_field_declaration(
+    input: &mut BinaryInput<'_>,
+    carries_codecs: bool,
+) -> Result<FieldDeclaration, Denial> {
     let key = FieldKey::new(input.text()?.to_owned())
         .ok_or_else(|| Denial::new(Kind::InvalidRecordShape))?;
     let value_type = decode_scalar_type(input)?;
     let requirement = requirement_from_tag(input.u16()?)?;
     let absence = absence_from_tag(input.u16()?)?;
     let evolution = evolution_from_tag(input.u16()?)?;
-    FieldDeclaration::new(key, value_type, requirement, absence, evolution)
-        .ok_or_else(|| Denial::new(Kind::InvalidRecordShape))
-}
-
-fn write_scalar_type_dyn(
-    output: &mut dyn BinaryEncodingSink,
-    value: ScalarAspectType,
-) -> Result<(), Denial> {
-    output.u16(scalar_type_tag(value))
-}
-
-const fn scalar_type_tag(value: ScalarAspectType) -> u16 {
-    match value {
-        ScalarAspectType::InlineBytes => 25,
-        ScalarAspectType::Null => 1,
-        ScalarAspectType::Bool => 2,
-        ScalarAspectType::Int8 => 3,
-        ScalarAspectType::Int16 => 4,
-        ScalarAspectType::Int32 => 5,
-        ScalarAspectType::Int64 => 6,
-        ScalarAspectType::UInt8 => 7,
-        ScalarAspectType::UInt16 => 8,
-        ScalarAspectType::UInt32 => 9,
-        ScalarAspectType::UInt64 => 10,
-        ScalarAspectType::Float32 => 11,
-        ScalarAspectType::Float64 => 12,
-        ScalarAspectType::Decimal => 13,
-        ScalarAspectType::BigInt => 14,
-        ScalarAspectType::Rational => 15,
-        ScalarAspectType::String => 16,
-        ScalarAspectType::Uuid => 18,
-        ScalarAspectType::Date => 19,
-        ScalarAspectType::Time => 20,
-        ScalarAspectType::Timestamp => 21,
-        ScalarAspectType::TimestampTz => 22,
-        ScalarAspectType::EntityRef => 23,
-        ScalarAspectType::ContentRef => 24,
+    let field = FieldDeclaration::new(key, value_type, requirement, absence, evolution)
+        .ok_or_else(|| Denial::new(Kind::InvalidRecordShape))?;
+    if carries_codecs {
+        let codec = wire_vocabulary::decode_optional(input, |input| {
+            input.array().map(CanonicalDigestId::new)
+        })?;
+        Ok(match codec {
+            Some(codec) => field.with_codec(codec),
+            None => field,
+        })
+    } else {
+        Ok(field)
     }
 }
 

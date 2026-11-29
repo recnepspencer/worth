@@ -1,4 +1,7 @@
 use super::*;
+use crate::record::application_schema::wire_vocabulary::{
+    decode_byte_bool, decode_optional_text, write_byte_bool, write_optional_text,
+};
 use crate::record::sequence::{decode_sequence, write_sequence};
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 use worth_query_declaration::facade::application_naming::{
@@ -84,7 +87,7 @@ fn write_scheme_fields(
         output.text(dep.role())?;
         output.text(dep.depends_on())
     })?;
-    output.u8(u8::from(definition.split_capable()))?;
+    write_byte_bool(output, definition.split_capable())?;
     write_optional_text(output, definition.split_discriminator_identity())?;
     write_sequence(
         output,
@@ -115,7 +118,7 @@ fn decode_scheme_fields(
         let depends_on = input.text()?.to_owned();
         Ok(ApplicationNameRoleDependency::new(role, depends_on))
     })?;
-    let split_capable = decode_bool(input)?;
+    let split_capable = decode_byte_bool(input)?;
     let split_discriminator_identity = decode_optional_text(input)?;
     let discriminator_referenced_roles =
         decode_sequence(input, budget, 2, |input, _| Ok(input.text()?.to_owned()))?;
@@ -137,33 +140,4 @@ fn decode_scheme_fields(
         require_authored_occurrence,
         structural_identity,
     ))
-}
-
-fn write_optional_text(
-    output: &mut dyn BinaryEncodingSink,
-    value: Option<&str>,
-) -> Result<(), Denial> {
-    match value {
-        Some(text) => {
-            output.u8(1)?;
-            output.text(text)
-        }
-        None => output.u8(0),
-    }
-}
-
-fn decode_optional_text(input: &mut BinaryInput<'_>) -> Result<Option<String>, Denial> {
-    if decode_bool(input)? {
-        Ok(Some(input.text()?.to_owned()))
-    } else {
-        Ok(None)
-    }
-}
-
-fn decode_bool(input: &mut BinaryInput<'_>) -> Result<bool, Denial> {
-    match input.u8()? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(Denial::new(Kind::InvalidBooleanEncoding)),
-    }
 }
