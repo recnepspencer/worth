@@ -33,7 +33,8 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
     {
         self.with_query(intent, |query, phase| {
             query.query_summary_in_advancement(phase, identity, accumulate)
-        }).map_err(Denial::Query)?
+        })
+        .map_err(Denial::from)?
     }
 
     /// Calculate one derived value per disclosed row.
@@ -50,9 +51,11 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
                 <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
             >,
         QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
-    {
-        self.with_query(intent, |query, phase| query.query_derived_in_advancement(phase, project))
-            .map_err(Denial::Query)?
+{
+        self.with_query(intent, |query, phase| {
+            query.query_derived_in_advancement(phase, project)
+        })
+        .map_err(Denial::from)?
     }
 
     /// Fold disclosed rows into groups and return groups in ascending key order.
@@ -74,6 +77,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
     {
         self.with_query(intent, |query, phase| {
             query.query_rollup_in_advancement(phase, identity, key, accumulate)
-        }).map_err(Denial::Query)?
+        })
+        .map_err(Denial::from)?
     }
 }

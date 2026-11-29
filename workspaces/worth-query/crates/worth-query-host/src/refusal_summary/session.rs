@@ -178,7 +178,7 @@ impl WorthQueryUserFacingRefusal for SharedAccessDenial {
             ),
             Self::BudgetRefused(_) => CAPACITY,
             Self::GrantMutationStopped(_) | Self::GrantMutationAdmission(_) => {
-                return Summary::from_denial(self)
+                Summary::from_denial(self)
             }
             Self::WatchRefused(_) => LIVE_CLOSED,
             Self::DirectoryHomeRequired => Summary::with_message(

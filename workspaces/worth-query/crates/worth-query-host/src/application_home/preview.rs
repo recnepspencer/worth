@@ -296,8 +296,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         branch: WorthQueryProductBranch,
     ) -> Result<WorthQueryProductBranchCloseReceipt, WorthQueryPreviewDiscardDenial> {
         let scope = fresh_preview_scope(self.graph_runtime().runtime_clock().admission_clock());
-        let result = self
-            .graph_runtime()
+        self.graph_runtime()
             .with_application_completion(&scope, |phase| {
                 let _root_change = self
                     .root_change
@@ -311,7 +310,6 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
                     .close(&phase)
                     .map_err(WorthQueryPreviewDiscardDenial::Close)
             })
-            .map_err(WorthQueryPreviewDiscardDenial::Advancement)?;
-        result
+            .map_err(WorthQueryPreviewDiscardDenial::Advancement)?
     }
 }

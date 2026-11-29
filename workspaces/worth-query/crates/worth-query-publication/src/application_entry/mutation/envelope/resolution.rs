@@ -176,20 +176,19 @@ where
                     context.application,
                     &unseen,
                 );
-            if order.is_err() {
-                if let Some((ordinal, entry, cause)) =
+            if order.is_err()
+                && let Some((ordinal, entry, cause)) =
                     entries.iter().enumerate().find_map(|(ordinal, entry)| {
                         entry
                             .take_admission_denial()
                             .map(|cause| (ordinal, entry, cause))
                     })
-                {
-                    return Err(WorthQueryEditEnvelopeExecutionDenial::stage(
-                        ordinal,
-                        entry.binding(),
-                        cause,
-                    ));
-                }
+            {
+                return Err(WorthQueryEditEnvelopeExecutionDenial::stage(
+                    ordinal,
+                    entry.binding(),
+                    cause,
+                ));
             }
             let order = match order {
                 Ok(order) => order,

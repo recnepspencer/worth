@@ -6,7 +6,8 @@ use std::num::NonZeroUsize;
 
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution::facade::primary_graph::{
-    WorthQueryInboundAdmissionDenial, WorthQueryInboundMaintenanceReport, WorthQueryInboundReceipt,
+    WorthQueryAuthenticatedInboundOccurrence, WorthQueryInboundAdmissionDenial,
+    WorthQueryInboundCleanupReport, WorthQueryInboundMaintenanceReport, WorthQueryInboundReceipt,
     WorthQueryInboundVerifierHandle,
     WorthQueryPrimaryGraphApplicationRuntime,
 };
@@ -65,6 +66,32 @@ where
         source: &WorthQueryInboundVerifierHandle,
     ) -> Option<worth_execution::MonotonicDeadline> {
         self.application.next_inbound_wake(source)
+    }
+
+    /// Reclaim exact-message dedupe custody for settled, expired occurrences.
+    pub fn cleanup_completed(
+        &self,
+        source: &WorthQueryInboundVerifierHandle,
+        maximum_work: NonZeroUsize,
+    ) -> Result<WorthQueryInboundCleanupReport, WorthQueryInboundAdmissionDenial> {
+        self.application
+            .cleanup_completed_inbound_occurrences(source, maximum_work)
+    }
+
+    /// Authenticate one envelope before selecting its original and accepting custody.
+    pub fn authenticate<'envelope>(
+        &self,
+        source: &WorthQueryInboundVerifierHandle,
+        envelope: &'envelope [u8],
+    ) -> Result<
+        WorthQueryAuthenticatedInboundOccurrence<'envelope, Schema>,
+        WorthQueryInboundAdmissionDenial,
+    >
+    where
+        'application: 'envelope,
+    {
+        self.application
+            .authenticate_inbound_occurrence(source, envelope)
     }
 
     /// Observe actual performed World completion for the installed source.

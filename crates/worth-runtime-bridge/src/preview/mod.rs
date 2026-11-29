@@ -7,9 +7,11 @@ use crate::identity::{BridgeIdentity, PreviewSessionIdentityTag};
 use worth_execution::ExecutionRequest;
 
 mod liveness;
+mod residue;
 mod signal_branch;
 use liveness::BridgePreviewSessionLivenessOwner;
 pub use liveness::{BridgePreviewSessionLivenessGuard, BridgePreviewSessionLivenessObserver};
+pub use residue::BridgePreviewResidueReport;
 
 pub type BridgePreviewSessionIdentity = BridgeIdentity<PreviewSessionIdentityTag>;
 pub use signal_branch::BridgeSignalBranchIdentity;
@@ -50,13 +52,6 @@ pub struct BridgePreviewSessionHandle {
     branches: BridgePreviewBranchBinding,
     snapshot: TruthSnapshotIdentity,
     retained_source: Option<std::sync::Arc<RelationalBridgeObservationLease>>,
-}
-
-/// Materialized truth from the same read packet on the selected main and
-/// preview bases. Both original snapshot identities remain observable.
-pub struct BridgePreviewResidueReport {
-    pub main: BridgeTruthViewEvaluation,
-    pub preview: BridgeTruthViewEvaluation,
 }
 
 /// Evidence that the exact preview session was finished for readmission.
@@ -106,14 +101,13 @@ impl RuntimeBridge {
         packet: SnapshotReadPacket,
         execution: ExecutionRequest<'_, '_>,
     ) -> Result<(BridgeTruthViewEvaluation, BridgeTruthViewEvaluation), BridgeDeliveryError> {
-        self.compare_preview(
+        self.select_preview_comparison(
             preview,
             BridgeTruthViewEvaluationRequest::for_branch_head(main),
             None,
             packet,
             execution,
         )
-        .map(|report| (report.main, report.preview))
     }
 
     /// Compare against the exact main snapshot already selected by World.
@@ -125,7 +119,7 @@ impl RuntimeBridge {
         packet: SnapshotReadPacket,
         execution: ExecutionRequest<'_, '_>,
     ) -> Result<BridgePreviewResidueReport, BridgeDeliveryError> {
-        self.compare_preview(
+        let (main, preview) = self.select_preview_comparison(
             preview,
             BridgeTruthViewEvaluationRequest::for_branch_snapshot(
                 main,
@@ -134,17 +128,18 @@ impl RuntimeBridge {
             Some(snapshot),
             packet,
             execution,
-        )
+        )?;
+        BridgePreviewResidueReport::compare(main, preview, execution)
     }
 
-    fn compare_preview(
+    fn select_preview_comparison(
         &self,
         preview: &BridgePreviewSessionHandle,
         main: BridgeTruthViewEvaluationRequest,
         main_snapshot: Option<&RelationalBridgeObservationLease>,
         packet: SnapshotReadPacket,
         execution: ExecutionRequest<'_, '_>,
-    ) -> Result<BridgePreviewResidueReport, BridgeDeliveryError> {
+    ) -> Result<(BridgeTruthViewEvaluation, BridgeTruthViewEvaluation), BridgeDeliveryError> {
         if preview.runtime_key != self.signal_runtime_key {
             return Err(BridgeDeliveryError::new(
                 BridgeDeliveryErrorKind::HistoricalBranchMismatch,
@@ -198,7 +193,7 @@ impl RuntimeBridge {
             .with_read_packet(packet),
             execution,
         )?;
-        Ok(BridgePreviewResidueReport { main, preview })
+        Ok((main, preview))
     }
 }
 
