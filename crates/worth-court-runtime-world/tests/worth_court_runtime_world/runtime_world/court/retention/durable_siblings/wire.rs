@@ -1,4 +1,4 @@
-//! Independent field locations in actual v6 frames for adversarial DATA ingress.
+//! Independent field locations in actual v7 frames for adversarial DATA ingress.
 use super::super::owner_evidence::journey::{frame, rehash};
 use super::*;
 use std::ops::Range;
@@ -31,7 +31,7 @@ pub(super) struct Fields {
 }
 pub(super) fn fields(bytes: &[u8]) -> Fields {
     assert_eq!(&bytes[..8], b"WWRLDART");
-    assert_eq!(&bytes[8..12], &6u32.to_le_bytes());
+    assert_eq!(&bytes[8..12], &7u32.to_le_bytes());
     assert!(matches!(tag(bytes), 7 | 8));
     let custody = association_end(bytes);
     let source_generation = branch_end(bytes, custody + 8) + 8;
@@ -70,13 +70,13 @@ pub(super) fn poison_reuse_owners(bytes: &mut Vec<u8>) {
         worth_signal::facade::durability::SignalRecordedSourcePoint::MAXIMUM_ENCODED_BYTES;
     payload.resize(payload.len() + maximum - signal.len(), 0);
     payload.extend_from_slice(&bytes[owners + 1..]);
-    *bytes = frame(b"WWRLDART", 6, &payload);
+    *bytes = frame(b"WWRLDART", 7, &payload);
 }
 pub(super) fn release_from_intent(bytes: &[u8]) -> Vec<u8> {
     assert_eq!(tag(bytes), 7);
     let mut payload = vec![9];
     payload.extend_from_slice(&bytes[53..fields(bytes).custody + 8]);
-    frame(b"WWRLDART", 6, &payload)
+    frame(b"WWRLDART", 7, &payload)
 }
 pub(super) fn refusal(
     fixture: &Fixture,

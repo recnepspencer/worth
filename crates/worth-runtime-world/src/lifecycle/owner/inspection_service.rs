@@ -46,12 +46,13 @@ where
 
     fn performed_publication_page(
         &self,
+        request: Option<&worth_execution::ExecutionRequest<'_, '_>>,
         after: Option<&crate::history::RuntimeWorldPublicationCursor>,
         maximum: NonZeroUsize,
     ) -> Result<crate::history::RuntimeWorldPublicationPage, CompositeHistoryCatalogDenial> {
         self.state
             .history
-            .performed_publication_page(after, maximum)
+            .performed_publication_page(request, after, maximum)
     }
 
     fn inspect_retention(

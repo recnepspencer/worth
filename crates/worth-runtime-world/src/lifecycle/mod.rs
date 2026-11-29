@@ -13,7 +13,7 @@ pub use clock::{RuntimeWorldClock, RuntimeWorldInstant};
 pub use close::{
     RuntimeWorldCloseDenial, RuntimeWorldCloseReport, RuntimeWorldRecoveredCustodyReport,
     RuntimeWorldResultSnapshotCleanup, RuntimeWorldResultSnapshotCleanupDenial,
-    RuntimeWorldResultSnapshotCleanupProgress,
+    RuntimeWorldResultSnapshotCleanupProgress, RuntimeWorldRetainedRecordReport,
 };
 pub use owner::{
     RuntimeWorldOwnedAsyncManagedRevalidationDenial, RuntimeWorldOwnedAsyncRequestAdmissionDenial,

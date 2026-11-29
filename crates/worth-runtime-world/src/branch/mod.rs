@@ -34,10 +34,12 @@ pub use bootstrap::{
 };
 pub(crate) use creation::BranchCreationSourceKind;
 pub(crate) use creation::LoweredBranchCreationPlan;
-pub use creation::RetainedProductBranchCreationSource;
 pub use creation::{
     ProductBranchCreationIntent, ProductBranchCreationPlans, RelationalBranchCreationPlan,
     SignalBranchCreationPlan,
+};
+pub use creation::{
+    RetainedProductBranchCreationSource, RuntimeWorldRetainedBranchAdmissionDenial,
 };
 pub(crate) use currentness_scope::ProductBranchCurrentnessScope;
 pub use currentness_scope::{

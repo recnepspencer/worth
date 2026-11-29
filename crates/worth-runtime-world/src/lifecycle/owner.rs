@@ -96,6 +96,8 @@ where
     pub(super) clock: RuntimeWorldClock,
     pub(super) history: CompositeHistoryCatalog,
     pub(super) retention: RuntimeWorldRetentionOwner<D, I, T>,
+    pub(super) frontier_retention:
+        std::sync::OnceLock<Arc<dyn crate::retention::frontier_pin::RuntimeWorldRetentionPort>>,
     pub(super) branches: ProductBranchRegistry,
     pub(super) custody: crate::branch::OwnerCreatedComponentCustodyRegistry,
     pub(super) recovery: RecoveryCatalog,
@@ -173,6 +175,7 @@ where
                 clock,
                 history,
                 retention,
+                frontier_retention: std::sync::OnceLock::new(),
                 branches,
                 custody,
                 recovery,

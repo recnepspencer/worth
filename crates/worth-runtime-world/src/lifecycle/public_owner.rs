@@ -1,3 +1,4 @@
+mod frontier_retention;
 mod presence;
 use super::builder::{MissingRuntimeWorldInput, RuntimeWorldOwnerBuilder};
 use super::service_ports::{

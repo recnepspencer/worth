@@ -251,7 +251,7 @@ fn world_artifact_rejects_the_reset_to_zero_format() {
     let (_, head) = records::origin(&request);
     let (bytes, _) = records::wire(&WorldRecord::OpenAttempt(records::open(&head, 2)), &request);
     let mut bytes = bytes.as_ref().to_vec();
-    assert_eq!(&bytes[8..12], &6u32.to_le_bytes());
+    assert_eq!(&bytes[8..12], &7u32.to_le_bytes());
     bytes[8..12].copy_from_slice(&5u32.to_le_bytes());
     assert!(matches!(
         crate::durability::codec::decode(&bytes, head.branch.owner().home(), &request),

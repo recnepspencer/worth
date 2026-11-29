@@ -136,6 +136,35 @@ impl HomeRootManifest {
         frame.bytes().to_vec()
     }
 
+    /// Encode the manifest using the caller's execution backing.
+    pub fn encode_with_request(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<worth_execution::ExecutionImmutableBytes, super::RetentionPortDenial> {
+        let payload = self.encode_fields();
+        worth_execution::encode_framed_bytes(
+            FRAME,
+            self.format_version.into(),
+            request,
+            |sink| sink(&payload),
+            |cause| match cause {
+                worth_execution::ExecutionRequestArrayDenial::Request(cause) => {
+                    FramedEnvelopeError::Execution(cause)
+                }
+                worth_execution::ExecutionRequestArrayDenial::Allocation(_) => {
+                    FramedEnvelopeError::Allocation
+                }
+            },
+        )
+        .map_err(|cause| match cause {
+            FramedEnvelopeError::Execution(stop) => {
+                super::RetentionPortDenial::RequestStopped(stop)
+            }
+            FramedEnvelopeError::Allocation => super::RetentionPortDenial::StorageUnavailable,
+            _ => super::RetentionPortDenial::CorruptManifest,
+        })
+    }
+
     /// Decode the canonical frame and reject unsupported or damaged bytes.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         let (version, payload) =

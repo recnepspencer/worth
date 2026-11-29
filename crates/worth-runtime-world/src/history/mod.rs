@@ -5,20 +5,19 @@ mod publication;
 mod reclamation;
 mod retention;
 
-pub(crate) use catalog::{MemoryOriginalRegistration, MemoryOriginalSlot};
-pub(crate) use publication::MemoryOriginalSuccessor;
 pub(crate) use catalog::{AncestorSelectionPath, HistoryTraversalControl};
 pub use catalog::{
     CompositeAncestorSelectionDenial, CompositeHistoryCatalogDenial, CompositeHistoryTraversal,
-    RetainedCompositeAncestor, RuntimeWorldPerformedPublicationProtection,
-    RuntimeWorldPublicationCursor, RuntimeWorldPublicationFrontier, RuntimeWorldPublicationPage,
-    RuntimeWorldPublicationRow,
+    RetainedCompositeAncestor, RuntimeWorldFundedPublicationPage,
+    RuntimeWorldPerformedPublicationProtection, RuntimeWorldPublicationCursor,
+    RuntimeWorldPublicationFrontier, RuntimeWorldPublicationPage, RuntimeWorldPublicationRow,
 };
 pub(crate) use catalog::{
     CompositeHistoryCatalog, PendingDurableHistoryRetirement, ReservedCompositeCommitCapacity,
     RetainedExactHistoryPosition, RetiredHistoryEntries, RuntimeWorldHistoryCatalogContract,
 };
 pub(crate) use catalog::{CompositeHistoryCatalogEntry, InstalledRootCommitRollback};
+pub(crate) use catalog::{MemoryOriginalRegistration, MemoryOriginalSlot};
 #[allow(
     unused_imports,
     reason = "the internal denial is asserted by the real constructor contract test"
@@ -31,6 +30,7 @@ pub use commit::{
     CompositeSignalPublicationIdentity,
 };
 pub use parentage::OrdinaryParent;
+pub(crate) use publication::MemoryOriginalSuccessor;
 pub(crate) use publication::{
     CanonicalPublicationEnvelope, PerformedPublicationFacts, PreparedPublicationRecord,
     PublicationDeliveryClaim, PublicationRevision,

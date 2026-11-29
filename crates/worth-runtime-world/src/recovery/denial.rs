@@ -119,3 +119,23 @@ crate::denial_report::world_denial_report!(RuntimeWorldRecoveryDenial, "recovery
         (Exhausted, Final)
     ),
 });
+
+/// Refusal from the request or the original World recovery owner.
+#[derive(Debug)]
+pub enum RuntimeWorldRecoveryRequestDenial {
+    Request(worth_execution::WorkCeilingDenial),
+    Recovery(RuntimeWorldRecoveryDenial),
+}
+
+crate::denial_report::world_denial_report!(RuntimeWorldRecoveryRequestDenial, "recovery_request", {
+    Self::Request(cause) => (
+        "stopped",
+        "The original execution request stopped World recovery.",
+        (from cause)
+    ),
+    Self::Recovery(cause) => (
+        "owner",
+        "World refused recovery of the original effects.",
+        (from cause)
+    ),
+});

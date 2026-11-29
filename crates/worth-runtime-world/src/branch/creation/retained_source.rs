@@ -32,3 +32,29 @@ pub(crate) enum BranchCreationSourceKind {
     Current,
     Retained,
 }
+
+/// Refusal to admit a retained source under the caller's request.
+#[derive(Debug)]
+pub enum RuntimeWorldRetainedBranchAdmissionDenial {
+    Request(worth_execution::WorkCeilingDenial),
+    Branch(
+        crate::lifecycle::RuntimeWorldServiceDenial<
+            crate::branch::RuntimeWorldBranchAdmissionDenial,
+        >,
+    ),
+}
+
+crate::denial_report::world_denial_report!(
+    RuntimeWorldRetainedBranchAdmissionDenial, "retained_branch_admission", {
+        Self::Request(cause) => (
+            "request",
+            "The original execution request stopped retained branch admission.",
+            (from cause)
+        ),
+        Self::Branch(cause) => (
+            "source",
+            "World refused the retained branch source.",
+            (from cause)
+        ),
+    }
+);

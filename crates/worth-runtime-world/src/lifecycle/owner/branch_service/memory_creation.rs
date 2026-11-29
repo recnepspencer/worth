@@ -35,6 +35,15 @@ where
             return Err(RuntimeWorldBranchAdmissionDenial::CancelledBeforeEffect);
         }
         if retained.is_some() {
+            execution.consult().map_err(|stop| match stop {
+                worth_execution::WorkCeilingDenial::Stopped(
+                    worth_execution::MapKernelStop::DeadlineElapsed,
+                ) => RuntimeWorldBranchAdmissionDenial::DeadlineBeforeEffect,
+                worth_execution::WorkCeilingDenial::Stopped(
+                    worth_execution::MapKernelStop::Cancelled,
+                ) => RuntimeWorldBranchAdmissionDenial::CancelledBeforeEffect,
+                _ => RuntimeWorldBranchAdmissionDenial::CapacityExhausted,
+            })?;
             if !matches!(
                 plans.relational(),
                 crate::branch::RelationalBranchCreationPlan::ForkExact { .. }

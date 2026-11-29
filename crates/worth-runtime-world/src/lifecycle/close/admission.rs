@@ -102,6 +102,19 @@ where
     Ctx: Send + Sync + 'static,
     T: Copy + Ord + Send + Sync + 'static,
 {
+    /// Observe the first reason World cannot begin close, if any.
+    /// The observation carries no admission. A later close rechecks its gates.
+    pub fn close_blockers(&self, request: &ExecutionRequest<'_, '_>) -> Result<(), Denial> {
+        request.consult().map_err(Denial::Execution)?;
+        self.try_preflight_close_admission(request)?;
+        let frontier = self.root.state.history.close_frontier(request)?;
+        let _gates = gates::borrow(&self.root.state, request)?;
+        self.root
+            .state
+            .history
+            .try_validate_close_frontier(&frontier)
+    }
+
     pub fn try_preflight_close_admission(
         &self,
         request: &ExecutionRequest<'_, '_>,

@@ -59,7 +59,7 @@ pub(crate) use product_unpublished::RetainedAttemptFacts;
 pub(crate) use progress::ProductUnpublishedLiveObligations;
 
 mod denial;
-pub use denial::RuntimeWorldRecoveryDenial;
+pub use denial::{RuntimeWorldRecoveryDenial, RuntimeWorldRecoveryRequestDenial};
 
 mod performed_denial;
 pub use performed_denial::PerformedPublicationRecoveryDenial;

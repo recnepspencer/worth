@@ -54,6 +54,8 @@ fn public_world_failures_support_standard_error_reporting() {
     assert_reportable::<RuntimeWorldOwnedAsyncRequestAdmissionDenial>();
     assert_reportable::<RuntimeWorldOwnerUnavailable>();
     assert_reportable::<RuntimeWorldRecoveryDenial>();
+    assert_reportable::<RuntimeWorldRecoveryRequestDenial>();
+    assert_reportable::<RuntimeWorldRetainedBranchAdmissionDenial>();
     assert_reportable::<RuntimeWorldResultSnapshotCleanupDenial>();
     assert_reportable::<RuntimeWorldRetentionInspectionDenial>();
     assert_reportable::<RuntimeWorldSettledRelationalAdoptionDenial>();
