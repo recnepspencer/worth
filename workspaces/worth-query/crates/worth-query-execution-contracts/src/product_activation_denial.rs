@@ -1,5 +1,17 @@
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryProductActivationDenial {
+    CapacityExhausted,
+    AllocationRejected(std::collections::TryReserveError),
+    UnknownProductBranch,
+    RegistryUnavailable,
+    GateUnavailable,
+    PublicationInProgress,
+    ProgramSupportUnavailable,
+}
+
+/// Compact activation category for consumers that classify a refusal.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WorthQueryProductActivationRefusalKind {
     CapacityExhausted,
     AllocationRejected,
     UnknownProductBranch,
@@ -9,7 +21,27 @@ pub enum WorthQueryProductActivationDenial {
     ProgramSupportUnavailable,
 }
 
-worth_query_admission::query_denial_report!(WorthQueryProductActivationDenial, denial => {
+impl WorthQueryProductActivationDenial {
+    pub const fn kind(&self) -> WorthQueryProductActivationRefusalKind {
+        use WorthQueryProductActivationRefusalKind as Kind;
+        match self {
+            Self::CapacityExhausted => Kind::CapacityExhausted,
+            Self::AllocationRejected(_) => Kind::AllocationRejected,
+            Self::UnknownProductBranch => Kind::UnknownProductBranch,
+            Self::RegistryUnavailable => Kind::RegistryUnavailable,
+            Self::GateUnavailable => Kind::GateUnavailable,
+            Self::PublicationInProgress => Kind::PublicationInProgress,
+            Self::ProgramSupportUnavailable => Kind::ProgramSupportUnavailable,
+        }
+    }
+}
+
+worth_query_admission::query_denial_report!(
+    WorthQueryProductActivationDenial,
+    denial => denial.kind().report_description()
+);
+
+worth_query_admission::query_denial_report!(WorthQueryProductActivationRefusalKind, denial => {
     use worth_query_admission::query_denial_description as description;
     match denial {
         Self::CapacityExhausted => description!(
@@ -50,4 +82,18 @@ worth_query_admission::query_denial_report!(WorthQueryProductActivationDenial, d
     }
 });
 
-impl std::error::Error for WorthQueryProductActivationDenial {}
+impl std::error::Error for WorthQueryProductActivationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::AllocationRejected(cause) => Some(cause),
+            Self::CapacityExhausted
+            | Self::UnknownProductBranch
+            | Self::RegistryUnavailable
+            | Self::GateUnavailable
+            | Self::PublicationInProgress
+            | Self::ProgramSupportUnavailable => None,
+        }
+    }
+}
+
+impl std::error::Error for WorthQueryProductActivationRefusalKind {}

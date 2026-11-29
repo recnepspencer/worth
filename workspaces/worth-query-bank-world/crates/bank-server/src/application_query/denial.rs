@@ -230,7 +230,7 @@ impl BankApplicationQueryDenial {
         Self::ScopeResolution(BankEntityResolutionDenial::from_query(denial.kind()))
     }
 
-    pub(crate) const fn from_product_selection(
+    pub(crate) fn from_product_selection(
         denial: WorthQueryProductBranchAdmissionDenial,
     ) -> Self {
         Self::ProductSelection(product_selection(denial))

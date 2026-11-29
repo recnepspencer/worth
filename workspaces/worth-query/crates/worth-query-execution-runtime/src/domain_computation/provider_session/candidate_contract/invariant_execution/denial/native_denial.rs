@@ -20,6 +20,7 @@ pub(super) enum NativeDenial {
     PublicationCellRegistration(
         worth_relational::facade::mvcc::PublicationCompanionRegistrationStop,
     ),
+    HeadCellBranchIdentity(worth_query_execution_contracts::facade::WorthQueryHeadCellBranchIdentityRefusal),
     PublicationCompanion(worth_relational::facade::mvcc::CompanionPreflightStop),
     Staging(RelationalTransactionStagingDenial),
     Content(worth_relational::facade::content::RelationalContentDenial),
@@ -33,7 +34,8 @@ impl NativeDenial {
             Self::AuthoredRetirement(_)
             | Self::PublicationCompanion(_)
             | Self::PublicationReadmission(_)
-            | Self::PublicationCellRegistration(_) => None,
+            | Self::PublicationCellRegistration(_)
+            | Self::HeadCellBranchIdentity(_) => None,
             Self::Staging(denial) => denial.allocation_denial(),
             Self::Allocation(denial) => Some(denial),
             Self::Validation(error) => match error.as_ref() {
@@ -85,6 +87,7 @@ impl std::fmt::Display for NativeDenial {
             Self::PublicationCellRegistration(_) => {
                 "Relational refused publication cell registration."
             }
+            Self::HeadCellBranchIdentity(_) => "Relational refused head-cell branch identity lookup.",
             Self::PublicationCompanion(_) => "The Relational publication companion stopped.",
             Self::Staging(_) => "Relational refused to stage the transaction.",
             Self::Content(_) => "Relational rejected transaction content.",
@@ -99,6 +102,7 @@ impl std::error::Error for NativeDenial {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Content(cause) => Some(cause),
+            Self::HeadCellBranchIdentity(cause) => Some(cause),
             Self::Allocation(cause) => Some(cause),
             Self::Execution(denial) => {
                 let worth_relational::facade::transactions::CommitExecutionDenialKind::Cause(cause) =

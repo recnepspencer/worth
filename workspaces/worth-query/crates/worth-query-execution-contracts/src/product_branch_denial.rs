@@ -1,6 +1,8 @@
+use worth_relational::facade::branch::RelationalBranchBasisDenial;
+
 /// A selected-basis read either stopped its request or was refused before effect.
 /// The refusal kind is available only by explicitly handling the request stop.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryProductBranchAdmissionDenial {
     Stopped(
         Result<
@@ -9,6 +11,8 @@ pub enum WorthQueryProductBranchAdmissionDenial {
         >,
     ),
     Refused(WorthQueryProductBranchAdmissionRefusalKind),
+    BridgeBasis(WorthQueryBridgeBasisRefusal),
+    Activation(crate::product_activation_denial::WorthQueryProductActivationDenial),
 }
 
 /// Why a selected product basis could not be admitted for a read.
@@ -43,7 +47,9 @@ pub enum WorthQueryProductBranchAdmissionRefusalKind {
     ObservationIdentityExhausted,
     /// The program activation for the branch could not be read.
     ProductActivationUnavailable,
-    ProductActivationRefused(crate::product_activation_denial::WorthQueryProductActivationDenial),
+    ProductActivationRefused(
+        crate::product_activation_denial::WorthQueryProductActivationRefusalKind,
+    ),
     /// The Relational basis for the branch could not be retained.
     RelationalBasisUnavailable,
     /// A Relational snapshot for the branch could not be admitted.
@@ -63,10 +69,31 @@ pub enum WorthQueryProductBranchAdmissionRefusalKind {
 }
 
 impl WorthQueryProductBranchAdmissionDenial {
-    pub const fn is_transient(self) -> bool {
+    /// Project the failure at a policy boundary that classifies product selection.
+    pub fn into_refusal_kind(
+        self,
+    ) -> Result<
+        WorthQueryProductBranchAdmissionRefusalKind,
+        Result<
+            crate::provider_session_denial_kind::WorthQueryProviderSessionDenialKind,
+            crate::provider_session_denial_kind::WorthQueryProviderSessionControlStopKind,
+        >,
+    > {
+        use WorthQueryProductBranchAdmissionRefusalKind as Refusal;
+        match self {
+            Self::Stopped(stop) => Err(stop),
+            Self::Refused(refusal) => Ok(refusal),
+            Self::BridgeBasis(_) => Ok(Refusal::BridgeSourceUnavailable),
+            Self::Activation(cause) => Ok(Refusal::ProductActivationRefused(cause.kind())),
+        }
+    }
+
+    pub const fn is_transient(&self) -> bool {
         match self {
             Self::Stopped(_) => false,
             Self::Refused(kind) => kind.is_transient(),
+            Self::BridgeBasis(_) => true,
+            Self::Activation(_) => false,
         }
     }
 }
@@ -95,15 +122,17 @@ impl From<crate::product_activation_denial::WorthQueryProductActivationDenial>
         use crate::product_activation_denial::WorthQueryProductActivationDenial as Activation;
         use WorthQueryProductBranchAdmissionRefusalKind as Refusal;
 
-        Self::Refused(match denial {
-            Activation::PublicationInProgress => Refusal::ProductActivationUnavailable,
+        match denial {
+            Activation::PublicationInProgress => {
+                Self::Refused(Refusal::ProductActivationUnavailable)
+            }
             Activation::CapacityExhausted
-            | Activation::AllocationRejected
+            | Activation::AllocationRejected(_)
             | Activation::UnknownProductBranch
             | Activation::RegistryUnavailable
             | Activation::GateUnavailable
-            | Activation::ProgramSupportUnavailable => Refusal::ProductActivationRefused(denial),
-        })
+            | Activation::ProgramSupportUnavailable => Self::Activation(denial),
+        }
     }
 }
 
@@ -117,13 +146,14 @@ mod tests {
         assert!(Admission::from(Activation::PublicationInProgress).is_transient());
         for denial in [
             Activation::CapacityExhausted,
-            Activation::AllocationRejected,
+            Activation::AllocationRejected(Vec::<u8>::new().try_reserve(usize::MAX).unwrap_err()),
             Activation::UnknownProductBranch,
             Activation::RegistryUnavailable,
             Activation::GateUnavailable,
             Activation::ProgramSupportUnavailable,
         ] {
-            assert!(!Admission::from(denial).is_transient(), "{denial:?}");
+            let kind = denial.kind();
+            assert!(!Admission::from(denial).is_transient(), "{kind:?}");
         }
     }
 }
@@ -133,6 +163,8 @@ worth_query_admission::query_denial_report!(WorthQueryProductBranchAdmissionDeni
         Self::Stopped(Ok(cause)) => cause.report_description(),
         Self::Stopped(Err(cause)) => cause.report_description(),
         Self::Refused(cause) => cause.report_description(),
+        Self::BridgeBasis(cause) => cause.report_description(),
+        Self::Activation(cause) => cause.report_description(),
     }
 });
 
@@ -142,6 +174,8 @@ impl std::error::Error for WorthQueryProductBranchAdmissionDenial {
             Self::Stopped(Ok(cause)) => Some(cause),
             Self::Stopped(Err(cause)) => Some(cause),
             Self::Refused(cause) => Some(cause),
+            Self::BridgeBasis(cause) => Some(cause),
+            Self::Activation(cause) => Some(cause),
         }
     }
 }
@@ -226,7 +260,7 @@ worth_query_admission::query_denial_report!(WorthQueryProductBranchAdmissionRefu
             Unavailable,
             "Product branch admission refusal: product activation unavailable.",
         ),
-        Self::ProductActivationRefused(..) => description!(
+        Self::ProductActivationRefused(_) => description!(
             "query.contracts.product_branch_admission_refusal.product_activation_refused",
             InvalidInput,
             "Product branch admission refusal: product activation refused.",
@@ -271,30 +305,34 @@ worth_query_admission::query_denial_report!(WorthQueryProductBranchAdmissionRefu
 
 impl std::error::Error for WorthQueryProductBranchAdmissionRefusalKind {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::ProductActivationRefused(cause) => Some(cause),
-            Self::ExpectedDescriptionVersionUnsupported { .. }
-            | Self::ExpectedDescriptionNameInvalid
-            | Self::ForeignPhase
-            | Self::ObservationStatePoisoned
-            | Self::OwnerUnavailable
-            | Self::ForeignOwner
-            | Self::StaleIncarnation
-            | Self::RetiredBranch
-            | Self::IncarnationChanged
-            | Self::ObservationRejected
-            | Self::ObservationStaleSourceHead
-            | Self::ObservationCapacityExhausted
-            | Self::CustodyCapacityExhausted
-            | Self::ObservationIdentityExhausted
-            | Self::ProductActivationUnavailable
-            | Self::RelationalBasisUnavailable
-            | Self::RelationalSnapshotUnavailable
-            | Self::ActiveSnapshotCapacityExhausted { .. }
-            | Self::RetentionCapacityExhausted
-            | Self::RetentionIdentityExhausted
-            | Self::SnapshotIdentityExhausted
-            | Self::BridgeSourceUnavailable => None,
+        if let Self::ProductActivationRefused(cause) = self {
+            Some(cause)
+        } else {
+            None
         }
     }
 }
+
+/// The original Relational refusal when retaining a product basis for Bridge.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WorthQueryBridgeBasisRefusal(RelationalBranchBasisDenial);
+
+impl WorthQueryBridgeBasisRefusal {
+    pub const fn relational_denial(&self) -> &RelationalBranchBasisDenial {
+        &self.0
+    }
+}
+
+impl WorthQueryProductBranchAdmissionDenial {
+    pub fn bridge_basis_refused(cause: RelationalBranchBasisDenial) -> Self {
+        Self::BridgeBasis(WorthQueryBridgeBasisRefusal(cause))
+    }
+}
+
+worth_query_admission::query_denial_report!(
+    WorthQueryBridgeBasisRefusal,
+    denial => crate::relational_commit_denial::relational_branch_basis_kind(denial.relational_denial())
+        .report_description()
+);
+
+impl std::error::Error for WorthQueryBridgeBasisRefusal {}

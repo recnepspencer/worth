@@ -1,15 +1,17 @@
+use super::activation::WorthQueryProductActivationDenial;
+
 /// Construction failed before a Query product runtime became callable.
 #[derive(Debug)]
 pub struct WorthQueryProductRuntimeInstallationDenial {
     detail: String,
-    world: Option<worth_runtime_world::facade::RuntimeWorldOwnerUnavailable>,
+    cause: Option<InstallationCause>,
 }
 
 impl WorthQueryProductRuntimeInstallationDenial {
     pub(super) fn new(detail: String) -> Self {
         Self {
             detail,
-            world: None,
+            cause: None,
         }
     }
 
@@ -17,7 +19,12 @@ impl WorthQueryProductRuntimeInstallationDenial {
         mut self,
         cause: worth_runtime_world::facade::RuntimeWorldOwnerUnavailable,
     ) -> Self {
-        self.world = Some(cause);
+        self.cause = Some(InstallationCause::World(cause));
+        self
+    }
+
+    pub(super) fn with_activation(mut self, cause: WorthQueryProductActivationDenial) -> Self {
+        self.cause = Some(InstallationCause::Activation(cause));
         self
     }
 
@@ -30,8 +37,15 @@ worth_query_admission::query_denial_report!(WorthQueryProductRuntimeInstallation
 
 impl std::error::Error for WorthQueryProductRuntimeInstallationDenial {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.world
-            .as_ref()
-            .map(|cause| cause as &dyn std::error::Error)
+        match self.cause.as_ref()? {
+            InstallationCause::World(cause) => Some(cause),
+            InstallationCause::Activation(cause) => Some(cause),
+        }
     }
+}
+
+#[derive(Debug)]
+enum InstallationCause {
+    World(worth_runtime_world::facade::RuntimeWorldOwnerUnavailable),
+    Activation(WorthQueryProductActivationDenial),
 }

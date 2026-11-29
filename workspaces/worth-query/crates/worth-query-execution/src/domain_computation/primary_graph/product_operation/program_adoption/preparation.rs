@@ -152,7 +152,7 @@ impl From<crate::domain_computation::execution_runtime::product_world::activatio
         use crate::domain_computation::execution_runtime::product_world::activation::WorthQueryProductActivationDenial;
         match denial {
             WorthQueryProductActivationDenial::CapacityExhausted => Self::CapacityExhausted,
-            WorthQueryProductActivationDenial::AllocationRejected => Self::AllocationRejected,
+            WorthQueryProductActivationDenial::AllocationRejected(_) => Self::AllocationRejected,
             WorthQueryProductActivationDenial::UnknownProductBranch => Self::UnknownProductBranch,
             WorthQueryProductActivationDenial::RegistryUnavailable => Self::RegistryUnavailable,
             WorthQueryProductActivationDenial::GateUnavailable => Self::GateUnavailable,
@@ -274,7 +274,7 @@ mod tests {
                 PublicDenial::CapacityExhausted,
             ),
             (
-                OwnerDenial::AllocationRejected,
+                OwnerDenial::AllocationRejected(Vec::<u8>::new().try_reserve(usize::MAX).unwrap_err()),
                 PublicDenial::AllocationRejected,
             ),
             (

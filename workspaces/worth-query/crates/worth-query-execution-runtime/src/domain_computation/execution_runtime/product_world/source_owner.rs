@@ -85,9 +85,10 @@ impl WorthQueryRelationalSourceOwner {
         crate::domain_computation::primary_graph::output_lineage::HeadCellRegistrationStop,
     > {
         self.with_runtime(execution, |runtime| {
-            let identity = runtime.branch_identity(branch).map_err(|_|
-                crate::domain_computation::primary_graph::output_lineage::HeadCellRegistrationStop::Native(
-                    worth_relational::facade::mvcc::PublicationCompanionRegistrationStop::HeadUnavailable))?;
+            use crate::domain_computation::primary_graph::output_lineage::HeadCellRegistrationStop;
+            let identity = runtime
+                .branch_identity(branch)
+                .map_err(HeadCellRegistrationStop::branch_identity_refused)?;
             self.invalidation_owner.mint_cell_at_head(&self.canonical_subscription, runtime, &identity)
         })
     }

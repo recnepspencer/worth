@@ -106,11 +106,7 @@ impl WorthQueryProductRuntime {
         let bridge_source = self
             .source()
             .retain_branch_basis_for_bridge(observation.basis().relational_basis())
-            .map_err(|_| {
-                WorthQueryProductBranchAdmissionDenial::Refused(
-                    AdmissionRefusal::BridgeSourceUnavailable,
-                )
-            })?;
+            .map_err(WorthQueryProductBranchAdmissionDenial::bridge_basis_refused)?;
         Ok(WorthQueryProductBranchLease::new(
             self.publication_binding(observation),
             bridge_source,

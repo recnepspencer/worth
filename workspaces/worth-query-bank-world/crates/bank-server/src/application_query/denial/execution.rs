@@ -161,12 +161,14 @@ pub enum BankApplicationLiveOpenDenialKind {
     BridgeBasisRejected,
 }
 
-pub(super) const fn product_selection(
+pub(super) fn product_selection(
     kind: QueryProductSelection,
 ) -> BankProductSelectionDenialKind {
     use BankProductSelectionDenialKind as Bank;
     match kind {
         QueryProductSelection::Stopped(stop) => Bank::ReadExecution(stop),
+        QueryProductSelection::BridgeBasis(_) => Bank::BridgeSourceUnavailable,
+        QueryProductSelection::Activation(_) => Bank::ProductActivationRefused,
         QueryProductSelection::Refused(kind) => match kind {
             QueryRefusal::ExpectedDescriptionVersionUnsupported { supported, actual } => {
                 Bank::ExpectedDescriptionVersionUnsupported { supported, actual }

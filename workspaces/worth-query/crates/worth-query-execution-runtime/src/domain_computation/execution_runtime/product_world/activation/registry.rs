@@ -38,7 +38,7 @@ impl WorthQueryProductActivationRegistry {
         if let Some(maximum) = limit.get() {
             gates
                 .try_reserve(maximum)
-                .map_err(|_| WorthQueryProductActivationDenial::AllocationRejected)?;
+                .map_err(WorthQueryProductActivationDenial::AllocationRejected)?;
         }
         let live_occurrences = BTreeSet::new();
         Ok(Self {
@@ -158,7 +158,7 @@ impl WorthQueryProductActivationRegistry {
         let mut occurrences = Vec::new();
         occurrences
             .try_reserve_exact(state.live_occurrences.len())
-            .map_err(|_| WorthQueryProductActivationDenial::AllocationRejected)?;
+            .map_err(WorthQueryProductActivationDenial::AllocationRejected)?;
         occurrences.extend(state.live_occurrences.iter().copied());
         Ok(occurrences.into_boxed_slice())
     }
@@ -320,7 +320,7 @@ fn reserve_gate(
     state
         .gates
         .try_reserve(reserved)
-        .map_err(|_| WorthQueryProductActivationDenial::AllocationRejected)?;
+        .map_err(WorthQueryProductActivationDenial::AllocationRejected)?;
     state.reserved_gates = reserved;
     Ok(())
 }

@@ -241,7 +241,7 @@ pub(super) fn product_denial(
             snapshot_identity_reconstruction_denial()
         }
         Kind::Stopped(stop) => denial::read_stopped(stop),
-        denial @ Kind::Refused(_) => reconstruction_denial(
+        denial @ (Kind::Refused(_) | Kind::BridgeBasis(_) | Kind::Activation(_)) => reconstruction_denial(
             WorthQueryConditionalRuntimeInstallationDenialKind::ReconstructionIntent,
             format!("selected product admission failed: {denial:?}"),
         ),

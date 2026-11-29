@@ -29,7 +29,7 @@ pub(super) fn query_posture(
         Denial::InputPreparation(_) | Denial::BindingInstallation(_) | Denial::Limit(_) => {
             WorthQueryRequiredOutputRecoveryPosture::Terminal
         }
-        Denial::ProductSelection(denial) => product_posture(*denial),
+        Denial::ProductSelection(denial) => product_posture(denial),
         Denial::OutputSettlement(output) => output_posture(output),
         Denial::PrincipalResolution(denial) => principal_posture(denial.kind()),
         Denial::ScopeResolution(denial) => scope_posture(denial.kind()),
@@ -46,16 +46,11 @@ pub(super) fn query_posture(
     }
 }
 
-fn product_posture(kind: ProductKind) -> WorthQueryRequiredOutputRecoveryPosture {
-    match kind {
-        ProductKind::Stopped(_) => WorthQueryRequiredOutputRecoveryPosture::Terminal,
-        ProductKind::Refused(refusal) => {
-            if refusal.is_transient() {
-                WorthQueryRequiredOutputRecoveryPosture::Retryable
-            } else {
-                WorthQueryRequiredOutputRecoveryPosture::Terminal
-            }
-        }
+fn product_posture(kind: &ProductKind) -> WorthQueryRequiredOutputRecoveryPosture {
+    if kind.is_transient() {
+        WorthQueryRequiredOutputRecoveryPosture::Retryable
+    } else {
+        WorthQueryRequiredOutputRecoveryPosture::Terminal
     }
 }
 
@@ -64,7 +59,7 @@ pub(super) fn authorization_posture(
 ) -> WorthQueryRequiredOutputRecoveryPosture {
     use WorthQueryRequiredOutputRecoveryPosture::{Retryable, Terminal};
     match kind {
-        AuthorizationKind::Refused(AuthorizationRefusal::ProductSecurityBasis(refusal)) => product_posture(ProductKind::Refused(refusal)),
+        AuthorizationKind::Refused(AuthorizationRefusal::ProductSecurityBasis(refusal)) => product_posture(&ProductKind::Refused(refusal)),
         AuthorizationKind::Stopped(Err(worth_query_execution::facade::primary_graph::WorthQueryProviderSessionControlStopKind::Cancelled))
         | AuthorizationKind::Stopped(Err(worth_query_execution::facade::primary_graph::WorthQueryProviderSessionControlStopKind::TimedOut))
         | AuthorizationKind::Refused(AuthorizationRefusal::TrustedTimeUnavailable)

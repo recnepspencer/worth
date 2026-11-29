@@ -30,6 +30,7 @@ pub fn head_cell_failure(
         HeadCellRegistrationStop::Native(stop) => {
             WorthQueryInvariantExecutionFailure::publication_cell_registration(stop)
         }
+        HeadCellRegistrationStop::BranchIdentity(cause) => WorthQueryInvariantExecutionFailure::head_cell_branch_identity(cause),
         HeadCellRegistrationStop::LookupChanged => WorthQueryInvariantExecutionFailure::new(
             WorthQueryInvariantExecutionDenialKind::ProductBasisStale,
             "source mark-cell lookup changed before producer qualification",

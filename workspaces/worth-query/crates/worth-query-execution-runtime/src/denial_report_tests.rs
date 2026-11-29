@@ -122,3 +122,126 @@ const _: fn() = || {
     assert_contract::<WorthQueryProvisionalFailure>();
     assert_contract::<WorthQueryRelationalSourceInstallationDenial>();
 };
+
+#[test]
+fn bridge_basis_refusal_retains_the_exact_relational_branch() {
+    use crate::basis::WorthQueryProductBranchAdmissionDenial as Admission;
+    use worth_query_execution_contracts::facade::WorthQueryBridgeBasisRefusal;
+    use worth_relational::facade::{branch::RelationalBranchBasisDenial, history::BranchId};
+
+    let original = RelationalBranchBasisDenial::DeletingBranch(BranchId("private-branch".into()));
+    let denial = Admission::bridge_basis_refused(original.clone());
+    assert!(denial.is_transient());
+    let error: &dyn Reportable = &denial;
+    let cause = error
+        .source()
+        .and_then(|source| source.downcast_ref::<WorthQueryBridgeBasisRefusal>())
+        .unwrap();
+    assert_eq!(cause.relational_denial(), &original);
+    assert!(!error.to_string().contains("private-branch"));
+    let report = error.to_operator_report(DiagnosticDetail::Redacted);
+    assert_eq!(report.chain().len(), 1);
+    assert_eq!(report.chain()[0].detail(), &ReportDetail::Withheld);
+}
+
+#[test]
+fn missing_head_cell_branch_survives_invariant_failure_translation() {
+    use crate::facade::provider_session::WorthQueryInvariantExecutionFailure;
+    use worth_query_execution_contracts::facade::{
+        HeadCellRegistrationStop, WorthQueryHeadCellBranchIdentityRefusal,
+    };
+    use worth_relational::facade::{branch::RelationalBranchIdentityDenial, history::BranchId};
+
+    let original = RelationalBranchIdentityDenial::UnknownBranch(BranchId("private-head".into()));
+    let registration = HeadCellRegistrationStop::branch_identity_refused(original.clone());
+    let error: &dyn Reportable = &registration;
+    assert_eq!(error.denial_class(), DenialClass::NotFound);
+    assert_eq!(
+        error
+            .source()
+            .unwrap()
+            .downcast_ref::<WorthQueryHeadCellBranchIdentityRefusal>()
+            .unwrap()
+            .relational_denial(),
+        &original,
+    );
+
+    let HeadCellRegistrationStop::BranchIdentity(cause) = registration else {
+        panic!("the branch lookup must remain a distinct registration stop");
+    };
+    let failure = WorthQueryInvariantExecutionFailure::head_cell_branch_identity(cause);
+    let error: &dyn Reportable = &failure;
+    let cause = error
+        .source()
+        .unwrap()
+        .source()
+        .unwrap()
+        .downcast_ref::<WorthQueryHeadCellBranchIdentityRefusal>()
+        .unwrap();
+    assert_eq!(cause.relational_denial(), &original);
+    assert!(!error
+        .to_operator_report(DiagnosticDetail::Redacted)
+        .to_canonical_json()
+        .contains("private-head"));
+}
+
+#[test]
+fn activation_registry_capacity_overflow_keeps_the_reservation_error() {
+    use crate::basis::WorthQueryProductBranchAdmissionDenial as Admission;
+    use crate::domain_computation::execution_runtime::product_world::activation::{
+        WorthQueryProductActivationDenial as Activation, WorthQueryProductActivationRegistry,
+    };
+    use std::collections::TryReserveError;
+    use worth_runtime_world::facade::*;
+
+    let limits = RuntimeWorldBudgets::install(RuntimeWorldBudgetInstallation {
+        branches: RuntimeWorldBranchBudgetInstallation {
+            live_product_branches: usize::MAX as u64,
+        },
+        history: RuntimeWorldHistoryBudgetInstallation {
+            retained_composite_commits: 1,
+            history_metadata_bytes: 1,
+        },
+        observations: RuntimeWorldObservationBudgetInstallation {
+            active_observations: 1,
+        },
+        publication: RuntimeWorldPublicationBudgetInstallation {
+            active_publication_attempts: 1,
+        },
+        recovery: RuntimeWorldRecoveryBudgetInstallation {
+            retained_product_unpublished_records: 1,
+            retained_partial_metadata_bytes: 1,
+        },
+        retention: RuntimeWorldRetentionBudgetInstallation {
+            unique_exact_component_pins: 1,
+            in_flight_pin_acquisition_reservations: 1,
+        },
+        custody: RuntimeWorldCustodyBudgetInstallation {
+            owner_created_component_custody_records: 1,
+        },
+    })
+    .expect("the requested population fits the budget's integer representation");
+    let cause = match WorthQueryProductActivationRegistry::new(limits.live_product_branches()) {
+        Err(cause @ Activation::AllocationRejected(_)) => cause,
+        Err(other) => panic!("expected allocator refusal, got {other}"),
+        Ok(_) => panic!("activation allocation must refuse an unrepresentable table"),
+    };
+
+    let denial = Admission::from(cause);
+    assert!(!denial.is_transient());
+    let error: &dyn Reportable = &denial;
+    assert_eq!(error.denial_class(), DenialClass::Exhausted);
+    assert!(error
+        .source()
+        .unwrap()
+        .source()
+        .unwrap()
+        .is::<TryReserveError>());
+    assert_eq!(
+        error
+            .to_operator_report(DiagnosticDetail::Redacted)
+            .chain()
+            .len(),
+        2
+    );
+}

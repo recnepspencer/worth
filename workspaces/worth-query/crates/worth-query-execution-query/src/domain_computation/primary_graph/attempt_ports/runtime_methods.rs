@@ -69,7 +69,7 @@ where
                         "workflow operation authority",
                     )
                 }
-                crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) => mismatch(),
+                crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_) => mismatch(),
             })?;
         let current =
             WorthQueryProductBranchReadIdentity::from_observation(selected.product().observation());

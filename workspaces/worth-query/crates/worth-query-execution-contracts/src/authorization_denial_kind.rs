@@ -184,11 +184,11 @@ impl WorthQueryAdmissionLapse {
 
 impl From<WorthQueryProductBranchAdmissionDenial> for WorthQueryOperationAuthorizationDenialKind {
     fn from(denial: WorthQueryProductBranchAdmissionDenial) -> Self {
-        match denial {
-            WorthQueryProductBranchAdmissionDenial::Stopped(stop) => Self::Stopped(stop),
-            WorthQueryProductBranchAdmissionDenial::Refused(refusal) => Self::Refused(
+        match denial.into_refusal_kind() {
+            Ok(refusal) => Self::Refused(
                 WorthQueryOperationAuthorizationRefusalKind::ProductSecurityBasis(refusal),
             ),
+            Err(stop) => Self::Stopped(stop),
         }
     }
 }

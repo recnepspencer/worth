@@ -112,7 +112,7 @@ where
             Err(cause @ crate::basis::WorthQueryProductBranchAdmissionDenial::Stopped(_)) => {
                 Err(cause)
             }
-            Err(crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_)) => {
+            Err(crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_)) => {
                 Ok(self.initial)
             }
         }

@@ -333,14 +333,13 @@ impl WorthQueryOutputDemandDenial {
         denial: crate::basis::WorthQueryProductBranchAdmissionDenial,
         subject: impl Into<std::borrow::Cow<'static, str>>,
     ) -> Self {
-        use crate::basis::WorthQueryProductBranchAdmissionDenial as Branch;
         use crate::domain_computation::WorthQueryProviderSessionControlStopKind as Control;
-        let kind = match denial {
-            Branch::Stopped(Err(Control::Cancelled)) => WorthQueryOutputDemandDenialKind::Cancelled,
-            Branch::Stopped(Err(Control::TimedOut)) => WorthQueryOutputDemandDenialKind::TimedOut,
-            Branch::Stopped(Ok(cause)) => WorthQueryOutputDemandDenialKind::SourceQueryExecution(
+        let kind = match denial.into_refusal_kind() {
+            Err(Err(Control::Cancelled)) => WorthQueryOutputDemandDenialKind::Cancelled,
+            Err(Err(Control::TimedOut)) => WorthQueryOutputDemandDenialKind::TimedOut,
+            Err(Ok(cause)) => WorthQueryOutputDemandDenialKind::SourceQueryExecution(
                 crate::domain_computation::primary_graph::WorthQueryApplicationOneShotDenialKind::ExecutionRequest(cause)),
-            Branch::Refused(refused) => WorthQueryOutputDemandDenialKind::ProductSelection(refused),
+            Ok(refused) => WorthQueryOutputDemandDenialKind::ProductSelection(refused),
         };
         Self::new(kind, subject)
     }

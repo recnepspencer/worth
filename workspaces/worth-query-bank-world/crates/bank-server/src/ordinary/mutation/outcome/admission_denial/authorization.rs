@@ -2,7 +2,7 @@ use worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRef
 use worth_query_host::facade::primary_graph::{
     RelationalExecutionDenialCause, WorthQueryOperationAuthorizationDenial,
     WorthQueryOperationAuthorizationDenialKind as QueryKind,
-    WorthQueryProductBranchAdmissionDenial, WorthQueryProviderSessionDenialKind,
+    WorthQueryProductBranchAdmissionRefusalKind, WorthQueryProviderSessionDenialKind,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -60,7 +60,7 @@ pub enum BankAuthorizationDenialKind {
     DelegationCycle,
     DelegationLineageChanged,
     StaleAuthorization,
-    ProductSecurityBasis(WorthQueryProductBranchAdmissionDenial),
+    ProductSecurityBasis(WorthQueryProductBranchAdmissionRefusalKind),
     AdmissionIdentityExhausted,
     ActiveSnapshotCapacityExhausted { maximum_active_snapshots: usize },
     SnapshotIdentityExhausted,
@@ -172,7 +172,7 @@ const fn map_kind(kind: QueryKind) -> BankAuthorizationDenialKind {
         QueryKind::Refused(AuthorizationRefusal::DelegationCycle) => Bank::DelegationCycle,
         QueryKind::Refused(AuthorizationRefusal::DelegationLineageChanged) => Bank::DelegationLineageChanged,
         QueryKind::Refused(AuthorizationRefusal::StaleAuthorization) => Bank::StaleAuthorization,
-        QueryKind::Refused(AuthorizationRefusal::ProductSecurityBasis(refusal)) => Bank::ProductSecurityBasis(worth_query_host::facade::primary_graph::WorthQueryProductBranchAdmissionDenial::Refused(refusal)),
+        QueryKind::Refused(AuthorizationRefusal::ProductSecurityBasis(refusal)) => Bank::ProductSecurityBasis(refusal),
         QueryKind::Refused(AuthorizationRefusal::AdmissionIdentityExhausted) => Bank::AdmissionIdentityExhausted,
         QueryKind::Refused(AuthorizationRefusal::ActiveSnapshotCapacityExhausted{
             maximum_active_snapshots,

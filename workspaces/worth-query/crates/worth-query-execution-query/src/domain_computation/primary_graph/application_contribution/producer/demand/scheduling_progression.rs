@@ -49,18 +49,10 @@ where
             })?;
         let selected_branch = match self.on_branch(branch).select_with_request(execution) {
             Ok(selected) => selected,
-            Err(error @ crate::basis::WorthQueryProductBranchAdmissionDenial::Stopped(_)) => {
-                return Err(WorthQueryOutputDemandDenial::product_selection(
-                    error,
-                    format!("{}: scheduling product selection", selected.identity),
-                ))
-            }
-            Err(crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(kind))
-                if kind.is_transient() =>
-            {
+            Err(error) if error.is_transient() => {
                 return Ok(WorthQueryOutputSchedulingResult::Deferred)
             }
-            Err(error @ crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_)) => {
+            Err(error) => {
                 return Err(WorthQueryOutputDemandDenial::product_selection(
                     error,
                     format!("{}: scheduling product selection", selected.identity),
