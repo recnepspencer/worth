@@ -237,10 +237,11 @@ fn owned(schema: &TokenStream, laws: &RelationLaws) -> Option<TokenStream> {
     let owned = laws.owned.as_ref()?;
     let frag = fragment();
     let (key, cascade_delete) = (&owned.key, &owned.cascade_delete);
-    let deletion = cascade_delete.value.then(|| {
-        quote!(const DELETION: #schema::ApplicationRelationDeletionPolicy =
-            #schema::ApplicationRelationDeletionPolicy::CascadeDeleteEntities;)
-    });
+    let policy = if cascade_delete.value {
+        quote!(CascadeDeleteEntities)
+    } else {
+        quote!(RejectDeleteWithLiveRelations)
+    };
     Some(quote! {
         const OWNED: ::core::option::Option<#schema::ApplicationRelationOwnership> =
             ::core::option::Option::Some(#schema::ApplicationRelationOwnership::new(
@@ -248,6 +249,7 @@ fn owned(schema: &TokenStream, laws: &RelationLaws) -> Option<TokenStream> {
                 #cascade_delete,
                 <Self as #frag::Relation>::CARDINALITY,
             ));
-        #deletion
+        const DELETION: #schema::ApplicationRelationDeletionPolicy =
+            #schema::ApplicationRelationDeletionPolicy::#policy;
     })
 }

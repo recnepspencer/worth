@@ -1,4 +1,8 @@
 //! Keyed and ordered child reads of an owned relation.
+//!
+//! A keyed read seeks one point of the owned-key index. The ordered read
+//! follows the owner's incoming edges, reads every child's key field and sorts
+//! by `(key, child identity)` in memory; it does not scan the index.
 use std::cell::RefCell;
 
 use super::super::super::traversal::{foreign, work_budget_exceeded};
@@ -86,6 +90,8 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
         let relation = Relation::owned_reference();
         let layout = self.owned_layout(&relation)?;
         let key = key_locus(&relation, &layout);
+        self.admit_decision_target(&key_target(&key))
+            .map_err(|denial| decision_traversal_denial(&denial))?;
         let edges = self.decision_relations_to(Relation::owned_reference(), owner)?;
         let mut children = Vec::with_capacity(edges.len());
         for child in edges.into_iter().map(|edge| edge.into_from()) {
@@ -118,14 +124,7 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
         key: AspectValue,
     ) -> Result<OwnedChildPoint, Denial> {
         let locus = key_locus(relation, layout);
-        for target in [
-            relation_target(relation),
-            ApplicationOperationDecisionReadTarget::Field {
-                entity: locus.entity().to_owned(),
-                aspect: locus.aspect().to_owned(),
-                field: locus.field().to_owned(),
-            },
-        ] {
+        for target in [relation_target(relation), key_target(&locus)] {
             self.admit_decision_target(&target)
                 .map_err(|denial| decision_traversal_denial(&denial))?;
         }
@@ -228,6 +227,7 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
                 |observed| *value.borrow_mut() = observed.value().cloned(),
             )
             .map_err(|cause| {
+                self.reader.native_read_stop.get_or_insert(cause);
                 Denial::new(
                     Kind::ReadExecution(crate::facade::primary_graph::relational_execution_kind(
                         cause, None,
@@ -244,6 +244,14 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
 
 fn refuse(kind: Kind, subject: &str) -> HandlerExecutionDenial {
     HandlerExecutionDenial::new(Denial::new(kind, subject))
+}
+
+fn key_target(locus: &ApplicationFieldBindingLocus) -> ApplicationOperationDecisionReadTarget {
+    ApplicationOperationDecisionReadTarget::Field {
+        entity: locus.entity().to_owned(),
+        aspect: locus.aspect().to_owned(),
+        field: locus.field().to_owned(),
+    }
 }
 
 fn key_locus<Schema, Relation, Child, Owner>(

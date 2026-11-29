@@ -6,6 +6,7 @@ use worth_relational_branch::internal_port::branch::structural_state::Structural
 use worth_relational_branch::internal_port::visibility::materialization::read_records::projection::query_locus_projection::authoritative_state_query_locus_value;
 use worth_relational_storage::internal_port::storage::overlay::working_state::WorkingState;
 
+use super::owned_key_probes::OwnedKeyProbeClaims;
 use crate::contracts::diagnostics::data::DiagnosticCode;
 use crate::contracts::identity::data::{EntityId, KindId, PartitionId};
 use crate::contracts::indexes::data::definition::DerivedIndexId;
@@ -294,7 +295,7 @@ pub fn charge(execution: &ExecutionRequest<'_, '_>, units: u64) -> Result<(), Wo
 #[derive(Debug, Default)]
 pub struct UniqueFieldProbeBatch {
     claims: Vec<UniqueFieldProbeClaims>,
-    owned: Vec<super::owned_key_probes::OwnedKeyProbeClaims>,
+    owned: Vec<OwnedKeyProbeClaims>,
     definition_frontier: Option<u64>,
     _memory: Option<ExecutionMemoryReservation>,
 }
@@ -303,17 +304,20 @@ impl UniqueFieldProbeBatch {
     pub fn reserve(
         execution: &ExecutionRequest<'_, '_>,
         count: usize,
+        owned_count: usize,
         definition_frontier: u64,
     ) -> Result<Self, WorkCeilingDenial> {
         let bytes = count
             .checked_mul(size_of::<UniqueFieldProbeClaims>())
+            .zip(owned_count.checked_mul(size_of::<OwnedKeyProbeClaims>()))
+            .and_then(|(unique, owned)| unique.checked_add(owned))
             .ok_or(WorkCeilingDenial::Stopped(
                 MapKernelStop::WorkCounterOverflow,
             ))?;
         let memory = execution.reserve_retained_memory(bytes as u64)?;
         Ok(Self {
             claims: Vec::with_capacity(count),
-            owned: Vec::new(),
+            owned: Vec::with_capacity(owned_count),
             definition_frontier: Some(definition_frontier),
             _memory: memory,
         })
@@ -329,14 +333,12 @@ impl UniqueFieldProbeBatch {
     }
 
     /// Owner-scoped claims share this batch's custody and definition frontier.
-    pub fn push_owned(
-        &mut self,
-        claims: super::owned_key_probes::OwnedKeyProbeClaims,
-    ) {
+    pub fn push_owned(&mut self, claims: OwnedKeyProbeClaims) {
+        debug_assert!(self.owned.len() < self.owned.capacity());
         self.owned.push(claims);
     }
 
-    pub fn owned_claims(&self) -> &[super::owned_key_probes::OwnedKeyProbeClaims] {
+    pub fn owned_claims(&self) -> &[OwnedKeyProbeClaims] {
         &self.owned
     }
 

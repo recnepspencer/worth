@@ -20,6 +20,7 @@ pub struct Observed {
     pub keys: Vec<String>,
     pub elements: usize,
     pub marks: usize,
+    pub labels: usize,
 }
 
 type Race = Option<Box<dyn FnOnce()>>;
@@ -43,6 +44,7 @@ pub struct Edit {
     sketch: Target<SketchSchema, Sketch>,
     element: Option<Target<SketchSchema, Element>>,
     other: Option<Target<SketchSchema, Sketch>>,
+    label: Option<Target<SketchSchema, Label>>,
     extrude: Option<Target<SketchSchema, Extrude>>,
 }
 
@@ -86,6 +88,7 @@ fn decide(
         sketch: reader.mutation_target(&sketch)?,
         element: None,
         other: None,
+        label: None,
         extrude: None,
     };
     match &input.verb {
@@ -93,6 +96,9 @@ fn decide(
         Verb::Rename { from: key, .. }
         | Verb::Move { key, .. }
         | Verb::Annotate { key }
+        | Verb::Label { key, .. }
+        | Verb::Unlabel { key, .. }
+        | Verb::DeleteElement { key }
         | Verb::Use { key } => {
             let element = reader
                 .owned_child_by_key(ElementOf, &sketch, key)?
@@ -101,10 +107,22 @@ fn decide(
             reader.field(&element, ElementRow::COL.element_key)?;
             reader.field(&element, ElementRow::COL.note)?;
             edit.element = Some(reader.mutation_target(&element)?);
-            if let Verb::Move { sketch: other, .. } = &input.verb {
+            if matches!(input.verb, Verb::Move { .. } | Verb::DeleteElement { .. }) {
                 reader
                     .relations_from(ElementOf::reference(), &element)
                     .map_err(HandlerExecutionDenial::new)?;
+            }
+            if let Verb::Unlabel { label, .. } = &input.verb {
+                let label = reader
+                    .owned_child_by_key(LabelOf, &element, label)?
+                    .expect("the court removes a present label");
+                reader.entity(&label, Label::reference())?;
+                reader
+                    .relations_from(LabelOf::reference(), &label)
+                    .map_err(HandlerExecutionDenial::new)?;
+                edit.label = Some(reader.mutation_target(&label)?);
+            }
+            if let Verb::Move { sketch: other, .. } = &input.verb {
                 let other = reader.resolve_entity(SketchRow::COL.sketch_id, *other)?;
                 edit.other = Some(reader.mutation_target(&other)?);
             }
@@ -130,6 +148,8 @@ fn decide(
             for key in keys {
                 let held = reader.select_entities(ElementRow::COL.element_key, key.clone(), 64)?;
                 seen.elements += held.len();
+                let held = reader.select_entities(LabelRow::COL.label_key, key.clone(), 64)?;
+                seen.labels += held.len();
             }
             seen.marks = reader.select_entities(MarkRow::COL.mark_key, 1, 64)?.len();
         }
@@ -198,6 +218,30 @@ fn build(
         Verb::Annotate { .. } => {
             let element = element.expect("annotate observed its element");
             writer.write_field(&element, ElementFacts::note(), next_stamp())
+        }
+        Verb::Label { key, label } => {
+            let element = element.expect("label observed its element");
+            let name = format!("{}-{key}-{label}-{}", input.sketch, next_stamp());
+            let label_entity = writer.create_entity_in_context(
+                &sketch,
+                Label::reference(),
+                entity_key(format!("label-{name}")),
+            )?;
+            writer.initialize_field(&label_entity, LabelRow::COL.label_key, label.clone())?;
+            let link = format!("label-of-{name}");
+            writer.link(LabelOf::reference(), link, &label_entity, &element)
+        }
+        Verb::Unlabel { .. } => {
+            let element = element.expect("unlabel observed its element");
+            let label = edit.label.as_ref().expect("unlabel observed its label");
+            let label = writer.projected_entity(label)?;
+            writer.unlink(LabelOf::reference(), &label, &element)?;
+            writer.delete_entity(Label::reference(), &label)
+        }
+        Verb::DeleteElement { .. } => {
+            let element = element.expect("the deletion observed its element");
+            writer.unlink(ElementOf::reference(), &element, &sketch)?;
+            writer.delete_entity(Element::reference(), &element)
         }
         Verb::Use { key } => {
             let element = element.expect("use observed its element");

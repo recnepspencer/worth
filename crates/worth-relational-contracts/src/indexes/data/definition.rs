@@ -44,7 +44,9 @@ pub struct DerivedIndexDefinition {
     pub name: String,
     pub kind: DerivedIndexKind,
     pub branch_scoped: bool,
-    /// Declare native uniqueness for one entity kind on this equality index.
+    /// The entity kind this index keeps unique: by field value on an
+    /// `EntityField` index, or by key under one owner on a
+    /// `RelatedEntityOrdering` index whose sources are the owned children.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unique_entity_kind: Option<crate::identity::data::KindId>,
 }

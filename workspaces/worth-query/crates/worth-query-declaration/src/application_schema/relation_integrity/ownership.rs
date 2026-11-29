@@ -84,7 +84,8 @@ pub enum ApplicationRelationOwnershipDenial {
     KeyNotRequiredEqualityField,
     /// The child already has an owner through another owned relation.
     SecondOwner,
-    /// `CascadeDeleteEntities` and `cascade_delete = true` imply each other.
+    /// `cascade_delete = true` is exactly `CascadeDeleteEntities`, and an owned
+    /// relation without it is exactly `RejectDeleteWithLiveRelations`.
     DeletionPolicy,
     /// Cascading ownership returns to an entity kind it started from.
     CascadeCycle,
@@ -126,7 +127,12 @@ pub(super) fn validate(
             }
             continue;
         };
-        if cascading != ownership.cascade_delete {
+        let required = if ownership.cascade_delete {
+            ApplicationRelationDeletionPolicy::CascadeDeleteEntities
+        } else {
+            ApplicationRelationDeletionPolicy::RejectDeleteWithLiveRelations
+        };
+        if integrity.deletion != required {
             return deny(Denial::DeletionPolicy);
         }
         if !single_owner(integrity.cardinality) {

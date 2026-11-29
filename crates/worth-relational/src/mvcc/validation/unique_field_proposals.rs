@@ -49,7 +49,9 @@ pub(super) fn prepare(
             .chain(explicit.clone())
     };
     let count = scopes().count();
-    let mut batch = UniqueFieldProbeBatch::reserve(execution, count, definitions.next_index_id)?;
+    let owned_count = definitions.catalog.owned_key_scopes().count();
+    let mut batch =
+        UniqueFieldProbeBatch::reserve(execution, count, owned_count, definitions.next_index_id)?;
     let overlay = OverlayStateView::new(selected, draft.state());
     let before = StructuralStateView::new(selected, selected.version_id());
     let after = StructuralStateView::new(&overlay, version);

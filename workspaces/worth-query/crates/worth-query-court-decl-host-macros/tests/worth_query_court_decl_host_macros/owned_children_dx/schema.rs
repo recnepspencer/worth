@@ -1,4 +1,5 @@
-//! Sketches own elements, elements own marks, and an extrude uses an element.
+//! Sketches own elements, elements own marks and keep labels, and an extrude
+//! uses an element.
 use serde::{Deserialize, Serialize};
 use worth_query_decl::facade::{
     application_identity::ApplicationIdentityNamespace,
@@ -27,7 +28,7 @@ pub struct SketchSchema;
     fragment,
     name = "owned_children_dx",
     bindings = Codecs,
-    members(Owner, Mapping, Sketch, Element, Mark, Extrude)
+    members(Owner, Mapping, Sketch, Element, Mark, Label, Extrude)
 )]
 pub struct Records;
 
@@ -78,6 +79,15 @@ pub struct Mark;
 #[derive(Clone, Copy, WorthQuerySchema)]
 #[worth_query(
     entity,
+    aspects(LabelFacts),
+    relations(LabelOf),
+    reference(SketchSchema, Records)
+)]
+pub struct Label;
+
+#[derive(Clone, Copy, WorthQuerySchema)]
+#[worth_query(
+    entity,
     aspects(ExtrudeFacts),
     relations(Uses),
     reference(SketchSchema, Records)
@@ -107,6 +117,17 @@ pub struct ElementOf;
     owned(key = MarkRow::COL.mark_key, cascade_delete = true)
 )]
 pub struct MarkOf;
+
+/// Owned without a cascade: an element keeps its labels or is not deleted.
+#[derive(WorthQueryRelation)]
+#[worth_query(
+    from = Label,
+    to = Element,
+    reference(SketchSchema, Records),
+    cardinality = ApplicationRelationCardinality::exactly_one_target(),
+    owned(key = LabelRow::COL.label_key, cascade_delete = false)
+)]
+pub struct LabelOf;
 
 /// A restricting edge wholly inside one sketch's closure.
 #[derive(WorthQueryRelation)]
@@ -168,6 +189,13 @@ pub struct MarkRow {
 }
 
 #[derive(WorthQueryRecord)]
+#[worth_query(bindings = Codecs, aspect = LabelFacts, fragment = Records, entity = Label)]
+pub struct LabelRow {
+    #[worth_query(equality)]
+    pub label_key: String,
+}
+
+#[derive(WorthQueryRecord)]
 #[worth_query(bindings = Codecs, aspect = ExtrudeFacts, fragment = Records, entity = Extrude)]
 pub struct ExtrudeRow {
     #[worth_query(equality, unique, read_only)]
@@ -210,6 +238,20 @@ pub enum Verb {
     Annotate {
         key: String,
     },
+    /// Give an element one label.
+    Label {
+        key: String,
+        label: String,
+    },
+    /// Delete one label and its edge.
+    Unlabel {
+        key: String,
+        label: String,
+    },
+    /// Delete one element and its edge, leaving its labels to its owner law.
+    DeleteElement {
+        key: String,
+    },
     /// Point the seeded extrude at an element.
     Use {
         key: String,
@@ -222,7 +264,8 @@ pub enum Verb {
     },
     /// List every child, then stamp the sketch.
     List,
-    /// Count live elements and marks holding each key, then stamp the sketch.
+    /// Count live elements, marks and labels holding each key, then stamp the
+    /// sketch.
     Census {
         keys: Vec<String>,
     },
@@ -236,20 +279,21 @@ pub enum Verb {
     delivery = SketchEdited, result = UnitApplicationValueBinding,
     decision = super::handler::Edit, program, principal_only,
     access(
-        read_entities: [Sketch, Element, Mark, Extrude];
+        read_entities: [Sketch, Element, Mark, Label, Extrude];
         read_fields: [
             SketchRow::COL.sketch_id, SketchRow::COL.stamp, ElementRow::COL.element_key,
-            ElementRow::COL.note, MarkRow::COL.mark_key, ExtrudeRow::COL.extrude_id
+            ElementRow::COL.note, MarkRow::COL.mark_key, LabelRow::COL.label_key,
+            ExtrudeRow::COL.extrude_id
         ];
-        read_relations: [ElementOf, MarkOf, Pins, Uses];
+        read_relations: [ElementOf, MarkOf, LabelOf, Pins, Uses];
         writes: [
             SketchRow::COL.stamp, ElementRow::COL.element_key, ElementRow::COL.note,
-            MarkRow::COL.mark_key
+            MarkRow::COL.mark_key, LabelRow::COL.label_key
         ];
-        creates: [Element, Mark];
-        deletes: [Sketch, Element, Mark];
-        links: [ElementOf, MarkOf, Pins, Uses];
-        unlinks: [ElementOf, MarkOf, Pins];
+        creates: [Element, Mark, Label];
+        deletes: [Sketch, Element, Mark, Label];
+        links: [ElementOf, MarkOf, LabelOf, Pins, Uses];
+        unlinks: [ElementOf, MarkOf, LabelOf, Pins];
     )
 )]
 pub struct EditSketch {

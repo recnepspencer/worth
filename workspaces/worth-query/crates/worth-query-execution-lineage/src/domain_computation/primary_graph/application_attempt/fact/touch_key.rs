@@ -144,9 +144,9 @@ pub fn relation_served(fact: &Fact) -> bool {
     matches!(fact, Fact::Relation { .. } | Fact::Adjacency { .. })
 }
 
-/// Whether a certified touch could change what `fact` read. Field reads and
-/// indexed selections compare the field path; every other fact compares
-/// its keys, and a conservative fact always could.
+/// Whether a certified touch could change what `fact` read. Field reads,
+/// indexed selections and owned-child points compare a written field's path;
+/// every other fact compares its keys, and a conservative fact always could.
 pub fn touch_changes(touch: &Touch, fact: &Fact) -> bool {
     let overlaps = |left: &worth_foundational::facade::AspectFieldLocator,
                     right: &worth_foundational::facade::AspectFieldLocator| {
@@ -174,6 +174,10 @@ pub fn touch_changes(touch: &Touch, fact: &Fact) -> bool {
                 ..
             },
         ) => kind == read && overlaps(locator, field),
+        (Touch::WriteEntityField { kind, locator }, Fact::OwnedChild { observation }) => {
+            let point = observation.point();
+            *kind == point.child_kind && overlaps(locator, &point.locator)
+        }
         _ => match (touch_probe(touch), fact_keys(fact)) {
             (TouchProbe::Nothing, _) => false,
             (TouchProbe::Everything, _) | (TouchProbe::Keys(_), None) => true,
