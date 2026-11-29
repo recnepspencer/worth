@@ -98,3 +98,54 @@ impl<'owner> PreparedWorldHomeProgramBinding<'owner> {
         Ok(())
     }
 }
+
+use worth_execution::report::Disposition::{CorrectInput, Final, Reauthorize, Retry};
+use worth_execution::report::RetryHint::{AfterBackoff, AfterBasisAdvance, WithFreshAuthority};
+
+crate::denial_report::world_denial_report!(WorldHomeProgramBindingDenial, "home_program_binding", {
+    Self::OwnerUnavailable => (
+        "owner_unavailable",
+        "The World program binding owner is unavailable.",
+        (Unavailable, Retry(WithFreshAuthority))
+    ),
+    Self::ForeignOwner => (
+        "foreign_owner",
+        "The program binding belongs to a different World owner.",
+        (Authorization, Reauthorize)
+    ),
+    Self::StaleIncarnation => (
+        "stale_incarnation",
+        "The program binding belongs to a stale Home incarnation.",
+        (Conflict, Retry(WithFreshAuthority))
+    ),
+    Self::NotHomeBound => (
+        "not_home_bound",
+        "A program binding requires an attached World Home.",
+        (InvalidInput, CorrectInput)
+    ),
+    Self::AlreadyBound => (
+        "already_bound",
+        "The World Home already has a program binding.",
+        (Conflict, Final)
+    ),
+    Self::Busy => (
+        "busy",
+        "Another operation holds the World program binding.",
+        (Conflict, Retry(AfterBackoff))
+    ),
+    Self::SourceChanged => (
+        "source_changed",
+        "The World program binding source moved.",
+        (Conflict, Retry(AfterBasisAdvance))
+    ),
+    Self::Admission(cause) => (
+        "admission",
+        "Admission refused the Home program transition.",
+        (with crate::denial_report::home_transition_admission(cause))
+    ),
+    Self::Readmission(cause) => (
+        "readmission",
+        "World readmission refused the Home program binding.",
+        (from cause)
+    ),
+});

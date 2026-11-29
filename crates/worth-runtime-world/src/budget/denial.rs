@@ -32,3 +32,18 @@ impl RuntimeWorldBudgetDenial {
         }
     }
 }
+
+use worth_execution::report::Disposition::CorrectInput;
+
+crate::denial_report::world_denial_report!(RuntimeWorldBudgetDenial, "budget", {
+    Self::ZeroLimit { .. } => (
+        "zero_limit",
+        "The World resource limit must be positive.",
+        (InvalidInput, CorrectInput)
+    ),
+    Self::SizeOverflow { .. } => (
+        "size_overflow",
+        "The World resource limit exceeds the representable size.",
+        (InvalidInput, CorrectInput)
+    ),
+});

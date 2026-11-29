@@ -54,3 +54,21 @@ impl ProductBranchReferenceDescription {
             && self.composite_commit_ordinal == observation.selected_commit().ordinal()
     }
 }
+
+use worth_execution::report::Disposition::{CorrectInput, Retry};
+use worth_execution::report::RetryHint::WithFreshAuthority;
+
+crate::denial_report::world_denial_report!(ProductBranchReferenceReadmissionDenial, "branch_reference_readmission", {
+    Self::UnsupportedDescriptionVersion { .. } => (
+        "unsupported_description_version",
+        "The branch reference version is unsupported.",
+        (InvalidInput, CorrectInput)
+    ),
+    Self::InvalidName(cause) => ("invalid_name", "The branch reference has an invalid name.", (from cause)),
+    Self::IncarnationChanged => (
+        "incarnation_changed",
+        "The selected branch incarnation changed.",
+        (Conflict, Retry(WithFreshAuthority))
+    ),
+    Self::Branch(cause) => ("branch", "The branch reference could not be readmitted.", (from cause)),
+});

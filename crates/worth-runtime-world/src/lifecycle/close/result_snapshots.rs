@@ -203,3 +203,39 @@ impl SnapshotCursor {
 
 #[cfg(test)]
 mod tests;
+
+use worth_execution::report::Disposition::{Escalate, Final, Retry};
+use worth_execution::report::RetryHint::{AfterBackoff, WithFreshAuthority};
+
+crate::denial_report::world_denial_report!(RuntimeWorldResultSnapshotCleanupDenial, "result_snapshot_cleanup", {
+    Self::Busy => (
+        "busy",
+        "Another operation holds the World result snapshot cleanup.",
+        (Conflict, Retry(AfterBackoff))
+    ),
+    Self::Stopped(cause) => (
+        "stopped",
+        "The execution request stopped World result snapshot cleanup.",
+        (from cause)
+    ),
+    Self::CloseNotCompleted => (
+        "close_not_completed",
+        "Complete World close before cleaning up result snapshots.",
+        (Conflict, Final)
+    ),
+    Self::OwnerUnavailable => (
+        "owner_unavailable",
+        "The World result snapshot owner is unavailable.",
+        (Unavailable, Retry(WithFreshAuthority))
+    ),
+    Self::InconsistentSealedCatalog => (
+        "inconsistent_sealed_catalog",
+        "The sealed World result snapshot catalog is inconsistent.",
+        (Defect, Escalate)
+    ),
+    Self::Native(cause) => (
+        "native",
+        "Relational refused result snapshot cleanup.",
+        (via crate::denial_report::result_snapshot_cleanup(cause))
+    ),
+});

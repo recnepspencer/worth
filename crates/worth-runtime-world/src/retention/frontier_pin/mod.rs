@@ -187,13 +187,31 @@ pub trait RuntimeWorldRetentionPort: Send + Sync {
 use worth_execution::report::Disposition::*;
 
 crate::denial_report::world_denial_report!(RetentionPortDenial, "retention", {
-    Self::PinNotFound => ("pin_not_found", NotFound, Final, "The requested frontier pin is unavailable."),
-    Self::ParentPinNotActive => ("parent_pin_not_active", Conflict, CorrectInput, "The parent pin must be active."),
-    Self::LeaseExpired => ("lease_expired", Conflict, Final, "The frontier lease no longer admits reader loans."),
-    Self::PinnedByChild => ("pinned_by_child", Conflict, Final, "An active child pin prevents release."),
-    Self::StorageUnavailable => ("storage_unavailable", Unavailable, Final, "The storage owner cannot admit a frontier pin."),
-    Self::StorageIndeterminate => ("storage_indeterminate", Indeterminate, Escalate, "Reopen the Home to determine whether the frontier pin was recorded."),
-    Self::CorruptManifest => ("corrupt_manifest", RelationLaw, Escalate, "The recorded frontier manifest failed its seal."),
+    Self::PinNotFound => ("pin_not_found", "The requested frontier pin is unavailable.", (NotFound, Final)),
+    Self::ParentPinNotActive => (
+        "parent_pin_not_active",
+        "The parent pin must be active.",
+        (Conflict, CorrectInput)
+    ),
+    Self::LeaseExpired => (
+        "lease_expired",
+        "The frontier lease no longer admits reader loans.",
+        (Conflict, Final)
+    ),
+    Self::PinnedByChild => ("pinned_by_child", "An active child pin prevents release.", (Conflict, Final)),
+    Self::StorageUnavailable => (
+        "storage_unavailable",
+        "The storage owner cannot admit a frontier pin.",
+        (Unavailable, Final)
+    ),
+    Self::StorageIndeterminate => (
+        "storage_indeterminate",
+        "Reopen the Home to determine whether the frontier pin was recorded.",
+        (Indeterminate, Escalate)
+    ),
+    Self::CorruptManifest => (
+        "corrupt_manifest",
+        "The recorded frontier manifest failed its seal.",
+        (RelationLaw, Escalate)
+    ),
 });
-
-impl std::error::Error for RetentionPortDenial {}

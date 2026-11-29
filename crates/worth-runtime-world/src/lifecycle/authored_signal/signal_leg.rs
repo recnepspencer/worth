@@ -104,3 +104,34 @@ where
         })
     }
 }
+
+use worth_execution::report::Disposition::{Final, Retry};
+use worth_execution::report::RetryHint::{AfterBackoff, AfterBasisAdvance};
+
+crate::denial_report::world_denial_report!(WorldSignalLegDenial, "signal_leg", {
+    Self::BridgeUnavailable => (
+        "bridge_unavailable",
+        "No Bridge projection owner can prepare the authored Signal leg.",
+        (Unavailable, Final)
+    ),
+    Self::Bridge(cause) => (
+        "bridge",
+        "Bridge refused preparation of the authored Signal leg.",
+        (via crate::denial_report::bridge_definition(cause))
+    ),
+    Self::SourceMoved => (
+        "source_moved",
+        "The Signal branch moved beyond the recorded source basis.",
+        (Conflict, Retry(AfterBasisAdvance))
+    ),
+    Self::Signal(cause) => (
+        "signal",
+        "Signal refused the authored definition publication.",
+        (via crate::denial_report::signal_advance(cause))
+    ),
+    Self::Capacity => (
+        "capacity",
+        "No World retention capacity is available for the Signal leg.",
+        (Exhausted, Retry(AfterBackoff))
+    ),
+});

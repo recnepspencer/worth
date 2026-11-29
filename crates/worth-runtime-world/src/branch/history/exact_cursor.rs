@@ -161,3 +161,29 @@ impl ProductExactHistoryCursor {
         Ok(accepted)
     }
 }
+
+use worth_execution::report::Disposition::CorrectInput;
+
+crate::denial_report::world_denial_report!(ProductExactHistoryDenial, "exact_history", {
+    Self::Branch(cause) => (
+        "branch",
+        "The selected branch could not be admitted for exact history.",
+        (from cause)
+    ),
+    Self::History(cause) => ("history", "The requested exact history is unavailable.", (from cause)),
+    Self::Request(cause) => (
+        "request",
+        "The execution request stopped exact history traversal.",
+        (from cause)
+    ),
+    Self::Allocation(cause) => (
+        "allocation",
+        "Exact history backing could not be allocated.",
+        (with crate::denial_report::allocation_posture(cause)); cause
+    ),
+    Self::InvalidContinuation => (
+        "invalid_continuation",
+        "The continuation is invalid for this exact history selection.",
+        (InvalidInput, CorrectInput)
+    ),
+});

@@ -165,3 +165,11 @@ impl<'a, 'request, 'authority> RuntimeWorldBranchCreationRequest<'a, 'request, '
         }
     }
 }
+
+crate::denial_report::world_denial_report!(RuntimeWorldBranchCreationNoEffect, "branch_creation", {
+    Self { cause, .. } => (
+        "no_effect",
+        "World branch creation ended before the durable effect.",
+        (from cause)
+    ),
+});

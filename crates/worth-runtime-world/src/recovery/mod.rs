@@ -63,3 +63,16 @@ pub use denial::RuntimeWorldRecoveryDenial;
 
 mod performed_denial;
 pub use performed_denial::PerformedPublicationRecoveryDenial;
+
+crate::denial_report::world_denial_report!(RuntimeWorldSettledRelationalAdoptionDenial, "settled_relational_adoption", {
+    Self::Recovery(cause) => (
+        "recovery",
+        "Recovery refused adoption of the settled Relational effect.",
+        (from cause)
+    ),
+    Self::Publication(cause) => (
+        "publication",
+        "World publication refused adoption of the settled Relational effect.",
+        (from cause)
+    ),
+});

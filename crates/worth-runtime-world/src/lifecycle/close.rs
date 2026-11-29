@@ -172,3 +172,98 @@ impl RuntimeWorldCloseContract {
         }
     }
 }
+
+use worth_execution::report::Disposition::{Escalate, Final, Retry};
+use worth_execution::report::RetryHint::{AfterBackoff, AfterBasisAdvance, WithFreshAuthority};
+
+use worth_relational::facade::change_source::RelationalRetainedObservationRetirementDenial;
+
+crate::denial_report::world_denial_report!(RuntimeWorldCloseDenial, "close", {
+    Self::CloseNotCompleted => (
+        "close_not_completed",
+        "The World close has not completed.",
+        (Conflict, Final)
+    ),
+    Self::OwnerUnavailable => (
+        "owner_unavailable",
+        "The World owner is unavailable for close.",
+        (Unavailable, Retry(WithFreshAuthority))
+    ),
+    Self::Busy => (
+        "busy",
+        "Another operation holds World close progress.",
+        (Conflict, Retry(AfterBackoff))
+    ),
+    Self::Stopped(cause) => (
+        "stopped",
+        "Execution stopped World close.",
+        (with crate::denial_report::kernel_stop_posture(*cause)); cause
+    ),
+    Self::Execution(cause) => ("execution", "The execution request refused World close.", (from cause)),
+    Self::PublicationFrontierChanged => (
+        "publication_frontier_changed",
+        "The World publication frontier changed during close.",
+        (Conflict, Retry(AfterBasisAdvance))
+    ),
+    Self::UnresolvedBusinessCustody => (
+        "unresolved_business_custody",
+        "Resolve the outstanding World business custody before closing.",
+        (Indeterminate, Escalate)
+    ),
+    Self::CleanupRequired => (
+        "cleanup_required",
+        "World cleanup must finish before close can complete.",
+        (Conflict, Final)
+    ),
+    Self::DurableCreationPending { .. } => (
+        "durable_creation_pending",
+        "The pending durable World branch creation must be settled before close.",
+        (Indeterminate, Escalate)
+    ),
+    Self::CloseProgressPoisoned => (
+        "close_progress_poisoned",
+        "World close progress is poisoned.",
+        (Defect, Escalate)
+    ),
+    Self::CloseProgressInvariant => (
+        "close_progress_invariant",
+        "World close progress failed its invariant.",
+        (Defect, Escalate)
+    ),
+    Self::RecoveredNativeRetirement(RelationalRetainedObservationRetirementDenial::OwnerUnavailable) => (
+        "recovered_native_retirement",
+        "Relational refused retirement of the recovered observation.",
+        (Unavailable, Retry(WithFreshAuthority))
+    ),
+    Self::RecoveredNativeRetirement(RelationalRetainedObservationRetirementDenial::RegistrationMismatch | RelationalRetainedObservationRetirementDenial::AccountingMismatch) => (
+        "recovered_native_retirement",
+        "Relational refused retirement of the recovered observation.",
+        (Invariant, Escalate)
+    ),
+    Self::ReportAllocationFailed => (
+        "report_allocation_failed",
+        "The World could not allocate the close report.",
+        (Exhausted, Final)
+    ),
+    Self::UndeliveredPublication => (
+        "undelivered_publication",
+        "Deliver the outstanding World publication before close.",
+        (Conflict, Final)
+    ),
+    Self::AlreadyClosing => (
+        "already_closing",
+        "World close is already in progress.",
+        (Conflict, Retry(AfterBackoff))
+    ),
+    Self::AlreadyClosed => ("already_closed", "The World is already closed.", (Conflict, Final)),
+    Self::InFlightCriticalSection => (
+        "in_flight_critical_section",
+        "A declared World critical section is still in flight.",
+        (Conflict, Retry(AfterBackoff))
+    ),
+    Self::DurablePublicationUnsettled => (
+        "durable_publication_unsettled",
+        "The accepted World publication must settle before close.",
+        (Conflict, Retry(AfterBackoff))
+    ),
+});

@@ -20,3 +20,5 @@ pub(crate) mod retention;
 pub(crate) mod call_admission;
 #[path = "memory_original/mod.rs"]
 pub(crate) mod memory_original;
+
+mod denial_reports;

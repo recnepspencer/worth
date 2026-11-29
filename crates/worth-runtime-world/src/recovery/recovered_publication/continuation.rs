@@ -288,3 +288,50 @@ impl WorldRecoveredUnpublishedEffects {
         }
     }
 }
+
+use worth_execution::report::Disposition::{CorrectInput, Escalate, Retry};
+use worth_execution::report::RetryHint::AfterBasisAdvance;
+
+crate::denial_report::world_denial_report!(WorldRecoveredContinuationDenial, "recovered_continuation", {
+    Self::Admission(cause) => (
+        "admission",
+        "Recovery admission refused the World continuation.",
+        (from cause)
+    ),
+    Self::Durable(cause) => (
+        "durable",
+        "The durable medium refused the recovered World continuation.",
+        (from cause)
+    ),
+    Self::Readmission(cause) => (
+        "readmission",
+        "World readmission refused the recovered continuation.",
+        (from cause.as_ref())
+    ),
+    Self::History(cause) => ("history", "World history refused the recovered continuation.", (from cause)),
+    Self::Retention(cause) => (
+        "retention",
+        "World retention refused the recovered continuation.",
+        (from cause)
+    ),
+    Self::PredecessorChanged => (
+        "predecessor_changed",
+        "The predecessor of the recovered World continuation changed.",
+        (Conflict, Retry(AfterBasisAdvance))
+    ),
+    Self::NoOwnerEffect => (
+        "no_owner_effect",
+        "The World continuation requires a recorded owner effect.",
+        (InvalidInput, CorrectInput)
+    ),
+    Self::OwnerEffectsMismatch { .. } => (
+        "owner_effects_mismatch",
+        "The recovered owner effects disagree with the World intent.",
+        (Invariant, Escalate)
+    ),
+    Self::SignalLeg(cause) => (
+        "signal_leg",
+        "The planned Signal leg refused the recovered World continuation.",
+        (from cause)
+    ),
+});

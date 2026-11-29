@@ -306,3 +306,44 @@ impl WorldReadmittedPublication {
         self.native.effect().recovered_semantic_result()
     }
 }
+
+use worth_execution::report::Disposition::{Escalate, Final, Reauthorize, Retry};
+use worth_execution::report::RetryHint::WithFreshAuthority;
+
+crate::denial_report::world_denial_report!(WorldReadmittedPublicationDenial, "publication_readmission", {
+    Self::Request(cause) => (
+        "request",
+        "The execution request stopped publication readmission.",
+        (from cause)
+    ),
+    Self::ForeignHome => (
+        "foreign_home",
+        "The selected publication belongs to a different Home.",
+        (Authorization, Reauthorize)
+    ),
+    Self::OwnerUnavailable => (
+        "owner_unavailable",
+        "The World publication owner is unavailable.",
+        (Unavailable, Retry(WithFreshAuthority))
+    ),
+    Self::History(cause) => (
+        "history",
+        "The World history refused the readmitted publication.",
+        (from cause)
+    ),
+    Self::NotReadmitted => (
+        "not_readmitted",
+        "The selected World publication has no readmitted record.",
+        (NotFound, Final)
+    ),
+    Self::Source(cause) => (
+        "source",
+        "The publication source could not be readmitted.",
+        (from cause.as_ref())
+    ),
+    Self::NativeMismatch => (
+        "native_mismatch",
+        "Relational publication evidence disagrees with the readmitted World record.",
+        (Invariant, Escalate)
+    ),
+});

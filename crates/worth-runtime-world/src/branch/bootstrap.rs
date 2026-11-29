@@ -222,14 +222,44 @@ use worth_execution::report::Disposition::*;
 use worth_execution::report::RetryHint::WithFreshAuthority;
 
 crate::denial_report::world_denial_report!(RuntimeWorldBootstrapNoEffectCause, "bootstrap", {
-    Self::DurableBootstrapRequired => ("durable_bootstrap_required", InvalidInput, CorrectInput, "Use the durable World bootstrap operation."),
-    Self::AlreadyBootstrapped => ("already_bootstrapped", Conflict, Final, "The World is already bootstrapped."),
-    Self::ForeignBasis => ("foreign_basis", Authorization, Reauthorize, "The bootstrap basis does not belong to this World."),
-    Self::IncompatibleCorrespondence => ("incompatible_correspondence", RelationLaw, CorrectInput, "The component bases do not satisfy the bootstrap correspondence."),
-    Self::CapacityExhausted => ("capacity_exhausted", Exhausted, Final, "The World has no capacity for bootstrap."),
-    Self::IdentityExhausted => ("identity_exhausted", Exhausted, Escalate, "The World cannot issue another bootstrap identity."),
-    Self::Cancelled => ("cancelled", Cancelled, Final, "Bootstrap was cancelled before effects."),
-    Self::OwnerUnavailable => ("owner_unavailable", Unavailable, Retry(WithFreshAuthority), "The World owner is unavailable."),
+    Self::DurableBootstrapRequired => (
+        "durable_bootstrap_required",
+        "Use the durable World bootstrap operation.",
+        (InvalidInput, CorrectInput)
+    ),
+    Self::AlreadyBootstrapped => (
+        "already_bootstrapped",
+        "The World is already bootstrapped.",
+        (Conflict, Final)
+    ),
+    Self::ForeignBasis => (
+        "foreign_basis",
+        "The bootstrap basis does not belong to this World.",
+        (Authorization, Reauthorize)
+    ),
+    Self::IncompatibleCorrespondence => (
+        "incompatible_correspondence",
+        "The component bases do not satisfy the bootstrap correspondence.",
+        (RelationLaw, CorrectInput)
+    ),
+    Self::CapacityExhausted => (
+        "capacity_exhausted",
+        "The World has no capacity for bootstrap.",
+        (Exhausted, Final)
+    ),
+    Self::IdentityExhausted => (
+        "identity_exhausted",
+        "The World cannot issue another bootstrap identity.",
+        (Exhausted, Escalate)
+    ),
+    Self::Cancelled => ("cancelled", "Bootstrap was cancelled before effects.", (Cancelled, Final)),
+    Self::OwnerUnavailable => (
+        "owner_unavailable",
+        "The World owner is unavailable.",
+        (Unavailable, Retry(WithFreshAuthority))
+    ),
 });
 
-impl std::error::Error for RuntimeWorldBootstrapNoEffectCause {}
+crate::denial_report::world_denial_report!(NoEffectRuntimeWorldBootstrap, "bootstrap", {
+    Self { cause } => ("no_effect", "The World bootstrap ended before any effect.", (from cause)),
+});

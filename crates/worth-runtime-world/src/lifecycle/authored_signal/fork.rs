@@ -198,3 +198,23 @@ where
         })
     }
 }
+
+use worth_execution::report::Disposition::Final;
+
+crate::denial_report::world_denial_report!(WorldSignalForkPreparationDenial, "signal_fork_preparation", {
+    Self::Signal(cause) => (
+        "signal",
+        "Signal refused preparation of the durable fork.",
+        (via crate::denial_report::signal_advance(cause))
+    ),
+    Self::Bridge(cause) => (
+        "bridge",
+        "Bridge refused preparation of the durable Signal fork.",
+        (via crate::denial_report::bridge_fork(cause))
+    ),
+    Self::BridgeUnavailable => (
+        "bridge_unavailable",
+        "No Bridge projection owner can prepare the durable Signal fork.",
+        (Unavailable, Final)
+    ),
+});

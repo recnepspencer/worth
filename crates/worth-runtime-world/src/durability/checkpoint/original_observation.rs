@@ -150,3 +150,29 @@ impl WorldProgramActivationHistory {
         }
     }
 }
+
+use worth_execution::report::Disposition::{Reauthorize, Retry};
+use worth_execution::report::RetryHint::WithFreshAuthority;
+use worth_proof::HomeIncarnationDenial as IncarnationDenial;
+
+crate::denial_report::world_denial_report!(WorldOriginalObservationDenial, "original_observation", {
+    Self::Incarnation(IncarnationDenial::ForeignHome) => (
+        "foreign_home", "The original observation belongs to a different Home.",
+        (Authorization, Reauthorize)
+    ),
+    Self::Incarnation(IncarnationDenial::StaleIncarnation) => (
+        "incarnation",
+        "The World original observation has an inadmissible Home incarnation.",
+        (Conflict, Retry(WithFreshAuthority))
+    ),
+    Self::Source(cause) => (
+        "source",
+        "The World original observation source could not be readmitted.",
+        (from cause)
+    ),
+    Self::Request(cause) => (
+        "request",
+        "The execution request stopped World original observation.",
+        (from cause)
+    ),
+});

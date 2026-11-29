@@ -45,3 +45,8 @@ pub enum ProductBranchAncestorSelectionDenial {
     Branch(RuntimeWorldBranchAdmissionDenial),
     History(CompositeAncestorSelectionDenial),
 }
+
+crate::denial_report::world_denial_report!(ProductBranchAncestorSelectionDenial, "branch_ancestor_selection", {
+    Self::Branch(cause) => ("branch", "The selected branch could not be admitted.", (from cause)),
+    Self::History(cause) => ("history", "The requested ancestor could not be selected.", (from cause)),
+});

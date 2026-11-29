@@ -145,3 +145,48 @@ impl CompositeHistoryCatalog {
         }
     }
 }
+
+use worth_execution::report::Disposition::{CorrectInput, Final};
+
+crate::denial_report::world_denial_report!(CompositeAncestorSelectionDenial, "history_ancestor_selection", {
+    Self::SourceUnavailable => (
+        "source_unavailable",
+        "The source commit is unavailable in World history.",
+        (NotFound, Final)
+    ),
+    Self::TargetUnavailable => (
+        "target_unavailable",
+        "The target commit is unavailable in World history.",
+        (NotFound, Final)
+    ),
+    Self::NotAncestor => (
+        "not_ancestor",
+        "The selected target is not an ancestor of the source.",
+        (InvalidInput, CorrectInput)
+    ),
+    Self::SelectionLimitReached => (
+        "selection_limit_reached",
+        "The World ancestor selection limit was reached.",
+        (Exhausted, Final)
+    ),
+    Self::RetiredHistoryGap => (
+        "retired_history_gap",
+        "A retired commit interrupts the selected World ancestry.",
+        (NotFound, Final)
+    ),
+    Self::Allocation(cause) => (
+        "allocation",
+        "World ancestry backing could not be allocated.",
+        (with crate::denial_report::allocation_posture(cause)); cause
+    ),
+    Self::Request(cause) => (
+        "request",
+        "The execution request stopped World ancestor selection.",
+        (from cause)
+    ),
+    Self::Catalog(cause) => (
+        "catalog",
+        "The history catalog refused World ancestor selection.",
+        (from cause)
+    ),
+});

@@ -235,3 +235,34 @@ impl worth_foundational::facade::DurableArtifactRetention for WorldDurableArtifa
     const RETENTION_CLASS: worth_foundational::facade::RetentionClass =
         worth_foundational::facade::RetentionClass::Authoritative;
 }
+
+use worth_execution::report::Disposition::{CorrectInput, Escalate, Final, Reauthorize};
+
+crate::denial_report::world_denial_report!(WorldDurableFrameDenial, "durable_frame", {
+    Self::Malformed => ("malformed", "The durable World frame is malformed.", (Defect, Escalate)),
+    Self::UnsupportedVersion(_) => (
+        "unsupported_version",
+        "The durable World frame version is unsupported.",
+        (InvalidInput, CorrectInput)
+    ),
+    Self::WrongHome => (
+        "wrong_home",
+        "The durable World frame belongs to another Home.",
+        (Authorization, Reauthorize)
+    ),
+    Self::IdentityMismatch => (
+        "identity_mismatch",
+        "The durable World frame failed identity validation.",
+        (Defect, Escalate)
+    ),
+    Self::SizeLimit => (
+        "size_limit",
+        "The durable World frame exceeds its size or backing limit.",
+        (Exhausted, Final)
+    ),
+    Self::DigestMismatch => (
+        "digest_mismatch",
+        "The durable World frame failed digest validation.",
+        (Defect, Escalate)
+    ),
+});

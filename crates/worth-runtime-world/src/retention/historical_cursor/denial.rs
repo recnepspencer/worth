@@ -103,7 +103,14 @@ impl fmt::Display for HistoricalReadDenial {
     }
 }
 
-impl std::error::Error for HistoricalReadDenial {}
+impl std::error::Error for HistoricalReadDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::MalformedToken(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}
 
 impl Reportable for HistoricalReadDenial {
     fn denial_class(&self) -> DenialClass {

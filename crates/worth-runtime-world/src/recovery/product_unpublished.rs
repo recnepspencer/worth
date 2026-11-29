@@ -317,3 +317,10 @@ impl ProductUnpublishedOwnerEffectsRecord {
         self.retention.successor_commit()
     }
 }
+
+crate::denial_report::world_denial_report!(ProductUnpublishedOwnerEffects, "product_unpublished", {
+    Self { record } => (
+        "retained_effects", "The World retained owner effects without publishing the product.",
+        (from &record.cause)
+    ),
+});

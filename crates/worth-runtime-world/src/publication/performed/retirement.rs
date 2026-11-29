@@ -161,3 +161,28 @@ impl RetiredConsumedPublication {
         drop(self);
     }
 }
+
+use worth_execution::report::Disposition::Final;
+
+crate::denial_report::world_denial_report!(ConsumedPublicationRetirementDenial, "consumed_publication_retirement", {
+    Self::UndeliveredCustody => (
+        "undelivered_custody",
+        "The consumed World publication has undelivered custody.",
+        (Conflict, Final)
+    ),
+    Self::UnsettledComponent => (
+        "unsettled_component",
+        "A component of the consumed World publication is unsettled.",
+        (Conflict, Final)
+    ),
+    Self::Native(cause) => (
+        "native",
+        "Relational refused retirement of the consumed World publication.",
+        (via crate::denial_report::native_branch_retirement(cause))
+    ),
+    Self::Execution(cause) => (
+        "execution",
+        "The execution request stopped consumed World publication retirement.",
+        (from cause)
+    ),
+});

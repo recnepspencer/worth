@@ -89,3 +89,58 @@ pub enum WorldHomeTransitionReservationRefusal {
     Backing(worth_execution::ExecutionRequestArrayDenial),
     CapacityOverflow,
 }
+
+use worth_execution::report::Disposition::{CorrectInput, Final, Reauthorize};
+
+crate::denial_report::world_denial_report!(WorldHomeTransitionReservationRefusal, "home_transition_reservation", {
+    Self::Association(cause) => (
+        "association",
+        "The durable medium refused the transition association.",
+        (from cause)
+    ),
+    Self::NotHomeBound => (
+        "not_home_bound",
+        "A World Home transition requires an attached Home.",
+        (InvalidInput, CorrectInput)
+    ),
+    Self::UnboundTransitionOwner => (
+        "unbound_transition_owner",
+        "The World must bind the Home transition owner first.",
+        (Authorization, Reauthorize)
+    ),
+    Self::Admission(cause) => (
+        "admission",
+        "Admission refused the World Home transition reservation.",
+        (with crate::denial_report::home_transition_admission(cause))
+    ),
+    Self::Source(cause) => (
+        "source",
+        "The publication source could not reserve the World Home transition.",
+        (from cause)
+    ),
+    Self::SourceMismatch => (
+        "source_mismatch",
+        "The World transition source disagrees with the reservation.",
+        (InvalidInput, CorrectInput)
+    ),
+    Self::Identity(cause) => (
+        "identity",
+        "The World could not issue a Home transition identity.",
+        (from cause)
+    ),
+    Self::Request(cause) => (
+        "request",
+        "The execution request stopped World Home transition reservation.",
+        (from cause)
+    ),
+    Self::Backing(cause) => (
+        "backing",
+        "The World Home transition reservation backing was refused.",
+        (with crate::denial_report::array_posture(cause)); crate::denial_report::array_source(cause)
+    ),
+    Self::CapacityOverflow => (
+        "capacity_overflow",
+        "The World Home transition reservation capacity overflowed.",
+        (Exhausted, Final)
+    ),
+});

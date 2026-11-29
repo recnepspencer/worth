@@ -249,3 +249,46 @@ impl WorldOpenedPublicationAttempt {
         self.original.custody.retain_open()
     }
 }
+
+use worth_execution::report::Disposition::{CorrectInput, Escalate, Reauthorize};
+
+crate::denial_report::world_denial_report!(WorldNativePreparationDenial, "native_preparation", {
+    Self::Native(cause) => (
+        "native",
+        "Relational refused preparation of the World publication.",
+        (from cause)
+    ),
+    Self::MissingAssociation => (
+        "missing_association",
+        "The durable Relational association is missing.",
+        (Invariant, Escalate)
+    ),
+    Self::ComponentIntent => (
+        "component_intent",
+        "The World publication does not admit this Relational preparation.",
+        (InvalidInput, CorrectInput)
+    ),
+    Self::ForeignAssociation => (
+        "foreign_association",
+        "The Relational association belongs to a different World publication.",
+        (Authorization, Reauthorize)
+    ),
+    Self::Lowering(cause) => (
+        "lowering",
+        "The World publication could not lower the Relational preparation.",
+        (from cause)
+    ),
+    Self::Durable(cause) => (
+        "durable",
+        "The durable medium refused World Relational preparation.",
+        (from cause)
+    ),
+});
+
+crate::denial_report::world_denial_report!(WorldNativePreparationRefusal, "native_preparation", {
+    Self { cause, .. } => (
+        "refused",
+        "The World kept the durable open after Relational preparation was refused.",
+        (from cause)
+    ),
+});
