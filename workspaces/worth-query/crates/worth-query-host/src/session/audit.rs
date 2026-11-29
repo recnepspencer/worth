@@ -25,14 +25,14 @@ use super::WorthQueryHostSession;
 #[derive(Debug)]
 pub enum SessionAuditDenial {
     Execution(super::WorthQueryAdvancementDenial),
-    Inspection(WorthQueryApplicationInspectionDenial),
+    Inspection(Box<WorthQueryApplicationInspectionDenial>),
 }
 
 worth_query_admission::query_denial_report!(
     SessionAuditDenial, "query.host.audit", "The audit request could not be completed.",
     match {
         Self::Execution(cause) => (from cause),
-        Self::Inspection(cause) => (from cause),
+        Self::Inspection(cause) => (from cause.as_ref()),
     }
 );
 
@@ -76,7 +76,7 @@ impl<Schema: ApplicationSchema, Program> SessionAudit<'_, '_, Schema, Program> {
             .reference_only()
             .with_allocation_policy(ExecutionAllocationPolicy::Execution(&lease))
             .execute()
-            .map_err(SessionAuditDenial::Inspection)
+            .map_err(|cause| SessionAuditDenial::Inspection(Box::new(cause)))
     }
 
     /// Compare retained observations with the installed query's diagnostic disclosure.
@@ -104,7 +104,7 @@ impl<Schema: ApplicationSchema, Program> SessionAudit<'_, '_, Schema, Program> {
             .reference_only()
             .with_allocation_policy(ExecutionAllocationPolicy::Execution(&lease))
             .execute_with_diagnostic(diagnostic)
-            .map_err(SessionAuditDenial::Inspection)
+            .map_err(|cause| SessionAuditDenial::Inspection(Box::new(cause)))
     }
 
     /// Inspect the declared source evaluation with both diagnostic capabilities.
@@ -139,6 +139,6 @@ impl<Schema: ApplicationSchema, Program> SessionAudit<'_, '_, Schema, Program> {
             .reference_only()
             .with_allocation_policy(ExecutionAllocationPolicy::Execution(&lease))
             .execute_with_diagnostics(query_diagnostic, source_diagnostic)
-            .map_err(SessionAuditDenial::Inspection)
+            .map_err(|cause| SessionAuditDenial::Inspection(Box::new(cause)))
     }
 }

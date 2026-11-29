@@ -12,7 +12,7 @@ pub enum WorthQueryApplicationHomeCheckpointDenial {
     CoupledOutputRetention(
         worth_query_execution::facade::primary_graph::WorthQueryOutputDemandDenial,
     ),
-    Directory(ApplicationHomeCheckpointDenial),
+    Directory(Box<ApplicationHomeCheckpointDenial>),
 }
 
 /// The Directory Home's selected checkpoint inspection and settlement entrance.
@@ -58,7 +58,7 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
             .map_err(WorthQueryApplicationHomeCheckpointDenial::CoupledOutputRetention)?;
         directory
             .checkpoint(request)
-            .map_err(WorthQueryApplicationHomeCheckpointDenial::Directory)
+            .map_err(|cause| WorthQueryApplicationHomeCheckpointDenial::Directory(Box::new(cause)))
     }
 
     pub fn checkpoint_in_advancement(
@@ -75,7 +75,7 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
         self.checkpoint_port()
             .ok_or(WorthQueryApplicationHomeCheckpointDenial::MemoryLifecycleRequired)?
             .settle(request)
-            .map_err(WorthQueryApplicationHomeCheckpointDenial::Directory)
+            .map_err(|cause| WorthQueryApplicationHomeCheckpointDenial::Directory(Box::new(cause)))
     }
 
     /// Receiver-owned observation of the actual selected attempt before Native ACK.
@@ -94,9 +94,9 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
             .map_err(WorthQueryApplicationHomeCheckpointDenial::CoupledOutputRetention)?;
         directory
             .checkpoint_operation(self.checkpoint_limits)
-            .map_err(WorthQueryApplicationHomeCheckpointDenial::Directory)?
+            .map_err(|cause| WorthQueryApplicationHomeCheckpointDenial::Directory(Box::new(cause)))?
             .checkpoint_with_native_ack_observer_for_test(request, observer)
-            .map_err(WorthQueryApplicationHomeCheckpointDenial::Directory)
+            .map_err(|cause| WorthQueryApplicationHomeCheckpointDenial::Directory(Box::new(cause)))
     }
 
     pub fn inspect_checkpoint(
@@ -107,7 +107,7 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
         self.checkpoint_port()
             .ok_or(WorthQueryApplicationHomeCheckpointDenial::MemoryLifecycleRequired)?
             .inspect(request)
-            .map_err(WorthQueryApplicationHomeCheckpointDenial::Directory)
+            .map_err(|cause| WorthQueryApplicationHomeCheckpointDenial::Directory(Box::new(cause)))
     }
 
     /// D14 sealed certification door: discards every durable `RetentionClass::Derived`
@@ -122,7 +122,7 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
             .as_ref()
             .ok_or(WorthQueryApplicationHomeCheckpointDenial::MemoryLifecycleRequired)?
             .discard_derived_for_test(request)
-            .map_err(WorthQueryApplicationHomeCheckpointDenial::Directory)
+            .map_err(|cause| WorthQueryApplicationHomeCheckpointDenial::Directory(Box::new(cause)))
     }
 }
 
@@ -132,6 +132,6 @@ worth_query_admission::query_denial_report!(
     match {
         Self::MemoryLifecycleRequired => (InvalidInput),
         Self::CoupledOutputRetention(cause) => (from cause),
-        Self::Directory(cause) => (from cause),
+        Self::Directory(cause) => (from cause.as_ref()),
     }
 );

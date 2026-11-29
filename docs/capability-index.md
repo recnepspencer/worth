@@ -58,14 +58,18 @@ through `HomeOpenPhase` and keeps its retry or close custody with the owner.
 | Task | Entry point |
 |---|---|
 | Inspect and maintain physical storage | `home.storage()` for blobs, scrub, reclaim, frontier retention, residency and Native MVCC counters |
-| Inspect installed branches and fork retained history | `home.branches()` for exact ancestry, retained forks, previews and program adoption |
-| Receive or maintain signed callbacks | `home.inbound()` for installed completion, receive, bounded maintenance and the next cleanup wake. Use `.authenticate(..)?.correlate()?.accept()?.execute(..)` for staged receipt and `.cleanup_completed(..)` for bounded expiry of settled message custody. |
+| Inspect installed branches and fork retained history | `home.branches()` for branch inventory, retained forks, previews and program adoption. Start from an observed basis with `.open_exact_history(execution, &basis)`. Use `.prepare_exact_history_page(execution, &cursor)` and accept it on that cursor to advance one parent. |
+| Receive or maintain signed callbacks | `home.inbound()` for installed completion, receive, bounded maintenance and the next cleanup wake (the deadline type is `worth_query_host::MonotonicDeadline`). Use `.authenticate(..)?.correlate()?.accept()?.execute(..)` for staged receipt and `.cleanup_completed(..)` for bounded expiry of settled message custody. |
 | Read the canonical publication journal | `home.streams().performed_publication_page(..)` |
 | Compose mutations sharing an advancement | `session.batch().edit_envelope(..)` or `session.batch().runtime_stages(..)` |
 | Group edits on an isolated preview | `session.workspace().begin_gesture(..)` lends a Session on the gesture branch. Cancel it or hand the exact preview to the Home operator for adoption. |
 | Traverse a disclosed self-relation | `session.graph().walk(..)`, `.closure(..)` and `.reaches(..)` |
-| Open or poll live reads | `session.live()` for effect deltas, whole-result subscriptions and managed-index watches |
-| Run an installed workflow or resource request | `session.workflows().with_request(..)` or `session.resources().with_request(..)` |
+| Open or poll live reads | `session.live()` for effect deltas, whole-result subscriptions and managed-index watches. `.watch_governed(..)` re-admits its grant on refresh and withholds cached rows after revocation. |
+| Attach an installed workflow | `home.workflow_installation::<Spec>(..)` verifies the spec against the installed program. Bind the signing owner to `home.installed_schema()`, attach it with the checked spec using `home.retain_workflow_spec(..)` and look it up with `home.workflow_vocabulary::<Spec>()`. |
+| Close under the caller's stop controls | `home.close_with_policy_in_scope(policy, &scope)` or `home.close_with(options)`. Admission or interruption returns the program-typed Home. A later close refusal retains the original close custody. |
+| Read persistent names | `session.naming().read(intent)` runs the installed query with its authored name projection and the Session's normal read disclosure. |
+| Shape disclosed rows | `session.collection().summary(..)`, `.rollup(..)` or `.derived(..)` shapes one admitted query under the same execution budget. |
+| Run an installed workflow or resource request | `session.workflows().with_request(..)` or `session.resources().with_request(..)`. Close a single resource occurrence with `session.resources().close_occurrence(&mut handle)`; a pending occurrence follows its installed cancellation policy. |
 | Inspect a clock or execute computation | `session.schedule().next_wake(..)`, `session.compute().dry_run(..)` or `.demand(..)`. Turn an admitted demand into an owned continuation with `.into_continuation()` and advance it through `session.compute().advance_demand(..)` under a fresh request after cancellation. |
 | Inspect governing facts or progress retained recovery | `session.authority()`, `session.audit()` and `session.recovery()` |
 | Fund a command with the Session's installed program and principal binding | `session.authority().with_command::<Model, _>(..)` lends a request and its live advancement to the command. |
@@ -84,7 +88,7 @@ through `HomeOpenPhase` and keeps its retry or close custody with the owner.
 | Fork, compare, observe and settle a preview | `home.fork_preview(label, PreviewMode::RelationalOnly)`, `lineage.compare_preview_to_main::<History, _>(&session, &preview)`, `session.subscribe_preview(&preview, intent)` | `host::` | Memory Homes support `RelationalOnly`, `SignalOnly`, `Both` and `ReadOverlay`. Directory Homes support `RelationalOnly` and `ReadOverlay`. `preview.branch()` supplies an editable branch when Relational is forked. Close live observation before `preview.discard(&home)` or `home.adopt_preview(preview)`. Adoption requires the exact expected source, refuses read overlays, and moves the World root. Directory Homes reopen on the adopted branch. |
 | Close a Home with the caller's stop controls | `home.close_with_policy_in_scope(policy, &scope)` | `host::` | Validates work, memory, workers and determinism against installed policy. Memory and Directory Homes close through their original World. Resume after admission refusal preserves owned sessions, subscriptions, commit watches and retained bases. A sealed close retains its continuation, and retirement reports the exact phase and typed cause. |
 | Inspect or manage the Home's installed World | `home.installed_product_branches(&request)`, `home.trace_product_branch_ancestry(&request, occurrence, limit)`, `home.inspect_world_retention(&request, &key)`, `home.performed_publication_page(&request, after, limit)`, `home.close_blockers(&request)` | `host::world_management` | Inventory is descriptive. `observe_installed_product_branches` retains exact bases for `fork_retained_branch`. Retained forks admit the exact retained Relational source and the original exact Signal source. Directory creation also admits the program of the selected source. |
-| Inspect or settle World and Store custody | `home.inspect_world_effects`, `home.continue_world_effects`, `home.checkpoint_port()`, `home.historical_basis_store`, `home.recover_persisted_historical_basis_catalog` | `host::world_management` | Supply the caller's execution request for inspection or settlement. The checkpoint port borrows Store's selected checkpoint owner. Directory close settles result-snapshot cleanup through Store. Whole-frontier pins require a World-installed retention owner. The current Home compositions do not attach one. |
+| Inspect or settle World and Store custody | `home.inspect_world_effects`, `home.continue_world_effects`, `home.checkpoint_port()`, `home.historical_basis_store`, `home.recover_persisted_historical_basis_catalog` | `host::world_management` | Supply the caller's execution request for inspection or settlement. The checkpoint port borrows Store's selected checkpoint owner. Directory close settles result-snapshot cleanup through Store. Directory Homes expose Store-backed whole-frontier pins through `home.storage().frontier_pins()`. Memory Homes require a World-installed retention owner. |
 | Walk a disclosed relation with depth and node bounds | `session.bounded_relation_walk(WorthQueryRelationWalkRequest { ... })` | `host::connectivity` | Walk follows the declared direction of a complete self-relation over the governed query's selected roots. The result carries original Query observations. Exceeding either limit returns a read refusal. |
 | Inspect checked ordered-index summaries | `node.summary()`, `host::ordered_index::root_summary(&nodes, &control)` | `host::ordered_index` | Read the stored pruning summary through metered access to the tree's checked root. An empty tree returns `None`. |
 | Manage an installed async resource under a session | `session.with_resources(\|resources\| ...)`, `session.admit_read_access::<Binding, _, _, _>(&access)` | `host::primary_graph` | The resource callback uses the session's principal, branch, cancellation, deadline and execution budget for start, advance, revalidation, retained results and discharge. Return a prepared writeback from the callback and commit it through the Session writeback authority. |
@@ -1442,15 +1446,50 @@ summaries and branch-scoped MVCC counter observations.
 
 ## Known gaps
 
-Bank World's rail ingress uses Query's atomic inbound completion and monotonic
-wake APIs. The server still uses the owning `WorthQueryApplicationHome` for
-workflow attachment and request-scoped close. Thin `Home<P>` exposes neither
-operation. Bank's HTTP correction descriptions still carry coordinates.
-`HistoryRefValue` is available from governed history reads, and the correction
-receipt has no public projection to that value. The program derive does not
-declare the adoption authorization required by Bank's deployment-gated programs.
-Bank wires atomic verification to `NotifyDeath`. `RetransmitDeathNotice`
-does not install an inbound verification route.
+- **Bank World cutover.** Bank's rail ingress uses Query's atomic inbound
+  completion and monotonic wake APIs. Bank still uses
+  `WorthQueryApplicationHome` for workflow attachment and request-scoped
+  close, which `Home<P>` now exposes. Bank's HTTP correction descriptions
+  still carry coordinates. The program derive does not declare the adoption
+  authorization required by Bank's deployment-gated programs. Bank wires
+  atomic verification to `NotifyDeath`. `RetransmitDeathNotice` does not
+  install an inbound verification route.
+- **Durable change-stream resume.** `home.streams().performed_publication_page`
+  carries a live World catalog cursor with owner, allocation and revision
+  affinity. Effect query cursors acknowledge positions in a live Bridge
+  window. Host has no installed Query owner port that persists and readmits a
+  checkpoint against the selected stream on reopen. The M15 Bridge protocol
+  history does not supply that Query composition at this revision.
+- **Workspace and preview diagnostics.** Exact product ancestry follows the
+  retained World parent links. Personal workspace DAG inventory and history
+  operations need the branch-native workspace owner. Bridge's last action,
+  route and evaluation reports are operator Home observations. A Session
+  diagnostic would need branch-scoped disclosure and an installed exact
+  preview comparison port for the retained snapshots. Use the governed
+  `compare_preview_to_main` lineage read for application-visible comparisons.
+- **Correction history references.** Decl owns `HistoryRefValue` and the
+  execution history owner generates its opaque references using World
+  occurrence blinding. A correction receipt needs a conversion at that
+  disclosure boundary. Copying a receipt coordinate into the opaque value
+  would produce a different reference.
+- **Managed watches and authority commands.** The `session.live()` governed
+  and approved watch doors exist. The concrete approved-elevation and
+  mixed-cause/exact-parent watch courts remain open. Delegation and elevation
+  definitions currently enter through the Publication command APIs.
+  `session.authority().with_command` supplies one funded request for
+  phase-aware work. Dedicated Session command progression needs to carry the
+  Session's policy through the command owner, including fresh admission.
+- **Derived relations and resource hierarchies.** Authored query projections
+  can read relations. Collection shaping consumes those disclosed rows.
+  A separate derived-relation resolver needs an execution read contract.
+  Resource close targets one retained occurrence. The installed Query
+  Resource request exposes no parent/child selection or hierarchy
+  cancellation port, though Bridge's resource owner supports hierarchy.
+- **Memory frontier pins.** `home.storage().frontier_pins()` already delegates
+  Directory pins to Store. Its Memory path needs the retention port installed
+  when Query Execution constructs its owned World. Host borrows operational
+  ports after installation. The owning Memory composition must install
+  retention before consumers can switch from legacy physical-root pins.
 
 Personal tree undo, redo, checkout and grouped gestures are held for branch-native
 workspace history. The in-place [owned model](history-owned-models.md) and

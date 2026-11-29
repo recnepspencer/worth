@@ -91,7 +91,7 @@ where
                     .map_err(|cause| {
                         Denial::Currentness(match cause {
                             WorthQueryRequiredSetCurrentnessDenial::Source(cause) => {
-                                WorthQueryOutputCurrentnessDenial::Source(cause)
+                                WorthQueryOutputCurrentnessDenial::Source(Box::new(cause))
                             }
                             WorthQueryRequiredSetCurrentnessDenial::Output(cause) => {
                                 WorthQueryOutputCurrentnessDenial::Output(cause)

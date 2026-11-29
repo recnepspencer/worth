@@ -48,8 +48,18 @@ pub struct Owner;
 pub struct Mapping;
 
 #[derive(Clone, Copy, WorthQuerySchema)]
-#[worth_query(entity, aspects(ProjectFacts), reference(BoardSchema, Records))]
+#[worth_query(
+    entity,
+    aspects(ProjectFacts),
+    relations(ProjectDirectory),
+    reference(BoardSchema, Records)
+)]
 pub struct Project;
+
+/// The explicit membership relation of a project's directory.
+#[derive(WorthQueryRelation)]
+#[worth_query(to = Project, from = Project, reference(BoardSchema, Records))]
+pub struct ProjectDirectory;
 
 #[derive(WorthQueryRelation)]
 #[worth_query(to = Owner, from = Mapping, reference(BoardSchema, Records))]

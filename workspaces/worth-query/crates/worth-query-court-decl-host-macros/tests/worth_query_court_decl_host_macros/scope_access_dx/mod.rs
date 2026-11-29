@@ -2,6 +2,7 @@
 //! live watch woken by a declarative body's effect, revocation fails closed, the read-only level refuses watches,
 //! and a restarted owner issues fresh grants without idempotency-key reuse.
 mod change_stream;
+mod managed_watch;
 mod program;
 mod schema;
 mod shared;

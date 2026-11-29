@@ -4,7 +4,7 @@ use super::*;
 #[derive(Debug)]
 /// Explains why lawful close could not discharge the retained native cleanup obligations.
 pub enum WorthQueryOperationCloseDenial {
-    Original(worth_query_execution::publication_boundary::original_operation::WorthQueryOriginalOperationDenial),
+    Original(Box<worth_query_execution::publication_boundary::original_operation::WorthQueryOriginalOperationDenial>),
     FreshRequestMismatch,
     /// Deferred correction custody cannot enter the fixed facade until this issue lands.
     DeferredFixedCompletionUnsupported { issue: &'static str },
@@ -163,7 +163,7 @@ where
 worth_query_admission::query_denial_report!(
     WorthQueryOperationCloseDenial, "query.operation.close", "The operation could not close.",
     match {
-        Self::Original(cause) => (from cause),
+        Self::Original(cause) => (from cause.as_ref()),
         Self::OutputRead(cause) => (from cause),
         Self::Outputs(cause) => (from cause.as_ref()),
         Self::Execution(cause) => (from cause),
