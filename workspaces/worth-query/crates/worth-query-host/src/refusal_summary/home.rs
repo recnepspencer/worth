@@ -58,7 +58,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryHomeRetirementStop {
         match self {
             Self::Admission(_) => CAPACITY,
             Self::Interrupted(cause) => interruption(*cause),
-            Self::CloseIncomplete => STILL_CLOSING,
+            Self::Close { .. } => STILL_CLOSING,
         }
     }
 }

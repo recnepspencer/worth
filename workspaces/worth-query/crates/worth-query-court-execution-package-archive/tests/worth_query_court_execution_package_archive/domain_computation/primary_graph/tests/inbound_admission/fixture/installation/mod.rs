@@ -1,4 +1,6 @@
 use crate::domain_computation::primary_graph::tests::inbound_admission::fixture::*;
+use crate::domain_computation::primary_graph::tests::inbound_admission::schema::NotificationTarget;
+use worth_query_execution::facade::domain_computation::WorthQueryApplicationRelationSeed;
 
 pub fn installed_world_with_verifier(
     verifier: Arc<
@@ -56,6 +58,14 @@ pub fn installed_world_with_verifier(
                 )
                 .field(TargetKey::at("TargetKey"), "target".to_owned()),
             )
+            .unwrap();
+        bootstrap
+            .bind_relation(WorthQueryApplicationRelationSeed::new(
+                NotificationTarget::reference(),
+                "notification-target",
+                WorthQueryApplicationEntityKey::new("principal").unwrap(),
+                WorthQueryApplicationEntityKey::new("target").unwrap(),
+            ))
             .unwrap();
         let invariant = bootstrap.retain_invariant_projection_authority();
         let application = bootstrap

@@ -11,7 +11,7 @@ pub(in crate::durability) mod occurrence_backing;
 pub(in crate::durability) mod owner_evidence;
 pub(in crate::durability) mod owner_value;
 mod planned_leg;
-use super::artifact::WORLD_ARTIFACT_VERSION;
+use super::artifact::{WORLD_ARTIFACT_PREVIOUS_VERSION, WORLD_ARTIFACT_VERSION};
 use super::{WorldDurableFrameDenial as Denial, WorldDurableMediumDenial, WorldRecord};
 use fields::*;
 pub(super) use fields::{association as write_association, Read};
@@ -26,7 +26,12 @@ const MAXIMUM: usize = 64 << 10;
 const fn spec(magic: &[u8; 8]) -> FramedEnvelopeSpec {
     FramedEnvelopeSpec {
         magic: *magic,
-        supported_versions: const { &[WORLD_ARTIFACT_VERSION.get()] },
+        supported_versions: const {
+            &[
+                WORLD_ARTIFACT_PREVIOUS_VERSION.get(),
+                WORLD_ARTIFACT_VERSION.get(),
+            ]
+        },
         max_payload_bytes: (MAXIMUM - FRAMED_ENVELOPE_HEADER_BYTES) as u64,
     }
 }
@@ -112,6 +117,12 @@ fn decode_record(
                 retiring_incarnation,
             }
         }
+        13 => WorldRecord::RootAdopted {
+            expected: read.head()?,
+            selected: read.head()?,
+            publishing_incarnation: HomeIncarnation::from_recorded(read.number()?)
+                .ok_or(Denial::Malformed)?,
+        },
         12 => {
             let owner = read.owner()?;
             let retiring_incarnation =
@@ -229,6 +240,16 @@ pub(in crate::durability) fn write_record(
             out(&[9])?;
             association(out, value)?;
             number(out, custody.ordinal())
+        }
+        WorldRecord::RootAdopted {
+            expected,
+            selected,
+            publishing_incarnation,
+        } => {
+            out(&[13])?;
+            head(out, expected)?;
+            head(out, selected)?;
+            number(out, publishing_incarnation.get())
         }
         WorldRecord::BranchRetired {
             head: value,

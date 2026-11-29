@@ -37,6 +37,7 @@ pub mod workflow_definition_program {
 pub mod workflow_instance_program;
 pub mod workflow_proposal_program;
 pub mod workflow_transition_program;
+mod workflow_phase;
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_attempt::coupled_outputs;
 
 pub use idempotency_resolution::{

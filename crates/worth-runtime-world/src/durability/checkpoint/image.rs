@@ -1,5 +1,6 @@
 //! Dense meaning tables retain every original open and historical occurrence.
 use super::WorldCheckpointCoverage;
+mod root_selection;
 use crate::durability::readmission::CollectedWorldHistoryStep;
 use crate::durability::readmission::{
     AdmittedWorldBranchRetirement, AdmittedWorldCreationIntent, AdmittedWorldCreationRelease,
@@ -83,6 +84,7 @@ impl WorldImageHead {
             | WorldRecord::CreationIntent(_)
             | WorldRecord::CreationReleased { .. }
             | WorldRecord::BranchRetired { .. }
+            | WorldRecord::RootAdopted { .. }
             | WorldRecord::HistoryRetired { .. } => unreachable!("branch origin"),
         };
         Self {
@@ -178,6 +180,7 @@ fn branch_fields(
         | WorldRecord::Continued { .. }
         | WorldRecord::CreationIntent(_)
         | WorldRecord::CreationReleased { .. }
+        | WorldRecord::RootAdopted { .. }
         | WorldRecord::HistoryRetired { .. } => {
             unreachable!("only a branch origin or occurrence owns a head")
         }
@@ -190,6 +193,8 @@ pub(crate) struct WorldCheckpointImage {
     pub(crate) owner: Option<WorldOwnerRecordLocation>,
     pub(crate) frontiers: WorldIdentityFrontiers,
     pub(crate) branches: ExecutionOrderedMap<DurableProductBranchIncarnation, WorldBranchImageKey>,
+    pub(crate) root_adoptions: ExecutionOrderedMap<u64, (Arc<DecodedWorldRecord>, [u8; 32])>,
+    pub(crate) selected_root: Option<DurableProductBranchIncarnation>,
     pub(crate) retired_branches:
         ExecutionOrderedMap<DurableProductBranchIncarnation, AdmittedWorldBranchRetirement>,
     pub(crate) history_retirements: ExecutionOrderedMap<u64, AdmittedWorldHistoryRetirement>,
@@ -251,6 +256,8 @@ impl WorldCheckpointImage {
             frontiers: Default::default(),
             branches: Default::default(),
             retired_branches: Default::default(),
+            root_adoptions: Default::default(),
+            selected_root: None,
             history_retirements: Default::default(),
             collected_history_retirements: Default::default(),
             retired_history: Default::default(),

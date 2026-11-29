@@ -7,6 +7,7 @@ use worth_query_admission::facade::authenticated_principal::WorthQueryRequestSco
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::super::{WorthQueryInboundPublicationOutcome, WorthQueryPrimaryGraphApplicationRuntime};
+use super::super::inbound_publication::progression::RetryCompletion;
 use super::receive::{WorthQueryInboundAdmissionDenial, WorthQueryInboundReceiptPosture};
 use crate::domain_computation::application_aftermath::{
     WorthQueryAcceptedInboundOccurrence, WorthQueryInboundTerminalOwnerResult,
@@ -21,17 +22,18 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         request: &WorthQueryRequestScope,
     ) -> Result<WorthQueryInboundReceiptPosture, WorthQueryInboundAdmissionDenial> {
         use WorthQueryInboundReceiptPosture as Posture;
-        // This load is the revocation admission point; work already admitted
-        // before a concurrent revoke may finish its in-flight World attempt.
-        if let Some(denial) = self.inbound_source_consumption_denial(accepted.operation()) {
+        let _retry = RetryCompletion(|| {
             self.runtime
                 .inbound_custody
                 .lock()
-                .unwrap_or_else(|p| p.into_inner())
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .mark_publication_retryable(&accepted);
+        });
+        // Work already admitted before a concurrent revoke may finish its World attempt.
+        if let Some(denial) = self.inbound_source_consumption_denial(accepted.operation()) {
             return Err(denial);
         }
-        let outcome =
+        let (outcome, pending) =
             self.publish_inbound_completion(execution, phase, Arc::clone(&accepted), request);
         match outcome {
             WorthQueryInboundPublicationOutcome::AlreadyCompleted => {
@@ -46,22 +48,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         terminal.completion_world_commit().clone()
                     }
                     _ => {
-                        self.runtime
-                            .inbound_custody
-                            .lock()
-                            .unwrap_or_else(|p| p.into_inner())
-                            .mark_publication_retryable(&accepted);
                         return Err(WorthQueryInboundAdmissionDenial::TerminalCleanupUnavailable);
                     }
                 };
                 if let Err(denial) =
                     self.acknowledge_retained_inbound_terminal(execution, &accepted)
                 {
-                    self.runtime
-                        .inbound_custody
-                        .lock()
-                        .unwrap_or_else(|p| p.into_inner())
-                        .mark_publication_retryable(&accepted);
                     return Err(denial);
                 }
                 self.runtime
@@ -85,6 +77,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     retained,
                     "performed completion has exactly one owner custody slot"
                 );
+                if let Some(pending) = pending {
+                    pending.handoff();
+                }
                 self.release_retained_inbound_terminal(execution, &accepted)?;
                 Ok(Posture::Performed)
             }
@@ -99,6 +94,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     retained,
                     "unpublished completion has exactly one owner custody slot"
                 );
+                if let Some(pending) = pending {
+                    pending.handoff();
+                }
                 Ok(Posture::AcceptedPending)
             }
             WorthQueryInboundPublicationOutcome::Denied(denial) => {

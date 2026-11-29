@@ -19,7 +19,10 @@ impl WorthQueryApplicationHomeOpeningClosed {
     fn from_query_closed(closed: WorthQueryApplicationHomeClosed) -> Self {
         let (outcome, retired_query) = closed.into_parts();
         Self {
-            outcome: Some(outcome),
+            outcome: match outcome {
+                WorthQueryApplicationHomeCloseReport::Directory(outcome) => Some(outcome),
+                WorthQueryApplicationHomeCloseReport::Memory(_) => None,
+            },
             retired_query,
         }
     }

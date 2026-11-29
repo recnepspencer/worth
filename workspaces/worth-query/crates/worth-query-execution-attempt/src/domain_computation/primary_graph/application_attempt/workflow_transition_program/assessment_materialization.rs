@@ -1,4 +1,5 @@
 use super::*;
+use super::transition_publication::{self, TransitionEvidence, TransitionSettlement};
 use crate::domain_computation::primary_graph::application_attempt::check_request_live;
 
 impl<Schema, Operation, Input, Scope>
@@ -256,9 +257,6 @@ where
             retire_live_membership,
             allowance,
         );
-        let transition_identity = admitted.identity().to_owned();
-        let transition_identity_bytes = *admitted.identity_bytes();
-        let node_path = admitted.node_path().to_owned();
         let mut effects = Vec::new();
         visit_workflow_transition_facts(
             layout, &admitted,
@@ -271,41 +269,9 @@ where
             worth_query_declaration::facade::application_program::ApplicationWorkflowControlOutcome::Completed,
             None,
         )?;
-        let program = WorthQueryApplicationEffectProgram {
-            savepoint_transaction: None,
-            synchronous_outputs: Vec::new(),
-            authored_stages: Vec::new(),
-            producer_round_limits: crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::default_producer_round_bounds(),
-            content_attachments: Default::default(),
-            read_set: admitted.into_read_set(),
-            effects,
-            conditional_definition: None,
-            effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Platform,
-            persistent_names: Default::default(),
-            output_correspondence: Default::default(),
-            retain_output_demand_observation: false,
-            retain_client_observation: false,
-            producer_required_invariants: &[],
-            output_currentness_facts: Some(currentness),
-        };
-        Ok(PreparedWorkflowAdvance::Transition {
-            program,
-            program_revision,
-            transition_identity,
-            transition_identity_bytes,
-            transition_identity_locator: layout.transition.identity.clone(),
-            assessment_identity_locator: layout.assessment_evidence.identity.clone(),
-            instance: instance.entity_id(),
-            node_path,
-            assessment: None,
-            supporting_identity: None,
-            operation_receipt_identity: None,
-            progress_update: Some(progress_update),
-            terminal: false,
-            approval: None,
-            approval_identity: None,
-            approval_authentication: None,
-            replays: Default::default(),
-        })
+        Ok(transition_publication::finish(
+            admitted, layout, program_revision, effects, Some(currentness),
+            TransitionSettlement::Continue { progress: progress_update, evidence: TransitionEvidence::None },
+        ))
     }
 }

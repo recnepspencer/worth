@@ -32,6 +32,7 @@ pub mod evidence_join;
 pub mod navigation;
 pub mod publication;
 pub mod terminal;
+mod transition_publication;
 
 #[derive(Clone)]
 pub enum WorkflowTransitionRequestKind {

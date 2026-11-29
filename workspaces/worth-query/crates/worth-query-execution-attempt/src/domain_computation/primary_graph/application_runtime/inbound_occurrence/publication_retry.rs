@@ -35,7 +35,7 @@ impl Denial {
             | Denial::ForeignProductWorld
             | Denial::OriginalPublicationCommitMismatch
             | Denial::ProductAdmission
-            | Denial::TerminalIndexUnavailable => Retry::PublicationRetryRequired,
+            | Denial::TerminalIndexUnavailable | Denial::PublicationPermit => Retry::PublicationRetryRequired,
         }
     }
 }

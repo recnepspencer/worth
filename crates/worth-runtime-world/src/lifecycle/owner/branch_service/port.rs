@@ -7,6 +7,19 @@ where
     I: Copy + Ord + Send + Sync + 'static,
     T: Copy + Ord + Send + Sync + 'static,
 {
+    fn root_product_occurrence(&self) -> Option<ProductBranchIncarnation> {
+        self.state.branches.root_occurrence()
+    }
+
+    fn adopt_product_root(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        expected: &ProductBranchObservation,
+        candidate: &ProductBranchObservation,
+    ) -> Result<(), crate::lifecycle::ProductRootAdoptionDenial> {
+        RuntimeWorldOwnerRoot::adopt_product_root(self, request, expected, candidate)
+    }
+
     fn with_home_program_binding(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,

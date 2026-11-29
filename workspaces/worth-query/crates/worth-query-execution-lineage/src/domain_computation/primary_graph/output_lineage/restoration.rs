@@ -27,6 +27,21 @@ pub struct RestoredRecord {
 }
 
 impl WorthQueryApplicationOutputLineage {
+    fn restoration_source(
+        &self,
+        output_binding: TypeId,
+        runtime_authority: u64,
+        schema: ApplicationSchemaBindingIdentity,
+        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+    ) -> Option<SemanticSource> {
+        Some(SemanticSource {
+            runtime_authority,
+            schema,
+            scope,
+            output_binding: self.binding_identity(output_binding)?,
+        })
+    }
+
     /// The settlement identity of the checkpoint output that candidate
     /// selection recorded at `observation`.
     pub fn restored_settlement_identity(
@@ -38,12 +53,7 @@ impl WorthQueryApplicationOutputLineage {
         observation: &worth_runtime_world::facade::ProductBranchObservation,
         source_partition_identity: [u8; 32],
     ) -> Option<Arc<super::RecordedSettlementIdentity>> {
-        let source = SemanticSource {
-            runtime_authority,
-            schema,
-            scope,
-            output_binding: self.binding_identity(output_binding)?,
-        };
+        let source = self.restoration_source(output_binding, runtime_authority, schema, scope)?;
         let occurrence = observation.lifecycle_incarnation();
         let generation = observation.reference_generation().get();
         let slot = self.partition_index.at_generation(
@@ -147,12 +157,7 @@ impl WorthQueryApplicationOutputLineage {
         };
         self.invalidate_source_publication_coverage();
         let observed_source_facts = observed_source_facts.into();
-        let source = SemanticSource {
-            runtime_authority,
-            schema,
-            scope,
-            output_binding: self.binding_identity(output_binding)?,
-        };
+        let source = self.restoration_source(output_binding, runtime_authority, schema, scope)?;
         let occurrence = observation.lifecycle_incarnation();
         let generation_number = observation.reference_generation().get();
         let existing_slot = self.partition_index.at_generation(

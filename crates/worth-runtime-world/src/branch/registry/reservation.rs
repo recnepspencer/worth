@@ -311,7 +311,7 @@ impl ProductBranchRegistryReservation {
         state: &mut ProductBranchRegistryState,
         installed: &mut BranchInstallation<'_>,
     ) -> Result<(), ProductBranchRegistryDenial> {
-        if self.root && state.root.is_some() {
+        if self.root && self.registry.root_occurrence().is_some() {
             return Err(ProductBranchRegistryDenial::AlreadyInstalled);
         }
         if state.reserved_branches == 0 {
@@ -358,7 +358,7 @@ impl ProductBranchRegistryReservation {
         }
         state.reserved_names.remove(installed.name.as_str());
         if self.root {
-            state.root = Some(installed.branch.clone());
+            self.registry.install_root(installed.lifecycle, false);
         }
         #[cfg(test)]
         if self.installation.is_some() {

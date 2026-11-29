@@ -56,3 +56,5 @@ pub use types::{
     RemoteClientLimits, RemoteServerLimits, RemoteWatchId, RemoteWatchPollOutcome, ScopeAccess,
     ScopeAccessGrant, ScopeGrantId, MIN_MAX_FRAME_BYTES,
 };
+
+pub(crate) use home_ops::ScopeAccessSequence;

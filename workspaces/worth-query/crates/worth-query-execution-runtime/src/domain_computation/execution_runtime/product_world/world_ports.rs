@@ -12,9 +12,8 @@ pub struct WorthQueryProductWorldPorts {
     history_custody: RuntimeWorldHistoryCustodyPort,
     recovery: RuntimeWorldRecoveryPort,
     execution_authority: Option<Arc<worth_execution::ExecutionAuthority>>,
-    // Passive memory custody is cloned with every product runtime. Directory
-    // attachment supplies None; no operation dispatches through this keepalive.
-    _memory_world_keepalive: Option<Arc<RuntimeWorldOwner<(), (), (), (), ()>>>,
+    // The memory composition owns World here. Directory World is owned by Store.
+    memory_world: Option<Arc<RuntimeWorldOwner<(), (), (), (), ()>>>,
 }
 
 impl WorthQueryProductWorldPorts {
@@ -32,7 +31,7 @@ impl WorthQueryProductWorldPorts {
             history_custody: owner.history_custody_port(),
             recovery: owner.recovery_port(),
             execution_authority,
-            _memory_world_keepalive: Some(Arc::new(owner)),
+            memory_world: Some(Arc::new(owner)),
         }
     }
 
@@ -55,8 +54,45 @@ impl WorthQueryProductWorldPorts {
             history_custody,
             recovery,
             execution_authority,
-            _memory_world_keepalive: None,
+            memory_world: None,
         })
+    }
+
+    #[doc(hidden)]
+    pub fn preflight_memory_close(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Option<Result<(), RuntimeWorldServiceDenial<RuntimeWorldCloseDenial>>> {
+        let owner = self.memory_world.as_ref()?;
+        Some(
+            owner
+                .try_preflight_close_admission(request)
+                .map_err(RuntimeWorldServiceDenial::Denied),
+        )
+    }
+
+    #[doc(hidden)]
+    pub fn begin_memory_close(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Option<Result<(), RuntimeWorldServiceDenial<RuntimeWorldCloseDenial>>> {
+        let owner = self.memory_world.as_ref()?;
+        Some(
+            owner
+                .try_prepare_close_admission(request)
+                .map(|admission| admission.begin())
+                .map_err(RuntimeWorldServiceDenial::Denied),
+        )
+    }
+
+    #[doc(hidden)]
+    pub fn close_memory_world(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Option<Result<RuntimeWorldCloseReport, RuntimeWorldServiceDenial<RuntimeWorldCloseDenial>>>
+    {
+        let owner = self.memory_world.as_ref()?;
+        Some(owner.lifecycle_port().close(request, owner))
     }
 
     pub fn owner_identity(&self) -> RuntimeWorldOwnerIdentity {

@@ -243,12 +243,12 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         Ok(WorthQueryPreviewFork::new(label, mode, expected))
     }
 
-    /// Atomically adopts a preview fork as this Home instance's active head if
+    /// Atomically adopts a preview fork as the World's root if
     /// and only if the source head has not moved since the preview was forked.
     ///
     /// On success returns the previous active branch; subsequent
     /// [`Self::session`] calls target the adopted branch. Reopening a Directory
-    /// Home begins on the durable root product branch. On refusal returns the
+    /// Home starts on the acknowledged adopted branch. On refusal returns the
     /// preview fork intact alongside the exact adoption denial (check
     /// [`WorthQueryPreviewAdoptDenial::is_stale_head`]).
     pub fn adopt_preview<'home>(
@@ -273,11 +273,11 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
             .primary_graph()
             .with_application_completion(&scope, |phase| {
                 let candidate = slot.take().expect("advancement runs once");
-                let mut head = self
-                    .active_head
+                let _root_change = self
+                    .root_change
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                candidate.adopt(&mut head, &phase)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                candidate.adopt_product_root(&phase)
             },
         );
         match result {
@@ -316,11 +316,11 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         &self,
         branch: WorthQueryProductBranch,
     ) -> Result<WorthQueryProductBranchCloseReceipt, WorthQueryPreviewDiscardDenial> {
-        let head = self
-            .active_head
+        let _root_change = self
+            .root_change
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if *head == branch {
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.active_branch() == branch {
             return Err(WorthQueryPreviewDiscardDenial::ActiveBranchProtected);
         }
         let scope = fresh_preview_scope(self.primary_graph().runtime_clock().admission_clock());
@@ -333,7 +333,6 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
                     .map_err(WorthQueryPreviewDiscardDenial::Close)
             })
             .map_err(WorthQueryPreviewDiscardDenial::Advancement)?;
-        drop(head);
         result
     }
 }

@@ -1,4 +1,5 @@
 use crate::domain_computation::primary_graph::application_attempt::check_request_live;
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use worth_query_declaration::facade::{
     application_program::ApplicationWorkflowSpec,
     application_schema::{ApplicationOperationMarkerIdentity, ApplicationStructuredValueBinding},
@@ -43,7 +44,7 @@ where
         input_identity: [u8; 32],
         source_identity: Option<[u8; 32]>,
         mut captured: crate::domain_computation::primary_graph::WorkflowCapturedInputs,
-        clock: &crate::domain_computation::runtime_time::WorthQueryRuntimeClock,
+        time: &WorkflowPreparationTime,
     ) -> Result<
         PreparedWorkflowProposal<Schema, Operation, Input, Scope>,
         WorthQueryApplicationAttemptDenial,
@@ -108,7 +109,7 @@ where
             return Err(denial("workflow proposal instance is already settled"));
         };
         let allowance = observed.ensure_step_left()?;
-        self.bind_workflow_deadline(execution, clock, &layout, instance.entity_id())?;
+        self.bind_workflow_deadline(execution, time, &layout, instance.entity_id())?;
         let selection = select_proposal_transition(
             &compiled,
             instance.entity_id(),

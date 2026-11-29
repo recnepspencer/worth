@@ -113,7 +113,12 @@ fn every_primary_refusal_family_explains_itself_without_debug_structure() {
             true,
         ),
         (
-            &WorthQueryHomeRetirementStop::CloseIncomplete,
+            &WorthQueryHomeRetirementStop::Close {
+                phase: worth_query_host::facade::WorthQueryApplicationHomeClosePhase::WorldAdmission,
+                cause: worth_query_host::facade::WorthQueryHomeRetirementDenialCause::World(
+                    std::sync::Arc::new(worth_query_host::facade::ApplicationHomeCloseDenial::WorldCompositionRetained),
+                ),
+            },
             Category::Unavailable,
             true,
         ),

@@ -6,6 +6,7 @@
 //! instance started on another branch. It ends only that copy, on the fork;
 //! the instance on its own branch is untouched.
 use crate::domain_computation::primary_graph::application_attempt::check_request_live;
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 
 pub mod lineage;
@@ -22,9 +23,7 @@ use worth_query_installation::facade::{
 use worth_relational::facade::identity::{EntityId, RelationId};
 use worth_relational::facade::transactions::EntityReference;
 
-use super::super::workflow_deadline::{
-    definition_deadline, ensure_before, instance_deadline, start_deadline,
-};
+use super::super::workflow_deadline::{definition_deadline, instance_deadline};
 use super::super::workflow_instance_observation::instance_binding::fence_owner_custody;
 use super::super::{
     PublishedWorkflowDefinitionRef, WorthQueryApplicationAttemptDenial,
@@ -46,7 +45,6 @@ use crate::domain_computation::primary_graph::workflow::{
     },
     schema::WorthQueryWorkflowLayout,
 };
-use crate::domain_computation::runtime_time::WorthQueryRuntimeClock;
 use lineage::successor_identity;
 pub mod successor;
 use successor::successor_effects;
@@ -72,7 +70,7 @@ where
         target: PublishedWorkflowDefinitionRef,
         resume_at: &str,
         start_key_identity: [u8; 32],
-        clock: &WorthQueryRuntimeClock,
+        time: &WorkflowPreparationTime,
     ) -> Result<
         PreparedWorkflowInstanceStart<Schema, Operation, Input, Scope>,
         WorthQueryApplicationAttemptDenial,
@@ -247,10 +245,9 @@ where
                 };
                 // A successor cannot outrun its source's deadline, and never
                 // begins once that deadline has passed.
-                if let Some(deadline) = inherited_deadline {
-                    ensure_before(clock, deadline)?;
-                }
-                source_deadline = inherited_deadline;
+                source_deadline = inherited_deadline
+                    .map(|deadline| time.admit_deadline(deadline))
+                    .transpose()?;
                 let settled = observed
                     .transitions
                     .iter()
@@ -268,7 +265,7 @@ where
                 let carry = WorkflowLineageCarry {
                     inherited_steps: observed.lineage_steps(),
                     inherited_evidence_bytes: observed.lineage_evidence_bytes(),
-                    deadline: start_deadline(clock, inherited_deadline, declared_deadline)?,
+                    deadline: time.start_deadline(inherited_deadline, declared_deadline)?,
                 };
                 facts.extend(observed.facts);
                 let start_revision = self.lease.handle().with_runtime(execution, |runtime|
@@ -305,23 +302,7 @@ where
             instance_identity_locator: layout.instance.identity.clone(),
             start_path: resumed.start_path().to_owned(),
             supersession: None,
-            program: WorthQueryApplicationEffectProgram {
-                savepoint_transaction: None,
-                synchronous_outputs: Vec::new(),
-            authored_stages: Vec::new(),
-            producer_round_limits: crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::default_producer_round_bounds(),
-                read_set: self,
-                effects,
-                conditional_definition: None,
-                effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Platform,
-                persistent_names: Default::default(),
-                output_correspondence: Default::default(),
-                retain_output_demand_observation: false,
-                retain_client_observation: false,
-                producer_required_invariants: &[],
-                output_currentness_facts: None,
-            content_attachments: Default::default(),
-            },
+            program: WorthQueryApplicationEffectProgram::workflow_effects(self, effects, None),
         })
     }
 }

@@ -188,7 +188,7 @@ where
     if let Err(outcome) = validate_elevation_currentness(application, elevation_currentness) {
         return terminal(outcome);
     }
-    if let Err(outcome) = validate_workflow_deadline(application, workflow_deadline) {
+    if let Err(outcome) = validate_workflow_deadline(workflow_deadline) {
         return terminal(outcome);
     }
     let (lease, effect_routes, content_attachments) = match expand_signing_and_readmit_basis(

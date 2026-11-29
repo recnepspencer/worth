@@ -36,10 +36,13 @@ impl PendingProductHeadClose {
 impl ProductBranchRegistry {
     pub(crate) fn try_take_next_for_close(&self) -> Result<Option<PendingProductHeadClose>, ()> {
         let mut state = self.state.try_lock().map_err(|_| ())?;
+        let root = self
+            .root_occurrence()
+            .and_then(|occurrence| state.lifecycles.get(&occurrence));
         let branch = state
             .entries
             .keys()
-            .find(|branch| state.root.as_ref() != Some(*branch))
+            .find(|branch| root != Some(*branch))
             .cloned();
         let Some(branch) = branch else {
             return Ok(None);
@@ -67,9 +70,9 @@ impl ProductBranchRegistry {
             .state
             .try_lock()
             .map_err(|_| crate::lifecycle::RuntimeWorldCloseDenial::Busy)?;
-        let cell = state
-            .root
-            .as_ref()
+        let cell = self
+            .root_occurrence()
+            .and_then(|occurrence| state.lifecycles.get(&occurrence))
             .and_then(|root| state.entries.get(root))
             .map(|entry| entry.cell.clone());
         drop(state);

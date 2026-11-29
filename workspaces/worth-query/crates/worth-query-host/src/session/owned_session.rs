@@ -68,7 +68,7 @@ struct OwnedRuntime<Schema, Program> {
     calls: OnceLock<CallWorker>,
 }
 
-impl<Schema, Program> OwnedRuntimeHold for OwnedRuntime<Schema, Program> {
+impl<Schema: 'static, Program: 'static> OwnedRuntimeHold for OwnedRuntime<Schema, Program> {
     fn release(&self) {
         drop(
             self.runtime
@@ -76,6 +76,25 @@ impl<Schema, Program> OwnedRuntimeHold for OwnedRuntime<Schema, Program> {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .take(),
         );
+    }
+
+    fn park_query_alias(&self) -> bool {
+        self.runtime
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+            .is_some()
+    }
+
+    fn restore_query_alias(&self, query: &dyn std::any::Any) {
+        if let Some(query) =
+            query.downcast_ref::<WorthQueryProgramApplicationRuntime<Schema, Program>>()
+        {
+            *self
+                .runtime
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(query.clone());
+        }
     }
 }
 

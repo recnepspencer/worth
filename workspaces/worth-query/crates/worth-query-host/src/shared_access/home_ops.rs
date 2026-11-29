@@ -1,7 +1,8 @@
 //! Owner-side capability grant, revocation, and remote hosting on `WorthQueryApplicationHome`.
 
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
@@ -37,8 +38,33 @@ use super::server::WorthQueryRemoteServer;
 use super::types::{CommittedGrantReceipt, ScopeAccess, ScopeAccessGrant, ScopeGrantId};
 
 const OWNER_OPERATION_DEADLINE_SECS: u64 = 30;
-static NEXT_GRANT_SEQUENCE: AtomicU64 = AtomicU64::new(1);
-static NEXT_REVOKE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
+#[derive(Default)]
+pub(crate) struct ScopeAccessSequence {
+    memory_namespace: Option<[u8; 16]>,
+    next: u64,
+}
+
+impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
+    fn next_scope_access_occurrence(&self) -> Result<([u8; 16], u64, u64), SharedAccessDenial> {
+        let mut sequence = self
+            .scope_access_sequence
+            .lock()
+            .map_err(|_| SharedAccessDenial::HostUnavailable)?;
+        let (namespace, incarnation) = match (self.home_identity(), self.home_incarnation()) {
+            (Some(home), Some(incarnation)) => (home.bytes(), incarnation.get()),
+            _ => {
+                let namespace = *sequence.memory_namespace.get_or_insert_with(memory_namespace);
+                (namespace, 0)
+            }
+        };
+        let next = sequence
+            .next
+            .checked_add(1)
+            .ok_or(SharedAccessDenial::HostUnavailable)?;
+        sequence.next = next;
+        Ok((namespace, incarnation, next))
+    }
+}
 
 impl<Schema, Program> WorthQueryApplicationHome<Schema, Program>
 where
@@ -73,19 +99,12 @@ where
         let scope_key = Program::scope_key(&scope);
         let home_identity = self.home_identity();
         let home_incarnation = self.home_incarnation();
-        let seq = NEXT_GRANT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let grant_id = derive_grant_id(
-            home_incarnation.map(|i| i.get()),
-            seq,
-            &scope_key,
-            &principal,
-        )?;
+        let (namespace, incarnation, seq) = self.next_scope_access_occurrence()?;
+        let grant_id = derive_grant_id(namespace, incarnation, seq, &scope_key, &principal)?;
         let (_cancel, request_scope) =
             owner_request_scope(self.primary_graph().runtime_clock().admission_clock());
-        let owner = Program::authenticate_owner(
-            self.runtime().runtime().installed_schema(),
-            &request_scope,
-        )?;
+        let owner =
+            Program::authenticate_owner(self.primary_graph().installed_schema(), &request_scope)?;
         let watch_ctx = RemoteWatchContext {
             grant_id: &grant_id,
             scope: &scope,
@@ -165,13 +184,18 @@ where
                 SourceExpectation = worth_query_declaration::facade::application_operation::NoApplicationMutationSource,
             >,
 {
-        let seq = NEXT_REVOKE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let (namespace, incarnation, seq) = self.next_scope_access_occurrence()?;
+        let mut operation = Sha256::new();
+        operation.update(b"worth.shared_access.revoke.v1\0");
+        operation.update(namespace);
+        operation.update(incarnation.to_be_bytes());
+        operation.update(seq.to_be_bytes());
+        let digest: [u8; 32] = operation.finalize().into();
+        let seq = u64::from_be_bytes(std::array::from_fn(|index| digest[index]));
         let (_cancel, request_scope) =
             owner_request_scope(self.primary_graph().runtime_clock().admission_clock());
-        let owner = Program::authenticate_owner(
-            self.runtime().runtime().installed_schema(),
-            &request_scope,
-        )?;
+        let owner =
+            Program::authenticate_owner(self.primary_graph().installed_schema(), &request_scope)?;
         let intent = Program::build_revoke_mutation_intent(grant_id)?;
         let key = Program::revoke_idempotency_key(grant_id, seq);
         let graph = self.primary_graph();
@@ -276,16 +300,28 @@ fn require_committed_changes<Denial, ResultVal>(
     }
 }
 
+// This is an opaque occurrence namespace for public IDs. It is never
+// a credential or a source of authorization.
+fn memory_namespace() -> [u8; 16] {
+    let mut namespace = [0; 16];
+    for (index, chunk) in namespace.chunks_exact_mut(8).enumerate() {
+        let seed = RandomState::new().hash_one(("worth.shared-access.memory", index));
+        chunk.copy_from_slice(&seed.to_be_bytes());
+    }
+    namespace
+}
+
 fn derive_grant_id(
-    incarnation: Option<u64>,
+    namespace: [u8; 16],
+    incarnation: u64,
     seq: u64,
     scope_key: &str,
     principal: &WorthQueryExternalPrincipalIdentity,
 ) -> Result<ScopeGrantId, SharedAccessDenial> {
-    let inc = incarnation.unwrap_or(0);
     let mut hasher = Sha256::new();
     hasher.update(b"worth.shared_access.grant_id.v1\0");
-    hasher.update(inc.to_be_bytes());
+    hasher.update(namespace);
+    hasher.update(incarnation.to_be_bytes());
     hasher.update(seq.to_be_bytes());
     hasher.update(scope_key.as_bytes());
     hasher.update(b"\0");
@@ -293,11 +329,14 @@ fn derive_grant_id(
     hasher.update(b"\0");
     hasher.update(principal.subject().as_bytes());
     let digest: [u8; 32] = hasher.finalize().into();
-    let short_hex = encode_hex_8(&digest[..8]);
-    ScopeGrantId::parse(format!("grant-{inc}-{seq}-{short_hex}"))
+    let fingerprint = encode_hex(&digest[..8]);
+    let namespace = encode_hex(&namespace);
+    ScopeGrantId::parse(format!(
+        "grant-{namespace}-{incarnation}-{seq}-{fingerprint}"
+    ))
 }
 
-fn encode_hex_8(bytes: &[u8]) -> String {
+fn encode_hex(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
     for &b in bytes {

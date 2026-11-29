@@ -1,5 +1,7 @@
 //! Exact selected-program and product observations shared by controls and local business actions.
+use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use super::*;
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use crate::domain_computation::primary_graph::{
     WorthQueryCompleteApplicationReadSet, WorthQueryProjectedApplicationMutation,
 };
@@ -97,6 +99,7 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
         O: ApplicationOperationMarkerIdentity<S> + 'static,
         Spec: ApplicationWorkflowSpec<Schema = S>,
     {
+        let admitted_time = WorkflowPreparationTime::from_admitted_at(admission.admitted_at());
         let read_set = self.prepare_transition_observation(execution, installed, admission)?;
         read_set
             .materialize_admitted_workflow_transition::<Spec>(
@@ -104,7 +107,7 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
                 installed,
                 instance,
                 request_kind,
-                &self.application().runtime.authorization_clock,
+                &admitted_time,
             )
             .map_err(WorkflowTransitionPreparationDenial::Attempt)
     }

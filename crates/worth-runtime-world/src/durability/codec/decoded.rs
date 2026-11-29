@@ -44,6 +44,13 @@ pub(in crate::durability) fn admit(
                 .ok_or(Denial::SizeLimit)?
         }
         7 | 8 => super::creation_name_extent::read(&mut read)?,
+        13 => {
+            let expected = read.branch_name_bytes()?;
+            read.take(3 * std::mem::size_of::<u64>())?;
+            expected
+                .checked_add(read.branch_name_bytes()?)
+                .ok_or(Denial::SizeLimit)?
+        }
         3 | 4 => {
             let association = read.branch_name_bytes()?;
             // attempt/incarnation, then reserved commit/custody.

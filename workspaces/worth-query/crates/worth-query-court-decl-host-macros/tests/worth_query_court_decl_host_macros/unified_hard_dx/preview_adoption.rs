@@ -88,6 +88,10 @@ fn preview_adoption_refuses_a_stale_head_and_persists_an_adopted_edit() {
             session.query(ReadTaskDetails { task: 1 }).unwrap()[0].state,
             "DONE"
         );
+        assert_eq!(
+            session.query(ReadTaskDetails { task: 3 }).unwrap()[0].due_date,
+            Some(CanonicalDate::parse_iso("2026-12-01").unwrap())
+        );
     }
     home.close_clean().unwrap();
     std::fs::remove_dir_all(path).unwrap();

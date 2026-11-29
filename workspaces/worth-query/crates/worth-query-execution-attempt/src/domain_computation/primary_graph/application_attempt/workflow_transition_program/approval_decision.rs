@@ -1,4 +1,5 @@
 use crate::domain_computation::primary_graph::application_attempt::check_request_live;
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use crate::domain_computation::primary_graph::application_installation::workflow_approval_authentication_intent;
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityMarkerIdentity,
@@ -49,7 +50,7 @@ where
         required: &RequiredWorkflowApproval,
         proposal: &super::super::PublishedWorkflowProposalRef,
         decision: WorkflowApprovalDecision,
-        clock: &crate::domain_computation::runtime_time::WorthQueryRuntimeClock,
+        time: &WorkflowPreparationTime,
     ) -> Result<
         PreparedWorkflowAdvance<Schema, Operation, Input, Scope>,
         WorthQueryApplicationAttemptDenial,
@@ -270,7 +271,7 @@ where
         // A decision recorded before the budget is spent or the deadline
         // passes still replays after it.
         let allowance = match observed.ensure_step_left().and_then(|allowance| {
-            self.bind_workflow_deadline(execution, clock, &layout, instance.entity_id())
+            self.bind_workflow_deadline(execution, time, &layout, instance.entity_id())
                 .map(|_| allowance)
         }) {
             Ok(allowance) => allowance,

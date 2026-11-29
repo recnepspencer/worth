@@ -28,7 +28,7 @@ impl WorldIdentityFrontiers {
     ) -> Result<(), RuntimeWorldIdentityExhaustion> {
         use RuntimeWorldIdentityFamily as Family;
         match record {
-            WorldRecord::Owner { .. } => Ok(()),
+            WorldRecord::Owner { .. } | WorldRecord::RootAdopted { .. } => Ok(()),
             WorldRecord::Branch {
                 head,
                 bootstrap,

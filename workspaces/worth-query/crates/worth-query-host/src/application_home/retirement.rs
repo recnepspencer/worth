@@ -16,24 +16,6 @@ use super::{
 /// A Home on its way to retirement: still open, or a close Native must
 /// continue. [`Self::try_retire`] returns the same retirement on refusal.
 ///
-/// ```
-/// use worth_query_host::facade::{WorthQueryHomeRetirement, WorthQueryHomeRetirementStop};
-/// fn retire<S, P>(mut retiring: WorthQueryHomeRetirement<S, P>) -> Result<(), WorthQueryHomeRetirementStop>
-/// where
-///     S: worth_query_host::facade::declaration::application_schema::ApplicationSchema,
-///     P: 'static,
-/// {
-///     let policy = worth_query_host::facade::DEFAULT_HOST_EXECUTION_POLICY;
-///     for _ in 0..3 {
-///         match retiring.try_retire(policy) {
-///             Ok(()) => return Ok(()),
-///             Err((next, WorthQueryHomeRetirementStop::CloseIncomplete)) => retiring = next,
-///             Err((_, stop)) => return Err(stop),
-///         }
-///     }
-///     Err(WorthQueryHomeRetirementStop::CloseIncomplete)
-/// }
-/// ```
 #[must_use = "a retirement retains the Home until it closes"]
 pub enum WorthQueryHomeRetirement<Schema: ApplicationSchema, Program> {
     Open(Box<WorthQueryApplicationHome<Schema, Program>>),
@@ -48,8 +30,21 @@ pub enum WorthQueryHomeRetirementStop {
     Interrupted(
         worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption,
     ),
-    /// Native has not yet finished closing; retry the returned retirement.
-    CloseIncomplete,
+    Close {
+        phase: super::WorthQueryApplicationHomeClosePhase,
+        cause: WorthQueryHomeRetirementDenialCause,
+    },
+}
+
+/// The typed denial emitted by the owner of the stopped close phase.
+#[derive(Debug)]
+pub enum WorthQueryHomeRetirementDenialCause {
+    World(std::sync::Arc<worth_store_application::ApplicationHomeCloseDenial>),
+    Query(
+        std::sync::Arc<
+            worth_query_execution::facade::primary_graph::WorthQueryHomeRetirementDenial,
+        >,
+    ),
 }
 
 impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Schema, Program> {
@@ -103,10 +98,8 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryHomeRetirement<Schem
     fn continuing(
         closing: WorthQueryApplicationHomeCloseRefused<Schema, Program>,
     ) -> (Self, WorthQueryHomeRetirementStop) {
-        (
-            Self::Closing(Box::new(closing)),
-            WorthQueryHomeRetirementStop::CloseIncomplete,
-        )
+        let stop = closing.retirement_stop();
+        (Self::Closing(Box::new(closing)), stop)
     }
 }
 

@@ -1,5 +1,6 @@
 //! Strict per-delivery re-admission, authority-watermark-bounded metered
 //! commit-batch polling, and footprint currentness verification.
+use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
@@ -75,8 +76,11 @@ where
         request: &WorthQueryRequestScope,
         mut observer: O,
     ) -> WorthQueryApplicationWholeResultLiveOutcome<Query, QueryResult> {
-        let phase_request = match phase.execution_request_for(&self.runtime.runtime.product_runtime)
-        {
+        let Some(loan) = self.runtime.lend() else {
+            return WorthQueryApplicationWholeResultLiveOutcome::Closed;
+        };
+        let runtime = &*loan;
+        let phase_request = match phase.execution_request_for(&runtime.runtime.product_runtime) {
             Ok(request) => request,
             Err(_) => {
                 return WorthQueryApplicationWholeResultLiveOutcome::AuthorizationDenied(Box::new(
@@ -94,24 +98,24 @@ where
             return outcome;
         }
         self.controls.replace_request(request.clone());
-        let watermark = match self.admit_head_and_authority(execution, principal) {
+        let watermark = match self.admit_head_and_authority(runtime, execution, principal) {
             Ok(watermark) => watermark,
             Err(outcome) => return outcome,
         };
         observer.on_stage(WholeResultLiveStageForTest::AfterInitialAuthorityBeforePoll);
-        self.poll_until_invalidated(execution, principal, request, watermark, observer)
+        self.poll_until_invalidated(runtime, execution, principal, request, watermark, observer)
     }
 
     pub(super) fn admit_head_and_authority(
         &mut self,
+        runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         execution: &ExecutionRequest<'_, '_>,
         principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
     ) -> Result<
         CompositeCommitIdentity,
         WorthQueryApplicationWholeResultLiveOutcome<Query, QueryResult>,
     > {
-        let current_branch = self
-            .runtime
+        let current_branch = runtime
             .runtime
             .product_runtime
             .admit_product_branch(&self.opening_branch)
@@ -126,7 +130,7 @@ where
             );
         }
         let watermark = current_branch.observation().selected_commit().clone();
-        self.admit_current_authority(execution, current_branch.read_lease(), principal)?;
+        self.admit_current_authority(runtime, execution, current_branch.read_lease(), principal)?;
         Ok(watermark)
     }
 
@@ -135,12 +139,12 @@ where
     /// admission at the new head so concurrent revocations fail closed immediately.
     pub(super) fn confirm_authority_at_head(
         &mut self,
+        runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         execution: &ExecutionRequest<'_, '_>,
         principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
         watermark: &mut CompositeCommitIdentity,
     ) -> Result<bool, WorthQueryApplicationWholeResultLiveOutcome<Query, QueryResult>> {
-        let current_branch = self
-            .runtime
+        let current_branch = runtime
             .runtime
             .product_runtime
             .admit_product_branch(&self.opening_branch)
@@ -159,19 +163,19 @@ where
             return Ok(false);
         }
         let next_watermark = current_commit.clone();
-        self.admit_current_authority(execution, current_branch.read_lease(), principal)?;
+        self.admit_current_authority(runtime, execution, current_branch.read_lease(), principal)?;
         *watermark = next_watermark;
         Ok(true)
     }
 
     fn admit_current_authority(
         &mut self,
+        runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         execution: &ExecutionRequest<'_, '_>,
         current_product: crate::basis::WorthQueryProductObservationLease,
         principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
     ) -> Result<(), WorthQueryApplicationWholeResultLiveOutcome<Query, QueryResult>> {
-        let application_basis = self
-            .runtime
+        let application_basis = runtime
             .retain_product_application_basis(execution, current_product.observation())
             .map_err(|cause| self.handle_basis_admission_denial(cause))?;
         let controls = WorthQueryApplicationQueryControls::product_live(
@@ -186,7 +190,7 @@ where
         );
         let mut plan = {
             let access = WorthQueryApplicationQueryAccessContext::new(principal, &self.scope);
-            match self.runtime.readmit_application_query_live(
+            match runtime.readmit_application_query_live(
                 execution,
                 &self.query,
                 &access,
@@ -198,12 +202,12 @@ where
                 Err(denial) => return Err(self.handle_admission_denial(denial)),
             }
         };
-        if let Err(denial) = refresh_governed_authorization(execution, &self.runtime, &mut plan) {
+        if let Err(denial) = refresh_governed_authorization(execution, runtime, &mut plan) {
             let _ = plan.basis.release();
             return Err(self.handle_read_denial(denial));
         }
         let (observed, _, read_proof) =
-            match execute_authorized_read(execution, &self.runtime, &plan, |_, _, _| {
+            match execute_authorized_read(execution, runtime, &plan, |_, _, _| {
                 Ok(
                     crate::domain_computation::provider_session::WorthQueryObservedGraphReadWork {
                         examined_candidates: 0,
@@ -238,6 +242,7 @@ where
 
     fn poll_until_invalidated<O: WholeResultStageObserver>(
         &mut self,
+        runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         execution: &ExecutionRequest<'_, '_>,
         principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
         request: &WorthQueryRequestScope,
@@ -253,7 +258,7 @@ where
                 let Some(subscription) = self.subscription.as_ref() else {
                     return WorthQueryApplicationWholeResultLiveOutcome::Closed;
                 };
-                self.runtime
+                runtime
                     .runtime
                     .primary_provider
                     .live_delivery_ref()
@@ -273,7 +278,7 @@ where
                             WorthQueryApplicationWholeResultLiveOutcome::Unavailable,
                         );
                     }
-                    watermark = match self.admit_head_and_authority(execution, principal) {
+                    watermark = match self.admit_head_and_authority(runtime, execution, principal) {
                         Ok(next) => next,
                         Err(outcome) => return outcome,
                     };
@@ -281,7 +286,12 @@ where
                 }
                 WorthQueryLiveBoundedPoll::Pending => {
                     observer.on_stage(WholeResultLiveStageForTest::AfterPollBeforePendingConfirm);
-                    match self.confirm_authority_at_head(execution, principal, &mut watermark) {
+                    match self.confirm_authority_at_head(
+                        runtime,
+                        execution,
+                        principal,
+                        &mut watermark,
+                    ) {
                         Ok(false) => {
                             return WorthQueryApplicationWholeResultLiveOutcome::Pending;
                         }
@@ -299,9 +309,12 @@ where
                 }
                 WorthQueryLiveBoundedPoll::Overflow { missed } => {
                     observer.on_stage(WholeResultLiveStageForTest::AfterPollBeforeOverflowConfirm);
-                    if let Err(outcome) =
-                        self.confirm_authority_at_head(execution, principal, &mut watermark)
-                    {
+                    if let Err(outcome) = self.confirm_authority_at_head(
+                        runtime,
+                        execution,
+                        principal,
+                        &mut watermark,
+                    ) {
                         return outcome;
                     }
                     return self.terminate_outcome(
@@ -327,17 +340,22 @@ where
                     .original_movement()
                     .and_then(|movement| movement.component_results().relational_commit_result())
             };
-            let status =
-                match self.verify_batch_footprint(execution, batch.product(), request, publication)
-                {
-                    Ok(status) => status,
-                    Err(outcome) => return outcome,
-                };
+            let status = match self.verify_batch_footprint(
+                runtime,
+                execution,
+                batch.product(),
+                request,
+                publication,
+            ) {
+                Ok(status) => status,
+                Err(outcome) => return outcome,
+            };
             if status == WholeResultFootprintStatus::Current {
                 self.acknowledge(&batch_cell);
                 continue;
             }
             return self.refresh_and_deliver(
+                runtime,
                 execution,
                 principal,
                 batch.publication().clone(),

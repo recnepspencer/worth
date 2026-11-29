@@ -17,7 +17,7 @@ pub fn append<E>(
     entries: &mut Vec<CanonicalBasisEntry>,
     prefix: &str,
     observation: &StructuralWalkObservation,
-    poll: &mut impl FnMut() -> Result<(), E>,
+    poll: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<(), E> {
     poll()?;
     kind(entries, prefix, "complete-live-structural-walk");
@@ -112,39 +112,10 @@ pub fn entries_checked<E>(
     observation: &StructuralWalkObservation,
     mut poll: impl FnMut() -> Result<(), E>,
 ) -> Result<Vec<CanonicalBasisEntry>, E> {
-    struct Locator<'a, E, F> {
-        text: String,
-        poll: &'a mut F,
-        error: Option<E>,
-    }
-    impl<E, F: FnMut() -> Result<(), E>> std::fmt::Write for Locator<'_, E, F> {
-        fn write_str(&mut self, text: &str) -> std::fmt::Result {
-            if let Err(error) = (self.poll)() {
-                self.error = Some(error);
-                return Err(std::fmt::Error);
-            }
-            self.text.push_str(text);
-            Ok(())
-        }
-    }
-    let mut locator = Locator {
-        text: String::new(),
-        poll: &mut poll,
-        error: None,
-    };
-    if observation.key().write_locator(&mut locator).is_err() {
-        return Err(locator
-            .error
-            .expect("the String locator writer refuses only its liveness callback"));
-    }
-    let mut entries = Vec::new();
-    let prefix = format!("fact.{index}");
-    push(
-        &mut entries,
-        format!("{prefix}.locator"),
-        CanonicalBasisEntryKind::Locator,
-        text(locator.text),
-    );
-    append(&mut entries, &prefix, observation, &mut poll)?;
-    Ok(entries)
+    super::checked_locator::encode(
+        index,
+        &mut poll,
+        |mut writer| observation.key().write_locator(&mut writer),
+        |entries, prefix, poll| append(entries, prefix, observation, poll),
+    )
 }

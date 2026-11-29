@@ -33,7 +33,8 @@ use crate::domain_computation::primary_graph::output_reuse::{
 };
 use crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation;
 use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationObservedFact as Fact, WorthQueryPrimaryGraphLayout,
+    WorthQueryApplicationObservedFact as Fact, WorthQueryPrimaryGraphApplicationRuntime,
+    WorthQueryPrimaryGraphLayout,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -308,6 +309,7 @@ where
 {
     pub(super) fn verify_batch_footprint(
         &mut self,
+        runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         execution: &ExecutionRequest<'_, '_>,
         product: &crate::basis::WorthQueryProductObservationLease,
         request: &WorthQueryRequestScope,
@@ -316,8 +318,7 @@ where
         WholeResultFootprintStatus,
         WorthQueryApplicationWholeResultLiveOutcome<Query, QueryResult>,
     > {
-        let basis = self
-            .runtime
+        let basis = runtime
             .retain_product_application_basis(execution, product.observation())
             .map_err(|cause| self.handle_basis_admission_denial(cause))?;
         let status = {
@@ -325,7 +326,7 @@ where
                 let _ = basis.release();
                 return Err(WorthQueryApplicationWholeResultLiveOutcome::Closed);
             };
-            self.runtime
+            runtime
                 .runtime
                 .primary_provider
                 .graph_ref()

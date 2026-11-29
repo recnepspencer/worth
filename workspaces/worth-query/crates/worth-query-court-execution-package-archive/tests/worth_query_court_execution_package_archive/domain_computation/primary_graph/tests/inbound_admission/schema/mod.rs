@@ -151,6 +151,10 @@ impl InboundTestSchema {
     }
 }
 pub struct Contracts;
+impl OperationRequiresAbility<NotifyOperation> for Contracts {}
+impl OperationRequiresAbility<OtherNotifyOperation> for Contracts {}
+impl OperationRequiresAbility<WideNotifyOperation> for Contracts {}
+
 impl Registration<InboundTestSchema> for Contracts {
     fn register(
         schema: ApplicationSchemaDeclarationBuilder<InboundTestSchema>,
@@ -158,9 +162,26 @@ impl Registration<InboundTestSchema> for Contracts {
         ApplicationSchemaDeclarationBuilder<InboundTestSchema>,
         ApplicationSchemaDeclarationDenial,
     > {
+        let principal = entity(InboundModel, Principal);
+        let ability = ApplicationAbilityRef::<InboundTestSchema, Self, Target>::from_schema_identifiers(
+            "NotifyTarget",
+            <Target as Entity>::NAME,
+        );
+        let policy = ApplicationPolicyRef::<InboundTestSchema, Self>::from_schema_identifier(
+            "NotificationTargetPolicy",
+        );
         Ok({
             let schema = schema
                 .principal_binding(IdentityBinding::reference())
+                .ability(ability)
+                .policy(policy)
+                .ability_policy(
+                    ability,
+                    policy,
+                    [ApplicationAuthorizationPathBuilder::from_principal(principal)
+                        .forward(NotificationTarget::reference())
+                        .allow(Target::reference())],
+                )
                 .effect(NoticeEffect::reference())
                 .operation(
                     NotifyOperation::reference()
@@ -183,6 +204,7 @@ impl Registration<InboundTestSchema> for Contracts {
                         .finish(),
                 )
                 .operation_projection_work_budget(NotifyOperation::reference(), 8)
+                .operation_requires_ability(NotifyOperation::reference(), ability)
                 .operation_emit(NotifyOperation::reference(), NoticeEffect::reference())
                 .operation(
                     OtherNotifyOperation::reference()
@@ -205,6 +227,7 @@ impl Registration<InboundTestSchema> for Contracts {
                         .finish(),
                 )
                 .operation_projection_work_budget(OtherNotifyOperation::reference(), 8)
+                .operation_requires_ability(OtherNotifyOperation::reference(), ability)
                 .operation_emit(OtherNotifyOperation::reference(), NoticeEffect::reference());
             schema
                 .operation(
@@ -228,6 +251,7 @@ impl Registration<InboundTestSchema> for Contracts {
                         .finish(),
                 )
                 .operation_projection_work_budget(WideNotifyOperation::reference(), 8)
+                .operation_requires_ability(WideNotifyOperation::reference(), ability)
                 .operation_emit(WideNotifyOperation::reference(), NoticeEffect::reference())
         })
     }

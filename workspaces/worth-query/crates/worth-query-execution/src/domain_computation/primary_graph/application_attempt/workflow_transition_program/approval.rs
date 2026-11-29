@@ -1,4 +1,6 @@
 //! Selected-product workflow approval preparation using L6 workflow vocabulary.
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
+use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use super::*;
 use worth_query_execution_attempt::facade::ports::CompleteReadSetWorkflowInternalPort as _;
 use worth_query_execution_attempt::facade::ports::ProjectedReadSetInternalPort as _;
@@ -63,6 +65,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
             )
             .map_err(WorkflowTransitionPreparationDenial::Projection)?
             .into_parts();
+        let admitted_time = WorkflowPreparationTime::from_admitted_at(admission.admitted_at());
         let read_set = self
             .application()
             .begin_projected_application_read_attempt_with_request(
@@ -96,7 +99,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
                 required,
                 proposal,
                 decision,
-                &self.application().inner.runtime.authorization_clock_ref(),
+                &admitted_time,
             )
             .map_err(WorkflowTransitionPreparationDenial::Attempt)
     }

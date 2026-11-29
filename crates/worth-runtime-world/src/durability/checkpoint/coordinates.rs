@@ -24,6 +24,9 @@ impl WorldCheckpointImage {
                 request,
             )?;
         }
+        for (position, (_, digest)) in &self.root_adoptions {
+            insert(&mut branches, *position, *digest, request)?;
+        }
         validate(&branches, &coverage.branches, request)?;
         let mut custody = ExecutionOrderedMap::default();
         for open in self.opens.values() {

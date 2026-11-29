@@ -1,4 +1,5 @@
 //! Sealed authority for creating a subject and enrolling it in one publication.
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use super::super::{
     WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationObservedFact,
@@ -164,7 +165,7 @@ where
             Schema,
             Binding,
         >,
-        clock: &crate::domain_computation::runtime_time::WorthQueryRuntimeClock,
+        time: &WorkflowPreparationTime,
     ) -> Result<RequiredWorkflowBirth, WorthQueryApplicationAttemptDenial>
     where
         Binding: ApplicationMutationBinding<Schema, Operation = Operation, Input = Input>,
@@ -179,8 +180,7 @@ where
             .birth_capability_identity_bytes::<Binding, Role>()
             .copied()
             .ok_or_else(|| mismatch("creator enrollment is not installed"))?;
-        if self.admission.installed_capability_identity() != Some(capability)
-            || self.admission.governed_input_identity() != Some(identities.input_identity())
+        if !self.admits_enrollment_input(capability, identities.input_identity())
             || published.branch() != self.lease.product().product_branch()
         {
             return Err(mismatch(
@@ -188,7 +188,7 @@ where
             ));
         }
         let (compiled, carry, _) =
-            self.observe_workflow_start_basis(execution, installed, published, clock)?;
+            self.observe_workflow_start_basis(execution, installed, published, time)?;
         let (instance_identity, identity) = super::intent_identity::birth_identity(
             &compiled,
             self.admission.scope_entity_id(),

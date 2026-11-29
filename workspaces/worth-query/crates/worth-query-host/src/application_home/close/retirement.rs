@@ -21,12 +21,20 @@ pub(super) fn advance<Schema: ApplicationSchema, Program: 'static>(
         Ok(Ok(())) => {}
         Ok(Err(cause)) => {
             return Err(WorthQueryApplicationHomeCloseRefused::from_custody(
-                CloseCustody::MaintenanceRetirement { query, home, cause },
+                CloseCustody::MaintenanceRetirement {
+                    query,
+                    home,
+                    cause: cause.into(),
+                },
             ))
         }
         Err(cause) => {
             return Err(WorthQueryApplicationHomeCloseRefused::from_custody(
-                CloseCustody::QueryRetirement { query, home, cause },
+                CloseCustody::QueryRetirement {
+                    query,
+                    home,
+                    cause: cause.into(),
+                },
             ))
         }
     }
@@ -40,7 +48,11 @@ pub(super) fn advance<Schema: ApplicationSchema, Program: 'static>(
             }
             Err((query, cause)) => {
                 return Err(WorthQueryApplicationHomeCloseRefused::from_custody(
-                    CloseCustody::QueryRetirement { query, home, cause },
+                    CloseCustody::QueryRetirement {
+                        query,
+                        home,
+                        cause: cause.into(),
+                    },
                 ))
             }
         }

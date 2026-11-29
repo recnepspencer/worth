@@ -140,7 +140,13 @@ impl WorthQueryProductRuntime {
 
     /// Query token for the installed root product occurrence.
     pub fn root_product_branch(&self) -> crate::basis::WorthQueryProductBranch {
-        crate::basis::WorthQueryProductBranch::from_occurrence(self.fields().default_occurrence)
+        let fields = self.fields();
+        let occurrence = fields
+            .owner
+            .branch_port()
+            .root_product_occurrence()
+            .unwrap_or(fields.default_occurrence);
+        crate::basis::WorthQueryProductBranch::from_occurrence(occurrence)
     }
 
     #[doc(hidden)]

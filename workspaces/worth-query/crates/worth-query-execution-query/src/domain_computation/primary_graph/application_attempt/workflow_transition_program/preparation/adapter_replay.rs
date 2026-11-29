@@ -1,9 +1,8 @@
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use crate::domain_computation::primary_graph::application_attempt::workflow_transition_program::assessment::replay::PreparedWorkflowAdvanceAssessmentReplayExt as _;
 use crate::domain_computation::primary_graph::application_attempt::workflow_transition_program::publication::transition_replay::PreparedWorkflowAdvanceTransitionReplayExt as _;
 use crate::domain_computation::primary_graph::application_attempt::workflow_transition_program::publication::transition_replay::condition::PreparedWorkflowAdvanceConditionReplayExt as _;
 use super::*;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use crate::domain_computation::primary_graph::application_attempt::workflow_phase;
 
 impl WorthQueryWorkflowAdvanceAdapter {
     pub fn requested_instance<Schema, Operation, Input, Scope>(
@@ -36,10 +35,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
     {
         let runtime = runtime.runtime_inner();
 
-        let phase_request = match phase.execution_request_for(&runtime.runtime.product_runtime) {
-            Ok(request) => request,
-            Err(_) => return Err(crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenial::new(crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "workflow-phase"))),
-        };
+        let phase_request = workflow_phase::request(phase, runtime, workflow_phase::replay_denial)?;
         let execution = &phase_request;
 
         prepared.resolve_assessment_replay(
@@ -81,10 +77,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
     {
         let runtime = runtime.runtime_inner();
 
-        let phase_request = match phase.execution_request_for(&runtime.runtime.product_runtime) {
-            Ok(request) => request,
-            Err(_) => return Err(crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenial::new(crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "workflow-phase"))),
-        };
+        let phase_request = workflow_phase::request(phase, runtime, workflow_phase::replay_denial)?;
         let execution = &phase_request;
 
         prepared.resolve_condition_replay(execution, runtime, required, sources, idempotency)
@@ -114,10 +107,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
     {
         let runtime = runtime.runtime_inner();
 
-        let phase_request = match phase.execution_request_for(&runtime.runtime.product_runtime) {
-            Ok(request) => request,
-            Err(_) => return Err(crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenial::new(crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "workflow-phase"))),
-        };
+        let phase_request = workflow_phase::request(phase, runtime, workflow_phase::replay_denial)?;
         let execution = &phase_request;
 
         prepared.resolve_operation_replay::<Binding>(

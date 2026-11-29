@@ -59,6 +59,36 @@ pub struct WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope> {
 impl<Schema, Operation, Input, Scope>
     WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>
 {
+    pub(in crate::domain_computation::primary_graph::application_attempt) fn workflow_effects(
+        read_set: WorthQueryCompleteApplicationReadSet<
+            Schema,
+            Operation,
+            Input,
+            Scope,
+            WorthQueryProjectedApplicationMutation,
+        >,
+        effects: Vec<WorthQueryApplicationRealizedEffect>,
+        output_currentness_facts: Option<super::super::OutputCurrentnessFacts>,
+    ) -> Self {
+        Self {
+            savepoint_transaction: None,
+            synchronous_outputs: Vec::new(),
+            authored_stages: Vec::new(),
+            producer_round_limits: crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::default_producer_round_bounds(),
+            read_set,
+            effects,
+            conditional_definition: None,
+            effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Platform,
+            persistent_names: Default::default(),
+            output_correspondence: Default::default(),
+            retain_output_demand_observation: false,
+            retain_client_observation: false,
+            producer_required_invariants: &[],
+            output_currentness_facts,
+            content_attachments: Default::default(),
+        }
+    }
+
     /// Original host controls, carried as facts rather than execution custody.
     pub fn request_scope(
         &self,

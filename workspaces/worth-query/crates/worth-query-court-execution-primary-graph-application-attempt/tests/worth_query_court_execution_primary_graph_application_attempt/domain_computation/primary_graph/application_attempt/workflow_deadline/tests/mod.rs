@@ -1,11 +1,9 @@
 use std::time::Duration;
 
+use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
+use worth_query_execution::court_doors_for_test::domain_computation::runtime_time::time_basis::WorthQueryRuntimeClock;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationAttemptDenial;
-    use worth_query_execution::facade::domain_computation::WorthQueryApplicationAttemptDenialKind;
-    use worth_query_execution::court_doors_for_test::domain_computation::runtime_time::time_basis::WorthQueryRuntimeClock;
-    use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::workflow_deadline::ensure_before;
-
-use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::workflow_deadline::start_deadline;
+use worth_query_execution::facade::domain_computation::WorthQueryApplicationAttemptDenialKind;
 
 pub fn clock(now: Option<u64>) -> WorthQueryRuntimeClock {
     let source = std::sync::Arc::new(worth_execution::time::ControlledTime::at_unix_nanos(
@@ -26,9 +24,11 @@ pub fn kind<Value>(
 #[test]
 fn a_deadline_bounds_steps_strictly_before_it() {
     let clock = clock(Some(10_000));
-    assert!(ensure_before(&clock, 10_001).is_ok());
+    assert!(WorkflowPreparationTime::from_admitted_at(clock.admission_timestamp())
+        .admit_deadline(10_001)
+        .is_ok());
     assert_eq!(
-        kind(ensure_before(&clock, 10_000)),
+        kind(WorkflowPreparationTime::from_admitted_at(clock.admission_timestamp()).admit_deadline(10_000)),
         Some(WorthQueryApplicationAttemptDenialKind::WorkflowInstanceDeadlineElapsed),
     );
 }
@@ -37,23 +37,38 @@ fn a_deadline_bounds_steps_strictly_before_it() {
 fn a_start_keeps_the_earlier_of_its_inherited_and_declared_deadline() {
     let clock = clock(Some(10_000));
     assert_eq!(
-        start_deadline(&clock, None, Some(500)).ok(),
+        WorkflowPreparationTime::from_admitted_at(clock.admission_timestamp())
+            .start_deadline(None, Some(500))
+            .ok()
+            .map(|deadline| deadline.map(|value| value.expires_at())),
         Some(Some(10_500))
     );
     assert_eq!(
-        start_deadline(&clock, Some(10_200), Some(500)).ok(),
+        WorkflowPreparationTime::from_admitted_at(clock.admission_timestamp())
+            .start_deadline(Some(10_200), Some(500))
+            .ok()
+            .map(|deadline| deadline.map(|value| value.expires_at())),
         Some(Some(10_200)),
     );
     assert_eq!(
-        start_deadline(&clock, Some(20_000), Some(500)).ok(),
+        WorkflowPreparationTime::from_admitted_at(clock.admission_timestamp())
+            .start_deadline(Some(20_000), Some(500))
+            .ok()
+            .map(|deadline| deadline.map(|value| value.expires_at())),
         Some(Some(10_500)),
     );
     assert_eq!(
-        start_deadline(&clock, Some(10_200), None).ok(),
+        WorkflowPreparationTime::from_admitted_at(clock.admission_timestamp())
+            .start_deadline(Some(10_200), None)
+            .ok()
+            .map(|deadline| deadline.map(|value| value.expires_at())),
         Some(Some(10_200))
     );
     assert_eq!(
-        start_deadline(&clock, None, Some(u64::MAX)).ok(),
+        WorkflowPreparationTime::from_admitted_at(clock.admission_timestamp())
+            .start_deadline(None, Some(u64::MAX))
+            .ok()
+            .map(|deadline| deadline.map(|value| value.expires_at())),
         Some(Some(u64::MAX)),
     );
 }
@@ -62,16 +77,19 @@ fn a_start_keeps_the_earlier_of_its_inherited_and_declared_deadline() {
 fn an_unreadable_clock_cannot_bound_a_deadline() {
     let clock = clock(None);
     assert_eq!(
-        kind(ensure_before(&clock, 10_000)),
+        kind(WorkflowPreparationTime::from_admitted_at(clock.admission_timestamp()).admit_deadline(10_000)),
         Some(WorthQueryApplicationAttemptDenialKind::WorkflowTrustedTimeUnavailable),
     );
     assert_eq!(
-        kind(start_deadline(&clock, None, Some(500))),
+        kind(WorkflowPreparationTime::from_admitted_at(clock.admission_timestamp()).start_deadline(None, Some(500))),
         Some(WorthQueryApplicationAttemptDenialKind::WorkflowTrustedTimeUnavailable),
     );
     assert_eq!(
-        start_deadline(&clock, Some(10_200), None).ok(),
-        Some(Some(10_200)),
-        "a definition declaring no deadline never reads the clock",
+        WorkflowPreparationTime::from_admitted_at(clock.admission_timestamp())
+            .start_deadline(None, None)
+            .ok()
+            .map(|deadline| deadline.map(|value| value.expires_at())),
+        Some(None),
+        "an unavailable clock does not deny an unbounded instance",
     );
 }

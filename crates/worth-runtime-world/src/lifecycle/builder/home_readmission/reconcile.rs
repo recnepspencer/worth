@@ -11,6 +11,8 @@ use worth_foundational::facade::{
 };
 use worth_relational::facade::durability::RecoveredRelationalRuntimeAuthority;
 mod creation;
+mod root_selection;
+use root_selection::install_adopted_root;
 mod horizon;
 #[cfg(test)]
 pub(crate) use horizon::require_retained_native_predecessor;
@@ -275,6 +277,7 @@ where
                 | WorldRecord::CreationIntent(_)
                 | WorldRecord::CreationReleased { .. }
                 | WorldRecord::BranchRetired { .. }
+                | WorldRecord::RootAdopted { .. }
                 | WorldRecord::HistoryRetired { .. } => return Err(Denial::BranchLineage),
             };
             horizon
@@ -297,6 +300,7 @@ where
                 drop(retirement);
             }
         }
+        install_adopted_root(root, recovered)?;
         unpublished::install(
             root,
             binding,

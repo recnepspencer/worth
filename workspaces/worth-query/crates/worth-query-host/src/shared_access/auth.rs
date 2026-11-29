@@ -1,19 +1,15 @@
 //! Authenticated remote session credentials and single-pass WORTH principal admission.
 
 use std::collections::BTreeMap;
-use std::future::Future;
-use std::pin::Pin;
-use std::sync::Mutex;
-use std::task::{Context, Poll, Waker};
 use std::time::{Duration, UNIX_EPOCH};
 
 use worth_foundational::facade::{HomeIdentity, HomeIncarnation};
 use worth_query_admission::facade::authenticated_principal::{
-    admit_authentication_adapter, WorthQueryAuthenticatedExternalPrincipal,
-    WorthQueryAuthenticationAdapter, WorthQueryAuthenticationAdapterAdmission,
-    WorthQueryAuthenticationAdapterFailure, WorthQueryAuthenticationAdapterFailureKind,
-    WorthQueryAuthenticationAudience, WorthQueryAuthenticationFuture,
-    WorthQueryAuthenticationMethod, WorthQueryRequestScope, WorthQueryValidatedExternalPrincipal,
+    admit_synchronous_authentication_adapter, WorthQueryAdmittedAuthenticationAdapter,
+    WorthQueryAuthenticatedExternalPrincipal, WorthQueryAuthenticationAdapterAdmission,
+    WorthQueryAuthenticationAdapterFailure, WorthQueryAuthenticationAudience,
+    WorthQueryAuthenticationMethod, WorthQueryRequestScope,
+    WorthQuerySynchronousAuthenticationAdapter, WorthQueryValidatedExternalPrincipal,
 };
 use worth_query_declaration::facade::{
     application_schema::ApplicationSchema, authentication::WorthQueryExternalPrincipalIdentity,
@@ -241,35 +237,45 @@ impl std::fmt::Debug for RemoteAuthToken {
     }
 }
 
-/// Single-use WORTH admission adapter carrying a pre-verified principal with zero key cloning.
-struct PreValidatedTokenAdapter {
-    validated: Mutex<Option<WorthQueryValidatedExternalPrincipal>>,
-}
+/// Only the token verifier in this module can construct this credential.
+pub(super) struct VerifiedRemoteToken(WorthQueryValidatedExternalPrincipal);
 
-impl WorthQueryAuthenticationAdapter for PreValidatedTokenAdapter {
-    type Credential = ();
+pub(super) struct RemoteTokenAdapter;
+
+impl WorthQuerySynchronousAuthenticationAdapter for RemoteTokenAdapter {
+    type Credential<'a> = VerifiedRemoteToken;
 
     fn configuration_identity(&self) -> &str {
         "worth.query.host.shared_access.hmac_sha256.v1"
     }
 
-    fn validate<'a>(
-        &'a self,
-        _credential: Self::Credential,
-        _scope: &'a WorthQueryRequestScope,
-    ) -> WorthQueryAuthenticationFuture<'a> {
-        let result = self
-            .validated
-            .lock()
-            .ok()
-            .and_then(|mut guard| guard.take())
-            .ok_or_else(|| {
-                WorthQueryAuthenticationAdapterFailure::new(
-                    WorthQueryAuthenticationAdapterFailureKind::CredentialRejected,
-                )
-            });
-        Box::pin(std::future::ready(result))
+    fn validate(
+        &self,
+        credential: VerifiedRemoteToken,
+        _scope: &WorthQueryRequestScope,
+    ) -> Result<WorthQueryValidatedExternalPrincipal, WorthQueryAuthenticationAdapterFailure> {
+        Ok(credential.0)
     }
+}
+
+pub(super) type AdmittedRemoteTokenAdapter<Schema> =
+    WorthQueryAdmittedAuthenticationAdapter<Schema, RemoteTokenAdapter>;
+
+pub(super) fn admit_remote_token_adapter<Schema: ApplicationSchema>(
+    schema: &WorthQueryInstalledApplicationSchema<Schema>,
+    config: &RemoteAuthConfig,
+    clock: &worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
+) -> Result<AdmittedRemoteTokenAdapter<Schema>, SharedAccessDenial> {
+    admit_synchronous_authentication_adapter(
+        schema,
+        WorthQueryAuthenticationAdapterAdmission::new(
+            config.audience.clone(),
+            config.method.clone(),
+            clock.clone(),
+        ),
+        RemoteTokenAdapter,
+    )
+    .map_err(|_| SharedAccessDenial::InvalidAuthConfiguration)
 }
 
 pub(super) struct RemoteAuthTarget<'a> {
@@ -286,7 +292,7 @@ pub(super) struct AuthenticatedRemotePrincipal<Schema: ApplicationSchema> {
 /// Verifies `token` strictly once by borrowing key material without cloning,
 /// then mints a genuine WORTH external principal proof.
 pub(super) fn authenticate_remote_token<Schema: ApplicationSchema>(
-    schema: &WorthQueryInstalledApplicationSchema<Schema>,
+    adapter: &AdmittedRemoteTokenAdapter<Schema>,
     target: &RemoteAuthTarget<'_>,
     token: &RemoteAuthToken,
     request_scope: &WorthQueryRequestScope,
@@ -294,24 +300,11 @@ pub(super) fn authenticate_remote_token<Schema: ApplicationSchema>(
     let (validated, expires_at_unix_secs) =
         verify_token_single_pass(target, token, request_scope.clock().sampler())
             .map_err(SharedAccessDenial::AuthenticationRefused)?;
-    let adapter = PreValidatedTokenAdapter {
-        validated: Mutex::new(Some(validated)),
-    };
-    let admitted = admit_authentication_adapter(
-        schema,
-        WorthQueryAuthenticationAdapterAdmission::new(
-            target.config.audience.clone(),
-            target.config.method.clone(),
-            request_scope.clock().clone(),
-        ),
-        adapter,
-    )
-    .map_err(|_| {
-        SharedAccessDenial::AuthenticationRefused(AuthenticationRefusalReason::AdapterDenied)
-    })?;
-    let external = poll_ready_once(admitted.authenticate((), request_scope)).map_err(|_| {
-        SharedAccessDenial::AuthenticationRefused(AuthenticationRefusalReason::AdapterDenied)
-    })?;
+    let external = adapter
+        .authenticate_synchronously(VerifiedRemoteToken(validated), request_scope)
+        .map_err(|_| {
+            SharedAccessDenial::AuthenticationRefused(AuthenticationRefusalReason::AdapterDenied)
+        })?;
     Ok(AuthenticatedRemotePrincipal {
         external,
         expires_at_unix_secs,
@@ -361,16 +354,6 @@ fn verify_token_single_pass(
     )
     .map_err(|_| AuthenticationRefusalReason::MalformedToken)?;
     Ok((validated, token.body.expires_at_unix_secs))
-}
-
-fn poll_ready_once<F: Future>(future: F) -> F::Output {
-    let mut future = std::pin::pin!(future);
-    let waker = Waker::noop();
-    let mut context = Context::from_waker(waker);
-    match Pin::as_mut(&mut future).poll(&mut context) {
-        Poll::Ready(output) => output,
-        Poll::Pending => unreachable!("PreValidatedTokenAdapter resolves immediately"),
-    }
 }
 
 pub(super) fn current_unix_secs(

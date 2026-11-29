@@ -1,3 +1,5 @@
+use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityMarkerIdentity,
     application_program::ApplicationWorkflowSpec,
@@ -165,6 +167,7 @@ where
         Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
         Spec: ApplicationWorkflowSpec<Schema = Schema>,
     {
+        let admitted_time = WorkflowPreparationTime::from_admitted_at(admission.admitted_at());
         let read_set = self.prepare_transition_observation(execution, installed, admission)?;
         read_set
             .authorize_advance::<Capability, Spec>(installed)
@@ -175,7 +178,7 @@ where
                 installed,
                 instance,
                 request_kind,
-                &self.application().runtime.authorization_clock,
+                &admitted_time,
             )
             .map_err(WorkflowTransitionPreparationDenial::Attempt)
     }

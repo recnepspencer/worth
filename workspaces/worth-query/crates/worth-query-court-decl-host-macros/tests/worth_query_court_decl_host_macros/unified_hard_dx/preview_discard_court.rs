@@ -69,6 +69,56 @@ fn target_dx_3_memory_home_preview_discard_and_close_branch() {
     drop(home);
 }
 
+#[test]
+fn memory_home_closes_directly_and_after_a_query_admission_refusal() {
+    use worth_query_host::facade::{
+        WorthQueryApplicationHomeClosePhase, WorthQueryApplicationHomeCloseReport,
+        WorthQueryHomeClosePolicyRefused, WorthQueryHomeRetirementDenialCause,
+        WorthQueryHomeRetirementStop, DEFAULT_HOST_EXECUTION_POLICY,
+    };
+    let clock = WorthQueryAdmissionClock::system();
+    let policy = DEFAULT_HOST_EXECUTION_POLICY;
+    let home = open_memory(&clock);
+    let closed = home.close_with_policy(policy).expect("one Memory close");
+    assert!(matches!(
+        closed.outcome(),
+        WorthQueryApplicationHomeCloseReport::Memory(_)
+    ));
+    closed.reclaim();
+
+    let home = open_memory(&clock);
+    let blocker = home.runtime().clone();
+    let refusal = match home.close_with_policy(policy) {
+        Err(WorthQueryHomeClosePolicyRefused::Close(refusal)) => refusal,
+        _ => panic!("the external alias blocks Query close"),
+    };
+    drop(blocker);
+    refusal
+        .try_close_with_policy(policy)
+        .expect("one retry closes Memory")
+        .reclaim();
+
+    let home = open_memory(&clock);
+    let blocker = home.runtime().clone();
+    let Err((retirement, WorthQueryHomeRetirementStop::Close { phase, cause })) =
+        home.into_retirement().try_retire(policy)
+    else {
+        panic!("retirement must retain the exact Query admission stop");
+    };
+    assert_eq!(phase, WorthQueryApplicationHomeClosePhase::QueryAdmission);
+    let WorthQueryHomeRetirementDenialCause::Query(cause) = cause else {
+        panic!("the stopped owner is Query");
+    };
+    assert!(matches!(
+        *cause,
+        worth_query_host::facade::primary_graph::WorthQueryHomeRetirementDenial::Busy(
+            worth_query_host::facade::primary_graph::WorthQueryHomeRetirementOwner::ProgramRuntime
+        )
+    ));
+    drop(blocker);
+    assert!(retirement.try_retire(policy).is_ok());
+}
+
 fn open_memory(clock: &WorthQueryAdmissionClock) -> DaymarkHome {
     let build = ApplicationBuildIdentity::parse("5a5a5a5a-5a5a-5a5a-5a5a-5a5a5a5a5a5a").unwrap();
     WorthQueryApplicationHome::open_memory(
@@ -235,7 +285,7 @@ fn directory_preview_rejects_signal_forks_before_creating_components() {
         assert_eq!(session.snapshot().unwrap().selected_commit(), &original);
     }
     for mode in [PreviewMode::RelationalOnly, PreviewMode::ReadOverlay] {
-        let preview = session.fork_preview("durable", mode).unwrap();
+        let preview = home.fork_preview("durable", mode).unwrap();
         preview.discard(&home).unwrap();
     }
     drop(session);

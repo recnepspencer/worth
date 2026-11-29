@@ -151,3 +151,24 @@ fn stock_scope_grants_gate_remote_read_watch_and_revoke_across_restart() {
     home.close_clean().unwrap();
     std::fs::remove_dir_all(path).unwrap();
 }
+
+#[test]
+fn memory_home_grant_sequences_have_distinct_home_namespaces() {
+    let one = program::open_memory();
+    let two = program::open_memory();
+    let grant = |home: &BoardHome| {
+        home.grant_scope_access(PROJECT.to_owned(), identity(ALICE), ScopeAccess::ReadOnly)
+            .expect("each Home owns the same logical grant input")
+    };
+    let first = grant(&one);
+    let second = grant(&two);
+    let namespace = |id: &str| {
+        let parts: Vec<_> = id.split('-').collect();
+        assert_eq!(&parts[2..4], &["0", "1"]);
+        parts[1].to_owned()
+    };
+    assert_ne!(
+        namespace(first.id().as_str()),
+        namespace(second.id().as_str())
+    );
+}

@@ -1,4 +1,5 @@
 pub use super::WorthQueryProjectedApplicationMutation;
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowDeadline;
 use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
@@ -163,7 +164,7 @@ pub struct WorthQueryCompleteApplicationReadSet<
     pub(crate) signed_creation: Option<super::signed_creation::SignedCreationState<Schema>>,
     /// The Unix-epoch millisecond the workflow instance this attempt steps
     /// must commit before; the provider checks it again at commit.
-    pub(crate) workflow_deadline: Option<u64>,
+    pub(crate) workflow_deadline: Option<WorkflowDeadline>,
     /// A refusal for a new commit only: a retry of a recorded outcome replays.
     pub(crate) new_commit_refusal: Option<WorthQueryApplicationAttemptDenial>,
     pub(crate) _phase: PhantomData<fn() -> Phase>,

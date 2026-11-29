@@ -1,8 +1,8 @@
 //! A Home-only authored contribution; existing identity fixtures stay unchanged.
-use super::schema::{Account, AccountIdentity, HomeIdentitySchema, HomeRecords, IdentityBinding};
+use super::schema::{Account, AccountIdentity, AccountOwner, HomeIdentitySchema, HomeRecords, IdentityBinding, Principal};
 use super::{balance_query, native_mutation::*};
 use worth_query_decl::facade::application_schema::{
-    fragment::{FieldSelection, Registration},
+    fragment::{self, FieldSelection, Registration},
     *,
 };
 use worth_query_host::facade::{
@@ -24,6 +24,8 @@ impl ApplicationSchemaContribution<HomeIdentitySchema> for HomeNativeSurface {
         balance_query::AccountReadBinding,
     );
 }
+impl OperationRequiresAbility<SetBalance> for SetBalance {}
+
 impl Registration<HomeIdentitySchema> for SetBalance {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<HomeIdentitySchema>,
@@ -31,7 +33,23 @@ impl Registration<HomeIdentitySchema> for SetBalance {
         ApplicationSchemaDeclarationBuilder<HomeIdentitySchema>,
         ApplicationSchemaDeclarationDenial,
     > {
+        let principal = fragment::entity(HomeRecords, Principal);
+        let account = fragment::entity(HomeRecords, Account);
+        let ability = ApplicationAbilityRef::<HomeIdentitySchema, SetBalance, Account>::from_schema_identifiers(
+            "EditFixtureAccount",
+            account.name(),
+        );
+        let policy = ApplicationPolicyRef::<HomeIdentitySchema, SetBalance>::from_schema_identifier(
+            "FixtureAccountOwner",
+        );
         Ok(builder
+            .ability(ability)
+            .policy(policy)
+            .ability_policy(ability, policy, [
+                ApplicationAuthorizationPathBuilder::from_principal(principal)
+                    .forward(AccountOwner::reference())
+                    .allow(account)
+            ])
             .operation(
                 SetBalance::reference()
                     .definition()
@@ -40,6 +58,7 @@ impl Registration<HomeIdentitySchema> for SetBalance {
                     .finish(),
             )
             .operation_projection_work_budget(SetBalance::reference(), 4)
+            .operation_requires_ability(SetBalance::reference(), ability)
             .operation_read_field(
                 SetBalance::reference(),
                 FieldSelection::<HomeRecords, Account, AccountIdentity, String>::at(

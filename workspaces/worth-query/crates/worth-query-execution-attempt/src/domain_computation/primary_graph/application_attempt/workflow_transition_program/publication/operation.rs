@@ -1,3 +1,4 @@
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowDeadline;
 #[path = "operation/actor_origin.rs"]
 pub mod actor_origin;
 #[path = "operation/approval_denial.rs"]
@@ -99,7 +100,7 @@ pub struct WorkflowOperationAuthority {
     pub(crate) observation: WorthQueryProductBranchReadIdentity,
     pub(crate) facts: Arc<[WorthQueryApplicationObservedFact]>,
     /// The instance's deadline; the operation commits only before it.
-    pub(crate) deadline: Option<u64>,
+    pub(crate) deadline: Option<WorkflowDeadline>,
     pub(crate) settlement_basis:
         crate::domain_computation::primary_graph::workflow::instance::WorkflowOperationSettlementBasis,
     pub(crate) workflow_layout:
@@ -287,7 +288,7 @@ impl WorkflowOperationAuthority {
         }
     }
 
-    pub(crate) fn with_deadline(mut self, deadline: Option<u64>) -> Self {
+    pub(crate) fn with_deadline(mut self, deadline: Option<WorkflowDeadline>) -> Self {
         self.deadline = deadline;
         self
     }

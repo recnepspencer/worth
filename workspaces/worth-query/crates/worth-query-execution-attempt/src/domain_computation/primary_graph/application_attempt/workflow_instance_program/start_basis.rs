@@ -1,4 +1,5 @@
 //! Shared native definition, capacity and deadline admission for all fresh starts.
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use super::{
     check_request_live, denial, observe_adjacency, reconstruct_compiled_definition, supersession,
     ApplicationOperationMarkerIdentity, ApplicationSchema, ApplicationWorkflowSpec,
@@ -6,7 +7,7 @@ use super::{
     WorthQueryApplicationAdjacencyDirection, WorthQueryApplicationAttemptDenial,
     WorthQueryApplicationAttemptDenialKind, WorthQueryApplicationObservedFact,
     WorthQueryCompleteApplicationReadSet, WorthQueryInstalledApplicationWorkflowSpec,
-    WorthQueryProjectedApplicationMutation, WorthQueryRuntimeClock,
+    WorthQueryProjectedApplicationMutation,
 };
 use crate::domain_computation::primary_graph::workflow::definition::CompiledWorkflowDefinition;
 
@@ -27,7 +28,7 @@ where
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
         published: &PublishedWorkflowDefinitionRef,
-        clock: &WorthQueryRuntimeClock,
+        time: &WorkflowPreparationTime,
     ) -> Result<
         (
             CompiledWorkflowDefinition,
@@ -88,7 +89,7 @@ where
             installed,
             &compiled,
             compile_facts,
-            clock,
+            time,
         )?;
         Ok((compiled, carry, supersession))
     }
@@ -99,7 +100,7 @@ where
         installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
         compiled: &CompiledWorkflowDefinition,
         mut compile_facts: Vec<WorthQueryApplicationObservedFact>,
-        clock: &WorthQueryRuntimeClock,
+        time: &WorkflowPreparationTime,
     ) -> Result<WorkflowLineageCarry, WorthQueryApplicationAttemptDenial>
     where
         Spec: ApplicationWorkflowSpec<Schema = Schema>,
@@ -167,11 +168,7 @@ where
         let carry = WorkflowLineageCarry {
             inherited_steps: 0,
             inherited_evidence_bytes: 0,
-            deadline: super::super::workflow_deadline::start_deadline(
-                clock,
-                None,
-                declared_deadline,
-            )?,
+            deadline: time.start_deadline(None, declared_deadline)?,
         };
         Ok(carry)
     }

@@ -23,7 +23,7 @@ mod workflow;
 pub use checkpoint::WorthQueryApplicationHomeCheckpointDenial;
 pub use close::{
     WorthQueryApplicationHomeClosePhase, WorthQueryApplicationHomeCloseRefused,
-    WorthQueryApplicationHomeClosed,
+    WorthQueryApplicationHomeCloseReport, WorthQueryApplicationHomeClosed,
 };
 pub use close_policy::WorthQueryHomeClosePolicyRefused;
 pub use desktop_open::{
@@ -51,7 +51,8 @@ pub use refusal::{
 };
 pub use request::{WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest};
 pub use retirement::{
-    WorthQueryDirectoryOpenRetired, WorthQueryHomeRetirement, WorthQueryHomeRetirementStop,
+    WorthQueryDirectoryOpenRetired, WorthQueryHomeRetirement, WorthQueryHomeRetirementDenialCause,
+    WorthQueryHomeRetirementStop,
 };
 pub use runtime::{WorthQueryApplicationHome, WorthQueryHomeOpenDisposition};
 pub use transition::{

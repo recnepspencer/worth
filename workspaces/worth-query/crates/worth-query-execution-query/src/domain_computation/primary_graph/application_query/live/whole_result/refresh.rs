@@ -1,5 +1,6 @@
 //! Whole-result refresh execution, footprint re-capture, and post-refresh
 //! current-head authority confirmation before exposing a delivered snapshot.
+use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
@@ -42,6 +43,7 @@ where
     #[allow(clippy::too_many_arguments)]
     pub(super) fn refresh_and_deliver<O: WholeResultStageObserver>(
         &mut self,
+        runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         execution: &ExecutionRequest<'_, '_>,
         principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
         publication: WorthQueryCommittedProductPublication,
@@ -50,13 +52,11 @@ where
         mut watermark: CompositeCommitIdentity,
         mut observer: O,
     ) -> WorthQueryApplicationWholeResultLiveOutcome<Query, QueryResult> {
-        let application_basis = match self
-            .runtime
-            .retain_product_application_basis(execution, product.observation())
-        {
-            Ok(basis) => basis,
-            Err(cause) => return self.handle_basis_admission_denial(cause),
-        };
+        let application_basis =
+            match runtime.retain_product_application_basis(execution, product.observation()) {
+                Ok(basis) => basis,
+                Err(cause) => return self.handle_basis_admission_denial(cause),
+            };
         let access = WorthQueryApplicationQueryAccessContext::new(principal, &self.scope);
         let controls = WorthQueryApplicationQueryControls::product_live(
             product,
@@ -68,7 +68,7 @@ where
             &mut self.governance,
             crate::domain_computation::primary_graph::application_query::disclosure::WorthQueryApplicationQueryGovernance::Public,
         );
-        let mut plan = match self.runtime.readmit_application_query_live(
+        let mut plan = match runtime.readmit_application_query_live(
             execution,
             &self.query,
             &access,
@@ -79,15 +79,12 @@ where
             Ok(plan) => plan,
             Err(denial) => return self.handle_admission_denial(denial),
         };
-        if let Err(denial) = refresh_governed_authorization(execution, &self.runtime, &mut plan) {
+        if let Err(denial) = refresh_governed_authorization(execution, runtime, &mut plan) {
             let _ = plan.basis.release();
             return self.handle_read_denial(denial);
         }
-        let (raw, authorization_work, read_proof) = match execute_authorized_read(
-            execution,
-            &self.runtime,
-            &plan,
-            |runtime, graph, plan| {
+        let (raw, authorization_work, read_proof) =
+            match execute_authorized_read(execution, runtime, &plan, |runtime, graph, plan| {
                 let mut raw = read_bounded_root_rows(runtime, execution, graph, plan, None)?;
                 if QueryResult::PROJECTS_PERSISTENT_NAMES {
                     observe_persistent_names(
@@ -99,22 +96,21 @@ where
                     );
                 }
                 Ok(raw)
-            },
-        ) {
-            Ok(ok) => ok,
-            Err(denial) => {
-                let released = plan.basis.release().released();
-                if !released {
-                    return self.terminate_outcome(
-                        WorthQueryApplicationWholeResultLiveOutcome::Unavailable,
-                    );
+            }) {
+                Ok(ok) => ok,
+                Err(denial) => {
+                    let released = plan.basis.release().released();
+                    if !released {
+                        return self.terminate_outcome(
+                            WorthQueryApplicationWholeResultLiveOutcome::Unavailable,
+                        );
+                    }
+                    return self.handle_read_denial(denial);
                 }
-                return self.handle_read_denial(denial);
-            }
-        };
+            };
         let completed = match complete_one_shot(
             execution,
-            &self.runtime,
+            runtime,
             plan,
             raw,
             authorization_work,
@@ -123,12 +119,7 @@ where
             Ok(completed) => completed,
             Err(denial) => return self.handle_one_shot_denial(denial),
         };
-        let layout = self
-            .runtime
-            .runtime
-            .primary_provider
-            .graph_ref()
-            .layout_ref();
+        let layout = runtime.runtime.primary_provider.graph_ref().layout_ref();
         observer.on_stage(WholeResultLiveStageForTest::BeforeFootprintCapture);
         let Some(previous) = self.footprint.as_ref() else {
             return self
@@ -151,7 +142,9 @@ where
         // closed with zero leaked rows and immediately retires source custody.
         self.governance = completed.governance;
         observer.on_stage(WholeResultLiveStageForTest::AfterFootprintCaptureBeforeDeliveryConfirm);
-        if let Err(outcome) = self.confirm_authority_at_head(execution, principal, &mut watermark) {
+        if let Err(outcome) =
+            self.confirm_authority_at_head(runtime, execution, principal, &mut watermark)
+        {
             return outcome;
         }
         let request = self.controls.request().clone();

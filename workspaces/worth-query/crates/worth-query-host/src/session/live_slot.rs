@@ -1,7 +1,7 @@
 //! Where a typed live subscription keeps its open native subscription:
 //! borrowed beside its Home, or held by an owned subscription that the Home
 //! releases (closes) when it closes.
-use std::cell::{RefCell, RefMut};
+use std::cell::{Cell, RefCell, RefMut};
 use std::rc::Rc;
 
 use worth_query_declaration::facade::{
@@ -37,6 +37,7 @@ where
     native: RefCell<Option<Native<'static, Schema, Intent>>>,
     /// The latest delivered publication; its receipt pins the Home's runtime.
     publication: RefCell<Option<WorthQueryCommittedProductPublication>>,
+    publication_parked: Cell<bool>,
     _registration: LocalHoldRegistration,
 }
 
@@ -59,6 +60,7 @@ where
             Self {
                 native: RefCell::new(Some(native)),
                 publication: RefCell::new(None),
+                publication_parked: Cell::new(false),
                 _registration: holds.register_local(hold),
             }
         })
@@ -79,6 +81,35 @@ where
     Intent: ApplicationQueryIntent<Schema>,
     QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
 {
+    fn park_query_alias(&self) -> bool {
+        let Ok(native) = self.native.try_borrow() else {
+            return false;
+        };
+        let Some(native) = native.as_ref() else {
+            return false;
+        };
+        if let Ok(mut publication) = self.publication.try_borrow_mut()
+            && let Some(publication) = publication.as_mut()
+        {
+            self.publication_parked.set(native.park_publication(publication));
+        }
+        native.park_runtime_alias() || self.publication_parked.get()
+    }
+
+    fn restore_query_alias(&self, query: &dyn std::any::Any) {
+        if let Ok(native) = self.native.try_borrow()
+            && let Some(native) = native.as_ref()
+        {
+            native.restore_runtime_alias(query);
+            if self.publication_parked.replace(false)
+                && let Ok(mut publication) = self.publication.try_borrow_mut()
+                && let Some(publication) = publication.as_mut()
+            {
+                native.restore_publication(publication);
+            }
+        }
+    }
+
     /// Closes the subscription and drops its publication receipt, so neither
     /// holds the Home's runtime.
     fn release(&self) {

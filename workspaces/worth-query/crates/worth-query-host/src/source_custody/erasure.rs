@@ -7,7 +7,33 @@ use worth_query_execution::facade::primary_graph::{
 
 /// One command from an application's installed program, with its action type hidden.
 #[must_use = "resume the original command or explicitly drop its custody"]
-pub struct WorthQueryAnySourceCustody<S, P>(Box<dyn ErasedCustody<S, P>>);
+pub struct WorthQueryAnySourceCustody<S, P> {
+    owner: Box<dyn Any>,
+    dispatch: CustodyDispatch<S, P>,
+    // The boxed state can advance only when consumed by this dispatch.
+    phase: WorthQuerySourceCustodyPhase,
+    durable_original: Option<ProgramSupportObligationIdentity>,
+}
+
+type CloseCustody<S, P> = std::result::Result<
+    WorthQuerySourceCustodyWithdrawal,
+    (
+        WorthQueryAnySourceCustody<S, P>,
+        WorthQueryOperationCloseDenial,
+    ),
+>;
+
+struct CustodyDispatch<S, P> {
+    resume: fn(
+        WorthQueryAnySourceCustody<S, P>,
+        &WorthQueryProgramApplicationRuntime<S, P>,
+        &WorthQueryApplicationRequest<'_, '_, '_, S>,
+    ) -> WorthQueryAnySourceCustodyStep<S, P>,
+    close: fn(
+        WorthQueryAnySourceCustody<S, P>,
+        &WorthQueryApplicationRequest<'_, '_, '_, S>,
+    ) -> CloseCustody<S, P>,
+}
 
 /// The same native outcome the typed custody runner produced.
 #[must_use = "a pending step owns the original command"]
@@ -30,19 +56,19 @@ impl<S: 'static, P: 'static> WorthQueryAnySourceCustody<S, P> {
     /// Descriptive lifecycle phase of the erased owner.
     /// Grants no admission, execution, or discharge authority.
     pub fn phase(&self) -> WorthQuerySourceCustodyPhase {
-        self.0.phase()
+        self.phase
     }
 
     /// Descriptive identity of the retained durable original, if one is currently held.
     /// Grants no admission or discharge authority.
     pub fn durable_original_identity(&self) -> Option<ProgramSupportObligationIdentity> {
-        self.0.durable_original_identity()
+        self.durable_original
     }
 
     /// Descriptive check for whether the erased owner currently holds an undischarged durable
     /// original. Grants no admission or discharge authority.
     pub fn has_durable_original(&self) -> bool {
-        self.0.durable_original_identity().is_some()
+        self.durable_original.is_some()
     }
 
     pub fn resume(
@@ -50,7 +76,7 @@ impl<S: 'static, P: 'static> WorthQueryAnySourceCustody<S, P> {
         runtime: &WorthQueryProgramApplicationRuntime<S, P>,
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
     ) -> WorthQueryAnySourceCustodyStep<S, P> {
-        self.0.resume(runtime, request)
+        (self.dispatch.resume)(self, runtime, request)
     }
 
     /// Lawfully closes an unexecuted retained or described command without executing it,
@@ -63,7 +89,7 @@ impl<S: 'static, P: 'static> WorthQueryAnySourceCustody<S, P> {
         WorthQuerySourceCustodyWithdrawal,
         (Self, WorthQueryOperationCloseDenial),
     > {
-        self.0.close_unexecuted(request)
+        (self.dispatch.close)(self, request)
     }
 }
 
@@ -81,15 +107,13 @@ where
         I: WorthQuerySourceMutation<S> + 'static,
         A: WorthQuerySourceCompletionAction<S, I::Binding> + 'static,
     {
-        if (self.0.as_ref() as &dyn Any).is::<Option<WorthQuerySourceCustody<S, I, P, A>>>() {
-            let mut boxed = self
-                .0
-                .into_any()
-                .downcast::<Option<WorthQuerySourceCustody<S, I, P, A>>>()
-                .expect("type identity verified before downcast");
-            Ok(boxed.take().expect("erased custody owns one command"))
-        } else {
-            Err(self)
+        self.downcast()
+    }
+
+    fn downcast<T: Any>(self) -> std::result::Result<T, Self> {
+        match self.owner.downcast::<T>() {
+            Ok(owner) => Ok(*owner),
+            Err(owner) => Err(Self { owner, ..self }),
         }
     }
 }
@@ -104,7 +128,15 @@ where
 {
     /// Stores different installed actions behind one move-only command type.
     pub fn erase(self) -> WorthQueryAnySourceCustody<S, P> {
-        WorthQueryAnySourceCustody(Box::new(Some(self)))
+        WorthQueryAnySourceCustody {
+            phase: self.phase(),
+            durable_original: self.durable_original_identity(),
+            owner: Box::new(self),
+            dispatch: CustodyDispatch {
+                resume: Self::resume_erased,
+                close: Self::close_erased,
+            },
+        }
     }
 }
 
@@ -121,7 +153,7 @@ where
         match self {
             Self::Committed { closed, evidence } => WorthQueryAnySourceCustodyStep::Committed {
                 closed,
-                evidence: WorthQueryAnySourceCompletion(Box::new(evidence)),
+                evidence: WorthQueryAnySourceCompletion::erase(evidence),
             },
             Self::Declined { closed, evidence } => WorthQueryAnySourceCustodyStep::Declined {
                 closed,
@@ -136,27 +168,19 @@ where
 }
 
 trait ErasedCustody<S, P>: Any {
-    fn into_any(self: Box<Self>) -> Box<dyn Any>;
-    fn phase(&self) -> WorthQuerySourceCustodyPhase;
-    fn durable_original_identity(&self) -> Option<ProgramSupportObligationIdentity>;
-    fn resume(
-        self: Box<Self>,
+    fn resume_erased(
+        owner: WorthQueryAnySourceCustody<S, P>,
         runtime: &WorthQueryProgramApplicationRuntime<S, P>,
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
     ) -> WorthQueryAnySourceCustodyStep<S, P>;
-    fn close_unexecuted(
-        self: Box<Self>,
+
+    fn close_erased(
+        owner: WorthQueryAnySourceCustody<S, P>,
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
-    ) -> std::result::Result<
-        WorthQuerySourceCustodyWithdrawal,
-        (
-            WorthQueryAnySourceCustody<S, P>,
-            WorthQueryOperationCloseDenial,
-        ),
-    >;
+    ) -> CloseCustody<S, P>;
 }
 
-impl<S, I, P, A> ErasedCustody<S, P> for Option<WorthQuerySourceCustody<S, I, P, A>>
+impl<S, I, P, A> ErasedCustody<S, P> for WorthQuerySourceCustody<S, I, P, A>
 where
     S: ApplicationSchema + 'static,
     P: ApplicationProgramDefinition<S> + 'static,
@@ -164,132 +188,99 @@ where
     A: WorthQuerySourceCompletionAction<S, I::Binding> + 'static,
     WorthQueryTerminalSourceEvidence<S, I>: fmt::Debug,
 {
-    fn into_any(self: Box<Self>) -> Box<dyn Any> {
-        self
-    }
-
-    fn phase(&self) -> WorthQuerySourceCustodyPhase {
-        self.as_ref()
-            .expect("erased custody owns one command")
-            .phase()
-    }
-
-    fn durable_original_identity(&self) -> Option<ProgramSupportObligationIdentity> {
-        self.as_ref()
-            .expect("erased custody owns one command")
-            .durable_original_identity()
-    }
-
-    fn resume(
-        mut self: Box<Self>,
+    fn resume_erased(
+        owner: WorthQueryAnySourceCustody<S, P>,
         runtime: &WorthQueryProgramApplicationRuntime<S, P>,
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
     ) -> WorthQueryAnySourceCustodyStep<S, P> {
-        use WorthQueryAnySourceCustodyStep as Step;
-        match self
-            .take()
-            .expect("erased custody owns one command")
-            .resume(runtime, request)
-        {
-            WorthQuerySourceCustodyStep::Committed { closed, evidence } => Step::Committed {
-                closed,
-                evidence: WorthQueryAnySourceCompletion(Box::new(evidence)),
+        match owner.downcast::<Self>() {
+            Ok(owner) => owner.resume(runtime, request).erase(),
+            Err(custody) => WorthQueryAnySourceCustodyStep::Pending {
+                custody,
+                cause: WorthQuerySourceCustodyPending::Close(
+                    WorthQueryOperationCloseDenial::NativeObligationRetained,
+                ),
             },
-            WorthQuerySourceCustodyStep::Declined { closed, evidence } => Step::Declined {
-                closed,
-                evidence: WorthQueryAnyTerminalSourceEvidence::erase(evidence),
-            },
-            WorthQuerySourceCustodyStep::Pending { custody, cause } => {
-                *self = Some(custody);
-                Step::Pending {
-                    custody: WorthQueryAnySourceCustody(self),
-                    cause,
-                }
-            }
         }
     }
 
-    fn close_unexecuted(
-        mut self: Box<Self>,
+    fn close_erased(
+        owner: WorthQueryAnySourceCustody<S, P>,
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
-    ) -> std::result::Result<
-        WorthQuerySourceCustodyWithdrawal,
-        (
-            WorthQueryAnySourceCustody<S, P>,
-            WorthQueryOperationCloseDenial,
-        ),
-    > {
-        match self
-            .take()
-            .expect("erased custody owns one command")
-            .close_unexecuted(request)
-        {
-            Ok(withdrawal) => Ok(withdrawal),
-            Err((custody, denial)) => {
-                *self = Some(custody);
-                Err((WorthQueryAnySourceCustody(self), denial))
-            }
+    ) -> CloseCustody<S, P> {
+        match owner.downcast::<Self>() {
+            Ok(owner) => owner
+                .close_unexecuted(request)
+                .map_err(|(custody, denial)| (custody.erase(), denial)),
+            Err(owner) => Err((
+                owner,
+                WorthQueryOperationCloseDenial::NativeObligationRetained,
+            )),
         }
     }
 }
 
 /// Owned completion with the original result and receipt provenance intact.
-pub struct WorthQueryAnySourceCompletion(Box<dyn ErasedCompletion>);
+pub struct WorthQueryAnySourceCompletion {
+    evidence: Box<dyn Any>,
+    live: fn(&dyn Any) -> Option<&WorthQueryApplicationCommitReceipt>,
+    recorded: fn(&dyn Any) -> Option<&WorthQueryRecoveredApplicationCommitReceipt>,
+}
 
 impl WorthQueryAnySourceCompletion {
+    fn erase<T: 'static>(evidence: WorthQuerySourceCompletion<T>) -> Self {
+        Self {
+            evidence: Box::new(evidence),
+            live: |evidence| {
+                evidence
+                    .downcast_ref::<WorthQuerySourceCompletion<T>>()?
+                    .live_receipt()
+            },
+            recorded: |evidence| {
+                evidence
+                    .downcast_ref::<WorthQuerySourceCompletion<T>>()?
+                    .recorded_receipt()
+            },
+        }
+    }
+
     pub fn evidence<T: 'static>(&self) -> Option<&WorthQuerySourceCompletion<T>> {
-        (self.0.as_ref() as &dyn Any).downcast_ref()
+        self.evidence.downcast_ref()
     }
 
     pub fn into_evidence<T: 'static>(
         self,
     ) -> std::result::Result<WorthQuerySourceCompletion<T>, Self> {
-        if (self.0.as_ref() as &dyn Any).is::<WorthQuerySourceCompletion<T>>() {
-            let boxed = self
-                .0
-                .into_any()
-                .downcast::<WorthQuerySourceCompletion<T>>()
-                .expect("type identity verified before downcast");
-            Ok(*boxed)
-        } else {
-            Err(self)
+        match self.evidence.downcast::<WorthQuerySourceCompletion<T>>() {
+            Ok(evidence) => Ok(*evidence),
+            Err(evidence) => Err(Self {
+                evidence,
+                live: self.live,
+                recorded: self.recorded,
+            }),
         }
     }
 
     pub fn live_receipt(&self) -> Option<&WorthQueryApplicationCommitReceipt> {
-        self.0.live_receipt()
+        (self.live)(self.evidence.as_ref())
     }
 
     pub fn recorded_receipt(&self) -> Option<&WorthQueryRecoveredApplicationCommitReceipt> {
-        self.0.recorded_receipt()
-    }
-}
-
-trait ErasedCompletion: Any {
-    fn into_any(self: Box<Self>) -> Box<dyn Any>;
-    fn live_receipt(&self) -> Option<&WorthQueryApplicationCommitReceipt>;
-    fn recorded_receipt(&self) -> Option<&WorthQueryRecoveredApplicationCommitReceipt>;
-}
-
-impl<T: 'static> ErasedCompletion for WorthQuerySourceCompletion<T> {
-    fn into_any(self: Box<Self>) -> Box<dyn Any> {
-        self
-    }
-
-    fn live_receipt(&self) -> Option<&WorthQueryApplicationCommitReceipt> {
-        WorthQuerySourceCompletion::live_receipt(self)
-    }
-
-    fn recorded_receipt(&self) -> Option<&WorthQueryRecoveredApplicationCommitReceipt> {
-        WorthQuerySourceCompletion::recorded_receipt(self)
+        (self.recorded)(self.evidence.as_ref())
     }
 }
 
 /// Owned terminal evidence with the original typed refusal available by downcast.
-#[derive(Debug)]
 pub struct WorthQueryAnyTerminalSourceEvidence {
-    evidence: Box<dyn ErasedTerminal>,
+    evidence: Box<dyn Any>,
     summary: crate::refusal_summary::WorthQueryRefusalSummary,
+    format_evidence: fn(&dyn Any, &mut fmt::Formatter<'_>) -> fmt::Result,
+}
+
+impl fmt::Debug for WorthQueryAnyTerminalSourceEvidence {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        (self.format_evidence)(self.evidence.as_ref(), formatter)
+    }
 }
 
 impl WorthQueryAnyTerminalSourceEvidence {
@@ -304,6 +295,12 @@ impl WorthQueryAnyTerminalSourceEvidence {
         Self {
             summary: evidence.user_summary(),
             evidence: Box::new(evidence),
+            format_evidence: |evidence, formatter| {
+                let evidence = evidence
+                    .downcast_ref::<WorthQueryTerminalSourceEvidence<S, I>>()
+                    .ok_or(fmt::Error)?;
+                fmt::Debug::fmt(evidence, formatter)
+            },
         }
     }
 
@@ -314,31 +311,22 @@ impl WorthQueryAnyTerminalSourceEvidence {
     pub fn evidence<S: ApplicationSchema, I: ApplicationMutationIntent<S> + 'static>(
         &self,
     ) -> Option<&WorthQueryTerminalSourceEvidence<S, I>> {
-        (self.evidence.as_ref() as &dyn Any).downcast_ref()
+        self.evidence.downcast_ref()
     }
 
     pub fn into_evidence<S: ApplicationSchema, I: ApplicationMutationIntent<S> + 'static>(
         self,
     ) -> std::result::Result<WorthQueryTerminalSourceEvidence<S, I>, Self> {
-        if (self.evidence.as_ref() as &dyn Any).is::<WorthQueryTerminalSourceEvidence<S, I>>() {
-            let boxed = self
-                .evidence
-                .into_any()
-                .downcast::<WorthQueryTerminalSourceEvidence<S, I>>()
-                .expect("type identity verified before downcast");
-            Ok(*boxed)
-        } else {
-            Err(self)
+        match self
+            .evidence
+            .downcast::<WorthQueryTerminalSourceEvidence<S, I>>()
+        {
+            Ok(evidence) => Ok(*evidence),
+            Err(evidence) => Err(Self {
+                evidence,
+                summary: self.summary,
+                format_evidence: self.format_evidence,
+            }),
         }
-    }
-}
-
-trait ErasedTerminal: Any + fmt::Debug {
-    fn into_any(self: Box<Self>) -> Box<dyn Any>;
-}
-
-impl<T: Any + fmt::Debug> ErasedTerminal for T {
-    fn into_any(self: Box<Self>) -> Box<dyn Any> {
-        self
     }
 }

@@ -1,9 +1,8 @@
 //! Definition-selected governed pages over native retained prefix generations.
 use super::admission::admit;
 use super::admission::WorthQueryWorkflowReadDenial as Denial;
-use super::read::project_record;
+use super::read::{observe_record, project_record};
 use super::*;
-use crate::domain_computation::primary_graph::application_attempt::workflow_instance_observation::governed_record;
 use crate::domain_computation::primary_graph::application_installation::WorthQueryWorkflowVocabulary;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use crate::domain_computation::primary_graph::WorthQuerySelectedProductOperation;
@@ -253,20 +252,8 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
                         // The native index verifies child kind, relation and complete ordering values;
                         // a birth's only subject relation names this subject. The canonical record
                         // validates current protocol/start provenance at this SAME basis.
-                        let record = governed_record::observe(
-                            &execution,
-                            runtime,
-                            snapshot,
-                            layout,
-                            data.product().product_branch(),
-                            *instance,
-                            self.product().selected_commit() == data.product().selected_commit(),
-                            lineage,
-                            workflow.program_revision(),
-                            self.application()
-                                .installed_program_support()
-                                .ok_or(Denial::PolicyMismatch)?,
-                            workflow.resources(),
+                        let record = observe_record(
+                            &execution, runtime, layout, self, data, *instance, lineage, workflow,
                         )?;
                         rows.push(project_record(
                             record,

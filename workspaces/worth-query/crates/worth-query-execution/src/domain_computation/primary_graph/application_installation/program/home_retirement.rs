@@ -9,6 +9,11 @@ use crate::domain_computation::primary_graph::{
 use std::sync::Arc;
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
 use worth_query_installation::facade::ApplicationSchema;
+use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
+use worth_runtime_world::facade::{
+    RuntimeWorldCloseDenial, RuntimeWorldCloseReport, RuntimeWorldServiceDenial,
+};
 
 /// No Clone or live accessor can introduce an alias after original preflight.
 pub struct WorthQueryPreparedHomeQuery<Schema, Program> {
@@ -70,9 +75,39 @@ impl<Schema, Program> WorthQueryProgramApplicationRuntime<Schema, Program> {
 
 impl<Schema: ApplicationSchema, Program> WorthQueryProgramApplicationRuntime<Schema, Program> {
     #[doc(hidden)]
+    pub fn preflight_memory_world_close(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<(), RuntimeWorldServiceDenial<RuntimeWorldCloseDenial>> {
+        self.runtime()
+            .inner
+            .runtime
+            .product_runtime_ref()
+            .owner_ref()
+            .preflight_memory_close(request)
+            .expect("a Memory Home owns its World")
+    }
+
+    #[doc(hidden)]
+    pub fn prepare_memory_home_retirement(
+        self,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<WorthQueryPreparedHomeQuery<Schema, Program>, (Self, Denial)> {
+        self.prepare_query_retirement(request, false)
+    }
+
+    #[doc(hidden)]
     pub fn prepare_home_retirement(
+        self,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<WorthQueryPreparedHomeQuery<Schema, Program>, (Self, Denial)> {
+        self.prepare_query_retirement(request, true)
+    }
+
+    fn prepare_query_retirement(
         mut self,
         request: &ExecutionRequest<'_, '_>,
+        directory: bool,
     ) -> Result<WorthQueryPreparedHomeQuery<Schema, Program>, (Self, Denial)> {
         let admitted = request
             .run_native_completion(|_| {
@@ -85,7 +120,9 @@ impl<Schema: ApplicationSchema, Program> WorthQueryProgramApplicationRuntime<Sch
                         HomeQueryRetirementState<Schema, Program>,
                     >() as u64)
                     .map_err(Denial::Execution)?;
-                backing.runtime_mut().preflight_home_retirement(request)?;
+                if directory {
+                    backing.runtime_mut().preflight_home_retirement(request)?;
+                }
                 Ok(funding)
             })
             .map(|(admitted, _)| admitted)
@@ -100,6 +137,57 @@ impl<Schema: ApplicationSchema, Program> WorthQueryProgramApplicationRuntime<Sch
                 }),
                 funding,
             }),
+            Err(cause) => Err((self, cause)),
+        }
+    }
+}
+
+impl<Schema: ApplicationSchema, Program: 'static> WorthQueryPreparedHomeQuery<Schema, Program> {
+    #[doc(hidden)]
+    pub fn begin_memory_world_close(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<(), RuntimeWorldServiceDenial<RuntimeWorldCloseDenial>> {
+        self.query
+            .runtime()
+            .inner
+            .runtime
+            .product_runtime_ref()
+            .owner_ref()
+            .begin_memory_close(request)
+            .expect("a Memory Home owns its World")
+    }
+
+    #[doc(hidden)]
+    pub fn finish_memory_world_close(
+        self,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<
+        (RuntimeWorldCloseReport, WorthQueryRetiredHomeQuery),
+        (Self, RuntimeWorldServiceDenial<RuntimeWorldCloseDenial>),
+    > {
+        let outcome = self
+            .query
+            .runtime()
+            .inner
+            .runtime
+            .product_runtime_ref()
+            .owner_ref()
+            .close_memory_world(request)
+            .expect("a Memory Home owns its World");
+        match outcome {
+            Ok(report) => {
+                let mut retiring = self.begin_after_world_seal();
+                // The memory runtime's component allocations follow the
+                // already closed World into explicit reclaim custody.
+                Ok((
+                    report,
+                    WorthQueryRetiredHomeQuery {
+                        _payload: retiring.state,
+                        _funding: retiring._funding.take(),
+                    },
+                ))
+            }
             Err(cause) => Err((self, cause)),
         }
     }

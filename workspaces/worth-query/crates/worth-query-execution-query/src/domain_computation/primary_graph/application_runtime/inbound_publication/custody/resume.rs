@@ -1,5 +1,6 @@
 //! Explicit retirement custody outlives all transport/custody continuation guards.
 use super::*;
+use super::super::progression::RetryCompletion;
 use crate::domain_computation::execution_runtime::product_world::OwnerCleanupRetirements;
 use crate::domain_computation::primary_graph::application_runtime::inbound_publication::recovered::RecordedCompletionContinuationAdvanceExt as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
@@ -146,8 +147,24 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 return Resume::Pending(Pending::ProductRecoveryRequired);
             }
             Work::Publish(evidence) => {
-                let outcome = self
-                    .publish_installed_transport_completion(execution, phase, evidence, request);
+                let _retry = RetryCompletion(|| {
+                    let mut custody = self
+                        .runtime
+                        .transport_completion_custody
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    if let Some(entry) = custody.entries.get_mut(correlation)
+                        && matches!(entry.state, RetainedCompletion::Publishing)
+                    {
+                        entry.state = RetainedCompletion::Ready(Arc::clone(&evidence));
+                    }
+                });
+                let (outcome, pending) = self.publish_installed_transport_completion(
+                    execution,
+                    phase,
+                    Arc::clone(&evidence),
+                    request,
+                );
                 let mut custody = self
                     .runtime
                     .transport_completion_custody
@@ -164,6 +181,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     }
                     InstalledTransportPublicationOutcome::Performed(performed) => {
                         entry.state = RetainedCompletion::PerformedPending(performed, None);
+                        if let Some(pending) = pending {
+                            pending.handoff();
+                        }
                     }
                     InstalledTransportPublicationOutcome::ProductUnpublished(unpublished) => {
                         let (evidence, unpublished) = unpublished.into_parts();
@@ -172,6 +192,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                             unpublished.into_recovery(),
                             None,
                         );
+                        if let Some(pending) = pending {
+                            pending.handoff();
+                        }
                         return Resume::Pending(Pending::ProductRecoveryRequired);
                     }
                     InstalledTransportPublicationOutcome::Denied(evidence, denial) => {

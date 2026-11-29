@@ -1,10 +1,9 @@
 //! A definition's total deadline bounds its instance's whole lineage on the
 //! installed trusted clock. Preparation refuses a step once the deadline has
-//! elapsed and the provider checks it again at commit; cancellation stays
+//! elapsed and commit uses that same admitted instant; cancellation stays
 //! open, so an overdue instance can always end.
 
-use worth_foundational::facade::{AspectFieldLocator, AspectValue};
-use worth_query_declaration::facade::application_capability::ApplicationCapabilityValidityTimeline;
+use worth_foundational::facade::{AspectFieldLocator, AspectValue, CanonicalTimestamp};
 use worth_relational::facade::identity::{EntityId, KindId};
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
@@ -15,11 +14,7 @@ use super::{
     WorthQueryCompleteApplicationReadSet,
 };
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
-use crate::domain_computation::runtime_time::WorthQueryRuntimeClock;
-
-/// Deadlines are recorded as Unix-epoch milliseconds on the installed clock.
-const TIMELINE: ApplicationCapabilityValidityTimeline =
-    ApplicationCapabilityValidityTimeline::UnixEpochMilliseconds;
+use crate::domain_computation::runtime_time::WorthQueryRuntimeTimeDenial;
 
 /// The total deadline, in milliseconds, the definition declares.
 pub(super) fn definition_deadline(
@@ -59,33 +54,76 @@ pub(super) fn instance_deadline(
     )
 }
 
-/// The instant a new instance's lineage must finish by: the earlier of the
-/// deadline it inherits and its own definition's, measured from now.
-pub fn start_deadline(
-    clock: &WorthQueryRuntimeClock,
-    inherited: Option<u64>,
-    declared: Option<u64>,
-) -> Result<Option<u64>, WorthQueryApplicationAttemptDenial> {
-    let Some(duration) = declared else {
-        return Ok(inherited);
-    };
-    let own = now(clock)?.saturating_add(duration);
-    Ok(Some(inherited.map_or(own, |inherited| inherited.min(own))))
+/// A single wall-clock sample for the workflow operation. Clock failure is
+/// reported if and when the operation needs a lineage deadline.
+pub struct WorkflowPreparationTime(Option<u64>);
+
+impl WorkflowPreparationTime {
+    pub fn from_admitted_at(
+        admitted: Result<CanonicalTimestamp, WorthQueryRuntimeTimeDenial>,
+    ) -> Self {
+        Self(admitted.ok()
+            .and_then(|at| u64::try_from(at.micros_since_unix_epoch).ok())
+            .map(|micros| micros / 1_000))
+    }
+
+    fn unix_milliseconds(&self) -> Result<u64, WorthQueryApplicationAttemptDenial> {
+        self.0.ok_or_else(unavailable)
+    }
+
+    pub fn start_deadline(
+        &self,
+        inherited: Option<u64>,
+        declared: Option<u64>,
+    ) -> Result<Option<WorkflowDeadline>, WorthQueryApplicationAttemptDenial> {
+        match (inherited, declared) {
+            (None, None) => Ok(None),
+            (inherited, declared) => {
+                let admitted_at = self.unix_milliseconds()?;
+                let own = declared.map(|duration| admitted_at.saturating_add(duration));
+                let expires_at = inherited.into_iter().chain(own).min();
+                Ok(expires_at.map(|expires_at| WorkflowDeadline {
+                    admitted_at,
+                    expires_at,
+                }))
+            }
+        }
+    }
+
+    pub fn admit_deadline(
+        &self,
+        expires_at: u64,
+    ) -> Result<WorkflowDeadline, WorthQueryApplicationAttemptDenial> {
+        let deadline = WorkflowDeadline {
+            admitted_at: self.unix_milliseconds()?,
+            expires_at,
+        };
+        deadline.check()?;
+        Ok(deadline)
+    }
 }
 
-/// Refuses once the deadline is no longer ahead on the installed clock. An
-/// unreadable clock cannot show that it is.
-pub fn ensure_before(
-    clock: &WorthQueryRuntimeClock,
-    deadline: u64,
-) -> Result<(), WorthQueryApplicationAttemptDenial> {
-    if now(clock)? < deadline {
-        Ok(())
-    } else {
-        Err(WorthQueryApplicationAttemptDenial::new(
-            WorthQueryApplicationAttemptDenialKind::WorkflowInstanceDeadlineElapsed,
-            "workflow instance total deadline has elapsed",
-        ))
+/// Deadline and the exact sampled instant used to admit the original step.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorkflowDeadline {
+    admitted_at: u64,
+    expires_at: u64,
+}
+
+impl WorkflowDeadline {
+    pub fn expires_at(self) -> u64 {
+        self.expires_at
+    }
+
+    pub fn check(self) -> Result<(), WorthQueryApplicationAttemptDenial> {
+        if self.admitted_at < self.expires_at {
+            Ok(())
+        } else {
+            Err(WorthQueryApplicationAttemptDenial::new(
+                WorthQueryApplicationAttemptDenialKind::WorkflowInstanceDeadlineElapsed,
+                "workflow instance total deadline has elapsed",
+            ))
+        }
     }
 }
 
@@ -93,11 +131,11 @@ impl<Schema, Operation, Input, Scope, Phase>
     WorthQueryCompleteApplicationReadSet<Schema, Operation, Input, Scope, Phase>
 {
     /// Reads the instance's deadline, refuses the step once it has elapsed,
-    /// and keeps it so the provider checks it again at commit.
+    /// and carries that same admission through commit.
     pub(super) fn bind_workflow_deadline(
         &mut self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        clock: &WorthQueryRuntimeClock,
+        time: &WorkflowPreparationTime,
         layout: &WorthQueryWorkflowLayout,
         instance: EntityId,
     ) -> Result<Option<u64>, WorthQueryApplicationAttemptDenial> {
@@ -111,8 +149,7 @@ impl<Schema, Operation, Input, Scope, Phase>
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )?;
         if let Some(deadline) = deadline {
-            ensure_before(clock, deadline)?;
-            self.workflow_deadline = Some(deadline);
+            self.workflow_deadline = Some(time.admit_deadline(deadline)?);
         }
         Ok(deadline)
     }
@@ -151,12 +188,9 @@ fn positive_field(
     }
 }
 
-pub fn now(clock: &WorthQueryRuntimeClock) -> Result<u64, WorthQueryApplicationAttemptDenial> {
-    match clock.sample(TIMELINE).as_ref().map(|sample| sample.value()) {
-        Ok(AspectValue::UInt64(now)) => Ok(*now),
-        _ => Err(WorthQueryApplicationAttemptDenial::new(
-            WorthQueryApplicationAttemptDenialKind::WorkflowTrustedTimeUnavailable,
-            "the installed clock cannot bound a workflow deadline",
-        )),
-    }
+fn unavailable() -> WorthQueryApplicationAttemptDenial {
+    WorthQueryApplicationAttemptDenial::new(
+        WorthQueryApplicationAttemptDenialKind::WorkflowTrustedTimeUnavailable,
+        "the installed clock cannot bound a workflow deadline",
+    )
 }

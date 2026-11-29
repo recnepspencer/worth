@@ -16,12 +16,29 @@ pub trait WorthQuerySharedLiveRuntime<Schema>: Send + Sync {
     fn live_runtime(&self) -> &WorthQueryPrimaryGraphApplicationRuntime<Schema>;
 }
 
+type SharedLiveAccess<Schema> =
+    dyn Fn() -> Option<Arc<dyn WorthQuerySharedLiveRuntime<Schema>>> + Send + Sync;
+
 pub(crate) enum LiveRuntimeCustody<'runtime, Schema> {
+    Borrowed(&'runtime WorthQueryPrimaryGraphApplicationRuntime<Schema>),
+    Shared(Arc<SharedLiveAccess<Schema>>),
+}
+
+pub(super) enum LiveRuntimeLoan<'runtime, Schema> {
     Borrowed(&'runtime WorthQueryPrimaryGraphApplicationRuntime<Schema>),
     Shared(Arc<dyn WorthQuerySharedLiveRuntime<Schema>>),
 }
 
-impl<Schema> std::ops::Deref for LiveRuntimeCustody<'_, Schema> {
+impl<'runtime, Schema> LiveRuntimeCustody<'runtime, Schema> {
+    pub(super) fn lend(&self) -> Option<LiveRuntimeLoan<'runtime, Schema>> {
+        match self {
+            Self::Borrowed(runtime) => Some(LiveRuntimeLoan::Borrowed(runtime)),
+            Self::Shared(access) => access().map(LiveRuntimeLoan::Shared),
+        }
+    }
+}
+
+impl<Schema> std::ops::Deref for LiveRuntimeLoan<'_, Schema> {
     type Target = WorthQueryPrimaryGraphApplicationRuntime<Schema>;
 
     fn deref(&self) -> &Self::Target {
@@ -81,7 +98,7 @@ impl<'runtime, Schema, Query, Parameters, QueryResult, Principal, PrincipalIdent
     #[allow(clippy::type_complexity)]
     pub fn into_shared(
         self,
-        backing: Arc<dyn WorthQuerySharedLiveRuntime<Schema>>,
+        access: Arc<SharedLiveAccess<Schema>>,
     ) -> Result<
         WorthQueryApplicationWholeResultLiveLease<
             'static,
@@ -95,7 +112,7 @@ impl<'runtime, Schema, Query, Parameters, QueryResult, Principal, PrincipalIdent
         >,
         Self,
     > {
-        if !std::ptr::eq(backing.live_runtime(), &*self.runtime) {
+        if !access().is_some_and(|backing| self.belongs_to(backing.live_runtime())) {
             return Err(self);
         }
         let Self {
@@ -124,7 +141,7 @@ impl<'runtime, Schema, Query, Parameters, QueryResult, Principal, PrincipalIdent
             footprint,
             initial,
             basis,
-            runtime: LiveRuntimeCustody::Shared(backing),
+            runtime: LiveRuntimeCustody::Shared(access),
             termination_failed,
             query,
             scope,
@@ -142,6 +159,8 @@ impl<'runtime, Schema, Query, Parameters, QueryResult, Principal, PrincipalIdent
 
     /// Whether this lease reads through exactly `runtime`.
     pub fn belongs_to(&self, runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>) -> bool {
-        std::ptr::eq(runtime, &*self.runtime)
+        self.runtime
+            .lend()
+            .is_some_and(|original| std::ptr::eq(runtime, &*original))
     }
 }

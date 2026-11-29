@@ -52,6 +52,7 @@ impl WorldCheckpointImage {
             }
         }
         image.resolve_collected_history(request)?;
+        image.resolve_root_adoptions(capture_incarnation, request)?;
         image.validate_open_identities(request)?;
         image.validate_image_coordinates(&coverage, request)?;
         if [
@@ -82,7 +83,7 @@ fn read_binding(
         BoundaryProtocolVersion::try_new(u32::from_le_bytes(read.fixed().map_err(frame)?))
             .map_err(|_| frame(Frame::Malformed))?;
     BoundaryProtocolCompatibilityWindow::inclusive(
-        crate::durability::WORLD_ARTIFACT_VERSION,
+        crate::durability::artifact::WORLD_ARTIFACT_PREVIOUS_VERSION,
         crate::durability::WORLD_ARTIFACT_VERSION,
     )
     .admit(row_version)
@@ -154,7 +155,8 @@ fn read_rows(
         let allowed = match &record.record {
             WorldRecord::Branch { .. }
             | WorldRecord::BranchCreated(_)
-            | WorldRecord::BranchRetired { .. } => branch,
+            | WorldRecord::BranchRetired { .. }
+            | WorldRecord::RootAdopted { .. } => branch,
             WorldRecord::OpenAttempt(_)
             | WorldRecord::CreationIntent(_)
             | WorldRecord::PlannedSignalLeg(_)

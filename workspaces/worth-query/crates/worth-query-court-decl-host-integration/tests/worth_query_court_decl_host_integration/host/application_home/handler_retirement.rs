@@ -109,6 +109,10 @@ fn handler_declared_refusal_preserves_the_same_serving_query_until_supplier_rele
     use std::sync::atomic::AtomicBool;
     use worth_query_decl::facade::application_operation::ApplicationMutationBinding;
     use worth_query_host::facade::primary_graph::WorthQueryOperationHomeRetirementDenial as HandlerDenial;
+    use worth_query_host::facade::{
+        WorthQueryApplicationHomeClosePhase, WorthQueryHomeRetirement,
+        WorthQueryHomeRetirementDenialCause, WorthQueryHomeRetirementStop,
+    };
     let contacts = Arc::new(AtomicUsize::new(0));
     let refusal = Arc::new(AtomicBool::new(true));
     let request = fixture::request_with_handler_retirement_refusal(
@@ -117,20 +121,34 @@ fn handler_declared_refusal_preserves_the_same_serving_query_until_supplier_rele
         contacts.clone(),
         refusal.clone(),
     );
-    let lease = checkpoint_capture::lease(128 << 20);
-    let execution = worth_execution::ExecutionRequest::leased(&lease);
-    let home = with_bootstrap_advancement_from_request(execution, |phase| {
-        request.open_in_advancement(&phase)
-    })
-    .unwrap()
-    .unwrap_or_else(|refused| panic!("genuine Directory opening: {refused:?}"));
-    let refused = home
-        .close(&execution)
-        .err()
-        .expect("the supplier explicitly refuses");
-    assert!(matches!(refused.query_denial(),
-        Some(Denial::Handler { binding, cause: HandlerDenial::Unsupported })
-            if *binding == fixture::native_mutation::SetBalanceBinding::IDENTITY));
+    let home = {
+        let lease = checkpoint_capture::lease(128 << 20);
+        let execution = worth_execution::ExecutionRequest::leased(&lease);
+        with_bootstrap_advancement_from_request(execution, |phase| {
+            request.open_in_advancement(&phase)
+        })
+        .unwrap()
+        .unwrap_or_else(|refused| panic!("genuine Directory opening: {refused:?}"))
+    };
+    let policy = home.primary_graph().installed_execution_policy().unwrap();
+    let Err((retirement, stop)) = home.into_retirement().try_retire(policy)
+    else {
+        panic!("the supplier explicitly refuses");
+    };
+    let WorthQueryHomeRetirementStop::Close {
+        phase: WorthQueryApplicationHomeClosePhase::QueryAdmission,
+        cause: WorthQueryHomeRetirementDenialCause::Query(cause),
+    } = stop else {
+        panic!("retirement lost the original Query admission denial: {stop:?}");
+    };
+    assert!(matches!(
+        *cause,
+        Denial::Handler { binding, cause: HandlerDenial::Unsupported }
+            if binding == fixture::native_mutation::SetBalanceBinding::IDENTITY
+    ));
+    let WorthQueryHomeRetirement::Closing(refused) = retirement else {
+        panic!("retirement must retain the close refusal");
+    };
     let home = refused.resume().unwrap();
     let cancellation = WorthQueryCancellationSource::new();
     let scope = WorthQueryRequestScope::new(
@@ -153,6 +171,8 @@ fn handler_declared_refusal_preserves_the_same_serving_query_until_supplier_rele
     }
     assert_eq!(contacts.load(Ordering::SeqCst), 0);
     refusal.store(false, Ordering::SeqCst);
+    let lease = checkpoint_capture::lease(128 << 20);
+    let execution = worth_execution::ExecutionRequest::leased(&lease);
     let closed = home
         .close(&execution)
         .unwrap_or_else(|refused| panic!("same supplier released: {refused:?}"));

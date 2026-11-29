@@ -1,8 +1,9 @@
+//! proof-mirror: crates/worth-runtime-world/src/durability/checkpoint/image/root_selection.rs:37-39 sha256:21e9be5cfbf0dd85b6e10321801a2895720ce730465581d9829bf338c9824838
 //! proof-mirror: crates/worth-runtime-world/src/identity/branch.rs:70-78 sha256:632d8e80e114d70f91f36fef75f4c9c4aa74f8a08dcb18fa74d0df804bea7f5a
 //! proof-mirror: crates/worth-runtime-world/src/durability/artifact/creation.rs:85-86 sha256:a77e232bc649201fecf5cd1d8058e6c9a6f9a18e1507c8378351d95819b49bd8
 //! proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/successor_validation.rs:51-57 sha256:5913bbfeff344e060e50dc8c20b10d4a435410c9e722515e3af315abf78e245e
 //! proof-mirror: crates/worth-runtime-world/src/durability/readmission/open.rs:16-38 sha256:9be38afccd560df148266a3b110f35f245436489c5d0845be15f9df299c1a003
-//! proof-mirror: crates/worth-runtime-world/src/durability/readmission/journal.rs:251-255 sha256:5c9f487a94a4ae2535e5430c529f792b0b153e58740edbebb7cc5011ba0dcdff
+//! proof-mirror: crates/worth-runtime-world/src/durability/readmission/journal.rs:259-263 sha256:5c9f487a94a4ae2535e5430c529f792b0b153e58740edbebb7cc5011ba0dcdff
 //!
 //! World reference and recovery transitions after the owners supply the exact
 //! selected commit, its direct parent, and the admitted journal disposition.
@@ -24,6 +25,21 @@ fn fast_forward(current: u64, first_parent: Option<u64>) -> (admitted: bool)
     match first_parent {
         Some(parent) => parent == current,
         None => false,
+    }
+}
+
+/// World keeps the current root on a stale comparison, a self-selection,
+/// or a durable movement with no acknowledged outcome.
+fn adopt_root(current: u64, expected: u64, candidate: u64, acknowledged: bool)
+    -> (selected: u64)
+    ensures
+        selected != current <==> acknowledged && current == expected && candidate != current,
+        selected != current ==> selected == candidate,
+{
+    if acknowledged && current == expected && candidate != current {
+        candidate
+    } else {
+        current
     }
 }
 

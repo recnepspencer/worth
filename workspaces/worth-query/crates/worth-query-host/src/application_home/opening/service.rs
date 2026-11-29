@@ -96,13 +96,13 @@ pub(in crate::application_home) fn finish_service<
             ));
         }
     };
-    let active_head = std::sync::Mutex::new(query.runtime().current_world());
     let home = WorthQueryApplicationHome {
         query,
         directory: Some(super::super::runtime::ErasedDirectoryHome::new(dir_home)),
         checkpoint_limits,
         open_disposition,
-        active_head,
+        scope_access_sequence: std::sync::Mutex::default(),
+        root_change: std::sync::Mutex::default(),
         owned: std::sync::Arc::default(),
         commit_watch: std::sync::Arc::default(),
         durable_historical_bases: std::sync::OnceLock::new(),

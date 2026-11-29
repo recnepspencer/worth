@@ -105,23 +105,11 @@ where
             },
         )?;
 
-        let program = WorthQueryApplicationEffectProgram {
-            savepoint_transaction: None,
-            synchronous_outputs: Vec::new(),
-            authored_stages: Vec::new(),
-            producer_round_limits: crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::default_producer_round_bounds(),
-            read_set: admitted.into_read_set(),
+        let program = WorthQueryApplicationEffectProgram::workflow_effects(
+            admitted.into_read_set(),
             effects,
-            conditional_definition: None,
-            effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Platform,
-            persistent_names: Default::default(),
-            output_correspondence: Default::default(),
-            retain_output_demand_observation: false,
-            retain_client_observation: false,
-            producer_required_invariants: &[],
-            output_currentness_facts: None,
-            content_attachments: Default::default(),
-        };
+            None,
+        );
         Ok(PreparedWorkflowAdvance::Transition {
             program,
             program_revision: *compiled.program_revision(),

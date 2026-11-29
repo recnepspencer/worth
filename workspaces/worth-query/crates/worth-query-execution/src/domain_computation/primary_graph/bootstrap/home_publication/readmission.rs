@@ -13,7 +13,6 @@ use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationSchema, WorthQueryProgramSupportRoster,
 };
 use worth_relational::facade::{
-    branch::AdmittedRelationalBranchBasis,
     history::CommitId,
     identity::{EntityId, VersionId},
     runtime::{RelationalRuntime, VisibilityProjectionView},
@@ -75,7 +74,7 @@ pub(in crate::domain_computation::primary_graph) fn readmit<Schema: ApplicationS
                         counts,
                     } = decode_selected_rows(rows, bootstrap.graph.layout_ref(), &execution)?;
                     admit_binding(roster, selected, binding, expected)?;
-                    admit_receipts(native, basis, terminal, created)?;
+                    admit_receipts(native, terminal, created)?;
                     let activation =
                         admit_activation_home_readmission(bootstrap, &view, &execution, roster)?;
                     (terminal, counts, activation)
@@ -102,7 +101,7 @@ pub(in crate::domain_computation::primary_graph) fn readmit<Schema: ApplicationS
                         counts,
                     } = decode_selected_rows(rows, bootstrap.graph.layout_ref(), &execution)?;
                     admit_binding(roster, selected, binding, expected)?;
-                    admit_receipts(native, basis, terminal, created)?;
+                    admit_receipts(native, terminal, created)?;
                     let activation = admit_activation(bootstrap, &view, &execution, roster)?;
                     (terminal, counts, activation)
                 }
@@ -166,7 +165,7 @@ pub(in crate::domain_computation::primary_graph) fn inspect_native_completion<
                     "Home completion binding is foreign: installed package/schema mismatch",
                 ));
             }
-            admit_receipts(native, &basis, completion.terminal, completion.created)?;
+            admit_receipts(native, completion.terminal, completion.created)?;
             Ok(RecoveredBootstrapPublication::Completed)
         }
     }
@@ -268,7 +267,6 @@ fn admit_binding<Schema: ApplicationSchema>(
 }
 fn admit_receipts(
     native: &RelationalRuntime,
-    basis: &AdmittedRelationalBranchBasis,
     terminal: CommitId,
     created: VersionId,
 ) -> Result<(), Denial> {
@@ -280,12 +278,15 @@ fn admit_receipts(
         .history()
         .immutable_commit_receipt_for_version(created)
         .ok_or_else(|| denial("Home completion creation receipt is missing"))?;
+    // The selected World's branch inherits the completion record through
+    // Native visibility. The creation receipt still belongs to the original
+    // Native main branch even when World adopts a successor branch.
     if creation.parents.as_slice() != [terminal]
-        || creation.branch_id != *basis.identity().branch_id()
+        || creation.branch_id != *native.main_branch_identity().branch_id()
         || terminal_receipt.branch_id != creation.branch_id
     {
         return Err(denial(
-            "Home completion does not succeed its actual terminal bootstrap on the selected branch",
+            "Home completion does not succeed its actual terminal bootstrap on the original Native branch",
         ));
     }
     Ok(())
