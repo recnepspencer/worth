@@ -200,7 +200,6 @@ fn callback_authority_rejected(
             Principal::Refused(
                 PrincipalRefusal::UnknownPrincipal
                     | PrincipalRefusal::DisabledPrincipal
-                    | PrincipalRefusal::ExpiredAuthentication
                     | PrincipalRefusal::ForeignRuntime
             )
         ),
@@ -208,7 +207,6 @@ fn callback_authority_rejected(
             cause.kind(),
             Authorization::Refused(
                 Refusal::PermissionDenied
-                    | Refusal::ExpiredAuthentication
                     | Refusal::InvalidOperationInput
                     | Refusal::ForeignRuntime
                     | Refusal::ExplicitDenyRuleMatched

@@ -3,7 +3,11 @@ use super::*;
 use dispatch::{
     inbound_action::AtomicNoticeIntent, inbound_source::AtomicNotice, notify::NotifyAccountBalance,
 };
+use worth_query_host::facade::runtime::time::TimeSampler;
 use worth_query_host::facade::{
+    admission::authenticated_principal::{
+        WorthQueryAdmissionClock, WorthQueryAuthenticatedExternalPrincipal,
+    },
     application_entry::WorthQueryApplicationInboundOccurrencesExt,
     primary_graph::WorthQueryInboundVerifierInstallationDenial, runtime::ExecutionAllocationPolicy,
 };
@@ -144,6 +148,65 @@ fn atomic_inbound_domain_edit_and_marker_land_together_before_duplicates_are_com
 }
 
 #[test]
+fn expired_atomic_callback_principal_can_retry_after_renewal() {
+    let owners = Owners::new();
+    let lease = checkpoint_capture::lease(128 << 20);
+    let execution = worth_execution::ExecutionRequest::leased(&lease);
+    let clock =
+        WorthQueryAdmissionClock::from_sampler(Arc::new(TimeSampler::new(owners.now.clone())));
+    let (home, rail) = owners.open_with_admission_clock(
+        execution,
+        true,
+        &[Outcome::Acknowledged],
+        clock.clone(),
+    );
+    let scope = WorthQueryRequestScope::new(None, WorthQueryCancellationSource::new().token(), clock);
+    let schema = home.runtime().installed_schema();
+    let authenticate = || {
+        identity::inspection_authentication::authenticate_with_lifetime(
+            schema,
+            &scope,
+            Duration::from_secs(1),
+        )
+    };
+    let original = authenticate();
+    let service = Arc::new(Mutex::new(original.clone()));
+    let route = install_mapped_atomic_route(
+        &home,
+        Arc::new(PinnedVerifier::new("atomic-callback-audience")),
+        43,
+        {
+            let service = service.clone();
+            move |claims| Some((service.lock().unwrap().clone(), signed_balance(claims)?))
+        },
+    );
+    let effect = emit_notice(&home, AtomicNoticeIntent(1234), 1234, &scope);
+    let body = route.message(&owners, &effect, 84);
+    let original_head = home.committed_basis_version();
+    owners.now.advance(Duration::from_secs(2));
+    assert!(original.is_expired());
+
+    let receive = || {
+        home.inbound()
+            .receive(&route.handle, &body, &scope)
+            .execute()
+            .unwrap()
+    };
+    let pending = receive();
+    assert_eq!(pending.posture(), Posture::AcceptedPending);
+    assert!(pending.rejection().is_none());
+    assert!(!home.committed_basis_version().changed_since(original_head));
+    assert_eq!(owners.handlers.load(Ordering::SeqCst), 1);
+    assert_eq!(rail.contacts().len(), 1);
+
+    *service.lock().unwrap() = authenticate();
+    assert_eq!(receive().posture(), Posture::Performed);
+    assert_eq!(receive().posture(), Posture::AlreadyCompleted);
+    assert_eq!(owners.handlers.load(Ordering::SeqCst), 2);
+    close(home, &execution);
+}
+
+#[test]
 fn denied_atomic_callback_replays_its_rejection_after_reopen_without_running_the_handler() {
     assert_atomic_callback_rejection(|_| Some(u64::MAX), 2);
 }
@@ -199,6 +262,7 @@ fn assert_atomic_callback_rejection(balance: fn(&Claims) -> Option<u64>, handler
 }
 
 type Claims = worth_query_host::facade::primary_graph::WorthQueryInboundOccurrenceClaims;
+type ServicePrincipal = WorthQueryAuthenticatedExternalPrincipal<DispatchHomeSchema>;
 
 fn signed_balance(claims: &Claims) -> Option<u64> {
     Some(u64::from_be_bytes(
@@ -213,23 +277,29 @@ fn install_atomic_route(
     balance: fn(&Claims) -> Option<u64>,
 ) -> Route {
     let (_, scope) = pending_support::scope();
-    let application = home.runtime().runtime();
-    let outbox = application
+    let schema = home.runtime().installed_schema();
+    let service = identity::inspection_authentication::authenticate(schema, &scope);
+    install_mapped_atomic_route(home, verifier, key, move |claims| {
+        Some((service.clone(), balance(claims)?))
+    })
+}
+
+fn install_mapped_atomic_route(
+    home: &Home,
+    verifier: Arc<PinnedVerifier>,
+    key: u64,
+    map: impl Fn(&Claims) -> Option<(ServicePrincipal, u64)> + Send + Sync + 'static,
+) -> Route {
+    let outbox = home
+        .runtime()
         .installed_schema()
         .installed_operation(AtomicNotice::reference())
         .unwrap();
-    let service =
-        identity::inspection_authentication::authenticate(application.installed_schema(), &scope);
     let handle = home
         .inbound()
         .install_with_completion(&outbox, verifier.clone(), move |claims| {
-            Some((
-                service.clone(),
-                NotifyAccountBalance {
-                    balance: balance(claims)?,
-                },
-                key,
-            ))
+            let (principal, balance) = map(claims)?;
+            Some((principal, NotifyAccountBalance { balance }, key))
         })
         .unwrap();
     Route { handle, verifier }

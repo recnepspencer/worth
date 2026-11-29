@@ -46,9 +46,7 @@ fn preview_adoption_refuses_a_stale_head_and_persists_an_adopted_edit() {
         drop(stale_preview);
 
         // Fresh preview fork -> edit on preview -> root untouched -> adopt_preview -> active sees it.
-        let session = home.session(&me).with_deadline(Some(
-            clock.now() + std::time::Duration::from_secs(15),
-        ));
+        let session = home.session(&me);
         let gesture = session.workspace().begin_gesture("What-If").unwrap();
         let original = gesture.product_ref().expect("a Directory gesture retains a durable source");
         assert_eq!(original.selected_commit().ordinal(), gesture.source().selected_commit().ordinal());

@@ -47,6 +47,7 @@ pub use historical_cursor::{
     HistoricalCursorStream, MemoryHistoricalBasisStore, ReaderLoan, ReaderLoanGuard,
     RetainedBasisToken, RetainedRevisionReceipt,
 };
+pub(crate) use preview::with_default_preview_deadline;
 pub use preview::{
     PreviewMode, WorthQueryPreviewAdoptDenial, WorthQueryPreviewAdoptFailure,
     WorthQueryPreviewDiscardDenial, WorthQueryPreviewDiscardFailure, WorthQueryPreviewFork,

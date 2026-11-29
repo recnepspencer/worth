@@ -3,9 +3,10 @@ use super::*;
 use dispatch::{inbound_action::InboundNoticeIntent, inbound_source as sources};
 use std::collections::BTreeMap;
 use worth_foundational::facade::{BoundaryProtocolIdentity, BoundaryProtocolVersion};
+use worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock;
 use worth_query_host::facade::primary_graph::{
     WorthQueryInboundOccurrenceClaims, WorthQueryInboundOccurrenceVerifier,
-    WorthQueryInboundVerificationDenial, WorthQueryInboundVerifierHandle,
+    WorthQueryInboundVerificationDenial, WorthQueryInboundVerifierHandle, WorthQueryRuntimeClock,
 };
 use worth_query_host::facade::runtime::time::{ControlledTime, RawClockAdapter, system_time_sampler};
 
@@ -31,6 +32,21 @@ impl Owners {
         seed: bool,
         outcomes: &[Outcome],
     ) -> (Arc<Home>, Arc<ScriptedRail>) {
+        self.open_with_admission_clock(
+            execution,
+            seed,
+            outcomes,
+            WorthQueryAdmissionClock::system(),
+        )
+    }
+
+    pub fn open_with_admission_clock(
+        &self,
+        execution: worth_execution::ExecutionRequest<'_, '_>,
+        seed: bool,
+        outcomes: &[Outcome],
+        clock: WorthQueryAdmissionClock,
+    ) -> (Arc<Home>, Arc<ScriptedRail>) {
         let request = dispatch::request(
             self.location.clone(),
             ApplicationBuildIdentity::parse(env!("WORTH_IMPLEMENTATION_BUILD_ID")).unwrap(),
@@ -38,9 +54,8 @@ impl Owners {
             seed,
         )
         .with_authorization_time_source(
-                worth_query_host::facade::primary_graph::WorthQueryRuntimeClock::from(self.now.clone())
-                    .with_admission_clock(worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system()),
-            );
+            WorthQueryRuntimeClock::from(self.now.clone()).with_admission_clock(clock),
+        );
         let home = with_bootstrap_advancement_from_request(execution, |phase| {
             request.open_in_advancement(&phase)
         })

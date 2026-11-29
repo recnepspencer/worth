@@ -13,11 +13,21 @@ pub fn authenticate<Schema: worth_query_decl::facade::application_schema::Applic
     schema: &WorthQueryInstalledApplicationSchema<Schema>,
     scope: &WorthQueryRequestScope,
 ) -> WorthQueryAuthenticatedExternalPrincipal<Schema> {
+    authenticate_with_lifetime(schema, scope, Duration::from_secs(3600))
+}
+
+pub fn authenticate_with_lifetime<
+    Schema: worth_query_decl::facade::application_schema::ApplicationSchema,
+>(
+    schema: &WorthQueryInstalledApplicationSchema<Schema>,
+    scope: &WorthQueryRequestScope,
+    lifetime: Duration,
+) -> WorthQueryAuthenticatedExternalPrincipal<Schema> {
     let principal = WorthQueryLocalProcessPrincipal::new(
         WorthQueryExternalPrincipalIdentity::new(IssuerExampleIssuer, "subject").unwrap(),
         HostAudience,
         TestMethod,
-        Duration::from_secs(3600),
+        lifetime,
     )
     .unwrap();
     admit_authentication_adapter(
@@ -25,7 +35,7 @@ pub fn authenticate<Schema: worth_query_decl::facade::application_schema::Applic
         WorthQueryAuthenticationAdapterAdmission::new(
             WorthQueryAuthenticationAudience::of(HostAudience),
             WorthQueryAuthenticationMethod::of(TestMethod),
-            WorthQueryAdmissionClock::system(),
+            scope.clock().clone(),
         ),
         principal,
     )

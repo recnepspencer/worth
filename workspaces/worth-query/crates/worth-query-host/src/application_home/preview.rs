@@ -144,11 +144,18 @@ fn fresh_preview_scope(clock: &WorthQueryAdmissionClock) -> WorthQueryRequestSco
 }
 
 fn preview_creation_scope(clock: &WorthQueryAdmissionClock) -> WorthQueryRequestScope {
+    with_default_preview_deadline(fresh_preview_scope(clock))
+}
+
+pub(crate) fn with_default_preview_deadline(scope: WorthQueryRequestScope) -> WorthQueryRequestScope {
     const DEFAULT_PREVIEW_CREATION_LIMIT: Duration = Duration::from_secs(15);
+    if scope.deadline().is_some() {
+        return scope;
+    }
     WorthQueryRequestScope::new(
-        Some(clock.now() + DEFAULT_PREVIEW_CREATION_LIMIT),
-        WorthQueryCancellationSource::new().token(),
-        clock.clone(),
+        Some(scope.clock().now() + DEFAULT_PREVIEW_CREATION_LIMIT),
+        scope.cancellation().clone(),
+        scope.clock().clone(),
     )
 }
 

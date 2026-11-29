@@ -12,7 +12,7 @@ pub use worth_foundational::facade::DurableProductBranchReference as ProductRef;
 
 use crate::application_home::{
     WorthQueryApplicationHome, WorthQueryPreviewDiscardFailure, WorthQueryPreviewFork,
-    WorthQueryPreviewForkDenial,
+    WorthQueryPreviewForkDenial, with_default_preview_deadline,
 };
 
 use super::WorthQueryHostSession;
@@ -54,6 +54,7 @@ impl<'home, S: ApplicationSchema, P> WorthQueryHostSession<'home, S, P> {
 
 impl<'call, 'home, S: ApplicationSchema, P> SessionWorkspace<'call, 'home, S, P> {
     /// Reserve an isolated Relational branch from the Session's exact active branch.
+    /// Creation waits for busy publication for up to 15 seconds if the Session has no deadline.
     pub fn begin_gesture(
         &self,
         label: impl Into<String>,
@@ -68,7 +69,7 @@ impl<'call, 'home, S: ApplicationSchema, P> SessionWorkspace<'call, 'home, S, P>
         if session.call_principal().is_expired() {
             return Err(Denial::AuthenticationExpired);
         }
-        let scope = session.fresh_scope();
+        let scope = with_default_preview_deadline(session.fresh_scope());
         let lease = session
             .open_lease(&scope)
             .map_err(|cause| Denial::Preview(WorthQueryPreviewForkDenial::Advancement(cause)))?;
