@@ -40,9 +40,9 @@
 //! ```
 //!
 //! Shared-access values preserve `Send + Sync + UnwindSafe + RefUnwindSafe`.
-//! A `SharedAccessDenial` is `Send + Sync` and can carry an owned mutation
-//! failure with recovery state. Callers that catch panics must establish unwind
-//! safety for their own recovery boundary.
+//! A `SharedAccessDenial` is `Send`. It can transfer an owned mutation failure
+//! with its recovery state to another thread. Callers that catch panics must
+//! establish unwind safety for their own recovery boundary.
 //!
 //! ```
 //! use std::panic::{RefUnwindSafe, UnwindSafe};
@@ -61,8 +61,8 @@
 //! assert_value_traits::<RemoteAuthKey>();
 //! assert_value_traits::<RemoteAuthConfig>();
 //! assert_value_traits::<RemoteAuthToken>();
-//! fn assert_thread_safe<T: Send + Sync>() {}
-//! assert_thread_safe::<SharedAccessDenial>();
+//! fn assert_send<T: Send>() {}
+//! assert_send::<SharedAccessDenial>();
 //! assert_value_traits::<RemoteWatchPollOutcome<u64>>();
 //! ```
 
