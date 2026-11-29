@@ -31,6 +31,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -46,6 +48,12 @@ jobs:
         run: python scripts/ci/check_worth_store_integrity_dependencies.py
       - name: Verify mirrored proof source hashes
         run: python specs/proof_mirror_check.py
+      - name: Ratchet ordinary Query escape calls against the PR base
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python scripts/ci/check_query_escape_ratchets.py "$PR_BASE" "$PR_HEAD"
 
   relational-dag:
     name: Relational split ratchet
@@ -75,6 +83,8 @@ jobs:
       - name: Select existing qualification jobs
         id: select
         run: python scripts/ci/select_qualification.py
+      - name: Check shipping Query and Bank dependency trees
+        run: python scripts/ci/check_query_release_dependencies.py
 
   consumer-docs:
     needs: qualification-selection

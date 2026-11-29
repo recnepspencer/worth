@@ -31,6 +31,15 @@ pub(super) fn open(
     location: &Location,
     trusted: &std::sync::Arc<ControlledTime>,
 ) -> (Home, CertificationAuthenticationOwner) {
+    let clock = worth_query_host::facade::primary_graph::WorthQueryRuntimeClock::from(trusted.clone())
+        .with_admission_clock(WorthQueryAdmissionClock::system());
+    open_with_clock(location, clock)
+}
+
+pub(super) fn open_with_clock(
+    location: &Location,
+    clock: worth_query_host::facade::primary_graph::WorthQueryRuntimeClock,
+) -> (Home, CertificationAuthenticationOwner) {
     let config = WorthQueryHomeConfig::<DocumentRetentionSchema, WorkflowOwnerProgram>::new(
         ApplicationBuildIdentity::parse(env!("WORTH_IMPLEMENTATION_BUILD_ID")).unwrap(),
         ((),),
@@ -46,10 +55,7 @@ pub(super) fn open(
             .support(document::actor_generation::validated_actor_program())
             .support(document::model_lifecycle::validated_model_lifecycle_program()),
     )
-    .with_authorization_time_source(
-        worth_query_host::facade::primary_graph::WorthQueryRuntimeClock::from(trusted.clone())
-            .with_admission_clock(WorthQueryAdmissionClock::system()),
-    )
+    .with_authorization_time_source(clock)
     .with_initial_state(document::host::seed_host);
     let home = match location {
         Location::MemoryOnly => WorthQueryApplicationHome::open_memory(config),

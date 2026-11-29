@@ -1,5 +1,5 @@
-# Milestone 4 external-crate compile-fail fences (`plans/database-foundation/milestone-4.md` §11).
-# Verified on stable rustc via `trybuild` against checked `.stderr` snapshots.
+# External-crate compile-fail fences. Store M4 entries use checked `.stderr`
+# snapshots. Query entries select external rustdoc examples with runner = "rustdoc".
 
 [[fences]]
 id = "m4.head_view_forbids_history_access"
@@ -321,3 +321,80 @@ crate_manifest = "workspaces/worth-query-bank-world/crates/bank-domain/Cargo.tom
 fixture = "workspaces/worth-query-bank-world/crates/bank-domain/src/schema/estate/verify_death_notice.rs"
 expected_codes = ["E0277"]
 law = "Bank's rail completion can verify the observed notice without granting authority to change its identity."
+
+[[fences]]
+id = "query.inspect_cannot_mint_mutation_target"
+milestone = "query-pass-2"
+phase = "P2-Close-B"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/authority_fences/read.rs"
+expected_codes = ["E0599"]
+law = "Inspection projection readers cannot mint mutation targets."
+
+[[fences]]
+id = "query.component_requires_operation_reads"
+milestone = "query-pass-2"
+phase = "P2-Close-B"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/authority_fences/read.rs"
+expected_codes = ["E0277"]
+law = "The operation must declare a component-set read as well as the relation read."
+
+[[fences]]
+id = "query.stored_and_projected_sets_are_distinct"
+milestone = "query-pass-2"
+phase = "P2-Close-B"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/authority_fences/read.rs"
+expected_codes = ["E0308"]
+law = "Stored members cannot substitute for projected graph members."
+
+[[fences]]
+id = "query.recorded_time_sample_is_private"
+milestone = "query-pass-2"
+phase = "P2-Close-B"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/authority_fences/custody.rs"
+expected_codes = ["E0451"]
+law = "Only Execution can issue a recorded time sample."
+
+[[fences]]
+id = "query.wall_and_monotonic_coordinates_are_distinct"
+milestone = "query-pass-2"
+phase = "P2-Close-B"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/authority_fences/custody.rs"
+expected_codes = ["E0308"]
+law = "Wall evidence cannot be ordered against a monotonic coordinate."
+
+[[fences]]
+id = "query.home_close_requires_released_loan"
+milestone = "query-pass-2"
+phase = "P2-Close-B"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/authority_fences/custody.rs"
+expected_codes = ["E0505"]
+law = "Consuming a program-typed Home cannot leave a used sub-handle alive."
+
+[[fences]]
+id = "query.workflow_node_is_graph_branded"
+milestone = "query-pass-2"
+phase = "P2-Close-B"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/authority_fences/workflow.rs"
+expected_codes = ["E0271"]
+law = "A workflow builder accepts nodes from its own graph."

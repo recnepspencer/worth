@@ -1595,6 +1595,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "worth-dst",
  "worth-execution",
  "worth-foundational",
  "worth-query-decl",
@@ -1618,6 +1619,7 @@ name = "worth-query-court-decl-host-macros"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "worth-dst",
  "worth-foundational",
  "worth-query-decl",
  "worth-query-host",
