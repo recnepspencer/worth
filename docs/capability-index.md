@@ -469,7 +469,9 @@ Use `RuntimeWorldOwner::history_custody_port()` to issue
 a weak port for exact publication protection. The returned guard retains that
 publication against history reclamation until it drops.
 
-Whole-Home frontier pins: a Home's `frontier_retention()` (Store Application) implements
+Whole-Home frontier pins: a Home's `frontier_retention()` (Store Application; public on
+Directory `WorldReadmittedApplicationHome` and `ReadmittedApplicationHome` in release
+builds, returning `DurableHomeRetention`) implements
 World's `RuntimeWorldRetentionPort`: `capture_and_pin_frontier(PinSpec)` returns a
 `PinnedFrontierLease` holding a sealed `HomeRootManifest`; `expire_lease`,
 `lease_state`, `pinned_manifest` and `settle_drained` drive `Active -> Expiring -> Expired`
@@ -1900,9 +1902,10 @@ cursor.
 
 ### Stream a large value in bounded windows
 
-`ValueReader` is a storage-owner primitive
-(`worth_relational_storage::internal_port::storage::residency::chunked::value_reader`);
-the Query Host does not wrap it. `open_value_reader(&accountant, &source, locator)`
+`ValueReader` is public on `worth_relational::facade::storage` together with
+`open_value_reader`, `ValueLocator`, `ValueReadError`, `ChunkMemberSource`,
+`RelationalDurableMemberLocator` and `WorkingSetAccountant`; the Query Host does
+not wrap it. `open_value_reader(&accountant, &source, locator)`
 takes a `ValueLocator { member, offset, length, value_sha256 }` and allocates one
 window of at most `streaming_window_bytes`, charged to `max_in_flight_fill_bytes`
 before allocation. `next_window()` lends each window as a slice borrowed from the

@@ -499,11 +499,14 @@ read or write that needs more memory is refused with
 `RelationalStorageUnavailable { subject, cause }`: on reads as
 `RelationalExecutionDenialCause::StorageUnavailable(..)`, during commit
 preparation as `CommitPreparationReason::StorageUnavailable(..)`. Nothing has
-been published or partly read, and no panic occurs. Relational's generic
-operator report classifies both as `DenialClass::Unavailable` with
-`Disposition::Escalate`, whatever the cause; it does not single out memory
-pressure. Match the cause yourself: `MemoryExhausted` is backpressure.
-Release borrows by finishing or dropping open reads, cursors and prepared
+been published or partly read, and no panic occurs. `RelationalStorageUnavailable`
+carries its own operator report, and every wrapper (execution denial, commit
+preparation, canonical artifact encoding) forwards it: `MemoryExhausted` reports
+`DenialClass::Exhausted` with `Disposition::Retry(RetryHint::AfterBackoff)`,
+exactly as a historical read's `HistoricalReadDenial::MemoryExhausted`; every
+other cause (missing member, damage, integrity mismatch, source failure) stays
+`DenialClass::Unavailable` with `Disposition::Escalate`. `MemoryExhausted` is
+backpressure. Release borrows by finishing or dropping open reads, cursors and prepared
 transactions, then retry the same request (a server can map it to HTTP 503). If
 the refusal keeps happening while the application is otherwise idle, the budget
 is too small for the workload.
@@ -615,9 +618,12 @@ is a Store composition surface (`worth_store::physical_runtime`); it reports a
 Current limits. Nothing in the Home schedules reclaim passes yet; the bounded
 pass is driven by its Store composition caller. A pass retires only *displaced*
 artifacts: segments superseded by a segment rewrite and extents superseded by a
-copy. Retiring a branch or pruning history makes its data unreachable, but the
-bytes return to disk only after Store maintenance rewrites the segment that held
-them; deleting a branch does not by itself shrink the Home directory.
+copy. Retiring a branch or pruning history makes its data unreachable to
+Relational, but Store's record family has no inline record drop, so the
+physical records that held it stay in the selected record manifest. A segment
+rewrite copies them forward with every other live record and retires only its
+own predecessor generation, so neither branch deletion nor maintenance shrinks
+the Home directory yet.
 
 ## Shared Scope Access
 

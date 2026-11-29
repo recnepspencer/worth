@@ -224,8 +224,8 @@ pub mod publication {
         PublishedRelationBirth, RecordStructuralChange,
     };
     pub use crate::publication::touch_window::{
-        CommitTouchEntities, CommitTouchFeed, CommitTouchInterest, CommitTouchPublication, CommitTouchWindow,
-        RelationMembership, TouchedCommit, TouchedCommits,
+        CommitTouchEntities, CommitTouchFeed, CommitTouchInterest, CommitTouchPublication,
+        CommitTouchWindow, RelationMembership, TouchedCommit, TouchedCommits,
     };
     pub use crate::publication::{
         PublicationArtifactsAccess, PublicationDiagnosticsAccess, PublicationPatchStreamAccess,
@@ -280,6 +280,13 @@ pub mod storage {
         AuthoritativeFieldComparisonKeyDecodeDenial,
         AuthoritativeFieldComparisonKeyDecodeDenialKind, RecordLifecycleState,
         RelationalStorageSubject, RelationalStorageUnavailable, RelationalStorageUnavailableCause,
+    };
+    /// Bounded streaming of large out-of-line field values. A [`ValueReader`]
+    /// lends one window funded by the [`WorkingSetAccountant`]'s in-flight fill
+    /// ledger at a time; it has no whole-value read.
+    pub use crate::storage::value_streaming::{
+        open_value_reader, ChunkMemberSource, RelationalDurableMemberLocator, ValueLocator,
+        ValueReadError, ValueReader, WorkingSetAccountant,
     };
 }
 

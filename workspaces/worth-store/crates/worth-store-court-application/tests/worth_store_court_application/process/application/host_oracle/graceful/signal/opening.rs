@@ -25,6 +25,7 @@ pub(super) fn open(
         install_route: true,
         definition_only: true,
         multi_intent_targets: false,
+        temporal_condition: None,
     };
     let request = WorthQueryApplicationHomeRequest::new(
         location,

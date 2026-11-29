@@ -1,8 +1,9 @@
 //! Bank World (regulated multi-principal server): account and ledger tables larger
 //! than resident memory, concurrent independent branch preparation without a
 //! whole-Store preparation lock, a resumable audit cursor across consolidation and
-//! index discard, typed retryable memory saturation, and space returned after
-//! branch retirement.
+//! index discard, typed retryable memory saturation, and Store maintenance that
+//! retires displaced segment generations after branch retirement while every
+//! account stays readable.
 use super::{commit, create_record, fork, open_budgeted, retire_and_reclaim};
 use crate::process::application::historical_cursors::drain_cursor;
 use std::sync::{Arc, Barrier};
@@ -119,6 +120,14 @@ fn bank_world_ledger_beyond_memory_saturates_with_typed_memory_exhausted_and_pre
             if unavailable.cause == RelationalStorageUnavailableCause::MemoryExhausted),
         "saturation is the typed transient MemoryExhausted cause, got {denial:?}"
     );
+    assert_eq!(
+        (denial.denial_class(), denial.disposition()),
+        (
+            DenialClass::Exhausted,
+            Disposition::Retry(RetryHint::AfterBackoff)
+        ),
+        "Relational saturation reports the same retryable disposition as a historical read"
+    );
     drop(basis);
     let pressure = runtime
         .inspect_what_happened()
@@ -185,7 +194,7 @@ fn bank_world_ledger_beyond_memory_saturates_with_typed_memory_exhausted_and_pre
         retire_and_reclaim(&home, &location, &[teller_a, teller_b], &execution);
     assert!(
         retired > 0 && after < before,
-        "teller branch retirement must return disk space: retired={retired} before={before} after={after}"
+        "maintenance after teller retirement retires displaced generations: retired={retired} before={before} after={after}"
     );
     for (account, value) in accounts.iter().zip(&expected) {
         assert_eq!(&read_account(runtime, &execution, &main, *account), value);

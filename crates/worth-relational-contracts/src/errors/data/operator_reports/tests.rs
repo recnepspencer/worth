@@ -104,6 +104,57 @@ fn preparation_report_preserves_cold_storage_failure() {
 }
 
 #[test]
+fn storage_memory_exhaustion_retries_after_backoff_while_damage_escalates() {
+    use crate::execution::denial_cause::RelationalExecutionDenialCause;
+    use crate::history::data::coordinates::BranchId;
+    use crate::identity::data::{PartitionId, VersionId};
+    use crate::storage::data::storage_unavailable::{
+        RelationalStorageSubject, RelationalStorageUnavailable, RelationalStorageUnavailableCause,
+    };
+    use crate::transactions::data::outcomes::commit_preparation::{
+        CommitPreparationError, CommitPreparationErrorOwnerPort,
+    };
+    use worth_execution::report::RetryHint;
+
+    let report = |cause| {
+        let unavailable = RelationalStorageUnavailable {
+            subject: RelationalStorageSubject::Region(PartitionId(3)),
+            cause,
+        };
+        let execution = RelationalExecutionDenialCause::StorageUnavailable(unavailable);
+        let commit = TransactionCommitError::preparation(
+            <CommitPreparationError as CommitPreparationErrorOwnerPort>::storage_unavailable(
+                BranchId("main".into()),
+                None,
+                VersionId(1),
+                unavailable,
+            ),
+        );
+        let leaf = (unavailable.denial_class(), unavailable.disposition());
+        assert_eq!((execution.denial_class(), execution.disposition()), leaf);
+        assert_eq!((commit.denial_class(), commit.disposition()), leaf);
+        leaf
+    };
+    assert_eq!(
+        report(RelationalStorageUnavailableCause::MemoryExhausted),
+        (
+            DenialClass::Exhausted,
+            Disposition::Retry(RetryHint::AfterBackoff)
+        ),
+    );
+    for damage in [
+        RelationalStorageUnavailableCause::Damaged,
+        RelationalStorageUnavailableCause::IntegrityMismatch,
+        RelationalStorageUnavailableCause::MissingMember,
+    ] {
+        assert_eq!(
+            report(damage),
+            (DenialClass::Unavailable, Disposition::Escalate)
+        );
+    }
+}
+
+#[test]
 fn invariant_conflict_report_preserves_evaluation_failure_and_refusal() {
     use crate::diagnostics::data::DiagnosticCode;
     use crate::transactions::data::outcomes::conflict_class::ConflictClass;

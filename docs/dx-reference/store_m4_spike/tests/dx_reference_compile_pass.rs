@@ -17,15 +17,15 @@ use worth_relational::facade::schema::{
     AspectBinding, DeclaredAspectContractBinding, EntityKindRegistration,
     KindAspectContractDeclarations, RelationalSchemaRegistry, SchemaId, SchemaVersionId,
 };
+use worth_relational::facade::storage::ChunkMemberSource;
+use worth_relational::facade::storage::RelationalDurableMemberLocator;
+use worth_relational::facade::storage::RelationalStorageUnavailableCause;
+use worth_relational::facade::storage::ValueLocator;
+use worth_relational::facade::storage::WorkingSetAccountant;
 use worth_relational::facade::symbols::ClientKey;
 use worth_relational::facade::transactions::{
     AspectFieldPatch, CreateIntent, EntitySpec, MutationIntent, WorkerIntentBatch,
 };
-use worth_relational_storage::internal_port::durability::medium::RelationalDurableMemberLocator;
-use worth_relational_storage::internal_port::storage::data::RelationalStorageUnavailableCause;
-use worth_relational_storage::internal_port::storage::residency::chunked::member_io::ChunkMemberSource;
-use worth_relational_storage::internal_port::storage::residency::chunked::value_reader::ValueLocator;
-use worth_relational_storage::internal_port::storage::residency::working_set::WorkingSetAccountant;
 use worth_runtime_world::facade::{
     BranchOriginIdentity, CanonicalKeyDomain, HistoricalBasisRetentionKind, HistoricalBasisRow,
     HistoricalQueryContract, HomeFrontierComponents, HomeRootManifest, PhysicalRootPointer,

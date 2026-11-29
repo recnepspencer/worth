@@ -26,7 +26,9 @@ report!(TransactionCommitError, error => {
                 CommitPreparationReason::SelectedBranchRoot(_) => (Conflict, Reauthorize),
                 CommitPreparationReason::ProposalIdentityOrdinalExhausted
                 | CommitPreparationReason::SymbolIdentityExhausted => (Exhausted, Final),
-                CommitPreparationReason::StorageUnavailable(_) => (Unavailable, Escalate),
+                CommitPreparationReason::StorageUnavailable(unavailable) => {
+                    (unavailable.denial_class(), unavailable.disposition())
+                }
                 CommitPreparationReason::ManagedIndexSource => (Unavailable, Final),
                 CommitPreparationReason::SemanticResult(_) => (InvalidInput, CorrectInput),
             };

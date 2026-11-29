@@ -8,13 +8,11 @@ use tracking_allocator::{
     AllocationGroupId, AllocationGroupToken, AllocationRegistry, AllocationTracker,
 };
 use worth_relational::facade::config::ResidencyBudget;
-use worth_relational_storage::internal_port::durability::medium::RelationalDurableMemberLocator;
-use worth_relational_storage::internal_port::storage::data::RelationalStorageUnavailableCause;
-use worth_relational_storage::internal_port::storage::residency::chunked::member_io::ChunkMemberSource;
-use worth_relational_storage::internal_port::storage::residency::chunked::value_reader::{
-    open_value_reader, ValueLocator, ValueReadError,
-};
-use worth_relational_storage::internal_port::storage::residency::working_set::WorkingSetAccountant;
+use worth_relational::facade::storage::ChunkMemberSource;
+use worth_relational::facade::storage::RelationalDurableMemberLocator;
+use worth_relational::facade::storage::RelationalStorageUnavailableCause;
+use worth_relational::facade::storage::WorkingSetAccountant;
+use worth_relational::facade::storage::{open_value_reader, ValueLocator, ValueReadError};
 
 #[global_allocator]
 static ALLOCATOR: tracking_allocator::Allocator<std::alloc::System> =
