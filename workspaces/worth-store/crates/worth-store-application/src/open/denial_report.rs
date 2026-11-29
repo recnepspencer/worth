@@ -12,6 +12,8 @@ impl ApplicationHomeOpenRefusal {
             Self::Execution(cause) => Some(cause),
             Self::Physical(cause) => Some(cause),
             Self::World(cause) => Some(cause),
+            Self::Checkpoint(cause) => Some(cause),
+            Self::Bridge(cause) => Some(cause),
             Self::SignalAttachment(cause) => Some(cause.as_ref()),
             _ => None,
         }
@@ -92,3 +94,40 @@ impl fmt::Display for ApplicationHomePhysicalRefusal {
 }
 
 impl Error for ApplicationHomePhysicalRefusal {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ApplicationHomeCheckpointDenial as Checkpoint;
+    use worth_execution::{MapKernelStop, WorkCeilingDenial};
+    use worth_runtime_bridge::facade::{BridgeBuildError, BridgeBuildErrorKind};
+
+    #[test]
+    fn checkpoint_open_refusal_retains_the_cancelled_source_chain() {
+        let denial = ApplicationHomeOpenRefusal::Checkpoint(Checkpoint::Execution(
+            WorkCeilingDenial::Stopped(MapKernelStop::Cancelled),
+        ));
+        assert_eq!(denial.denial_class(), DenialClass::Cancelled);
+        let source = denial.source().unwrap();
+        assert!(source.is::<Checkpoint>());
+        assert!(matches!(
+            source.source().unwrap().downcast_ref::<WorkCeilingDenial>(),
+            Some(WorkCeilingDenial::Stopped(MapKernelStop::Cancelled))
+        ));
+    }
+
+    #[test]
+    fn bridge_open_refusal_retains_its_source_and_redacts_the_message() {
+        let private_detail = "private bridge source location";
+        let denial = ApplicationHomeOpenRefusal::Bridge(BridgeBuildError::new(
+            BridgeBuildErrorKind::MissingRelationalSource,
+            private_detail,
+        ));
+        assert!(denial.source().unwrap().is::<BridgeBuildError>());
+        assert_eq!(
+            denial.report_code().as_str(),
+            "bridge.build.missing_relational_source"
+        );
+        assert!(!denial.to_string().contains(private_detail));
+    }
+}

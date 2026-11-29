@@ -31,11 +31,68 @@ fn query_admission_request_stops_keep_the_existing_request_instruction() {
 }
 
 #[test]
-fn stale_product_incarnation_requests_a_fresh_product_selection() {
-    assert_eq!(
-        product_selection(worth_query_host::facade::primary_graph::WorthQueryProductBranchAdmissionDenial::Refused(
-            worth_query_host::facade::product::WorthQueryProductBranchAdmissionRefusalKind::StaleIncarnation
-        )),
-        BankHttpDenial::new(Kind::Stale, Next::Refresh)
-    );
+fn product_selection_preserves_wire_status_and_next_action() {
+    use worth_query_host::facade::{
+        primary_graph::WorthQueryProductBranchAdmissionDenial as Selection,
+        product::WorthQueryProductBranchAdmissionRefusalKind as Refusal,
+    };
+
+    let cases: &[(&[Refusal], Kind, Next, u16)] = &[
+        (
+            &[
+                Refusal::RetiredBranch,
+                Refusal::StaleIncarnation,
+                Refusal::IncarnationChanged,
+                Refusal::ObservationStaleSourceHead,
+            ],
+            Kind::Stale,
+            Next::Refresh,
+            409,
+        ),
+        (
+            &[
+                Refusal::OwnerUnavailable,
+                Refusal::ProductActivationUnavailable,
+                Refusal::RelationalBasisUnavailable,
+                Refusal::RelationalSnapshotUnavailable,
+                Refusal::BridgeSourceUnavailable,
+            ],
+            Kind::Unavailable,
+            Next::Retry,
+            503,
+        ),
+        (
+            &[
+                Refusal::ObservationIdentityExhausted,
+                Refusal::RetentionIdentityExhausted,
+                Refusal::SnapshotIdentityExhausted,
+            ],
+            Kind::ResourceExhausted,
+            Next::ContactOperator,
+            429,
+        ),
+        (
+            &[
+                Refusal::ObservationCapacityExhausted,
+                Refusal::CustodyCapacityExhausted,
+                Refusal::ActiveSnapshotCapacityExhausted {
+                    maximum_active_snapshots: 1,
+                },
+                Refusal::RetentionCapacityExhausted,
+            ],
+            Kind::ResourceExhausted,
+            Next::Retry,
+            429,
+        ),
+    ];
+    for &(refusals, kind, action, status) in cases {
+        for &refusal in refusals {
+            let response = product_selection(Selection::Refused(refusal));
+            assert_eq!(response, BankHttpDenial::new(kind, action), "{refusal:?}");
+            assert_eq!(
+                super::super::operator_denial::response_status(response.kind).as_u16(),
+                status
+            );
+        }
+    }
 }

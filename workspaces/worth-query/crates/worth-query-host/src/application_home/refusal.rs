@@ -276,6 +276,11 @@ impl<Schema: ApplicationSchemaComposition, Program>
             } => Some(cause),
             Self::Preparation(cause) => Some(cause),
             Self::NativeInstallation { query, .. } => Some(query.reason()),
+            Self::NativeReadmission { home, .. } => Some(home.reason()),
+            Self::WorldSourcePreparation { home, .. }
+            | Self::WorldReadmission { home, .. }
+            | Self::ExistingWorldSourcePreparation { home, .. }
+            | Self::ExistingWorldReadmission { home, .. } => Some(home.reason()),
             Self::NativeFinalization { query, .. } => Some(query.reason()),
             Self::ExistingNativeFinalization { query, .. } => Some(query.reason()),
             Self::InitialState { cause, .. } => Some(cause),

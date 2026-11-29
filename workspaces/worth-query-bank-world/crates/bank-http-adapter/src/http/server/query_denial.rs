@@ -66,9 +66,8 @@ fn product_selection(
             BankHttpDenial::new(Kind::UnsupportedProtocol, Next::CorrectRequest)
         }
         Selection::Refused(Refusal::ExpectedDescriptionNameInvalid) => malformed(),
-        Selection::Refused(
-            Refusal::StaleIncarnation | Refusal::ForeignOwner | Refusal::ObservationRejected,
-        ) => stale(),
+        Selection::Refused(Refusal::ForeignOwner | Refusal::ObservationRejected) => stale(),
+        Selection::Activation(_) if cause.is_transient() => unavailable(),
         Selection::Refused(
             Refusal::ForeignPhase
             | Refusal::ObservationStatePoisoned

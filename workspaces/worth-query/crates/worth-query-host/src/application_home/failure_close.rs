@@ -230,16 +230,29 @@ impl<Schema: ApplicationSchemaComposition, Program: 'static>
     }
 }
 
+impl<Schema: ApplicationSchemaComposition, Program> OpeningCloseCustody<Schema, Program>
+where
+    Schema: 'static,
+    Program: 'static,
+{
+    fn report_cause(&self) -> &dyn worth_execution::report::Reportable {
+        match self {
+            Self::Unrecovered(home) => home.reason(),
+            Self::Unshared(home) => home.reason(),
+            Self::World { home, .. } => home.reason(),
+            Self::ReleasedQuery(cause) => cause,
+        }
+    }
+}
+
 worth_query_admission::query_denial_report!(
     impl [Schema: ApplicationSchemaComposition + 'static, Program: 'static]
     WorthQueryApplicationHomeOpeningCloseRefused<Schema, Program>, denial => {
-        use worth_query_admission::query_denial_description as describe;
-        let cause: &dyn worth_execution::report::Reportable = match denial.custody.as_ref() {
-            OpeningCloseCustody::ReleasedQuery(cause) => cause,
-            OpeningCloseCustody::World { home, .. } => home.reason(),
-            _ => return describe!("query.host.opening.close", Unavailable, "The refused Home opening could not close."),
-        };
-        describe!("query.host.opening.close", from cause, "The refused Home opening could not close.")
+        worth_query_admission::query_denial_description!(
+            "query.host.opening.close",
+            from denial.custody.report_cause(),
+            "The refused Home opening could not close."
+        )
     }
 );
 
@@ -247,10 +260,6 @@ impl<Schema: ApplicationSchemaComposition + 'static, Program: 'static> std::erro
     for WorthQueryApplicationHomeOpeningCloseRefused<Schema, Program>
 {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self.custody.as_ref() {
-            OpeningCloseCustody::ReleasedQuery(cause) => Some(cause),
-            OpeningCloseCustody::World { home, .. } => Some(home.reason()),
-            _ => None,
-        }
+        Some(self.custody.report_cause())
     }
 }

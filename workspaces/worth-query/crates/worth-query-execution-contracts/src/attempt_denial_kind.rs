@@ -187,6 +187,10 @@ worth_query_admission::query_denial_report!(
         Self::DeadlineExceeded | Self::WorkflowInstanceDeadlineElapsed => (DeadlineElapsed),
         Self::MissingAuthoritativeFact | Self::WorkflowInstanceOriginalIntentNotFound | Self::WorkflowInstanceHistoryUnavailable | Self::WorkflowDefinitionRetired => (NotFound),
         Self::StaleEntityIdentity | Self::SourceChanged | Self::WorkflowDefinitionSuperseded | Self::WorkflowApprovalPrincipalStale | Self::WorkflowApprovalDelegationChanged => (Conflict, Retry(RetryHint::AfterBasisAdvance)),
+        Self::WorkflowOperationInOwnerCustody | Self::WorkflowTransitionOperationUnsettled
+        | Self::WorkflowInstanceNotCompleted => (Conflict),
+        Self::WorkflowDefinitionCompilationUnavailable | Self::WorkflowDefinitionIntentIdentityUnavailable
+        | Self::WorkflowInstanceIntentIdentityUnavailable | Self::WorkflowTransitionIdentityUnavailable => (Unavailable),
         Self::UniqueValueTaken | Self::MutationPreconditionMismatch | Self::WorkflowTransitionAlreadySettled | Self::WorkflowInstanceAlreadySucceeded | Self::WorkflowInstanceCompleted | Self::WorkflowInstanceMigrated | Self::WorkflowInstanceTerminated => (Conflict),
         Self::StorageUnavailable | Self::ManagedIndexSourceDenied | Self::RetainedSourceStorageDenied | Self::SourceRetired | Self::UniqueIndexUnavailable | Self::WorkflowLineageUnavailable | Self::WorkflowTrustedTimeUnavailable | Self::WorkflowInstanceOriginalIntentUnavailable | Self::WorkflowPredecessorOutputUnavailable => (Unavailable),
         Self::DecisionFactBudgetExceeded | Self::CandidateCapacityExceeded | Self::AllocationDenied | Self::WorkflowInstanceCapacityUnavailable | Self::WorkflowLineageCapacityUnavailable | Self::WorkflowInstanceEvidenceCapacityUnavailable | Self::WorkflowHistoryReconstructionBudgetExceeded => (Exhausted),

@@ -150,9 +150,7 @@ impl WorthQueryRefusalSummary {
                 DenialClass::Authorization => Category::PermissionDenied,
                 DenialClass::NotFound => Category::NotFound,
                 DenialClass::Exhausted => Category::Capacity,
-                DenialClass::Unavailable
-                | DenialClass::ExternalEffect
-                | DenialClass::Indeterminate => Category::Unavailable,
+                DenialClass::Unavailable | DenialClass::ExternalEffect => Category::Unavailable,
                 _ => Category::Internal,
             }),
         };
@@ -233,5 +231,34 @@ impl WorthQueryUserFacingRefusal for WorthQueryDomainRefusal {
 impl WorthQueryUserFacingRefusal for WorthQueryRefusalSummary {
     fn user_summary(&self) -> WorthQueryRefusalSummary {
         self.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::error::Error;
+    use worth_query_execution::facade::primary_graph::{
+        QueryObligationDenial, WorthQueryOutputDemandDenialKind,
+    };
+
+    #[test]
+    fn unresolved_obligation_publication_escalates_instead_of_offering_retry() {
+        let denial = WorthQueryOutputDemandDenialKind::ObligationPublication(
+            QueryObligationDenial::PublicationUnresolved,
+        );
+        assert!(matches!(
+            denial
+                .source()
+                .unwrap()
+                .downcast_ref::<QueryObligationDenial>(),
+            Some(QueryObligationDenial::PublicationUnresolved)
+        ));
+        let summary = WorthQueryRefusalSummary::from_denial(&denial);
+        let report = summary.operator_report().unwrap();
+        assert_eq!(report.denial_class(), DenialClass::Indeterminate);
+        assert_eq!(report.disposition(), Disposition::Escalate);
+        assert_eq!(summary.category(), WorthQueryRefusalCategory::Internal);
+        assert!(!summary.retryable());
     }
 }

@@ -173,6 +173,7 @@ impl std::error::Error for WorthQueryProductBranchAdmissionDenial {
 }
 
 worth_query_admission::query_denial_report!(WorthQueryProductBranchAdmissionRefusalKind, denial => {
+    use worth_execution::report::{Disposition::{Escalate, Retry}, RetryHint::{AfterBackoff, AfterBasisAdvance}};
     use worth_query_admission::query_denial_description as description;
     match denial {
         Self::ExpectedDescriptionVersionUnsupported { .. } => description!(
@@ -211,17 +212,17 @@ worth_query_admission::query_denial_report!(WorthQueryProductBranchAdmissionRefu
             "query.contracts.product_branch_admission_refusal.stale_incarnation",
             Conflict,
             "Product branch admission refusal: stale incarnation.",
-        ),
+        ).with_disposition(Retry(AfterBasisAdvance)),
         Self::RetiredBranch => description!(
             "query.contracts.product_branch_admission_refusal.retired_branch",
-            InvalidInput,
+            Conflict,
             "Product branch admission refusal: retired branch.",
-        ),
+        ).with_disposition(Retry(AfterBasisAdvance)),
         Self::IncarnationChanged => description!(
             "query.contracts.product_branch_admission_refusal.incarnation_changed",
             Conflict,
             "Product branch admission refusal: incarnation changed.",
-        ),
+        ).with_disposition(Retry(AfterBasisAdvance)),
         Self::ObservationRejected => description!(
             "query.contracts.product_branch_admission_refusal.observation_rejected",
             InvalidInput,
@@ -231,27 +232,27 @@ worth_query_admission::query_denial_report!(WorthQueryProductBranchAdmissionRefu
             "query.contracts.product_branch_admission_refusal.observation_stale_source_head",
             Conflict,
             "Product branch admission refusal: observation stale source head.",
-        ),
+        ).with_disposition(Retry(AfterBasisAdvance)),
         Self::ObservationCapacityExhausted => description!(
             "query.contracts.product_branch_admission_refusal.observation_capacity_exhausted",
             Exhausted,
             "Product branch admission refusal: observation capacity exhausted.",
-        ),
+        ).with_disposition(Retry(AfterBackoff)),
         Self::CustodyCapacityExhausted => description!(
             "query.contracts.product_branch_admission_refusal.custody_capacity_exhausted",
             Exhausted,
             "Product branch admission refusal: custody capacity exhausted.",
-        ),
+        ).with_disposition(Retry(AfterBackoff)),
         Self::ObservationIdentityExhausted => description!(
             "query.contracts.product_branch_admission_refusal.observation_identity_exhausted",
             Exhausted,
             "Product branch admission refusal: observation identity exhausted.",
-        ),
+        ).with_disposition(Escalate),
         Self::ProductActivationUnavailable => description!(
             "query.contracts.product_branch_admission_refusal.product_activation_unavailable",
             Unavailable,
             "Product branch admission refusal: product activation unavailable.",
-        ),
+        ).with_disposition(Retry(AfterBackoff)),
         Self::ProductActivationRefused(cause) => description!(
             "query.contracts.product_branch_admission_refusal.product_activation_refused",
             from cause,
@@ -261,37 +262,37 @@ worth_query_admission::query_denial_report!(WorthQueryProductBranchAdmissionRefu
             "query.contracts.product_branch_admission_refusal.relational_basis_unavailable",
             Unavailable,
             "Product branch admission refusal: relational basis unavailable.",
-        ),
+        ).with_disposition(Retry(AfterBackoff)),
         Self::RelationalSnapshotUnavailable => description!(
             "query.contracts.product_branch_admission_refusal.relational_snapshot_unavailable",
             Unavailable,
             "Product branch admission refusal: relational snapshot unavailable.",
-        ),
+        ).with_disposition(Retry(AfterBackoff)),
         Self::ActiveSnapshotCapacityExhausted { .. } => description!(
             "query.contracts.product_branch_admission_refusal.active_snapshot_capacity_exhausted",
             Exhausted,
             "Product branch admission refusal: active snapshot capacity exhausted.",
-        ),
+        ).with_disposition(Retry(AfterBackoff)),
         Self::RetentionCapacityExhausted => description!(
             "query.contracts.product_branch_admission_refusal.retention_capacity_exhausted",
             Exhausted,
             "Product branch admission refusal: retention capacity exhausted.",
-        ),
+        ).with_disposition(Retry(AfterBackoff)),
         Self::RetentionIdentityExhausted => description!(
             "query.contracts.product_branch_admission_refusal.retention_identity_exhausted",
             Exhausted,
             "Product branch admission refusal: retention identity exhausted.",
-        ),
+        ).with_disposition(Escalate),
         Self::SnapshotIdentityExhausted => description!(
             "query.contracts.product_branch_admission_refusal.snapshot_identity_exhausted",
             Exhausted,
             "Product branch admission refusal: snapshot identity exhausted.",
-        ),
+        ).with_disposition(Escalate),
         Self::BridgeSourceUnavailable => description!(
             "query.contracts.product_branch_admission_refusal.bridge_source_unavailable",
             Unavailable,
             "Product branch admission refusal: bridge source unavailable.",
-        ),
+        ).with_disposition(Retry(AfterBackoff)),
     }
 });
 
