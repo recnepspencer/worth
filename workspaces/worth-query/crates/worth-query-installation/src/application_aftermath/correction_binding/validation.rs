@@ -55,9 +55,6 @@ pub(crate) fn resolve_correction_binding(
         || declaration.source_query() != source.source_query_identifier()
         || declaration.inverse_query() != inverse.source_query_identifier()
         || !is_valid_identifier_text(declaration.identity().as_str())
-        || declaration
-            .reapplication_source()
-            .is_some_and(|binding| binding != source.description().binding_identity())
     {
         return Err(denied());
     }

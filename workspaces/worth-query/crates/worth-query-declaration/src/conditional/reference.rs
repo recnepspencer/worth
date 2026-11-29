@@ -82,14 +82,14 @@ macro_rules! worth_query_conditional_node {
         $vis struct $Node;
 
         impl $Node {
-            pub fn reference() -> $crate::facade::WorthQueryConditionalNodeRef<
+            pub fn reference() -> $crate::facade::conditional::WorthQueryConditionalNodeRef<
                 $Domain,
                 $Operation,
                 $Family,
                 Self,
             > {
-                $crate::facade::WorthQueryConditionalNodeRef::from_declared_location(
-                    $crate::facade::WorthQueryConditionalNodeLocation::operation($identity)
+                $crate::facade::conditional::WorthQueryConditionalNodeRef::from_declared_location(
+                    $crate::facade::conditional::WorthQueryConditionalNodeLocation::operation($identity)
                         .expect("a declared operation conditional-node identity is valid"),
                 )
             }
@@ -103,14 +103,14 @@ macro_rules! worth_query_conditional_node {
         $vis struct $Node;
 
         impl $Node {
-            pub fn reference() -> $crate::facade::WorthQueryConditionalNodeRef<
+            pub fn reference() -> $crate::facade::conditional::WorthQueryConditionalNodeRef<
                 $Domain,
                 $Operation,
                 $Family,
                 Self,
             > {
-                $crate::facade::WorthQueryConditionalNodeRef::from_declared_location(
-                    $crate::facade::WorthQueryConditionalNodeLocation::workflow_stage(
+                $crate::facade::conditional::WorthQueryConditionalNodeRef::from_declared_location(
+                    $crate::facade::conditional::WorthQueryConditionalNodeLocation::workflow_stage(
                         $stage,
                         $identity,
                     )

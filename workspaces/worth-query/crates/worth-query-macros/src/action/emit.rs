@@ -1,6 +1,7 @@
 //! An action lowers to the declaration macros a hand-written action invokes.
 use super::grammar::{ActionDeclaration, Scope};
 use crate::facade_paths::{declaration, fragment};
+use crate::grammar::Header;
 use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote, quote_spanned};
 use syn::ext::IdentExt;
@@ -8,7 +9,8 @@ use syn::spanned::Spanned;
 use syn::{DeriveInput, Ident};
 
 pub(super) fn action(input: &DeriveInput, action: &ActionDeclaration) -> TokenStream {
-    let (decl, intent, vis) = (declaration(), &input.ident, &input.vis);
+    let header = Header::new(input);
+    let (decl, intent, vis) = (declaration(), header.ident, header.visibility);
     let input_binding = &action.input;
     let input_identity = identity(action, "input");
     let operation = operation(input, action);
@@ -36,10 +38,24 @@ pub(super) fn action(input: &DeriveInput, action: &ActionDeclaration) -> TokenSt
         });
         quote!(, fields: [#(#entries),*])
     });
-    quote! {
-        #decl::worth_query_structured_value_binding!(#vis #input_binding for #intent {
+    let (parameters, arguments, constraints) = header.split();
+    let input_contract = if header.generics.params.is_empty() {
+        quote!(#decl::worth_query_structured_value_binding!(#vis #input_binding for #intent {
             identity: #input_identity #capture #validate #declared_fields
-        });
+        });)
+    } else {
+        let marker = header.companion(input_binding);
+        quote! {
+            #marker
+            #decl::worth_query_structured_value_binding!(@impl [#parameters] [#constraints]
+                [#input_binding #arguments] for #intent #arguments {
+                    identity: #input_identity #capture #validate #declared_fields
+                }
+            );
+        }
+    };
+    quote! {
+        #input_contract
         #operation
         #binding
         #scope_value
@@ -49,39 +65,99 @@ pub(super) fn action(input: &DeriveInput, action: &ActionDeclaration) -> TokenSt
 }
 
 /// The namespace's identity for `role`, evaluated at compile time.
-fn identity(action: &ActionDeclaration, role: &str) -> TokenStream {
+pub(super) fn identity(action: &ActionDeclaration, role: &str) -> TokenStream {
     let (decl, namespace) = (declaration(), &action.namespace);
     let role = Ident::new(role, Span::call_site());
-    quote!(#decl::worth_query_identity!(#namespace, #role))
+    if action.identities.legacy.is_empty() {
+        return quote!(#decl::worth_query_identity!(#namespace, #role));
+    }
+    let overrides = action.identities.legacy.iter().map(|(role, identity)| {
+        let variant = Ident::new(&crate::case::pascal_case(role), identity.span());
+        quote! {
+            let namespace = match namespace.with_override(
+                #decl::application_identity::ApplicationIdentityRole::#variant, #identity,
+            ) {
+                ::core::result::Result::Ok(namespace) => namespace,
+                ::core::result::Result::Err(denial) => ::core::panic!("{}", denial.message()),
+            };
+        }
+    });
+    quote! {
+        #decl::worth_query_identity!({
+            let namespace = #namespace;
+            #(#overrides)*
+            namespace
+        }, #role)
+    }
 }
 
 /// `worth_query_operation!` with the forwarded access block and capabilities.
 fn operation(input: &DeriveInput, action: &ActionDeclaration) -> TokenStream {
     let decl = declaration();
+    let header = Header::new(input);
     let (vis, operation, schema, input_binding) =
         (&input.vis, &action.operation, &action.schema, &action.input);
-    let access = action.access.as_ref().map_or_else(
-        || {
-            action.body.then(|| {
-                let (selection, column) = action.scope.selected_column();
-                quote!(; access { read_fields: [<#selection>::at(#column)]; })
-            })
-        },
-        |access| Some(quote!(; access { #access })),
-    );
+    let rename = action
+        .identities
+        .rename
+        .as_ref()
+        .map(|name| quote!(, name #name));
+    let access = action.access.clone().or_else(|| {
+        action.body.then(|| {
+            let (selection, column) = action.scope.selected_column();
+            quote!(read_fields: [<#selection>::at(#column)];)
+        })
+    });
+    let abilities = &action.abilities;
+    let authorization =
+        (!abilities.is_empty()).then(|| quote!(requires_abilities: [#(#abilities),*];));
+    let access = (access.is_some() || authorization.is_some())
+        .then(|| quote!(; access { #access #authorization }));
+    let authorization = authorization_mode(&header, action);
+    if !header.generics.params.is_empty() {
+        let operation = super::emit_generic::operation(&header, action, access);
+        return quote!(#operation #authorization);
+    }
     let capabilities = action
         .capabilities
         .iter()
         .map(|(kind, members)| quote!(; #kind [#(#members),*]));
     quote! {
         #decl::worth_query_operation!(
-            #vis #operation for #schema, input #input_binding #access #(#capabilities)*
+            #vis #operation for #schema, input #input_binding #rename #access #(#capabilities)*
         );
+        #authorization
+    }
+}
+
+fn authorization_mode(header: &Header<'_>, action: &ActionDeclaration) -> TokenStream {
+    let (parameters, arguments, constraints) = header.split();
+    let ActionDeclaration {
+        schema,
+        operation,
+        abilities,
+        ..
+    } = action;
+    let decl = declaration();
+    let model = quote!(#decl::application_schema);
+    if abilities.is_empty() {
+        return TokenStream::new();
+    }
+    quote! {
+        impl #parameters #model::ApplicationOperationAuthorization<#schema>
+            for #operation #arguments #constraints
+        {
+            type Mode = #model::RequiresAbilities<(#(#abilities,)*)>;
+        }
     }
 }
 
 /// The contextual `worth_query_mutation_binding!`.
 fn mutation_binding(input: &DeriveInput, action: &ActionDeclaration) -> TokenStream {
+    let header = Header::new(input);
+    if !header.generics.params.is_empty() {
+        return super::emit_generic::mutation_binding(&header, action);
+    }
     let decl = declaration();
     let (vis, intent) = (&input.vis, &input.ident);
     let ActionDeclaration {
@@ -97,10 +173,17 @@ fn mutation_binding(input: &DeriveInput, action: &ActionDeclaration) -> TokenStr
     let binding_identity = identity(action, "binding");
     let handler_identity = identity(action, if action.body { "body" } else { "handler" });
     let program = action.program.then(|| quote!(program required,));
+    let coupled = action
+        .coupled_outputs
+        .as_ref()
+        .map(|body| quote!(coupled_outputs #body,));
     let inspection = action
         .inspection_disclosure
         .as_ref()
         .map(|disclosure| quote!(inspection_disclosure #disclosure,));
+    let source = action.require_from_query.as_ref().map(|query| {
+        quote!(source #decl::application_operation::ApplicationQueryMutationSource<#query>,)
+    });
     let outputs = action.outputs.as_ref().map_or_else(
         || quote!(#decl::application_operation::NoApplicationMutationOutputs),
         |outputs| quote!(#outputs),
@@ -132,7 +215,7 @@ fn mutation_binding(input: &DeriveInput, action: &ActionDeclaration) -> TokenStr
             #vis #binding for #intent, schema #schema, context #context,
             identity #binding_identity, input #input_binding, operation #operation,
             result #result, decision #decision, handler identity #handler_identity,
-            #program #inspection outputs #outputs, #scope
+            #program #inspection #coupled outputs #outputs, #source #scope
         );
     }
 }
@@ -141,7 +224,9 @@ fn mutation_binding(input: &DeriveInput, action: &ActionDeclaration) -> TokenStr
 /// the declared constant. A value whose type differs from the selection's
 /// fails to compile at that field's type or constant expression.
 fn scope_value(input: &DeriveInput, action: &ActionDeclaration) -> Option<TokenStream> {
-    let (frag, intent) = (fragment(), &input.ident);
+    let header = Header::new(input);
+    let (parameters, arguments, constraints) = header.split();
+    let (frag, intent) = (fragment(), header.ident);
     let (member, value, selection) = match &action.scope {
         Scope::Field {
             member,
@@ -153,7 +238,7 @@ fn scope_value(input: &DeriveInput, action: &ActionDeclaration) -> Option<TokenS
             selection, value, ..
         } => {
             return Some(quote! {
-                impl #intent {
+                impl #parameters #intent #arguments #constraints {
                     #[doc(hidden)]
                     fn worth_query_scope(_: &Self) -> <#selection as #frag::RecordSelection>::Value {
                         #value
@@ -168,7 +253,7 @@ fn scope_value(input: &DeriveInput, action: &ActionDeclaration) -> Option<TokenS
     // a `Copy` field must not then report `clone_on_copy` in the application.
     Some(quote! {
         #[allow(clippy::clone_on_copy)]
-        impl #intent {
+        impl #parameters #intent #arguments #constraints {
             #[doc(hidden)]
             fn worth_query_scope(input: &Self) -> <#selection as #frag::RecordSelection>::Value {
                 #read
@@ -184,7 +269,10 @@ fn input_fields(input: &DeriveInput, action: &ActionDeclaration) -> Option<Token
     if action.input_fields.is_empty() {
         return None;
     }
-    let (decl, intent, input_binding) = (declaration(), &input.ident, &action.input);
+    let header = Header::new(input);
+    let (parameters, arguments, constraints) = header.split();
+    let (decl, intent, binding) = (declaration(), header.ident, &action.input);
+    let input_binding = quote!(#binding #arguments);
     let aschema = quote!(#decl::application_schema);
     let accessors = action.input_fields.iter().map(|field| {
         let field_vis = &field.vis;
@@ -205,7 +293,7 @@ fn input_fields(input: &DeriveInput, action: &ActionDeclaration) -> Option<Token
         }
     });
     Some(quote! {
-        impl #intent {
+        impl #parameters #intent #arguments #constraints {
             #(#accessors)*
         }
     })
@@ -214,13 +302,37 @@ fn input_fields(input: &DeriveInput, action: &ActionDeclaration) -> Option<Token
 fn delivery(input: &DeriveInput, action: &ActionDeclaration) -> Option<TokenStream> {
     let decl = declaration();
     let delivery = action.delivery.as_ref()?;
-    let (vis, schema, binding) = (&input.vis, &action.schema, &action.binding);
+    let header = Header::new(input);
+    let (parameters, arguments, constraints) = header.split();
+    let marker = header.companion(delivery);
+    let (schema, binding) = (&action.schema, &action.binding);
     let completion = identity(action, "completion");
+    let program = quote!(#decl::application_program);
+    let mode = action.delivery_mode.as_ref().map_or_else(
+        || quote!(#program::ApplicationSourceCompletion),
+        |mode| quote!(#mode),
+    );
+    let composition = action.composition.as_ref().map(|(instance, feature)| {
+        let intent = header.ident;
+        let vis = header.visibility;
+        quote! {
+            impl #parameters #intent #arguments #constraints {
+                /// Selects the declared action occurrence in its installed composition.
+                #vis fn action_selector() -> #program::ApplicationActionSelector {
+                    <#program::ApplicationActionReference<#schema, #instance, #feature, #binding #arguments, #delivery #arguments>
+                        as #program::ApplicationAction<#schema, #binding #arguments>>::selector()
+                }
+            }
+        }
+    });
     Some(quote! {
-        #vis struct #delivery;
-        impl #decl::application_program::ApplicationActionDelivery<#schema, #binding> for #delivery {
-            type Mode = #decl::application_program::ApplicationSourceCompletion;
+        #marker
+        impl #parameters #decl::application_program::ApplicationActionDelivery<#schema, #binding #arguments>
+            for #delivery #arguments #constraints
+        {
+            type Mode = #mode;
             const IDENTITY: &'static str = #completion;
         }
+        #composition
     })
 }

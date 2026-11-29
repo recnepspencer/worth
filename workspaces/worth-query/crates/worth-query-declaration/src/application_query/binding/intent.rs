@@ -110,7 +110,14 @@ impl std::fmt::Display for ApplicationQueryInputPreparationDenial {
     }
 }
 
-impl std::error::Error for ApplicationQueryInputPreparationDenial {}
+impl std::error::Error for ApplicationQueryInputPreparationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InputValidation(cause) => Some(cause),
+            Self::ParameterEncoding(cause) => Some(cause),
+        }
+    }
+}
 
 impl From<ApplicationValueValidationDenial> for ApplicationQueryInputPreparationDenial {
     fn from(cause: ApplicationValueValidationDenial) -> Self {

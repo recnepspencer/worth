@@ -56,6 +56,19 @@ impl<S, D, C> ApplicationProjectedMemberDomainDefinition<S, D, C> {
             cases: Vec::new(),
         }
     }
+    /// Builds a domain from the roster of its typed case enum.
+    pub fn from_cases<Case: super::FiniteCase>(
+        reference: ApplicationProjectedMemberDomainRef<S, D, C>,
+    ) -> Self {
+        Self {
+            reference,
+            cases: Case::CASES
+                .iter()
+                .map(|case| case.identifier().to_owned())
+                .collect(),
+        }
+    }
+
     pub fn case<Case>(
         mut self,
         case: ApplicationProjectedMemberCaseRef<S, D, Case>,

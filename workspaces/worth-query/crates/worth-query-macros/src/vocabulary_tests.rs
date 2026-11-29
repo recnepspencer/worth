@@ -59,3 +59,14 @@ fn missing_duplicate_and_non_unit_codes_are_refused() {
     assert!(refusal(r#"#[worth_query(identity = "x", colour = 1)] enum Role { A = 1 }"#)
         .contains("unknown key for #[derive(WorthQueryVocabulary)]; expected one of: identity, binding, bindings"));
 }
+
+#[test]
+fn scalar_errors_name_the_scalar_derive() {
+    let input = syn::parse_quote!(
+        enum Role {
+            Reviewer = 1,
+        }
+    );
+    let error = super::vocabulary::expand_scalar(&input).unwrap_err();
+    assert!(error.to_string().contains("#[derive(WorthQueryScalar)]"));
+}

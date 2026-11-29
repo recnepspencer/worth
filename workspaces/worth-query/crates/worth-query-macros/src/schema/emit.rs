@@ -1,6 +1,7 @@
 //! Each role lowers to the public schema traits a hand-written marker implements.
 use super::grammar::{Reference, RelationLaws, Role, SchemaMarker};
 use crate::facade_paths::{declaration, fragment};
+use crate::grammar::Header;
 use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{DeriveInput, LitStr, Type};
@@ -39,20 +40,22 @@ fn root(
     bindings: Option<&Type>,
     members: &[Type],
 ) -> TokenStream {
-    let (decl, frag, ident) = (declaration(), fragment(), &input.ident);
+    let header = Header::new(input);
+    let (parameters, arguments, constraints) = header.split();
+    let (decl, frag, ident) = (declaration(), fragment(), header.ident);
     let schema = quote!(#decl::application_schema);
     let fragment = fragment_impl(input, name, bindings, members);
     let owner = owner.map(|owner| quote!(const OWNER: &'static str = #owner;));
     quote! {
         #fragment
-        impl #schema::ApplicationSchema for #ident {
+        impl #parameters #schema::ApplicationSchema for #ident #arguments #constraints {
             #owner
             const NAME: &'static str = <Self as #frag::Fragment>::NAME;
             fn declaration() -> ::core::result::Result<
                 #schema::ApplicationSchemaDeclaration<Self>,
                 #schema::ApplicationSchemaDeclarationDenial,
             > {
-                #frag::declare(Self)
+                #schema::ApplicationSchemaDeclarationBuilder::from_fragment_type::<Self, _>()?.build()
             }
             fn visit_compensating_action<
                 Visitor: #decl::application_aftermath::ApplicationCorrectionVisitor<Self>,
@@ -60,10 +63,10 @@ fn root(
                 source_binding: ::core::any::TypeId,
                 visitor: Visitor,
             ) -> Visitor::Output {
-                #frag::visit_compensating_action(Self, source_binding, visitor)
+                #frag::visit_compensating_action_type::<Self, _, _>(source_binding, visitor)
             }
         }
-        impl #schema::ApplicationSchemaComposition for #ident {
+        impl #parameters #schema::ApplicationSchemaComposition for #ident #arguments #constraints {
             type Contributions = <Self as #frag::Fragment>::Members;
         }
     }
@@ -75,10 +78,12 @@ fn fragment_impl(
     bindings: Option<&Type>,
     members: &[Type],
 ) -> TokenStream {
-    let (frag, ident) = (fragment(), &input.ident);
+    let header = Header::new(input);
+    let (parameters, arguments, constraints) = header.split();
+    let (frag, ident) = (fragment(), header.ident);
     let bindings = bindings.map_or_else(|| quote!(#frag::NoBindings), |ty| quote!(#ty));
     quote! {
-        impl #frag::Fragment for #ident {
+        impl #parameters #frag::Fragment for #ident #arguments #constraints {
             const NAME: &'static str = #name;
             type Bindings = #bindings;
             type Members = (#(#members,)*);
@@ -93,18 +98,20 @@ fn entity(
     relations: &[Type],
     reference: Option<&Reference>,
 ) -> TokenStream {
-    let (decl, frag, ident, vis) = (declaration(), fragment(), &input.ident, &input.vis);
+    let header = Header::new(input);
+    let (parameters, arguments, constraints) = header.split();
+    let (decl, frag, ident, vis) = (declaration(), fragment(), header.ident, header.visibility);
     let reference = reference.map(|Reference { schema, fragment }| {
         quote! {
-            impl #ident {
+            impl #parameters #ident #arguments #constraints {
                 #vis fn reference() -> #decl::application_schema::ApplicationEntityRef<#schema, Self> {
-                    #frag::entity(#fragment, Self)
+                    #frag::entity_type::<#schema, #fragment, Self, _>()
                 }
             }
         }
     });
     quote! {
-        impl #frag::Entity for #ident {
+        impl #parameters #frag::Entity for #ident #arguments #constraints {
             const NAME: &'static str = #name;
             type Aspects = (#(#aspects,)*);
             type Relations = (#(#relations,)*);
@@ -120,7 +127,9 @@ pub(crate) fn relation(
     reference: Option<&(syn::Path, Reference)>,
     laws: &RelationLaws,
 ) -> TokenStream {
-    let (decl, frag, ident, vis) = (declaration(), fragment(), &input.ident, &input.vis);
+    let header = Header::new(input);
+    let (parameters, arguments, constraints) = header.split();
+    let (decl, frag, ident, vis) = (declaration(), fragment(), header.ident, header.visibility);
     let schema = quote!(#decl::application_schema);
     let cardinality = laws
         .cardinality
@@ -165,16 +174,16 @@ pub(crate) fn relation(
     });
     let reference = reference.map(|(from, Reference { schema, fragment })| {
         quote! {
-            impl #ident {
+            impl #parameters #ident #arguments #constraints {
                 #vis fn reference(
                 ) -> #decl::application_schema::ApplicationRelationRef<#schema, Self, #from, #to> {
-                    #frag::relation(#fragment, #from, Self)
+                    #frag::relation_type::<#schema, #fragment, #from, Self, _, _>()
                 }
             }
         }
     });
     quote! {
-        impl #frag::Relation for #ident {
+        impl #parameters #frag::Relation for #ident #arguments #constraints {
             const NAME: &'static str = #name;
             type To = #to;
             #cardinality

@@ -7,9 +7,7 @@ pub use authored_provider_contract::{
     WorthQueryAuthoredHostConditionalOutputVersionProvider,
     WorthQueryAuthoredHostConditionalPredicateProvider,
 };
-mod location;
 mod named_clock_contract;
-mod reference;
 mod temporal_intent_contract;
 
 pub use compatibility::{
@@ -30,13 +28,11 @@ pub use host_provider_contract::{
     WorthQueryHostPredicateFailureKind, WorthQueryHostProviderHeapRetention,
     WorthQueryHostProviderRetentionOverflow,
 };
-pub use location::WorthQueryConditionalNodeLocation;
 pub use named_clock_contract::{
     WorthQueryClockCoordinate, WorthQueryClockSourceIdentity, WorthQueryClockTimelineIdentity,
     WorthQueryNamedClock, WorthQueryNamedClockFailure, WorthQueryNamedClockFailureKind,
     WorthQueryNamedClockObservation, WorthQueryNamedClockReading, WorthQueryNamedClockSource,
 };
-pub use reference::WorthQueryConditionalNodeRef;
 pub use temporal_intent_contract::{
     WorthQueryTemporalIntentBounds, WorthQueryTemporalIntentCandidate,
     WorthQueryTemporalIntentDueValue, WorthQueryTemporalIntentIdempotencyRelation,
@@ -56,7 +52,8 @@ pub use worth_query_declaration::facade::conditional::{
     WorthQueryComparatorRequirement, WorthQueryConditionalConditionClass,
     WorthQueryConditionalConsequenceRole, WorthQueryConditionalEvaluationCondition,
     WorthQueryConditionalGraphReadRole, WorthQueryConditionalNodeContext,
-    WorthQueryConditionalNodeOutput, WorthQueryConditionalNodeRole, WorthQueryConditionalTouchRole,
+    WorthQueryConditionalNodeLocation, WorthQueryConditionalNodeOutput,
+    WorthQueryConditionalNodeRef, WorthQueryConditionalNodeRole, WorthQueryConditionalTouchRole,
     WorthQueryConditionalTrigger, WorthQueryDeltaComparisonDomain, WorthQueryDeltaThreshold,
     WorthQueryDomainConditionFamily, WorthQueryMaintenancePosture, WorthQueryOnDemandTriggerFamily,
     WorthQueryOutputEquivalenceRequirement, WorthQueryOutputRelationship,

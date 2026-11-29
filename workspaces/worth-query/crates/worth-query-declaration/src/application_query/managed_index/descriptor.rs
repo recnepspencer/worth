@@ -14,6 +14,7 @@ pub struct ApplicationManagedIndexBindingDescriptor {
     source: ApplicationQueryBindingDescriptor,
     index_type: TypeId,
     probe_binding_type: TypeId,
+    ordered_predecessor_relation: Option<&'static str>,
 }
 
 impl ApplicationManagedIndexBindingDescriptor {
@@ -23,6 +24,7 @@ impl ApplicationManagedIndexBindingDescriptor {
             source: I::SourceBinding::descriptor(),
             index_type: TypeId::of::<I>(),
             probe_binding_type: TypeId::of::<I::ProbeBinding>(),
+            ordered_predecessor_relation: I::ORDERED_PREDECESSOR_RELATION,
         }
     }
 
@@ -37,6 +39,10 @@ impl ApplicationManagedIndexBindingDescriptor {
         &self.meaning
     }
 
+    pub const fn ordered_predecessor_relation(&self) -> Option<&'static str> {
+        self.ordered_predecessor_relation
+    }
+
     pub fn source(&self) -> &ApplicationQueryBindingDescriptor {
         &self.source
     }
@@ -47,5 +53,6 @@ impl ApplicationManagedIndexBindingDescriptor {
             && self.probe_binding_type == TypeId::of::<I::ProbeBinding>()
             && self.meaning == ApplicationManagedIndexDefinition::<S, I>::new().into_erased()
             && self.source == I::SourceBinding::descriptor()
+            && self.ordered_predecessor_relation == I::ORDERED_PREDECESSOR_RELATION
     }
 }

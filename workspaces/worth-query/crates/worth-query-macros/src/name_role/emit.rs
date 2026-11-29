@@ -1,12 +1,14 @@
 //! The `WorthQueryNameRole` impl and the canonical order of the role enum.
 use super::grammar::{Role, RoleDeclaration};
-use crate::facade_paths::naming;
+use crate::{facade_paths::naming, grammar::Header};
 use proc_macro2::TokenStream;
 use quote::quote;
 use syn::DeriveInput;
 
 pub(super) fn roles(input: &DeriveInput, declaration: &RoleDeclaration) -> TokenStream {
-    let (naming, role) = (naming(), &input.ident);
+    let header = Header::new(input);
+    let (parameters, arguments, constraints) = header.split();
+    let (naming, role) = (naming(), header.ident);
     let RoleDeclaration {
         roles,
         canonical_order,
@@ -59,7 +61,7 @@ pub(super) fn roles(input: &DeriveInput, declaration: &RoleDeclaration) -> Token
         quote!(Self::#pattern => (#rank, #index))
     });
     quote! {
-        impl #naming::WorthQueryNameRole for #role {
+        impl #parameters #naming::WorthQueryNameRole for #role #arguments #constraints {
             const ROLE_ORDER: &'static [&'static str] = &[#(#ordered_names),*];
             const ROLE_DEPENDENCIES: &'static [(&'static str, &'static str)] =
                 &[#(#dependencies),*];
@@ -79,7 +81,7 @@ pub(super) fn roles(input: &DeriveInput, declaration: &RoleDeclaration) -> Token
                 }
             }
         }
-        impl ::core::cmp::Ord for #role {
+        impl #parameters ::core::cmp::Ord for #role #arguments #constraints {
             fn cmp(&self, other: &Self) -> ::core::cmp::Ordering {
                 // Canonical role order first, then the index as a number.
                 let canonical = |role: &Self| -> (u32, u32) {
@@ -88,7 +90,7 @@ pub(super) fn roles(input: &DeriveInput, declaration: &RoleDeclaration) -> Token
                 ::core::cmp::Ord::cmp(&canonical(self), &canonical(other))
             }
         }
-        impl ::core::cmp::PartialOrd for #role {
+        impl #parameters ::core::cmp::PartialOrd for #role #arguments #constraints {
             fn partial_cmp(&self, other: &Self) -> ::core::option::Option<::core::cmp::Ordering> {
                 ::core::option::Option::Some(::core::cmp::Ord::cmp(self, other))
             }

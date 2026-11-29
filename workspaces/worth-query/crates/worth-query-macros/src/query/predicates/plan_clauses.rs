@@ -9,6 +9,7 @@ use syn::{Expr, Ident, Token, Type};
 pub(in crate::query) struct RootPathHop {
     pub(in crate::query) relation: Type,
     pub(in crate::query) direction: TraversalDirection,
+    pub(in crate::query) closure: bool,
 }
 
 pub(in crate::query) struct RootPathSpec {
@@ -71,6 +72,7 @@ pub(in crate::query) fn parse_root_path(meta: &ParseNestedMeta<'_>) -> syn::Resu
         hops.push(RootPathHop {
             relation,
             direction,
+            closure: false,
         });
         if content.is_empty() {
             break;
@@ -84,6 +86,39 @@ pub(in crate::query) fn parse_root_path(meta: &ParseNestedMeta<'_>) -> syn::Resu
         ));
     }
     Ok(RootPathSpec { hops, span })
+}
+
+pub(in crate::query) fn parse_transitive_path(
+    meta: &ParseNestedMeta<'_>,
+    direction: TraversalDirection,
+    strict: bool,
+) -> syn::Result<RootPathSpec> {
+    let content;
+    syn::parenthesized!(content in meta.input);
+    let relation: Type = content.parse()?;
+    if content.peek(Token![,]) {
+        content.parse::<Token![,]>()?;
+    }
+    if !content.is_empty() {
+        return Err(content.error("expected one relation type"));
+    }
+    let mut hops = Vec::with_capacity(1 + usize::from(strict));
+    if strict {
+        hops.push(RootPathHop {
+            relation: relation.clone(),
+            direction,
+            closure: false,
+        });
+    }
+    hops.push(RootPathHop {
+        relation,
+        direction,
+        closure: true,
+    });
+    Ok(RootPathSpec {
+        hops,
+        span: meta.path.span(),
+    })
 }
 
 pub(in crate::query) fn parse_order_by(meta: &ParseNestedMeta<'_>) -> syn::Result<OrderBySpec> {

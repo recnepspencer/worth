@@ -1,20 +1,27 @@
 //! Record keys, columns and the checks their generated names require.
-use super::{DERIVE, MAXIMUM_FIELDS};
+use super::DERIVE;
 use crate::case::{pascal_case, screaming_snake_case};
 use crate::grammar::{flag, member_name, option_inner, unknown_key, value, visit_keys, Once};
 use quote::format_ident;
 use std::collections::BTreeSet;
 use syn::ext::IdentExt;
-use syn::spanned::Spanned;
 use syn::{DeriveInput, Field, FieldsNamed, Ident, LitStr, Type};
 
-const STRUCT_KEYS: &[&str] = &["bindings", "aspect", "name", "fragment", "entity"];
+const STRUCT_KEYS: &[&str] = &[
+    "bindings",
+    "aspect",
+    "name",
+    "fragment",
+    "entity",
+    "columns_only",
+];
 const FIELD_KEYS: &[&str] = &[
     "column",
     "equality",
     "read_only",
     "unique",
     "selector_const",
+    "optional_record",
 ];
 
 pub(super) struct RecordDeclaration {
@@ -24,6 +31,8 @@ pub(super) struct RecordDeclaration {
     /// `(fragment, entity)` when column selection aliases are declared.
     pub(super) selections: Option<(Type, Type)>,
     pub(super) columns: Vec<Column>,
+    pub(super) columns_only: bool,
+    pub(super) skipped: Vec<Ident>,
 }
 
 pub(super) struct Column {
@@ -34,6 +43,7 @@ pub(super) struct Column {
     pub(super) equality: bool,
     pub(super) read_only: bool,
     pub(super) unique: bool,
+    pub(super) optional_record: bool,
     /// Explicit `selector_const = IDENT` override, if stated.
     explicit_const: Option<Ident>,
     /// Derived selection names when `fragment` and `entity` are declared.
@@ -90,12 +100,14 @@ impl RecordDeclaration {
         let mut aspect_name = Once::<LitStr>::new("name");
         let mut fragment = Once::<Type>::new("fragment");
         let mut entity = Once::<Type>::new("entity");
+        let mut columns_only = Once::new("columns_only");
         visit_keys(&input.attrs, |key, meta| match key {
             "bindings" => bindings.set(meta, value(meta)?),
             "aspect" => aspect.set(meta, value(meta)?),
             "name" => aspect_name.set(meta, value(meta)?),
             "fragment" => fragment.set(meta, value(meta)?),
             "entity" => entity.set(meta, value(meta)?),
+            "columns_only" => columns_only.set(meta, flag(meta)?),
             _ => Err(unknown_key(meta, DERIVE, STRUCT_KEYS)),
         })?;
         let selection_span = fragment.span().or(entity.span());
@@ -113,8 +125,19 @@ impl RecordDeclaration {
         let aspect_name = aspect_name
             .optional()
             .unwrap_or_else(|| LitStr::new(&aspect.to_string(), aspect.span()));
-        let mut columns = columns(input, fields)?;
-        if selections.is_some() {
+        columns_only.refuse_unless(selections.is_some(), "a record without column selections")?;
+        let columns_only =
+            columns_only.optional().unwrap_or(false) || !input.generics.params.is_empty();
+        let (skipped, fields): (Vec<_>, Vec<_>) = fields
+            .named
+            .iter()
+            .partition(|field| crate::grammar::is_phantom_data(&field.ty));
+        let mut columns = columns(fields)?;
+        let skipped = skipped
+            .into_iter()
+            .map(|field| field.ident.clone().expect("named field"))
+            .collect();
+        if selections.is_some() && !columns_only {
             assign_selections(&mut columns)?;
         } else {
             for column in &columns {
@@ -132,6 +155,8 @@ impl RecordDeclaration {
             aspect_name,
             columns,
             selections,
+            columns_only,
+            skipped,
         })
     }
 }
@@ -143,7 +168,7 @@ fn assign_selections(columns: &mut [Column]) -> syn::Result<()> {
         .map(|c| format!("select_{}", c.member.unraw()))
         .collect();
     let mut const_names = BTreeSet::new();
-    for column in columns {
+    for column in columns.iter_mut().filter(|column| !column.optional_record) {
         let alias = column.alias_name()?;
         let select_fn = format_ident!("select_{}", column.member.unraw());
         let const_name = column.const_name()?;
@@ -186,25 +211,10 @@ fn assign_selections(columns: &mut [Column]) -> syn::Result<()> {
     Ok(())
 }
 
-fn columns(input: &DeriveInput, fields: &FieldsNamed) -> syn::Result<Vec<Column>> {
-    if fields.named.is_empty() {
-        return Err(syn::Error::new(
-            input.ident.span(),
-            "a record needs at least one field",
-        ));
-    }
-    if let Some(extra) = fields.named.iter().nth(MAXIMUM_FIELDS) {
-        return Err(syn::Error::new(
-            extra.span(),
-            format!(
-                "a record holds at most {MAXIMUM_FIELDS} fields; move these into another aspect"
-            ),
-        ));
-    }
+fn columns(fields: Vec<&Field>) -> syn::Result<Vec<Column>> {
     let mut written = BTreeSet::new();
     fields
-        .named
-        .iter()
+        .into_iter()
         .map(|field| {
             let column = column(field)?;
             if !written.insert(column.column.value()) {
@@ -223,6 +233,7 @@ fn column(field: &Field) -> syn::Result<Column> {
     let mut column = Once::<LitStr>::new("column");
     let mut selector_const = Once::<Ident>::new("selector_const");
     let (mut equality, mut read_only, mut unique) = (false, false, false);
+    let mut optional_record = Once::<bool>::new("optional_record");
     visit_keys(&field.attrs, |key, meta| {
         match key {
             "column" => column.set(meta, value(meta)?)?,
@@ -230,6 +241,7 @@ fn column(field: &Field) -> syn::Result<Column> {
             "equality" => equality = flag(meta)?,
             "read_only" => read_only = flag(meta)?,
             "unique" => unique = flag(meta)?,
+            "optional_record" => optional_record.set(meta, flag(meta)?)?,
             _ => return Err(unknown_key(meta, DERIVE, FIELD_KEYS)),
         }
         Ok(())
@@ -237,7 +249,16 @@ fn column(field: &Field) -> syn::Result<Column> {
     let column = column
         .optional()
         .unwrap_or_else(|| LitStr::new(&pascal_case(&member_name(&member)), member.span()));
+    let optional = option_inner(&field.ty);
+    if optional_record.is_set() && (optional.is_none() || equality || unique) {
+        return Err(syn::Error::new(
+            member.span(),
+            "an optional record needs an Option field without scalar indexing",
+        ));
+    }
+    selector_const.refuse_unless(!optional_record.is_set(), "an optional record")?;
     Ok(Column {
+        optional_record: optional_record.is_set(),
         stored: option_inner(&field.ty).unwrap_or(&field.ty).clone(),
         member,
         column,

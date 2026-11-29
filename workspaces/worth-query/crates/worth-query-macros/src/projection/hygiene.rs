@@ -1,14 +1,14 @@
 //! Fresh def-site (`mixed_site`) identifiers for `#[derive(WorthQueryProjection)]` / `WorthQueryRow`.
 use super::grammar::{ProjectionDeclaration, SlotKind};
 use crate::hygiene::{collect_stream_idents, fresh_ident};
-use proc_macro2::Span;
+use proc_macro2::{Span, TokenStream};
 use quote::ToTokens;
 use std::collections::BTreeSet;
 use syn::{DeriveInput, Ident};
 
 pub(super) struct ProjectionHygiene {
-    pub(super) schema_alias: Ident,
-    pub(super) root_alias: Ident,
+    pub(super) schema_type: TokenStream,
+    pub(super) root_type: TokenStream,
     pub(super) q_ty: Ident,
     pub(super) b_ty: Ident,
     pub(super) row_local: Ident,
@@ -20,8 +20,8 @@ impl ProjectionHygiene {
         let mut used = collect_used_idents(input, projection);
         let mixed = Span::mixed_site();
         Self {
-            schema_alias: fresh_ident("__WorthProjSchema", mixed, &mut used),
-            root_alias: fresh_ident("__WorthProjRoot", mixed, &mut used),
+            schema_type: projection.schema.to_token_stream(),
+            root_type: projection.root.to_token_stream(),
             q_ty: fresh_ident("__WorthProjQ", mixed, &mut used),
             b_ty: fresh_ident("__WorthProjB", mixed, &mut used),
             row_local: fresh_ident("__worth_proj_row", mixed, &mut used),
@@ -36,6 +36,7 @@ fn collect_used_idents(
 ) -> BTreeSet<String> {
     let mut used = BTreeSet::new();
     collect_stream_idents(input.ident.to_token_stream(), &mut used);
+    collect_stream_idents(input.generics.to_token_stream(), &mut used);
     collect_stream_idents(projection.schema.to_token_stream(), &mut used);
     collect_stream_idents(projection.root.to_token_stream(), &mut used);
     if let Some(ns) = &projection.namespace {

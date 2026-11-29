@@ -7,13 +7,8 @@ use std::collections::BTreeSet;
 use syn::{DeriveInput, Ident};
 
 pub(super) struct HygienicNames {
-    pub(super) value_alias: Ident,
-    pub(super) binding_alias: Ident,
     pub(super) delegate_struct: Ident,
-    pub(super) wire_bytes_const: Ident,
-    pub(super) field_aliases: Vec<Ident>,
     pub(super) field_locals: Vec<Ident>,
-    pub(super) call_validate: Ident,
     pub(super) value_param: Ident,
     pub(super) writer_param: Ident,
     pub(super) bytes_param: Ident,
@@ -31,20 +26,12 @@ impl HygienicNames {
         let mut used = collect_used_idents(input, spec);
         let mixed = Span::mixed_site();
         let field_count = spec.field_types().len();
-        let field_aliases = (0..field_count)
-            .map(|i| fresh_ident(&format!("__WorthBinaryField{i}"), mixed, &mut used))
-            .collect();
         let field_locals = (0..field_count)
             .map(|i| fresh_ident(&format!("__worth_binary_f{i}"), mixed, &mut used))
             .collect();
         Self {
-            value_alias: fresh_ident("__WorthBinaryValue", mixed, &mut used),
-            binding_alias: fresh_ident("__WorthBinaryBinding", mixed, &mut used),
             delegate_struct: fresh_ident("__WorthBinaryDelegate", mixed, &mut used),
-            wire_bytes_const: fresh_ident("__WORTH_BINARY_WIRE_BYTES", mixed, &mut used),
-            field_aliases,
             field_locals,
-            call_validate: fresh_ident("__worth_binary_call_validate", mixed, &mut used),
             value_param: fresh_ident("__worth_binary_value", mixed, &mut used),
             writer_param: fresh_ident("__worth_binary_writer", mixed, &mut used),
             bytes_param: fresh_ident("__worth_binary_bytes", mixed, &mut used),
@@ -62,6 +49,7 @@ impl HygienicNames {
 fn collect_used_idents(input: &DeriveInput, spec: &BinaryValueDeclaration) -> BTreeSet<String> {
     let mut used = BTreeSet::new();
     collect_stream_idents(input.ident.to_token_stream(), &mut used);
+    collect_stream_idents(input.generics.to_token_stream(), &mut used);
     collect_stream_idents(spec.binding.to_token_stream(), &mut used);
     if let Some(validate) = &spec.validate {
         collect_stream_idents(validate.to_token_stream(), &mut used);

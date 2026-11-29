@@ -47,7 +47,7 @@ pub(super) fn emit_filter_block(
     clauses_local: &Ident,
     encode_lit_fn: &Ident,
     lit_bind_local: &Ident,
-    root_alias: &Ident,
+    root_alias: &TokenStream,
     aq: &TokenStream,
 ) -> TokenStream {
     if filter_preds.is_empty() {
@@ -77,11 +77,29 @@ pub(super) fn emit_related_predicate(
         TraversalDirection::Forward => quote!(forward),
         TraversalDirection::Reverse => quote!(reverse),
     };
-    let method = if rel.exists {
-        quote!(where_related_exists)
+    let apply = if let Some(limit) = &rel.max_related {
+        quote!(.where_none(#related_local, const {
+            match ::core::num::NonZeroU32::new(#limit) {
+                ::core::option::Option::Some(limit) => limit,
+                ::core::option::Option::None => ::core::panic!("a related row limit is positive"),
+            }
+        }))
+    } else if rel.exists {
+        quote!(.where_related_exists(#related_local))
     } else {
-        quote!(where_no_related)
+        quote!(.where_no_related(#related_local))
     };
+    let edge_steps = rel.relation_predicates.iter().map(|predicate| {
+        let field = &predicate.field;
+        match &predicate.rhs {
+            PredicateRhs::Parameter { selector, .. } => {
+                quote!(.where_relation_field_equal(#field, Self::#selector()))
+            }
+            PredicateRhs::Literal(value) => {
+                quote!(.where_relation_field_equal_value(#field, #value))
+            }
+        }
+    });
     let (mut eq_steps, mut filter_preds) = (Vec::new(), Vec::new());
     partition_predicates(
         &rel.target_predicates,
@@ -104,9 +122,9 @@ pub(super) fn emit_related_predicate(
     };
     quote_spanned! {rel.span=> {
         #[allow(unused_mut)]
-        let mut #related_local = #aq::ApplicationQueryRelatedPredicate::#dir_ctor(<#relation>::reference()) #(#eq_steps)*;
+        let mut #related_local = #aq::ApplicationQueryRelatedPredicate::#dir_ctor(<#relation>::reference()) #(#eq_steps)* #(#edge_steps)*;
         #filter_block
-        #builder_local = #builder_local.#method(#related_local);
+        #builder_local = #builder_local #apply;
     }}
 }
 

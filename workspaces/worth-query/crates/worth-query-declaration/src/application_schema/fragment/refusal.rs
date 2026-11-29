@@ -50,6 +50,8 @@ impl std::fmt::Display for RecordRefusal {
 impl std::error::Error for RecordRefusal {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match &self.kind {
+            RecordRefusalKind::Encode(cause) => Some(cause),
+            RecordRefusalKind::Decode(cause) => Some(cause),
             RecordRefusalKind::Constructor(cause) => Some(cause.as_ref()),
             _ => None,
         }

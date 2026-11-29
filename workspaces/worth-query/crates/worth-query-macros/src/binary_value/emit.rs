@@ -6,22 +6,27 @@ use super::grammar::{BinaryValueDeclaration, StructShape};
 use super::hygiene::HygienicNames;
 use super::wire_field::emit_wire_field;
 use crate::facade_paths::declaration;
+use crate::grammar::Header;
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{DeriveInput, Index};
 
 pub(super) fn binary_value(input: &DeriveInput, spec: &BinaryValueDeclaration) -> TokenStream {
-    let (decl, vis, ident, binding) = (declaration(), &input.vis, &input.ident, &spec.binding);
+    let header = Header::new(input);
+    let (parameters, arguments, constraints) = header.split();
+    let (decl, vis, ident, binding) = (
+        declaration(),
+        header.visibility,
+        header.ident,
+        &spec.binding,
+    );
+    let value_type = quote!(#ident #arguments);
+    let binding_type = quote!(#binding #arguments);
     let aschema = quote!(#decl::application_schema);
     let names = HygienicNames::new(input, spec);
     let HygienicNames {
-        value_alias,
-        binding_alias,
         delegate_struct,
-        wire_bytes_const,
-        field_aliases,
-        call_validate,
         value_param,
         writer_param,
         bytes_param,
@@ -46,33 +51,21 @@ pub(super) fn binary_value(input: &DeriveInput, spec: &BinaryValueDeclaration) -
         |f| quote!(::core::option::Option::Some(#aschema::ApplicationFrameIdentity::declared(#f))),
     );
 
-    let field_types = spec.field_types();
-    let outer_field_aliases: Vec<TokenStream> = field_aliases
-        .iter()
-        .zip(field_types.iter())
-        .map(|(alias, ty)| quote_spanned!(ty.span()=> type #alias = #ty;))
-        .collect();
-
     let mut wire_bytes_expr = quote!(#aschema::worth_binary_checked_wire_bytes(1usize, 0usize));
-    for (alias, ty) in field_aliases.iter().zip(field_types.iter()) {
+    for ty in spec.field_types() {
         wire_bytes_expr = quote_spanned! {ty.span()=>
             #aschema::worth_binary_checked_wire_bytes(
                 #wire_bytes_expr,
-                <#alias as #aschema::WorthBinaryWireField>::WIRE_BYTES,
+                <#ty as #aschema::WorthBinaryWireField>::WIRE_BYTES,
             )
         };
     }
 
-    let validate_helper = spec.validate.as_ref().map(|func| {
+    let delegate_type = quote!(#delegate_struct #arguments);
+    let wire_bytes = quote!(<#delegate_type as #aschema::BinaryValueDelegate>::MAXIMUM_WIRE_BYTES);
+    let binding_validate_body = if let Some(validate) = &spec.validate {
         quote! {
-            fn #call_validate() -> for<'a> fn(&'a #value_alias) -> ::core::result::Result<(), &'static str> {
-                #func
-            }
-        }
-    });
-    let binding_validate_body = if spec.validate.is_some() {
-        quote! {
-            (#call_validate())(#value_param).map_err(|#reason_param| {
+            (#validate)(#value_param).map_err(|#reason_param| {
                 #aschema::ApplicationValueValidationDenial::rejected(Self::IDENTITY, #reason_param)
             })
         }
@@ -85,34 +78,30 @@ pub(super) fn binary_value(input: &DeriveInput, spec: &BinaryValueDeclaration) -
 
     let encode_fields = emit_encode_fields(spec, &names, &aschema);
     let decode_fields = emit_decode_fields(spec, &names, &aschema);
-    let construct_value = emit_construct(spec, &names);
+    let construct_value = emit_construct(spec, &names, ident);
     let inner_shadows = emit_inner_shadows(&names);
-    let wire_field = emit_wire_field(&names, &aschema);
+    let wire_field = emit_wire_field(&header, &names, &aschema, binding);
 
     let doc = format!("Versioned binary value binding for `{ident}`.");
+    let marker = if header.generics.params.is_empty() {
+        quote!(;)
+    } else {
+        quote!((::core::marker::PhantomData<fn() -> #value_type>) #constraints;)
+    };
     quote! {
         #[doc = #doc]
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-        #vis struct #binding;
+        #vis struct #binding #parameters #marker
 
         const _: () = {
-            type #value_alias = #ident;
-            type #binding_alias = #binding;
-            #(#outer_field_aliases)*
-            #validate_helper
-            const #wire_bytes_const: usize = #wire_bytes_expr;
-            let _ = #wire_bytes_const;
-
-            const _: () = {
                 #inner_shadows
-
-                struct #delegate_struct;
+                struct #delegate_struct #parameters #marker
 
                 #wire_field
 
-                impl #aschema::BinaryValueDelegate for #delegate_struct {
-                    type Value = #value_alias;
-                    const MAXIMUM_WIRE_BYTES: usize = #wire_bytes_const;
+                impl #parameters #aschema::BinaryValueDelegate for #delegate_type #constraints {
+                    type Value = #value_type;
+                    const MAXIMUM_WIRE_BYTES: usize = #wire_bytes_expr;
 
                     fn encode(
                         #value_param: &Self::Value,
@@ -128,16 +117,16 @@ pub(super) fn binary_value(input: &DeriveInput, spec: &BinaryValueDeclaration) -
                         #bytes_param: &[u8],
                         #admission_param: &mut #aschema::ValueDecodeAdmission<'_>,
                     ) -> ::core::result::Result<Self::Value, #aschema::ValueCodecDenial> {
-                        #admission_param.admit(#wire_bytes_const, 0)?;
+                        #admission_param.admit(#wire_bytes, 0)?;
                         Self::decode_fields(#bytes_param, #admission_param)
                     }
                 }
 
-                impl #delegate_struct {
+                impl #parameters #delegate_type #constraints {
                     fn decode_fields(
                         #bytes_param: &[u8],
                         #admission_param: &mut #aschema::ValueDecodeAdmission<'_>,
-                    ) -> ::core::result::Result<#value_alias, #aschema::ValueCodecDenial> {
+                    ) -> ::core::result::Result<#value_type, #aschema::ValueCodecDenial> {
                         let ::core::option::Option::Some((&#observed_local, #rest_local)) =
                             #bytes_param.split_first()
                         else {
@@ -151,7 +140,7 @@ pub(super) fn binary_value(input: &DeriveInput, spec: &BinaryValueDeclaration) -
                                 },
                             );
                         }
-                        if #bytes_param.len() != #wire_bytes_const {
+                        if #bytes_param.len() != #wire_bytes {
                             return ::core::result::Result::Err(#aschema::ValueCodecDenial::Malformed);
                         }
                         let _ = #rest_local;
@@ -160,8 +149,8 @@ pub(super) fn binary_value(input: &DeriveInput, spec: &BinaryValueDeclaration) -
                     }
                 }
 
-                impl #aschema::ApplicationScalarValueBinding for #binding_alias {
-                    type Value = #value_alias;
+                impl #parameters #aschema::ApplicationScalarValueBinding for #binding_type #constraints {
+                    type Value = #value_type;
                     type Unit = ();
                     type Decode = #aschema::ApplicationValueDecodeAvailable;
                     type Identity = #aschema::ApplicationValueIsNotIdentity;
@@ -179,7 +168,7 @@ pub(super) fn binary_value(input: &DeriveInput, spec: &BinaryValueDeclaration) -
                     fn canonical_contract(
                     ) -> ::core::option::Option<#aschema::ApplicationCanonicalValueContract> {
                         ::core::option::Option::Some(
-                            #aschema::ApplicationCanonicalValueContract::binary::<#delegate_struct>(),
+                            #aschema::ApplicationCanonicalValueContract::binary::<#delegate_type>(),
                         )
                     }
 
@@ -196,14 +185,14 @@ pub(super) fn binary_value(input: &DeriveInput, spec: &BinaryValueDeclaration) -
                         #aschema::ApplicationValueEncodeDenial,
                     > {
                         <Self as #aschema::ApplicationScalarValueBinding>::validate(#value_param)?;
-                        #aschema::encode_application_binary_value::<#delegate_struct>(
+                        #aschema::encode_application_binary_value::<#delegate_type>(
                             #value_param,
                             <Self as #aschema::ApplicationScalarValueBinding>::IDENTITY,
                         )
                     }
                 }
 
-                impl #aschema::ApplicationReadableScalarValueBinding for #binding_alias {
+                impl #parameters #aschema::ApplicationReadableScalarValueBinding for #binding_type #constraints {
                     fn decode(
                         #raw_param: &#aschema::ApplicationValue,
                     ) -> ::core::result::Result<
@@ -211,7 +200,7 @@ pub(super) fn binary_value(input: &DeriveInput, spec: &BinaryValueDeclaration) -
                         #aschema::ApplicationValueDecodeDenial,
                     > {
                         let #decoded_local =
-                            #aschema::decode_application_binary_value::<#delegate_struct>(
+                            #aschema::decode_application_binary_value::<#delegate_type>(
                                 #raw_param,
                                 <Self as #aschema::ApplicationScalarValueBinding>::IDENTITY,
                                 ::core::option::Option::None,
@@ -230,7 +219,7 @@ pub(super) fn binary_value(input: &DeriveInput, spec: &BinaryValueDeclaration) -
                         #aschema::ApplicationValueDecodeDenial,
                     > {
                         let #decoded_local =
-                            #aschema::decode_application_binary_value::<#delegate_struct>(
+                            #aschema::decode_application_binary_value::<#delegate_type>(
                                 #raw_param,
                                 <Self as #aschema::ApplicationScalarValueBinding>::IDENTITY,
                                 ::core::option::Option::Some(#admission_param),
@@ -242,10 +231,9 @@ pub(super) fn binary_value(input: &DeriveInput, spec: &BinaryValueDeclaration) -
                     }
                 }
 
-                impl #aschema::WorthQueryDefaultValueBinding for #value_alias {
-                    type Binding = #binding_alias;
+                impl #parameters #aschema::WorthQueryDefaultValueBinding for #value_type #constraints {
+                    type Binding = #binding_type;
                 }
-            };
         };
     }
 }
@@ -259,11 +247,10 @@ fn emit_encode_fields(
     match &spec.shape {
         StructShape::Named(fields) => fields
             .iter()
-            .zip(names.field_aliases.iter())
-            .map(|(field, alias)| {
-                let member = &field.ident;
+            .map(|field| {
+                let (member, ty) = (&field.ident, &field.ty);
                 quote_spanned! {field.ty.span()=>
-                    <#alias as #aschema::WorthBinaryWireField>::encode_binary_field(
+                    <#ty as #aschema::WorthBinaryWireField>::encode_binary_field(
                         &#value_param.#member,
                         #writer_param,
                     )?;
@@ -273,11 +260,10 @@ fn emit_encode_fields(
         StructShape::Tuple(types) => types
             .iter()
             .enumerate()
-            .zip(names.field_aliases.iter())
-            .map(|((idx, ty), alias)| {
+            .map(|(idx, ty)| {
                 let member = Index::from(idx);
                 quote_spanned! {ty.span()=>
-                    <#alias as #aschema::WorthBinaryWireField>::encode_binary_field(
+                    <#ty as #aschema::WorthBinaryWireField>::encode_binary_field(
                         &#value_param.#member,
                         #writer_param,
                     )?;
@@ -301,14 +287,13 @@ fn emit_decode_fields(
     let types = spec.field_types();
     types
         .iter()
-        .zip(names.field_aliases.iter())
         .zip(names.field_locals.iter())
-        .map(|((ty, alias), local)| {
+        .map(|(ty, local)| {
             quote_spanned! {ty.span()=>
                 let (#slice, #rest) = #rest.split_at(
-                    <#alias as #aschema::WorthBinaryWireField>::WIRE_BYTES,
+                    <#ty as #aschema::WorthBinaryWireField>::WIRE_BYTES,
                 );
-                let #local = <#alias as #aschema::WorthBinaryWireField>::decode_binary_field(
+                let #local = <#ty as #aschema::WorthBinaryWireField>::decode_binary_field(
                     #slice,
                     #admission,
                 )?;
@@ -317,8 +302,11 @@ fn emit_decode_fields(
         .collect()
 }
 
-fn emit_construct(spec: &BinaryValueDeclaration, names: &HygienicNames) -> TokenStream {
-    let value_alias = &names.value_alias;
+fn emit_construct(
+    spec: &BinaryValueDeclaration,
+    names: &HygienicNames,
+    value: &syn::Ident,
+) -> TokenStream {
     match &spec.shape {
         StructShape::Named(fields) => {
             let inits = fields
@@ -328,16 +316,16 @@ fn emit_construct(spec: &BinaryValueDeclaration, names: &HygienicNames) -> Token
                     let member = &field.ident;
                     quote!(#member: #local)
                 });
-            quote!(#value_alias { #(#inits),* })
+            quote!(#value { #(#inits),* })
         }
         StructShape::Tuple(_) => {
             let inits = names.field_locals.iter().enumerate().map(|(i, local)| {
                 let idx = Index::from(i);
                 quote!(#idx: #local)
             });
-            quote!(#value_alias { #(#inits),* })
+            quote!(#value { #(#inits),* })
         }
-        StructShape::Unit => quote!(#value_alias {}),
+        StructShape::Unit => quote!(#value {}),
     }
 }
 

@@ -92,7 +92,7 @@ pub use worth_query_declaration::facade::{
     application_aftermath, application_capability, application_identity, application_operation,
     application_program, application_query, application_resource, application_schema,
     authentication, authoring, binding, branch, canonicalization, conditional, diagnostics,
-    identity, identity_authority, portable_identity,
+    expressions, identity, identity_authority, portable_identity,
 };
 /// Persistent naming declarations, with the derives of the two traits an
 /// application implements: `WorthQueryNameRole` and
@@ -105,7 +105,7 @@ pub use worth_query_declaration::{
     worth_query_ability, worth_query_access_fragment, worth_query_application_query,
     worth_query_authentication_audience, worth_query_authentication_method, worth_query_capability,
     worth_query_capability_context, worth_query_capability_context_entity_slot,
-    worth_query_capability_provenance, worth_query_default_build_id,
+    worth_query_capability_provenance, worth_query_conditional_node, worth_query_default_build_id,
     worth_query_disclosure_classification, worth_query_effect, worth_query_feature_spec,
     worth_query_identity, worth_query_identity_member, worth_query_identity_namespace,
     worth_query_mutation_binding, worth_query_name_discriminator,
@@ -125,8 +125,11 @@ pub use worth_query_declaration::{
 /// `::worth_query_host`, so a crate deriving it depends on both.
 pub use worth_query_macros::{
     WorthBinaryValue, WorthManagedIndex, WorthQuery, WorthQueryAbilities, WorthQueryAction,
-    WorthQueryProjection, WorthQueryRecord, WorthQueryRelation, WorthQueryRow, WorthQuerySchema,
-    WorthQueryVocabulary,
+    WorthQueryComponentSet, WorthQueryContext, WorthQueryDerived, WorthQueryDerivedRelation,
+    WorthQueryEdit, WorthQueryFeature, WorthQueryFiniteCase, WorthQueryInvariant, WorthQueryOneOf,
+    WorthQueryProducer, WorthQueryProgram, WorthQueryProjectedDomain, WorthQueryProjection,
+    WorthQueryReading, WorthQueryRecord, WorthQueryRelation, WorthQueryResource, WorthQueryRow,
+    WorthQueryScalar, WorthQuerySchema, WorthQueryVocabulary,
 };
 
 /// Canonical proof-carrying query artifact for declaration consumers.

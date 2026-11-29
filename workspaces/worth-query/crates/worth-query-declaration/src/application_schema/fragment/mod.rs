@@ -16,6 +16,7 @@ mod lowering;
 mod membership;
 mod native_scalars;
 mod one_of;
+mod optional_record_edit;
 pub(crate) mod provenance;
 mod record;
 mod record_fields;
@@ -35,13 +36,15 @@ pub use catalog::{
     AspectDefinition, FragmentCatalog, FragmentDefinition, RecordFieldDefinition,
     RelationDefinition,
 };
-pub use column::{Column, ColumnKey};
+pub use column::{Column, ColumnKey, OptionalRecordColumn};
 #[doc(hidden)]
 pub use column_identity::ColumnIdentity;
 pub use column_posture::ColumnPosture;
+#[doc(hidden)]
+pub use declaration::visit_compensating_action_type;
 pub use declaration::{
-    declaration_builder, declare, relation_integrity, visit_compensating_action, Aspect, Entity, Fragment,
-    NoBindings, Registration, Relation,
+    declaration_builder, declare, relation_integrity, visit_compensating_action, Aspect, Entity,
+    Fragment, NoBindings, Registration, Relation,
 };
 pub use entity_edit::{EntityEdit, FieldEdit};
 pub use extension::Extend;
@@ -60,10 +63,12 @@ pub use one_of::{CaseDefinition, GroupDefinition};
 #[doc(hidden)]
 pub use one_of::{CaseRows, CaseWitness, GroupWitness, OptionalCaseWitness, OptionalGroupWitness};
 pub use one_of::{Exclusive, JoinCases, OneOf};
+#[doc(hidden)]
+pub use optional_record_edit::OptionalRecordEdit;
 pub use provenance::RecordBinding;
-pub use record::{field, BindingSet, Record, Scalar, Shape};
+pub use record::{field, no_fields, BindingSet, Record, Scalar, Shape};
 pub use record_fields::Then;
-pub use references::{entity, relation};
+pub use references::{entity, entity_type, relation, relation_type};
 pub use refusal::{RecordRefusal, RecordRefusalKind};
 pub use relation_field_selection::{
     select_relation_field, RelationFieldSelection, RelationSelection,

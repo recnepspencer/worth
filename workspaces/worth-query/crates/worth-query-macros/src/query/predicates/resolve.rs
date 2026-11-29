@@ -28,11 +28,30 @@ pub(in crate::query) fn resolve_related_predicates(
         .map(|rel| {
             let aspect = rel.target_fields.as_ref().or(default_fields);
             let target_predicates = resolve_predicates(rel.target_predicates, aspect, params)?;
+            let relation_predicates = rel.relation_predicates.into_iter().map(|edge| {
+                if edge.literal {
+                    let raw = edge.predicate;
+                    return Ok(QueryPredicate {
+                        op: raw.op,
+                        field: raw.field,
+                        rhs: PredicateRhs::Literal(raw.rhs),
+                        span: raw.span,
+                    });
+                }
+                let resolved = resolve_predicate(edge.predicate, None, params)?;
+                if matches!(resolved.rhs, PredicateRhs::Literal(_)) {
+                    return Err(syn::Error::new(resolved.span,
+                        "`where_relation_field_equal` requires a parameter; use `where_relation_field_equal_value` for an encoded literal"));
+                }
+                Ok(resolved)
+            }).collect::<syn::Result<Vec<_>>>()?;
             Ok(QueryRelatedPredicate {
                 exists: rel.exists,
                 relation: rel.relation,
                 direction: rel.direction,
                 target_predicates,
+                relation_predicates,
+                max_related: rel.max_related,
                 span: rel.span,
             })
         })

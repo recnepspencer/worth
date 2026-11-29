@@ -160,9 +160,8 @@ pub mod facade {
         AftermathLoweringCorrespondenceCatalog, InstalledAftermathPostcondition,
         InstalledAftermathRecoveryContract, InstalledCompensation, InstalledCorrectionAuthority,
         InstalledCorrectionBinding, InstalledCorrectionMechanism, InstalledExternalEffectContract,
-        InstalledExternalEffectPosture, InstalledLoweringCorrespondence,
-        InstalledPreImageDemand, InstalledPreImageLocus,
-        InstalledPreImageRelationLocus, PublishedAftermathPosture,
+        InstalledExternalEffectPosture, InstalledLoweringCorrespondence, InstalledPreImageDemand,
+        InstalledPreImageLocus, InstalledPreImageRelationLocus, PublishedAftermathPosture,
         WorthQueryAftermathCanonicalArtifact, WorthQueryAftermathInstallationDenial,
         WorthQueryAftermathInstallationDenialKind, WorthQueryInstalledAftermathContract,
         WorthQueryInstalledAftermathIdentity, WorthQueryInstalledReconciliationProcedure,
@@ -376,3 +375,5 @@ pub mod facade {
         ErasedApplicationGroupNameScheme, ErasedApplicationNameScheme, WorthQueryName,
     };
 }
+
+pub use worth_query_declaration::worth_query_conditional_node;

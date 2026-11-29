@@ -87,7 +87,11 @@ impl std::fmt::Display for WorthQueryApplicationProgramInstallationDenial {
     }
 }
 
-impl std::error::Error for WorthQueryApplicationProgramInstallationDenial {}
+impl std::error::Error for WorthQueryApplicationProgramInstallationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.support_denial().map(|cause| cause as _)
+    }
+}
 
 impl WorthQueryApplicationProgramInstallationDenial {
     fn new(subject: impl Into<String>) -> Self {

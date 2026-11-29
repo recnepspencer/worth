@@ -1,9 +1,5 @@
 //! Installed field and relation pre-image descriptors.
 
-use worth_query_declaration::facade::application_aftermath::{
-    PortablePreImageDemand, PortablePreImageLocus,
-};
-
 /// Installed pre-image demand bound by the operation's declared reads.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InstalledPreImageDemand {
@@ -15,23 +11,6 @@ pub struct InstalledPreImageDemand {
 }
 
 impl InstalledPreImageDemand {
-    pub(crate) fn from_portable(portable: &PortablePreImageDemand) -> Self {
-        Self {
-            output_fields: portable.output_fields().cloned(),
-            loci: portable
-                .loci()
-                .iter()
-                .map(InstalledPreImageLocus::from_portable)
-                .collect(),
-            relations: portable
-                .relations()
-                .iter()
-                .map(super::InstalledPreImageRelationLocus::from_portable)
-                .collect(),
-            maximum_encoded_bytes: portable.maximum_encoded_bytes(),
-        }
-    }
-
     pub fn relations(&self) -> &[super::InstalledPreImageRelationLocus] {
         &self.relations
     }
@@ -69,14 +48,6 @@ pub struct InstalledPreImageLocus {
 }
 
 impl InstalledPreImageLocus {
-    fn from_portable(portable: &PortablePreImageLocus) -> Self {
-        Self {
-            entity: portable.entity().to_owned(),
-            aspect: portable.aspect().to_owned(),
-            field: portable.field().to_owned(),
-        }
-    }
-
     pub fn entity(&self) -> &str {
         &self.entity
     }

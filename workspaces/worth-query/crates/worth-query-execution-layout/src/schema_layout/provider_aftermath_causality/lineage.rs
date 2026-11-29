@@ -3,7 +3,7 @@ use super::*;
 use worth_foundational::facade::StructFieldBuilder;
 
 #[derive(Clone, Debug)]
-pub struct WorthQueryCorrectionLineageLayout {
+pub struct WorthQueryAftermathLineageLayout {
     pub root: [AspectFieldLocator; 5],
     pub selected: [AspectFieldLocator; 5],
     pub active: [AspectFieldLocator; 5],
@@ -18,7 +18,7 @@ pub struct WorthQueryCorrectionLineageLayout {
 
 pub(super) fn lower(
     mut shape: StructFieldBuilder,
-) -> Result<(StructFieldBuilder, WorthQueryCorrectionLineageLayout), WorthQuerySchemaLayoutDenial> {
+) -> Result<(StructFieldBuilder, WorthQueryAftermathLineageLayout), WorthQuerySchemaLayoutDenial> {
     for prefix in [
         "lineage-root",
         "selected-alternative",
@@ -39,7 +39,7 @@ pub(super) fn lower(
     }
     Ok((
         shape,
-        WorthQueryCorrectionLineageLayout {
+        WorthQueryAftermathLineageLayout {
             root: coordinates("lineage-root")?,
             selected: coordinates("selected-alternative")?,
             active: coordinates("active-reversal")?,

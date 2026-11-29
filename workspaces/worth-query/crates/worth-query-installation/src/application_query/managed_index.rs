@@ -24,6 +24,7 @@ pub use access::{
 };
 mod installed;
 mod matching;
+mod ordered_predecessor;
 pub(crate) use compiled::CompiledManagedIndex;
 pub use installed::{WorthQueryInstalledManagedIndex, WorthQueryInstalledManagedIndexParent};
 pub use matching::{
@@ -105,6 +106,9 @@ fn validated_definitions(
             })
             .ok_or_else(|| denied(Kind::ManagedIndexBindingMeaningChanged, name))?;
         validate_source(definition, source)?;
+        if let Some(expected) = recipe.ordered_predecessor_relation() {
+            ordered_predecessor::check(definition, source.query().definition(), members, expected)?;
+        }
         let mut parents = BTreeMap::new();
         for parent in bindings.values().filter(|parent| {
             parent

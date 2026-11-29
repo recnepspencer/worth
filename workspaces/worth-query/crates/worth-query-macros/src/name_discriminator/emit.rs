@@ -1,7 +1,7 @@
 //! The `ApplicationNameDiscriminator` impl, written as the `variant`,
 //! `field` and `value` calls a hand-written `encode_canonical` makes.
 use super::grammar::{DiscriminatorDeclaration, Members, Shape, VariantDeclaration};
-use crate::facade_paths::naming;
+use crate::{facade_paths::naming, grammar::Header};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
@@ -11,7 +11,9 @@ pub(super) fn discriminator(
     input: &DeriveInput,
     declaration: &DiscriminatorDeclaration,
 ) -> TokenStream {
-    let (naming, discriminator, identity) = (naming(), &input.ident, &declaration.identity);
+    let header = Header::new(input);
+    let (parameters, arguments, constraints) = header.split();
+    let (naming, discriminator, identity) = (naming(), header.ident, &declaration.identity);
     let referenced_roles = declaration.referenced_roles.as_ref().map(|roles| {
         quote! {
             fn referenced_roles() -> &'static [&'static str] {
@@ -59,7 +61,7 @@ pub(super) fn discriminator(
         }
     };
     quote! {
-        impl #naming::ApplicationNameDiscriminatorDecode for #discriminator {
+        impl #parameters #naming::ApplicationNameDiscriminatorDecode for #discriminator #arguments #constraints {
             // A unit struct reads nothing after its identity.
             #[allow(unused_variables)]
             fn decode_canonical(
@@ -68,7 +70,7 @@ pub(super) fn discriminator(
                 #decode
             }
         }
-        impl #naming::ApplicationNameDiscriminator for #discriminator {
+        impl #parameters #naming::ApplicationNameDiscriminator for #discriminator #arguments #constraints {
             const DISCRIMINATOR_IDENTITY: &'static str = #identity;
             const MAX_BODY_BYTES: ::core::option::Option<usize> = #body_bound;
             #referenced_roles

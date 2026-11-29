@@ -21,16 +21,6 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
             access, phase, principal, request, wire_key,
         )
     }
-    pub fn reapplication_command_key<C: ApplicationCorrectionBinding<Schema>>(
-        &self,
-        access: &crate::publication_boundary::WorthQueryProgramPublicationAccess,
-        phase: &WorthQueryAdvancementPhase<'_>,
-        principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
-        request: &WorthQueryRequestScope,
-        wire_key: &str,
-    ) -> Result<WorthQueryCorrectionCommandKey, WorthQueryCorrectionDerivationDenial> {
-        self.action_command_key::<C::Source>(access, phase, principal, request, wire_key)
-    }
     fn action_command_key<Binding: ApplicationMutationBinding<Schema>>(
         &self,
         access: &crate::publication_boundary::WorthQueryProgramPublicationAccess,

@@ -21,6 +21,7 @@ pub(super) fn definition(entity: &str, aspect: &str, path: &str) -> RecordFieldD
         internal_presence: true,
         posture: super::ColumnPosture::Writable,
         within_optional_record: false,
+        optional_record_type: None,
         equality: false,
         unique: false,
     }

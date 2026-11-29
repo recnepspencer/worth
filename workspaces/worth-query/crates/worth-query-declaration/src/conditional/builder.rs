@@ -51,9 +51,15 @@ impl WorthQueryPortableConditionalNodeBuilder {
     /// uncached artifacts. Explicit setters may specialize these defaults.
     pub fn dependency_driven(self) -> Self {
         let relationship = match self.role {
-            WorthQueryConditionalNodeRole::Computed => WorthQueryOutputRelationship::IntermediateOnly,
-            WorthQueryConditionalNodeRole::WorkflowStage => WorthQueryOutputRelationship::IsWorkflowStageOutput,
-            WorthQueryConditionalNodeRole::OperationGate => WorthQueryOutputRelationship::IsOperationOutput,
+            WorthQueryConditionalNodeRole::Computed => {
+                WorthQueryOutputRelationship::IntermediateOnly
+            }
+            WorthQueryConditionalNodeRole::WorkflowStage => {
+                WorthQueryOutputRelationship::IsWorkflowStageOutput
+            }
+            WorthQueryConditionalNodeRole::OperationGate => {
+                WorthQueryOutputRelationship::IsOperationOutput
+            }
         };
         self.required_context([])
             .comparison(
@@ -113,6 +119,17 @@ impl WorthQueryPortableConditionalNodeBuilder {
             WorthQueryConditionalEvaluationCondition::temporal(condition),
             WorthQueryConditionalTrigger::Temporal(wake),
         )
+    }
+
+    /// Evaluates on changes to the selected declared dependencies.
+    pub fn aspect_filtered(
+        self,
+        dependencies: impl IntoIterator<Item = WorthQuerySemanticTruthDependency>,
+    ) -> Result<Self, &'static str> {
+        Ok(self.evaluation(
+            WorthQueryConditionalEvaluationCondition::aspect_filtered(dependencies)?,
+            WorthQueryConditionalTrigger::DependencyChange,
+        ))
     }
 
     /// Evaluates a portable delta threshold when a declared dependency changes.

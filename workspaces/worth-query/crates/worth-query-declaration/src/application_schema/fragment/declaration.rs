@@ -98,6 +98,15 @@ impl<Schema: ApplicationSchema> ApplicationSchemaDeclarationBuilder<Schema> {
         F: Fragment,
         F::Members: FragmentMembers<Schema, F::Bindings, Witness>,
     {
+        Self::from_fragment_type::<F, Witness>()
+    }
+
+    #[doc(hidden)]
+    pub fn from_fragment_type<F, Witness>() -> Result<Self, ApplicationSchemaDeclarationDenial>
+    where
+        F: Fragment,
+        F::Members: FragmentMembers<Schema, F::Bindings, Witness>,
+    {
         let prefix = F::NAME;
         let mut lowering = Lowering::root(prefix)?;
         let mut builder = Self::for_schema();
@@ -125,6 +134,19 @@ impl super::BindingSet for NoBindings {
 /// Correction dispatch follows the same membership tuple as declaration lowering.
 pub fn visit_compensating_action<F, Witness, Visitor>(
     _: F,
+    source: std::any::TypeId,
+    visitor: Visitor,
+) -> Visitor::Output
+where
+    F: Fragment + ApplicationSchema,
+    F::Members: FragmentMembers<F, F::Bindings, Witness>,
+    Visitor: crate::application_aftermath::ApplicationCorrectionVisitor<F>,
+{
+    visit_compensating_action_type::<F, Witness, Visitor>(source, visitor)
+}
+
+#[doc(hidden)]
+pub fn visit_compensating_action_type<F, Witness, Visitor>(
     source: std::any::TypeId,
     visitor: Visitor,
 ) -> Visitor::Output

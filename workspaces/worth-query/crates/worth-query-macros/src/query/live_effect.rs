@@ -104,8 +104,10 @@ pub(in crate::query) fn cause_marker(input: &DeriveInput) -> Ident {
 
 /// The `live_root_by` definition step over the row key.
 pub(in crate::query) fn live_step(input: &DeriveInput, live: &LiveEffect) -> TokenStream {
+    let header = crate::grammar::Header::new(input);
+    let (_, arguments, _) = header.split();
     let (cause, row_key) = (cause_marker(input), &live.row_key);
-    quote!(.live_root_by::<#cause>(#row_key, #row_key))
+    quote!(.live_root_by::<#cause #arguments>(#row_key, #row_key))
 }
 
 /// The cause marker, its portable identity, its cause binding over the
@@ -116,43 +118,44 @@ pub(in crate::query) fn cause_items(
     live: &LiveEffect,
     names: &HygienicNames,
 ) -> TokenStream {
-    let (decl, frag, vis, request) = (declaration(), fragment(), &input.vis, &input.ident);
+    let header = crate::grammar::Header::new(input);
+    let (parameters, arguments, constraints) = header.split();
+    let (decl, frag, request) = (declaration(), fragment(), header.ident);
     let (schema, query, namespace) = (&decl_spec.schema, &decl_spec.query, &decl_spec.namespace);
     let (effect, payload_key) = (&live.effect, &live.payload_key);
     let (selection, _) = decl_spec.scope.selected_column();
     let cause = cause_marker(input);
     let doc = format!("Live cause of `{request}`: a committed effect invalidates one root.");
-    let (schema_alias, payload, key) = (
-        &names.schema_alias,
-        &names.live_payload,
-        &names.live_payload_key,
-    );
+    let (payload, key) = (&names.live_payload, &names.live_payload_key);
+    let marker = header.companion(&cause);
     let aq = quote!(#decl::application_query);
     let aschema = quote!(#decl::application_schema);
     let scope_entity = quote!(<#selection as #frag::RecordSelection>::Entity);
     let key_binding = quote!(<#selection as #frag::RecordSelection>::Binding);
     let key_value = quote!(<#key_binding as #aschema::ApplicationScalarValueBinding>::Value);
-    let payload_binding = quote!(<#effect as #aschema::ApplicationEffectMarkerIdentity<#schema_alias>>::PayloadBinding);
+    let payload_binding =
+        quote!(<#effect as #aschema::ApplicationEffectMarkerIdentity<#schema>>::PayloadBinding);
     let payload_value =
         quote!(<#payload_binding as #aschema::ApplicationStructuredValueBinding>::Value);
     quote! {
         #[doc = #doc]
-        #vis struct #cause;
-        #decl::worth_query_portable_type!(#cause => #decl::worth_query_identity!(#namespace, live_cause));
+        #marker
+        impl #parameters #decl::portable_identity::WorthQueryPortableType for #cause #arguments #constraints {
+            const PORTABLE_TYPE_NAME: &'static str = #decl::worth_query_identity!(#namespace, live_cause);
+        }
         const _: () = {
-            type #schema_alias = #schema;
             #[allow(dead_code)]
             fn #payload() {}
             #[allow(dead_code)]
             fn #key() {}
-            impl #aq::ApplicationQueryLiveCauseBinding<#schema_alias, #query, #scope_entity, #scope_entity>
-                for #cause
+            impl #parameters #aq::ApplicationQueryLiveCauseBinding<#schema, #query #arguments, #scope_entity, #scope_entity>
+                for #cause #arguments #constraints
             {
                 type Effect = #effect;
                 type PayloadBinding = #payload_binding;
                 type ScopeIdentityBinding = #key_binding;
                 type TargetIdentityBinding = #key_binding;
-                fn effect() -> #aschema::ApplicationEffectRef<#schema_alias, #effect, #payload_value> {
+                fn effect() -> #aschema::ApplicationEffectRef<#schema, #effect, #payload_value> {
                     #aschema::ApplicationEffectRef::from_declaration()
                 }
                 fn scope_identity(#payload: &#payload_value) -> #key_value {
@@ -161,13 +164,13 @@ pub(in crate::query) fn cause_items(
                 }
                 fn target_identity(#payload: &#payload_value) -> #key_value {
                     <Self as #aq::ApplicationQueryLiveCauseBinding<
-                        #schema_alias, #query, #scope_entity, #scope_entity,
+                        #schema, #query #arguments, #scope_entity, #scope_entity,
                     >>::scope_identity(#payload)
                 }
             }
-            impl #aq::ApplicationLiveQueryIntent<#schema_alias> for #request {
+            impl #parameters #aq::ApplicationLiveQueryIntent<#schema> for #request #arguments #constraints {
                 type Target = #scope_entity;
-                type LiveCause = #cause;
+                type LiveCause = #cause #arguments;
             }
         };
     }

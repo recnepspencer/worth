@@ -36,6 +36,7 @@ macro_rules! __worth_query_contextual_mutation_binding {
         $(inspection_disclosure $InspectionDisclosure:ty,)?
         $(coupled_outputs |$coupled_visitor:ident| $coupled_outputs:block,)?
         outputs $Output:ty,
+        $(source $SourceExpectation:ty,)?
         $(principal $PrincipalBinding:ty, mapping $Mapping:ty, principal_entity $Principal:ty,
             principal_identity $PrincipalIdentity:ty, identity_binding $PrincipalIdentityBinding:ty,)?
         scope $Selected:ty,
@@ -59,6 +60,7 @@ macro_rules! __worth_query_contextual_mutation_binding {
             inspection_disclosure $($InspectionDisclosure)?,
             coupled_outputs $(|$coupled_visitor| $coupled_outputs)?,
             outputs $Output,
+            $(source $SourceExpectation,)?
             principal $crate::__worth_query_binding_context!(@type [$($PrincipalBinding)?]
                 $Context, $Schema, PrincipalBinding),
             mapping $crate::__worth_query_binding_context!(@type [$($Mapping)?]

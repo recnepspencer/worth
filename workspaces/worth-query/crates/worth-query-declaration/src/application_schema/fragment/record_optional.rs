@@ -54,6 +54,7 @@ impl<Set: Record<T>, T: 'static> ValueColumns<Option<T>, OptionalColumns> for Se
                 presence: ApplicationFieldPresence::Optional,
                 posture: ColumnPosture::Writable,
                 within_optional_record: true,
+                optional_record_type: Some(std::any::TypeId::of::<T>()),
                 equality: false,
                 unique: false,
             });
@@ -96,7 +97,7 @@ impl<Set: Record<T>, T: 'static> ValueColumns<Option<T>, OptionalColumns> for Se
     }
 }
 
-fn marker(path: &str) -> String {
+pub(super) fn marker(path: &str) -> String {
     format!("{path}.{}", super::record_presence::COLUMN)
 }
 

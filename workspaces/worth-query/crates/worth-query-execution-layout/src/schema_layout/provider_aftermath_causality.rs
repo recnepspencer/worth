@@ -25,7 +25,7 @@ const SOURCE_BRANCH_FIELD: &str = "source-branch";
 const SOURCE_COMMIT_FIELD: &str = "source-commit";
 const SOURCE_MEMBER_FIELD: &str = "source-member";
 mod lineage;
-pub use lineage::WorthQueryCorrectionLineageLayout;
+pub use lineage::WorthQueryAftermathLineageLayout;
 
 #[derive(Clone, Debug)]
 pub struct WorthQueryAftermathCausalityLayout {
@@ -41,7 +41,7 @@ pub struct WorthQueryAftermathCausalityLayout {
     pub source_commit_locator: AspectFieldLocator,
     pub source_member_locator: AspectFieldLocator,
     pub key_index_id: DerivedIndexId,
-    pub lineage: WorthQueryCorrectionLineageLayout,
+    pub lineage: WorthQueryAftermathLineageLayout,
 }
 
 pub fn lower_provider_aftermath_causality(

@@ -26,11 +26,19 @@ struct Vocabulary {
 }
 
 pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
-    let vocabulary = parse(input)?;
+    expand_named(input, DERIVE)
+}
+
+pub(crate) fn expand_scalar(input: &DeriveInput) -> syn::Result<TokenStream> {
+    expand_named(input, "WorthQueryScalar")
+}
+
+fn expand_named(input: &DeriveInput, derive: &str) -> syn::Result<TokenStream> {
+    let vocabulary = parse(input, derive)?;
     Ok(emit(input, &vocabulary))
 }
 
-fn parse(input: &DeriveInput) -> syn::Result<Vocabulary> {
+fn parse(input: &DeriveInput, derive: &str) -> syn::Result<Vocabulary> {
     let mut identity = Once::<LitStr>::new("identity");
     let mut binding = Once::<Ident>::new("binding");
     let mut bindings = Once::<Path>::new("bindings");
@@ -38,11 +46,11 @@ fn parse(input: &DeriveInput) -> syn::Result<Vocabulary> {
         "identity" => identity.set(meta, value(meta)?),
         "binding" => binding.set(meta, value(meta)?),
         "bindings" => bindings.set(meta, value(meta)?),
-        _ => Err(unknown_key(meta, DERIVE, KEYS)),
+        _ => Err(unknown_key(meta, derive, KEYS)),
     })?;
     let mut codes = BTreeSet::new();
     let mut variants = Vec::new();
-    for variant in enum_variants(input, DERIVE, "a vocabulary value")? {
+    for variant in enum_variants(input, derive, "a vocabulary value")? {
         if !matches!(variant.fields, Fields::Unit) {
             return Err(syn::Error::new(
                 variant.fields.span(),
@@ -73,7 +81,7 @@ fn parse(input: &DeriveInput) -> syn::Result<Vocabulary> {
         variants.push((variant.ident.clone(), code));
     }
     Ok(Vocabulary {
-        identity: identity.required(input.ident.span(), DERIVE)?,
+        identity: identity.required(input.ident.span(), derive)?,
         binding: binding
             .optional()
             .unwrap_or_else(|| format_ident!("{}Binding", input.ident)),
@@ -83,14 +91,24 @@ fn parse(input: &DeriveInput) -> syn::Result<Vocabulary> {
 }
 
 fn emit(input: &DeriveInput, vocabulary: &Vocabulary) -> TokenStream {
-    let (decl, vis, value_type) = (declaration(), &input.vis, &input.ident);
+    let header = crate::grammar::Header::new(input);
+    let (parameters, arguments, constraints) = header.split();
+    let (decl, vis, name) = (declaration(), header.visibility, header.ident);
+    let value_type = quote!(#name #arguments);
     let schema = quote!(#decl::application_schema);
     let Vocabulary {
         identity,
-        binding,
+        binding: binding_name,
         bindings,
         variants,
     } = vocabulary;
+    let binding = quote!(#binding_name #arguments);
+    let binding_declaration = if header.generics.params.is_empty() {
+        quote!(#[derive(Clone, Copy, Debug, Eq, PartialEq)] #vis struct #binding_name;)
+    } else {
+        quote!(#vis struct #binding_name #parameters
+            (::core::marker::PhantomData<fn() -> #value_type>) #constraints;)
+    };
     let names = variants
         .iter()
         .map(|(variant, _)| variant)
@@ -99,19 +117,19 @@ fn emit(input: &DeriveInput, vocabulary: &Vocabulary) -> TokenStream {
     let scalar = bindings.as_ref().map(|bindings| {
         let fragment = fragment();
         quote! {
-            impl #fragment::Scalar<#value_type> for #bindings {
+            impl #parameters #fragment::Scalar<#value_type> for #bindings #constraints {
                 type Binding = #binding;
             }
         }
     });
     quote! {
-        impl ::core::convert::From<#value_type> for u64 {
+        impl #parameters ::core::convert::From<#value_type> for u64 #constraints {
             fn from(value: #value_type) -> u64 {
-                match value { #(#value_type::#names => #codes,)* }
+                match value { #(#name::#names => #codes,)* }
             }
         }
 
-        impl ::core::convert::TryFrom<u64> for #value_type {
+        impl #parameters ::core::convert::TryFrom<u64> for #value_type #constraints {
             type Error = &'static str;
 
             fn try_from(code: u64) -> ::core::result::Result<Self, Self::Error> {
@@ -122,7 +140,7 @@ fn emit(input: &DeriveInput, vocabulary: &Vocabulary) -> TokenStream {
             }
         }
 
-        impl #schema::ApplicationValueVocabulary for #value_type {
+        impl #parameters #schema::ApplicationValueVocabulary for #value_type #constraints {
             const VARIANTS: &'static [Self] = &[#(Self::#names),*];
 
             fn code(self) -> u64 {
@@ -135,10 +153,9 @@ fn emit(input: &DeriveInput, vocabulary: &Vocabulary) -> TokenStream {
         }
 
         /// The identity scalar binding of the vocabulary's durable codes.
-        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-        #vis struct #binding;
+        #binding_declaration
 
-        impl #binding {
+        impl #parameters #binding #constraints {
             fn decode_code(
                 code: u64,
             ) -> ::core::result::Result<#value_type, #schema::ApplicationValueDecodeDenial> {
@@ -151,7 +168,7 @@ fn emit(input: &DeriveInput, vocabulary: &Vocabulary) -> TokenStream {
             }
         }
 
-        impl #schema::ApplicationScalarValueBinding for #binding {
+        impl #parameters #schema::ApplicationScalarValueBinding for #binding #constraints {
             type Value = #value_type;
             type Unit = ();
             type Decode = #schema::ApplicationValueDecodeAvailable;
@@ -181,7 +198,7 @@ fn emit(input: &DeriveInput, vocabulary: &Vocabulary) -> TokenStream {
             }
         }
 
-        impl #schema::ApplicationReadableScalarValueBinding for #binding {
+        impl #parameters #schema::ApplicationReadableScalarValueBinding for #binding #constraints {
             fn decode(
                 value: &#schema::ApplicationValue,
             ) -> ::core::result::Result<#value_type, #schema::ApplicationValueDecodeDenial> {
@@ -198,7 +215,7 @@ fn emit(input: &DeriveInput, vocabulary: &Vocabulary) -> TokenStream {
             }
         }
 
-        impl #schema::ApplicationIdentityScalarValueBinding for #binding {}
+        impl #parameters #schema::ApplicationIdentityScalarValueBinding for #binding #constraints {}
 
         #scalar
     }

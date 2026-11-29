@@ -12,7 +12,22 @@ macro_rules! worth_query_structured_value_binding {
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]
         $vis struct $Binding;
 
-        impl $crate::facade::application_schema::ApplicationStructuredValueBinding for $Binding {
+        $crate::worth_query_structured_value_binding!(@impl [] [] [$Binding] for $Value {
+            identity: $identity
+            $(, capture_input: $capture)?
+            $(, validate: $validate)?
+            $(, fields: [$($kind($wire, $field: $fty)),*])?
+        });
+    };
+    (@impl [$($parameters:tt)*] [$($constraints:tt)*] [$Binding:ty] for $Value:ty {
+        identity: $identity:expr
+        $(, capture_input: $capture:expr)?
+        $(, validate: $validate:path)?
+        $(, fields: [ $($kind:ident ( $wire:literal , $field:ident : $fty:ty )),* $(,)? ])? $(,)?
+    }) => {
+        impl $($parameters)* $crate::facade::application_schema::ApplicationStructuredValueBinding
+            for $Binding $($constraints)*
+        {
             type Value = $Value;
             const IDENTITY_NAME: &'static str = $identity;
             $(const RETAIN_CANONICAL_INPUT: bool = $capture;)?

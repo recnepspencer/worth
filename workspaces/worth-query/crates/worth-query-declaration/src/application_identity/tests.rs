@@ -23,6 +23,7 @@ fn every_role_derives_its_documented_segment_under_the_root() {
             "parameters",
             "binding",
             "query",
+            "history",
             "handler",
             "idempotency",
             "denial",

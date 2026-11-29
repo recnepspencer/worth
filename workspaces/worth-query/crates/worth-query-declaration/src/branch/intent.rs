@@ -1,18 +1,18 @@
-use super::WorthQueryProductBranchComponents;
+use super::WorthQueryProductBranchOwners;
 
 /// Pure authored meaning for creating one product branch from an explicitly
 /// selected source occurrence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WorthQueryProductBranchForkIntent {
-    components: WorthQueryProductBranchComponents,
+    components: WorthQueryProductBranchOwners,
 }
 
 impl WorthQueryProductBranchForkIntent {
-    pub const fn new(components: WorthQueryProductBranchComponents) -> Self {
+    pub const fn new(components: WorthQueryProductBranchOwners) -> Self {
         Self { components }
     }
 
-    pub const fn components(self) -> WorthQueryProductBranchComponents {
+    pub const fn components(self) -> WorthQueryProductBranchOwners {
         self.components
     }
 }
