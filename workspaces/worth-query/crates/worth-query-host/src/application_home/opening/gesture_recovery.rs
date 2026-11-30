@@ -5,20 +5,27 @@ use worth_query_execution::facade::{
     primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
 };
 
+/// An opening with none to retire advances nothing.
+///
 /// Best effort. A fork that cannot close now stays unsettled for a later reopen.
 pub(super) fn retire_unsettled_gestures<Schema: ApplicationSchema>(
     bootstrap: &WorthQueryBootstrapAdvancementPhase<'_>,
     graph: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
 ) {
+    let serving = graph.current_world();
+    let Ok(mut gestures) = graph
+        .branches()
+        .recoverable_workspace_gestures(&bootstrap.execution_request())
+    else {
+        return;
+    };
+    gestures.retain(|branch| *branch != serving);
+    if gestures.is_empty() {
+        return;
+    }
     let _ = graph.with_bootstrap_handed_off_advancement(bootstrap, true, |phase| {
-        let Ok(gestures) = graph.branches().unsettled_workspace_gestures(&phase) else {
-            return;
-        };
-        let serving = graph.current_world();
         for branch in gestures {
-            if branch != serving {
-                let _ = graph.on_branch(branch).close(&phase);
-            }
+            let _ = graph.on_branch(branch).close(&phase);
         }
     });
 }

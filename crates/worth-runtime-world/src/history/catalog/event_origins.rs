@@ -20,6 +20,7 @@ pub(super) struct EventOrigins<'state> {
     state: &'state CompositeHistoryCatalogState,
     budget: NonZeroUsize,
     found: RefCell<BTreeMap<(u64, u64), BTreeSet<u64>>>,
+    applications: RefCell<BTreeMap<(u64, u64), i64>>,
 }
 
 impl<'state> EventOrigins<'state> {
@@ -28,6 +29,7 @@ impl<'state> EventOrigins<'state> {
             state,
             budget,
             found: RefCell::default(),
+            applications: RefCell::default(),
         }
     }
 
@@ -96,33 +98,52 @@ impl<'state> EventOrigins<'state> {
         Ok(false)
     }
 
-    /// Whether a revert `head` holds compensates `origin`, and nothing `head`
-    /// holds compensates that revert.
-    pub(super) fn compensated(&self, head: u64, origin: u64) -> Result<bool, Denial> {
-        for (revert, patch) in self.patching(origin, head, PatchDirection::Compensate) {
-            if self.of_patch(patch)?.contains(&origin)
-                && self.holds(head, revert)?
-                && !self.compensated(head, revert)?
-            {
-                return Ok(true);
-            }
+    /// Whether `head` holds `origin` applied, more often than undone.
+    ///
+    /// A commit that applied a change again stands only while what it applied
+    /// does: undoing the change by its first name undid that application too.
+    pub(super) fn stands(&self, head: u64, origin: u64) -> Result<bool, Denial> {
+        if self.applied(head, origin)? <= 0 {
+            return Ok(false);
         }
-        Ok(false)
+        match self.commit(origin)?.patch() {
+            Some(patch) if patch.direction == PatchDirection::Reapply => {
+                for reapplied in self.of_patch(patch)? {
+                    if !self.stands(head, reapplied)? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            _ => Ok(true),
+        }
     }
 
-    /// Whether `head` holds a standing commit that applied exactly this edge
-    /// again.
-    pub(super) fn reapplied(&self, head: u64, edge: &DirectedPatch) -> Result<bool, Denial> {
-        let after = edge.commit.ordinal();
-        for (again, patch) in self.patching(after, head, PatchDirection::Reapply) {
-            if (patch.commit, patch.parent) == (edge.commit, edge.parent)
-                && self.holds(head, again)?
-                && !self.compensated(head, again)?
-            {
-                return Ok(true);
+    /// How often `head` applies the change `origin` authored: once where it holds
+    /// `origin`, once more for each application again of it, and once less for each
+    /// revert of it, each as often as it is itself applied. A pick and what it was
+    /// picked from are one origin, so no name of a change counts apart.
+    ///
+    /// Every term is of a later commit, so this ends.
+    fn applied(&self, head: u64, origin: u64) -> Result<i64, Denial> {
+        if let Some(applied) = self.applications.borrow().get(&(head, origin)) {
+            return Ok(*applied);
+        }
+        let mut applied = i64::from(self.holds(head, origin)?);
+        for (direction, sign) in [
+            (PatchDirection::Reapply, 1),
+            (PatchDirection::Compensate, -1),
+        ] {
+            for (user, patch) in self.patching(origin, head, direction) {
+                if self.of_patch(patch)?.contains(&origin) {
+                    let again = self.applied(head, user)?.saturating_mul(sign);
+                    applied = applied.saturating_add(again);
+                }
             }
         }
-        Ok(false)
+        let mut known = self.applications.borrow_mut();
+        known.insert((head, origin), applied);
+        Ok(applied)
     }
 
     /// The installed commits after `oldest`, and no newer than `newest`, that use

@@ -32,7 +32,11 @@ impl WorldCheckpointImage {
             let WorldMovementRole::Patched { parent, edge, .. } = source.role else {
                 continue;
             };
-            if edge == CommitParentEdge::Mainline && recorded.mainline() != Some(parent) {
+            let recorded = match edge {
+                CommitParentEdge::Mainline => recorded.mainline(),
+                CommitParentEdge::MergedSource => recorded.merged_source(),
+            };
+            if recorded != Some(parent) {
                 return Err(Denial::BranchLineage);
             }
         }

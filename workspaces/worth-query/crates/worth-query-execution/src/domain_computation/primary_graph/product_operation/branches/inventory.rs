@@ -69,11 +69,22 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'_, Schema>
         let execution = phase
             .execution_request_for(runtime)
             .map_err(WorthQueryProductBranchInventoryDenial::ForeignPhase)?;
+        self.recoverable_workspace_gestures(&execution)
+    }
+
+    /// The same, read on an opening's own request. No advancement is needed to
+    /// find that there is nothing to recover.
+    #[doc(hidden)]
+    pub fn recoverable_workspace_gestures(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<Vec<WorthQueryProductBranch>, WorthQueryProductBranchInventoryDenial> {
         use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
+        let runtime = self.application.inner.runtime.product_runtime_ref();
         let installed = runtime
             .owner_ref()
             .observation_port()
-            .installed_product_branches(&execution)
+            .installed_product_branches(execution)
             .map_err(WorthQueryProductBranchInventoryDenial::World)?;
         Ok(installed
             .branches()

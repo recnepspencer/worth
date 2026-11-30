@@ -220,10 +220,6 @@ fn decide<Schema: ApplicationSchema>(
         patch,
         shown,
     } = drafting;
-    let merges = patch.is_none();
-    if merges && target.selected_commit() == source.selected_commit() {
-        return Ok(Decided::AlreadyCurrent);
-    }
     let execution =
         &phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
     let provider = application.inner.runtime.primary_provider_ref();
@@ -237,6 +233,13 @@ fn decide<Schema: ApplicationSchema>(
         return Err(Denial::ProgramMismatch);
     }
     let policies = policies.install(&layout)?;
+    // What the schema and programs refuse is refused before the heads are compared:
+    // to a caller shown part of the product, whether they are one commit is not
+    // theirs to learn.
+    let merges = patch.is_none();
+    if merges && target.selected_commit() == source.selected_commit() {
+        return Ok(Decided::AlreadyCurrent);
+    }
     let port = home_world_ports(application).branch_port();
     let regions = MergeRegions::find(&port, execution, target, source)?;
     let mut bases = regions.bases().map(CompositeRuntimeWorldCommit::identity);

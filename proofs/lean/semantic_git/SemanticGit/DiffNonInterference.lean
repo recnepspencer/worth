@@ -4,6 +4,7 @@ import SemanticGit.MergeAlgebra.Field
 # What a caller is not shown changes nothing it sees (`DiffNonInterference`)
 
 
+
 proof-mirror: crates/worth-merge-algebra/src/disclosure.rs:15-32 sha256:90cc437a64d032ea41f3b5873486b68028f4d54d3f030f3b6c2717f9a23504f3
 proof-mirror: crates/worth-merge-algebra/src/disclosure.rs:34-63 sha256:91a696a8f58dd9934616ccc384e08f55af406fa1310b51a8202695f269e80ed2
 proof-mirror: crates/worth-merge-algebra/src/disclosure.rs:75-93 sha256:d2541f1378895f51498cf5a82642d39773e0769f76c7b8d2a72645bd81e6ed6e
@@ -14,7 +15,9 @@ proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_com
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:176-205 sha256:f50e0d298c125cc7874fdf17143b8cc98fa2c76ca99e4a5d4ef1001d0dbd6e05
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/diff.rs:94-141 sha256:afbf4ac3e8f4285db2d730393d7f334dd78e6098dd4b1b399ef8bf8d0ccda841
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/diff.rs:58-69 sha256:655efa89ffc2582f3dcc356481cdd3ac832e9f98ef4058ef8fb46923f7e7e897
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:265-302 sha256:c688738caf8fbd5d7a24b309811c7bf9e23e4af57f1718981467b48499cffaf2
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:211-264 sha256:6f8270b17ea4e496ddb856d50d5b365a3f2efd34cf28da8ba7c19901bfac792b
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:268-305 sha256:c688738caf8fbd5d7a24b309811c7bf9e23e4af57f1718981467b48499cffaf2
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:124-143 sha256:1646677b691e626f5ff09bd4a00f5a24b7968aebf55c7b99d99dd48c3dee9385
 
 Models the predeclared scope gate and the visible classification
 (`crates/worth-merge-algebra/src/disclosure.rs`), over records read through a
@@ -28,8 +31,12 @@ reconciled by the proved `reconcileField`, whatever each subject's policy.
 * `equal_tip_is_hidden_only_edit`: a world whose tips are one commit and a world
   whose source has only hidden edits both answer that there is nothing to do.
 * `gate_reads_no_world`: the refusal is a function of the two scopes.
-* `withheld_rows_leak`, `footprint_gate_leaks`, `raw_tips_leak`: M6a, M6b and raw
-  tip comparison each tell apart two worlds that are alike in every shown subject.
+* `static_refusal_reads_no_world`: what the schema, the programs and the declared
+  policies refuse, they refuse of every world alike.
+* `withheld_rows_leak`, `footprint_gate_leaks`, `raw_tips_leak`,
+  `tips_before_refusals_leak`: M6a, M6b, raw tip comparison and a tip comparison
+  made before the static refusals each tell apart two worlds that are alike in every
+  shown subject.
 -/
 namespace SemanticGit.DiffNonInterference
 
@@ -133,15 +140,23 @@ def reported (policy : Nat → Policy) (declared : List Nat) (w : World) : List 
     if isTouched w declared subject && reports sides outcome then some ⟨subject, outcome⟩
     else none
 
+/-- What the installed schema and programs refuse of every merge. -/
+inductive StaticRefusal where
+  | namingMergeNotYetAdmitted
+  | programMismatch
+  | policyNotInstalled
+deriving DecidableEq, Repr
+
 /-- Everything a caller can read of a preview. -/
 inductive PreviewTranscript where
   | refused
+  | refusedStatically (cause : StaticRefusal)
   | alreadyCurrent
   | preview (reports : List Report)
 deriving DecidableEq, Repr
 
-/-- Rust `decide` under a scope: the equal-commit shortcut, then the draft, then the
-classification by what is shown. -/
+/-- Rust `decide` under a scope, past its static refusals: the equal-commit shortcut,
+then the draft, then the classification by what is shown. -/
 def preview (policy : Nat → Policy) (declared : List Nat) (w : World) : PreviewTranscript :=
   if w.oneTip then .alreadyCurrent
   else
@@ -151,11 +166,13 @@ def preview (policy : Nat → Policy) (declared : List Nat) (w : World) : Previe
     | .alreadyCurrent => .alreadyCurrent
     | .decided => .preview shown
 
-def previewTranscript (policy : Nat → Policy) (declared granted : List Nat) (w : World) :
-    PreviewTranscript :=
-  match checkPredeclared declared granted with
-  | .insufficient => .refused
-  | .admitted => preview policy declared w
+/-- The gate, then what is refused of every world, then the world. -/
+def previewTranscript (static : Option StaticRefusal) (policy : Nat → Policy)
+    (declared granted : List Nat) (w : World) : PreviewTranscript :=
+  match checkPredeclared declared granted, static with
+  | .insufficient, _ => .refused
+  | .admitted, some cause => .refusedStatically cause
+  | .admitted, none => preview policy declared w
 
 /-- Two worlds that differ only in what the scope does not name: every named subject
 has the same values and was touched alike. -/
@@ -241,9 +258,10 @@ theorem preview_classifies {policy : Nat → Policy} {declared : List Nat} {w : 
 
 /-- `DiffNonInterference` of a preview, its answer included. -/
 theorem preview_non_interference {policy : Nat → Policy} {declared : List Nat}
-    (granted : List Nat) {a b : World} (pair : Paired declared a b)
-    (soundA : a.Sound) (soundB : b.Sound) :
-    previewTranscript policy declared granted a = previewTranscript policy declared granted b := by
+    (static : Option StaticRefusal) (granted : List Nat) {a b : World}
+    (pair : Paired declared a b) (soundA : a.Sound) (soundB : b.Sound) :
+    previewTranscript static policy declared granted a =
+      previewTranscript static policy declared granted b := by
   unfold previewTranscript
   rw [preview_classifies soundA, preview_classifies soundB, reported_alike pair,
     shown_empty_alike pair.source]
@@ -255,8 +273,8 @@ theorem equal_tip_is_hidden_only_edit {policy : Nat → Policy} {declared grante
     (apart : edited.oneTip = false)
     (hidden : ∀ s ∈ declared, s ∉ edited.sourceTouched)
     (admitted : checkPredeclared declared granted = .admitted) :
-    previewTranscript policy declared granted equal = .alreadyCurrent ∧
-      previewTranscript policy declared granted edited = .alreadyCurrent := by
+    previewTranscript none policy declared granted equal = .alreadyCurrent ∧
+      previewTranscript none policy declared granted edited = .alreadyCurrent := by
   constructor
   · have := (sound tip).2
     simp [previewTranscript, admitted, preview, tip]
@@ -272,13 +290,21 @@ theorem gate_admits_iff (declared granted : List Nat) :
   simp [checkPredeclared, discloses, List.all_eq_true]
 
 /-- A scope beyond the grant is refused in every world alike. -/
-theorem gate_reads_no_world {policy : Nat → Policy} {declared granted : List Nat}
-    (asked : List (Nat × Nat)) (beyond : checkPredeclared declared granted = .insufficient)
+theorem gate_reads_no_world {static : Option StaticRefusal} {policy : Nat → Policy}
+    {declared granted : List Nat} (asked : List (Nat × Nat)) (beyond : checkPredeclared declared granted = .insufficient)
     (a b : World) :
     diffTranscript declared granted asked a = diffTranscript declared granted asked b ∧
-      previewTranscript policy declared granted a = .refused ∧
-      previewTranscript policy declared granted b = .refused := by
+      previewTranscript static policy declared granted a = .refused ∧
+      previewTranscript static policy declared granted b = .refused := by
   simp [diffTranscript, previewTranscript, beyond]
+
+/-- A static refusal is of every world alike, one tip or two. -/
+theorem static_refusal_reads_no_world {cause : StaticRefusal} {policy : Nat → Policy}
+    {declared granted : List Nat} (admitted : checkPredeclared declared granted = .admitted)
+    (a b : World) :
+    previewTranscript (some cause) policy declared granted a = .refusedStatically cause ∧
+      previewTranscript (some cause) policy declared granted b = .refusedStatically cause := by
+  simp [previewTranscript, admitted]
 
 /-! ## What each shortcut would tell -/
 
@@ -318,8 +344,17 @@ def rawTips (policy : Nat → Policy) (declared : List Nat) (w : World) : Previe
 
 theorem raw_tips_leak :
     rawTips (fun _ => .failOnConflict) [0] still ≠ rawTips (fun _ => .failOnConflict) [0] moved ∧
-      previewTranscript (fun _ => .failOnConflict) [0] [0] still =
-        previewTranscript (fun _ => .failOnConflict) [0] [0] moved := by
+      previewTranscript none (fun _ => .failOnConflict) [0] [0] still =
+        previewTranscript none (fun _ => .failOnConflict) [0] [0] moved := by
+  decide
+
+/-- The tips compared first: a world whose tips are one commit is never refused. -/
+def tipsBeforeRefusals (cause : StaticRefusal) (w : World) : PreviewTranscript :=
+  if w.oneTip then .alreadyCurrent else .refusedStatically cause
+
+theorem tips_before_refusals_leak :
+    tipsBeforeRefusals .namingMergeNotYetAdmitted still ≠
+      tipsBeforeRefusals .namingMergeNotYetAdmitted moved := by
   decide
 
 end SemanticGit.DiffNonInterference

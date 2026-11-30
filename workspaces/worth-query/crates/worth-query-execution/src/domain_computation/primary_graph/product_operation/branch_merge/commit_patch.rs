@@ -153,6 +153,8 @@ fn direction(
     use WorthQueryPatchUse as Use;
     Ok(match (usage, standing) {
         (_, Standing::Mixed) => return Err(Denial::PartlyCompensated),
+        (Use::Pick { .. }, Standing::Empty) => None,
+        (Use::Revert, Standing::Empty) => return Err(Denial::EmptyPatch),
         (Use::Pick { .. }, Standing::Absent) => Some(PatchDirection::Forward),
         (Use::Pick { redundant: false }, Standing::Active) => None,
         // What was undone, or is asked for again, is authored again: its own

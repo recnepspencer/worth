@@ -13,7 +13,7 @@ use worth_query_decl::facade::{
     WorthQueryRow, WorthQuerySchema,
 };
 use worth_query_host::facade::branches::{
-    BranchAuthorization, BranchDenial, BranchName, MergeDenial,
+    BranchAuthorization, BranchDenial, BranchName, DisclosureScope, MergeDenial, RefSpec,
 };
 use worth_query_host::facade::{
     admission::authenticated_principal::*, application_installation::ApplicationBuildIdentity,
@@ -200,9 +200,17 @@ impl worth_query_host::InstallableProgram for PartProgram {
         Some(
             BranchAuthorization::reading(governs())
                 .creating(governs())
-                .merging(governs()),
+                .merging(governs())
+                .disclosing(numbered(), governs()),
         )
     }
+}
+
+/// Which parts there are, by their numbers.
+fn numbered() -> DisclosureScope<PartSchema> {
+    DisclosureScope::new()
+        .entity(Part::reference())
+        .column(PartFacts::part_number())
 }
 
 fn identity() -> WorthQueryExternalPrincipalIdentity {
@@ -231,16 +239,16 @@ fn open(clock: &WorthQueryAdmissionClock) -> WorthQueryApplicationHome<PartSchem
         .unwrap_or_else(|denial| panic!("the named Home opens: {denial}"))
 }
 
-#[test]
-fn a_schema_that_names_its_records_is_refused_and_not_half_merged() {
-    let clock = WorthQueryAdmissionClock::system();
-    let home = open(&clock);
+fn authenticated(
+    home: &WorthQueryApplicationHome<PartSchema, PartProgram>,
+    clock: &WorthQueryAdmissionClock,
+) -> WorthQueryAuthenticatedExternalPrincipal<PartSchema> {
     let scope = WorthQueryRequestScope::new(
         None,
         WorthQueryCancellationSource::new().token(),
         clock.clone(),
     );
-    let owner = WorthQueryLocalProcessPrincipal::new(
+    WorthQueryLocalProcessPrincipal::new(
         identity(),
         PartAudience,
         PartMethod,
@@ -250,8 +258,14 @@ fn a_schema_that_names_its_records_is_refused_and_not_half_merged() {
     .admit(home.primary_graph().installed_schema(), clock.clone())
     .expect("local principal admits")
     .authenticate_local(&scope)
-    .expect("local principal authenticates");
-    let session = home.session(owner);
+    .expect("local principal authenticates")
+}
+
+#[test]
+fn a_schema_that_names_its_records_is_refused_and_not_half_merged() {
+    let clock = WorthQueryAdmissionClock::system();
+    let home = open(&clock);
+    let session = home.session(authenticated(&home, &clock));
     let branches = session.branches();
     let main = session.branch();
     let head = branches.observe(main).expect("the head is observed");
@@ -273,4 +287,33 @@ fn a_schema_that_names_its_records_is_refused_and_not_half_merged() {
     }
     let after = branches.observe(main).expect("the head is observed");
     assert_eq!(after.revision(), head.revision());
+}
+
+/// What the schema refuses, it refuses whether the two heads are one commit or a
+/// commit apart. An edit a caller is not shown is what puts them a commit apart.
+#[test]
+fn one_commit_and_a_commit_apart_are_refused_alike() {
+    let clock = WorthQueryAdmissionClock::system();
+    let home = open(&clock);
+    let session = home.session(authenticated(&home, &clock));
+    let branches = session.branches();
+    let main = session.branch();
+    for name in ["target", "source"] {
+        let at = branches.observe(main).expect("the head is observed");
+        branches
+            .create_branch(main, &BranchName::new(name).unwrap(), at.revision())
+            .expect("a branch at the head");
+    }
+    let named = |name| RefSpec::Branch(BranchName::new(name).unwrap());
+    let [target, source] = ["target", "source"].map(named);
+    let one_commit = branches.preview_merge_within(&numbered(), &target, &target);
+    let apart = branches.preview_merge_within(&numbered(), &target, &source);
+    assert!(
+        matches!(
+            one_commit,
+            Err(BranchDenial::Merge(MergeDenial::NamingMergeNotYetAdmitted))
+        ),
+        "{one_commit:?}"
+    );
+    assert_eq!(format!("{one_commit:?}"), format!("{apart:?}"));
 }

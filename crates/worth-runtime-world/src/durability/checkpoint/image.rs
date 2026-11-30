@@ -11,7 +11,7 @@ use crate::durability::readmission::{
 use crate::durability::{
     AdmittedWorldDisposition, AdmittedWorldOccurrence, AdmittedWorldOpenAttempt,
     DecodedWorldRecord, DurableWorldHead, WorldDurableHomeBinding, WorldIdentityFrontiers,
-    WorldReadmissionDenial as Denial, WorldRecord,
+    WorldMovementRole, WorldReadmissionDenial as Denial, WorldRecord,
 };
 use std::{cmp::Ordering, sync::Arc};
 use worth_execution::ExecutionOrderedMap;
@@ -169,6 +169,17 @@ impl WorldImageHead {
             {
                 Some(created.intent.source.commit)
             }
+            _ => None,
+        }
+    }
+
+    /// The recorded second parent of the selected commit, when it is a merge.
+    pub(crate) fn merged_source(&self) -> Option<DurableCompositeCommitIdentity> {
+        match &self.record.record {
+            WorldRecord::OpenAttempt(open) => open
+                .source
+                .filter(|source| source.role == WorldMovementRole::Merged)
+                .map(|source| source.commit),
             _ => None,
         }
     }

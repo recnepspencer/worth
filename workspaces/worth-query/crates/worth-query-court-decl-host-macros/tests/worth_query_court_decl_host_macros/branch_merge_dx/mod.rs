@@ -9,6 +9,7 @@ mod handler;
 mod invariant;
 mod merge_history_court;
 mod naming_guard_court;
+mod patch_standing_court;
 mod patched_set_court;
 mod patching;
 mod program;

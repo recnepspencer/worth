@@ -55,6 +55,8 @@ impl RetainedDirectedPatch {
 /// How a head stands to a patch's events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PatchStanding {
+    /// The patch has no events, so there is nothing of it to hold or undo.
+    Empty,
     /// The head lacks some of them, and has undone none it holds.
     Absent,
     /// The head holds all of them, and has undone none.
@@ -189,17 +191,15 @@ impl CompositeHistoryCatalog {
             if events.holds(head, *origin)? {
                 let identity = state.by_ordinal.get(origin);
                 held.insert(*identity.ok_or(CompositeMergeBaseDenial::HistoryUnavailable)?);
-                undone += usize::from(events.compensated(head, *origin)?);
+                undone += usize::from(!events.stands(head, *origin)?);
             }
         }
         let whole = held.len() == origins.len();
         let standing = match undone {
+            _ if origins.is_empty() => PatchStanding::Empty,
             0 if whole => PatchStanding::Active,
             0 => PatchStanding::Absent,
-            undone if undone == origins.len() => match events.reapplied(head, &edge)? {
-                true => PatchStanding::Active,
-                false => PatchStanding::Compensated,
-            },
+            undone if undone == origins.len() => PatchStanding::Compensated,
             _ => PatchStanding::Mixed,
         };
         Ok(PatchStandingReport { standing, held })
