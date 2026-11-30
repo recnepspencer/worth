@@ -46,10 +46,10 @@ mod binary_value;
 mod case;
 mod component_set;
 mod context;
-mod derived;
-mod derived_relation;
 #[cfg(test)]
 mod derive_contract_tests;
+mod derived;
+mod derived_relation;
 mod edit;
 mod facade_paths;
 mod feature;

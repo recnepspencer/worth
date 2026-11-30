@@ -50,10 +50,10 @@ mod capability_eligibility;
 mod change_stream;
 mod collection;
 pub use collection::SessionCollection;
+mod compute;
 pub(crate) mod connectivity;
 mod domain_refusal;
 mod eligibility;
-mod compute;
 pub use compute::{SessionCompute, WorthQueryDryRunReceipt};
 mod execution;
 pub(crate) mod feature_refresh;
@@ -107,7 +107,8 @@ pub use live_subscription::{
     WorthQueryTypedLiveSubscription,
 };
 pub use managed_index::{
-    GovernedManagedWatch, WorthQueryTypedManagedIndexRefreshDenial, WorthQueryTypedManagedIndexWatch,
+    GovernedManagedWatch, WorthQueryTypedManagedIndexRefreshDenial,
+    WorthQueryTypedManagedIndexWatch,
 };
 pub use owned_live_subscription::WorthQueryOwnedLiveSubscription;
 pub use owned_session::{WorthQueryOwnedSession, WorthQueryOwnedSessionDenial};

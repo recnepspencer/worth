@@ -9,11 +9,11 @@ mod program;
 mod refinement;
 mod schema;
 
-use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use program::{open, owner, SparseHome};
 use schema::*;
 use worth_query_decl::facade::application_schema::CanonicalTimestamp;
 use worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 
 fn at(seconds: i64) -> CanonicalTimestamp {
     CanonicalTimestamp {

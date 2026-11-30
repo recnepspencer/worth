@@ -241,13 +241,13 @@ where
             *producer_contacts += 1;
             input_execution.record_work(WorkLedgerEvent::ProducerEvaluated, Binding::IDENTITY);
 
-                super::super::contact_observation::record(
-                    runtime.runtime.authority_identity().as_u64(),
-                    contact_root,
-                );
-            },
-            crate::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
-        );
+            super::super::contact_observation::record(
+                runtime.runtime.authority_identity().as_u64(),
+                contact_root,
+            );
+        },
+        crate::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
+    );
     if let Some(stop) = source_query.take_control_failure() {
         return Err(super::super::denial::request_admission_rejected(stop));
     }
