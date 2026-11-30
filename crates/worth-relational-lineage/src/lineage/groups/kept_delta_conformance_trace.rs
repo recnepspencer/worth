@@ -201,6 +201,21 @@ fn kept_delta_transitions_replay_and_trace_against_the_proved_model() {
         }
         let (post, again) = (group_members(&warm), group_members(&replayed));
         assert_eq!(post, again, "GROUP_LOG replay reaches the warm state");
+        // A fork behind the head holds what replay through its cutoff holds,
+        // before and after it commits on its own.
+        for cutoff in 0..=at as u64 {
+            let mut fork = warm.fork_at(CommitId(cutoff), None);
+            let mut replayed = BranchGroupState::default();
+            for (at, bytes) in &frames {
+                let frame = decode_group_lineage_frame(bytes).unwrap();
+                if at.0 > cutoff {
+                    fork.apply(CommitId(at.0 + 100), &frame).unwrap();
+                }
+                replayed.apply(*at, &frame).unwrap();
+                let same = group_members(&fork) == group_members(&replayed);
+                assert!(at.0 < cutoff || same, "{cutoff} {at:?}");
+            }
+        }
         let base = encode_group_lineage_frame(&[emptied(step)]).unwrap().len();
         let (kind, removed, upserted) = match step {
             Step::Born(entries) => ("born", Vec::new(), members(entries)),

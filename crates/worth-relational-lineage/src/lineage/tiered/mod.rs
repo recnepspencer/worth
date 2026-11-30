@@ -20,16 +20,14 @@ mod merged;
 mod pinned_store;
 mod prefix;
 mod read_scope;
-mod restored;
 mod row_ref;
 
 pub use base_link::{ColdNamingSource, NamingBaseLink};
-pub(crate) use cow_map::CowMap;
+pub(crate) use cow_map::{CowDiff, CowMap};
 pub(crate) use hidden_commits::commitless_rows;
 pub use hidden_commits::{CommitKeyedRow, HiddenCommits, RowView};
 pub use pinned_store::PinnedNamingStore;
 pub use read_scope::NamingReadScope;
-pub(crate) use restored::Overwritten;
 pub use row_ref::RowRef;
 
 /// One naming table: an optional cold base and a structural copy-on-write
@@ -44,11 +42,6 @@ pub struct TieredMap<K, V> {
     delta: CowMap<K, Option<V>>,
     /// Ancestor commits a historical fork does not read; `None` hides nothing.
     hidden: Option<Arc<HiddenCommits>>,
-    /// The slots writes replace, while a transition records them.
-    overwritten: Option<Vec<Overwritten<K, V>>>,
-    /// Rows a fork behind the head put back, read over the shared delta until
-    /// a write settles them into it.
-    restored: CowMap<K, Option<V>>,
 }
 
 impl<K: Ord + PartialEq, V: PartialEq> PartialEq for TieredMap<K, V> {
@@ -57,7 +50,6 @@ impl<K: Ord + PartialEq, V: PartialEq> PartialEq for TieredMap<K, V> {
             && self.base == other.base
             && self.hidden == other.hidden
             && self.delta == other.delta
-            && self.restored == other.restored
     }
 }
 
@@ -78,8 +70,6 @@ where
             base,
             delta: CowMap::new(),
             hidden: None,
-            overwritten: None,
-            restored: CowMap::new(),
         }
     }
 
@@ -90,23 +80,13 @@ where
             base,
             delta: self.delta.clone(),
             hidden: self.hidden.clone(),
-            overwritten: None,
-            restored: self.restored.clone(),
         }
     }
 
     pub fn rebind_clean(&mut self, base: NamingBaseLink) {
         self.base = Some(base);
         self.delta.clear();
-        self.restored.clear();
         self.hidden = None;
-    }
-
-    /// Reads the same cold rows, if any, through another branch's `base`.
-    pub(crate) fn move_base(&mut self, base: Option<&NamingBaseLink>) {
-        if self.base.is_some() {
-            self.base = base.cloned();
-        }
     }
 
     pub fn rebind_source(
@@ -135,11 +115,9 @@ where
         self.table
     }
 
-    pub(super) fn base_value(&self, key: &K) -> Result<Option<V>, Cause> {
-        Ok(self
-            .recorded_base_value(key)?
-            .and_then(|row| self.visible(RowRef::Owned(row)))
-            .and_then(RowRef::owned))
+    /// The least resident slot at or above `key`; `None` removes a base row.
+    pub(crate) fn resident_at_or_above(&self, key: &K) -> Option<(&K, &Option<V>)> {
+        self.delta.at_or_above(key)
     }
 
     fn recorded_base_value(&self, key: &K) -> Result<Option<V>, Cause> {
@@ -157,15 +135,7 @@ where
     where
         V: Send + Sync + 'static,
     {
-        match self.get_funded(key, scope) {
-            Ok(Some(RowRef::Borrowed(value))) => Some(value),
-            Ok(Some(RowRef::Owned(value))) => Some(scope.alloc(value)),
-            Ok(None) => None,
-            Err(cause) => {
-                scope.fail(cause);
-                None
-            }
-        }
+        scope.hold(self.get_funded(key, scope))
     }
 
     /// One point read that leaves a faulted value owned by the caller.
@@ -175,7 +145,7 @@ where
         scope: &NamingReadScope<'_>,
     ) -> Result<Option<RowRef<'_, V>>, Cause> {
         scope.admit_fault(1, 0)?;
-        if let Some(slot) = self.resident_slot(key) {
+        if let Some(slot) = self.delta.get(key) {
             return Ok(slot
                 .as_ref()
                 .and_then(|row| self.visible(RowRef::Borrowed(row))));
@@ -190,12 +160,7 @@ where
 
     /// The value of `key` for a writer, faulting the base on a delta miss.
     pub fn get(&self, key: &K) -> Result<Option<RowRef<'_, V>>, Cause> {
-        match self.resident_slot(key) {
-            Some(slot) => Ok(slot
-                .as_ref()
-                .and_then(|row| self.visible(RowRef::Borrowed(row)))),
-            None => Ok(self.base_value(key)?.map(RowRef::Owned)),
-        }
+        self.get_funded(key, &NamingReadScope::new())
     }
 
     pub fn contains_key(&self, key: &K) -> Result<bool, Cause> {
@@ -218,7 +183,6 @@ where
         duplicate: impl FnOnce(&V) -> V,
         mut discard_hidden: impl FnMut(&V, &HiddenCommits),
     ) -> Result<Option<&mut V>, Cause> {
-        self.settle_restored();
         let mut project = |row: &V| {
             let Some(hidden) = &self.hidden else {
                 return RowView::Whole;
@@ -255,14 +219,10 @@ where
     }
 
     pub fn insert(&mut self, key: K, value: V) {
-        self.settle_restored();
-        self.note_overwritten(&key);
         self.delta.insert(key, Some(value));
     }
 
     pub fn remove_blind(&mut self, key: &K) {
-        self.settle_restored();
-        self.note_overwritten(key);
         if self.base.is_some() {
             self.delta.insert(key.clone(), None);
         } else {
@@ -317,7 +277,7 @@ where
     }
 
     pub fn slot(&self, key: &K) -> Option<Option<V>> {
-        self.resident_slot(key).cloned()
+        self.delta.get(key).cloned()
     }
 
     pub fn restore_slot(&mut self, key: K, slot: Option<Option<V>>) {

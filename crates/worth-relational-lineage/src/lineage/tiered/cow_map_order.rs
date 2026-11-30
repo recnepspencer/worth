@@ -6,16 +6,6 @@ use std::sync::Arc;
 use super::CowMap;
 
 impl<K, V> CowMap<K, V> {
-    /// Entries ascending, each value behind its shared handle.
-    pub(crate) fn iter_arcs(&self) -> impl Iterator<Item = (&K, &Arc<V>)> {
-        let mut iter = self.iter();
-        std::iter::from_fn(move || {
-            let node = iter.stack.pop()?;
-            super::push_left(&node.right, &mut iter.stack);
-            Some((&node.key, &node.val))
-        })
-    }
-
     pub(crate) fn keys(&self) -> impl Iterator<Item = &K> {
         self.iter().map(|(key, _)| key)
     }
@@ -61,6 +51,27 @@ impl<K: Ord, V> CowMap<K, V> {
                 Ordering::Less => {
                     found = Some((&current.key, current.val.as_ref()));
                     current.right.as_ref()
+                }
+                Ordering::Equal => return Some((&current.key, current.val.as_ref())),
+            };
+        }
+        found
+    }
+}
+
+impl<K: Ord, V> CowMap<K, V> {
+    /// The least entry at or above `key`.
+    ///
+    /// Complexity: O(log N), one descent.
+    pub(crate) fn at_or_above(&self, key: &K) -> Option<(&K, &V)> {
+        let mut found = None;
+        let mut node = self.root.as_ref();
+        while let Some(current) = node {
+            node = match current.key.cmp(key) {
+                Ordering::Less => current.right.as_ref(),
+                Ordering::Greater => {
+                    found = Some((&current.key, current.val.as_ref()));
+                    current.left.as_ref()
                 }
                 Ordering::Equal => return Some((&current.key, current.val.as_ref())),
             };

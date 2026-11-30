@@ -85,9 +85,10 @@ impl FrozenBranch {
                 latest_commit: groups.latest_commit().map(|c| c.0),
                 schemes: groups
                     .scheme_headers()
-                    .map(|(id, rule)| SchemeHeader {
+                    .map(|(id, rule, born)| SchemeHeader {
                         id: id.to_owned(),
                         rule: rule.canonical_tag(),
+                        born: born.0,
                     })
                     .collect(),
                 unavailable: false,
@@ -214,10 +215,7 @@ impl LineageSubsystem {
                 let groups = state.group_states.by_branch.get(&branch);
                 let frozen = FrozenBranch {
                     index: index.map(BranchTable::separate),
-                    groups: groups.map(|groups| match groups {
-                        Ok(groups) => Ok(groups.settled()),
-                        Err(denial) => Err(denial.clone()),
-                    }),
+                    groups: groups.map(BranchTable::separate),
                 };
                 (branch, frozen)
             })

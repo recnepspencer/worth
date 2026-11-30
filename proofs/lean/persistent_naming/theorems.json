@@ -14,7 +14,8 @@
     "PersistentNaming.ForkChildren",
     "PersistentNaming.ForkChildrenCost",
     "PersistentNaming.CowMapForkCost",
-    "PersistentNaming.CowMapDeltaSeal"
+    "PersistentNaming.CowMapDeltaSeal",
+    "PersistentNaming.ReplacedRows"
   ],
   "allowed_axioms": [],
   "theorems": [
@@ -156,7 +157,7 @@
     },
     {
       "name": "PersistentNaming.CowMapFork.fork_groups_steps",
-      "type": "∀ (link : PersistentNaming.CowMapFork.Table Nat → Nat → Option Nat) (ss : List PersistentNaming.CowMapFork.SchemeTables), (PersistentNaming.CowMapFork.forkGroups link ss).steps = 4 * ss.length"
+      "type": "∀ (link : PersistentNaming.CowMapFork.Table Nat → Nat → Option Nat) (ss : List PersistentNaming.CowMapFork.SchemeTables), (PersistentNaming.CowMapFork.forkGroups link ss).steps = 8 * ss.length"
     },
     {
       "name": "PersistentNaming.CowMapFork.fork_groups_steps_independent_of_members",
@@ -209,6 +210,14 @@
     {
       "name": "PersistentNaming.CowMapDeltaSeal.scanActiveChain_sound",
       "type": "∀ {α : Type} {layers : List (PersistentNaming.CowMapDeltaSeal.ColdLayer α)}, (∀ l ∈ layers, PersistentNaming.CowMapDeltaSeal.SortedKeys l.rows) → PersistentNaming.CowMapDeltaSeal.SortedKeys (PersistentNaming.CowMapDeltaSeal.scanActiveChain layers) ∧ ∀ (q : Nat), PersistentNaming.CowMapDeltaSeal.listLookup (PersistentNaming.CowMapDeltaSeal.scanActiveChain layers) q = PersistentNaming.CowMapDeltaSeal.resolveActiveChain layers q"
+    },
+    {
+      "name": "PersistentNaming.ReplacedRows.read_eq_valueAt",
+      "type": "∀ {α : Type} (cutoff : Nat) (l : List (Nat × Option α)), PersistentNaming.ReplacedRows.Descending l → PersistentNaming.ReplacedRows.read cutoff (PersistentNaming.ReplacedRows.replay l) = PersistentNaming.ReplacedRows.valueAt cutoff l"
+    },
+    {
+      "name": "PersistentNaming.ReplacedRows.read_own_write",
+      "type": "∀ {α : Type} (c : Nat) (x : α) (r : PersistentNaming.ReplacedRows.Row α), PersistentNaming.ReplacedRows.shown c (PersistentNaming.ReplacedRows.set c (some x) r).current = some x"
     }
   ]
 }

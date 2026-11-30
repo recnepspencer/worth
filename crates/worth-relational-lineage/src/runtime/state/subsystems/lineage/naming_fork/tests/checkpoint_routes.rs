@@ -95,17 +95,31 @@ pub(super) fn prepared_fork_reads_replacement_checkpoint(
     assert!(current.state().root(&feature).is_some());
     drop(old);
     naming.install_prepared_fork_ancestry(prepared);
-
-    let state = lineage.state.read();
-    let scope = NamingReadScope::new();
-    for (branch, expected) in [
+    let expected = [
         (&child, [true, true, false, false]),
         (&main, [false, false, true, false]),
-    ] {
+    ];
+    assert_shows(&lineage, &expected);
+
+    // A reopened directory forks behind the same checkpoint from its pages.
+    let reopened = LineageSubsystem::new();
+    let selected = Arc::new(SelectedDirectory(Arc::downgrade(&current)));
+    reopened.install_cold_naming(selected, current.state());
+    reopened
+        .naming_basis_binding()
+        .register_fork_ancestry(child.clone(), feature, CommitId(3));
+    assert_shows(&reopened, &expected);
+}
+
+fn assert_shows(lineage: &LineageSubsystem, expected: &[(&BranchId, [bool; 4])]) {
+    let entity = |id| EntityId::new(PartitionId::main(), id, 1);
+    let state = lineage.state.read();
+    let scope = NamingReadScope::new();
+    for (branch, expected) in expected {
         let index = state.name_indexes.read(branch).unwrap().unwrap();
         let groups = state.branch_group_state(branch).unwrap().unwrap();
         let scheme = groups.read(&scope).scheme("test.s").unwrap();
-        for (id, live) in (1..=4u8).zip(expected) {
+        for (id, live) in (1..=4u8).zip(*expected) {
             assert_eq!(
                 index.live_lineage_in(&PersistentNameHolder::Entity(entity(u64::from(id))), &scope),
                 live.then_some(LineageId(u64::from(id))),

@@ -76,7 +76,7 @@ impl LineageState {
         if self.group_states.by_branch.get(branch).is_none() {
             self.group_states
                 .by_branch
-                .insert(branch.clone(), Ok(BranchGroupState::empty_over(None)));
+                .insert(branch.clone(), Ok(BranchGroupState::default()));
         }
         if let Some(slot) = self.group_states.by_branch.get_mut(branch)
             && let Ok(state) = slot
@@ -171,10 +171,7 @@ impl LineageState {
         let inherited = match self.group_states.by_branch.get(source) {
             None => return,
             Some(Err(denial)) => Err(denial.clone()),
-            Some(Ok(groups)) => {
-                let link = groups.base().map(|base| base.forked(target.clone()));
-                self.fork_groups_at(groups, source, fork_commit, link)
-            }
+            Some(Ok(groups)) => Ok(groups.forked_to(target, fork_commit)),
         };
         self.group_states
             .by_branch

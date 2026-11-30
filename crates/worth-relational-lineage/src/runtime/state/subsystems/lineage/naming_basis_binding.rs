@@ -164,8 +164,8 @@ impl BranchNamingBasisGuard<'_> {
     }
 
     /// `branch`'s group state exactly as of `commit`: the maintained state
-    /// borrowed in O(1) at its head, else rebuilt from canonical published
-    /// group lineage through `commit` (see `LineageState::group_state_at`).
+    /// borrowed in O(1) at its head, else forked behind it (see
+    /// `LineageState::group_state_at`).
     pub fn group_state_at(
         &self,
         branch: &BranchId,

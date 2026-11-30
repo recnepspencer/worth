@@ -53,11 +53,21 @@ impl HiddenCommits {
 
     /// When `commit` is hidden, the newest commit before its hidden range.
     pub(crate) fn hidden_after(&self, commit: CommitId) -> Option<CommitId> {
+        self.range_of(commit).map(|(after, _)| after)
+    }
+
+    /// The hidden range `(after, through]` holding `commit`.
+    pub(crate) fn range_of(&self, commit: CommitId) -> Option<(CommitId, CommitId)> {
         let before = CommitId(commit.0.checked_sub(1)?);
         self.ranges
             .at_or_below(&before)
             .filter(|(_, through)| commit <= **through)
-            .map(|(after, _)| *after)
+            .map(|(after, through)| (*after, *through))
+    }
+
+    /// The commit the first hidden range at or above `commit` starts after.
+    pub(crate) fn next_after(&self, commit: CommitId) -> Option<CommitId> {
+        self.ranges.at_or_above(&commit).map(|(after, _)| *after)
     }
 
     /// Every hidden range as `(after, through)`, ascending.

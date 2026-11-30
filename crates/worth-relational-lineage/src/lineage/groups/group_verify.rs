@@ -15,9 +15,9 @@ use crate::contracts::aggregate_identity::transition::group::delta::{
 use crate::contracts::aggregate_identity::transition::group::model::AggregateGroupOrigin;
 use crate::contracts::aggregate_identity::transition::group::model::CanonicalGroupMemberIdentity;
 
-use super::branch_state::SchemeGroups;
 use super::denial::GroupStateDenial;
 use super::group_rows::GroupMemberKey;
+use super::scheme_groups::SchemeGroups;
 use super::{CommittedGroupTransition, GroupTransitionKind};
 use crate::lineage::tiered::NamingReadScope;
 
@@ -153,7 +153,7 @@ impl Check<'_> {
             role: crate::contracts::aggregate_identity::transition::group::model::AggregateMemberRole::Interior,
             name: name.clone(),
         });
-        let length = self.groups.members.row_key(&representative).len();
+        let length = self.groups.members.longest_row_key(representative).len();
         let limit = logical_key_limit(Some(tables::GROUP_MEMBERS));
         if length > limit {
             return Err(RelationalStorageUnavailableCause::LimitExceeded {
@@ -219,6 +219,12 @@ impl Check<'_> {
                 .as_deref()
             {
                 Some(owner) if owner.group == identity => {
+                    let held = GroupMemberKey {
+                        group: identity,
+                        role: owner.role,
+                        name: name.clone(),
+                    };
+                    groups.members.get_funded(&groups.key(held), self.scope)?;
                     moves.released.insert((identity, name.clone()));
                     size = size.saturating_sub(1);
                 }
@@ -239,7 +245,8 @@ impl Check<'_> {
                         name: name.clone(),
                     };
                     let carrier = groups.members.get_funded(&groups.key(held), self.scope)?;
-                    if owner.role == member.role && carrier.as_deref() == Some(&member.carrier) {
+                    let same = carrier.is_some_and(|carrier| carrier.value == member.carrier);
+                    if owner.role == member.role && same {
                         return Err(
                             self.posture(identity, "a kept delta repeats an unchanged member")
                         );

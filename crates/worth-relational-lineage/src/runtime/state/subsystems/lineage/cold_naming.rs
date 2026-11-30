@@ -137,9 +137,8 @@ fn consolidate_locked(
         }
     }
     if let Some(through) = naming.group_log_through {
-        // Revoke full resident history when covered group log records are
-        // trimmed onto the cold checkpoint so historical checkout and fork
-        // consistently merge cold GROUP_LOG + resident tail.
+        // Covered group log records move to the checkpoint's pages, so the
+        // resident ones no longer rebuild a whole group state.
         state.full_history = None;
         state
             .published_group_lineage
@@ -210,10 +209,10 @@ impl LineageSubsystem {
                 let groups = if header.unavailable {
                     Err(GroupStateDenial::CheckpointedUnavailable)
                 } else {
-                    let schemes = header
-                        .schemes
-                        .iter()
-                        .filter_map(|scheme| Some((scheme.id.clone(), rule_of(scheme.rule)?)));
+                    let schemes = header.schemes.iter().filter_map(|scheme| {
+                        let rule = rule_of(scheme.rule)?;
+                        Some((scheme.id.clone(), rule, CommitId(scheme.born)))
+                    });
                     Ok(BranchGroupState::over(
                         schemes,
                         header.earliest_commit.map(CommitId),
@@ -265,7 +264,8 @@ impl LineageSubsystem {
     }
 
     /// Raises `branch`'s naming retention floor: its name index atomically
-    /// compacts to retained bases and preserves retired-name continuity.
+    /// compacts to retained bases and preserves retired-name continuity. Group
+    /// state keeps its history: a selection may restore any published commit.
     ///
     /// Complexity: O(branch rows) once per raise.
     pub fn advance_naming_retention_floor(
@@ -278,9 +278,6 @@ impl LineageSubsystem {
         {
             index.advance_retention_floor(floor)?;
             state.bump_branch_generation(branch);
-        }
-        if let Some(Ok(groups)) = state.group_states.by_branch.get_mut(branch) {
-            groups.forget_undo_before(floor);
         }
         Ok(())
     }

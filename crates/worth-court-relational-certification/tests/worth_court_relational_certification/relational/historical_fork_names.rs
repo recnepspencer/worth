@@ -37,9 +37,8 @@ struct Court {
 }
 
 impl Court {
-    fn new(seed: u64) -> Self {
+    fn new(seed: u64, world: World) -> Self {
         // A branch without a commit cannot be forked.
-        let world = World::new();
         let first = "key.first".to_owned();
         world.authored(&world.main(), &[first.clone()]);
         let basis = world.main();
@@ -93,7 +92,7 @@ impl Court {
         let names: Vec<String> = self.branches.keys().cloned().collect();
         let branch = names[self.pick(names.len())].clone();
         let live: Vec<String> = self.branches[&branch].model.live.iter().cloned().collect();
-        match self.pick(6) {
+        match self.pick(8) {
             0 | 1 => {
                 // A key may be born on several branches: names are derived, so
                 // an ancestor's later birth and a fork's own one share a name.
@@ -138,6 +137,22 @@ impl Court {
                     }
                 });
             }
+            4 | 5 => {
+                let Some(group) = self.regrouped(&branch) else {
+                    return;
+                };
+                let leader = group[0].clone();
+                let model = &self.branches[&branch].model;
+                assert!(group.iter().all(|key| model.live.contains(key)));
+                self.commit(&branch, |world, basis, model| {
+                    let members = group.iter().map(|key| World::authored_name(key)).collect();
+                    let (intents, plan) = World::partition(vec![members]);
+                    world.commit(basis, intents, plan);
+                    for key in group {
+                        model.group_of.insert(key, leader.clone());
+                    }
+                });
+            }
             _ if !self.held.is_empty() => {
                 let choice = self.pick(self.held.len());
                 let source = self.held[choice].clone();
@@ -151,6 +166,32 @@ impl Court {
             }
             _ => {}
         }
+    }
+
+    /// A group's member to take out alone, or two lone ones to group together:
+    /// a commit whose outcome the branch's group state decides.
+    fn regrouped(&mut self, branch: &str) -> Option<Vec<String>> {
+        let groups = self.branches[branch].model.group_of.clone();
+        let size = |leader: &String| groups.values().filter(|of| *of == leader).count();
+        let leaving = groups.iter().find(|(key, leader)| key != leader);
+        let mut alone = groups.values().filter(|leader| size(leader) == 1);
+        match (self.pick(2), leaving, alone.next(), alone.next()) {
+            (0, Some((key, _)), ..) => Some(vec![key.clone()]),
+            (1, _, Some(first), Some(second)) => Some(vec![first.clone(), second.clone()]),
+            _ => None,
+        }
+    }
+
+    /// Recovers the world, keeping only the bases its branch heads still are.
+    fn reopen(&mut self) {
+        self.world = self.world.reopened();
+        let names: Vec<_> = self.branches.keys().cloned().collect();
+        for name in names {
+            let basis = self.head(&name);
+            let held = self.branches.get_mut(&name).expect("a named branch");
+            held.basis = basis;
+        }
+        self.held = self.branches.values().cloned().collect();
     }
 
     fn check(&self) {
@@ -218,7 +259,7 @@ impl Court {
 #[test]
 fn forks_behind_the_head_show_exactly_the_names_and_groups_copied_at_their_basis() {
     for seed in 1..=6u64 {
-        let mut court = Court::new(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let mut court = Court::new(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15), World::new());
         for step in 0..120 {
             court.step(step);
             if step % 10 == 9 {
@@ -228,6 +269,35 @@ fn forks_behind_the_head_show_exactly_the_names_and_groups_copied_at_their_basis
         let behind = court.branches.len();
         assert!(behind > 10, "seed {seed} forked {behind} branches");
         assert!(!court.branches["main"].model.live.is_empty());
+    }
+}
+
+#[test]
+fn forks_behind_acknowledged_checkpoints_show_exactly_the_names_and_groups_at_their_basis() {
+    for seed in 1..=4u64 {
+        let seed = seed.wrapping_mul(0xD1B5_4A32_D192_ED03);
+        let mut court = Court::new(seed, World::durable());
+        for step in 0..120 {
+            court.step(step);
+            if court.pick(6) == 0 {
+                court.world.acknowledge_checkpoint();
+            }
+            if step % 10 == 9 {
+                court.check();
+            }
+        }
+        let behind = court.branches.len();
+        assert!(behind > 10, "seed {seed} forked {behind} branches");
+
+        // The same branches from the medium's pages alone, and more steps
+        // behind heads observed since.
+        court.world.acknowledge_checkpoint();
+        court.reopen();
+        court.check();
+        for step in 120..160 {
+            court.step(step);
+        }
+        court.check();
     }
 }
 

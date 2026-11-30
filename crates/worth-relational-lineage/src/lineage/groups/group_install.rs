@@ -7,17 +7,19 @@ use std::collections::BTreeSet;
 use worth_foundational::facade::AggregateIdentity;
 
 use crate::contracts::aggregate_identity::transition::group::delta::AggregateGroupChange;
+use crate::contracts::aggregate_identity::transition::group::model::AggregateGroupMember;
 use crate::contracts::aggregate_identity::transition::group::model::AggregateMemberRole as Role;
 use crate::contracts::aggregate_identity::transition::group::model::CanonicalGroupMemberIdentity as Name;
 use crate::contracts::aggregate_identity::transition::group::state_view::{
     AggregateGroupHeader, AggregateGroupRoleCounts,
 };
 use crate::contracts::graph_member::NativeMemberKey;
+use crate::contracts::history::data::coordinates::CommitId;
 use crate::contracts::storage::data::storage_unavailable::RelationalStorageUnavailableCause as Cause;
 use crate::lineage::tiered::NamingReadScope;
 
-use super::branch_state::SchemeGroups;
 use super::group_rows::{GroupMemberKey, GroupOwnerRow, ROLES};
+use super::scheme_groups::SchemeGroups;
 use super::CommittedGroupTransition;
 
 impl SchemeGroups {
@@ -57,24 +59,28 @@ impl SchemeGroups {
         mut visit: impl FnMut(GroupMemberKey, &NativeMemberKey) -> Result<bool, Cause>,
     ) -> Result<(), Cause> {
         let lower = self.key(GroupMemberKey::least(group, role.unwrap_or(ROLES[0])));
-        let mut prefix = self.members.row_key(&lower);
+        let mut prefix = self.members.current.row_key(&lower);
         // Drop the name (and, for every role, the role byte) from the seek key.
         prefix.truncate(prefix.len() - 33 - usize::from(role.is_none()));
         self.members
-            .scan_prefix_funded(&lower, &prefix, scope, |(_, key), carrier| {
+            .scan(&lower, &prefix, scope, |(_, key), carrier| {
                 visit(key, &carrier)
             })
     }
 
-    /// Applies one transition the scheme verified.
+    /// Applies one transition of `commit` that the scheme verified.
     ///
     /// Complexity: O(touched members * log N), plus each retired group's
     /// member rows.
-    pub(super) fn install(&mut self, committed: &CommittedGroupTransition) -> Result<(), Cause> {
+    pub(super) fn install(
+        &mut self,
+        commit: CommitId,
+        committed: &CommittedGroupTransition,
+    ) -> Result<(), Cause> {
         let transition = &committed.transition;
         for retired in &transition.retired {
-            self.remove_group(*retired)?;
-            self.retired.insert(self.key(*retired), ());
+            self.remove_group(commit, *retired)?;
+            self.retired.set(commit, self.key(*retired), None, Some(()));
         }
         // Every departure before any arrival: a member moving between two
         // groups of the scheme ends in its new group.
@@ -82,16 +88,17 @@ impl SchemeGroups {
         for assignment in &transition.assignments {
             if let AggregateGroupChange::Kept(delta) = &assignment.change {
                 let header = self.live.get(&self.key(assignment.identity))?;
-                let mut header = header.ok_or(Cause::Damaged)?.into_owned();
+                let prior = header.ok_or(Cause::Damaged)?;
+                let mut header = prior.value.clone();
                 let leaving = delta
                     .removed()
                     .chain(delta.upserted().map(|(name, _)| name));
                 for name in leaving {
-                    if let Some(role) = self.release(assignment.identity, name.clone())? {
+                    if let Some(role) = self.release(commit, assignment.identity, name.clone())? {
                         header.counts.remove(role).ok_or(Cause::Damaged)?;
                     }
                 }
-                kept.push(header);
+                kept.push((prior, header));
             }
         }
         let mut kept = kept.into_iter();
@@ -99,20 +106,21 @@ impl SchemeGroups {
             let identity = assignment.identity;
             match &assignment.change {
                 AggregateGroupChange::Kept(delta) => {
-                    let mut header = kept.next().ok_or(Cause::Damaged)?;
+                    let (prior, mut header) = kept.next().ok_or(Cause::Damaged)?;
                     for (name, member) in delta.upserted() {
-                        self.join(identity, name.clone(), &member.carrier, member.role);
+                        self.join(commit, identity, name.clone(), member);
                         header.counts.add(member.role);
                     }
-                    self.live.insert(self.key(identity), header);
+                    self.live
+                        .set(commit, self.key(identity), Some(prior), Some(header));
                 }
                 AggregateGroupChange::Born(members) | AggregateGroupChange::Revived(members) => {
                     let key = self.key(identity);
-                    if self.retired.contains_key(&key)? {
-                        self.retired.remove(&key)?;
+                    if let Some(prior) = self.retired.get(&key)? {
+                        self.retired.set(commit, key.clone(), Some(prior), None);
                     }
                     for (name, member) in members.iter() {
-                        self.join(identity, name.clone(), &member.carrier, member.role);
+                        self.join(commit, identity, name.clone(), member);
                     }
                     let header = AggregateGroupHeader {
                         identity,
@@ -120,7 +128,7 @@ impl SchemeGroups {
                         sources: assignment.sources.clone(),
                         counts: AggregateGroupRoleCounts::of_members(members),
                     };
-                    self.live.insert(key, header);
+                    self.live.set(commit, key, None, Some(header));
                 }
             }
         }
@@ -129,52 +137,60 @@ impl SchemeGroups {
 
     /// Removes `name`'s rows from `group`; returns its role there, or `None`
     /// when it was not `group`'s member.
-    fn release(&mut self, group: AggregateIdentity, name: Name) -> Result<Option<Role>, Cause> {
-        let owner_key = self.key(name.clone());
-        let Some(owner) = self.member_owner.get(&owner_key)?.map(|row| *row) else {
-            return Ok(None);
-        };
-        if owner.group != group {
-            return Ok(None);
-        }
-        self.member_owner.remove_blind(&owner_key);
-        let member = GroupMemberKey {
-            group,
-            role: owner.role,
-            name,
-        };
-        self.members.remove_blind(&self.key(member));
-        Ok(Some(owner.role))
-    }
-
-    fn join(
+    fn release(
         &mut self,
+        commit: CommitId,
         group: AggregateIdentity,
         name: Name,
-        carrier: &NativeMemberKey,
-        role: Role,
+    ) -> Result<Option<Role>, Cause> {
+        let owner_key = self.key(name.clone());
+        let Some(owner) = self.member_owner.get(&owner_key)? else {
+            return Ok(None);
+        };
+        let GroupOwnerRow { group: held, role } = owner.value;
+        if held != group {
+            return Ok(None);
+        }
+        let member = self.key(GroupMemberKey { group, role, name });
+        let carrier = self.members.get(&member)?;
+        self.member_owner.set(commit, owner_key, Some(owner), None);
+        self.members.set(commit, member, carrier, None);
+        Ok(Some(role))
+    }
+
+    /// Writes the rows of a `name` no group holds.
+    fn join(
+        &mut self,
+        commit: CommitId,
+        group: AggregateIdentity,
+        name: Name,
+        member: &AggregateGroupMember,
     ) {
-        let member = GroupMemberKey {
+        let (role, carrier) = (member.role, member.carrier.clone());
+        let row = self.key(GroupMemberKey {
             group,
             role,
             name: name.clone(),
-        };
-        self.members.insert(self.key(member), carrier.clone());
+        });
+        self.members.set(commit, row, None, Some(carrier));
+        let owner = GroupOwnerRow { group, role };
         self.member_owner
-            .insert(self.key(name), GroupOwnerRow { group, role });
+            .set(commit, self.key(name), None, Some(owner));
     }
 
     /// Removes a retired group's header, member rows and owned owner rows.
-    fn remove_group(&mut self, group: AggregateIdentity) -> Result<(), Cause> {
+    fn remove_group(&mut self, commit: CommitId, group: AggregateIdentity) -> Result<(), Cause> {
         let names: BTreeSet<Name> = self
             .member_keys(group)?
             .into_iter()
             .map(|key| key.name)
             .collect();
         for name in names {
-            self.release(group, name)?;
+            self.release(commit, group, name)?;
         }
-        self.live.remove_blind(&self.key(group));
+        let key = self.key(group);
+        let header = self.live.get(&key)?;
+        self.live.set(commit, key, header, None);
         Ok(())
     }
 }
