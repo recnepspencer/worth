@@ -14,6 +14,7 @@ use worth_query_host::facade::{
     },
     primary_graph::{
         InspectProjectionReader, WorthQueryInvariantEntityIdentity as Identity,
+        WorthQueryInvariantProjectionTraversalDenialKind as TraversalStop,
         WorthQueryReading as Reading,
     },
 };
@@ -173,6 +174,65 @@ impl Reading<BodySchema> for Surroundings {
     fn compute(&self, seen: (usize, usize), _: &mut Checkpoint<'_>) -> Computed<(usize, usize)> {
         self.0.computing();
         Ok(seen)
+    }
+}
+
+/// Count the face groups reachable through touching bodies, or read one such group.
+#[derive(WorthQueryReading)]
+#[worth_query(
+    schema = BodySchema, identity = "session-reading.reachable-face-groups.v1", scope = Body,
+    root = BodyRow::COL.id, context = Desk, parameters = Option<u64>, stopped = GroupReadStop,
+    reads(
+        entities(Body, Face), relations(Touches, BodyFace, GroupedWith),
+        component_sets(Groups = reachable_faces())
+    ),
+    memoize(capacity = 8)
+)]
+pub struct ReachableFaceGroups(pub Probe);
+
+#[derive(Debug)]
+pub enum GroupReadStop {
+    MemberLookup,
+    Component(TraversalStop),
+}
+
+fn reachable_faces() -> ApplicationQueryRootPath<BodySchema, Body, Face> {
+    ApplicationQueryRootPath::from(Body::reference())
+        .forward_closure(Touches::reference())
+        .forward(BodyFace::reference())
+}
+
+impl Reading<BodySchema> for ReachableFaceGroups {
+    type Observation = usize;
+    type Value = usize;
+
+    fn observe(
+        &self,
+        reader: &mut Reader<'_, '_, ReachableFaceGroupsRead>,
+        _: &Identity<BodySchema, Body>,
+        member: &Option<u64>,
+    ) -> Result<usize, GroupReadStop> {
+        let answer = match *member {
+            Some(id) => {
+                let member = reader
+                    .resolve_entity(FaceRow::COL.code, id)
+                    .map_err(|_| GroupReadStop::MemberLookup)?;
+                reader
+                    .component_of(Groups::reference(), &member)
+                    .map(|group| group.len())
+            }
+            None => reader.component_count(Groups::reference()),
+        };
+        answer.map_err(|cause| GroupReadStop::Component(cause.kind()))
+    }
+
+    fn compute(
+        &self,
+        count: usize,
+        _: &mut Checkpoint<'_>,
+    ) -> Result<usize, WorthQueryManagedComputationDenial<GroupReadStop>> {
+        self.0.computing();
+        Ok(count)
     }
 }
 

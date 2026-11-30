@@ -64,7 +64,12 @@ pub struct Mapping;
 pub struct Body;
 
 #[derive(Clone, Copy, WorthQuerySchema)]
-#[worth_query(entity, aspects(FaceFacts), reference(BodySchema, Records))]
+#[worth_query(
+    entity,
+    aspects(FaceFacts),
+    relations(GroupedWith),
+    reference(BodySchema, Records)
+)]
 pub struct Face;
 
 #[derive(WorthQueryRelation)]
@@ -78,6 +83,10 @@ pub struct BodyFace;
 #[derive(WorthQueryRelation)]
 #[worth_query(to = Body, from = Body, reference(BodySchema, Records))]
 pub struct Touches;
+
+#[derive(WorthQueryRelation)]
+#[worth_query(to = Face, from = Face, reference(BodySchema, Records))]
+pub struct GroupedWith;
 
 #[derive(WorthQueryRecord)]
 #[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
@@ -152,11 +161,24 @@ impl Clusters {
     }
 }
 
+/// Face groups have their own coupling, independent of which bodies touch.
+pub struct Groups;
+impl Groups {
+    pub fn reference() -> ApplicationComponentSetRef<BodySchema, Self, Face> {
+        ApplicationComponentSetRef::new("FaceGroups", Face::reference())
+    }
+    pub fn definition() -> ApplicationComponentSetDefinition<BodySchema, Self, Face> {
+        ApplicationComponentSetDefinition::new(Self::reference())
+            .coupled_by(GroupedWith::reference())
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Verb {
     Resize(u64),
     AddFace { code: u64, area: u64 },
     Touch(u64),
+    StopTouching(u64),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, WorthQueryAction)]
@@ -167,10 +189,12 @@ pub enum Verb {
     decision = EditTargets, program, principal_only,
     access(
         read_entities: [Body];
+        read_relations: [Touches];
         read_fields: [BodyRow::COL.id, BodyRow::COL.size];
         writes: [BodyRow::COL.size, FaceRow::COL.code, FaceRow::COL.area];
         creates: [Face];
         links: [BodyFace, Touches];
+        unlinks: [Touches];
     )
 )]
 pub struct Edit {
@@ -203,8 +227,13 @@ impl OperationHandler<BodySchema, EditBinding> for BodyEditor {
             .resolve_entity(BodyRow::COL.id, input.body)
             .map_err(execution)?;
         reader.field(&body, BodyRow::COL.size).map_err(execution)?;
+        if let Verb::StopTouching(_) = input.verb {
+            reader
+                .relations_from(Touches::reference(), &body)
+                .map_err(execution)?;
+        }
         let other = match input.verb {
-            Verb::Touch(other) => {
+            Verb::Touch(other) | Verb::StopTouching(other) => {
                 let other = reader
                     .resolve_entity(BodyRow::COL.id, other)
                     .map_err(execution)?;
@@ -252,6 +281,13 @@ impl OperationHandler<BodySchema, EditBinding> for BodyEditor {
                 let link = format!("touches-{}-{id}", input.body);
                 writer
                     .link(Touches::reference(), link, &body, &other)
+                    .map_err(execution)
+            }
+            Verb::StopTouching(_) => {
+                let other = targets.other.expect("the decision resolved the other body");
+                let other = writer.projected_entity(&other).map_err(execution)?;
+                writer
+                    .unlink(Touches::reference(), &body, &other)
                     .map_err(execution)
             }
         }

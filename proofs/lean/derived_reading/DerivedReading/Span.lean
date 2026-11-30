@@ -103,7 +103,7 @@ theorem untouched_observes_the_same {τ α : Type} {h : History τ} {intersects 
   | start => rfl
   | commit hc apart _ ih => rw [frame _ _ _ hc apart, ih]
 
-/-- History missing anywhere on the way, the bound included, proves nothing. -/
+/-- A missing head in a nonempty span yields `unretained` at any work bound. -/
 theorem missing_is_not_untouched {τ : Type} {h : History τ} {intersects : τ → Bool}
     {after through bound : Nat} (apart : after ≠ through) (missing : h through = none) :
     verdict h intersects after through bound = .unretained := by

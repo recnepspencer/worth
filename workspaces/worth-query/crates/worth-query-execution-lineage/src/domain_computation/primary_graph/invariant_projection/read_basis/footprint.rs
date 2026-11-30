@@ -116,7 +116,7 @@ impl ReadFootprintRecorder {
         });
     }
 
-    /// Every row a component selection walked, matched or not.
+    /// The component's coupling support and the path proving its visibility.
     ///
     /// Complexity: O(physical support) addresses.
     pub fn component(&self, selection: &ComponentSelection) {
@@ -128,6 +128,37 @@ impl ReadFootprintRecorder {
         });
         if visited.is_err() {
             self.untracked();
+            return;
+        }
+        for source in selection.facts() {
+            if let Some(walks) = &source.walks {
+                for walk in walks.values() {
+                    let key = walk.key();
+                    for visit in walk.native().visits() {
+                        self.adjacency(
+                            visit.entity.entity_id,
+                            key.relation_kind(),
+                            direction(key.direction()),
+                        );
+                    }
+                }
+            }
+            if let Some(derived) = &source.derived {
+                for observation in derived.values() {
+                    let data = observation.native().data();
+                    for &(entity, _) in data.entity_dependencies() {
+                        self.entity(entity);
+                    }
+                    for probe in data.adjacency_dependencies() {
+                        let direction = if probe.outgoing {
+                            Direction::Outgoing
+                        } else {
+                            Direction::Incoming
+                        };
+                        self.adjacency(probe.anchor, probe.relation, direction);
+                    }
+                }
+            }
         }
     }
 

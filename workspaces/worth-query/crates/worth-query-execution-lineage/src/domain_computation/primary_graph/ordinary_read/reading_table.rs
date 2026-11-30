@@ -64,7 +64,7 @@ impl std::fmt::Display for WorthQueryReadingRegistrationDenial {
             Self::ForeignContribution => "reading operation belongs to a different contribution",
             Self::InvalidIdentity => "invalid reading identity",
             Self::EffectfulOperation => "reading operation declares effects",
-            Self::DuplicateReading => "reading identity and version are already installed",
+            Self::DuplicateReading => "reading type or declared identity is already installed",
             Self::UndisclosedGovernedMemo => {
                 "a governed reading must declare a disclosure_scope_key to memoize"
             }
@@ -136,11 +136,14 @@ impl WorthQueryReadingTable {
             identity: R::IDENTITY,
             version: R::VERSION,
         };
+        let reading_type = EqualityTypeId::of::<R>();
+        if self.by_type.contains_key(&reading_type) {
+            return Err(Denial::DuplicateReading);
+        }
         match self.entries.entry(key) {
             Slot::Occupied(_) => Err(Denial::DuplicateReading),
             Slot::Vacant(slot) => {
-                self.by_type
-                    .insert(EqualityTypeId::of::<R>(), slot.key().clone());
+                self.by_type.insert(reading_type, slot.key().clone());
                 slot.insert(Entry {
                     definition: operation.definition_identity_bytes(),
                     reading: Arc::new(reading),

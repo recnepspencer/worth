@@ -22,8 +22,10 @@ worth_query_decl::facade::worth_query_authentication_audience!(BodyAudience);
 worth_query_decl::facade::worth_query_principal_issuer!(BodyIssuer);
 
 pub const OWNERS: [u64; 2] = [1, 2];
+pub const DISABLED_OWNER: u64 = 3;
 pub const BODY_IDS: [u64; 3] = [1, 2, 3];
-/// The area of the one face every body starts with, and of each body's size.
+pub const BODY_WITHOUT_FACES: u64 = 4;
+/// Each seeded body's size and each seeded face's area.
 pub const AREA: u64 = 10;
 
 fixture_owner_authorization!(GovernedAuthorization for BodySchema in Records, Owner; GovernedRead);
@@ -61,7 +63,8 @@ impl Registration<BodySchema> for Contracts {
             .declared_operation::<GovernedRead>(
                 governed.no_external_effect().no_aftermath().finish(),
             )
-            .components(Clusters::definition()))
+            .components(Clusters::definition())
+            .components(Groups::definition()))
     }
 }
 
@@ -85,6 +88,7 @@ impl ApplicationSchemaContribution<BodySchema> for BodyContribution {
         DisplayRead,
         FaceAreaRead,
         SurroundingsRead,
+        ReachableFaceGroupsRead,
     );
 }
 impl WorthQueryApplicationContribution<BodySchema> for BodyContribution {
@@ -103,6 +107,10 @@ impl WorthQueryApplicationContribution<BodySchema> for BodyContribution {
         setup.reading(DisplayRead::reference(), Display(probe.clone()))?;
         setup.reading(FaceAreaRead::reference(), FaceArea(probe.clone()))?;
         setup.reading(SurroundingsRead::reference(), Surroundings(probe.clone()))?;
+        setup.reading(
+            ReachableFaceGroupsRead::reference(),
+            ReachableFaceGroups(probe.clone()),
+        )?;
         setup.reading(GovernedRead::reference(), Governed(probe.clone()))?;
         if undisclosed {
             setup.reading(GovernedRead::reference(), Undisclosed(probe))?;
@@ -138,21 +146,29 @@ fn seed(
     let binding = installed
         .principal_binding(OwnerBinding::reference())
         .unwrap();
-    for owner in OWNERS {
+    use WorthQueryPrincipalMappingStatus::{Disabled, Enabled};
+    for (owner, status) in [
+        (OWNERS[0], Enabled),
+        (OWNERS[1], Enabled),
+        (DISABLED_OWNER, Disabled),
+    ] {
         graph.bind_principal(
             &binding,
             WorthQueryApplicationPrincipalKey::new(format!("owner-{owner}")).unwrap(),
             owner,
             identity(owner),
-            WorthQueryPrincipalMappingStatus::Enabled,
+            status,
         )?;
     }
-    for id in BODY_IDS {
+    for id in BODY_IDS.into_iter().chain([BODY_WITHOUT_FACES]) {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Body::reference(), body_key(id))
                 .field(BodyRow::COL.id, id)
                 .field(BodyRow::COL.size, AREA),
         )?;
+        if id == BODY_WITHOUT_FACES {
+            continue;
+        }
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Face::reference(), face_key(id))
                 .field(FaceRow::COL.code, id)

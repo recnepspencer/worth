@@ -5158,8 +5158,9 @@ let display = session.read::<Display>(&body_id, &tolerance)?;
 
 `reads(..)` also accepts `derived_relations(..)` and
 `component_sets(Name = path)`. It declares the read-only operation
-`DisplayRead`, which is the access `observe` has. A reading over an operation
-you already declared names it with `operation = ..` in place of `reads(..)`.
+`DisplayRead`, which is the access `observe` has. Generated `{Name}Read`
+operations default to principal-only authorization. For custom abilities,
+declare the operation yourself and use `operation = ..` in place of `reads(..)`.
 
 Every call admits the session's principal against that operation before a kept
 answer is looked up. `observe` runs under a read loan, which ends before
@@ -5172,7 +5173,9 @@ the installation, branch and exact root and parameter bytes. It is given again
 when no commit on that branch since it was kept touched anything it read. That
 includes what it read and did not find, and the ranges it scanned. An answer is
 computed again when the commits in between are no longer retained, or when there
-are more than 256 of them. A refusal is never kept.
+are more than 256 of them. A reading that exceeds the 65,536-address footprint
+cap or uses an untracked accessor safely falls back to uncached recomputation
+(`reading_cache_hits == 0`). A refusal is never kept.
 
 A reading over an operation whose policy depends on the principal must add
 `disclosure_scope_key = principal` to keep answers. Each principal then has its

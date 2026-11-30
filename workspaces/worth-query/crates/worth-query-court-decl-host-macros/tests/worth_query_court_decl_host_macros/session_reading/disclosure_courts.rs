@@ -1,14 +1,37 @@
 //! Whose answer a governed reading may keep, and how long any answer lasts.
 use worth_query_execution::facade::{
     application_installation::WorthQueryApplicationPreparationDenial,
-    primary_graph::WorthQueryPrimaryGraphInstallationDenialKind,
+    primary_graph::{WorthQueryPrimaryGraphInstallationDenialKind, WorthQuerySessionReadingDenial},
 };
-use worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock;
+use worth_query_host::facade::{
+    admission::authenticated_principal::WorthQueryAdmissionClock, WorthQueryReadDenial,
+};
 
-use super::program::{self, AREA, BODY_IDS, OWNERS};
+use super::program::{self, AREA, BODY_IDS, DISABLED_OWNER, OWNERS};
 use super::readings::{Display, Governed, Probe};
 use super::schema::Verb;
 use super::Studio;
+
+#[test]
+fn a_disabled_principal_is_refused_even_when_the_shared_memo_has_the_answer() {
+    let studio = Studio::open();
+    let body = BODY_IDS[0];
+    let owner = studio.session();
+    let warm = owner.read::<Display>(&body, &1).unwrap();
+    let disabled = studio.session_of(DISABLED_OWNER);
+
+    assert!(matches!(
+        disabled.read::<Display>(&body, &1),
+        Err(WorthQueryReadDenial::Reading(
+            WorthQuerySessionReadingDenial::Principal(_)
+        ))
+    ));
+    assert!(std::sync::Arc::ptr_eq(
+        &warm,
+        &owner.read::<Display>(&body, &1).unwrap()
+    ));
+    assert_eq!(studio.probe.computes(), 1);
+}
 
 #[test]
 fn a_governed_reading_keeps_each_principal_its_own_answers() {

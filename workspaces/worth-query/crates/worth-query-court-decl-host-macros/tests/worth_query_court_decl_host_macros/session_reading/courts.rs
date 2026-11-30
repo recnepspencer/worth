@@ -2,10 +2,16 @@
 //! long as nothing they observed moved.
 use std::sync::mpsc;
 
+use worth_query_execution::facade::primary_graph::{
+    WorthQueryInvariantProjectionTraversalDenialKind, WorthQueryReadingDenial,
+    WorthQuerySessionReadingDenial,
+};
 use worth_query_host::facade::{WorthQueryOwnedSessionDenial, WorthQueryReadDenial};
 
-use super::program::{AREA, BODY_IDS};
-use super::readings::{Display, FaceArea, Surroundings, REFUSED_SIZE};
+use super::program::{AREA, BODY_IDS, BODY_WITHOUT_FACES};
+use super::readings::{
+    Display, FaceArea, GroupReadStop, ReachableFaceGroups, Surroundings, REFUSED_SIZE,
+};
 use super::schema::{Edit, Verb};
 use super::{Studio, PROMPTLY};
 
@@ -117,7 +123,7 @@ fn derived_relations_and_component_sets_are_part_of_what_an_answer_depends_on() 
     let studio = Studio::open();
     assert_eq!(studio.surroundings(FIRST), ((0, 1), 1));
     studio.edit(FIRST, Verb::Resize(50));
-    assert_eq!(studio.surroundings(FIRST).0, (0, 1));
+    assert_eq!(studio.surroundings(FIRST), ((0, 1), 0));
 
     studio.edit(FIRST, Verb::Touch(SECOND));
     assert_eq!(studio.surroundings(FIRST), ((1, 2), 1));
@@ -125,6 +131,48 @@ fn derived_relations_and_component_sets_are_part_of_what_an_answer_depends_on() 
     studio.edit(SECOND, Verb::Touch(THIRD));
     assert_eq!(studio.surroundings(FIRST), ((1, 3), 1));
     assert_eq!(studio.surroundings(FIRST), ((1, 3), 0));
+}
+
+#[test]
+fn changing_a_root_path_closure_invalidates_an_empty_census_and_a_scoped_group() {
+    let studio = Studio::open();
+    let session = studio.session();
+    let root = BODY_WITHOUT_FACES;
+    let census = || *session.read::<ReachableFaceGroups>(&root, &None).unwrap();
+    let member = || session.read::<ReachableFaceGroups>(&root, &Some(SECOND));
+
+    assert_eq!((census(), census(), studio.probe.computes()), (0, 0, 1));
+    studio.edit(root, Verb::Touch(SECOND));
+    assert_eq!((census(), studio.probe.computes()), (1, 2));
+    let group = member().expect("the reachable face is in scope");
+    assert_eq!(*group, 1);
+    assert!(std::sync::Arc::ptr_eq(&group, &member().unwrap()));
+    assert_eq!(studio.probe.computes(), 3);
+
+    studio.edit(root, Verb::StopTouching(SECOND));
+    assert!(matches!(
+        member(),
+        Err(WorthQueryReadDenial::Reading(
+            WorthQuerySessionReadingDenial::Reading(WorthQueryReadingDenial::Observation(
+                GroupReadStop::Component(
+                    WorthQueryInvariantProjectionTraversalDenialKind::ComponentOutsideScope,
+                )
+            ),)
+        ))
+    ));
+    assert_eq!((census(), studio.probe.computes()), (0, 4));
+}
+
+#[test]
+fn deleting_an_observed_relation_invalidates_the_answer() {
+    let studio = Studio::open();
+    studio.edit(FIRST, Verb::Touch(SECOND));
+    assert_eq!(studio.surroundings(FIRST), ((1, 2), 1));
+    assert_eq!(studio.surroundings(FIRST), ((1, 2), 0));
+
+    studio.edit(FIRST, Verb::StopTouching(SECOND));
+    assert_eq!(studio.surroundings(FIRST), ((0, 1), 1));
+    assert_eq!(studio.surroundings(FIRST), ((0, 1), 0));
 }
 
 #[test]
