@@ -152,7 +152,10 @@ fn later_commit_recovery_selects_exact_evidence_and_rejects_foreign_reference_ax
     foreign_branch.branch_id =
         worth_relational::facade::history::BranchId("foreign-branch".to_owned());
     let mut foreign_parents = later_receipt.commit_reference().clone();
-    foreign_parents.parents.push(foreign_parents.commit_id);
+    foreign_parents.parents = foreign_parents
+        .parents
+        .followed_by(foreign_parents.commit_id)
+        .unwrap();
     for foreign in [foreign_version, foreign_branch, foreign_parents] {
         assert!(
             world

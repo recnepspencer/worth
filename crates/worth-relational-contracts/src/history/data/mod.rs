@@ -4,6 +4,7 @@ pub mod canonical_record_allocation;
 pub mod commit_receipt;
 pub mod coordinates;
 pub mod history_policy;
+pub mod receipt_parents;
 pub mod record_allocation_class;
 pub mod recorded_json_allocation;
 pub mod replay_version;

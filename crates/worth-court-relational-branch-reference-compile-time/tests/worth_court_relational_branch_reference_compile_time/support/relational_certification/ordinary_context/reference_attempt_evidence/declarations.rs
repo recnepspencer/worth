@@ -47,7 +47,7 @@ pub(crate) fn capture_reference_evidence(
         artifact_parents: runtime
             .history()
             .immutable_commit_receipt(commit_id)
-            .map(|receipt| receipt.parents),
+            .map(|receipt| receipt.parents.as_slice().to_vec()),
         counters: runtime.phase4_reference_cost_counters(),
     }
 }

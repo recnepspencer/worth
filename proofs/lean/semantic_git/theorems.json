@@ -1,0 +1,52 @@
+{
+  "imports": [
+    "SemanticGit"
+  ],
+  "allowed_axioms": [],
+  "theorems": [
+    {
+      "name": "SemanticGit.ReceiptParents.merge_valid",
+      "type": "∀ {Commit : Type} [inst : DecidableEq Commit] {mainline source : Commit} {parents : SemanticGit.ReceiptParents.Parents Commit}, SemanticGit.ReceiptParents.mergeOf mainline source = Option.some parents →   mainline ≠ source ∧ SemanticGit.ReceiptParents.Valid parents ∧ parents.toList = [mainline, source]"
+    },
+    {
+      "name": "SemanticGit.ReceiptParents.merge_refuses_itself",
+      "type": "∀ {Commit : Type} [inst : DecidableEq Commit] (commit : Commit), SemanticGit.ReceiptParents.mergeOf commit commit = Option.none"
+    },
+    {
+      "name": "SemanticGit.ReceiptParents.from_ordered_some_iff_valid",
+      "type": "∀ {Commit : Type} [inst : DecidableEq Commit] (ids : List Commit), (∃ parents,     SemanticGit.ReceiptParents.fromOrdered ids = Option.some parents ∧       SemanticGit.ReceiptParents.Valid parents ∧ parents.toList = ids) ↔   SemanticGit.ReceiptParents.ValidList ids"
+    },
+    {
+      "name": "SemanticGit.ReceiptParents.from_ordered_none_iff_invalid",
+      "type": "∀ {Commit : Type} [inst : DecidableEq Commit] (ids : List Commit), SemanticGit.ReceiptParents.fromOrdered ids = Option.none ↔ ¬SemanticGit.ReceiptParents.ValidList ids"
+    },
+    {
+      "name": "SemanticGit.ReceiptParents.decode_eq_from_ordered",
+      "type": "∀ {Commit : Type} [inst : DecidableEq Commit] (ids : List Commit), SemanticGit.ReceiptParents.decode ids SemanticGit.ReceiptParents.Parents.root =   SemanticGit.ReceiptParents.fromOrdered ids"
+    },
+    {
+      "name": "SemanticGit.ReceiptParents.wire_round_trip",
+      "type": "∀ {Commit : Type} [inst : DecidableEq Commit] {parents : SemanticGit.ReceiptParents.Parents Commit}, SemanticGit.ReceiptParents.Valid parents →   SemanticGit.ReceiptParents.decode parents.toList SemanticGit.ReceiptParents.Parents.root = Option.some parents"
+    },
+    {
+      "name": "SemanticGit.ReceiptParents.from_world_parents_valid",
+      "type": "∀ {Commit : Type} [inst : DecidableEq Commit] (mainline source : Commit), SemanticGit.ReceiptParents.Valid (SemanticGit.ReceiptParents.fromWorldParents mainline source)"
+    },
+    {
+      "name": "SemanticGit.ReceiptParents.project_dedups_shared_commit",
+      "type": "∀ {Commit World : Type} [inst : DecidableEq Commit] (select : World → Commit) (parents : SemanticGit.ReceiptParents.MergeParents World), select parents.mainline = select parents.source →   (SemanticGit.ReceiptParents.project select parents).toList = [select parents.mainline] ∧     (SemanticGit.ReceiptParents.project select parents).toList.length = 1 ∧       (SemanticGit.ReceiptParents.project select parents).mergeSource = Option.none ∧         SemanticGit.ReceiptParents.Valid (SemanticGit.ReceiptParents.project select parents)"
+    },
+    {
+      "name": "SemanticGit.ReceiptParents.project_keeps_distinct_commits",
+      "type": "∀ {Commit World : Type} [inst : DecidableEq Commit] (select : World → Commit) (parents : SemanticGit.ReceiptParents.MergeParents World), select parents.mainline ≠ select parents.source →   (SemanticGit.ReceiptParents.project select parents).toList = [select parents.mainline, select parents.source] ∧     (SemanticGit.ReceiptParents.project select parents).mergeSource = Option.some (select parents.source) ∧       SemanticGit.ReceiptParents.Valid (SemanticGit.ReceiptParents.project select parents)"
+    },
+    {
+      "name": "SemanticGit.ReceiptParents.project_mainline",
+      "type": "∀ {Commit World : Type} [inst : DecidableEq Commit] (select : World → Commit) (parents : SemanticGit.ReceiptParents.MergeParents World), (SemanticGit.ReceiptParents.project select parents).mainline = Option.some (select parents.mainline)"
+    },
+    {
+      "name": "SemanticGit.ReceiptParents.shared_commit_reachable",
+      "type": "∃ (select : Bool → Nat) (parents : SemanticGit.ReceiptParents.MergeParents Bool), select parents.mainline = select parents.source ∧ (SemanticGit.ReceiptParents.project select parents).toList = [select parents.mainline]"
+    }
+  ]
+}

@@ -278,7 +278,7 @@ mod provenance_tests {
             commit_id: CommitId(17),
             version_id: worth_relational::facade::identity::VersionId(17),
             branch_id: worth_relational::facade::history::BranchId("main".to_owned()),
-            parents: Vec::new(),
+            parents: worth_relational::facade::history::ReceiptParents::empty(),
         };
         let completed = RelationalCommitReceipt { commit_id: CommitId(18), ..original.clone() };
         let decode = |values: &[AspectValue]| {

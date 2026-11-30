@@ -11,7 +11,6 @@ pub enum RelationalRetainedSelectionArtifactDenial {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RelationalCommitArtifactDenial {
-    Parentage,
     RootLinkage,
     CanonicalPayloadEncoding,
     RetainedEntitySelection(RelationalRetainedSelectionArtifactDenial),

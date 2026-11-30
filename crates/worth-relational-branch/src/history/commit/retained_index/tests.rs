@@ -5,15 +5,13 @@ use worth_execution::{CancellationSource, SerialMemoryBudget, SerialRequest};
 fn input() -> RelationalCommitIndexEntry {
     let mut name = String::with_capacity(16 * 1024);
     name.push_str("short-index");
-    let mut parents = Vec::with_capacity(2048);
-    parents.push(CommitId(1));
     RelationalCommitIndexEntry {
         association_discovery: RelationalAssociationDiscovery::Unassociated,
         commit: RelationalCommitReceipt {
             commit_id: CommitId(2),
             version_id: crate::identity::data::VersionId(2),
             branch_id: BranchId(name),
-            parents,
+            parents: crate::history::data::ReceiptParents::single(CommitId(1)),
         },
         position: crate::publication::patch::data::PatchStreamPosition(2),
         root: crate::branch::target::RelationalBranchRootDescriptor::new([3; 32], [4; 32]),
@@ -29,10 +27,7 @@ fn bill(entry: &RelationalCommitIndexEntry) -> u64 {
         .0
         .pad_to_align()
         .size();
-    let parents = Layout::array::<CommitId>(entry.commit.parents.len())
-        .unwrap()
-        .size();
-    u64::try_from(control + parents + entry.commit.branch_id.0.len()).unwrap()
+    u64::try_from(control + entry.commit.branch_id.0.len()).unwrap()
 }
 fn host(limit: u64) -> SerialRequest {
     SerialRequest::from_memory(
@@ -64,7 +59,6 @@ fn retained_index_clone_keeps_exact_metadata_after_original_drop() {
             crate::history::commit::envelope_residency::RelationalCommitEnvelopeResidency,
         >()
     );
-    assert!(input.commit.parents.capacity() > 1024);
     assert!(input.commit.branch_id.0.capacity() > 4096);
     let host = host(64 * 1024);
     let request = ExecutionRequest::serial(&host);

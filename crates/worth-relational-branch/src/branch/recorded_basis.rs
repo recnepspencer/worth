@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::branch::basis::RelationalBranchBasisDescriptor;
 use crate::branch::target::RelationalBranchRootDescriptor;
-use crate::history::data::{CommitId, RelationalCommitReceipt};
+use crate::history::data::RelationalCommitReceipt;
 use crate::publication::patch::data::PatchStreamPosition;
 
 pub mod copying;

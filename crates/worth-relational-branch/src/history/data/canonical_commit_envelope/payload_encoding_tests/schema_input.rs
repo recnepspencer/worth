@@ -52,7 +52,7 @@ pub fn canonical_schema_envelope_input_for_test(
             commit_id: CommitId(2),
             version_id: VersionId(2),
             branch_id: BranchId("schema-input".into()),
-            parents: vec![CommitId(1)],
+            parents: crate::history::data::ReceiptParents::single(CommitId(1)),
         },
         BranchId("schema-input".into()),
         CanonicalCommitAuthorityKind::VersionedTransaction,

@@ -28,8 +28,7 @@ pub(crate) use commit::{
 pub use commit::{
     RelationalCommitArtifactDenial, RelationalCommitCatalogAppendDenial,
     RelationalCommitCatalogEntry, RelationalCommitIdentity, RelationalCommitParentage,
-    RelationalCommitParentageDenial, RelationalCommitRootDescriptor,
-    RelationalRetainedSelectionArtifactDenial,
+    RelationalCommitRootDescriptor, RelationalRetainedSelectionArtifactDenial,
 };
 
 pub(crate) use commit::RelationalCommitEnvelopeResidency;

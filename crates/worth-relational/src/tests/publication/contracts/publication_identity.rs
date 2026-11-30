@@ -121,7 +121,7 @@ fn root_capture_sabotage_leaves_storage_index_history_and_reference_unchanged() 
         commit_id,
         version_id,
         branch_id: BranchId("main".to_owned()),
-        parents: vec![current_receipt.commit_id],
+        parents: crate::history::data::ReceiptParents::single(current_receipt.commit_id),
     };
 
     let partition_id = *runtime

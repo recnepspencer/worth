@@ -53,15 +53,7 @@ impl RetainedCanonicalIndex {
             .0
             .pad_to_align()
             .size();
-        let parents = Layout::array::<crate::history::data::CommitId>(receipt.parents.len())
-            .ok()?
-            .size();
-        u64::try_from(
-            control
-                .checked_add(parents)?
-                .checked_add(receipt.branch_id.0.len())?,
-        )
-        .ok()
+        u64::try_from(control.checked_add(receipt.branch_id.0.len())?).ok()
     }
     pub fn from_publication(
         commit: &PositionedCanonicalCommit,

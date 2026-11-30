@@ -1,5 +1,6 @@
 //! Heap bounds for Native's descriptive receipt JSON, never receipt authority.
 use super::commit_receipt::RelationalCommitReceipt;
+use super::receipt_parents::ReceiptParents;
 use crate::branch::recorded_basis::refusal::RelationalRecordedComponentRefusal as Denial;
 use serde::de::{SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
@@ -88,14 +89,13 @@ impl RelationalCommitReceipt {
         bytes: &[u8],
     ) -> Result<RecordedRelationalJsonHeapQuote, Denial> {
         let fields: Fields<'_> = serde_json::from_slice(bytes).map_err(|_| malformed())?;
-        let parents = parent_heap_bound(fields.parents)?;
-        let retained = parents
-            .checked_add(string_heap_bound(fields.branch_id)?)
-            .and_then(|bytes| u64::try_from(bytes).ok())
-            .ok_or_else(malformed)?;
+        // Checked parents are held inline, so decoding them allocates nothing.
+        let _parents: ReceiptParents =
+            serde_json::from_str(fields.parents.get()).map_err(|_| malformed())?;
         Ok(RecordedRelationalJsonHeapQuote {
-            retained,
-            temporary: u64::try_from(parents).map_err(|_| malformed())?,
+            retained: u64::try_from(string_heap_bound(fields.branch_id)?)
+                .map_err(|_| malformed())?,
+            temporary: 0,
         })
     }
 }

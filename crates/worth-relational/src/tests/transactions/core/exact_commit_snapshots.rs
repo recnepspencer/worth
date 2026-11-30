@@ -164,7 +164,10 @@ fn exact_commit_snapshot_rejects_foreign_runtime_branch_and_commit_identity() {
     );
 
     let mut wrong_commit = created.commit.clone();
-    wrong_commit.parents.push(CommitId(u64::MAX));
+    wrong_commit.parents = wrong_commit
+        .parents
+        .followed_by(CommitId(u64::MAX))
+        .unwrap();
     let commit_denial = runtime
         .snapshots()
         .retained_snapshot_for_commit(runtime_instance_id, &wrong_commit)

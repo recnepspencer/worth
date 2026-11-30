@@ -67,11 +67,6 @@ pub(super) fn receipt(
             &mut bytes,
             match field {
                 "branch_id" => text(value, request)?,
-                "parents" => vector::<contracts::history::data::coordinates::CommitId>(
-                    value,
-                    request,
-                    |_| Ok(OwnerAllocation::default()),
-                )?,
                 _ => OwnerAllocation::default(),
             },
         )

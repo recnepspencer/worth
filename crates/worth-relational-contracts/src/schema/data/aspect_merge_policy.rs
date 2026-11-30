@@ -11,6 +11,31 @@ pub struct CustomMergePolicyIdentity {
     pub semantic_version: u32,
 }
 
+/// How a schema declares that concurrent writes of an aspect combine.
+///
+/// ```
+/// use worth_relational_contracts::internal_port::schema::data::aspect_merge_policy::AspectMergePolicyKind;
+/// let _ = AspectMergePolicyKind::FailOnConflict;
+/// let _ = AspectMergePolicyKind::AdditiveSet;
+/// ```
+///
+/// The two retired rules survive only as wire labels of old schema images.
+///
+/// ```compile_fail,E0599
+/// use worth_relational_contracts::internal_port::schema::data::aspect_merge_policy::AspectMergePolicyKind;
+/// let _ = AspectMergePolicyKind::LastWriterWins;
+/// ```
+///
+/// ```compile_fail,E0599
+/// use worth_relational_contracts::internal_port::schema::data::aspect_merge_policy::AspectMergePolicyKind;
+/// let _ = AspectMergePolicyKind::PreferRicher;
+/// ```
+///
+/// The retired merge crate cannot be named.
+///
+/// ```compile_fail,E0433
+/// let _ = worth_relational_merge::plan();
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AspectMergePolicyKind {
     FailOnConflict,

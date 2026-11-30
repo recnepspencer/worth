@@ -1,5 +1,6 @@
 use super::coordinates::{BranchId, CommitId};
 use super::history_policy::HistoryShapeClassification;
+use super::receipt_parents::ReceiptParents;
 use crate::identity::data::VersionId;
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +11,7 @@ pub struct RelationalCommitReceipt {
     pub commit_id: CommitId,
     pub version_id: VersionId,
     pub branch_id: BranchId,
-    pub parents: Vec<CommitId>,
+    pub parents: ReceiptParents,
 }
 
 /// Consumer-side semantic wrapper for authoritative parent order.
@@ -25,7 +26,7 @@ pub struct OrderedParentList {
 
 impl RelationalCommitReceipt {
     pub fn ordered_parents(&self) -> OrderedParentList {
-        OrderedParentList::from_authoritative(self.parents.clone())
+        OrderedParentList::from_authoritative(self.parents.as_slice().to_vec())
     }
 
     pub fn history_shape_classification(&self) -> HistoryShapeClassification {

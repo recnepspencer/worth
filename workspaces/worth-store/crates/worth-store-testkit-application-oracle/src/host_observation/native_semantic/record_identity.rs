@@ -19,10 +19,10 @@ pub(crate) fn correspond_receipt(
     h.commit_id = r.commit_id;
     h.version_id = r.version_id;
     h.branch_id = r.branch_id.clone();
-    for (h, r) in h.parents.iter_mut().zip(&r.parents) {
+    for (h, r) in h.parents.iter().zip(&r.parents) {
         map.admit(Id::NativeCommit(*h), Id::NativeCommit(*r))?;
-        *h = *r;
     }
+    h.parents = r.parents;
     Ok(())
 }
 pub(crate) fn correspond_record(

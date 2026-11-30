@@ -74,9 +74,6 @@ impl RelationalCommitArtifact {
         envelope: &CanonicalCommitEnvelope,
     ) -> Result<(), RelationalCommitArtifactDenial> {
         retained_entity_selection::validate(envelope)?;
-        RelationalCommitParentage::from_ordered(envelope.commit.parents.clone())
-            .map(|_| ())
-            .map_err(|_| RelationalCommitArtifactDenial::Parentage)?;
         // Encoding belongs to root preparation, before effects. Artifact sealing
         // consumes that exact immutable payload instead of encoding twice.
         Ok(())
@@ -94,8 +91,7 @@ impl RelationalCommitArtifact {
             envelope.commit.version_id,
             envelope.branch_context.clone(),
         );
-        let parentage = RelationalCommitParentage::from_ordered(envelope.commit.parents.clone())
-            .map_err(|_| RelationalCommitArtifactDenial::Parentage)?;
+        let parentage = RelationalCommitParentage::from_receipt(envelope.commit.parents);
         Ok(Self {
             identity,
             parentage,
@@ -136,8 +132,7 @@ impl RelationalCommitArtifact {
         entry: super::RetainedCanonicalIndex,
         source: Arc<dyn crate::durability::medium::RelationalDurableColdSource>,
     ) -> Result<Self, RelationalCommitArtifactDenial> {
-        let parentage = RelationalCommitParentage::from_ordered(entry.commit.parents.clone())
-            .map_err(|_| RelationalCommitArtifactDenial::Parentage)?;
+        let parentage = RelationalCommitParentage::from_receipt(entry.commit.parents);
         Ok(Self {
             identity: RelationalCommitIdentity::new(
                 entry.commit.commit_id,
@@ -183,7 +178,7 @@ impl RelationalCommitArtifact {
             commit_id: self.commit_id(),
             version_id: self.version_id(),
             branch_id: self.identity.authoring_branch().clone(),
-            parents: self.parentage.as_slice().to_vec(),
+            parents: self.parentage.receipt_parents(),
         }
     }
 

@@ -33,10 +33,7 @@ pub(super) fn receipt(commit: u64) -> RelationalCommitReceipt {
         commit_id: CommitId(commit),
         version_id: VersionId(commit),
         branch_id: BranchId("main".to_owned()),
-        parents: (commit > 1)
-            .then(|| CommitId(commit - 1))
-            .into_iter()
-            .collect(),
+        parents: (commit > 1).then(|| CommitId(commit - 1)).into(),
     }
 }
 

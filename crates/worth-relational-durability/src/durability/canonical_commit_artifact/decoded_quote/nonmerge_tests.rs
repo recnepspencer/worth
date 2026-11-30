@@ -360,7 +360,7 @@ fn corrective_owner_union_keeps_missing_extra_and_wrong_predecessor_refusals() {
         commit_id: contracts::history::data::coordinates::CommitId(1),
         version_id: contracts::identity::data::primitives::VersionId(1),
         branch_id: basis.descriptor().branch_id().clone(),
-        parents: Vec::new(),
+        parents: contracts::history::data::receipt_parents::ReceiptParents::empty(),
     };
     execution
         .in_scope(|lease| {

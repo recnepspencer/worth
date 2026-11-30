@@ -1,7 +1,7 @@
 //! A descriptive recovered receipt owns exactly its original-request funding.
 use crate::lifecycle::RuntimeWorldCloseDenial as Denial;
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
-use worth_relational::facade::history::{BranchId, CommitId, RelationalCommitReceipt};
+use worth_relational::facade::history::{BranchId, RelationalCommitReceipt};
 
 #[derive(Debug)]
 pub(crate) struct RecoveredCloseReceipt {
@@ -11,13 +11,8 @@ pub(crate) struct RecoveredCloseReceipt {
 
 impl RecoveredCloseReceipt {
     fn heap_bytes(receipt: &RelationalCommitReceipt) -> Result<u64, Denial> {
-        receipt
-            .parents
-            .len()
-            .checked_mul(std::mem::size_of::<CommitId>())
-            .and_then(|bytes| bytes.checked_add(receipt.branch_id.0.len()))
-            .and_then(|bytes| u64::try_from(bytes).ok())
-            .ok_or(Denial::ReportAllocationFailed)
+        // Checked parents are held inline; only the branch name has a heap.
+        u64::try_from(receipt.branch_id.0.len()).map_err(|_| Denial::ReportAllocationFailed)
     }
 
     pub(crate) fn copy_for_request(
@@ -30,26 +25,19 @@ impl RecoveredCloseReceipt {
             .reserve_retained_memory(heap)
             .map_err(Denial::Execution)?;
         let mut branch = String::new();
-        let mut parents = Vec::new();
         branch
             .try_reserve_exact(receipt.branch_id.0.len())
             .map_err(|_| Denial::ReportAllocationFailed)?;
-        parents
-            .try_reserve_exact(receipt.parents.len())
-            .map_err(|_| Denial::ReportAllocationFailed)?;
-        if branch.capacity() != receipt.branch_id.0.len()
-            || parents.capacity() != receipt.parents.len()
-        {
+        if branch.capacity() != receipt.branch_id.0.len() {
             return Err(Denial::ReportAllocationFailed);
         }
         branch.push_str(&receipt.branch_id.0);
-        parents.extend_from_slice(&receipt.parents);
         Ok(Self {
             receipt: RelationalCommitReceipt {
                 commit_id: receipt.commit_id,
                 version_id: receipt.version_id,
                 branch_id: BranchId(branch),
-                parents,
+                parents: receipt.parents,
             },
             _funding: funding,
         })

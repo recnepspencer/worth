@@ -26,6 +26,7 @@ use worth_relational_mutation::internal_port::validation::custom_rule::{
 
 use contracts::history::data::commit_receipt::RelationalCommitReceipt;
 use contracts::history::data::coordinates::{BranchId, CommitId};
+use contracts::history::data::receipt_parents::ReceiptParents;
 use contracts::lineage::data::{LineageNameDenial, PersistentNameSubjectKind};
 use contracts::schema::data::RelationalSchemaRegistry;
 use contracts::transactions::data::outcomes::transaction_commit_error::{
@@ -106,7 +107,7 @@ impl ProposalNameInputs<'_> {
             commit_id: self.commit,
             version_id: self.version_id,
             branch_id: self.branch.clone(),
-            parents: self.basis.into_iter().collect(),
+            parents: ReceiptParents::from(self.basis),
         }
     }
 }

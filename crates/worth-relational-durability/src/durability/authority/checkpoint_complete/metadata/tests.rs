@@ -147,7 +147,7 @@ fn borrowed_lineage_rows_and_funded_routes_keep_original_wire() {
         commit_id: CommitId(4),
         version_id: VersionId(8),
         branch_id: BranchId("branch".to_owned()),
-        parents: vec![CommitId(1)],
+        parents: worth_relational_contracts::internal_port::history::data::receipt_parents::ReceiptParents::single(CommitId(1)),
     };
     let event = assemble_lineage_event_record(LineageEventRecordParts {
         event_id: 7,

@@ -4,7 +4,7 @@ use crate::domain_computation::application_aftermath::WorthQueryCorrectionSource
 use std::alloc::Layout;
 use worth_execution::{ExecutionAllocationDenial, ExecutionMemoryReservation, ExecutionRequest};
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
-use worth_relational::facade::history::{BranchId, CommitId, RelationalCommitReceipt};
+use worth_relational::facade::history::{BranchId, RelationalCommitReceipt};
 
 #[derive(Debug)]
 pub struct WorthQueryCorrectionHistoryPageAllocation {
@@ -107,15 +107,13 @@ impl WorthQueryCorrectionHistoryPageAllocation {
     ) -> Result<RelationalCommitReceipt, Denial> {
         let mut branch = self.reserve_projection_slots::<u8>(receipt.branch_id.0.len())?;
         branch.extend_from_slice(receipt.branch_id.0.as_bytes());
-        let mut parents = self.reserve_projection_slots::<CommitId>(receipt.parents.len())?;
-        parents.extend_from_slice(&receipt.parents);
         Ok(RelationalCommitReceipt {
             commit_id: receipt.commit_id,
             version_id: receipt.version_id,
             branch_id: BranchId(
                 String::from_utf8(branch).expect("a copied branch name remains UTF-8"),
             ),
-            parents,
+            parents: receipt.parents,
         })
     }
     fn grow(&mut self, bytes: usize) -> Result<(), Denial> {

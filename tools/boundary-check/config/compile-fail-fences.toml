@@ -420,3 +420,61 @@ crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
 fixture = "workspaces/worth-query/crates/worth-query-host/src/authority_fences/write.rs"
 expected_codes = ["E0277"]
 law = "A writing view unlinks only relations its own fragment declares."
+
+# Semantic Git. The contract-crate fences move to the real Fork and
+# MergeSession types as their phases ship them.
+
+[[fences]]
+id = "semantic_git.receipt_parents_private"
+milestone = "semantic-git"
+phase = "Phase 1"
+runner = "rustdoc"
+workspace_manifest = "Cargo.toml"
+crate_manifest = "crates/worth-relational-contracts/Cargo.toml"
+fixture = "crates/worth-relational-contracts/src/history/data/receipt_parents.rs"
+expected_codes = ["E0451", "E0599"]
+law = "Only the checked doors can form a receipt's parents, and no door grows the list a receipt holds."
+
+[[fences]]
+id = "semantic_git.sandbox_powers_stay_in_sandbox"
+milestone = "semantic-git"
+phase = "Phase 1"
+runner = "rustdoc"
+workspace_manifest = "docs/dx-reference/semantic_git_contract/Cargo.toml"
+crate_manifest = "docs/dx-reference/semantic_git_contract/Cargo.toml"
+fixture = "docs/dx-reference/semantic_git_contract/src/typestate_fences.rs"
+expected_codes = ["E0308", "E0599"]
+law = "A live fork cannot impersonate, and neither it nor a Home has captured outbound or a fork clock."
+
+[[fences]]
+id = "semantic_git.merge_session_seals_before_submit"
+milestone = "semantic-git"
+phase = "Phase 1"
+runner = "rustdoc"
+workspace_manifest = "docs/dx-reference/semantic_git_contract/Cargo.toml"
+crate_manifest = "docs/dx-reference/semantic_git_contract/Cargo.toml"
+fixture = "docs/dx-reference/semantic_git_contract/src/typestate_fences.rs"
+expected_codes = ["E0599", "E0382"]
+law = "An open merge session cannot submit a proposal, and a discarded fork cannot be used again."
+
+[[fences]]
+id = "semantic_git.dry_run_fork_cannot_be_promoted"
+milestone = "semantic-git"
+phase = "Phase 1"
+runner = "rustdoc"
+workspace_manifest = "docs/dx-reference/semantic_git_contract/Cargo.toml"
+crate_manifest = "docs/dx-reference/semantic_git_contract/Cargo.toml"
+fixture = "docs/dx-reference/semantic_git_contract/src/typestate_fences.rs"
+expected_codes = ["E0308"]
+law = "A dry-run fork cannot be promoted into any Home."
+
+[[fences]]
+id = "semantic_git.legacy_merge_retired"
+milestone = "semantic-git"
+phase = "Phase 1"
+runner = "rustdoc"
+workspace_manifest = "Cargo.toml"
+crate_manifest = "crates/worth-relational-contracts/Cargo.toml"
+fixture = "crates/worth-relational-contracts/src/schema/data/aspect_merge_policy.rs"
+expected_codes = ["E0433", "E0599"]
+law = "The retired merge crate and its writer-order and value-shape policies cannot be named."
