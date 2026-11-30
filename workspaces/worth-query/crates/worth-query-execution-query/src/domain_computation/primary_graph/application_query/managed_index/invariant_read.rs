@@ -1,7 +1,11 @@
 //! A candidate read reborrows the actual observation and original request each time.
 mod projection;
 use super::{
-    invocation::decoded_provider, source::service::ManagedSourceRoot,
+    index_fold::{
+        AdmittedOrderedIndexFold, IndexRootWitness, IndexRows, WorthQueryManagedIndexFold,
+    },
+    invocation::decoded_provider,
+    source::service::ManagedSourceRoot,
     WorthQueryManagedIndexProbeValue,
 };
 use crate::domain_computation::primary_graph::application_query::{
@@ -13,80 +17,43 @@ use worth_query_declaration::facade::{
     application_schema::{ApplicationScalarValueBinding, ApplicationSchema},
 };
 use worth_relational::facade::runtime::{
-    CustomInvariantReadBudget, ManagedIndexSourcePreparationDenial as NativeDenial,
-    ManagedIndexSourceRead,
+    ManagedIndexSourcePreparationDenial as NativeDenial, ManagedIndexSourceRead,
 };
-
-/// The prepared fold root and budget from the same applied invariant invocation.
-struct CandidateAppliedFoldLoan<'a> {
-    root: &'a (dyn std::any::Any + Send + Sync),
-    budget: CustomInvariantReadBudget<'a>,
-}
-
-impl<'a> CandidateAppliedFoldLoan<'a> {
-    fn borrow(source: &'a ManagedIndexSourceRead<'_>) -> Result<Self, NativeDenial> {
-        Ok(Self {
-            root: source.proposed_root()?,
-            budget: source.read_budget(),
-        })
-    }
-}
 
 pub use worth_query_execution_lineage::facade::primary_graph::application_query::managed_index::invariant_read::{
     ManagedSourceValue, ReadPosture, WorthQueryManagedIndexInvariantDenial,
 };
 
-/// Independently admitted summary of the actual committed or proposed Source.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct AdmittedOrderedIndexFold<Summary> {
-    summary: Summary,
-}
-
-impl<Summary> AdmittedOrderedIndexFold<Summary> {
-    pub const fn summary(&self) -> &Summary {
-        &self.summary
-    }
-
-    pub fn into_summary(self) -> Summary {
-        self.summary
-    }
-}
-
-pub fn fold<S, I, Summary>(
+pub fn fold<S, I>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     source: &ManagedIndexSourceRead<'_>,
     posture: ReadPosture,
-) -> Result<AdmittedOrderedIndexFold<Summary>, WorthQueryManagedIndexInvariantDenial>
+    rows: &IndexRows<'_, S, I>,
+) -> Result<AdmittedOrderedIndexFold<I::Summary>, WorthQueryManagedIndexInvariantDenial>
+where
+    S: ApplicationSchema,
+    I: WorthQueryManagedIndexFold<S>,
+{
+    let budget = source.read_budget();
+    witness::<S, I>(source, posture)?
+        .fold(execution, Some(&budget), rows)
+        .map_err(WorthQueryManagedIndexInvariantDenial::Provider)
+}
+
+/// The prepared root of the same applied invariant invocation on one side.
+fn witness<'source, S, I>(
+    source: &'source ManagedIndexSourceRead<'_>,
+    posture: ReadPosture,
+) -> Result<IndexRootWitness<'source, S, I>, NativeDenial>
 where
     S: ApplicationSchema,
     I: ApplicationManagedIndexBinding<S>,
-    Summary: Copy + Eq + Send + Sync + 'static,
 {
-    use super::{WorthQueryManagedIndexStop as Stop, WorthQueryManagedIndexWorkDenial};
-    use WorthQueryManagedIndexInvariantDenial as Denial;
-    let candidate;
-    let committed_budget;
-    let (payload, budget) = match posture {
-        ReadPosture::Committed => {
-            committed_budget = source.read_budget();
-            (source.committed_root()?, &committed_budget)
-        }
-        ReadPosture::Proposed => {
-            candidate = CandidateAppliedFoldLoan::borrow(source)?;
-            (candidate.root, &candidate.budget)
-        }
-    };
-    let root = payload
-        .downcast_ref::<ManagedSourceRoot<S, I>>()
-        .ok_or(NativeDenial::ForeignSource)?;
-    let mut summary = None::<Summary>;
-    root.adapter
-        .fold(execution, root.nodes.as_ref(), Some(budget), &mut summary)
-        .map_err(Denial::Provider)?;
-    let summary = summary.ok_or(Denial::Provider(
-        WorthQueryManagedIndexWorkDenial::Controlled(Stop::SummaryUnavailable),
-    ))?;
-    Ok(AdmittedOrderedIndexFold { summary })
+    IndexRootWitness::admit(match posture {
+        ReadPosture::Committed => source.committed_root()?,
+        ReadPosture::Proposed => source.proposed_root()?,
+    })
+    .ok_or(NativeDenial::ForeignSource)
 }
 
 pub fn query<S, I>(
@@ -104,13 +71,7 @@ where
         WorthQueryApplicationProjection<S, <I::SourceBinding as ApplicationQueryBinding<S>>::Query>,
 {
     use WorthQueryManagedIndexInvariantDenial as Denial;
-    let payload = match posture {
-        ReadPosture::Committed => source.committed_root()?,
-        ReadPosture::Proposed => source.proposed_root()?,
-    };
-    let root = payload
-        .downcast_ref::<ManagedSourceRoot<S, I>>()
-        .ok_or(NativeDenial::ForeignSource)?;
+    let root = witness::<S, I>(source, posture)?.root();
     let rows = match posture {
         ReadPosture::Committed => source.committed()?,
         ReadPosture::Proposed => source.proposed(),

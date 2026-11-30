@@ -50,8 +50,9 @@ where
     fn fold(
         &self,
         execution: &ExecutionRequest<'_, '_>,
-        payload: &(dyn Any + Send + Sync),
-        budget: Option<&worth_relational::facade::runtime::CustomInvariantReadBudget<'_>>,
+        image: source_rows::SourceImageView<'_>,
+        nodes: &(dyn Any + Send + Sync),
+        rows: &index_fold::IndexRows<'_, S, I>,
         output: &mut dyn Any,
     ) -> Result<(), WorthQueryManagedIndexWorkDenial>;
     fn historical_candidate_relevant(
@@ -177,7 +178,7 @@ where
             let refinement = if frame.posture == worth_query_declaration::facade::application_query::ApplicationManagedIndexMatchPosture::Refined {
                 if !complete { return Err(control.refuse(WorthQueryManagedIndexStop::MembershipUnavailable).into()); }
                 let callbacks = self.refinement.as_ref().ok_or_else(|| control.refuse(WorthQueryManagedIndexStop::RefinementUnavailable))?;
-                provider_result(execution, control, (callbacks.validate)(&self.provider, &probe, control))?;
+                provider_result(execution, control, callbacks.validate(&self.provider, &probe, control))?;
                 Some(callbacks)
             } else { None };
             let mut candidates =
@@ -270,12 +271,7 @@ where
                         provider_result(
                             execution,
                             control,
-                            (callbacks.evaluate)(
-                                &self.provider,
-                                source.get(slot)?,
-                                &probe,
-                                control,
-                            ),
+                            callbacks.evaluate(&self.provider, source.get(slot)?, &probe, control),
                         )
                     })?,
                     None => selected,
@@ -290,11 +286,12 @@ where
     fn fold(
         &self,
         execution: &ExecutionRequest<'_, '_>,
-        payload: &(dyn Any + Send + Sync),
-        budget: Option<&worth_relational::facade::runtime::CustomInvariantReadBudget<'_>>,
+        image: source_rows::SourceImageView<'_>,
+        nodes: &(dyn Any + Send + Sync),
+        rows: &index_fold::IndexRows<'_, S, I>,
         output: &mut dyn Any,
     ) -> Result<(), WorthQueryManagedIndexWorkDenial> {
-        fold::read(self, execution, payload, budget, output)
+        fold::read(self, execution, image, nodes, rows, output)
     }
 
     fn historical_candidate_relevant(

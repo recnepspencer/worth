@@ -201,21 +201,24 @@
 //! assert_registered::<TitleIdx>();
 //! ```
 
+pub use crate::session::SessionIndex;
 pub use worth_query_execution::facade::ordered_index::{
-    AdmittedOrderedIndexFold, compare_text_fields, compare_text_metered, map_projection_denial, map_text_read_denial,
+    compare_text_fields, compare_text_metered, map_projection_denial, map_text_read_denial,
     prefix_bounds_may_match_field, prefix_bounds_may_match_metered, prefix_matches_text_field,
     prefix_order_metered, prefix_watch_bounds_may_match_field,
-    prefix_watch_bounds_may_match_metered, read_ordered_field, root_summary, WorthQueryAxisEnvelope,
-    WorthQueryBox2D, WorthQueryBox2DBinding, WorthQueryBox2DDomain, WorthQueryBox2DEnvelope,
-    WorthQueryBox2DF64, WorthQueryBox2DF64Binding, WorthQueryBox2DIndex, WorthQueryBox2DProbe,
-    WorthQueryBox3D, WorthQueryBox3DBinding, WorthQueryBox3DDomain, WorthQueryBox3DEnvelope,
-    WorthQueryBox3DF64, WorthQueryBox3DF64Binding, WorthQueryBox3DIndex, WorthQueryBox3DProbe,
-    WorthQueryInterval1D, WorthQueryInterval1DBinding, WorthQueryInterval1DDomain,
-    WorthQueryInterval1DEnvelope, WorthQueryInterval1DIndex, WorthQueryInterval1DProbe,
-    WorthQueryOrderedChildKey, WorthQueryOrderedCoord, WorthQueryOrderedIndexAdapter, WorthQueryOrderedIndexDomain,
-    WorthQueryOrderedIndexNode, WorthQueryOrderedIndexPredicateDomain,
-    WorthQueryOrderedIndexSources, WorthQueryOrderedKeyField, WorthQueryOrderedPrefixOrder,
-    WorthQueryOrderedSlotBounds, WorthQueryOrderedTextKeyField, WorthQueryOrderedTextOrder,
-    WorthQueryRangeInclusion, WorthQueryStockIndexDenial, WorthQueryTextPrefixDomain,
+    prefix_watch_bounds_may_match_metered, read_ordered_field, root_summary,
+    AdmittedOrderedIndexFold, WorthQueryAxisEnvelope, WorthQueryBox2D, WorthQueryBox2DBinding,
+    WorthQueryBox2DDomain, WorthQueryBox2DEnvelope, WorthQueryBox2DF64, WorthQueryBox2DF64Binding,
+    WorthQueryBox2DIndex, WorthQueryBox2DProbe, WorthQueryBox3D, WorthQueryBox3DBinding,
+    WorthQueryBox3DDomain, WorthQueryBox3DEnvelope, WorthQueryBox3DF64, WorthQueryBox3DF64Binding,
+    WorthQueryBox3DIndex, WorthQueryBox3DProbe, WorthQueryInterval1D, WorthQueryInterval1DBinding,
+    WorthQueryInterval1DDomain, WorthQueryInterval1DEnvelope, WorthQueryInterval1DIndex,
+    WorthQueryInterval1DProbe, WorthQueryManagedIndexFold, WorthQueryManagedIndexRangeFold,
+    WorthQueryManagedIndexRowRefinement, WorthQueryOrderedChildKey, WorthQueryOrderedCoord,
+    WorthQueryOrderedIndexAdapter, WorthQueryOrderedIndexDomain, WorthQueryOrderedIndexNode,
+    WorthQueryOrderedIndexPredicateDomain, WorthQueryOrderedIndexSources,
+    WorthQueryOrderedKeyField, WorthQueryOrderedPrefixOrder, WorthQueryOrderedSlotBounds,
+    WorthQueryOrderedTextKeyField, WorthQueryOrderedTextOrder, WorthQueryRangeInclusion,
+    WorthQuerySpatialBox3D, WorthQueryStockIndexDenial, WorthQueryTextPrefixDomain,
     WorthQueryTextPrefixIndex,
 };

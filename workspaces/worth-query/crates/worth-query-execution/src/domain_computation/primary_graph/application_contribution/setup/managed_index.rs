@@ -1,11 +1,18 @@
 //! One installed provider with optional inverse routing and row-local refinement.
 use super::*;
 use crate::domain_computation::primary_graph::application_query::{
-    managed_index::{refinement::RefinementCallbacks, ManagedIndexProviderCatalog},
+    managed_index::{
+        index_fold::WorthQueryManagedIndexFold,
+        refinement::{RefinementCallbacks, WorthQueryManagedIndexRowRefinement},
+        ManagedIndexProviderCatalog,
+    },
     WorthQueryManagedIndexPredicateProvider, WorthQueryManagedIndexProvider,
     WorthQueryManagedIndexRefinementProvider,
 };
-use worth_query_declaration::facade::application_query::ApplicationManagedIndexBinding;
+use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphInstallationDenialKind as Kind;
+use worth_query_declaration::facade::application_query::{
+    ApplicationManagedIndexBinding, ApplicationManagedIndexMembership,
+};
 
 type Installer<S, I, P> = fn(
     &mut ManagedIndexProviderCatalog<S>,
@@ -28,6 +35,8 @@ where
     refinement: Option<RefinementCallbacks<S, I, P>>,
     install: Installer<S, I, P>,
     require_verified_footprint: bool,
+    /// A requested mechanic the declaration or provider does not support.
+    unsupported: bool,
 }
 impl<S, I, P> WorthQueryManagedIndexProviderRegistration<'_, '_, S, I, P>
 where
@@ -46,7 +55,30 @@ where
     where
         P: WorthQueryManagedIndexRefinementProvider<S, I>,
     {
-        self.refinement = Some(RefinementCallbacks::new());
+        self.refinement = Some(RefinementCallbacks::provided());
+        self
+    }
+    /// Refine candidates with one row function under the index's declared
+    /// `REFINEMENT`, so a stock provider needs no refining wrapper. Accepting a
+    /// row the provider does not match stays impossible: only its matches are refined.
+    pub fn with_row_refinement(
+        mut self,
+        refine: WorthQueryManagedIndexRowRefinement<S, I, P::Denial>,
+    ) -> Self {
+        self.refinement = RefinementCallbacks::row(refine);
+        self.unsupported |= self.refinement.is_none();
+        self
+    }
+    /// Require this provider to fold its Source into the index's declared
+    /// summary. Another summary type does not compile; an unchecked tree or a
+    /// provider without a fold identity is refused at installation.
+    pub fn with_fold(mut self) -> Self
+    where
+        I: WorthQueryManagedIndexFold<S, Summary = P::Summary>,
+    {
+        self.unsupported |= I::MEMBERSHIP
+            != ApplicationManagedIndexMembership::CheckedSummarySourceTree
+            || self.provider.fold_identity().is_none();
         self
     }
     /// Require all installed Parent reads to produce a verified realized footprint.
@@ -56,6 +88,12 @@ where
     }
 
     pub fn install(self) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
+        if self.unsupported {
+            return Err(WorthQueryPrimaryGraphInstallationDenial::new(
+                Kind::ManagedIndexProviderMeaningMismatch,
+                I::NAME,
+            ));
+        }
         self.setup.require_owned_query::<I::SourceBinding>()?;
         (self.install)(
             self.setup.managed_indexes,
@@ -81,6 +119,7 @@ impl<'setup, S: ApplicationSchema + 'static> WorthQueryApplicationContributionSe
             provider,
             refinement: None,
             require_verified_footprint: false,
+            unsupported: false,
             install: ManagedIndexProviderCatalog::register::<I, P>,
         }
     }

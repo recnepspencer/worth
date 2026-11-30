@@ -1,8 +1,10 @@
 //! Compile-time and runtime contract doctests for `#[derive(WorthBinaryValue)]`,
 //! `#[derive(WorthManagedIndex)]`, and `#[derive(WorthQuery)]` managed-index wiring.
 //!
-//! Refinement requires a custom provider that implements the refinement trait.
-//! Stock adapters such as `interval_1d` reject `refinement = Some(...)` at the declaration.
+//! A stock kind such as `interval_1d` refines with one row function,
+//! `refinement = Some(path::to_fn)`, and derives the refinement's meaning from its
+//! provider and version. Naming a meaning, which only a custom provider implements,
+//! is refused at the declaration:
 //!
 //! ```compile_fail
 //! use worth_query_decl::facade::{application_query::ApplicationManagedIndexRefinement, WorthManagedIndex};

@@ -52,6 +52,13 @@
 /// resolving the rule from the schema resolver, so no hand-written feature
 /// definition is needed to attach a commit-time invariant.
 ///
+/// A `managed_index field(Index, Provider) { install: |registration| expr; };`
+/// member takes the index's provider as a runtime value: the runtime gains a
+/// `field(provider)` setter, the Home configuration carries it, and `install`
+/// selects mechanics on the registration, for example
+/// `registration.with_predicate_routing().with_fold()`. A provider built from
+/// constants alone uses `managed_indexes: [..]` or `managed_index(Index) {..}`.
+///
 /// The generated runtime is built by member name, which suits features with
 /// many actions: `Runtime::builder().ship(ShipHandler).receive(ReceiveHandler).build()?`.
 /// Each handler-taking action gets a setter named after its field; `build()`

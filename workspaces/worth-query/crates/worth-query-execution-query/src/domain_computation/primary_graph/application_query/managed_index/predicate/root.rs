@@ -136,7 +136,7 @@ impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>, P: Provider<S, 
             )?;
             if probe.parent.access_contract().meaning().match_posture() == worth_query_declaration::facade::application_query::ApplicationManagedIndexMatchPosture::Refined {
                 let refine = self.refinement.as_ref().ok_or_else(|| control.refuse(Stop::RefinementUnavailable))?;
-                provider_result(execution, control, (refine.validate)(&self.provider, &own, control))?;
+                provider_result(execution, control, refine.validate(&self.provider, &own, control))?;
             }
             let summary = provider_result(
                 execution,
@@ -240,7 +240,7 @@ impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>, P: Provider<S, 
                             if candidate {
                                 let matches = if refined {
                                     let refine = self.refinement.as_ref().ok_or_else(|| control.refuse(Stop::RefinementUnavailable))?;
-                                    provider_result(execution, control, (refine.evaluate)(&self.provider, rows.get(source)?, &probe, control))?
+                                    provider_result(execution, control, refine.evaluate(&self.provider, rows.get(source)?, &probe, control))?
                                 } else { true };
                                 if matches { receive(slot, control)?; }
                             }

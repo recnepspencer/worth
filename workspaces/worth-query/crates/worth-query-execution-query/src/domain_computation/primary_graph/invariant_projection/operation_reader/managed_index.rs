@@ -4,19 +4,25 @@ use super::*;
 use crate::domain_computation::primary_graph::application_query::{
     self, ApplicationQueryNativeAccess, SourceQueryReaderAccess,
 };
+use crate::domain_computation::primary_graph::application_query::managed_index::index_fold::{
+    AdmittedOrderedIndexFold, IndexRows, WorthQueryManagedIndexFold,
+};
 use crate::domain_computation::primary_graph::HandlerExecutionDenial;
 use worth_query_declaration::facade::{
     application_query::{
-        ApplicationQueryBinding, ApplicationQueryIntent, ApplicationQueryScopeResolution,
+        ApplicationManagedIndexQueryIntent, ApplicationQueryBinding, ApplicationQueryIntent, ApplicationQueryScopeResolution,
     },
     application_schema::ApplicationStructuredValueBinding,
 };
+use worth_relational::facade::identity::EntityId;
 use worth_query_execution_lineage::facade::ports::InvariantProjectionReaderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::OperationInvariantProjectionReaderInternalPort as _;
 use worth_query_execution_lineage::facade::primary_graph::invariant_projection::operation_reader::managed_index::{
     IndexDecisionFailure as Failure, WorthQueryComputationManagedIndexDenial,
 };
 
+type Summary<S, Intent> =
+    <<Intent as ApplicationManagedIndexQueryIntent<S>>::Index as WorthQueryManagedIndexFold<S>>::Summary;
 type Value<S, B> =
     <<B as ApplicationQueryBinding<S>>::ResultBinding as ApplicationStructuredValueBinding>::Value;
 
@@ -44,8 +50,22 @@ where
     B::ScopeBinding: ApplicationQueryScopeResolution<Schema, B::PrincipalIdentity>,
     Value<Schema, B>: application_query::WorthQueryApplicationProjection<Schema, B::Query>,
 {
-    decision_index_query::<Schema, Operation, B>(reader_self, source_query, intent)
-        .map_err(Failure::into_handler)
+    decision_index_read::<Schema, Operation, B, _>(
+        reader_self,
+        source_query,
+        |execution, access, context, admit_scope, native, applied| {
+            application_query::managed_index::read_decision::<Schema, B>(
+                execution,
+                access,
+                intent,
+                context,
+                admit_scope,
+                native,
+                applied,
+            )
+        },
+    )
+    .map_err(Failure::into_handler)
 }
 
 /// A partitioned computation's owner call makes the same issued decision
@@ -74,16 +94,27 @@ where
     if let Some(context) = reader_self.source_context_use() {
         context.set(context.get().source_query_permission());
     }
-    decision_index_query::<Schema, Operation, B>(reader_self, source_query, intent)
-        .map_err(Failure::into_computation)
+    decision_index_read::<Schema, Operation, B, _>(
+        reader_self,
+        source_query,
+        |execution, access, context, admit_scope, native, applied| {
+            application_query::managed_index::read_decision::<Schema, B>(
+                execution,
+                access,
+                intent,
+                context,
+                admit_scope,
+                native,
+                applied,
+            )
+        },
+    )
+    .map_err(Failure::into_computation)
 }
 
-/// The issued decision read: declared Parent and projected fields first, then
-/// the read basis (the committed admitted basis, or an applied candidate's
-/// issuing assembly), then the resolved scope's declared authority, all
-/// before any provider call. The complete managed Source fact of every read,
-/// per scope, is recorded with the owning decision or computation call.
-fn decision_index_query<Schema: ApplicationSchema, Operation, B>(
+/// The handler's fold door: the same declared Parent authority as a probe,
+/// and the whole Source recorded as what the decision depends on.
+pub fn index_fold<Schema: ApplicationSchema, Operation, Intent>(
     reader_self: &mut WorthQueryApplicationOperationInvariantProjectionReader<
         '_,
         '_,
@@ -91,13 +122,65 @@ fn decision_index_query<Schema: ApplicationSchema, Operation, B>(
         Operation,
     >,
     source_query: Option<&SourceQueryReaderAccess<'_, Schema>>,
-    intent: B::Input,
-) -> Result<Vec<Value<Schema, B>>, Failure>
+    parent: Intent,
+    rows: &IndexRows<'_, Schema, Intent::Index>,
+) -> Result<AdmittedOrderedIndexFold<Summary<Schema, Intent>>, HandlerExecutionDenial>
+where
+    Intent: ApplicationManagedIndexQueryIntent<Schema>,
+    Intent::Index: WorthQueryManagedIndexFold<Schema>,
+    <Intent::Binding as ApplicationQueryBinding<Schema>>::ScopeBinding:
+        ApplicationQueryScopeResolution<
+            Schema,
+            <Intent::Binding as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
+        >,
+    Value<Schema, Intent::Binding>: application_query::WorthQueryApplicationProjection<
+        Schema,
+        <Intent::Binding as ApplicationQueryBinding<Schema>>::Query,
+    >,
+{
+    decision_index_read::<Schema, Operation, Intent::Binding, _>(
+        reader_self,
+        source_query,
+        |execution, access, context, admit_scope, native, applied| {
+            application_query::managed_index::fold_decision::<
+                Schema,
+                Intent::Binding,
+                Intent::Index,
+            >(
+                execution, access, parent, context, admit_scope, native, applied, rows,
+            )
+        },
+    )
+    .map_err(Failure::into_handler)
+}
+
+/// The issued decision read: declared Parent and projected fields first, then
+/// the read basis (the committed admitted basis, or an applied candidate's
+/// issuing assembly), then the resolved scope's declared authority, all
+/// before any provider call. The complete managed Source fact of every read,
+/// per scope, is recorded with the owning decision or computation call.
+fn decision_index_read<Schema: ApplicationSchema, Operation, B, R>(
+    reader_self: &mut WorthQueryApplicationOperationInvariantProjectionReader<
+        '_,
+        '_,
+        Schema,
+        Operation,
+    >,
+    source_query: Option<&SourceQueryReaderAccess<'_, Schema>>,
+    read: impl FnOnce(
+        &worth_execution::ExecutionRequest<'_, '_>,
+        &SourceQueryReaderAccess<'_, Schema>,
+        &std::cell::Cell<crate::domain_computation::primary_graph::handler::DecisionContextUse>,
+        &mut dyn FnMut(EntityId, EntityId) -> bool,
+        &mut ApplicationQueryNativeAccess<'_>,
+        Option<application_query::managed_index::AppliedManagedIndexRead<'_>>,
+    ) -> Result<
+        (R, application_query::managed_index::DecisionSource),
+        application_query::managed_index::WorthQueryManagedIndexDenial,
+    >,
+) -> Result<R, Failure>
 where
     B: ApplicationQueryBinding<Schema>,
-    B::Input: ApplicationQueryIntent<Schema, Binding = B>,
-    B::ScopeBinding: ApplicationQueryScopeResolution<Schema, B::PrincipalIdentity>,
-    Value<Schema, B>: application_query::WorthQueryApplicationProjection<Schema, B::Query>,
 {
     let result = (|| {
         let access = source_query.ok_or_else(unavailable)?;
@@ -130,10 +213,9 @@ where
         let basis = basis::DecisionReadBasis::admit(reader_self, access)?;
         let execution = reader_self.reader().execution();
         let mut native = basis.native_access(access)?;
-        let (rows, observation) = application_query::managed_index::read_decision::<Schema, B>(
+        let (value, observation) = read(
             execution,
             access,
-            intent,
             context,
             &mut |scope, principal| authority.admit_scope(reader_self, scope, principal),
             &mut native,
@@ -148,16 +230,24 @@ where
         let facts = reader_self.decision_facts_mut();
         use application_query::managed_index::DecisionSource;
         match observation {
-            DecisionSource::Committed(observation) => facts.record_managed_source(
-                &observation, admission, contracts, snapshot, execution,
-            ),
-            DecisionSource::Applied { facts: observed, authorization, allocation: _allocation } => {
-                facts.record_applied_managed_source(
-                    observed, &authorization, admission, contracts, snapshot, storage,
-                )
+            DecisionSource::Committed(observation) => {
+                facts.record_managed_source(&observation, admission, contracts, snapshot, execution)
             }
-        }.map_err(Failure::Native)?;
-        Ok(rows)
+            DecisionSource::Applied {
+                facts: observed,
+                authorization,
+                allocation: _allocation,
+            } => facts.record_applied_managed_source(
+                observed,
+                &authorization,
+                admission,
+                contracts,
+                snapshot,
+                storage,
+            ),
+        }
+        .map_err(Failure::Native)?;
+        Ok(value)
     })();
     if result.is_err() {
         reader_self.decision_facts_mut().fail_managed_source();
