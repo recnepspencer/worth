@@ -31,6 +31,7 @@ mod validated_proposal_memory;
 mod predecessor_basis;
 
 mod bulk_work_account;
+mod carried_identity;
 mod checkpoint_inspection;
 mod checkpoint_versions;
 

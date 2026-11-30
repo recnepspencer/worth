@@ -3,6 +3,8 @@ pub(crate) use home_retirement::HistoryHomeRetirement;
 mod admission;
 mod ancestry;
 mod close_admission;
+mod commit_range;
+pub use commit_range::{RetainedCommitRange, RetainedRangeCommit};
 mod counters;
 mod denial;
 mod entry;

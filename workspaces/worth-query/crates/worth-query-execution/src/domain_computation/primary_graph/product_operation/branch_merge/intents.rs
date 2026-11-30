@@ -1,0 +1,185 @@
+//! The Native mutations that turn the target's records into the merged ones.
+use std::collections::{BTreeMap, BTreeSet};
+
+use worth_foundational::facade::AspectValue;
+use worth_relational::facade::identity::EntityId;
+use worth_relational::facade::symbols::ClientKey;
+use worth_relational::facade::transactions::{
+    planned_single_field_locator, AspectFieldPatch, AspectMutationMode, CreateIntent,
+    CreatedEntityRef, DeleteEntityIntent, DeleteRelationIntent, EntityMutationIntent,
+    EntityReference, EntitySpec, FieldAuthoringPatch, MutationIntent, RecordRef,
+    RelationMutationIntent, RelationSpec, UpdateEntityFieldsIntent, UpdateRelationEndpointsIntent,
+    WorkerIntentBatch,
+};
+
+use super::policies::FieldRef;
+use super::records::{EntityState, Fields, RelationState};
+
+/// Every mutation of one merge, in the order their records need each other.
+#[derive(Default)]
+pub(super) struct MergeIntents {
+    created: BTreeMap<EntityId, EntityReference>,
+    births: Vec<MutationIntent>,
+    updates: Vec<MutationIntent>,
+    edges: Vec<MutationIntent>,
+    cuts: Vec<MutationIntent>,
+    deletions: Vec<MutationIntent>,
+}
+
+impl MergeIntents {
+    /// Create the source's record here, under the identity it already has.
+    pub(super) fn create_entity(&mut self, state: &EntityState, fields: &Fields) {
+        let client_key = ClientKey::carried(&RecordRef::Entity(state.id));
+        self.created.insert(
+            state.id,
+            EntityReference::Created(CreatedEntityRef {
+                partition_id: state.id.partition_id,
+                kind_id: state.kind,
+                client_key: client_key.clone(),
+            }),
+        );
+        self.births
+            .push(MutationIntent::Create(CreateIntent::Entity(EntitySpec {
+                partition_id: state.id.partition_id,
+                kind_id: state.kind,
+                client_key,
+                fields: patch(fields),
+            })));
+    }
+
+    /// Set or clear fields of a record the target holds as `held`.
+    pub(super) fn update_entity(
+        &mut self,
+        held: &EntityState,
+        changes: &BTreeMap<FieldRef, Option<AspectValue>>,
+    ) {
+        if changes.is_empty() {
+            return;
+        }
+        let aspects = |fields: &mut dyn Iterator<Item = &FieldRef>| {
+            fields
+                .map(|field| field.aspect.clone())
+                .collect::<BTreeSet<_>>()
+        };
+        let held_aspects = aspects(&mut held.fields.keys());
+        let after = held
+            .fields
+            .keys()
+            .filter(|field| !matches!(changes.get(*field), Some(None)))
+            .chain(
+                changes
+                    .iter()
+                    .filter(|(_, value)| value.is_some())
+                    .map(|(field, _)| field),
+            );
+        let after_aspects = aspects(&mut after.into_iter());
+        let locator = |field: &FieldRef| {
+            planned_single_field_locator(field.aspect.clone(), field.field.clone())
+        };
+        let sets = changes
+            .iter()
+            .filter_map(|(field, value)| Some((locator(field), value.clone()?)))
+            .collect();
+        let clears: Vec<_> = changes
+            .iter()
+            .filter(|(field, value)| value.is_none() && after_aspects.contains(&field.aspect))
+            .map(|(field, _)| locator(field))
+            .collect();
+        let aspect_clears: Vec<_> = held_aspects.difference(&after_aspects).cloned().collect();
+        let births = after_aspects.difference(&held_aspects).next().is_some();
+        let mode = if births || !aspect_clears.is_empty() {
+            AspectMutationMode::UpsertOptionalOrNoopClear
+        } else {
+            AspectMutationMode::RequirePresent
+        };
+        self.updates
+            .push(MutationIntent::Entity(EntityMutationIntent::UpdateFields(
+                UpdateEntityFieldsIntent {
+                    entity_id: held.id,
+                    fields: FieldAuthoringPatch {
+                        field_sets: AspectFieldPatch::new(sets),
+                        field_clears: clears,
+                        aspect_clears,
+                        mode,
+                    },
+                },
+            )));
+    }
+
+    pub(super) fn delete_entity(&mut self, id: EntityId) {
+        self.deletions
+            .push(MutationIntent::Entity(EntityMutationIntent::Delete(
+                DeleteEntityIntent { entity_id: id },
+            )));
+    }
+
+    /// Create the source's relation here, under the identity it already has.
+    /// Its endpoints are named as the target names them.
+    pub(super) fn create_relation(&mut self, state: &RelationState) {
+        let spec = RelationSpec {
+            partition_id: state.id.partition_id,
+            kind_id: state.kind,
+            client_key: ClientKey::carried(&RecordRef::Relation(state.id)),
+            source: self.endpoint(state.from),
+            target: self.endpoint(state.to),
+            fields: patch(&state.fields),
+        };
+        self.edges
+            .push(MutationIntent::Create(CreateIntent::Relation(spec)));
+    }
+
+    pub(super) fn retarget_relation(&mut self, state: &RelationState) {
+        let intent = UpdateRelationEndpointsIntent {
+            relation_id: state.id,
+            kind_id: state.kind,
+            source: self.endpoint(state.from),
+            target: self.endpoint(state.to),
+        };
+        self.edges.push(MutationIntent::Relation(
+            RelationMutationIntent::UpdateEndpoints(intent),
+        ));
+    }
+
+    pub(super) fn delete_relation(&mut self, state: &RelationState) {
+        self.cuts
+            .push(MutationIntent::Relation(RelationMutationIntent::Delete(
+                DeleteRelationIntent {
+                    relation_id: state.id,
+                },
+            )));
+    }
+
+    fn endpoint(&self, id: EntityId) -> EntityReference {
+        self.created
+            .get(&id)
+            .cloned()
+            .unwrap_or(EntityReference::Existing(id))
+    }
+
+    /// `None` where the target already holds the merged records.
+    pub(super) fn into_batch(self) -> Option<WorkerIntentBatch> {
+        let mut intents = self.births;
+        intents.extend(self.updates);
+        intents.extend(self.cuts);
+        intents.extend(self.edges);
+        intents.extend(self.deletions);
+        if intents.is_empty() {
+            return None;
+        }
+        let batch = WorkerIntentBatch::new("branch-merge");
+        Some(intents.into_iter().fold(batch, WorkerIntentBatch::push))
+    }
+}
+
+fn patch(fields: &Fields) -> AspectFieldPatch {
+    AspectFieldPatch::new(
+        fields
+            .iter()
+            .map(|(field, value)| {
+                let locator =
+                    planned_single_field_locator(field.aspect.clone(), field.field.clone());
+                (locator, value.clone())
+            })
+            .collect(),
+    )
+}

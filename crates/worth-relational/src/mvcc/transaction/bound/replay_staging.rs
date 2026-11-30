@@ -43,19 +43,18 @@ impl BranchBoundRelationalTransaction {
             request.consult().map_err(normalized_plan::request_denial)?;
             copied.push(intent.clone());
         }
-        self.push_batch(
-            WorkerIntentBatch {
-                name,
-                partition_key: None,
-                worker_local_only: true,
-                intents: copied,
-            },
-            request.allocation_policy(),
-        )
-        .map_err(|denial| {
-            crate::execution::allocation_commit_error(TransactionCommitError::conflict(
-                denial.into_conflict(),
-            ))
-        })
+        let batch = WorkerIntentBatch {
+            name,
+            partition_key: None,
+            worker_local_only: true,
+            intents: copied,
+        };
+        self.admit_materialization_batch(&batch)
+            .and_then(|()| self.stage_admitted_batch(batch, request.allocation_policy()))
+            .map_err(|denial| {
+                crate::execution::allocation_commit_error(TransactionCommitError::conflict(
+                    denial.into_conflict(),
+                ))
+            })
     }
 }

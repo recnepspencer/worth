@@ -114,7 +114,17 @@ impl BranchBoundRelationalTransaction {
         policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
     ) -> Result<(), super::RelationalTransactionStagingDenial> {
         policy.check_live()?;
-        self.admit_materialization_batch(&batch)?;
+        self.admit_batch_authority(&batch)?;
+        self.stage_admitted_batch(batch, policy)
+    }
+
+    /// Stage a batch whose authority its caller has admitted. Recovery replays
+    /// what a live transaction was already admitted to carry.
+    fn stage_admitted_batch(
+        &mut self,
+        batch: WorkerIntentBatch,
+        policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
+    ) -> Result<(), super::RelationalTransactionStagingDenial> {
         let (index, footprint) = self
             .overlay
             .prepare_stage(&batch, &self.footprint, policy)?;
@@ -126,7 +136,17 @@ impl BranchBoundRelationalTransaction {
         Ok(())
     }
 
-    pub(super) fn admit_materialization_batch(
+    pub(super) fn admit_batch_authority(
+        &self,
+        batch: &WorkerIntentBatch,
+    ) -> Result<(), super::RelationalTransactionStagingDenial> {
+        for intent in &batch.intents {
+            self.admit_carried_identities(intent)?;
+        }
+        self.admit_materialization_batch(batch)
+    }
+
+    fn admit_materialization_batch(
         &self,
         batch: &WorkerIntentBatch,
     ) -> Result<(), super::RelationalTransactionStagingDenial> {
@@ -156,6 +176,27 @@ impl BranchBoundRelationalTransaction {
             }
         }
         Ok(())
+    }
+
+    fn admit_carried_identities(
+        &self,
+        intent: &crate::transactions::data::MutationIntent,
+    ) -> Result<(), super::RelationalTransactionStagingDenial> {
+        if self.intent.carries_identities() {
+            return Ok(());
+        }
+        use worth_relational_storage::internal_port::runtime::state::subsystems::record_identity::allocation_source::AllocationSource;
+        match AllocationSource::of(intent)
+            .iter()
+            .find_map(AllocationSource::carried)
+        {
+            Some(record) => Err(
+                super::RelationalTransactionStagingDenial::CarriedIdentityAuthorityRequired {
+                    record,
+                },
+            ),
+            None => Ok(()),
+        }
     }
 
     pub(crate) fn batches(&self) -> &[WorkerIntentBatch] {

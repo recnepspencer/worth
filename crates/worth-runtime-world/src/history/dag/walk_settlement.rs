@@ -9,7 +9,7 @@ use vstd::prelude::*;
 verus! {
 
 /// What a listed commit that lies below an answer leads to lies below it too.
-proof fn lemma_behind_below<H: RetainedHistory>(
+pub proof fn lemma_behind_below<H: RetainedHistory>(
     h: &H, target: u64, source: u64, frontier: Seq<FrontierCommit>, found: Seq<u64>,
     i: int, commit: u64,
 )
@@ -32,7 +32,7 @@ proof fn lemma_behind_below<H: RetainedHistory>(
 }
 
 /// The listed commit that leads to a common ancestor not yet passed.
-proof fn lemma_leading_entry<H: RetainedHistory>(
+pub proof fn lemma_leading_entry<H: RetainedHistory>(
     h: &H, target: u64, source: u64, frontier: Seq<FrontierCommit>, found: Seq<u64>, commit: u64,
 ) -> (i: int)
     requires

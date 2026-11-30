@@ -1,0 +1,163 @@
+//! One handler per edit of the stockroom.
+use worth_query_host::facade::primary_graph::{
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
+    WorthQueryApplicationAttemptDenial, WorthQueryApplicationEntityKey,
+    WorthQueryInvariantMutationTarget as Target, WorthQueryOperationBodyDenial as Denial,
+};
+
+use super::schema::*;
+use worth_query_decl::facade::application_schema::ApplicationEncodedScalarValue;
+
+type Reader<'a, 'b, 'c> = DecisionReader<'a, 'b, 'c, StockSchema, EditStockBinding>;
+type Writer<'a> = CandidateWriter<'a, StockSchema, EditStockBinding>;
+type Failure = HandlerFailure<Denial>;
+
+/// The item and label an edit acts on, and what the item has on hand.
+pub struct Decision {
+    item: Option<Target<StockSchema, Item>>,
+    label: Option<Target<StockSchema, Label>>,
+    on_hand: i64,
+}
+
+pub struct StockEditor;
+
+impl OperationHandler<StockSchema, EditStockBinding> for StockEditor {
+    fn decide(
+        &self,
+        input: &EditStock,
+        reader: &mut Reader<'_, '_, '_>,
+    ) -> Result<Decision, Failure> {
+        decide(input, reader).map_err(HandlerFailure::Execution)
+    }
+
+    fn build_candidate(
+        &self,
+        input: &EditStock,
+        decision: Decision,
+        writer: &mut Writer<'_>,
+    ) -> Result<(), Failure> {
+        build(input, &decision, writer)
+            .map_err(|cause| HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
+    }
+}
+
+fn decide(
+    input: &EditStock,
+    reader: &mut Reader<'_, '_, '_>,
+) -> Result<Decision, HandlerExecutionDenial> {
+    let mut decision = Decision {
+        item: None,
+        label: None,
+        on_hand: 0,
+    };
+    if input.edit.stocked().is_some() {
+        return Ok(decision);
+    }
+    let item = reader.resolve_entity(ItemFacts::sku(), input.sku.clone())?;
+    reader.entity(&item, Item::reference())?;
+    reader.field(&item, ItemFacts::title())?;
+    reader.field(&item, ItemFacts::shelf())?;
+    reader.field(&item, ItemFacts::notes())?;
+    decision.on_hand = reader
+        .field(&item, ItemFacts::on_hand())?
+        .unwrap_or_default();
+    match &input.edit {
+        Edit::Unlabel(_) => {
+            reader
+                .relations_from(Labelled::reference(), &item)
+                .map_err(HandlerExecutionDenial::new)?;
+        }
+        Edit::Unrestrict(_) => {
+            reader
+                .relations_from(Restricted::reference(), &item)
+                .map_err(HandlerExecutionDenial::new)?;
+        }
+        Edit::Unpin(_) => {
+            reader
+                .relations_from(Pinned::reference(), &item)
+                .map_err(HandlerExecutionDenial::new)?;
+        }
+        _ => {}
+    }
+    if let Some(label) = input.edit.label() {
+        let label = reader.resolve_entity(LabelFacts::label_text(), label.to_owned())?;
+        decision.label = Some(reader.mutation_target(&label)?);
+    }
+    decision.item = Some(reader.mutation_target(&item)?);
+    Ok(decision)
+}
+
+fn build(
+    input: &EditStock,
+    decision: &Decision,
+    writer: &mut Writer<'_>,
+) -> Result<(), WorthQueryApplicationAttemptDenial> {
+    if let Some((barcode, title, on_hand)) = input.edit.stocked() {
+        let barcode = barcode.unwrap_or(&input.sku).to_owned();
+        let key = WorthQueryApplicationEntityKey::new(input.sku.clone())
+            .expect("the court names its items");
+        let item = writer.create_entity(Item::reference(), key)?;
+        writer.initialize_field(&item, ItemFacts::sku(), input.sku.clone())?;
+        writer.initialize_field(&item, ItemFacts::barcode(), barcode)?;
+        writer.initialize_field(&item, ItemFacts::title(), title.to_owned())?;
+        writer.initialize_field(&item, ItemFacts::shelf(), String::new())?;
+        writer.initialize_field(&item, ItemFacts::on_hand(), on_hand)?;
+        return writer.initialize_field(&item, ItemFacts::notes(), String::new());
+    }
+    let item = decision
+        .item
+        .as_ref()
+        .expect("every other edit has an item");
+    let item = writer.projected_entity(item)?;
+    let label = decision
+        .label
+        .as_ref()
+        .map(|label| writer.projected_entity(label))
+        .transpose()?;
+    let label = label.as_ref();
+    let edge = || format!("{}-{:?}-{}", input.sku, input.edit, input.by);
+    match &input.edit {
+        Edit::Stock { .. } | Edit::StockUnder { .. } => Ok(()),
+        Edit::Receive(amount) => {
+            writer.write_field(&item, ItemFacts::on_hand(), decision.on_hand + amount)
+        }
+        Edit::Retitle(title) => writer.write_field(&item, ItemFacts::title(), title.clone()),
+        Edit::Reshelve(shelf) => writer.write_field(&item, ItemFacts::shelf(), shelf.clone()),
+        Edit::Note(notes) => writer.write_field(&item, ItemFacts::notes(), notes.clone()),
+        Edit::Discard => writer.delete_entity(Item::reference(), &item),
+        Edit::Label(_) => writer.link(Labelled::reference(), edge(), &item, label.unwrap()),
+        Edit::Unlabel(_) => writer.unlink(Labelled::reference(), &item, label.unwrap()),
+        Edit::Restrict(_) => writer.link(Restricted::reference(), edge(), &item, label.unwrap()),
+        Edit::Unrestrict(_) => writer.unlink(Restricted::reference(), &item, label.unwrap()),
+        Edit::Pin(_, weight) => {
+            let (pinned, label) = (Pinned::reference(), label.unwrap());
+            let pin = writer.link_for_initialization(pinned, edge(), &item, label)?;
+            let weight = ApplicationEncodedScalarValue::try_new(*weight).expect("a weight encodes");
+            writer.initialize_relation_field(&pin, pin_weight(), weight)
+        }
+        Edit::Unpin(_) => writer.unlink(Pinned::reference(), &item, label.unwrap()),
+    }
+}
+
+impl Edit {
+    /// The barcode, title and count a newly stocked item has.
+    fn stocked(&self) -> Option<(Option<&str>, &str, i64)> {
+        match self {
+            Self::Stock { title, on_hand } => Some((None, title, *on_hand)),
+            Self::StockUnder { barcode } => Some((Some(barcode), "", 0)),
+            _ => None,
+        }
+    }
+
+    fn label(&self) -> Option<&str> {
+        match self {
+            Self::Label(label)
+            | Self::Unlabel(label)
+            | Self::Restrict(label)
+            | Self::Unrestrict(label)
+            | Self::Pin(label, _)
+            | Self::Unpin(label) => Some(label),
+            _ => None,
+        }
+    }
+}

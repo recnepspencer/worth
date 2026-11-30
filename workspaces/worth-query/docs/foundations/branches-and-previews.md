@@ -243,6 +243,65 @@ serving branch hands its protection to the branch that replaces it, which keeps
 its own active rules as well. Reopening a Home replays recorded decisions without
 reauthorizing them.
 
+### Diff and merge
+
+```rust,ignore
+let branches = approver.branches();
+let changes = branches.diff(&RefSpec::Branch(base), &RefSpec::Branch(draft_name))?;
+match branches.preview_merge(main, draft)? {
+    PreviewOutcome::AlreadyCurrent => {}
+    PreviewOutcome::Preview(preview) if preview.conflicts().is_empty() => {
+        let head = branches.observe(main)?;
+        branches.merge(main, head.revision(), draft)?;
+    }
+    PreviewOutcome::Preview(preview) => show(preview.conflicts()),
+}
+```
+
+`diff` reports the net changes between two references: records added and
+removed, and each field and relation that changed. `preview_merge` decides a
+merge and publishes nothing. `merge` publishes it as one commit of the target
+with two parents, and only where the preview has no conflict. All three read the
+records the commits between the two heads touched, and no others.
+
+Both ends of a merge are disclosed, so each of the three needs the abilities to
+read branches and to merge.
+
+A record is the same record on both branches where it has the same identity, or
+where each branch created it, since their common history, under one
+`#[worth_query(unique)]` key. A key is compared whole, never by its digest. A
+record one side replaced under its own key is removed and created. A record
+whose keys are those of several others is a `CreateCreateIdentity` conflict. A
+merge carries a record into the target
+under the identity it already has.
+
+A program names how a column or relation merges in
+`InstallableProgram::merge_policies`. The policy is chosen before any two values
+are compared.
+
+| Policy | Both sides changed it |
+| --- | --- |
+| fail on conflict, the default | `BothModified`, unless they agree. An edge each side created with its own payload is `CreateCreateIdentity` |
+| `monotonic_counter(column)` | both changes add up. From 100, two branches that each take 20 leave 60 |
+| `custom(column, identity, laws, comparator)` | the comparator decides, and may answer that it cannot |
+| `additive_set(relation, SetDiscipline::UnionOnly)` | every add is kept. A removal is refused with `SetRemovalForbidden` |
+| `additive_set(relation, SetDiscipline::TombstonedDelta(rule))` | a removal takes the adds it saw. An add and a removal that did not see each other resolve by `rule`, which conflicts by default |
+
+- A counter's events are the net changes of the commits that wrote it. An event
+  reaches the merge once, however many branches carry it. The sum is exact, and
+  only the final value meets the column's range. Retirement folds a removed
+  commit's change into the commit that stays. Where retained history does not
+  account for every unit, the merge is refused with `HistoryUnavailable`.
+- A set's member is added by creating a relation, so the relation's identity is
+  the add's identity.
+- The merged records meet every rule a commit on the target meets. A violated
+  rule is a `PostMergeInvariant` conflict.
+- Two branches that merged each other have several merge bases. A result is
+  taken only where every base reaches the same one.
+- An edge whose record the other side removed is an `EndpointRetired` conflict,
+  in a set as anywhere else.
+- `HistoryUnavailable` also answers a merge whose common history was retired.
+
 ### Branch-local application programs
 
 Each product occurrence carries one owner-admitted application-program

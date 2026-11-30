@@ -247,6 +247,27 @@ fn answered(history: &History, target: u64, source: u64, budget: usize) -> Strin
     }
 }
 
+/// The commits only `head` reaches, against the same search.
+fn check_exclusive(history: &History, head: u64, below: u64) {
+    let expected: BTreeSet<_> = &history.ancestors(head) - &history.ancestors(below);
+    match exclusive_commits(history, head, below, WIDE) {
+        Ok(range) => {
+            let newest_first = range.commits.windows(2).all(|pair| {
+                let [newer, older] = pair else { return true };
+                history.commits[older].generation <= history.commits[newer].generation
+            });
+            assert!(newest_first, "{range:?}");
+            let listed: BTreeSet<_> = range.commits.iter().copied().collect();
+            assert_eq!(listed.len(), range.commits.len(), "each is listed once");
+            assert_eq!(listed, expected);
+        }
+        Err(WalkDenial::HistoryUnavailable { missing }) => {
+            assert!(history.missing.contains(&missing));
+        }
+        Err(other) => panic!("a wide exclusive walk: {other:?}"),
+    }
+}
+
 fn forwarded(history: &History, target: u64, source: u64) -> &'static str {
     let on_mainline = history.mainline(source).contains(&target);
     match FirstParentFastForward::check(history, target, source, WIDE) {
@@ -292,6 +313,7 @@ fn seeded_walks_match_a_search_of_the_whole_history() {
                 let answer = answered(&history, target, source, budget);
                 dispositions.insert(answer.split(',').next().unwrap().to_owned());
                 widest = widest.max(history.maximal(target, source).len());
+                check_exclusive(&history, target, source);
                 let forward = forwarded(&history, target, source);
                 dispositions.insert(forward.to_owned());
                 let comma = if asked.is_empty() { "" } else { "," };

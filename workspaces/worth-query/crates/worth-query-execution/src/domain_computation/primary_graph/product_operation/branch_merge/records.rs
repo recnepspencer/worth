@@ -1,0 +1,197 @@
+//! Records as one exact commit holds them.
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use worth_execution::ExecutionRequest;
+use worth_foundational::facade::{
+    AspectValue, AuthoritativeRecordAspectState, ContractValidatedAspectValueView,
+};
+use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
+use worth_relational::facade::identity::{EntityId, KindId, PartitionId, RelationId};
+use worth_relational::facade::runtime::{RelationalRuntime, VisibilityProjectionView};
+
+use worth_runtime_world::facade::{CompositeCommitIdentity, CompositeRuntimeWorldCommit};
+
+use super::policies::FieldRef;
+use super::WorthQueryBranchMergeDenial as Denial;
+
+pub(super) type Fields = BTreeMap<FieldRef, AspectValue>;
+
+/// A live entity and every field it holds.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct EntityState {
+    pub(super) id: EntityId,
+    pub(super) kind: KindId,
+    pub(super) fields: Fields,
+}
+
+/// A live relation, its endpoints and its payload.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct RelationState {
+    pub(super) id: RelationId,
+    pub(super) kind: KindId,
+    pub(super) from: EntityId,
+    pub(super) to: EntityId,
+    pub(super) fields: Fields,
+}
+
+impl EntityState {
+    /// Every record a reference field of this one names.
+    pub(super) fn references(&self) -> impl Iterator<Item = (&FieldRef, EntityId)> {
+        self.fields
+            .iter()
+            .filter_map(|(field, value)| Some((field, referenced(value)?)))
+    }
+
+    /// The same record with its references renamed.
+    pub(super) fn renaming(mut self, rename: impl Fn(EntityId) -> EntityId) -> Self {
+        rename_references(&mut self.fields, rename);
+        self
+    }
+}
+
+impl RelationState {
+    /// The same relation with its endpoints and references renamed.
+    pub(super) fn renaming(mut self, rename: impl Fn(EntityId) -> EntityId) -> Self {
+        (self.from, self.to) = (rename(self.from), rename(self.to));
+        rename_references(&mut self.fields, rename);
+        self
+    }
+}
+
+fn rename_references(fields: &mut Fields, rename: impl Fn(EntityId) -> EntityId) {
+    for value in fields.values_mut() {
+        let Some(renamed) = referenced(value).map(&rename) else {
+            continue;
+        };
+        if let AspectValue::EntityRef(held) = value {
+            held.partition_id.0 = renamed.partition_id.0;
+            held.local_slot.0 = renamed.local_slot_value();
+            held.generation.0 = renamed.generation_value();
+        }
+    }
+}
+
+/// The record a reference names.
+pub(super) fn referenced(value: &AspectValue) -> Option<EntityId> {
+    let AspectValue::EntityRef(held) = value else {
+        return None;
+    };
+    Some(EntityId::new(
+        PartitionId(held.partition_id.0),
+        held.local_slot.0,
+        held.generation.0,
+    ))
+}
+
+/// The records of one commit, read as they are asked for.
+pub(super) struct CommitRecords<'a> {
+    view: VisibilityProjectionView,
+    execution: &'a ExecutionRequest<'a, 'a>,
+}
+
+impl<'a> CommitRecords<'a> {
+    pub(super) fn open(
+        runtime: &RelationalRuntime,
+        execution: &'a ExecutionRequest<'a, 'a>,
+        basis: &AdmittedRelationalBranchBasis,
+    ) -> Result<Self, Denial> {
+        let view = runtime
+            .read_truth()
+            .project_observation(&basis.observation())
+            .map_err(|_| Denial::HistoryUnavailable)?;
+        Ok(Self { view, execution })
+    }
+
+    pub(super) fn entity(&self, id: EntityId) -> Result<Option<EntityState>, Denial> {
+        self.view
+            .read_exact_entity_state(self.execution, id, |metadata, state| {
+                (metadata.entity_id == id).then(|| EntityState {
+                    id,
+                    kind: metadata.kind_id,
+                    fields: fields(state),
+                })
+            })
+            .map(Option::flatten)
+            .map_err(|_| Denial::RecordUnreadable)
+    }
+
+    pub(super) fn relation(&self, id: RelationId) -> Result<Option<RelationState>, Denial> {
+        self.view
+            .read_exact_relation_state(self.execution, id, |metadata, state| {
+                (metadata.relation_id == id).then(|| RelationState {
+                    id,
+                    kind: metadata.kind_id,
+                    from: metadata.source,
+                    to: metadata.target,
+                    fields: fields(state),
+                })
+            })
+            .map(Option::flatten)
+            .map_err(|_| Denial::RecordUnreadable)
+    }
+}
+
+/// Records at the commits of a range, each opened once.
+pub(super) struct HistoricalRecords<'a> {
+    runtime: &'a RelationalRuntime,
+    execution: &'a ExecutionRequest<'a, 'a>,
+    opened: RefCell<BTreeMap<CompositeCommitIdentity, Rc<CommitRecords<'a>>>>,
+}
+
+impl<'a> HistoricalRecords<'a> {
+    pub(super) fn new(
+        runtime: &'a RelationalRuntime,
+        execution: &'a ExecutionRequest<'a, 'a>,
+    ) -> Self {
+        Self {
+            runtime,
+            execution,
+            opened: RefCell::default(),
+        }
+    }
+
+    pub(super) fn at(
+        &self,
+        commit: &CompositeRuntimeWorldCommit,
+    ) -> Result<Rc<CommitRecords<'a>>, Denial> {
+        if let Some(opened) = self.opened.borrow().get(commit.identity()) {
+            return Ok(Rc::clone(opened));
+        }
+        let basis = commit.basis().relational_basis();
+        let records = Rc::new(CommitRecords::open(self.runtime, self.execution, basis)?);
+        self.opened
+            .borrow_mut()
+            .insert(*commit.identity(), Rc::clone(&records));
+        Ok(records)
+    }
+
+    pub(super) fn entity(
+        &self,
+        commit: &CompositeRuntimeWorldCommit,
+        id: EntityId,
+    ) -> Result<Option<EntityState>, Denial> {
+        self.at(commit)?.entity(id)
+    }
+}
+
+/// A scalar aspect holds no named field, and no application column is one.
+fn fields(state: Option<&AuthoritativeRecordAspectState>) -> Fields {
+    let mut fields = Fields::new();
+    for (aspect, value) in state
+        .into_iter()
+        .flat_map(|state| state.aspects().entries())
+    {
+        if let ContractValidatedAspectValueView::Struct(held) = value.view() {
+            fields.extend(held.fields().map(|(field, value)| {
+                let field = FieldRef {
+                    aspect: aspect.clone(),
+                    field: field.clone(),
+                };
+                (field, value.clone())
+            }));
+        }
+    }
+    fields
+}

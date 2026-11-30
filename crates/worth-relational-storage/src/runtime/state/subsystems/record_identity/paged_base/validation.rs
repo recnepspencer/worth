@@ -162,6 +162,10 @@ impl super::PagedIdentityBase {
                             RecordAllocationOrigin::Reclaimed { prior_generation } => {
                                 DurableRecordReservationOrigin::Reclaimed { prior_generation }
                             }
+                            RecordAllocationOrigin::Carried => unreachable!(
+                                /* Proof: a paged reservation decodes to one of the other origins. */
+                                "a carried identity is never reserved"
+                            ),
                         },
                     },
                 )
@@ -263,6 +267,7 @@ pub(super) fn validate_partition_rows(rows: &PartitionRows) -> Result<(), Cause>
                     return Err(Cause::Damaged);
                 }
             }
+            RecordAllocationOrigin::Carried => return Err(Cause::Damaged),
         }
     }
     Ok(())
@@ -302,6 +307,7 @@ pub(super) fn validate_all_rows(
                     return Err(Cause::Damaged);
                 }
             }
+            RecordAllocationOrigin::Carried => return Err(Cause::Damaged),
         }
     }
     Ok(())

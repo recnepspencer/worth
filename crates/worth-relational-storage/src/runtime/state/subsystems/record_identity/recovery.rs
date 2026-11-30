@@ -28,7 +28,8 @@ impl RecordIdentitySubsystem {
                 .iter()
                 .map(|(&(class, partition_id, slot), pending)| {
                     let origin = match pending.origin {
-                        RecordAllocationOrigin::AppendFrontier => ReservationOrigin::AppendFrontier,
+                        RecordAllocationOrigin::AppendFrontier
+                        | RecordAllocationOrigin::Carried => ReservationOrigin::AppendFrontier,
                         RecordAllocationOrigin::Reclaimed { .. } => ReservationOrigin::Reclaimed,
                     };
                     RecordSlotReservation::new(
@@ -167,6 +168,9 @@ impl RecordIdentitySubsystem {
                     return Err("durable reclaimed reservation is also reusable");
                 }
             }
+            RecordAllocationOrigin::Carried => {
+                return Err("a carried identity is never reserved");
+            }
         }
         state
             .pending
@@ -183,6 +187,14 @@ impl RecordIdentitySubsystem {
         generation: u32,
         origin: RecordAllocationOrigin,
     ) -> Result<RecordSlotReservation, RecordAllocationDenial> {
+        if origin == RecordAllocationOrigin::Carried {
+            return Err(RecordAllocationDenial::ReplaySlotUnavailable {
+                ordinal,
+                class,
+                partition_id,
+                slot,
+            });
+        }
         let mut state = self.lock();
         state.fault(class, partition_id).map_err(|cause| {
             RecordAllocationDenial::IdentityPageUnavailable {
@@ -193,7 +205,9 @@ impl RecordIdentitySubsystem {
         })?;
         let key = (class, partition_id, slot);
         let restored_origin = match origin {
-            RecordAllocationOrigin::AppendFrontier => ReservationOrigin::AppendFrontier,
+            RecordAllocationOrigin::AppendFrontier | RecordAllocationOrigin::Carried => {
+                ReservationOrigin::AppendFrontier
+            }
             RecordAllocationOrigin::Reclaimed { .. } => ReservationOrigin::Reclaimed,
         };
         if state.pending.get(&key).copied() == Some(PendingRecordReservation { generation, origin })
@@ -208,7 +222,7 @@ impl RecordIdentitySubsystem {
             ));
         }
         let prior_generation = match origin {
-            RecordAllocationOrigin::AppendFrontier => 0,
+            RecordAllocationOrigin::AppendFrontier | RecordAllocationOrigin::Carried => 0,
             RecordAllocationOrigin::Reclaimed { prior_generation } => prior_generation,
         };
         let current_generation = state
@@ -246,7 +260,7 @@ impl RecordIdentitySubsystem {
                 }
                 ReservationOrigin::Reclaimed
             }
-            RecordAllocationOrigin::AppendFrontier => {
+            RecordAllocationOrigin::AppendFrontier | RecordAllocationOrigin::Carried => {
                 // Staging admitted this commit's append slots against the
                 // frontier and the replay gaps (H0, #389); each live slot is
                 // one of them, consumed once, in any order.

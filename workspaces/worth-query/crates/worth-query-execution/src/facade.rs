@@ -155,6 +155,7 @@ pub mod application_contribution;
 pub mod application_discovery;
 pub mod application_installation;
 pub mod application_invariants;
+pub mod branch_merge;
 pub mod domain_refusal;
 pub mod eligibility;
 pub mod product;

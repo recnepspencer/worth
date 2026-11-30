@@ -124,6 +124,13 @@ pub struct WorthQueryPrimaryGraphLayout {
 }
 
 impl WorthQueryPrimaryGraphLayout {
+    /// Whether the schema names anything persistently.
+    pub fn declares_persistent_names(&self) -> bool {
+        self.persistent_names
+            .as_ref()
+            .is_some_and(|names| !names.catalog().declares_nothing())
+    }
+
     /// The installed persistent-name contract, absent for a schemaless world.
     pub fn persistent_names(&self) -> Option<&persistent_naming::WorthQueryPersistentNameLayout> {
         self.persistent_names.as_ref()

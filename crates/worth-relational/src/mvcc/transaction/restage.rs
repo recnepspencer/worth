@@ -28,7 +28,7 @@ impl BranchBoundRelationalTransaction {
                 "restaging requires an ordinary body without direct transaction reads",
             ));
         }
-        self.admit_materialization_batch(&batch).map_err(staging)?;
+        self.admit_batch_authority(&batch).map_err(staging)?;
         let mut overlay = DetachedRelationalTransactionOverlay::default();
         let footprint = RelationalTransactionFootprint::for_basis(self.basis());
         let (index, footprint) = overlay

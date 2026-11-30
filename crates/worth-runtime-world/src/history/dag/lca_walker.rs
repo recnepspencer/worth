@@ -97,7 +97,7 @@ dag_fn! {
 
 dag_fn! {
     /// List both parents of `newest`, or name the one that is not retained.
-    fn note_parents[<H: RetainedHistory>](
+    pub(super) fn note_parents[<H: RetainedHistory>](
         history: &H, rest: Vec<FrontierCommit>, newest: FrontierCommit,
     ) -> (listed_parents: Result<Vec<FrontierCommit>, WalkDenial>);
     requires {
@@ -139,12 +139,12 @@ dag_fn! {
 
 dag_fn! {
     /// List the two commits the walk starts from.
-    fn begin[<H: RetainedHistory>](history: &H, target: u64, source: u64)
+    pub(super) fn begin[<H: RetainedHistory>](history: &H, target: u64, source: u64)
         -> (begun: Result<Vec<FrontierCommit>, WalkDenial>);
     ensures {
         match begun {
             Ok(frontier) => walking(history, target, source, frontier@, Seq::<u64>::empty())
-                && from_an_end(frontier@),
+                && from_an_end(frontier@) && listed(frontier@, target),
             Err(WalkDenial::HistoryUnavailable { missing }) =>
                 unavailable(history, target, source, missing),
             Err(_) => false,
@@ -192,6 +192,7 @@ dag_fn! {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    #[verifier::spinoff_prover]
     proof fn lemma_begun<H: RetainedHistory>(
         h: &H, target: u64, source: u64,
         empty: Seq<FrontierCommit>, one: Seq<FrontierCommit>, both: Seq<FrontierCommit>,
@@ -379,7 +380,7 @@ dag_loop_fn! {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    proof fn lemma_newest_is_reached<H: RetainedHistory>(
+    pub proof fn lemma_newest_is_reached<H: RetainedHistory>(
         h: &H, target: u64, source: u64,
         frontier: Seq<FrontierCommit>, found: Seq<u64>, behind: u64,
     )

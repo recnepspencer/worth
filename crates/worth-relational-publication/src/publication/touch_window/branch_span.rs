@@ -1,8 +1,10 @@
 //! Whether the commits between two positions of one branch touched anything a
 //! reader depends on. Parent links are followed rather than stream positions,
 //! so a fork's commits are judged on the fork's own history.
+use super::span_touches::CommitSpanRead;
 use super::{CommitTouchFeed, Denial};
 use contracts::history::data::coordinates::CommitId;
+use std::ops::ControlFlow;
 use worth_execution::{ExecutionRequest, MapKernelContext, MapKernelStop, WorkCeilingDenial};
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::RelationalDescriptiveTouch;
 use worth_relational_contracts::internal_port as contracts;
@@ -26,6 +28,14 @@ pub enum CommitTouchSpanVerdict {
     Touched,
     /// Part of the span is missing, inexact, merged or beyond the bound. It
     /// proves nothing, so a caller treats it as touched.
+    Unretained,
+}
+
+/// How following a span ended.
+pub(super) enum SpanStep {
+    /// Every commit of the span was visited.
+    Exhausted,
+    Stopped,
     Unretained,
 }
 
@@ -61,33 +71,65 @@ impl CommitTouchFeed<'_> {
         context: &mut MapKernelContext<'_, '_>,
         span: CommitTouchSpan<'_>,
     ) -> Result<CommitTouchSpanVerdict, Denial> {
-        use CommitTouchSpanVerdict as Verdict;
-        let mut current = span.through;
-        for _ in 0..span.maximum_commits {
+        let step = self.follow_span(
+            execution,
+            context,
+            (span.after, span.through),
+            span.maximum_commits,
+            &mut |read| match read.touches.iter().any(span.intersects) {
+                true => ControlFlow::Break(()),
+                false => ControlFlow::Continue(()),
+            },
+        )?;
+        Ok(match step {
+            SpanStep::Exhausted => CommitTouchSpanVerdict::Untouched,
+            SpanStep::Stopped => CommitTouchSpanVerdict::Touched,
+            SpanStep::Unretained => CommitTouchSpanVerdict::Unretained,
+        })
+    }
+
+    /// Follow parent links from the newest commit of `(after, through]` until
+    /// `visit` stops the walk, the span is exhausted, or part of it is not
+    /// retained exactly.
+    pub(super) fn follow_span(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        context: &mut MapKernelContext<'_, '_>,
+        (after, through): (CommitId, CommitId),
+        maximum_commits: usize,
+        visit: &mut dyn FnMut(CommitSpanRead<'_>) -> ControlFlow<()>,
+    ) -> Result<SpanStep, Denial> {
+        let mut current = through;
+        for _ in 0..maximum_commits {
             context.checkpoint(1).map_err(WorkCeilingDenial::Stopped)?;
             let envelope = match self.history.demand_commit_envelope(execution, current) {
                 Ok(Some(envelope)) => envelope,
                 // History that cannot be read back is history that was not retained.
-                Ok(None) | Err(Denial::StorageUnavailable(_)) => return Ok(Verdict::Unretained),
+                Ok(None) | Err(Denial::StorageUnavailable(_)) => return Ok(SpanStep::Unretained),
                 Err(cause) => return Err(cause),
             };
             let Some(touches) = envelope.descriptive_touches().exact_touches() else {
-                return Ok(Verdict::Unretained);
+                return Ok(SpanStep::Unretained);
             };
             context
                 .checkpoint(touches.len() as u64)
                 .map_err(WorkCeilingDenial::Stopped)?;
-            if touches.iter().any(span.intersects) {
-                return Ok(Verdict::Touched);
+            let read = CommitSpanRead {
+                commit: current,
+                touches,
+                publishes_derived_output: envelope.publishes_derived_output(),
+            };
+            if visit(read).is_break() {
+                return Ok(SpanStep::Stopped);
             }
             let [parent] = envelope.commit.parents.as_slice() else {
-                return Ok(Verdict::Unretained);
+                return Ok(SpanStep::Unretained);
             };
-            if *parent == span.after {
-                return Ok(Verdict::Untouched);
+            if *parent == after {
+                return Ok(SpanStep::Exhausted);
             }
             current = *parent;
         }
-        Ok(Verdict::Unretained)
+        Ok(SpanStep::Unretained)
     }
 }

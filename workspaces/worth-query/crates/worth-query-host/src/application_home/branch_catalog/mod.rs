@@ -29,6 +29,7 @@ mod authorization;
 mod catalog;
 mod decision;
 mod denial;
+mod merge;
 mod name;
 mod protection;
 mod reference;
@@ -37,9 +38,23 @@ mod tags;
 pub use authorization::{BranchAbility, BranchAuthorization};
 pub use catalog::{BranchEntry, BranchPage};
 pub use denial::BranchDenial;
+pub use merge::MergeOutcome;
 pub use name::{BranchName, ProductRevision};
 pub use reference::{RefSpec, ResolvedRef};
 pub use tags::FrontierTagging;
+pub use worth_query_execution::facade::branch_merge::{
+    ComparatorVerdict, ConcurrentRule, CustomPolicyLaws,
+    WorthQueryBranchMergeDenial as MergeDenial, WorthQueryComparedValues as ComparedValues,
+    WorthQueryConflictKind as ConflictKind, WorthQueryConflictSubject as ConflictSubject,
+    WorthQueryCustomPolicyIdentity as CustomPolicyIdentity, WorthQueryDiffCursor as DiffCursor,
+    WorthQueryDiffPage as DiffPage, WorthQueryMergeComparator as MergeComparator,
+    WorthQueryMergeConflict as MergeConflict, WorthQueryMergePolicies as MergePolicies,
+    WorthQueryMergePreview as MergePreview, WorthQueryMergedColumn as MergedColumn,
+    WorthQueryMergedEntity as MergedEntity, WorthQueryPreviewOutcome as PreviewOutcome,
+    WorthQueryRecordChange as RecordChange, WorthQuerySemanticChange as SemanticChange,
+    WorthQuerySemanticDiff as SemanticDiff, WorthQuerySetDiscipline as SetDiscipline,
+    WorthQueryViolatedRule as ViolatedRule,
+};
 pub use worth_runtime_world::facade::{
     BranchProtection, BranchProtectionDenial, BranchProtectionState, FrontierTag, HomeFrontierId,
     TagName,

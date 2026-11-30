@@ -344,7 +344,7 @@ pub proof fn lemma_step<H: RetainedHistory>(
 }
 
 /// A common ancestor passed after a step was the commit read, or passed before.
-proof fn lemma_passed_before<H: RetainedHistory>(
+pub proof fn lemma_passed_before<H: RetainedHistory>(
     h: &H, target: u64, source: u64, frontier: Seq<FrontierCommit>, found: Seq<u64>,
     after: Seq<FrontierCommit>, c: u64,
 )

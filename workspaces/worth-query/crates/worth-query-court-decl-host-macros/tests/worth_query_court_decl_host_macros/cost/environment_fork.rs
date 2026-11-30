@@ -44,7 +44,8 @@ impl AllocationTracker for ForkAllocations {
     }
 }
 
-fn measure(body: impl FnOnce()) -> (usize, usize) {
+/// What `body` allocates on this thread: calls and bytes.
+pub(crate) fn measure(body: impl FnOnce()) -> (usize, usize) {
     INSTALL.call_once(|| {
         AllocationRegistry::set_global_tracker(ForkAllocations).unwrap();
         AllocationRegistry::enable_tracking();

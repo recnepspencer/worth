@@ -171,6 +171,102 @@
     {
       "name": "SemanticGit.ParentOrder.second_parent_refused",
       "type": "SemanticGit.CommitDag.Reaches SemanticGit.ParentOrder.merged 4 3 ∧ SemanticGit.ParentOrder.check (SemanticGit.CommitDag.read SemanticGit.ParentOrder.merged fun (x : Nat) => true) 3 4 9 = Except.ok SemanticGit.ParentOrder.Forward.notFirstParent ∧ SemanticGit.ParentOrder.check (SemanticGit.CommitDag.read SemanticGit.ParentOrder.merged fun (x : Nat) => true) 2 4 9 = Except.ok SemanticGit.ParentOrder.Forward.fastForward ∧ SemanticGit.ParentOrder.check (SemanticGit.CommitDag.read SemanticGit.ParentOrder.merged fun (x : Nat) => true) 1 5 9 = Except.ok SemanticGit.ParentOrder.Forward.fastForward ∧ SemanticGit.ParentOrder.check (SemanticGit.CommitDag.read SemanticGit.ParentOrder.merged fun (x : Nat) => true) 4 4 0 = Except.ok SemanticGit.ParentOrder.Forward.same ∧ SemanticGit.ParentOrder.check (SemanticGit.CommitDag.read SemanticGit.ParentOrder.merged fun (c : Nat) => c != 2) 1 4 9 = Except.error (SemanticGit.ParentOrder.Refusal.historyUnavailable 2) ∧ SemanticGit.ParentOrder.check (SemanticGit.CommitDag.read SemanticGit.ParentOrder.merged fun (x : Nat) => true) 1 5 1 = Except.error SemanticGit.ParentOrder.Refusal.walkBudgetExhausted"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.counter_delta_conservation",
+      "type": "∀ {base least greatest merged : Int} {t s : List SemanticGit.MergeAlgebra.Event}, SemanticGit.MergeAlgebra.reconcileCounter base t s least greatest = Except.ok merged → merged + SemanticGit.MergeAlgebra.shared t s = base + SemanticGit.MergeAlgebra.total t + SemanticGit.MergeAlgebra.total s ∧ least ≤ merged ∧ merged ≤ greatest"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.merged_from_values",
+      "type": "∀ {base least greatest merged tv sv : Int} {t s : List SemanticGit.MergeAlgebra.Event}, SemanticGit.MergeAlgebra.accountsFor base t tv = Bool.true → SemanticGit.MergeAlgebra.accountsFor base s sv = Bool.true → SemanticGit.MergeAlgebra.reconcileCounter base t s least greatest = Except.ok merged → merged = tv + sv - base - SemanticGit.MergeAlgebra.shared t s"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.independent_events_all_count",
+      "type": "∀ {base least greatest merged : Int} {t s : List SemanticGit.MergeAlgebra.Event}, (∀ (a : SemanticGit.MergeAlgebra.Event), a ∈ t → ∀ (b : SemanticGit.MergeAlgebra.Event), b ∈ s → a.event ≠ b.event) → SemanticGit.MergeAlgebra.reconcileCounter base t s least greatest = Except.ok merged → merged = base + SemanticGit.MergeAlgebra.total t + SemanticGit.MergeAlgebra.total s"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.union_symmetric",
+      "type": "∀ (t s : List SemanticGit.MergeAlgebra.Event), SemanticGit.MergeAlgebra.union t s = SemanticGit.MergeAlgebra.union s t"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.counter_symmetric",
+      "type": "∀ (base : Int) (t s : List SemanticGit.MergeAlgebra.Event) (least greatest : Int), SemanticGit.MergeAlgebra.reconcileCounter base t s least greatest = SemanticGit.MergeAlgebra.reconcileCounter base s t least greatest"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.counter_one_sided",
+      "type": "∀ {base least greatest merged value : Int} {s : List SemanticGit.MergeAlgebra.Event}, SemanticGit.MergeAlgebra.accountsFor base s value = Bool.true → SemanticGit.MergeAlgebra.reconcileCounter base [] s least greatest = Except.ok merged → merged = value"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.horizon_fold_conserves",
+      "type": "∀ (base value : Int) (kept pruned : List SemanticGit.MergeAlgebra.Event), SemanticGit.MergeAlgebra.accountsFor base (kept ++ pruned) value = SemanticGit.MergeAlgebra.accountsFor (base + SemanticGit.MergeAlgebra.total pruned) kept value"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.equal_values_do_not_coalesce",
+      "type": "SemanticGit.MergeAlgebra.reconcileCounter 100 [{ event := 1, weight := -20 }] [{ event := 2, weight := -20 }] (-1000) 1000 = Except.ok 60 ∧ SemanticGit.MergeAlgebra.reconcileCounter 100 [{ event := 1, weight := -20 }] [{ event := 1, weight := -20 }] (-1000) 1000 = Except.ok 80 ∧ SemanticGit.MergeAlgebra.reconcileCounter 100 [{ event := 1, weight := -80 }] [{ event := 2, weight := -80 }] (-1000) 1000 = Except.ok (-60) ∧ SemanticGit.MergeAlgebra.reconcileCounter 100 [{ event := 1, weight := -80 }] [{ event := 2, weight := -80 }] 0 1000 = Except.error SemanticGit.MergeAlgebra.CounterDenial.outOfRange ∧ SemanticGit.MergeAlgebra.reconcileCounter 100 [{ event := 1, weight := -80 }] [{ event := 1, weight := -20 }] 0 1000 = Except.error SemanticGit.MergeAlgebra.CounterDenial.foreignEvents ∧ SemanticGit.MergeAlgebra.reconcileCounter 0 [{ event := 3, weight := 1 }, { event := 2, weight := -1 }, { event := 1, weight := 170141183460469231731687303715884105727 }] [] (-1) 1 = Except.error SemanticGit.MergeAlgebra.CounterDenial.outOfRange"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.union_conserves",
+      "type": "∀ (t s : List SemanticGit.MergeAlgebra.Event) (sum : Int), SemanticGit.MergeAlgebra.Ledger t → SemanticGit.MergeAlgebra.Ledger s → SemanticGit.MergeAlgebra.union t s = Option.some sum → sum + SemanticGit.MergeAlgebra.shared t s = SemanticGit.MergeAlgebra.total t + SemanticGit.MergeAlgebra.total s"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.member_symmetric",
+      "type": "∀ (tags : List SemanticGit.MergeAlgebra.Tag) (rule : SemanticGit.MergeAlgebra.Rule), SemanticGit.MergeAlgebra.reconcileMember (List.map SemanticGit.MergeAlgebra.Tag.exchanged tags) rule = SemanticGit.MergeAlgebra.reconcileMember tags rule"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.union_only_symmetric",
+      "type": "∀ (tags : List SemanticGit.MergeAlgebra.Tag), SemanticGit.MergeAlgebra.admitUnionOnly (List.map SemanticGit.MergeAlgebra.Tag.exchanged tags) = SemanticGit.MergeAlgebra.admitUnionOnly tags"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.member_one_sided",
+      "type": "∀ {tags : List SemanticGit.MergeAlgebra.Tag}, SemanticGit.MergeAlgebra.TargetIdle tags → ∀ (rule : SemanticGit.MergeAlgebra.Rule), SemanticGit.MergeAlgebra.reconcileMember tags rule = Option.some (List.map (fun (x : SemanticGit.MergeAlgebra.Tag) => x.tag) (List.filter (fun (x : SemanticGit.MergeAlgebra.Tag) => x.source) tags))"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.union_only_one_sided",
+      "type": "∀ {tags : List SemanticGit.MergeAlgebra.Tag}, SemanticGit.MergeAlgebra.TargetIdle tags → ∀ {live : List Nat}, SemanticGit.MergeAlgebra.admitUnionOnly tags = Option.some live → live = List.map (fun (x : SemanticGit.MergeAlgebra.Tag) => x.tag) (List.filter (fun (x : SemanticGit.MergeAlgebra.Tag) => x.source) tags)"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.causal_readd_stands",
+      "type": "SemanticGit.MergeAlgebra.reconcileMember [{ tag := 1, base := Bool.true, target := Bool.false, source := Bool.true }, { tag := 2, base := Bool.false, target := Bool.true, source := Bool.false }] SemanticGit.MergeAlgebra.Rule.conflict = Option.some [2] ∧ SemanticGit.MergeAlgebra.reconcileMember [{ tag := 2, base := Bool.false, target := Bool.true, source := Bool.false }] SemanticGit.MergeAlgebra.Rule.removeWins = Option.some [2] ∧ SemanticGit.MergeAlgebra.reconcileMember [{ tag := 1, base := Bool.true, target := Bool.false, source := Bool.false }, { tag := 2, base := Bool.false, target := Bool.true, source := Bool.false }] SemanticGit.MergeAlgebra.Rule.conflict = Option.none ∧ SemanticGit.MergeAlgebra.reconcileMember [{ tag := 1, base := Bool.true, target := Bool.false, source := Bool.false }, { tag := 2, base := Bool.false, target := Bool.true, source := Bool.false }] SemanticGit.MergeAlgebra.Rule.addWins = Option.some [2] ∧ SemanticGit.MergeAlgebra.reconcileMember [{ tag := 1, base := Bool.true, target := Bool.false, source := Bool.false }, { tag := 2, base := Bool.false, target := Bool.true, source := Bool.false }] SemanticGit.MergeAlgebra.Rule.removeWins = Option.some []"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.race_conflicts_by_default",
+      "type": "∀ {tags : List SemanticGit.MergeAlgebra.Tag}, (SemanticGit.MergeAlgebra.targetRaced tags || SemanticGit.MergeAlgebra.sourceRaced tags) = Bool.true → SemanticGit.MergeAlgebra.reconcileMember tags SemanticGit.MergeAlgebra.Rule.conflict = Option.none"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.removal_forbidden_iff",
+      "type": "∀ (tags : List SemanticGit.MergeAlgebra.Tag), SemanticGit.MergeAlgebra.admitUnionOnly tags = Option.none ↔ ∃ (p : SemanticGit.MergeAlgebra.Tag), p ∈ tags ∧ (p.removedByTarget = Bool.true ∨ p.removedBySource = Bool.true)"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.one_sided_change_preserved",
+      "type": "∀ (f : SemanticGit.MergeAlgebra.Sides) (policy : SemanticGit.MergeAlgebra.Policy), policy = SemanticGit.MergeAlgebra.Policy.failOnConflict ∨ policy = SemanticGit.MergeAlgebra.Policy.custom SemanticGit.MergeAlgebra.Laws.symmetric → (f.target = f.base → SemanticGit.MergeAlgebra.effective f (SemanticGit.MergeAlgebra.reconcileField f policy) = SemanticGit.MergeAlgebra.Effective.value f.source) ∧ (f.source = f.base → SemanticGit.MergeAlgebra.effective f (SemanticGit.MergeAlgebra.reconcileField f policy) = SemanticGit.MergeAlgebra.Effective.value f.target)"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.one_sided_delta_preserved",
+      "type": "∀ (f : SemanticGit.MergeAlgebra.Sides), (∀ (value : Int), f.targetEvents = [] → SemanticGit.MergeAlgebra.accountsFor f.baseCount f.sourceEvents value = Bool.true → ∀ (merged : Int), SemanticGit.MergeAlgebra.reconcileField f SemanticGit.MergeAlgebra.Policy.monotonicCounter = SemanticGit.MergeAlgebra.Outcome.count merged → merged = value) ∧ (SemanticGit.MergeAlgebra.TargetIdle f.tags → ∀ (rule : SemanticGit.MergeAlgebra.Rule), SemanticGit.MergeAlgebra.reconcileField f (SemanticGit.MergeAlgebra.Policy.tombstonedSet rule) = SemanticGit.MergeAlgebra.Outcome.members (List.map (fun (x : SemanticGit.MergeAlgebra.Tag) => x.tag) (List.filter (fun (x : SemanticGit.MergeAlgebra.Tag) => x.source) f.tags))) ∧ (SemanticGit.MergeAlgebra.TargetIdle f.tags → ∀ (live : List Nat), SemanticGit.MergeAlgebra.reconcileField f SemanticGit.MergeAlgebra.Policy.unionOnlySet = SemanticGit.MergeAlgebra.Outcome.members live → live = List.map (fun (x : SemanticGit.MergeAlgebra.Tag) => x.tag) (List.filter (fun (x : SemanticGit.MergeAlgebra.Tag) => x.source) f.tags))"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.no_silent_resolution",
+      "type": "∀ (f : SemanticGit.MergeAlgebra.Sides), (f.target ≠ f.base → f.source ≠ f.base → f.target ≠ f.source → SemanticGit.MergeAlgebra.reconcileField f SemanticGit.MergeAlgebra.Policy.failOnConflict = SemanticGit.MergeAlgebra.Outcome.bothModified) ∧ ((SemanticGit.MergeAlgebra.targetRaced f.tags || SemanticGit.MergeAlgebra.sourceRaced f.tags) = Bool.true → SemanticGit.MergeAlgebra.reconcileField f (SemanticGit.MergeAlgebra.Policy.tombstonedSet SemanticGit.MergeAlgebra.Rule.conflict) = SemanticGit.MergeAlgebra.Outcome.concurrentAddRemove) ∧ ((∃ (p : SemanticGit.MergeAlgebra.Tag), p ∈ f.tags ∧ (p.removedByTarget = Bool.true ∨ p.removedBySource = Bool.true)) → SemanticGit.MergeAlgebra.reconcileField f SemanticGit.MergeAlgebra.Policy.unionOnlySet = SemanticGit.MergeAlgebra.Outcome.setRemovalForbidden) ∧ ∀ (merged : Int), SemanticGit.MergeAlgebra.reconcileField f SemanticGit.MergeAlgebra.Policy.monotonicCounter = SemanticGit.MergeAlgebra.Outcome.count merged → merged + SemanticGit.MergeAlgebra.shared f.targetEvents f.sourceEvents = f.baseCount + SemanticGit.MergeAlgebra.total f.targetEvents + SemanticGit.MergeAlgebra.total f.sourceEvents"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.conditional_symmetry",
+      "type": "∀ (f : SemanticGit.MergeAlgebra.Sides) (policy : SemanticGit.MergeAlgebra.Policy), policy ≠ SemanticGit.MergeAlgebra.Policy.custom SemanticGit.MergeAlgebra.Laws.targetBiased → SemanticGit.MergeAlgebra.effective f.exchanged (SemanticGit.MergeAlgebra.reconcileField f.exchanged policy) = SemanticGit.MergeAlgebra.effective f (SemanticGit.MergeAlgebra.reconcileField f policy)"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.target_bias_is_not_symmetric",
+      "type": "∃ (f : SemanticGit.MergeAlgebra.Sides), SemanticGit.MergeAlgebra.effective f.exchanged (SemanticGit.MergeAlgebra.reconcileField f.exchanged (SemanticGit.MergeAlgebra.Policy.custom SemanticGit.MergeAlgebra.Laws.targetBiased)) ≠ SemanticGit.MergeAlgebra.effective f (SemanticGit.MergeAlgebra.reconcileField f (SemanticGit.MergeAlgebra.Policy.custom SemanticGit.MergeAlgebra.Laws.targetBiased))"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.all_bases_agree",
+      "type": "∀ (outcomes : List SemanticGit.MergeAlgebra.Outcome), SemanticGit.MergeAlgebra.checkAllBasesAgree outcomes = Bool.true ↔ outcomes ≠ [] ∧ ∀ (a : SemanticGit.MergeAlgebra.Outcome), a ∈ outcomes → ∀ (b : SemanticGit.MergeAlgebra.Outcome), b ∈ outcomes → a = b"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.bases_agree_in_any_order",
+      "type": "∀ {a b : List SemanticGit.MergeAlgebra.Outcome}, a.Perm b → SemanticGit.MergeAlgebra.checkAllBasesAgree a = SemanticGit.MergeAlgebra.checkAllBasesAgree b"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.parted_bases_are_not_resolved",
+      "type": "SemanticGit.MergeAlgebra.checkAllBasesAgree [SemanticGit.MergeAlgebra.reconcileField (SemanticGit.MergeAlgebra.parted 1) SemanticGit.MergeAlgebra.Policy.failOnConflict, SemanticGit.MergeAlgebra.reconcileField (SemanticGit.MergeAlgebra.parted 2) SemanticGit.MergeAlgebra.Policy.failOnConflict] = Bool.false"
     }
   ]
 }

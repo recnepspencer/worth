@@ -35,7 +35,7 @@ retains the owner and offers `retry(policy)`. See [Use an Application Home](appl
 | Handle | Tasks and entry points | Guide |
 | --- | --- | --- |
 | `session.batch()` | Apply a typed `edit_envelope(..)` or use `runtime_stages(..)` when several declared mutations need one advancement, or `ordered_runtime_stages(..)` when they must run in the authored order. Resolve an original retry with `resolve_idempotency(..)`. | [Execute through the program](build-an-application.md#53-execute-through-the-program), [required outputs](build-an-application.md#54-mutations-with-required-outputs) |
-| `session.branches()` | Fork the whole Home with `fork_environment(ForkSpec::sandbox(..))` or `ForkSpec::live(..)`, reopen a fork with `open_fork(..)` or `open_dry_run(..)`, and end leases with `maintain_forks()`. A sandbox has `captured_outbound(..)`, its own `clock()` and `into_dry_run(..)`. Cut a named branch with `create_branch(..)`, page them with `list_branches(..)`, and end one with `delete_branch(..)`. Bind a Home frontier to an immutable name with `tag_frontier(..)`, and read a branch, tag or disclosed commit with `resolve_ref(..)`. Protect a branch with `set_protection(..)` and advance the serving one with `fast_forward(..)`. | [Environment forks](../workspaces/worth-query/docs/foundations/environment-forks.md), [named branches and tags](../workspaces/worth-query/docs/foundations/branches-and-previews.md#named-branches-tags-and-protection) |
+| `session.branches()` | Fork the whole Home with `fork_environment(ForkSpec::sandbox(..))` or `ForkSpec::live(..)`, reopen a fork with `open_fork(..)` or `open_dry_run(..)`, and end leases with `maintain_forks()`. A sandbox has `captured_outbound(..)`, its own `clock()` and `into_dry_run(..)`. Cut a named branch with `create_branch(..)`, page them with `list_branches(..)`, and end one with `delete_branch(..)`. Bind a Home frontier to an immutable name with `tag_frontier(..)`, and read a branch, tag or disclosed commit with `resolve_ref(..)`. Protect a branch with `set_protection(..)` and advance the serving one with `fast_forward(..)`. Read what changed between two references with `diff(..)`, see what a merge would do with `preview_merge(..)`, and merge one branch into another with `merge(..)`. | [Environment forks](../workspaces/worth-query/docs/foundations/environment-forks.md), [named branches and tags](../workspaces/worth-query/docs/foundations/branches-and-previews.md#named-branches-tags-and-protection), [diff and merge](../workspaces/worth-query/docs/foundations/branches-and-previews.md#diff-and-merge) |
 | `session.workspace()` | Use `begin_gesture(..)` to edit on an isolated branch and `unsettled_gestures()` to list unsettled forks. Use `gesture.run_refreshing::<Family, _>(edited, edit)` to refresh downstream features before adoption. Cancel a borrowed gesture or pass its completed preview to `home.branches().adopt_preview(..)`. Use `owned.begin_gesture(..)` for a gesture that can outlive the call. Owned adoption requires a current parent head and attempts to close the superseded branch. Use `owned_gesture.subscribe_preview(query)` for a live view of the fork. It detaches when the gesture adopts, cancels or drops, and then refuses with `PreviewClosed`. | [History gestures](history-gesture-groups.md), [retained preview custody](build-an-application.md#56-retain-preview-custody-across-refusal), [downstream refresh](build-an-application.md#refresh-the-features-downstream-of-an-edit) |
 | `session.into_owned()` | Keep a desktop session alongside its Home and lend the full Session API with `with_session(..)` for workspace, preview, subscription and governed preview comparison calls. | [Application Home](application-home.md) |
 | `session.graph()` | Follow a disclosed self-relation with `walk(..)`, `closure(..)` or `reaches(..)`. Use the admitted walk's bound and disclosure contract. | [Invariant walks](../workspaces/worth-query/docs/foundations/invariant-walks.md) |
@@ -135,11 +135,16 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
 
 ### Branch merge limits
 
-- World records a merge publication from an observation with
-  `ProductBranchObservation::merging(..)`, and answers merge bases with
-  `merge_bases(..)`. A Session operation that reconciles two branches' data is a
-  later phase. `fast_forward(..)` is the only Session operation that brings one
-  branch's commits to another.
+- A merge is refused while it conflicts. Resolving a conflict, and proposing a
+  merge for someone else to approve, are later phases.
+- A diff and a merge cover the whole product, so `diff(..)` and
+  `preview_merge(..)` need the read and merge abilities of the whole product.
+  Disclosing part of one is a later phase.
+- A schema that declares persistent names is refused with
+  `NamingMergeNotYetAdmitted`, and a side that published derived output with
+  `DerivedOutputMergeNotYetAdmitted`. Both branches run one program.
+- `merge(..)` always records a merge commit. `fast_forward(..)` is the operation
+  that moves the serving branch without one.
 - Nothing issues a review packet yet, so a branch that requires one through
   `require_bound_review_packet()` takes no merge.
 - A tag and a protected branch's rules are recorded with the Home. On a Memory

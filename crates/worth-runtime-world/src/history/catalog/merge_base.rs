@@ -114,15 +114,20 @@ crate::denial_report::world_denial_report!(CompositeMergeBaseDenial, "merge_base
 
 /// The catalog's answer to a walk. Generations were fixed when each commit was
 /// recorded, always above both parents', so the walk's order is the history's.
-struct CatalogView<'state>(&'state CompositeHistoryCatalogState);
+/// Retirement hands the root to a retired base's only child, so every retained
+/// commit descends from the root and no walk needs what lay behind it.
+pub(super) struct CatalogView<'state>(pub(super) &'state CompositeHistoryCatalogState);
 
 impl RetainedHistory for CatalogView<'_> {
     fn read(&self, commit: u64) -> Option<RetainedCommit> {
         let entry = self.0.entries.get(self.0.by_ordinal.get(&commit)?)?.get()?;
         let commit = entry.commit();
+        let is_root = self.0.root.as_ref() == Some(commit.identity());
         Some(RetainedCommit {
             generation: commit.generation(),
-            mainline: effective_parent(self.0, commit).map(|(parent, _)| parent.ordinal()),
+            mainline: effective_parent(self.0, commit)
+                .filter(|_| !is_root)
+                .map(|(parent, _)| parent.ordinal()),
             source: commit
                 .parent()
                 .merged_source()
@@ -190,7 +195,7 @@ impl CompositeHistoryCatalog {
         })
     }
 
-    fn admit_walk(
+    pub(super) fn admit_walk(
         &self,
         execution: &ExecutionRequest<'_, '_>,
         target: &CompositeCommitIdentity,

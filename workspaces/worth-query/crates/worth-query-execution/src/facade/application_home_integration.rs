@@ -66,6 +66,9 @@ pub use crate::domain_computation::primary_graph::home_environments::{
 pub use crate::domain_computation::primary_graph::home_world_management::{
     fork_home_retained_branch, home_world_ports, WorthQueryRetainedBranchForkDenial,
 };
+pub use crate::domain_computation::primary_graph::product_operation::branch_merge::{
+    diff_commits, merge_branch, preview_branch_merge,
+};
 pub use crate::domain_computation::primary_graph::product_operation::{
     fast_forward_product_root, WorthQueryRootFastForwardDenial,
 };

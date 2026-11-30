@@ -1320,6 +1320,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "worth-merge-algebra"
+version = "0.1.0"
+
+[[package]]
 name = "worth-proof"
 version = "0.1.0"
 
@@ -1356,6 +1360,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-merge-algebra",
  "worth-proof",
  "worth-query-admission",
  "worth-query-declaration",

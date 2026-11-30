@@ -90,6 +90,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         self.authorization.require(ability, &request, self.phase)
     }
 
+    pub(super) const fn scope(
+        &self,
+    ) -> &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope {
+        self.scope
+    }
+
     pub(super) fn branch_port(&self) -> RuntimeWorldBranchPort {
         home_world_ports(self.graph).branch_port()
     }
@@ -118,7 +124,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         // Asked again of the observation the decision is bound to, so a grant
         // revoked since the operation began authorizes nothing.
         match kind {
-            ReferenceMoveKind::FastForward => {
+            ReferenceMoveKind::FastForward | ReferenceMoveKind::Merge => {
                 self.require_on(authority, BranchAbility::Merge)?;
             }
             ReferenceMoveKind::Retire => {
@@ -127,7 +133,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             ReferenceMoveKind::Administer => {
                 self.require_on(authority, BranchAbility::AdministerBranchProtection)?;
             }
-            ReferenceMoveKind::Write | ReferenceMoveKind::Merge => {}
+            ReferenceMoveKind::Write => {}
         }
         let abilities = ReferenceMoveAbilities {
             merge: self.holds(authority, BranchAbility::Merge)?,

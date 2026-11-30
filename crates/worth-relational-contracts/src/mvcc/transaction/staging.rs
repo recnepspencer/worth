@@ -4,11 +4,20 @@ pub enum RelationalTransactionStagingDenial {
     AllocationDenied(worth_execution::ExecutionAllocationDenial),
     CardinalityOverflow,
     SymbolIdentityExhausted,
-    InputDirectoryAllocationDenied { requested_batches: usize },
-    SavepointCapacityExhausted { maximum_savepoints: usize },
+    InputDirectoryAllocationDenied {
+        requested_batches: usize,
+    },
+    SavepointCapacityExhausted {
+        maximum_savepoints: usize,
+    },
     SavepointIdentityExhausted,
     MaterializationAuthorityRequired,
     MaterializationModeMismatch,
+    /// Only a transaction whose intent carries identities may create a record
+    /// under one another branch was issued.
+    CarriedIdentityAuthorityRequired {
+        record: crate::transactions::data::primitives::RecordRef,
+    },
 }
 
 impl From<worth_execution::ExecutionAllocationDenial> for RelationalTransactionStagingDenial {
@@ -56,6 +65,11 @@ impl RelationalTransactionStagingDenialOwnerPort for RelationalTransactionStagin
             }
             Self::MaterializationModeMismatch => {
                 crate::transactions::data::outcomes::conflict_class::ConflictClass::MaterializationModeMismatch
+            }
+            Self::CarriedIdentityAuthorityRequired { record } => {
+                crate::transactions::data::outcomes::conflict_class::ConflictClass::RecordAllocationDenied {
+                    denial: crate::transactions::data::outcomes::conflict_class::record_allocation_denial::RecordAllocationDenial::LiveAllocationUnknown { record },
+                }
             }
         };
         crate::transactions::data::outcomes::commit_conflict::CommitConflict::new(class)

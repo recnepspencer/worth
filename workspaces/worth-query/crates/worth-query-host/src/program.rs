@@ -48,6 +48,12 @@ pub trait InstallableProgram: ApplicationProgramDefinition<Self::Schema> {
     ) -> Option<crate::application_home::branch_catalog::BranchAuthorization<Self::Schema>> {
         None
     }
+
+    /// How each column and relation merges. Those a program does not name fail
+    /// on conflict.
+    fn merge_policies() -> crate::application_home::branch_catalog::MergePolicies<Self::Schema> {
+        crate::application_home::branch_catalog::MergePolicies::new()
+    }
 }
 
 pub struct Home<Program: InstallableProgram> {

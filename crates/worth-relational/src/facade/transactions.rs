@@ -9,6 +9,7 @@ pub use crate::transactions::data::{
     RelationalInvariantMetadataMeaning, RelationalInvariantProofScopeMeaning,
 };
 
+pub use crate::aspect_wire::encode_aspect_value as canonical_aspect_value_bytes;
 pub use crate::execution::RelationalExecutionDenialCause;
 
 pub use crate::authority::commit::pipeline::RelationalCommitPhaseBackingForTest;

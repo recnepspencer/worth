@@ -9,6 +9,7 @@
 
 #[macro_use]
 mod macros;
+mod exclusive;
 mod first_parent;
 mod frontier;
 mod lca_walker;
@@ -20,6 +21,7 @@ mod walk_lemmas;
 #[cfg(verus_keep_ghost)]
 mod walk_settlement;
 
+pub use exclusive::{exclusive_commits, ExclusiveCommits};
 pub use first_parent::{FirstParentFastForward, FirstParentRelation};
 pub use lca_walker::{maximal_common_ancestors, MergeBases};
 pub use merge_parents::{admit_merge, successor_generation, MergeClaim, MergeParentsDenial};

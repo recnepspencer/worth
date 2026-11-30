@@ -7,9 +7,9 @@ use worth_query_execution::facade::{
     },
     product::WorthQueryProductBranch,
 };
-use worth_runtime_world::facade::{FrontierTag, TagName};
+use worth_runtime_world::facade::{FrontierTag, ProductBranchObservation, TagName};
 
-use super::decision::operate;
+use super::decision::{operate, BranchOperation};
 use super::{tagged_branch, BranchAbility, BranchDenial, BranchName, ProductRevision};
 use crate::application_home::environment_fork::SessionBranches;
 use crate::program::InstallableProgram;
@@ -56,23 +56,37 @@ impl ResolvedRef {
     }
 }
 
+impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
+    /// The commit a reference names now.
+    pub(super) fn observe_ref(
+        &self,
+        spec: &RefSpec,
+    ) -> Result<ProductBranchObservation, BranchDenial> {
+        let (graph, execution) = (self.graph, self.execution);
+        match spec {
+            RefSpec::Branch(name) => {
+                let occurrence = self
+                    .installed(name.as_str())?
+                    .ok_or(BranchDenial::NotFound)?;
+                self.observe(home_product_branch(occurrence))
+            }
+            RefSpec::Tag(name) => self.observe(tagged_branch(graph, execution, name)?),
+            RefSpec::History(reference) => {
+                let branch = self.session.branch();
+                Ok(resolve_history_reference(
+                    graph, execution, branch, *reference,
+                )?)
+            }
+        }
+    }
+}
+
 impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     pub fn resolve_ref(&self, spec: &RefSpec) -> Result<ResolvedRef, BranchDenial> {
         operate(self.session, |operation| {
             operation.require(BranchAbility::ReadBranches)?;
             let (graph, execution) = (operation.graph, operation.execution);
-            let observed = match spec {
-                RefSpec::Branch(name) => {
-                    let occurrence = operation
-                        .installed(name.as_str())?
-                        .ok_or(BranchDenial::NotFound)?;
-                    operation.observe(home_product_branch(occurrence))?
-                }
-                RefSpec::Tag(name) => operation.observe(tagged_branch(graph, execution, name)?)?,
-                RefSpec::History(reference) => {
-                    resolve_history_reference(graph, execution, self.session.branch(), *reference)?
-                }
-            };
+            let observed = operation.observe_ref(spec)?;
             let tag = operation
                 .branch_port()
                 .frontier_tag(observed.lifecycle_incarnation())?;

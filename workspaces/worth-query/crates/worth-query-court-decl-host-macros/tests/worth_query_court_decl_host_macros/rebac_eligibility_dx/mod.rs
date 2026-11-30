@@ -12,6 +12,7 @@ mod fork_ceiling_court;
 mod fork_lease_court;
 mod forked_home;
 mod frontier_tag_court;
+mod merge_authority_court;
 mod paging_court;
 pub(super) mod program;
 mod registry_court;

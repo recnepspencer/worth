@@ -21,7 +21,7 @@ pub(super) fn collect_created_entity_raw_key(
     created: &CreatedEntityRef,
     raw_values: &mut BTreeSet<String>,
 ) {
-    if let Some(raw) = created.client_key.as_raw_str() {
+    if let Some(raw) = created.client_key.interned_text() {
         raw_values.insert(raw.to_owned());
     }
 }
@@ -30,7 +30,7 @@ pub(super) fn collect_created_relation_raw_keys(
     created: &CreatedRelationRef,
     raw_values: &mut BTreeSet<String>,
 ) {
-    if let Some(raw) = created.client_key.as_raw_str() {
+    if let Some(raw) = created.client_key.interned_text() {
         raw_values.insert(raw.to_owned());
     }
     collect_entity_reference_raw_key(&created.source, raw_values);
