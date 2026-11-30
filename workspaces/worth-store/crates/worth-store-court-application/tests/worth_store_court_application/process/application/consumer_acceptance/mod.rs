@@ -222,9 +222,10 @@ pub(super) fn checkpoint(home: &WorldHome, execution: &ExecutionRequest<'_, '_>)
 
 /// Ordinary checkpoints one retirement measurement runs. Each step of space
 /// return waits for the read root the previous checkpoint selected to retire:
-/// the first checkpoint releases the retired branch's members, the second
-/// retires them (repacking the pages and draining the arena they emptied),
-/// and the third retires the vacated generations and the drained arena.
+/// the first releases the retired branch's members, the second retires them
+/// (repacking the pages and draining the arena they emptied), the third
+/// retires the moved sources and vacated generations, and the drained arena
+/// leaves once a later checkpoint covers its retirement.
 const RETIREMENT_CHECKPOINTS: usize = 5;
 
 /// Measure the footprint, retire `branches`, then run ordinary Home
