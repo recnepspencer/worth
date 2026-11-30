@@ -1,18 +1,18 @@
 -- Production Rust this model mirrors (`python3 specs/proof_mirror_check.py`):
--- proof-mirror: crates/worth-relational-lineage/src/lineage/index/mod.rs:289-321 sha256:9c51b3a108fbf38385d7f3699ea91f6accf8e3fe89962cd6972f0c47ea29d191
--- proof-mirror: crates/worth-relational-lineage/src/lineage/index/mod.rs:324-337 sha256:36f70c868ab7cc1a1816ee56c0144d5756e5cd7b0c2160c3c8d38575253e3b25
--- proof-mirror: crates/worth-relational-lineage/src/lineage/index/mod.rs:339-352 sha256:7f07bb9c4cadb347befd25e36ef7f01764572db972fa862b0f30296fffea8faa
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/index/mod.rs:290-322 sha256:9c51b3a108fbf38385d7f3699ea91f6accf8e3fe89962cd6972f0c47ea29d191
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/index/row_writes.rs:11-24 sha256:7b8e919a606d7a446b30754234aedd54d84025af58ccbec4aa7de79b3e742d7f
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/index/row_writes.rs:26-61 sha256:ebc8e964d9a61614fbcc88a1dbe8b43bd22d84fc01501ef7af20c63b84c6f9ad
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/index/entry.rs:258-270 sha256:343f792c71f5ee0a09dbeb7574ddb27a052080151ca30cdbe8981fd21ff756de
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/index/entry.rs:296-300 sha256:6e44c1fb596a39ff1838ab6b3b450566cfed564e7e57b65f2b80d1a1519933ba
--- proof-mirror: crates/worth-relational-lineage/src/lineage/index/journal.rs:74-95 sha256:2f26aa48a39db1132293297071143b41e70cec9518b797d141df30c9002b79f0
--- proof-mirror: crates/worth-relational-lineage/src/lineage/index/journal.rs:224-295 sha256:1407223c31dcbc36fb842d99bba3e24c283b0fcef973dc120162585826a2d96d
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/index/journal.rs:75-96 sha256:2f26aa48a39db1132293297071143b41e70cec9518b797d141df30c9002b79f0
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/index/journal.rs:208-277 sha256:0ee98a6e14904e106bf4b472203a62e4c10c2af885b847131590b50289d59064
 
 /-!
 # Name-index batch delta: rollback and step bound (Phase 7B-2, RULES §4)
 
 Models the delta-journal design of `crates/worth-relational-lineage/src/
 lineage/index/`: `PersistentNameBranchIndex::apply` and `entry_mut` /
-`insert_entry` (`mod.rs`), `NameEntry::set_state` (`entry.rs`),
+`insert_entry` (`row_writes.rs`), `NameEntry::set_state` (`entry.rs`),
 `IngestionJournal::save_name` / `restore` (`journal.rs`), and the member
 carrier update of `member_groups.rs`.
 
@@ -44,8 +44,9 @@ is one more `set` operation here.
 Simplifications: keys, commits and states are natural numbers; one store
 stands for both `names` timelines and `member_groups` tenures; forward-edge
 lists and incident group event lists also write only at the batch commit
-and use the same tail remover. Neither those lists nor the lineage binding
-maps are modelled.
+and use the same tail remover. The model omits those lists and the reverse
+binding maps. A write that projects away hidden commits journals the whole
+forward slot and each affected reverse slot.
 -/
 namespace PersistentNaming.IndexDelta
 

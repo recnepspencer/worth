@@ -185,6 +185,17 @@ impl PersistentNameBranchIndex {
         if self.retention_floor.is_some_and(|current| current >= floor) {
             return Ok(());
         }
+        if self.hides_commits() {
+            let mut rewritten = self.rewrite_hidden_in(None)?;
+            rewritten.compact_to_floor(floor)?;
+            *self = rewritten;
+        } else {
+            self.compact_to_floor(floor)?;
+        }
+        Ok(())
+    }
+
+    fn compact_to_floor(&mut self, floor: CommitId) -> Result<(), PersistentNameIndexDenial> {
         let mut staged_names = Vec::new();
         for (key, entry) in self
             .names

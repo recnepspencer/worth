@@ -23,7 +23,8 @@ use super::touched_rows::TouchedRows;
 use super::{HolderEpochs, LineageHolder, NameEntry, PersistentNameBranchIndex};
 use crate::lineage::tiered::TieredMap;
 
-type Slot<V> = Option<Option<V>>;
+mod reverse_rows;
+use reverse_rows::ReverseRowJournal;
 
 enum NameUndo {
     RemoveFromDelta,
@@ -61,8 +62,8 @@ pub(super) struct IngestionJournal {
     member_deltas: Vec<(PersistentNameIdentity, MemberDeltaUndo)>,
     saved_tenures: HashSet<(PersistentNameIdentity, String)>,
     tenures: Vec<(PersistentNameIdentity, String, TenureUndo)>,
-    lineage_names: Vec<(LineageId, Slot<PersistentNameKey>)>,
-    lineage_holders: Vec<(LineageId, Slot<LineageHolder>)>,
+    pub(super) lineage_names: ReverseRowJournal<PersistentNameKey>,
+    pub(super) lineage_holders: ReverseRowJournal<LineageHolder>,
     saved_holders: HashSet<LineageHolder>,
     in_place_holders: HashSet<LineageHolder>,
     holder_deltas: Vec<(LineageHolder, HolderDeltaUndo)>,
@@ -145,23 +146,6 @@ impl IngestionJournal {
         }
     }
 
-    /// A lineage is bound once per batch at most: it is saved unconditionally.
-    pub(super) fn save_lineage_name(
-        &mut self,
-        lineage: LineageId,
-        names: &TieredMap<LineageId, PersistentNameKey>,
-    ) {
-        self.lineage_names.push((lineage, names.slot(&lineage)));
-    }
-
-    pub(super) fn save_lineage_holder(
-        &mut self,
-        lineage: LineageId,
-        holders: &TieredMap<LineageId, LineageHolder>,
-    ) {
-        self.lineage_holders.push((lineage, holders.slot(&lineage)));
-    }
-
     pub(super) fn save_holder_lineages(
         &mut self,
         holder: LineageHolder,
@@ -211,6 +195,8 @@ impl IngestionJournal {
         TouchedRows {
             names: self.saved_names.into_iter().collect(),
             holders: self.saved_holders.into_iter().collect(),
+            bound_names: self.lineage_names.bound,
+            bound_holders: self.lineage_holders.bound,
             members: self
                 .saved_member_deltas
                 .into_iter()
@@ -267,12 +253,8 @@ impl IngestionJournal {
                 }
             }
         }
-        for (key, slot) in self.lineage_names.into_iter().rev() {
-            index.lineage_names.restore_slot(key, slot);
-        }
-        for (key, slot) in self.lineage_holders.into_iter().rev() {
-            index.lineage_holders.restore_slot(key, slot);
-        }
+        self.lineage_names.restore(&mut index.lineage_names);
+        self.lineage_holders.restore(&mut index.lineage_holders);
         for (holder, key, prior_ended_at) in self.holder_ended.into_iter().rev() {
             if let Ok(Some(epochs)) = index.holder_lineages.get_mut(&holder) {
                 let _ = epochs.set_ended_at(&key, prior_ended_at);

@@ -24,6 +24,7 @@ pub mod member_groups;
 pub mod preflight;
 pub mod recorded_name;
 pub mod retention;
+mod row_writes;
 mod touched_rows;
 
 #[cfg(test)]
@@ -318,37 +319,6 @@ impl PersistentNameBranchIndex {
                 Err(denial)
             }
         }
-    }
-
-    /// Mutable access to an existing entry, journaled before first change.
-    fn entry_mut(
-        &mut self,
-        key: PersistentNameKey,
-        commit: CommitId,
-        journal: &mut IngestionJournal,
-    ) -> Result<&mut NameEntry, PersistentNameIndexDenial> {
-        journal.save_name(key, commit, &self.names);
-        self.names
-            .get_mut_with(&key, NameEntry::duplicate_for_branch_fork)?
-            .ok_or(PersistentNameIndexDenial::InvalidTransition {
-                name: key,
-                detail: "a mutated name has no entry",
-            })
-    }
-
-    fn insert_entry(
-        &mut self,
-        key: PersistentNameKey,
-        commit: CommitId,
-        entry: NameEntry,
-        journal: &mut IngestionJournal,
-    ) -> Result<(), PersistentNameIndexDenial> {
-        if self.names.contains_key(&key)? {
-            return Err(PersistentNameIndexDenial::DuplicateBirth { name: key });
-        }
-        journal.save_name(key, commit, &self.names);
-        self.names.insert(key, entry);
-        Ok(())
     }
 }
 

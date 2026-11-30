@@ -160,7 +160,9 @@ impl BranchGroupState {
             && first <= floor
         {
             self.undo.by_commit.remove(&first);
-            self.undo.after = Some(first);
+            if !self.undo.hidden.hides(first) {
+                self.undo.after = Some(first);
+            }
         }
     }
 

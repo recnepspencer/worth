@@ -7,6 +7,8 @@ pub(crate) mod checkpoint;
 mod close;
 mod definition;
 mod history_reference_key;
+#[cfg(test)]
+pub(crate) use history_reference_key::blind_occurrence;
 pub(crate) mod native_selection;
 pub(crate) use close::{HomeBridgeCloseCustody, RetiredHomeBridgeComposition};
 pub use close::{WorldHomeClosePosture, WorldHomeCloseRefused, WorldSealedApplicationHome};

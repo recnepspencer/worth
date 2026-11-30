@@ -241,6 +241,8 @@ fn historical_fork_at_a_cold_checkpoint_head_reads_no_naming_page() {
     fork_retained_at(request, &reopened, &basis_c1, &hist_child)
         .expect("historical fork under tight cache must succeed");
 
+    // This cutoff equals the cold base's head. Group undo and naming filters
+    // use resident overlays, so every cold page has a read count of zero here.
     assert_eq!(
         source.naming_page_reads.lock().unwrap().len(),
         reads_before,

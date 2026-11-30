@@ -58,6 +58,18 @@ impl NameEntry {
     }
 }
 
+impl HolderEpochs {
+    pub(super) fn lineages_bound_at_hidden<'a>(
+        &'a self,
+        hidden: &'a HiddenCommits,
+    ) -> impl Iterator<Item = LineageId> + 'a {
+        self.0
+            .keys()
+            .filter(|(bound_at, _)| hidden.hides(*bound_at))
+            .map(|(_, lineage)| *lineage)
+    }
+}
+
 impl CommitKeyedRow for HolderEpochs {
     fn view(&self, hidden: &HiddenCommits) -> RowView<Self> {
         let touched = self.0.iter().any(|((bound_at, _), ended_at)| {

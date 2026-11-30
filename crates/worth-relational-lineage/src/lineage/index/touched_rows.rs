@@ -7,6 +7,7 @@
 use std::collections::BTreeSet;
 
 use crate::contracts::history::data::coordinates::CommitId;
+use crate::contracts::identity::data::primitives::LineageId;
 use crate::contracts::lineage::data::name_resolution::PersistentNameKey;
 use crate::contracts::lineage::data::naming::PersistentNameIdentity;
 use crate::lineage::tiered::{CowMap, HiddenCommits};
@@ -18,6 +19,8 @@ use super::LineageHolder;
 pub(super) struct TouchedRows {
     pub(super) names: BTreeSet<PersistentNameKey>,
     pub(super) holders: BTreeSet<LineageHolder>,
+    pub(super) bound_names: BTreeSet<LineageId>,
+    pub(super) bound_holders: BTreeSet<LineageId>,
     pub(super) members: BTreeSet<PersistentNameIdentity>,
 }
 
@@ -68,18 +71,16 @@ impl TouchedRowLog {
         }
     }
 
-    /// Every row a hidden commit wrote; `None` when the log starts too late.
+    /// Logged rows a hidden commit wrote, and whether the log covers all hidden commits.
     ///
     /// Complexity: O(hidden commits' rows).
-    pub(super) fn rows_hidden_by(&self, hidden: &HiddenCommits) -> Option<TouchedRows> {
-        if self.after.is_some_and(|after| hidden.hides_before(after)) {
-            return None;
-        }
+    pub(super) fn rows_hidden_by(&self, hidden: &HiddenCommits) -> (TouchedRows, bool) {
+        let complete = self.after.is_none_or(|after| !hidden.hides_before(after));
         let mut rows = TouchedRows::default();
         for (after, through) in hidden.ranges() {
             self.add_rows_within(after, through, &mut rows);
         }
-        Some(rows)
+        (rows, complete)
     }
 
     /// Every row a commit in `(after, through]` wrote; `None` when the log
@@ -100,6 +101,8 @@ impl TouchedRowLog {
             rows.names.extend(&touched.names);
             rows.holders.extend(&touched.holders);
             rows.members.extend(&touched.members);
+            rows.bound_names.extend(&touched.bound_names);
+            rows.bound_holders.extend(&touched.bound_holders);
         }
     }
 }

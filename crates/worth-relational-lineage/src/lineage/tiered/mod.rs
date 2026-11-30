@@ -136,14 +136,19 @@ where
     }
 
     pub(super) fn base_value(&self, key: &K) -> Result<Option<V>, Cause> {
+        Ok(self
+            .recorded_base_value(key)?
+            .and_then(|row| self.visible(RowRef::Owned(row)))
+            .and_then(RowRef::owned))
+    }
+
+    fn recorded_base_value(&self, key: &K) -> Result<Option<V>, Cause> {
         let Some(base) = &self.base else {
             return Ok(None);
         };
-        let row = base.get(&self.row_key(key))?;
-        let row = row.map(|bytes| V::from_bytes(&bytes)).transpose()?;
-        Ok(row
-            .and_then(|row| self.visible(RowRef::Owned(row)))
-            .and_then(RowRef::owned))
+        base.get(&self.row_key(key))?
+            .map(|bytes| V::from_bytes(&bytes))
+            .transpose()
     }
 
     /// The value of `key`, borrowed for `scope`; a failed fault latches in
@@ -203,20 +208,45 @@ where
         key: &K,
         duplicate: impl FnOnce(&V) -> V,
     ) -> Result<Option<&mut V>, Cause> {
+        self.get_mut_projected_with(key, duplicate, |_, _| {})
+    }
+
+    /// Gives the owner the recorded row before a write discards hidden commits.
+    pub(crate) fn get_mut_projected_with(
+        &mut self,
+        key: &K,
+        duplicate: impl FnOnce(&V) -> V,
+        mut discard_hidden: impl FnMut(&V, &HiddenCommits),
+    ) -> Result<Option<&mut V>, Cause> {
         self.settle_restored();
-        if !self.delta.contains_key(key) {
-            let Some(value) = self.base_value(key)? else {
-                return Ok(None);
+        let mut project = |row: &V| {
+            let Some(hidden) = &self.hidden else {
+                return RowView::Whole;
             };
-            self.delta.insert(key.clone(), Some(value));
-        } else if let Some(hidden) = &self.hidden
-            && let Some(Some(row)) = self.delta.get(key)
-        {
-            match row.view(hidden) {
+            let visible = row.view(hidden);
+            if !matches!(visible, RowView::Whole) {
+                discard_hidden(row, hidden);
+            }
+            visible
+        };
+        match self.delta.get(key) {
+            None => {
+                let Some(row) = self.recorded_base_value(key)? else {
+                    return Ok(None);
+                };
+                let visible = match project(&row) {
+                    RowView::Whole => row,
+                    RowView::Part(visible) => visible,
+                    RowView::Absent => return Ok(None),
+                };
+                self.delta.insert(key.clone(), Some(visible));
+            }
+            Some(Some(row)) => match project(row) {
                 RowView::Whole => {}
                 RowView::Part(visible) => self.delta.insert(key.clone(), Some(visible)),
                 RowView::Absent => return Ok(None),
-            }
+            },
+            Some(None) => return Ok(None),
         }
         Ok(self
             .delta

@@ -84,14 +84,21 @@ impl PersistentNameBranchIndex {
     /// Complexity: O(rows the hidden commits wrote), or O(names) once for a fork
     /// behind the last checkpoint. For checkpoint capture only.
     pub(crate) fn materialized_in(&self, store: Option<&ColdNamingStore>) -> Result<Self, Cause> {
+        let mut written = self.rewrite_hidden_in(store)?;
+        written.show_all_rows();
+        Ok(written)
+    }
+
+    /// Rewrites hidden rows while keeping the overlay active over the cold route.
+    pub(super) fn rewrite_hidden_in(&self, store: Option<&ColdNamingStore>) -> Result<Self, Cause> {
         let written = self.fork_to(self.branch_id.clone(), self.base().cloned());
         let Some(hidden) = self.names.hidden() else {
             return Ok(written);
         };
-        let rows = match self.touched.rows_hidden_by(hidden) {
-            Some(rows) => rows,
-            None => self.rows_recording_hidden(hidden, store)?,
-        };
+        let (mut rows, complete) = self.touched.rows_hidden_by(hidden);
+        if !complete {
+            self.scan_hidden_rows(hidden, store, &mut rows)?;
+        }
         self.written_over(written, &rows, hidden, store)
     }
 
@@ -125,6 +132,12 @@ impl PersistentNameBranchIndex {
                 .holder_lineages
                 .reads_same_rows(&newer.holder_lineages, store)
             || !self
+                .lineage_names
+                .reads_same_rows(&newer.lineage_names, store)
+            || !self
+                .lineage_holders
+                .reads_same_rows(&newer.lineage_holders, store)
+            || !self
                 .member_groups
                 .reads_same_rows(&newer.member_groups, store)
         {
@@ -137,7 +150,9 @@ impl PersistentNameBranchIndex {
         written.retention_floor = self.retention_floor;
         written.earliest_commit = self.earliest_commit;
         written.head = self.head;
-        self.written_over(written, &rows, hidden, store).map(Some)
+        let mut written = self.written_over(written, &rows, hidden, store)?;
+        written.show_all_rows();
+        Ok(Some(written))
     }
 
     /// `written` with `rows` as this branch sees them.
@@ -148,6 +163,12 @@ impl PersistentNameBranchIndex {
         hidden: &HiddenCommits,
         store: Option<&ColdNamingStore>,
     ) -> Result<Self, Cause> {
+        for lineage in &rows.bound_names {
+            written.lineage_names.remove_blind(lineage);
+        }
+        for lineage in &rows.bound_holders {
+            written.lineage_holders.remove_blind(lineage);
+        }
         self.write_names(&mut written, rows, hidden, store)?;
         self.write_holders(&mut written, rows, hidden, store)?;
         for member in &rows.members {
@@ -160,10 +181,13 @@ impl PersistentNameBranchIndex {
                 RowView::Absent => written.member_groups.remove_blind(member),
             }
         }
-        written.names.show_every_commit();
-        written.holder_lineages.show_every_commit();
-        written.member_groups.show_every_commit();
         Ok(written)
+    }
+
+    fn show_all_rows(&mut self) {
+        self.names.show_every_commit();
+        self.holder_lineages.show_every_commit();
+        self.member_groups.show_every_commit();
     }
 
     fn write_names(
@@ -177,9 +201,6 @@ impl PersistentNameBranchIndex {
             let Some(row) = self.names.recorded_in(key, store)? else {
                 continue;
             };
-            for lineage in row.lineages_bound_at_hidden(hidden) {
-                written.lineage_names.remove_blind(&lineage);
-            }
             match row.view(hidden) {
                 RowView::Whole => {}
                 RowView::Part(entry) => written.names.insert(*key, entry),
@@ -200,12 +221,6 @@ impl PersistentNameBranchIndex {
             let Some(row) = self.holder_lineages.recorded_in(holder, store)? else {
                 continue;
             };
-            for (bound_at, lineage) in row.0.keys() {
-                if hidden.hides(*bound_at) {
-                    written.lineage_holders.remove_blind(lineage);
-                    written.lineage_names.remove_blind(lineage);
-                }
-            }
             match row.view(hidden) {
                 RowView::Whole => {}
                 RowView::Part(epochs) => written.holder_lineages.insert(*holder, epochs),
@@ -215,17 +230,19 @@ impl PersistentNameBranchIndex {
         Ok(())
     }
 
-    /// Every row recording a hidden commit, by a scan of the whole index.
-    fn rows_recording_hidden(
+    /// Adds rows recording hidden commits from before the log began.
+    fn scan_hidden_rows(
         &self,
         hidden: &HiddenCommits,
         store: Option<&ColdNamingStore>,
-    ) -> Result<TouchedRows, Cause> {
-        let mut rows = TouchedRows::default();
+        rows: &mut TouchedRows,
+    ) -> Result<(), Cause> {
         self.names
             .scan_recorded(&[self.names.table()], store, |key, row| {
                 if !matches!(row.view(hidden), RowView::Whole) {
                     rows.names.insert(key);
+                    rows.bound_names
+                        .extend(row.lineages_bound_at_hidden(hidden));
                 }
                 Ok(true)
             })?;
@@ -235,6 +252,8 @@ impl PersistentNameBranchIndex {
             |holder, row| {
                 if !matches!(row.view(hidden), RowView::Whole) {
                     rows.holders.insert(holder);
+                    rows.bound_holders
+                        .extend(row.lineages_bound_at_hidden(hidden));
                 }
                 Ok(true)
             },
@@ -246,6 +265,6 @@ impl PersistentNameBranchIndex {
                 }
                 Ok(true)
             })?;
-        Ok(rows)
+        Ok(())
     }
 }

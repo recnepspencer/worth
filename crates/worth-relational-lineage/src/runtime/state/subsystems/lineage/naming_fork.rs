@@ -108,13 +108,18 @@ impl LineageState {
             group_state,
             name_index,
         } = prepared;
+        let base_moved = cold_base_moves != self.cold_base_moves;
+        let new_source = self.cold_naming.as_ref().filter(|_| base_moved).cloned();
         self.record_fork_ancestry_metadata(target.clone(), source.clone(), fork_commit_id);
         self.bump_branch_generation(&target);
         match group_state {
             Some(mut groups) => {
                 // A checkpoint acknowledged since preparation moved the base
                 // beneath the undo log the fork inherited.
-                if cold_base_moves != self.cold_base_moves {
+                if base_moved {
+                    if let Some(source) = &new_source {
+                        groups.rebind_source(source, None);
+                    }
                     groups.restart_undo_log();
                 }
                 self.group_states
@@ -124,7 +129,10 @@ impl LineageState {
             None => self.fork_group_state(&target, &source, fork_commit_id),
         }
         match name_index {
-            Some(index) => {
+            Some(mut index) => {
+                if let Some(source) = &new_source {
+                    index.rebind_source(source, None);
+                }
                 self.name_indexes
                     .by_branch
                     .insert(target.clone(), BranchNameIndex::Current(index));
@@ -153,6 +161,9 @@ impl LineageState {
 
 #[cfg(test)]
 mod tests {
+    mod checkpoint_routes;
+    mod hidden_bindings;
+
     use std::collections::BTreeSet;
 
     use super::*;
@@ -178,7 +189,7 @@ mod tests {
     use worth_foundational::facade::AggregateIdentity;
 
     #[test]
-    fn resident_prepare_fork_stages_components_surviving_concurrent_ack_clearing_full_history() {
+    fn historical_fork_preserves_ancestry_through_retention_and_checkpoint_ack() {
         let mut state = LineageState::empty();
         let (main, child) = (BranchId("main".into()), BranchId("hist-child".into()));
         let (e1, l1, l2) = (
@@ -249,7 +260,7 @@ mod tests {
         }
         assert!(state.full_history.is_some());
         let prepared = state
-            .prepare_fork_ancestry(child.clone(), main, CommitId(2))
+            .prepare_fork_ancestry(child.clone(), main.clone(), CommitId(2))
             .unwrap();
         assert!(prepared.name_index.is_some() && prepared.group_state.is_some());
         state.full_history = None;
@@ -279,9 +290,22 @@ mod tests {
             )
             .result
             .is_err());
-        assert!(matches!(
-            state.group_states.by_branch.get(&child),
-            Some(Ok(groups)) if groups.latest_commit() == Some(CommitId(2))
-        ));
+        state.record_group_lineage(&child, CommitId(4), vec![mk_grp(4, Some(2))]);
+        let groups = state
+            .group_states
+            .by_branch
+            .get_mut(&child)
+            .unwrap()
+            .as_mut()
+            .unwrap();
+        groups.forget_undo_before(CommitId(3));
+        let fork = groups.fork_at(CommitId(3), None).unwrap().unwrap();
+        assert_eq!(fork.latest_commit(), Some(CommitId(2)));
+        assert!(fork.earliest_commit().unwrap() <= fork.latest_commit().unwrap());
+        let at = state.group_state_at(&child, CommitId(3)).unwrap();
+        assert_eq!(at.latest_commit(), Some(CommitId(2)));
+        assert!(at.earliest_commit().unwrap() <= at.latest_commit().unwrap());
+        checkpoint_routes::prepared_fork_reads_replacement_checkpoint(&ev, &mk_grp);
+        hidden_bindings::check_rewritten_bindings();
     }
 }

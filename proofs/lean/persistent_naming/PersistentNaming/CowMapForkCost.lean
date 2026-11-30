@@ -5,9 +5,9 @@ import PersistentNaming.TimeM
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/tiered/cow_map.rs:223-230 sha256:1d248a4fcef3c47ee91c829b1094a5357665021c254cd679c6c668dc905d7d66
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/tiered/cow_map.rs:274-288 sha256:b318d21405a33395a95eb938c1f31fcd7fe8576e6df470510b616b8197bd3005
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/tiered/mod.rs:87-96 sha256:873fb30c72d93e65f31792b933563e80b167765d3f22f06fd468611fa1d764fd
--- proof-mirror: crates/worth-relational-lineage/src/lineage/tiered/mod.rs:151-184 sha256:514f1ccca8167c0fa417514e938eb77d64b9fd64679866256584ae0e619bc4c8
--- proof-mirror: crates/worth-relational-lineage/src/lineage/tiered/mod.rs:227-241 sha256:5560d3b785931bf56aab72979c24de6e6ff417228213292b69979bc42bd7b05e
--- proof-mirror: crates/worth-relational-lineage/src/lineage/index/mod.rs:175-189 sha256:a2e5cb7bb35c7ad9ccbf91c83ac7d18a805739f93cc68c891dd2de2bbf1203cf
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/tiered/mod.rs:156-189 sha256:514f1ccca8167c0fa417514e938eb77d64b9fd64679866256584ae0e619bc4c8
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/tiered/mod.rs:257-271 sha256:5560d3b785931bf56aab72979c24de6e6ff417228213292b69979bc42bd7b05e
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/index/mod.rs:176-190 sha256:a2e5cb7bb35c7ad9ccbf91c83ac7d18a805739f93cc68c891dd2de2bbf1203cf
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/branch_state.rs:71-80 sha256:23c9e34f8ce510777bfd43a604c5a5d8b2f7617c3baae2a4bd9380b3936a4836
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/branch_state.rs:204-240 sha256:0e60e4acf4eb8fc5779b5fbe7a277294f923a4552e7e752142f3903f59db4846
 
@@ -46,9 +46,9 @@ the search path) is not modelled, so heights here are search-path lengths and
 the `O(log N)` height is the AVL bound, not proved; a delta row removal
 (`remove_blind` without a base, `remove_delta`) is not modelled: over a base,
 `remove_blind` writes the tombstone modelled here; cloning a scheme's id
-string and the `O(1)` base link are not counted. `Conformance.lean` checks the
-real `CowMap`: a fork allocates no node and shares its source's root, and
-both sides' slots after their own writes are this model's.
+string and the `O(1)` base link are not counted. The `hidden` and `restored`
+overlay paths are outside this clean-table step model. `Conformance.lean` checks
+that the real `CowMap` shares the root at fork and produces the model's slots.
 -/
 namespace PersistentNaming.CowMapFork
 
