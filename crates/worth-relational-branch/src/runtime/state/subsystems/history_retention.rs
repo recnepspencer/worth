@@ -39,12 +39,7 @@ impl HistorySubsystem {
             self.branch_cells
                 .values()
                 .into_iter()
-                .filter_map(|cell| {
-                    cell.head_retention()
-                        .binding()
-                        .ok()
-                        .map(|binding| (cell.identity().branch_id().clone(), binding))
-                })
+                .filter_map(|cell| cell.head_retention().binding().ok())
                 .collect()
         })
     }

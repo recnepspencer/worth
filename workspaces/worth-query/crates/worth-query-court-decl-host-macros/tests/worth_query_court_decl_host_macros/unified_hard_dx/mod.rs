@@ -1,6 +1,7 @@
 //! End-to-end Daymark-style acceptance court covering all unified Target DX
 //! surfaces (#1, #2, #3, #4, #5, #6, and #8) on a real persistent Directory Home.
 mod actions;
+mod adoption_reopen_court;
 mod authorization;
 mod background_calls_court;
 mod body_links;
@@ -18,8 +19,8 @@ mod owned_session_court;
 mod paged_query_court;
 mod predicate_refusal_court;
 mod preview_adoption;
-mod product_ref_dst;
 mod preview_discard_court;
+mod product_ref_dst;
 mod program;
 mod queries;
 mod refusal_setup_court;

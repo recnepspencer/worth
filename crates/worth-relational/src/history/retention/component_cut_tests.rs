@@ -89,10 +89,7 @@ fn native_custody_correction_current_lane_inventory_is_collected_inside_actual_c
             .history
             .branch_cell(runtime.main_branch_identity().branch_id())
             .unwrap();
-        vec![(
-            cell.identity().branch_id().clone(),
-            cell.head_retention().binding().unwrap(),
-        )]
+        vec![cell.head_retention().binding().unwrap()]
     });
     assert_eq!(selected.len(), 1);
     assert_eq!(selected[0].descriptor(), basis.descriptor());

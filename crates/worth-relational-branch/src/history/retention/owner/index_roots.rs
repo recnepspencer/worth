@@ -53,11 +53,14 @@ impl RelationalBranchRetentionOwner {
                 continue;
             }
             for (branch, observed, live) in &liveness {
+                // Recovery can acquire custody between the sample and this cut.
+                // A busy lane defers unlinking without waiting under the inventory gate.
                 if !live
-                    && entry
-                        .branch_bindings
-                        .get(*branch)
-                        .is_some_and(|current| current.same_lane(observed))
+                    && entry.reservations.count() == 0
+                    && entry.branch_bindings.get(*branch).is_some_and(|current| {
+                        current.same_lane(observed)
+                            && current.try_has_root_obligation(id) == Some(false)
+                    })
                 {
                     // `bindings` still holds this exact original lane, so no
                     // lane payload is destroyed under the primary write gate.

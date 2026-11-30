@@ -87,7 +87,7 @@ impl PreparedCanonicalBranchMovement {
                 next_descriptor,
                 self.next_cell.identity().clone(),
                 Arc::clone(&self.root),
-                publication_cell.clone(),
+                Some(publication_cell.clone()),
                 retention_binding,
             );
         let next_basis = match next_basis.and_then(|basis| publication_cell.register_basis(basis)) {

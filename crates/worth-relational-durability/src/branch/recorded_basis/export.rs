@@ -26,10 +26,10 @@ pub fn export_retained_component(
     >,
 ) -> Result<RecordedRelationalComponentReference, Refusal> {
     contracts::execution::request_custody::check_request(execution).map_err(Refusal::Request)?;
-    worth_relational_branch::internal_port::branch::basis_identity_validation::require_local_branch_identity(
+    worth_relational_branch::internal_port::branch::basis_identity_validation::require_local_retained_basis(
         runtime_instance_id,
         history,
-        basis.identity(),
+        basis,
     )
     .map_err(Refusal::Basis)?;
     let target = match basis.reference().target() {
