@@ -90,6 +90,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         self.authorization.require(ability, &request, self.phase)
     }
 
+    pub(super) const fn scope(
+        &self,
+    ) -> &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope {
+        self.scope
+    }
+
     pub(super) fn branch_port(&self) -> RuntimeWorldBranchPort {
         home_world_ports(self.graph).branch_port()
     }

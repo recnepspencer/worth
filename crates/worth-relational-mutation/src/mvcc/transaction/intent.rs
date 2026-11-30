@@ -10,6 +10,7 @@ pub struct RelationalTransactionIntent {
     pub(crate) proposed_schema_transition: Option<ProposedSchemaTransition>,
     pub(crate) schema_reconciliation_policy: Option<SchemaReconciliationPolicy>,
     pub(crate) materialization_mode: Option<RelationalMaterializationTransactionMode>,
+    carries_identities: bool,
     restoration: Option<crate::validation::candidate_source::NativeSourceRestorationOrigin>,
     materialization_source: Option<(
         worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasis,
@@ -34,10 +35,12 @@ impl RelationalTransactionIntent {
             proposed_schema_transition,
             schema_reconciliation_policy,
             materialization_mode,
+            carries_identities,
             restoration,
             materialization_source,
         } = self;
-        if materialization_mode.is_some()
+        if *carries_identities
+            || materialization_mode.is_some()
             || restoration.is_some()
             || materialization_source.is_some()
         {
@@ -56,9 +59,23 @@ impl RelationalTransactionIntent {
             proposed_schema_transition: None,
             schema_reconciliation_policy: None,
             materialization_mode: None,
+            carries_identities: false,
             materialization_source: None,
             restoration: None,
         }
+    }
+
+    /// A merge of one branch's records into another. It may create a record
+    /// under the identity the other branch was issued.
+    pub fn carrying_identities() -> Self {
+        Self {
+            carries_identities: true,
+            ..Self::ordinary()
+        }
+    }
+
+    pub const fn carries_identities(&self) -> bool {
+        self.carries_identities
     }
 
     pub(crate) fn materialization(mode: RelationalMaterializationTransactionMode) -> Self {
@@ -67,6 +84,7 @@ impl RelationalTransactionIntent {
             proposed_schema_transition: None,
             schema_reconciliation_policy: None,
             materialization_mode: Some(mode),
+            carries_identities: false,
             materialization_source: None,
             restoration: None,
         }

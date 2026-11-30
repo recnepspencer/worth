@@ -4,7 +4,10 @@ use crate::branch::{
     BranchProtection, BranchProtectionState, FrontierTag, ProductBranchObservation,
     RuntimeWorldReferenceDenial as Denial,
 };
-use crate::history::{CompositeMergeBaseDenial, RetainedFastForward, RetainedMergeBases};
+use crate::history::{
+    CompositeMergeBaseDenial, CompositeRuntimeWorldCommit, RetainedCommitRange,
+    RetainedFastForward, RetainedMergeBases,
+};
 use crate::identity::ProductBranchIncarnation;
 use crate::lifecycle::RuntimeWorldServiceDenial;
 use crate::retention::frontier_pin::{HomeRootManifest, PinId};
@@ -110,6 +113,20 @@ impl RuntimeWorldBranchPort {
     ) -> Result<RetainedMergeBases, RuntimeWorldServiceDenial<CompositeMergeBaseDenial>> {
         self.service()?
             .merge_bases(request, target, source, budget)
+            .map_err(RuntimeWorldServiceDenial::Denied)
+    }
+
+    /// Every commit `head` has that `below` does not, with what each changed
+    /// from. Reads only history newer than their merge bases.
+    pub fn exclusive_range(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        below: &CompositeRuntimeWorldCommit,
+        budget: NonZeroUsize,
+    ) -> Result<RetainedCommitRange, RuntimeWorldServiceDenial<CompositeMergeBaseDenial>> {
+        self.service()?
+            .exclusive_range(request, head, below, budget)
             .map_err(RuntimeWorldServiceDenial::Denied)
     }
 

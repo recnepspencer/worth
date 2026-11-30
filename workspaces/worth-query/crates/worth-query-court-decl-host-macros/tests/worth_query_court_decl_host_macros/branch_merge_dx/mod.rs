@@ -1,0 +1,220 @@
+//! Semantic diff and policy-first three-way merge, on each storage medium.
+mod diff_court;
+mod field_policy_court;
+mod handler;
+mod invariant;
+mod merge_history_court;
+mod naming_guard_court;
+mod program;
+mod record_lifecycle_court;
+mod schema;
+mod set_policy_court;
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock;
+use worth_query_host::facade::branches::{
+    BranchDenial, BranchName, MergeConflict, MergeOutcome, MergePreview, PreviewOutcome, RefSpec,
+};
+use worth_query_host::facade::product::WorthQueryProductBranch as Branch;
+use worth_query_host::facade::{WorthQueryHomeCloseOptions, WorthQueryHostSession};
+
+use program::{StockHome, StockProgram};
+use schema::*;
+
+type Session<'home> = WorthQueryHostSession<'home, StockSchema, StockProgram>;
+
+/// A stockroom on one medium, whose owner governs its branches.
+struct Stockroom {
+    home: StockHome,
+    clock: WorthQueryAdmissionClock,
+    path: Option<PathBuf>,
+}
+
+/// Run `court` on a Memory Home.
+fn in_memory(court: impl FnOnce(Stockroom)) {
+    court(Stockroom::open(None, 0));
+}
+
+/// Run `court` once on a Memory Home and once on a Directory Home.
+fn on_each_medium(label: &str, court: impl Fn(Stockroom)) {
+    court(Stockroom::open(None, 0));
+    court(Stockroom::open(Some(home_path(label)), 0));
+}
+
+fn home_path(label: &str) -> PathBuf {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("branch-merge-{label}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&path);
+    path
+}
+
+impl Stockroom {
+    /// A stockroom holding `unrelated` items no court touches.
+    fn open(path: Option<PathBuf>, unrelated: usize) -> Self {
+        let clock = WorthQueryAdmissionClock::system();
+        Self {
+            home: program::open(path.as_deref(), &clock, unrelated),
+            clock,
+            path,
+        }
+    }
+
+    /// Close a Directory Home and open what it recorded. A Memory Home has
+    /// nothing to open again and is returned as it is.
+    fn reopened(self) -> Self {
+        let Some(path) = self.path else {
+            return Self { path: None, ..self };
+        };
+        self.home
+            .close_with(WorthQueryHomeCloseOptions::DEFAULT)
+            .expect("the Home closes");
+        Self {
+            home: program::open(Some(&path), &self.clock, 0),
+            path: Some(path),
+            clock: self.clock,
+        }
+    }
+
+    fn session(&self) -> Session<'_> {
+        self.home.session(program::owner(&self.home, &self.clock))
+    }
+
+    fn main(&self) -> Branch {
+        self.session().branch()
+    }
+
+    /// Cut `name` from the head of `from`.
+    fn cut(&self, from: Branch, name: &str) -> Branch {
+        let session = self.session();
+        let branches = session.branches();
+        let head = branches.observe(from).expect("the head is observed");
+        branches
+            .create_branch(from, &named(name), head.revision())
+            .expect("a branch at the head")
+            .branch()
+    }
+
+    /// The branch `name` names now.
+    fn branch(&self, name: &str) -> Branch {
+        self.session()
+            .branches()
+            .resolve_ref(&RefSpec::Branch(named(name)))
+            .expect("the branch exists")
+            .branch()
+    }
+
+    /// Each edit is its own request, with a key no other edit of any branch
+    /// uses.
+    fn edit(&self, branch: Branch, sku: &str, edit: Edit) {
+        static NEXT_KEY: AtomicU64 = AtomicU64::new(1);
+        let key = NEXT_KEY.fetch_add(1, Ordering::Relaxed);
+        self.edit_with_key(branch, sku, edit, key);
+    }
+
+    fn edit_with_key(&self, branch: Branch, sku: &str, edit: Edit, key: u64) {
+        let shown = format!("{edit:?}");
+        self.session()
+            .on_branch(branch)
+            .run_with_key(
+                EditStock {
+                    sku: sku.to_owned(),
+                    by: key,
+                    edit,
+                },
+                &key,
+            )
+            .unwrap_or_else(|denial| panic!("{shown} of {sku}: {denial}"));
+    }
+
+    fn item(&self, branch: Branch, sku: &str) -> Option<ItemView> {
+        let sku = sku.to_owned();
+        match self.session().on_branch(branch).query(ReadItem { sku }) {
+            Ok(rows) => rows.into_iter().next(),
+            Err(denial) => {
+                let shown = format!("{denial:?}");
+                assert!(shown.contains("UnknownEntity"), "the item reads: {shown}");
+                None
+            }
+        }
+    }
+
+    fn on_hand(&self, branch: Branch, sku: &str) -> i64 {
+        self.item(branch, sku).expect("the item is there").on_hand
+    }
+
+    fn labels(&self, branch: Branch, sku: &str) -> Vec<String> {
+        let sku = sku.to_owned();
+        let session = self.session().on_branch(branch);
+        sorted(session.query(ReadLabels { sku }).expect("labels read"))
+    }
+
+    fn restrictions(&self, branch: Branch, sku: &str) -> Vec<String> {
+        let sku = sku.to_owned();
+        let session = self.session().on_branch(branch);
+        sorted(
+            session
+                .query(ReadRestrictions { sku })
+                .expect("restrictions read"),
+        )
+    }
+
+    fn pins(&self, branch: Branch, sku: &str) -> Vec<String> {
+        let sku = sku.to_owned();
+        let session = self.session().on_branch(branch);
+        sorted(session.query(ReadPins { sku }).expect("pins read"))
+    }
+
+    fn preview(&self, into: Branch, from: Branch) -> Result<PreviewOutcome, BranchDenial> {
+        self.session().branches().preview_merge(into, from)
+    }
+
+    fn merge(&self, into: Branch, from: Branch) -> Result<MergeOutcome, BranchDenial> {
+        let session = self.session();
+        let branches = session.branches();
+        let head = branches.observe(into).expect("the head is observed");
+        branches.merge(into, head.revision(), from)
+    }
+
+    /// Merge what must have no conflict.
+    fn merged(&self, into: Branch, from: Branch) -> MergePreview {
+        match self.merge(into, from) {
+            Ok(MergeOutcome::Merged { merged, .. }) => merged,
+            other => panic!("the branches merge: {other:?}"),
+        }
+    }
+
+    /// Merge what must conflict, and prove that nothing moved.
+    fn conflicts(&self, into: Branch, from: Branch) -> Vec<MergeConflict> {
+        let session = self.session();
+        let branches = session.branches();
+        let head = branches.observe(into).expect("the head is observed");
+        let refused = match self.merge(into, from) {
+            Ok(MergeOutcome::Conflicted(preview)) => preview.conflicts().to_vec(),
+            other => panic!("the branches conflict: {other:?}"),
+        };
+        let after = branches.observe(into).expect("the head is observed");
+        assert_eq!(
+            after.revision(),
+            head.revision(),
+            "a conflict moves nothing"
+        );
+        let previewed = match self.preview(into, from) {
+            Ok(PreviewOutcome::Preview(preview)) => preview.conflicts().to_vec(),
+            other => panic!("the preview decides: {other:?}"),
+        };
+        assert_eq!(previewed, refused, "a preview says what the merge says");
+        refused
+    }
+}
+
+fn named(name: &str) -> BranchName {
+    BranchName::new(name).expect("a branch name")
+}
+
+fn sorted(labels: Vec<LabelView>) -> Vec<String> {
+    let mut labels: Vec<_> = labels.into_iter().map(|row| row.label).collect();
+    labels.sort();
+    labels
+}

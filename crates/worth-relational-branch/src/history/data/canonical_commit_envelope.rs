@@ -247,6 +247,15 @@ impl CanonicalCommitEnvelopeBody {
         self.caller_association.as_ref()
     }
 
+    /// Whether a producer's derived output is part of this commit.
+    pub fn publishes_derived_output(&self) -> bool {
+        self.required_output_origin.is_some()
+            || self.required_output_materialization.is_some()
+            || self.coupled_authored_publication.is_some()
+            || self.producer_cascade_retirement.is_some()
+            || self.historical_output_selection.is_some()
+    }
+
     pub fn descriptive_touches(&self) -> &RelationalDescriptiveTouchGraph {
         &self.descriptive_touches
     }

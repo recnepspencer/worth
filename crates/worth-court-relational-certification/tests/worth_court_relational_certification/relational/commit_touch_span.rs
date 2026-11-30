@@ -12,7 +12,10 @@ use super::durable_publication::branch_history_publications::{
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::{
     history::{BranchId, CommitId, RelationalDescriptiveTouch as Touch},
-    publication::{CommitTouchSpan, CommitTouchSpanVerdict as Verdict},
+    publication::{
+        CommitTouchRange, CommitTouchRangeOutcome, CommitTouchSpan,
+        CommitTouchSpanVerdict as Verdict,
+    },
     runtime::RelationalRuntime,
 };
 use worth_testkit_relational::{
@@ -123,5 +126,56 @@ fn a_span_is_untouched_only_when_every_commit_of_its_own_branch_is_known_not_to_
 
     if let Ok(path) = std::env::var("WORTH_TOUCH_SPAN_TRACE") {
         std::fs::write(path, &published.borrow().trace).unwrap();
+    }
+}
+
+/// A range is read whole, newest commit first, or not at all.
+#[test]
+fn a_range_reads_each_commit_of_its_own_branch_once() {
+    let host = serial_request();
+    let execution = &ExecutionRequest::serial(&host);
+    let runtime = memory_runtime();
+    let mut published = Published::default();
+    let (main, sibling) = (BranchId("main".into()), BranchId("sibling-range".into()));
+    let (base, _) = published.create(execution, &runtime, "base", &main);
+    fork(execution, &runtime, &sibling.0);
+    let (first, on_first) = published.create(execution, &runtime, "first", &main);
+    let (aside, _) = published.create(execution, &runtime, "aside", &sibling);
+    let (second, on_second) = published.create(execution, &runtime, "second", &main);
+
+    let feed = runtime.publication().commit_touches();
+    let read = |after, through, maximum_commits| {
+        let range = CommitTouchRange {
+            after,
+            through,
+            maximum_commits,
+        };
+        let mut commits = Vec::new();
+        let outcome = feed
+            .read_span(execution, range, &mut |read| {
+                assert!(!read.publishes_derived_output);
+                commits.push((read.commit, read.touches.to_vec()));
+            })
+            .unwrap();
+        (outcome, commits)
+    };
+    let (outcome, commits) = read(base, second, 2);
+    assert_eq!(outcome, CommitTouchRangeOutcome::Whole);
+    let [(newest, on_newest), (oldest, on_oldest)] = commits.as_slice() else {
+        panic!("two commits: {commits:?}");
+    };
+    assert_eq!((*newest, *oldest), (second, first));
+    assert!(on_newest.contains(&on_second) && on_oldest.contains(&on_first));
+    assert_eq!(
+        read(second, second, 0),
+        (CommitTouchRangeOutcome::Whole, vec![])
+    );
+    for (after, through, bound) in [
+        (base, second, 1),
+        (aside, second, 64),
+        (base, CommitId(u64::MAX), 64),
+    ] {
+        let (outcome, _) = read(after, through, bound);
+        assert_eq!(outcome, CommitTouchRangeOutcome::Unretained);
     }
 }

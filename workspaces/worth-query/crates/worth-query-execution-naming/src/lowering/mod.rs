@@ -66,6 +66,11 @@ pub struct LoweredExecutionNameSchemeCatalog {
 }
 
 impl LoweredExecutionNameSchemeCatalog {
+    /// Whether the catalog names no subject at all.
+    pub fn declares_nothing(&self) -> bool {
+        self.installed_schemes.is_empty() && self.group_schemes.is_empty()
+    }
+
     /// Lowers every installed entity, relation, and group scheme from
     /// `catalog` into Relational's immutable minting contracts.
     ///

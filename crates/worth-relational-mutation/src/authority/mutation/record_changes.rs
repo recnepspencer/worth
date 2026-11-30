@@ -162,6 +162,23 @@ fn allocate_record<K: RecordKind>(
     let reserved = allocations
         .reserve(class, partition_id)
         .map_err(record_allocation_conflict)?;
+    // A carried identity, or one whose slot another branch reclaimed, may
+    // still be live here.
+    if reserved.reissued
+        && arena
+            .get_slot(reserved.slot)
+            .is_some_and(|held| held.is_live())
+    {
+        return Err(record_allocation_conflict(
+            crate::contracts::transactions::data::outcomes::conflict_class::record_allocation_denial::RecordAllocationDenial::ArenaWriteDenied {
+                class,
+                partition_id,
+                slot: reserved.slot,
+                detail: "the slot holds a live record on this branch".to_owned(),
+            },
+        )
+        .into());
+    }
     arena
         .write_reserved_slot_for_request(
             execution,

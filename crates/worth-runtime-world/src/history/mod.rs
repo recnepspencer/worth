@@ -1,6 +1,7 @@
 mod catalog;
 mod commit;
 pub(crate) mod dag;
+mod event_identity;
 mod parentage;
 mod publication;
 mod reclamation;
@@ -9,10 +10,11 @@ mod retention;
 pub(crate) use catalog::{AncestorSelectionPath, HistoryTraversalControl};
 pub use catalog::{
     CompositeAncestorSelectionDenial, CompositeHistoryCatalogDenial, CompositeHistoryTraversal,
-    CompositeMergeBaseDenial, FastForwardRelation, RetainedCompositeAncestor, RetainedFastForward,
-    RetainedMergeBases, RuntimeWorldFundedPublicationPage,
-    RuntimeWorldPerformedPublicationProtection, RuntimeWorldPublicationCursor,
-    RuntimeWorldPublicationFrontier, RuntimeWorldPublicationPage, RuntimeWorldPublicationRow,
+    CompositeMergeBaseDenial, FastForwardRelation, RetainedCommitRange, RetainedCompositeAncestor,
+    RetainedFastForward, RetainedMergeBases, RetainedRangeCommit,
+    RuntimeWorldFundedPublicationPage, RuntimeWorldPerformedPublicationProtection,
+    RuntimeWorldPublicationCursor, RuntimeWorldPublicationFrontier, RuntimeWorldPublicationPage,
+    RuntimeWorldPublicationRow,
 };
 pub(crate) use catalog::{
     CompositeHistoryCatalog, PendingDurableHistoryRetirement, ReservedCompositeCommitCapacity,
@@ -31,6 +33,7 @@ pub use commit::{
     CompositeComponentChangePosture, CompositeRuntimeWorldCommit,
     CompositeSignalPublicationIdentity,
 };
+pub use event_identity::EventId;
 pub(crate) use parentage::CompositeCommitAncestry;
 pub use parentage::{MergeParents, OrdinaryParent};
 pub(crate) use publication::MemoryOriginalSuccessor;

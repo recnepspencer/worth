@@ -223,9 +223,10 @@ pub mod publication {
         PublishedRelationBirth, RecordStructuralChange,
     };
     pub use crate::publication::touch_window::{
-        CommitTouchEntities, CommitTouchFeed, CommitTouchInterest, CommitTouchPublication,
-        CommitTouchSpan, CommitTouchSpanVerdict, CommitTouchWindow, RelationMembership,
-        TouchedCommit, TouchedCommits,
+        CommitSpanRead, CommitTouchEntities, CommitTouchFeed, CommitTouchInterest,
+        CommitTouchPublication, CommitTouchRange, CommitTouchRangeOutcome, CommitTouchSpan,
+        CommitTouchSpanVerdict, CommitTouchWindow, RelationMembership, TouchedCommit,
+        TouchedCommits,
     };
     pub use crate::publication::{
         PublicationArtifactsAccess, PublicationDiagnosticsAccess, PublicationPatchStreamAccess,

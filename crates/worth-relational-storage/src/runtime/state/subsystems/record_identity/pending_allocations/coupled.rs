@@ -45,6 +45,7 @@ impl PendingRecordAllocations {
         Ok(Some(super::ReservedRecordAllocation {
             slot: record_slot(record),
             generation: super::super::record_ref::record_generation(record),
+            reissued: false,
         }))
     }
 

@@ -275,7 +275,8 @@ impl WorthQueryPrimaryGraphProvider {
                         | worth_relational::facade::mvcc::RelationalTransactionStagingDenial::SavepointCapacityExhausted { .. }
                         | worth_relational::facade::mvcc::RelationalTransactionStagingDenial::SavepointIdentityExhausted
                         | worth_relational::facade::mvcc::RelationalTransactionStagingDenial::MaterializationAuthorityRequired
-                        | worth_relational::facade::mvcc::RelationalTransactionStagingDenial::MaterializationModeMismatch => Denial::StagingUnavailable,
+                        | worth_relational::facade::mvcc::RelationalTransactionStagingDenial::MaterializationModeMismatch
+                        | worth_relational::facade::mvcc::RelationalTransactionStagingDenial::CarriedIdentityAuthorityRequired { .. } => Denial::StagingUnavailable,
                     })?;
                 let validated = transaction
                     .validate(execution, runtime)

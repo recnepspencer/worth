@@ -77,14 +77,15 @@ pub use crate::history::dag::MergeParentsDenial;
 /// The verified walks over commit history, for any owner that can read it.
 pub mod commit_dag {
     pub use crate::history::dag::{
-        admit_merge, maximal_common_ancestors, successor_generation, FirstParentFastForward,
-        FirstParentRelation, MergeBases, MergeClaim, RetainedCommit, RetainedHistory, WalkDenial,
+        admit_merge, exclusive_commits, maximal_common_ancestors, successor_generation,
+        ExclusiveCommits, FirstParentFastForward, FirstParentRelation, MergeBases, MergeClaim,
+        RetainedCommit, RetainedHistory, WalkDenial,
     };
 }
 
 pub use crate::history::{
-    CompositeMergeBaseDenial, FastForwardRelation, MergeParents, RetainedFastForward,
-    RetainedMergeBases,
+    CompositeMergeBaseDenial, EventId, FastForwardRelation, MergeParents, RetainedCommitRange,
+    RetainedFastForward, RetainedMergeBases, RetainedRangeCommit,
 };
 
 pub use crate::history::{

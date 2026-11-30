@@ -156,7 +156,9 @@ pub(super) fn map_bootstrap_staging_denial(
         Denial::SavepointIdentityExhausted => {
             WorthQueryPrimaryGraphInstallationDenialKind::SavepointIdentityExhausted
         }
-        Denial::MaterializationAuthorityRequired | Denial::MaterializationModeMismatch => {
+        Denial::MaterializationAuthorityRequired
+        | Denial::MaterializationModeMismatch
+        | Denial::CarriedIdentityAuthorityRequired { .. } => {
             WorthQueryPrimaryGraphInstallationDenialKind::RelationalCommitRejected
         }
     };

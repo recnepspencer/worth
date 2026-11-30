@@ -981,6 +981,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "worth-court-merge-algebra"
+version = "0.1.0"
+dependencies = [
+ "worth-merge-algebra",
+]
+
+[[package]]
 name = "worth-court-proof"
 version = "0.1.0"
 dependencies = [
@@ -1149,6 +1156,10 @@ dependencies = [
  "worth-execution",
  "worth-foundational",
 ]
+
+[[package]]
+name = "worth-merge-algebra"
+version = "0.1.0"
 
 [[package]]
 name = "worth-proof"

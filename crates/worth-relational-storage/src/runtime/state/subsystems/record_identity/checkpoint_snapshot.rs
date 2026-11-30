@@ -213,6 +213,10 @@ fn image(
                     RecordAllocationOrigin::Reclaimed { prior_generation } => {
                         DurableRecordReservationOrigin::Reclaimed { prior_generation }
                     }
+                    RecordAllocationOrigin::Carried => unreachable!(
+                        /* Proof: `reserve_carried` never inserts a pending reservation. */
+                        "a carried identity is never reserved"
+                    ),
                 },
             },
         ),

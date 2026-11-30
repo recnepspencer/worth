@@ -61,7 +61,7 @@ pub(super) fn open_if_home(
     }
 }
 
-pub(super) fn prepare_and_execute_opened<Schema: ApplicationSchema, Completion>(
+pub(in crate::domain_computation::primary_graph::product_operation) fn prepare_and_execute_opened<Schema: ApplicationSchema, Completion>(
     application: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     binding: &WorthQueryProductPublicationBinding,
     opened: WorldOpenedPublicationAttempt,
@@ -123,12 +123,12 @@ pub(super) fn prepare_and_execute_opened<Schema: ApplicationSchema, Completion>(
     Ok((outcome, completion))
 }
 
-enum OpenedAttempt {
+pub(in crate::domain_computation::primary_graph::product_operation) enum OpenedAttempt {
     Opened(WorldOpenedPublicationAttempt),
     Retained(ProductUnpublishedOwnerEffects),
 }
 
-fn advance_open(
+pub(in crate::domain_computation::primary_graph::product_operation) fn advance_open(
     mut pending: WorldPendingOpenAttempt,
     binding: &WorthQueryProductPublicationBinding,
     request: &WorthQueryRequestScope,

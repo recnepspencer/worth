@@ -1,8 +1,13 @@
 //! Ancestry between two observed heads.
 use super::*;
-use crate::history::{CompositeMergeBaseDenial, RetainedFastForward, RetainedMergeBases};
+use crate::history::{
+    CompositeMergeBaseDenial, CompositeRuntimeWorldCommit, RetainedCommitRange,
+    RetainedFastForward, RetainedMergeBases,
+};
 use std::num::NonZeroUsize;
 use worth_execution::ExecutionRequest;
+use worth_foundational::facade::HomeIncarnationDomain;
+use worth_foundational::Sha256Digest;
 
 impl<D, I, E, Ctx, T> RuntimeWorldOwnerRoot<D, I, E, Ctx, T>
 where
@@ -23,6 +28,39 @@ where
             source.selected_commit(),
             budget,
         )
+    }
+
+    pub(super) fn exclusive_range(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        below: &CompositeRuntimeWorldCommit,
+        budget: NonZeroUsize,
+    ) -> Result<RetainedCommitRange, CompositeMergeBaseDenial> {
+        self.state.history.exclusive_range(
+            request,
+            self.event_domain(),
+            head.selected_commit(),
+            below.identity(),
+            budget,
+        )
+    }
+
+    /// The domain this World's events are authored in. A memory World has no
+    /// recorded domain, and no other World in its process has its owner.
+    fn event_domain(&self) -> HomeIncarnationDomain {
+        let recorded = self
+            .state
+            .durable
+            .as_ref()
+            .and_then(|durable| durable.binding().incarnation_domain());
+        recorded.unwrap_or_else(|| {
+            let mut digest = Sha256Digest::default();
+            digest.update(b"worth.ephemeral-world-domain.v1\0");
+            digest.update(&self.owner_identity().get().to_le_bytes());
+            HomeIncarnationDomain::from_entropy(digest.finish())
+                .expect("a digest is not the zero digest")
+        })
     }
 
     pub(super) fn fast_forward_relation(

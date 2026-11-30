@@ -105,6 +105,16 @@ where
         RuntimeWorldOwnerRoot::merge_bases(self, request, target, source, budget)
     }
 
+    fn exclusive_range(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        below: &crate::history::CompositeRuntimeWorldCommit,
+        budget: std::num::NonZeroUsize,
+    ) -> Result<crate::history::RetainedCommitRange, crate::history::CompositeMergeBaseDenial> {
+        RuntimeWorldOwnerRoot::exclusive_range(self, request, head, below, budget)
+    }
+
     fn fast_forward_relation(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,

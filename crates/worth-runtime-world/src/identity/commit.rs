@@ -1,7 +1,7 @@
 use super::RuntimeWorldOwnerIdentity;
 
 /// Owner-issued occurrence identity of one immutable composite commit.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CompositeCommitIdentity {
     owner: RuntimeWorldOwnerIdentity,
     ordinal: u64,

@@ -277,6 +277,13 @@ pub(crate) trait RuntimeWorldBranchService:
         source: &ProductBranchObservation,
         budget: std::num::NonZeroUsize,
     ) -> Result<crate::history::RetainedMergeBases, crate::history::CompositeMergeBaseDenial>;
+    fn exclusive_range(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        below: &crate::history::CompositeRuntimeWorldCommit,
+        budget: std::num::NonZeroUsize,
+    ) -> Result<crate::history::RetainedCommitRange, crate::history::CompositeMergeBaseDenial>;
     fn fast_forward_relation(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,

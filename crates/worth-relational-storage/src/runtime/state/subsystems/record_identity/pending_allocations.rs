@@ -13,6 +13,7 @@ use super::record_ref::{record_generation, record_partition, record_slot};
 use super::reservation::RecordSlotReservation;
 use super::{RecordIdentitySubsystem, StagedReplayAllocations};
 
+mod carried;
 mod coupled;
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,8 @@ mod tests;
 pub struct ReservedRecordAllocation {
     pub slot: usize,
     pub generation: u32,
+    /// The slot was issued before, so a branch may still hold it.
+    pub reissued: bool,
 }
 
 #[derive(Debug)]
@@ -84,7 +87,10 @@ impl PendingRecordAllocations {
         if let Some(reused) = self.reuse_prebound(class, partition_id)? {
             return Ok(reused);
         }
-        let ordinal = self.reservations.len() as u64;
+        if let Some(carried) = self.reserve_carried(class, partition_id)? {
+            return Ok(carried);
+        }
+        let ordinal = self.canonical.len() as u64;
         let (reservation, generation, expected_decision) = match self.expected.as_mut() {
             Some(expected) => {
                 let decision = expected
@@ -130,7 +136,11 @@ impl PendingRecordAllocations {
         if let Some(expected) = expected_decision {
             self.canonical.push(expected);
         }
-        Ok(ReservedRecordAllocation { slot, generation })
+        Ok(ReservedRecordAllocation {
+            slot,
+            generation,
+            reissued: generation > 1,
+        })
     }
 
     pub fn record(&mut self, record: RecordRef) {

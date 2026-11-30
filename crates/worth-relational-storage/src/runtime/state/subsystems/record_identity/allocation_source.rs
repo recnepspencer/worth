@@ -7,6 +7,7 @@ use crate::symbols::data::ClientKey;
 use crate::transactions::data::intents::mutation_intent::{
     CreateIntent, EntityMutationIntent, MutationIntent,
 };
+use crate::transactions::data::primitives::RecordRef;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AllocationSource {
@@ -25,6 +26,16 @@ pub enum AllocationSource {
 }
 
 impl AllocationSource {
+    /// The record this allocation carries from another branch, if it does.
+    pub fn carried(&self) -> Option<RecordRef> {
+        match self {
+            Self::Entity { client_key, .. } | Self::Relation { client_key, .. } => {
+                client_key.carried_record()
+            }
+            Self::Replacement(_) => None,
+        }
+    }
+
     /// The records `intent` allocates, in its apply order (bulk rows in row
     /// order); empty for an intent that allocates nothing. O(rows).
     pub fn of(intent: &MutationIntent) -> Vec<Self> {

@@ -43,7 +43,7 @@ impl BranchBoundRelationalTransaction {
                 return Ok(false);
             }
         }
-        self.admit_materialization_batch(&suffix).map_err(staging)?;
+        self.admit_batch_authority(&suffix).map_err(staging)?;
         let prepared = if suffix.intents.is_empty() {
             None
         } else {

@@ -50,6 +50,9 @@ pub fn map_transaction_staging_failure(
         Denial::SavepointIdentityExhausted => {
             WorthQueryInvariantExecutionDenialKind::SavepointIdentityExhausted
         }
+        Denial::CarriedIdentityAuthorityRequired { .. } => {
+            return provider_failure("Relational invariant transaction may not carry identities")
+        }
         Denial::MaterializationAuthorityRequired => {
             return provider_failure(
                 "Relational invariant transaction requires materialization authority",

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use worth_foundational::facade::AspectFieldLocator;
 use worth_relational::facade::identity::KindId;
+use worth_relational::facade::indexes::DerivedIndexId;
 
 use super::{WorthQueryPrimaryFieldLayout, WorthQueryPrimaryGraphLayout};
 
@@ -28,6 +29,18 @@ impl WorthQueryUniqueFieldNames {
 }
 
 impl WorthQueryPrimaryGraphLayout {
+    /// The unique keys of one kind, and the installed index that finds each.
+    pub fn unique_columns(
+        &self,
+        kind: KindId,
+    ) -> impl Iterator<Item = (&AspectFieldLocator, Option<DerivedIndexId>)> {
+        let names = self.unique_fields.by_kind.get(&kind);
+        names.into_iter().flatten().map(|(locator, name)| {
+            let field = self.fields.get(name);
+            (locator, field.and_then(|field| field.equality_index_id))
+        })
+    }
+
     /// The declared entity, aspect, and field names for an installed unique key.
     pub fn unique_field_name(
         &self,

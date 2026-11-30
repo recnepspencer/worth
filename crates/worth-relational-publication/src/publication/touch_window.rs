@@ -3,6 +3,7 @@ use super::canonical_history::try_patch_stream_commits_after;
 mod branch_span;
 mod live;
 mod matching;
+mod span_touches;
 use crate::runtime::state::subsystems::history::history_canonical_routes::RelationalPublicationHistory;
 pub use branch_span::{CommitTouchSpan, CommitTouchSpanVerdict};
 use contracts::execution::denial_cause::RelationalExecutionDenialCause as Denial;
@@ -15,6 +16,7 @@ use contracts::storage::data::storage_unavailable::{
 pub(crate) use live::CommitTouchListeners;
 pub use live::CommitTouchPublication;
 use matching::{select_touches, CommitMatch};
+pub use span_touches::{CommitSpanRead, CommitTouchRange, CommitTouchRangeOutcome};
 use std::collections::BTreeSet;
 use worth_execution::{
     ExecutionMemoryReservation, ExecutionOrderedMap, ExecutionRequest, MapKernelContext,

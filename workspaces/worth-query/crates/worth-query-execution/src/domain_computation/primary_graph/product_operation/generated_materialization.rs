@@ -22,7 +22,7 @@ pub use suspension::{
     WorthQueryGeneratedOutputSuspensionRecoveryFailure,
     WorthQueryGeneratedOutputSuspensionRecoveryStage,
 };
-mod durable_publication;
+pub(in crate::domain_computation::primary_graph::product_operation) mod durable_publication;
 mod preparation_execution;
 pub(crate) mod restoration;
 mod suspend;

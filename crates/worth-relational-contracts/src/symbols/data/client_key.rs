@@ -3,6 +3,11 @@ use std::borrow::Cow;
 use serde::{Deserialize, Serialize};
 
 use super::{ClientKeySymbolPolicy, StringInterner, Symbol};
+use crate::identity::data::{EntityId, PartitionId, RelationId};
+use crate::transactions::data::primitives::RecordRef;
+
+/// No authored text starts with a NUL.
+const CARRIED_PREFIX: &str = "\0worth-carried:";
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ClientKey(ClientKeyText);
@@ -25,11 +30,53 @@ impl ClientKey {
         Self(ClientKeyText::Symbol(value))
     }
 
+    /// The key of a record a merge carries from another branch under the
+    /// identity that branch was issued. Staging one needs a transaction whose
+    /// intent carries identities.
+    pub fn carried(record: &RecordRef) -> Self {
+        let (class, partition, slot, generation) = match record {
+            RecordRef::Entity(id) => ('e', id.partition_id, id.local_slot, id.generation),
+            RecordRef::Relation(id) => ('r', id.partition_id, id.local_slot, id.generation),
+        };
+        Self::raw(format!(
+            "{CARRIED_PREFIX}{class}:{}:{}:{}",
+            partition.0, slot.0, generation.0
+        ))
+    }
+
+    /// The record a carried key names, or `None` for every other key.
+    pub fn carried_record(&self) -> Option<RecordRef> {
+        let mut parts = self.as_raw_str()?.strip_prefix(CARRIED_PREFIX)?.split(':');
+        let class = parts.next()?;
+        let partition = PartitionId(parts.next()?.parse().ok()?);
+        let slot = parts.next()?.parse().ok()?;
+        let generation = parts.next()?.parse().ok()?;
+        if parts.next().is_some() {
+            return None;
+        }
+        match class {
+            "e" => Some(RecordRef::Entity(EntityId::new(
+                partition, slot, generation,
+            ))),
+            "r" => Some(RecordRef::Relation(RelationId::new(
+                partition, slot, generation,
+            ))),
+            _ => None,
+        }
+    }
+
     pub fn as_raw_str(&self) -> Option<&str> {
         match &self.0 {
             ClientKeyText::Raw(text) => Some(text),
             ClientKeyText::Symbol(_) => None,
         }
+    }
+
+    /// The text interning replaces by its symbol. A carried key's text is the
+    /// identity it carries, so it is never replaced.
+    pub fn interned_text(&self) -> Option<&str> {
+        self.as_raw_str()
+            .filter(|text| !text.starts_with(CARRIED_PREFIX))
     }
 
     pub fn as_symbol(&self) -> Option<Symbol> {
@@ -44,7 +91,7 @@ impl ClientKey {
         interner: &mut StringInterner,
         policy: ClientKeySymbolPolicy,
     ) -> Result<Self, super::RelationalSymbolExhausted> {
-        if policy.interns_requested_strings() {
+        if policy.interns_requested_strings() && self.carried_record().is_none() {
             self.intern_with(interner).map(Self::symbol)
         } else {
             Ok(self)

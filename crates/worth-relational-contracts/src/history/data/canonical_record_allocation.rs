@@ -11,6 +11,9 @@ pub enum RecordAllocationOrigin {
     Reclaimed {
         prior_generation: u32,
     },
+    /// Another branch of this owner was issued this identity. A merge created
+    /// the same record here, so nothing was reserved and nothing is released.
+    Carried,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

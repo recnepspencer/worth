@@ -14,12 +14,12 @@ impl MutationIntent {
         allocation_policy.check_live()?;
         match self {
             Self::Create(CreateIntent::Entity(spec)) => {
-                if let Some(raw) = spec.client_key.as_raw_str() {
+                if let Some(raw) = spec.client_key.interned_text() {
                     raw_values.insert(raw.to_string());
                 }
             }
             Self::Create(CreateIntent::EntityAspects(spec)) => {
-                if let Some(raw) = spec.client_key.as_raw_str() {
+                if let Some(raw) = spec.client_key.interned_text() {
                     raw_values.insert(raw.to_string());
                 }
             }
@@ -35,21 +35,21 @@ impl MutationIntent {
                 }
             }
             Self::Create(CreateIntent::Relation(spec)) => {
-                if let Some(raw) = spec.client_key.as_raw_str() {
+                if let Some(raw) = spec.client_key.interned_text() {
                     raw_values.insert(raw.to_string());
                 }
                 collect_entity_reference_raw_client_key(&spec.source, raw_values);
                 collect_entity_reference_raw_client_key(&spec.target, raw_values);
             }
             Self::Create(CreateIntent::RelationAspects(spec)) => {
-                if let Some(raw) = spec.client_key.as_raw_str() {
+                if let Some(raw) = spec.client_key.interned_text() {
                     raw_values.insert(raw.to_string());
                 }
                 collect_entity_reference_raw_client_key(&spec.source, raw_values);
                 collect_entity_reference_raw_client_key(&spec.target, raw_values);
             }
             Self::Entity(EntityMutationIntent::Replace(spec)) => {
-                if let Some(raw) = spec.replacement.client_key.as_raw_str() {
+                if let Some(raw) = spec.replacement.client_key.interned_text() {
                     raw_values.insert(raw.to_string());
                 }
             }
@@ -85,7 +85,7 @@ fn collect_bulk_raw_client_keys(
 ) -> Result<(), worth_execution::ExecutionAllocationDenial> {
     for client_key in client_keys {
         allocation_policy.check_live()?;
-        if let Some(raw) = client_key.as_raw_str() {
+        if let Some(raw) = client_key.interned_text() {
             raw_values.insert(raw.to_string());
         }
     }
@@ -97,7 +97,7 @@ fn collect_entity_reference_raw_client_key(
     raw_values: &mut BTreeSet<String>,
 ) {
     if let EntityReference::Created(created) = entity_reference
-        && let Some(raw) = created.client_key.as_raw_str()
+        && let Some(raw) = created.client_key.interned_text()
     {
         raw_values.insert(raw.to_string());
     }

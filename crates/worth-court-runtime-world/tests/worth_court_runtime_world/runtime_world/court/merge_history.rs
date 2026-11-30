@@ -6,6 +6,7 @@ use worth_execution::ExecutionRequest;
 use worth_runtime_world::facade::*;
 
 mod commit_dag;
+mod commit_ranges;
 mod maximal_ancestors;
 
 const WIDE: NonZeroUsize = NonZeroUsize::new(1_000).unwrap();

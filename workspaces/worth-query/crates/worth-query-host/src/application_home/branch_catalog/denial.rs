@@ -6,6 +6,7 @@ use worth_query_execution::facade::{
     application_home_integration::{
         WorthQueryBranchCatalogDenial, WorthQueryRootFastForwardDenial,
     },
+    branch_merge::WorthQueryBranchMergeDenial,
     eligibility::WorthQueryAbilityEligibilityDenial,
     product::WorthQueryApplicationProductBranchCloseDenial,
 };
@@ -42,6 +43,8 @@ pub enum BranchDenial {
     Reference(RuntimeWorldReferenceDenial),
     Catalog(WorthQueryBranchCatalogDenial),
     FastForward(WorthQueryRootFastForwardDenial),
+    /// The diff or merge itself refused.
+    Merge(WorthQueryBranchMergeDenial),
     Close(WorthQueryApplicationProductBranchCloseDenial),
     Inventory(RuntimeWorldServiceDenial<ProductBranchInventoryDenial>),
     Retention(HomeForkDenial),
@@ -94,6 +97,7 @@ worth_query_admission::query_denial_report!(
         Self::Reference(cause) => (from cause),
         Self::Catalog(cause) => (from cause),
         Self::FastForward(cause) => (from cause),
+        Self::Merge(cause) => (from cause),
         Self::Close(_) => (Conflict),
         Self::Inventory(cause) => (from cause),
         Self::Retention(cause) => (from cause),

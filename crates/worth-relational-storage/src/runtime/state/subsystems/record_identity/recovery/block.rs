@@ -141,7 +141,7 @@ impl RecordIdentitySubsystem {
             let held = state.generation_high_water.get(&key).copied().unwrap_or(0);
             let generation = record_generation(record);
             let prior = match entry.origin() {
-                RecordAllocationOrigin::AppendFrontier => 0,
+                RecordAllocationOrigin::AppendFrontier | RecordAllocationOrigin::Carried => 0,
                 RecordAllocationOrigin::Reclaimed { prior_generation } => prior_generation,
             };
             let reusable = matches!(entry.origin(), RecordAllocationOrigin::AppendFrontier)

@@ -1,0 +1,261 @@
+//! A stockroom: items with a counted quantity, and the labels they carry.
+use serde::{Deserialize, Serialize};
+use worth_query_decl::facade::{
+    application_identity::ApplicationIdentityNamespace,
+    application_schema::{fragment::*, *},
+    authentication::*,
+    worth_query_identity, worth_query_identity_namespace, worth_query_native_scalar_bindings,
+    worth_query_principal_binding, worth_query_structured_value_binding, WorthQuery,
+    WorthQueryAction, WorthQueryRecord, WorthQueryRelation, WorthQueryRow, WorthQuerySchema,
+};
+use worth_query_host::facade::primary_graph::WorthQueryOperationBodyDenial;
+
+pub const STOCK: ApplicationIdentityNamespace =
+    worth_query_identity_namespace!("branch-merge.dx.v1");
+
+#[derive(Clone, Copy, WorthQuerySchema)]
+#[worth_query(
+    schema,
+    owner = "worth.branch-merge.dx",
+    name = "branch_merge_dx",
+    members(super::program::StockContribution)
+)]
+pub struct StockSchema;
+
+#[derive(Clone, Copy, WorthQuerySchema)]
+#[worth_query(
+    fragment,
+    name = "branch_merge_dx",
+    bindings = Codecs,
+    members(Owner, Mapping, Item, Label)
+)]
+pub struct Records;
+
+worth_query_native_scalar_bindings!(pub Codecs);
+impl Scalar<WorthQueryExternalPrincipalIdentity> for Codecs {
+    type Binding = WorthQueryExternalPrincipalIdentityBinding;
+    const WRITABLE: bool = false;
+}
+impl Scalar<WorthQueryPrincipalMappingStatus> for Codecs {
+    type Binding = WorthQueryPrincipalMappingStatusBinding;
+}
+
+#[derive(Clone, Copy, WorthQuerySchema)]
+#[worth_query(entity, aspects(OwnerFacts), reference(StockSchema, Records))]
+pub struct Owner;
+
+#[derive(Clone, Copy, WorthQuerySchema)]
+#[worth_query(
+    entity,
+    aspects(MappingFacts),
+    relations(MappingOwner),
+    reference(StockSchema, Records)
+)]
+pub struct Mapping;
+
+#[derive(Clone, Copy, WorthQuerySchema)]
+#[worth_query(
+    entity,
+    aspects(ItemFacts),
+    relations(Labelled, Restricted, Pinned),
+    reference(StockSchema, Records)
+)]
+pub struct Item;
+
+#[derive(Clone, Copy, WorthQuerySchema)]
+#[worth_query(entity, aspects(LabelFacts), reference(StockSchema, Records))]
+pub struct Label;
+
+#[derive(WorthQueryRelation)]
+#[worth_query(to = Owner, from = Mapping, reference(StockSchema, Records))]
+pub struct MappingOwner;
+
+/// A set with tombstones.
+#[derive(WorthQueryRelation)]
+#[worth_query(
+    to = Label, from = Item, reference(StockSchema, Records),
+    cross_context = ApplicationRelationCrossContextPolicy::AllowExplicit,
+)]
+pub struct Labelled;
+
+/// A set that only grows.
+#[derive(WorthQueryRelation)]
+#[worth_query(
+    to = Label, from = Item, reference(StockSchema, Records),
+    cross_context = ApplicationRelationCrossContextPolicy::AllowExplicit,
+)]
+pub struct Restricted;
+
+/// Not a set: an ordinary edge.
+#[derive(WorthQueryRelation)]
+#[worth_query(
+    to = Label, from = Item, reference(StockSchema, Records),
+    cross_context = ApplicationRelationCrossContextPolicy::AllowExplicit,
+)]
+pub struct Pinned;
+
+#[derive(WorthQueryRecord)]
+#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner, legacy_aliases)]
+pub struct OwnerRow {
+    #[worth_query(equality, unique, read_only)]
+    pub owner_id: u64,
+}
+
+#[derive(WorthQueryRecord)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
+pub struct MappingRow {
+    #[worth_query(equality)]
+    pub external_identity: WorthQueryExternalPrincipalIdentity,
+    #[worth_query(equality)]
+    pub mapping_status: WorthQueryPrincipalMappingStatus,
+}
+
+/// `on_hand` adds up across branches; `title` and `shelf` do not.
+#[derive(WorthQueryRecord)]
+#[worth_query(bindings = Codecs, aspect = ItemFacts, fragment = Records, entity = Item, legacy_aliases)]
+pub struct ItemRow {
+    #[worth_query(equality, unique, read_only)]
+    pub sku: String,
+    pub title: String,
+    pub shelf: String,
+    pub on_hand: i64,
+    /// Keeps the longer text of two that both changed.
+    pub notes: String,
+}
+
+#[derive(WorthQueryRecord)]
+#[worth_query(bindings = Codecs, aspect = LabelFacts, fragment = Records, entity = Label, legacy_aliases)]
+pub struct LabelRow {
+    #[worth_query(equality, unique, read_only)]
+    pub label_text: String,
+}
+
+worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBodyDenial {
+    identity: worth_query_identity!(STOCK, denial)
+});
+
+worth_query_principal_binding! {
+    pub OwnerBinding in StockSchema, mapping Mapping => Owner {
+        identity: MappingFacts::external_identity(),
+        status: MappingFacts::mapping_status(),
+        target: MappingOwner,
+        principal: OwnerId = OwnerFacts::owner_id(),
+    }
+    context pub Desktop {
+        idempotency: u64 = worth_query_identity!(STOCK, idempotency),
+        denial: BodyDenial,
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
+#[worth_query(schema = StockSchema, root = Item, namespace = STOCK, member)]
+pub struct ItemView {
+    #[worth_query(field = Sku)]
+    pub sku: String,
+    #[worth_query(field = Title)]
+    pub title: String,
+    #[worth_query(field = Shelf)]
+    pub shelf: String,
+    #[worth_query(field = OnHand)]
+    pub on_hand: i64,
+    #[worth_query(field = Notes)]
+    pub notes: String,
+}
+
+#[derive(Clone, Debug, WorthQuery)]
+#[worth_query(
+    schema = StockSchema, context = Desktop, namespace = STOCK, member,
+    result = ItemView, root = Item, scope = Sku, limits = 1,
+)]
+pub struct ReadItem {
+    #[worth_query(scope)]
+    pub sku: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
+#[worth_query(schema = StockSchema, root = Label, namespace = STOCK, member)]
+pub struct LabelView {
+    #[worth_query(field = LabelText)]
+    pub label: String,
+}
+
+#[derive(Clone, Debug, WorthQuery)]
+#[worth_query(
+    schema = StockSchema, context = Desktop, namespace = STOCK, member,
+    result = LabelView, root = Label, scope = Sku, root_path(Labelled), limits = 16,
+)]
+pub struct ReadLabels {
+    #[worth_query(scope)]
+    pub sku: String,
+}
+
+#[derive(Clone, Debug, WorthQuery)]
+#[worth_query(
+    schema = StockSchema, context = Desktop, namespace = STOCK, member,
+    result = LabelView, root = Label, scope = Sku, root_path(Restricted), limits = 16,
+)]
+pub struct ReadRestrictions {
+    #[worth_query(scope)]
+    pub sku: String,
+}
+
+#[derive(Clone, Debug, WorthQuery)]
+#[worth_query(
+    schema = StockSchema, context = Desktop, namespace = STOCK, member,
+    result = LabelView, root = Label, scope = Sku, root_path(Pinned), limits = 16,
+)]
+pub struct ReadPins {
+    #[worth_query(scope)]
+    pub sku: String,
+}
+
+/// One edit of the stockroom, as data.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum Edit {
+    Stock { title: String, on_hand: i64 },
+    Receive(i64),
+    Retitle(String),
+    Reshelve(String),
+    Note(String),
+    Discard,
+    Label(String),
+    Unlabel(String),
+    Restrict(String),
+    Unrestrict(String),
+    Pin(String),
+    Unpin(String),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, WorthQueryAction)]
+#[worth_query(
+    schema = StockSchema, context = Desktop, namespace = STOCK, member,
+    input = EditStockInput, operation = EditStockOp, binding = EditStockBinding,
+    scope = OwnerId, scope_const = super::program::OWNER,
+    delivery = StockEdited, result = UnitApplicationValueBinding,
+    decision = super::handler::Decision, program, principal_only,
+    access(
+        read_entities: [Item, Label];
+        read_fields: [
+            ItemFacts::sku(), ItemFacts::title(), ItemFacts::shelf(), ItemFacts::on_hand(),
+            ItemFacts::notes(), LabelFacts::label_text()
+        ];
+        read_relations: [Labelled, Restricted, Pinned];
+        writes: [
+            ItemFacts::sku(), ItemFacts::title(), ItemFacts::shelf(), ItemFacts::on_hand(),
+            ItemFacts::notes()
+        ];
+        creates: [Item];
+        deletes: [Item];
+        links: [Labelled, Restricted, Pinned];
+        unlinks: [Labelled, Restricted, Pinned];
+    )
+)]
+pub struct EditStock {
+    pub sku: String,
+    /// Names the edges this edit adds, so two branches add two edges.
+    pub by: u64,
+    pub edit: Edit,
+}
+
+impl OperationWrites<EditStockOp> for Title {}
+impl OperationWrites<EditStockOp> for OnHand {}
