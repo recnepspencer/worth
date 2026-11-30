@@ -68,6 +68,10 @@ pub(super) struct RelationalRetiredBranchRoot {
         super::RelationalBranchRetentionBinding,
     >,
     pub(super) historical_binding: super::RelationalBranchRetentionBinding,
+    // Only recovered observations need a registry here. Weak registrations
+    // share admission identity without extending the lifetime of any basis.
+    pub(super) recovered_bases:
+        std::sync::OnceLock<crate::branch::basis_registry::RelationalBranchBasisRegistry>,
     pub(super) reservations: worth_foundational::DagReferenceCount,
     pub(super) dirty: worth_foundational::DagDirtyLinks<usize>,
     pub(super) retired: bool,
@@ -77,33 +81,34 @@ pub(super) struct RelationalRetiredBranchRoot {
 impl RelationalBranchRetentionOwner {
     pub fn checkpoint_components(
         &self,
-        current: impl FnOnce() -> Vec<(
-            crate::history::data::BranchId,
-            super::RelationalBranchRetentionBinding,
-        )>,
+        current: impl FnOnce() -> Vec<super::RelationalBranchRetentionBinding>,
     ) -> Vec<crate::branch::basis::AdmittedRelationalBranchBasis> {
         let _cut = self
             .inner
             .external_cut
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        // Head transfer preserves its branch lane. Owner reset replaces both
-        // the lanes and this inventory, so one declared branch selects one lane.
-        let mut lanes = self
-            .inner
-            .read_retired_roots()
-            .values()
-            .flat_map(|entry| {
-                entry
-                    .branch_bindings
-                    .iter()
-                    .map(|(branch, binding)| (branch.clone(), binding.clone()))
-                    .collect::<Vec<_>>()
-            })
-            .collect::<std::collections::BTreeMap<_, _>>();
+        // A live lane can appear at several roots, and a closed branch can
+        // have several recovered lanes. Visit each actual lane once.
+        let mut lanes = std::collections::BTreeMap::new();
+        {
+            let roots = self.inner.read_retired_roots();
+            for binding in roots
+                .values()
+                .flat_map(|entry| entry.branch_bindings.values())
+            {
+                lanes
+                    .entry(binding.checkpoint_lane_identity())
+                    .or_insert_with(|| binding.clone());
+            }
+        }
         self.inner.pause_component_capture();
         // Collect current lanes inside the same external acquire/release cut.
-        lanes.extend(current());
+        lanes.extend(
+            current()
+                .into_iter()
+                .map(|binding| (binding.checkpoint_lane_identity(), binding)),
+        );
         lanes
             .into_values()
             .flat_map(|binding| binding.checkpoint_components())

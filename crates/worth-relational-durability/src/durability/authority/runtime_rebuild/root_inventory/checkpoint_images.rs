@@ -19,7 +19,7 @@ impl RecoveredRootInventory {
                 .roots
                 .entry(header.commit_id)
                 .or_insert_with(|| RecoveredRootImage {
-                    root: RecoveredRootHold::Checkpoint(Default::default()),
+                    root: RecoveredRootHold::Materialized(Default::default()),
                     observations: Vec::new(),
                 });
             image
@@ -42,7 +42,7 @@ impl RecoveredRootInventory {
                 .map_err(|cause| corrupt(cause.to_string()))?;
             if empty_observations.insert(key) {
                 self.empty.push(RecoveredRootImage {
-                    root: RecoveredRootHold::Checkpoint(Default::default()),
+                    root: RecoveredRootHold::Materialized(Default::default()),
                     observations: vec![header.descriptor.clone()],
                 });
             }
@@ -177,7 +177,7 @@ fn retain_materialized(
     image: &RecoveredRootImage,
     root: Arc<RelationalBranchRoot>,
 ) -> Arc<RelationalBranchRoot> {
-    if let RecoveredRootHold::Checkpoint(materialized) = &image.root {
+    if let RecoveredRootHold::Materialized(materialized) = &image.root {
         let mut retained = materialized
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());

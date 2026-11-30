@@ -124,6 +124,7 @@ impl RelationalBranchRetentionBinding {
                         branch_binding.clone(),
                     )]),
                     historical_binding: RelationalBranchRetentionBinding::new(&owner, None),
+                    recovered_bases: Default::default(),
                     reservations,
                     dirty: Default::default(),
                     retired: false,
@@ -170,6 +171,11 @@ impl super::RelationalBranchRetentionOwner {
         let (mut reservation, branch_binding) = binding
             .reserve_retired_root(self.inner.clone(), &identity, &root, binding.clone(), None)
             .map_err(crate::branch::basis_retention::map_retention_acquisition_denial)?;
+        let registry = reservation.recovered_bases();
+        if let Some(basis) = registry.readmit_retained(&descriptor) {
+            reservation.retire();
+            return Ok(basis);
+        }
         let basis =
             crate::branch::basis_admission::issue_admitted_relational_branch_basis_with_retention(
                 descriptor,
@@ -178,6 +184,7 @@ impl super::RelationalBranchRetentionOwner {
                 None,
                 &branch_binding,
             )?;
+        let basis = registry.register(basis)?;
         reservation.retire();
         Ok(basis)
     }
@@ -204,6 +211,14 @@ impl TransferredHeadRetirement {
     }
 }
 impl RelationalHeadRetirementReservation {
+    fn recovered_bases(&self) -> crate::branch::basis_registry::RelationalBranchBasisRegistry {
+        // The reservation pins the entry until admission and its registry lease are installed.
+        self.owner.read_retired_roots()[&self.root_key]
+            .recovered_bases
+            .get_or_init(Default::default)
+            .clone()
+    }
+
     pub fn transfer_head(
         mut self,
         next_root: &Arc<RelationalBranchRoot>,
