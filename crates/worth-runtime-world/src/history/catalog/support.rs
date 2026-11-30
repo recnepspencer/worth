@@ -43,15 +43,33 @@ pub(super) fn validate_parent_for_reservation(
         .into_iter()
         .flatten()
     {
-        if parent.owner_identity() != state.owner {
-            return Err(CompositeHistoryCatalogDenial::ForeignParent {
-                expected: state.owner,
-                actual: parent.owner_identity(),
-            });
-        }
-        if !is_retained(state, parent) {
-            return Err(CompositeHistoryCatalogDenial::MissingParent(parent.clone()));
-        }
+        validate_retained(state, parent)?;
+    }
+    Ok(())
+}
+
+/// Every commit an ancestry keeps has to be here to be kept.
+pub(super) fn validate_kept_commits(
+    state: &CompositeHistoryCatalogState,
+    ancestry: &CompositeCommitAncestry,
+) -> Result<(), CompositeHistoryCatalogDenial> {
+    ancestry
+        .kept()
+        .try_for_each(|kept| validate_retained(state, kept))
+}
+
+fn validate_retained(
+    state: &CompositeHistoryCatalogState,
+    parent: &CompositeCommitIdentity,
+) -> Result<(), CompositeHistoryCatalogDenial> {
+    if parent.owner_identity() != state.owner {
+        return Err(CompositeHistoryCatalogDenial::ForeignParent {
+            expected: state.owner,
+            actual: parent.owner_identity(),
+        });
+    }
+    if !is_retained(state, parent) {
+        return Err(CompositeHistoryCatalogDenial::MissingParent(parent.clone()));
     }
     Ok(())
 }
@@ -119,8 +137,8 @@ pub(super) fn release_reservation(
     if let Some(mainline) = parent.mainline() {
         lock_index(&state.reachability).abandon_forming_child(mainline);
     }
-    if let Some(source) = parent.merged_source() {
-        lock_index(&state.reachability).abandon_forming_merge(source);
+    for kept in reservation.ancestry.kept() {
+        lock_index(&state.reachability).abandon_forming_keeper(kept);
     }
     if matches!(parent, CompositeCommitParent::Root) {
         state.root_reserved = false;
@@ -199,15 +217,17 @@ pub(super) fn detach_installed(
     let installed = entry.get().expect("prevalidated installed slot");
     let parent = effective_parent(state, installed.commit());
     state.spliced.remove(identity);
-    state.unmerged_sources.remove(identity);
+    state.unkept_commits.remove(identity);
+    state.patching.remove(&identity.ordinal());
     lock_index(&state.reachability).remove_installed(identity);
-    if let Some(source) = installed.commit().parent().merged_source().cloned()
-        && state.entries.contains_key(&source)
-    {
-        // A removed merge no longer keeps what it merged. The next release
-        // walk continues from there, as it does from the mainline.
-        lock_index(&state.reachability).release_merge(&source);
-        state.unmerged_sources.insert(source);
+    for kept in installed.commit().ancestry().kept() {
+        if state.entries.contains_key(kept) {
+            // A removed commit no longer keeps what it merged or patched. The
+            // next release walk continues from there, as it does from the
+            // mainline.
+            lock_index(&state.reachability).release_keeper(kept);
+            state.unkept_commits.insert(*kept);
+        }
     }
     state
         .metadata

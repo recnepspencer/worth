@@ -17,6 +17,7 @@
 #[macro_use]
 mod macros;
 mod canonical_bytes;
+pub mod disclosure;
 pub mod reconciler;
 mod signed_delta;
 

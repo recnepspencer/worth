@@ -9,7 +9,7 @@ use worth_query_decl::facade::authentication::*;
 use worth_query_decl::facade::{worth_query_ability, worth_query_policy};
 use worth_query_host::facade::branches::{
     BranchAuthorization, ComparatorVerdict, ComparedValues, ConcurrentRule, CustomPolicyIdentity,
-    CustomPolicyLaws, MergePolicies, SetDiscipline,
+    CustomPolicyLaws, DisclosureScope, MergePolicies, SetDiscipline,
 };
 use worth_query_host::facade::{
     admission::authenticated_principal::*,
@@ -33,28 +33,39 @@ worth_query_decl::facade::worth_query_authentication_audience!(StockAudience);
 worth_query_decl::facade::worth_query_principal_issuer!(StockIssuer);
 
 worth_query_ability!(pub GovernBranches scoped_to Owner, in StockSchema);
+worth_query_ability!(pub ReviewStock scoped_to Owner, in StockSchema);
 worth_query_policy!(pub GovernancePolicy in StockSchema);
+worth_query_policy!(pub ReviewPolicy in StockSchema);
 
-/// The owner governs the Home's branches.
+/// The owner governs the Home's branches. Counsel is shown part of them.
 pub struct Governance;
 impl Registration<StockSchema> for Governance {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<StockSchema>,
     ) -> Result<ApplicationSchemaDeclarationBuilder<StockSchema>, ApplicationSchemaDeclarationDenial>
     {
-        let path = ApplicationAuthorizationPathBuilder::from_principal(Owner::reference())
-            .where_equal(
-                OwnerFacts::owner_id(),
-                ApplicationEncodedScalarValue::try_new(OWNER).expect("an owner id encodes"),
-            )
-            .expect("the owner id is an equality column");
+        let path = |id: u64| {
+            ApplicationAuthorizationPathBuilder::from_principal(Owner::reference())
+                .where_equal(
+                    OwnerFacts::owner_id(),
+                    ApplicationEncodedScalarValue::try_new(id).expect("an owner id encodes"),
+                )
+                .expect("the owner id is an equality column")
+        };
         Ok(builder
             .policy(GovernancePolicy::reference())
             .ability(GovernBranches::reference())
             .ability_policy(
                 GovernBranches::reference(),
                 GovernancePolicy::reference(),
-                [path.allow(Owner::reference())],
+                [path(OWNER).allow(Owner::reference())],
+            )
+            .policy(ReviewPolicy::reference())
+            .ability(ReviewStock::reference())
+            .ability_policy(
+                ReviewStock::reference(),
+                ReviewPolicy::reference(),
+                [path(COUNSEL).allow(Owner::reference())],
             ))
     }
 }
@@ -147,13 +158,15 @@ impl worth_query_host::InstallableProgram for StockProgram {
                 .creating(governs())
                 .deleting(governs())
                 .merging(governs())
-                .administering(governs()),
+                .administering(governs())
+                .disclosing(reviewable(), reviews()),
         )
     }
 
     fn merge_policies() -> MergePolicies<StockSchema> {
         MergePolicies::new()
             .monotonic_counter(ItemFacts::on_hand())
+            .monotonic_counter(ItemFacts::balance())
             .custom(
                 ItemFacts::notes(),
                 CustomPolicyIdentity {
@@ -195,14 +208,39 @@ fn governs() -> WorthQueryEligibilityQuestion<StockSchema, Desktop, GovernBranch
     )
 }
 
+fn reviews() -> WorthQueryEligibilityQuestion<StockSchema, Desktop, ReviewStock, OwnerId> {
+    WorthQueryEligibilityQuestion::new(
+        Desktop,
+        ReviewStock::reference(),
+        OwnerFacts::owner_id(),
+        COUNSEL,
+    )
+}
+
+/// What counsel may be shown: items by their keys and titles, their counts, and
+/// the labels they carry. Where items are kept, what is noted of them and the
+/// other edges are not among it.
+pub fn reviewable() -> DisclosureScope<StockSchema> {
+    DisclosureScope::new()
+        .entity(Item::reference())
+        .column(ItemFacts::sku())
+        .column(ItemFacts::barcode())
+        .column(ItemFacts::title())
+        .column(ItemFacts::on_hand())
+        .entity(Label::reference())
+        .column(LabelFacts::label_text())
+        .relation(Labelled::reference())
+}
+
 pub const OWNER: u64 = 1;
+pub const COUNSEL: u64 = 2;
 /// Labels every branch starts with.
 pub const LABELS: [&str; 3] = ["fragile", "cold", "heavy"];
 /// Items every branch starts with, each with a hundred on hand.
 pub const ITEMS: [&str; 2] = ["bolt", "nut"];
 
-fn identity() -> WorthQueryExternalPrincipalIdentity {
-    WorthQueryExternalPrincipalIdentity::new(StockIssuer, "owner").unwrap()
+fn identity(subject: &str) -> WorthQueryExternalPrincipalIdentity {
+    WorthQueryExternalPrincipalIdentity::new(StockIssuer, subject).unwrap()
 }
 
 fn key<Entity>(value: &str) -> WorthQueryApplicationEntityKey<StockSchema, Entity> {
@@ -217,13 +255,15 @@ fn seed(
     let binding = installed
         .principal_binding(OwnerBinding::reference())
         .unwrap();
-    graph.bind_principal(
-        &binding,
-        WorthQueryApplicationPrincipalKey::new("owner").unwrap(),
-        OWNER,
-        identity(),
-        WorthQueryPrincipalMappingStatus::Enabled,
-    )?;
+    for (subject, id) in [("owner", OWNER), ("counsel", COUNSEL)] {
+        graph.bind_principal(
+            &binding,
+            WorthQueryApplicationPrincipalKey::new(subject).unwrap(),
+            id,
+            identity(subject),
+            WorthQueryPrincipalMappingStatus::Enabled,
+        )?;
+    }
     for label in LABELS {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Label::reference(), key(label))
@@ -239,7 +279,8 @@ fn seed(
                 .field(ItemFacts::title(), item.clone())
                 .field(ItemFacts::shelf(), "A1".to_owned())
                 .field(ItemFacts::on_hand(), 100)
-                .field(ItemFacts::notes(), String::new()),
+                .field(ItemFacts::notes(), String::new())
+                .field(ItemFacts::balance(), 0),
         )?;
     }
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(
@@ -270,9 +311,10 @@ pub fn open(path: Option<&Path>, clock: &WorthQueryAdmissionClock, unrelated: us
     .unwrap_or_else(|denial| panic!("stock Home opens: {denial}"))
 }
 
-pub fn owner(
+pub fn principal(
     home: &StockHome,
     clock: &WorthQueryAdmissionClock,
+    subject: &str,
 ) -> WorthQueryAuthenticatedExternalPrincipal<StockSchema> {
     let scope = WorthQueryRequestScope::new(
         None,
@@ -280,7 +322,7 @@ pub fn owner(
         clock.clone(),
     );
     WorthQueryLocalProcessPrincipal::new(
-        identity(),
+        identity(subject),
         StockAudience,
         StockMethod,
         Duration::from_secs(600),

@@ -5,11 +5,11 @@ use worth_foundational::facade::AspectValue;
 use worth_merge_algebra::reconciler::{counter_delta, CounterEvent};
 use worth_merge_algebra::SignedDelta;
 use worth_relational::facade::identity::EntityId;
-use worth_runtime_world::facade::{EventId, RetainedCommitRange};
+use worth_runtime_world::facade::{EventId, RetainedCommitRange, RetainedRangeCommit};
 
 use super::policies::{CounterType, FieldRef};
 use super::records::{EntityState, Fields, HistoricalRecords};
-use super::regions::TouchedRecords;
+use super::regions::{CommitTouches, TouchedRecords};
 use super::WorthQueryBranchMergeDenial as Denial;
 
 impl CounterType {
@@ -68,43 +68,57 @@ pub(super) fn count(value: Option<&AspectValue>) -> Result<SignedDelta, Denial> 
 /// One counter's events, each with its origin.
 pub(super) type CounterLedger = Vec<(EventId, SignedDelta)>;
 
-/// What the commits of one range added to a counter.
+/// What the commits of one range added to a counter of a record, under every
+/// identity the record is `named` by.
 ///
-/// A merge carries other commits' events and authors none. A commit whose
-/// predecessors were spliced out of history authored their net change, which is
-/// what their weights fold to.
+/// A merge and a pick carry other commits' events and author none, so the events
+/// are read from the commits they came from. A commit whose predecessors were
+/// spliced out of history authored their net change, which is what their weights
+/// fold to.
 pub(super) fn ledger(
     history: &HistoricalRecords<'_>,
     range: &RetainedCommitRange,
-    touched: &[TouchedRecords],
-    entity: EntityId,
+    touches: &CommitTouches,
+    named: &BTreeSet<EntityId>,
     field: &FieldRef,
 ) -> Result<CounterLedger, Denial> {
     let mut events = Vec::new();
-    for (commit, touched) in range.commits().iter().zip(touched) {
-        if commit.is_merge() || !touched.entities.contains(&entity) {
-            continue;
-        }
-        let held =
-            |state: Option<&EntityState>| count(state.and_then(|state| state.fields.get(field)));
-        let Some(after) = history.entity(commit.commit(), entity)? else {
-            continue;
-        };
-        let before = history.entity(commit.mainline(), entity)?;
-        let held_before = before.as_ref().map(|state| &state.fields);
-        let fields: BTreeSet<_> = held_before
-            .into_iter()
-            .chain([&after.fields])
-            .flat_map(Fields::keys)
-            .collect();
-        let weight = counter_delta(held(before.as_ref())?, held(Some(&after))?)
-            .ok_or(Denial::HistoryUnavailable)?;
-        if !weight.is_zero() {
-            let op_index = op_index(&fields, &touched.entities, entity, field)?;
-            events.push((commit.event(op_index), weight));
+    for commit in range.origins() {
+        let touched = touches.of(commit);
+        for entity in named.intersection(&touched.entities) {
+            let authored = event(history, commit, touched, *entity, field)?;
+            events.extend(authored);
         }
     }
     Ok(events)
+}
+
+/// What one commit added to a record's counter, where it did.
+fn event(
+    history: &HistoricalRecords<'_>,
+    commit: &RetainedRangeCommit,
+    touched: &TouchedRecords,
+    entity: EntityId,
+    field: &FieldRef,
+) -> Result<Option<(EventId, SignedDelta)>, Denial> {
+    let held = |state: Option<&EntityState>| count(state.and_then(|state| state.fields.get(field)));
+    let Some(after) = history.entity(commit.commit(), entity)? else {
+        return Ok(None);
+    };
+    let before = history.entity(commit.mainline(), entity)?;
+    let weight = counter_delta(held(before.as_ref())?, held(Some(&after))?)
+        .ok_or(Denial::HistoryUnavailable)?;
+    if weight.is_zero() {
+        return Ok(None);
+    }
+    let held_before = before.as_ref().map(|state| &state.fields);
+    let fields: BTreeSet<_> = held_before
+        .into_iter()
+        .chain([&after.fields])
+        .flat_map(Fields::keys)
+        .collect();
+    let op_index = op_index(&fields, &touched.entities, entity, field)?;
+    Ok(Some((commit.event(op_index), weight)))
 }
 
 /// A delta's place among what its commit wrote: records in identity order, and

@@ -14,6 +14,7 @@ mod first_parent;
 mod frontier;
 mod lca_walker;
 mod merge_parents;
+mod parent_edge;
 #[cfg(verus_keep_ghost)]
 mod relation;
 #[cfg(verus_keep_ghost)]
@@ -25,6 +26,7 @@ pub use exclusive::{exclusive_commits, ExclusiveCommits};
 pub use first_parent::{FirstParentFastForward, FirstParentRelation};
 pub use lca_walker::{maximal_common_ancestors, MergeBases};
 pub use merge_parents::{admit_merge, successor_generation, MergeClaim, MergeParentsDenial};
+pub use parent_edge::{select_parent, CommitParentEdge, ParentSelectionDenial};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

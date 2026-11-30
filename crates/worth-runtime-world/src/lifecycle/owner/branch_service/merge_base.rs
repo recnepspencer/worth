@@ -1,21 +1,23 @@
-//! Ancestry between two observed heads.
+//! Ancestry between two observed heads, and patches of observed commits.
 use super::*;
 use crate::history::{
-    CompositeMergeBaseDenial, CompositeRuntimeWorldCommit, RetainedCommitRange,
-    RetainedFastForward, RetainedMergeBases,
+    CompositeMergeBaseDenial, CompositeRuntimeWorldCommit, DirectedPatchDenial,
+    PatchStandingReport, RetainedCommitRange, RetainedDirectedPatch, RetainedFastForward,
+    RetainedMergeBases,
 };
 use std::num::NonZeroUsize;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::HomeIncarnationDomain;
 use worth_foundational::Sha256Digest;
 
-impl<D, I, E, Ctx, T> RuntimeWorldOwnerRoot<D, I, E, Ctx, T>
+impl<D, I, E, Ctx, T> crate::lifecycle::ports::RuntimeWorldAncestryService
+    for RuntimeWorldOwnerRoot<D, I, E, Ctx, T>
 where
     D: Copy + Ord + std::fmt::Debug + Send + Sync + 'static,
     I: Copy + Ord + Send + Sync + 'static,
     T: Copy + Ord + Send + Sync + 'static,
 {
-    pub(super) fn merge_bases(
+    fn merge_bases(
         &self,
         request: &ExecutionRequest<'_, '_>,
         target: &ProductBranchObservation,
@@ -30,7 +32,7 @@ where
         )
     }
 
-    pub(super) fn exclusive_range(
+    fn exclusive_range(
         &self,
         request: &ExecutionRequest<'_, '_>,
         head: &ProductBranchObservation,
@@ -46,6 +48,59 @@ where
         )
     }
 
+    fn directed_patch(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        commit: &ProductBranchObservation,
+        named: Option<u8>,
+        budget: NonZeroUsize,
+    ) -> Result<RetainedDirectedPatch, DirectedPatchDenial> {
+        self.state.history.directed_patch(
+            request,
+            self.event_domain(),
+            commit.selected_commit(),
+            named,
+            budget,
+        )
+    }
+
+    fn patch_standing(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        target: &ProductBranchObservation,
+        (commit, parent): (&ProductBranchObservation, &CompositeRuntimeWorldCommit),
+        budget: NonZeroUsize,
+    ) -> Result<PatchStandingReport, CompositeMergeBaseDenial> {
+        self.state.history.patch_standing(
+            request,
+            target.selected_commit(),
+            (commit.selected_commit(), parent.identity()),
+            budget,
+        )
+    }
+
+    fn fast_forward_relation(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        target: &ProductBranchObservation,
+        source: &ProductBranchObservation,
+        budget: Option<NonZeroUsize>,
+    ) -> Result<RetainedFastForward, CompositeMergeBaseDenial> {
+        self.state.history.first_parent_fast_forward(
+            request,
+            target.selected_commit(),
+            source.selected_commit(),
+            budget,
+        )
+    }
+}
+
+impl<D, I, E, Ctx, T> RuntimeWorldOwnerRoot<D, I, E, Ctx, T>
+where
+    D: Copy + Ord + std::fmt::Debug + Send + Sync + 'static,
+    I: Copy + Ord + Send + Sync + 'static,
+    T: Copy + Ord + Send + Sync + 'static,
+{
     /// The domain this World's events are authored in. A memory World has no
     /// recorded domain, and no other World in its process has its owner.
     fn event_domain(&self) -> HomeIncarnationDomain {
@@ -61,20 +116,5 @@ where
             HomeIncarnationDomain::from_entropy(digest.finish())
                 .expect("a digest is not the zero digest")
         })
-    }
-
-    pub(super) fn fast_forward_relation(
-        &self,
-        request: &ExecutionRequest<'_, '_>,
-        target: &ProductBranchObservation,
-        source: &ProductBranchObservation,
-        budget: Option<NonZeroUsize>,
-    ) -> Result<RetainedFastForward, CompositeMergeBaseDenial> {
-        self.state.history.first_parent_fast_forward(
-            request,
-            target.selected_commit(),
-            source.selected_commit(),
-            budget,
-        )
     }
 }

@@ -1,4 +1,4 @@
-//! The whole merge of two heads, decided before anything is written.
+//! Everything a merge or a patch changes, decided before anything is written.
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -12,13 +12,17 @@ use super::conflict::{
     WorthQueryConflictKind as Kind, WorthQueryConflictSubject as Subject, WorthQueryMergeConflict,
 };
 use super::correspondence::{Correspondence, KeyLookup, KeyedHead};
-use super::entities::{EntityMerge, EntitySides};
+use super::disclosure::Projection;
+use super::entities::EntityMerge;
 use super::entity_draft::EntityDraft;
 use super::intents::MergeIntents;
+use super::opened_sides::OpenedSides;
+use super::patch_edge::PatchEdge;
 use super::policies::InstalledMergePolicies;
-use super::records::{CommitRecords, EntityState, HistoricalRecords};
-use super::regions::{touched_by_commit, MergeRegions, TouchedRecords};
+use super::records::{CommitRecords, HistoricalRecords};
+use super::regions::{CommitTouches, MergeRegions, TouchReader, TouchedRecords};
 use super::relation_draft::draft_relations;
+use super::removals::SideHistory;
 use super::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphIntegrationHandle;
@@ -26,7 +30,10 @@ use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphIntegrationH
 /// What an entity is after the merge, where that is not what it was.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Fate {
+    /// Under the identity it has on another branch.
     Created,
+    /// Under an identity of its own.
+    Restored,
     Deleted,
 }
 
@@ -50,51 +57,200 @@ pub(super) struct DraftBasis<'a> {
     pub(super) execution: &'a ExecutionRequest<'a, 'a>,
     pub(super) layout: &'a WorthQueryPrimaryGraphLayout,
     pub(super) policies: &'a InstalledMergePolicies,
+    pub(super) shown: &'a Projection,
     pub(super) regions: &'a MergeRegions,
     pub(super) target: &'a ProductBranchObservation,
+    /// The merged head, or the commit the patch is of.
     pub(super) source: &'a ProductBranchObservation,
+    pub(super) patch: Option<PatchEdge<'a>>,
 }
 
-/// The heads and bases as records.
-pub(super) struct OpenedSides<'a> {
-    pub(super) target: CommitRecords<'a>,
-    pub(super) source: CommitRecords<'a>,
-    pub(super) bases: Vec<Rc<CommitRecords<'a>>>,
-    pub(super) correspondence: Correspondence,
+/// What each part of a draft's history touched.
+struct Touched {
+    target: TouchedRecords,
+    source: TouchedRecords,
+    patched: TouchedRecords,
 }
 
-impl OpenedSides<'_> {
-    /// Whether the merged records hold this one.
-    pub(super) fn survives(
-        &self,
-        fates: &BTreeMap<EntityId, Fate>,
-        id: EntityId,
-    ) -> Result<bool, Denial> {
-        Ok(match fates.get(&id) {
-            Some(Fate::Created) => true,
-            Some(Fate::Deleted) => false,
-            None => self.target.entity(id)?.is_some(),
+impl<'a> DraftBasis<'a> {
+    /// Complexity: O(records either side touched since the bases).
+    pub(super) fn draft(&self) -> Result<MergeDraft, Denial> {
+        let history = HistoricalRecords::new(self.runtime, self.execution, self.shown);
+        let mut touches = CommitTouches::default();
+        let touched = self.touched(&mut touches)?;
+        // A patch changes what its edge touched. A merge changes what either
+        // side did.
+        let mut subjects = touched.patched.clone();
+        if self.patch.is_none() {
+            subjects.extend(&touched.target);
+            subjects.extend(&touched.source);
+        }
+        let sides = self.open(&history, &touches, &subjects, touched.patched.clone())?;
+        let merge = EntityMerge {
+            policies: self.policies,
+            history: &history,
+            regions: self.regions,
+            touches: &touches,
+            patch: self.patch,
+        };
+        let mut draft = MergeDraft {
+            intents: MergeIntents::default(),
+            changes: Vec::new(),
+            conflicts: Vec::new(),
+            touched: subjects.len(),
+            source_unchanged: touched.source.len() == 0,
+            references: Vec::new(),
+        };
+        let mut fates = BTreeMap::new();
+        for target_id in sides.subjects(&subjects) {
+            let entity = sides.entity_sides(target_id)?;
+            let mut drafting = EntityDraft {
+                basis: self,
+                draft: &mut draft,
+                fates: &mut fates,
+            };
+            if sides.correspondence.is_ambiguous(target_id) {
+                drafting.ambiguous(&entity);
+                continue;
+            }
+            let outcome = merge.reconcile(&entity)?;
+            drafting.apply(entity, outcome)?;
+        }
+        for (subject, id) in std::mem::take(&mut draft.references) {
+            // A record no shown commit holds is of a kind that is not shown.
+            let hidden = !self.shown.is_whole() && sides.any_entity(id)?.is_none();
+            if !hidden && !sides.named_by_value(&fates, id)? {
+                let retired = WorthQueryMergeConflict::new(subject, Kind::EndpointRetired);
+                draft.conflicts.push(retired);
+            }
+        }
+        let relations = self.relations(&touched, &fates);
+        draft_relations(self, &mut draft, &sides, &fates, &relations)?;
+        if !self.shown.is_whole() {
+            super::canonical_order::sort(&mut draft.changes, &mut draft.conflicts);
+        }
+        Ok(draft)
+    }
+
+    fn touched(&self, touches: &mut CommitTouches) -> Result<Touched, Denial> {
+        let reader = TouchReader {
+            runtime: self.runtime,
+            execution: self.execution,
+            layout: self.layout,
+            shown: self.shown,
+        };
+        let mut read = |ranges: &[RetainedCommitRange]| {
+            let mut whole = TouchedRecords::default();
+            for range in ranges {
+                whole.extend(&touches.read(reader, range)?);
+            }
+            Ok::<_, Denial>(whole)
+        };
+        let target = read(self.regions.target_ranges())?;
+        let source = read(self.regions.source_ranges())?;
+        let patched = match &self.patch {
+            Some(edge) => read(std::slice::from_ref(edge.range()))?,
+            None => TouchedRecords::default(),
+        };
+        Ok(Touched {
+            target,
+            source,
+            patched,
         })
     }
 
-    /// A record as the target names it, wherever it is still held.
-    pub(super) fn any_entity(&self, id: EntityId) -> Result<Option<EntityState>, Denial> {
-        let in_source = self.correspondence.in_source(id);
-        for (records, id) in [(&self.target, id), (&self.source, in_source)] {
-            if let Some(held) = records.entity(id)? {
-                return Ok(Some(held));
-            }
+    /// Every relation the draft has to look at: what it changes, and what could
+    /// race that or lose an end to it.
+    fn relations(&self, touched: &Touched, fates: &BTreeMap<EntityId, Fate>) -> TouchedRecords {
+        let mut relations = touched.patched.clone();
+        let deletes = fates.values().any(|fate| *fate == Fate::Deleted);
+        if self.patch.is_none() || deletes || !relations.relations.is_empty() {
+            relations.extend(&touched.target);
+            relations.extend(&touched.source);
         }
-        for base in &self.bases {
-            for id in [id, in_source] {
-                if let Some(held) = base.entity(id)? {
-                    return Ok(Some(held));
-                }
-            }
-        }
-        Ok(None)
+        relations
+    }
+
+    fn open<'s>(
+        &self,
+        history: &'s HistoricalRecords<'a>,
+        touches: &'s CommitTouches,
+        subjects: &TouchedRecords,
+        patched: TouchedRecords,
+    ) -> Result<OpenedSides<'s, 'a>, Denial>
+    where
+        'a: 's,
+    {
+        let (target_basis, source_basis) = (
+            self.target.basis().relational_basis(),
+            self.source.basis().relational_basis(),
+        );
+        let open = |basis| CommitRecords::open(self.runtime, self.execution, self.shown, basis);
+        let (target, head) = (open(target_basis)?, Rc::new(open(source_basis)?));
+        let merge_bases: Vec<_> = self
+            .regions
+            .bases()
+            .map(|base| history.at(base))
+            .collect::<Result<_, _>>()?;
+        let (source, bases) = match &self.patch {
+            Some(edge) => (history.at(edge.after())?, vec![history.at(edge.before())?]),
+            None => (Rc::clone(&head), merge_bases.clone()),
+        };
+        let since = |ranges| SideHistory {
+            history,
+            ranges,
+            touches,
+        };
+        let (target_history, source_history) = (
+            since(self.regions.target_ranges()),
+            since(self.regions.source_ranges()),
+        );
+        let correspondence = self.correspond(
+            (&target, target_basis, target_history),
+            (&head, source_basis, source_history),
+            &merge_bases,
+            &named_records(&target, &head, subjects)?,
+        )?;
+        Ok(OpenedSides {
+            target,
+            source,
+            bases,
+            merge_bases,
+            correspondence,
+            target_history,
+            source_history,
+            patch: self.patch,
+            patched,
+        })
+    }
+
+    fn correspond(
+        &self,
+        target: CorrespondingHead<'_, 'a>,
+        source: CorrespondingHead<'_, 'a>,
+        bases: &[Rc<CommitRecords<'a>>],
+        candidates: &BTreeSet<EntityId>,
+    ) -> Result<Correspondence, Denial> {
+        let lookup = KeyLookup {
+            graph: self.graph,
+            runtime: self.runtime,
+            execution: self.execution,
+            layout: self.layout,
+        };
+        let [target, source] = [target, source].map(|(records, basis, side)| KeyedHead {
+            records,
+            basis,
+            side,
+        });
+        lookup.correspond(&target, &source, bases, candidates)
     }
 }
+
+type CorrespondingHead<'s, 'a> = (
+    &'s CommitRecords<'a>,
+    &'s worth_relational::facade::branch::AdmittedRelationalBranchBasis,
+    SideHistory<'s, 'a>,
+);
 
 /// Every record the touched ones are or name, on either head.
 fn named_records(
@@ -116,165 +272,4 @@ fn named_records(
         }
     }
     Ok(named)
-}
-
-impl<'a> DraftBasis<'a> {
-    /// Complexity: O(records either side touched since the bases).
-    pub(super) fn draft(&self) -> Result<MergeDraft, Denial> {
-        let history = HistoricalRecords::new(self.runtime, self.execution);
-        let (target_touches, source_touches) = (
-            self.touches(MergeRegions::target)?,
-            self.touches(MergeRegions::source)?,
-        );
-        let mut touched = TouchedRecords::default();
-        for commit in target_touches.iter().chain(&source_touches).flatten() {
-            touched.extend(commit);
-        }
-        let sides = self.open(&history, &touched, (&target_touches, &source_touches))?;
-        let merge = EntityMerge {
-            policies: self.policies,
-            history: &history,
-            regions: self.regions,
-            target_touches: &target_touches,
-            source_touches: &source_touches,
-        };
-        let mut draft = MergeDraft {
-            intents: MergeIntents::default(),
-            changes: Vec::new(),
-            conflicts: Vec::new(),
-            touched: touched.len(),
-            source_unchanged: source_touches
-                .iter()
-                .flatten()
-                .all(|commit| commit.len() == 0),
-            references: Vec::new(),
-        };
-        let mut fates = BTreeMap::new();
-        for target_id in self.subjects(&sides, &touched) {
-            let entity = self.sides_of(&sides, target_id)?;
-            let mut drafting = EntityDraft {
-                basis: self,
-                draft: &mut draft,
-                fates: &mut fates,
-            };
-            if sides.correspondence.is_ambiguous(target_id) {
-                drafting.ambiguous(&entity);
-                continue;
-            }
-            let outcome = merge.reconcile(&entity)?;
-            drafting.apply(entity, outcome)?;
-        }
-        for (subject, id) in std::mem::take(&mut draft.references) {
-            if !sides.survives(&fates, id)? {
-                let retired = WorthQueryMergeConflict::new(subject, Kind::EndpointRetired);
-                draft.conflicts.push(retired);
-            }
-        }
-        draft_relations(self, &mut draft, &sides, &fates, &touched)?;
-        Ok(draft)
-    }
-
-    fn touches(
-        &self,
-        side: impl Fn(&MergeRegions, usize) -> &RetainedCommitRange,
-    ) -> Result<Vec<Vec<TouchedRecords>>, Denial> {
-        (0..self.regions.bases().len())
-            .map(|base| {
-                let range = side(self.regions, base);
-                touched_by_commit(self.execution, self.runtime, self.layout, range)
-            })
-            .collect()
-    }
-
-    fn ranges<'t>(
-        &'t self,
-        side: impl Fn(&MergeRegions, usize) -> &RetainedCommitRange,
-        touches: &'t [Vec<TouchedRecords>],
-    ) -> Vec<(&'t RetainedCommitRange, &'t [TouchedRecords])> {
-        let of_base = |(base, touches): (usize, &'t Vec<TouchedRecords>)| {
-            (side(self.regions, base), touches.as_slice())
-        };
-        touches.iter().enumerate().map(of_base).collect()
-    }
-
-    fn open(
-        &self,
-        history: &HistoricalRecords<'a>,
-        touched: &TouchedRecords,
-        (target_touches, source_touches): (&[Vec<TouchedRecords>], &[Vec<TouchedRecords>]),
-    ) -> Result<OpenedSides<'a>, Denial> {
-        let (target_basis, source_basis) = (
-            self.target.basis().relational_basis(),
-            self.source.basis().relational_basis(),
-        );
-        let target = CommitRecords::open(self.runtime, self.execution, target_basis)?;
-        let source = CommitRecords::open(self.runtime, self.execution, source_basis)?;
-        let bases: Vec<_> = self
-            .regions
-            .bases()
-            .map(|base| history.at(base))
-            .collect::<Result<_, _>>()?;
-        let lookup = KeyLookup {
-            graph: self.graph,
-            runtime: self.runtime,
-            execution: self.execution,
-            layout: self.layout,
-        };
-        let named = named_records(&target, &source, touched)?;
-        let (keyed_target, keyed_source) = (
-            KeyedHead {
-                records: &target,
-                basis: target_basis,
-                history,
-                ranges: self.ranges(MergeRegions::target, target_touches),
-            },
-            KeyedHead {
-                records: &source,
-                basis: source_basis,
-                history,
-                ranges: self.ranges(MergeRegions::source, source_touches),
-            },
-        );
-        let correspondence = lookup.correspond(&keyed_target, &keyed_source, &bases, &named)?;
-        Ok(OpenedSides {
-            target,
-            source,
-            bases,
-            correspondence,
-        })
-    }
-
-    /// Every touched record once, by the target's name for it.
-    fn subjects(&self, sides: &OpenedSides<'_>, touched: &TouchedRecords) -> BTreeSet<EntityId> {
-        let named = |id: &EntityId| sides.correspondence.in_target(*id);
-        touched.entities.iter().map(named).collect()
-    }
-
-    fn sides_of(
-        &self,
-        sides: &OpenedSides<'_>,
-        target_id: EntityId,
-    ) -> Result<EntitySides, Denial> {
-        let correspondence = &sides.correspondence;
-        let source_id = correspondence.in_source(target_id);
-        let in_target = |state: EntityState| state.renaming(|id| correspondence.in_target(id));
-        let bases = sides
-            .bases
-            .iter()
-            .map(|base| {
-                let held = match base.entity(target_id)? {
-                    None if source_id != target_id => base.entity(source_id)?,
-                    held => held,
-                };
-                Ok(held.map(in_target))
-            })
-            .collect::<Result<_, Denial>>()?;
-        Ok(EntitySides {
-            target_id,
-            source_id,
-            target: sides.target.entity(target_id)?,
-            source: sides.source.entity(source_id)?.map(in_target),
-            bases,
-        })
-    }
 }

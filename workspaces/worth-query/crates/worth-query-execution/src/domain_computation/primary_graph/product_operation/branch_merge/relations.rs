@@ -6,12 +6,12 @@ use worth_merge_algebra::reconciler::{
     MergePolicy, TagPresence,
 };
 use worth_merge_algebra::SignedDelta;
-use worth_relational::facade::identity::{EntityId, KindId, RelationId};
+use worth_relational::facade::identity::{EntityId, KindId};
 
 use super::conflict::WorthQueryConflictKind as Kind;
-use super::correspondence::Correspondence;
+use super::intents::Birth;
 use super::policies::WorthQuerySetDiscipline;
-use super::records::{CommitRecords, Fields, RelationState};
+use super::records::{Fields, RelationState};
 use super::WorthQueryBranchMergeDenial as Denial;
 
 /// One relation on both heads and at each base. Endpoints are named as the
@@ -20,29 +20,15 @@ pub(super) struct RelationSides {
     pub(super) target: Option<RelationState>,
     pub(super) source: Option<RelationState>,
     pub(super) bases: Vec<Option<RelationState>>,
+    /// How the target would create it.
+    pub(super) birth: Birth,
+    /// The target holds it, or once did.
+    pub(super) seen: bool,
+    /// The edge of a patch touched it.
+    pub(super) patched: bool,
 }
 
 impl RelationSides {
-    pub(super) fn read(
-        id: RelationId,
-        target: &CommitRecords<'_>,
-        source: &CommitRecords<'_>,
-        bases: &[std::rc::Rc<CommitRecords<'_>>],
-        correspondence: &Correspondence,
-    ) -> Result<Self, Denial> {
-        let in_target = |state: Option<RelationState>| {
-            state.map(|state| state.renaming(|id| correspondence.in_target(id)))
-        };
-        Ok(Self {
-            target: target.relation(id)?,
-            source: in_target(source.relation(id)?),
-            bases: bases
-                .iter()
-                .map(|base| Ok(in_target(base.relation(id)?)))
-                .collect::<Result<_, Denial>>()?,
-        })
-    }
-
     /// Any state the relation has anywhere.
     pub(super) fn known(&self) -> Option<&RelationState> {
         self.target
@@ -188,7 +174,7 @@ pub(super) struct SetMember {
 
 pub(super) enum MemberChange {
     Settled {
-        create: Vec<usize>,
+        create: Vec<(usize, Birth)>,
         delete: Vec<usize>,
     },
     Conflict {
@@ -217,12 +203,8 @@ impl SetMember {
         bases: usize,
         relation: &str,
     ) -> Result<MemberChange, Denial> {
-        let policy = match discipline {
-            WorthQuerySetDiscipline::UnionOnly => MergePolicy::UnionOnlySet,
-            WorthQuerySetDiscipline::TombstonedDelta(rule) => MergePolicy::TombstonedSet(rule),
-        };
         let outcomes: Vec<_> = (0..bases)
-            .map(|base| reconcile_field(policy, &self.presence(base)))
+            .map(|base| reconcile_field(discipline.policy(), &self.presence(base)))
             .collect();
         if outcomes.contains(&FieldOutcome::SetRemovalForbidden) {
             return Err(Denial::SetRemovalForbidden {
@@ -243,7 +225,11 @@ impl SetMember {
         let held = |add: &usize| self.adds[*add].target.is_some();
         let adds = 0..self.adds.len();
         Ok(MemberChange::Settled {
-            create: adds.clone().filter(|add| kept(add) && !held(add)).collect(),
+            create: adds
+                .clone()
+                .filter(|add| kept(add) && !held(add))
+                .map(|add| (add, self.adds[add].birth))
+                .collect(),
             delete: adds.filter(|add| !kept(add) && held(add)).collect(),
         })
     }
@@ -264,7 +250,7 @@ impl SetMember {
     }
 }
 
-fn state_images(
+pub(super) fn state_images(
     base: Option<Vec<u8>>,
     target: Option<Vec<u8>>,
     source: Option<Vec<u8>>,

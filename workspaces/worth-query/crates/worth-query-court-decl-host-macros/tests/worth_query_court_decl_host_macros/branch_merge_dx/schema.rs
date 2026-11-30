@@ -124,6 +124,8 @@ pub struct ItemRow {
     pub on_hand: i64,
     /// Keeps the longer text of two that both changed.
     pub notes: String,
+    /// Adds up like `on_hand`, and may be any number.
+    pub balance: i64,
 }
 
 #[derive(WorthQueryRecord)]
@@ -175,6 +177,8 @@ pub struct ItemView {
     pub on_hand: i64,
     #[worth_query(field = Notes)]
     pub notes: String,
+    #[worth_query(field = Balance)]
+    pub balance: i64,
 }
 
 #[derive(Clone, Debug, WorthQuery)]
@@ -236,6 +240,7 @@ pub enum Edit {
         barcode: String,
     },
     Receive(i64),
+    Adjust(i64),
     Retitle(String),
     Reshelve(String),
     Note(String),
@@ -259,12 +264,12 @@ pub enum Edit {
         read_entities: [Item, Label];
         read_fields: [
             ItemFacts::sku(), ItemFacts::title(), ItemFacts::shelf(), ItemFacts::on_hand(),
-            ItemFacts::notes(), LabelFacts::label_text()
+            ItemFacts::notes(), ItemFacts::balance(), LabelFacts::label_text()
         ];
         read_relations: [Labelled, Restricted, Pinned];
         writes: [
             ItemFacts::sku(), ItemFacts::barcode(), ItemFacts::title(), ItemFacts::shelf(),
-            ItemFacts::on_hand(), ItemFacts::notes()
+            ItemFacts::on_hand(), ItemFacts::notes(), ItemFacts::balance()
         ];
         creates: [Item];
         deletes: [Item];

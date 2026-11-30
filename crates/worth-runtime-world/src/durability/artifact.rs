@@ -3,7 +3,7 @@ use std::sync::Arc;
 mod creation;
 mod movement;
 mod reference_policy;
-pub(crate) use movement::WorldMergeSource;
+pub(crate) use movement::{WorldMovementRole, WorldMovementSource};
 pub(crate) use reference_policy::{WorldReferencePolicyChange, WorldReferencePolicyRecord};
 mod occurrence_stamp;
 mod owner_evidence;
@@ -54,7 +54,7 @@ pub(crate) struct WorldOpenAttemptRecord {
     pub(crate) program_revision: [u8; 32],
     /// The generation of `commit`.
     pub(crate) commit_generation: u64,
-    pub(crate) merge: Option<WorldMergeSource>,
+    pub(crate) source: Option<WorldMovementSource>,
     /// The decision this movement was admitted under. Recovery replays it.
     pub(crate) movement: Option<ReferenceMoveDecision>,
 }

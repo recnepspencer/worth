@@ -32,21 +32,22 @@ impl EligibleInterior {
         {
             return None;
         }
-        // Splicing out a merge would drop its second parent edge.
-        if entry.commit().parent().merged_source().is_some() {
+        // Splicing out a merge would drop its second parent edge, and splicing
+        // out a pick or a revert what it did.
+        if entry.commit().ancestry().takes_no_fold() {
             return None;
         }
         let record = lock_index(&state.reachability)
             .lookup(commit)
             .expect("an installed commit has its reachability record");
-        if record.direct_protections() != 0 || record.is_merged() {
+        if record.direct_protections() != 0 || record.is_kept() {
             return None;
         }
         let child = record.sole_installed_child()?.clone();
         let child_entry = installed(state, &child).expect("a reverse child is installed");
-        // A merge authors no change of its own, so it cannot take a commit's
-        // in. Its mainline would lose them.
-        if child_entry.commit().parent().merged_source().is_some() {
+        // A merge and a pick author no change of their own, so they cannot take
+        // a commit's in. A revert's change is exactly what it compensates.
+        if child_entry.commit().ancestry().takes_no_fold() {
             return None;
         }
         let (selected_parent, child_span) = effective_parent(state, child_entry.commit())

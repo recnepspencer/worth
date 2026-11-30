@@ -11,7 +11,7 @@ use crate::identity::{
 };
 use crate::publication::CompositeOwnerExecutionResults;
 
-use super::{CompositeCommitAncestry, MergeParents, OrdinaryParent};
+use super::{CompositeCommitAncestry, DirectedPatch, MergeParents, OrdinaryParent};
 
 #[path = "commit/component_evidence.rs"]
 mod component_evidence;
@@ -312,6 +312,20 @@ impl CompositeRuntimeWorldCommit {
     pub(crate) fn ordinary_successor(&self) -> CompositeCommitAncestry {
         CompositeCommitAncestry::ordinary(self.identity.clone(), self.generation())
             .expect("a test commit has a next generation")
+    }
+
+    /// Which edge of history this commit picked or reverted, if it did.
+    pub(crate) fn patch(&self) -> Option<&DirectedPatch> {
+        self.lineage.ancestry.patch()
+    }
+
+    /// Whether this commit's change is events of its own. A merge and a pick
+    /// carry other commits' events.
+    pub(crate) fn authors_events(&self) -> bool {
+        match self.patch() {
+            Some(patch) => patch.direction.authors(),
+            None => self.parent().merged_source().is_none(),
+        }
     }
 
     pub fn basis(&self) -> &AdmittedCompositeRuntimeWorldBasis {

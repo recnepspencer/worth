@@ -1,4 +1,5 @@
-//! One entity against one base, and the result every base must share.
+//! One entity against one base or by one edge, and the result every base must
+//! share.
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_foundational::facade::AspectValue;
@@ -9,12 +10,15 @@ use worth_merge_algebra::reconciler::{
 use worth_merge_algebra::SignedDelta;
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::transactions::canonical_aspect_value_bytes;
+use worth_runtime_world::facade::RetainedCommitRange;
 
 use super::conflict::WorthQueryConflictKind as Kind;
-use super::counters::{count, ledger, ranked};
+use super::counters::{count, ledger, ranked, CounterLedger};
+use super::intents::Birth;
+use super::patch_edge::PatchEdge;
 use super::policies::{ColumnPolicy, FieldRef, InstalledMergePolicies, WorthQueryComparedValues};
 use super::records::{EntityState, HistoricalRecords};
-use super::regions::{MergeRegions, TouchedRecords};
+use super::regions::{CommitTouches, MergeRegions};
 use super::WorthQueryBranchMergeDenial as Denial;
 
 /// One record on both heads and at each base, under the identities each names
@@ -25,6 +29,8 @@ pub(super) struct EntitySides {
     pub(super) target: Option<EntityState>,
     pub(super) source: Option<EntityState>,
     pub(super) bases: Vec<Option<EntityState>>,
+    /// How the target would create it.
+    pub(super) birth: Birth,
 }
 
 /// What one base says the merge does with an entity.
@@ -48,9 +54,9 @@ pub(super) struct EntityMerge<'a> {
     pub(super) policies: &'a InstalledMergePolicies,
     pub(super) history: &'a HistoricalRecords<'a>,
     pub(super) regions: &'a MergeRegions,
-    /// Records each commit of each side touched since each base.
-    pub(super) target_touches: &'a [Vec<TouchedRecords>],
-    pub(super) source_touches: &'a [Vec<TouchedRecords>],
+    pub(super) touches: &'a CommitTouches,
+    /// The edge applied, where the draft is not a merge.
+    pub(super) patch: Option<PatchEdge<'a>>,
 }
 
 impl EntityMerge<'_> {
@@ -104,12 +110,39 @@ impl EntityMerge<'_> {
                     source: source.fields.get(field),
                 };
                 let mut images = images(compared, policy);
-                if policy.policy == MergePolicy::MonotonicCounter {
-                    self.count_events(sides, base, field, compared, policy, &mut images)?;
+                if let Some(counter) = policy.counter {
+                    (images.minimum, images.maximum) = counter.range();
                 }
-                Ok((field.clone(), reconcile_field(policy.policy, &images)))
+                let outcome = match self.patch {
+                    Some(edge) => {
+                        let added = match policy.policy {
+                            MergePolicy::MonotonicCounter => {
+                                self.events(sides, edge.range(), field)?
+                            }
+                            _ => CounterLedger::new(),
+                        };
+                        edge.field(policy.policy, &images, compared, added)?
+                    }
+                    None => {
+                        if policy.policy == MergePolicy::MonotonicCounter {
+                            self.count_events(sides, base, field, compared, &mut images)?;
+                        }
+                        reconcile_field(policy.policy, &images)
+                    }
+                };
+                Ok((field.clone(), outcome))
             })
             .collect()
+    }
+
+    fn events(
+        &self,
+        sides: &EntitySides,
+        range: &RetainedCommitRange,
+        field: &FieldRef,
+    ) -> Result<CounterLedger, Denial> {
+        let named = BTreeSet::from([sides.target_id, sides.source_id]);
+        ledger(self.history, range, self.touches, &named, field)
     }
 
     /// Give a counter the events each side added, and refuse where they do not
@@ -120,25 +153,11 @@ impl EntityMerge<'_> {
         base: usize,
         field: &FieldRef,
         compared: WorthQueryComparedValues<'_>,
-        policy: ColumnPolicy,
         images: &mut FieldSides,
     ) -> Result<(), Denial> {
-        let counter = policy.counter.expect("an installed counter has its type");
-        (images.minimum, images.maximum) = counter.range();
         images.base_count = count(compared.base)?;
-        let read = |id, range, touched: &[Vec<TouchedRecords>]| {
-            ledger(self.history, range, &touched[base], id, field)
-        };
-        let target = read(
-            sides.target_id,
-            self.regions.target(base),
-            self.target_touches,
-        )?;
-        let source = read(
-            sides.source_id,
-            self.regions.source(base),
-            self.source_touches,
-        )?;
+        let target = self.events(sides, &self.regions.target_ranges()[base], field)?;
+        let source = self.events(sides, &self.regions.source_ranges()[base], field)?;
         (images.target_events, images.source_events) = ranked(&target, &source);
         let accounted = history_accounts_for(
             images.base_count,

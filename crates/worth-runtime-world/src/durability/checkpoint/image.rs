@@ -1,6 +1,6 @@
 //! Dense meaning tables retain every original open and historical occurrence.
 use super::WorldCheckpointCoverage;
-mod merge_parents;
+mod movement_sources;
 mod reference_policy;
 mod root_selection;
 use crate::durability::readmission::CollectedWorldHistoryStep;

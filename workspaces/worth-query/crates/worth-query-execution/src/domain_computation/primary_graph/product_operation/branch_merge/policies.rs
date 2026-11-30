@@ -25,6 +25,15 @@ pub enum WorthQuerySetDiscipline {
     TombstonedDelta(ConcurrentRule),
 }
 
+impl WorthQuerySetDiscipline {
+    pub(super) const fn policy(self) -> MergePolicy {
+        match self {
+            Self::UnionOnly => MergePolicy::UnionOnlySet,
+            Self::TombstonedDelta(rule) => MergePolicy::TombstonedSet(rule),
+        }
+    }
+}
+
 /// The name and version of an installed comparator.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WorthQueryCustomPolicyIdentity {

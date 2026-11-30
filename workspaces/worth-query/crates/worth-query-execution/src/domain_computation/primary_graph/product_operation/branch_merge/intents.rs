@@ -26,10 +26,38 @@ pub(super) struct MergeIntents {
     deletions: Vec<MutationIntent>,
 }
 
+/// Under which identity a record is created here.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Birth {
+    /// The one it already has on another branch.
+    Carried,
+    /// One of its own, because this branch once held the record's and retired
+    /// it. What names the record in the same change names the new one.
+    Fresh,
+}
+
+impl Birth {
+    fn client_key(self, record: &RecordRef) -> ClientKey {
+        match self {
+            Self::Carried => ClientKey::carried(record),
+            Self::Fresh => {
+                let (class, partition, slot, generation) = match record {
+                    RecordRef::Entity(id) => ('e', id.partition_id, id.local_slot, id.generation),
+                    RecordRef::Relation(id) => ('r', id.partition_id, id.local_slot, id.generation),
+                };
+                ClientKey::raw(format!(
+                    "restored:{class}:{}:{}:{}",
+                    partition.0, slot.0, generation.0
+                ))
+            }
+        }
+    }
+}
+
 impl MergeIntents {
-    /// Create the source's record here, under the identity it already has.
-    pub(super) fn create_entity(&mut self, state: &EntityState, fields: &Fields) {
-        let client_key = ClientKey::carried(&RecordRef::Entity(state.id));
+    /// Create the source's record here.
+    pub(super) fn create_entity(&mut self, state: &EntityState, birth: Birth) {
+        let client_key = birth.client_key(&RecordRef::Entity(state.id));
         self.created.insert(
             state.id,
             EntityReference::Created(CreatedEntityRef {
@@ -43,7 +71,7 @@ impl MergeIntents {
                 partition_id: state.id.partition_id,
                 kind_id: state.kind,
                 client_key,
-                fields: patch(fields),
+                fields: patch(&state.fields),
             })));
     }
 
@@ -113,13 +141,13 @@ impl MergeIntents {
             )));
     }
 
-    /// Create the source's relation here, under the identity it already has.
-    /// Its endpoints are named as the target names them.
-    pub(super) fn create_relation(&mut self, state: &RelationState) {
+    /// Create the source's relation here. Its endpoints are named as the target
+    /// names them.
+    pub(super) fn create_relation(&mut self, state: &RelationState, birth: Birth) {
         let spec = RelationSpec {
             partition_id: state.id.partition_id,
             kind_id: state.kind,
-            client_key: ClientKey::carried(&RecordRef::Relation(state.id)),
+            client_key: birth.client_key(&RecordRef::Relation(state.id)),
             source: self.endpoint(state.from),
             target: self.endpoint(state.to),
             fields: patch(&state.fields),

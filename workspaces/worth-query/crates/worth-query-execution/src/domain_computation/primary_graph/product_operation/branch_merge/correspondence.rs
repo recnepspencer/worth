@@ -20,11 +20,10 @@ use worth_relational::facade::indexes::{
 };
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::transactions::canonical_aspect_value_bytes;
-use worth_runtime_world::facade::RetainedCommitRange;
 
 use super::policies::FieldRef;
-use super::records::{CommitRecords, EntityState, HistoricalRecords};
-use super::regions::TouchedRecords;
+use super::records::{CommitRecords, EntityState};
+use super::removals::SideHistory;
 use super::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::exact_basis_access::open_exact_basis_snapshot;
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
@@ -82,30 +81,17 @@ impl Correspondence {
     }
 }
 
-/// One head's records, the index that finds them by key, and what its commits
-/// touched since each base.
+/// One head's records, the index that finds them by key, and what it did since
+/// each base.
 pub(super) struct KeyedHead<'a, 'records> {
     pub(super) records: &'a CommitRecords<'records>,
     pub(super) basis: &'a AdmittedRelationalBranchBasis,
-    pub(super) history: &'a HistoricalRecords<'records>,
-    pub(super) ranges: Vec<(&'a RetainedCommitRange, &'a [TouchedRecords])>,
+    pub(super) side: SideHistory<'a, 'records>,
 }
 
 impl KeyedHead<'_, '_> {
-    /// The record as it was when a commit of this side removed it. A side that
-    /// never held it did not, though it may have merged commits that touched it.
     fn removed(&self, id: EntityId) -> Result<Option<EntityState>, Denial> {
-        for (range, touched) in &self.ranges {
-            for (commit, touched) in range.commits().iter().zip(*touched) {
-                if touched.entities.contains(&id)
-                    && self.history.entity(commit.commit(), id)?.is_none()
-                    && let Some(held) = self.history.entity(commit.mainline(), id)?
-                {
-                    return Ok(Some(held));
-                }
-            }
-        }
-        Ok(None)
+        self.side.removed(id)
     }
 }
 

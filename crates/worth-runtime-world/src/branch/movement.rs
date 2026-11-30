@@ -1,13 +1,29 @@
 //! What a publication does to the reference it moves, beyond its own change.
 use super::ProductBranchObservation;
+use crate::history::{CommitParentEdge, PatchDirection};
 use worth_proof::{ReferenceMoveDecision, ReferenceMoveKind};
 
 /// Bound to the expected head it moves, so the two cannot be mixed.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ProductBranchMovement {
-    /// The commit merged in. The retained observation keeps it until then.
-    merge_source: Option<Box<ProductBranchObservation>>,
+    /// The commit drawn on. The retained observation keeps it until then.
+    source: Option<Box<MovementSource>>,
     decision: Option<ReferenceMoveDecision>,
+}
+
+/// A commit beside the moving head, and what the movement does with it.
+#[derive(Debug, Clone)]
+pub(crate) struct MovementSource {
+    pub(crate) observed: ProductBranchObservation,
+    pub(crate) role: MovementRole,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum MovementRole {
+    /// It becomes the second parent.
+    Merged,
+    /// Its change against one of its parents is applied or compensated.
+    Patched(CommitParentEdge, PatchDirection),
 }
 
 /// Why a head cannot be merged into another.
@@ -22,15 +38,34 @@ impl ProductBranchObservation {
     ///
     /// The commit records `self` as its first parent and `source` as its
     /// second. The caller's change is the merged result.
-    pub fn merging(mut self, source: Self) -> Result<Self, ProductBranchMergeDenial> {
+    pub fn merging(self, source: Self) -> Result<Self, ProductBranchMergeDenial> {
         if source.owner_identity() != self.owner_identity() {
             return Err(ProductBranchMergeDenial::ForeignOwner);
         }
         if source.selected_commit() == self.selected_commit() {
             return Err(ProductBranchMergeDenial::SameCommit);
         }
-        self.movement.merge_source = Some(Box::new(source));
-        Ok(self)
+        Ok(self.drawing_on(source, MovementRole::Merged))
+    }
+
+    /// Make a publication on this head use the patch of `commit` against one of
+    /// its parents. The commit records the patch and has `self` as its only
+    /// parent. The caller's change is the patched result.
+    pub fn using_patch(
+        self,
+        commit: Self,
+        edge: CommitParentEdge,
+        direction: PatchDirection,
+    ) -> Result<Self, ProductBranchMergeDenial> {
+        if commit.owner_identity() != self.owner_identity() {
+            return Err(ProductBranchMergeDenial::ForeignOwner);
+        }
+        Ok(self.drawing_on(commit, MovementRole::Patched(edge, direction)))
+    }
+
+    fn drawing_on(mut self, observed: Self, role: MovementRole) -> Self {
+        self.movement.source = Some(Box::new(MovementSource { observed, role }));
+        self
     }
 
     /// Bind a decision World has admitted for a move of this exact head.
@@ -39,8 +74,8 @@ impl ProductBranchObservation {
         self
     }
 
-    pub(crate) fn merge_source(&self) -> Option<&ProductBranchObservation> {
-        self.movement.merge_source.as_deref()
+    pub(crate) fn movement_source(&self) -> Option<&MovementSource> {
+        self.movement.source.as_deref()
     }
 
     pub(crate) fn move_decision(&self) -> Option<&ReferenceMoveDecision> {
@@ -49,7 +84,8 @@ impl ProductBranchObservation {
 
     /// The kind of move a publication from this head makes.
     pub(crate) fn publication_kind(&self) -> ReferenceMoveKind {
-        if self.movement.merge_source.is_some() {
+        if self.movement.source.is_some() {
+            // A patch brings in another commit's change under the same rules.
             ReferenceMoveKind::Merge
         } else {
             ReferenceMoveKind::Write

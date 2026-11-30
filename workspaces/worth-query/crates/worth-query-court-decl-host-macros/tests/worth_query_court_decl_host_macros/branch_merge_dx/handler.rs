@@ -17,6 +17,7 @@ pub struct Decision {
     item: Option<Target<StockSchema, Item>>,
     label: Option<Target<StockSchema, Label>>,
     on_hand: i64,
+    balance: i64,
 }
 
 pub struct StockEditor;
@@ -49,6 +50,7 @@ fn decide(
         item: None,
         label: None,
         on_hand: 0,
+        balance: 0,
     };
     if input.edit.stocked().is_some() {
         return Ok(decision);
@@ -60,6 +62,9 @@ fn decide(
     reader.field(&item, ItemFacts::notes())?;
     decision.on_hand = reader
         .field(&item, ItemFacts::on_hand())?
+        .unwrap_or_default();
+    decision.balance = reader
+        .field(&item, ItemFacts::balance())?
         .unwrap_or_default();
     match &input.edit {
         Edit::Unlabel(_) => {
@@ -102,6 +107,7 @@ fn build(
         writer.initialize_field(&item, ItemFacts::title(), title.to_owned())?;
         writer.initialize_field(&item, ItemFacts::shelf(), String::new())?;
         writer.initialize_field(&item, ItemFacts::on_hand(), on_hand)?;
+        writer.initialize_field(&item, ItemFacts::balance(), 0)?;
         return writer.initialize_field(&item, ItemFacts::notes(), String::new());
     }
     let item = decision
@@ -120,6 +126,9 @@ fn build(
         Edit::Stock { .. } | Edit::StockUnder { .. } => Ok(()),
         Edit::Receive(amount) => {
             writer.write_field(&item, ItemFacts::on_hand(), decision.on_hand + amount)
+        }
+        Edit::Adjust(amount) => {
+            writer.write_field(&item, ItemFacts::balance(), decision.balance + amount)
         }
         Edit::Retitle(title) => writer.write_field(&item, ItemFacts::title(), title.clone()),
         Edit::Reshelve(shelf) => writer.write_field(&item, ItemFacts::shelf(), shelf.clone()),

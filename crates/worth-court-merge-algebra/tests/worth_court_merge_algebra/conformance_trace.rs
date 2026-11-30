@@ -12,29 +12,29 @@ use worth_merge_algebra::reconciler::{
 };
 use worth_merge_algebra::SignedDelta;
 
-struct Seed(u64);
+pub struct Seed(pub u64);
 
 impl Seed {
-    fn below(&mut self, limit: u64) -> u64 {
+    pub fn below(&mut self, limit: u64) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         self.0 % limit
     }
 
-    fn coin(&mut self) -> bool {
+    pub fn coin(&mut self) -> bool {
         self.below(2) == 0
     }
 
-    fn small(&mut self) -> i64 {
+    pub fn small(&mut self) -> i64 {
         self.below(9) as i64 - 4
     }
 
-    fn image(&mut self) -> Option<Vec<u8>> {
+    pub fn image(&mut self) -> Option<Vec<u8>> {
         (self.below(4) != 0).then(|| vec![self.below(2) as u8; 1 + self.below(2) as usize])
     }
 
-    fn verdict(&mut self) -> ComparatorVerdict {
+    pub fn verdict(&mut self) -> ComparatorVerdict {
         match self.below(3) {
             0 => ComparatorVerdict::Target,
             1 => ComparatorVerdict::Source,
@@ -85,7 +85,7 @@ impl Seed {
     }
 }
 
-const POLICIES: [(&str, MergePolicy); 8] = [
+pub const POLICIES: [(&str, MergePolicy); 8] = [
     ("fail_on_conflict", MergePolicy::FailOnConflict),
     ("monotonic_counter", MergePolicy::MonotonicCounter),
     ("union_only", MergePolicy::UnionOnlySet),
@@ -111,18 +111,18 @@ const POLICIES: [(&str, MergePolicy); 8] = [
     ),
 ];
 
-fn image(value: &Option<Vec<u8>>) -> String {
+pub fn image_json(value: &Option<Vec<u8>>) -> String {
     value
         .as_ref()
         .map_or("null".to_owned(), |bytes| format!("{bytes:?}"))
 }
 
 /// Small enough that every weight here is an `i64`.
-fn number(delta: SignedDelta) -> i128 {
+pub fn number(delta: SignedDelta) -> i128 {
     delta.to_i128().expect("a small weight")
 }
 
-fn events(events: &[CounterEvent]) -> String {
+pub fn events(events: &[CounterEvent]) -> String {
     let rows: Vec<_> = events
         .iter()
         .map(|listed| format!("[{},{}]", listed.event, number(listed.weight)))
@@ -130,7 +130,7 @@ fn events(events: &[CounterEvent]) -> String {
     format!("[{}]", rows.join(","))
 }
 
-fn verdict(verdict: ComparatorVerdict) -> &'static str {
+pub fn verdict_json(verdict: ComparatorVerdict) -> &'static str {
     match verdict {
         ComparatorVerdict::Target => "\"target\"",
         ComparatorVerdict::Source => "\"source\"",
@@ -138,7 +138,7 @@ fn verdict(verdict: ComparatorVerdict) -> &'static str {
     }
 }
 
-fn outcome(outcome: &FieldOutcome) -> (&'static str, String) {
+pub fn outcome(outcome: &FieldOutcome) -> (&'static str, String) {
     let bare = |name| (name, format!("[\"{name}\"]"));
     match outcome {
         FieldOutcome::Target => bare("target"),
@@ -162,17 +162,17 @@ fn row(sides: &FieldSides) -> String {
         .collect();
     format!(
         r#""base":{},"target":{},"source":{},"count":[{},{},{}],"target_events":{},"source_events":{},"tags":[{}],"verdicts":[{},{}]"#,
-        image(&sides.base),
-        image(&sides.target),
-        image(&sides.source),
+        image_json(&sides.base),
+        image_json(&sides.target),
+        image_json(&sides.source),
         number(sides.base_count),
         number(sides.minimum),
         number(sides.maximum),
         events(&sides.target_events),
         events(&sides.source_events),
         tags.join(","),
-        verdict(sides.verdict),
-        verdict(sides.exchanged_verdict),
+        verdict_json(sides.verdict),
+        verdict_json(sides.exchanged_verdict),
     )
 }
 

@@ -95,36 +95,6 @@ where
         RuntimeWorldOwnerRoot::tag_reference(self, request, sealed, tagged, pin, manifest)
     }
 
-    fn merge_bases(
-        &self,
-        request: &worth_execution::ExecutionRequest<'_, '_>,
-        target: &ProductBranchObservation,
-        source: &ProductBranchObservation,
-        budget: std::num::NonZeroUsize,
-    ) -> Result<crate::history::RetainedMergeBases, crate::history::CompositeMergeBaseDenial> {
-        RuntimeWorldOwnerRoot::merge_bases(self, request, target, source, budget)
-    }
-
-    fn exclusive_range(
-        &self,
-        request: &worth_execution::ExecutionRequest<'_, '_>,
-        head: &ProductBranchObservation,
-        below: &crate::history::CompositeRuntimeWorldCommit,
-        budget: std::num::NonZeroUsize,
-    ) -> Result<crate::history::RetainedCommitRange, crate::history::CompositeMergeBaseDenial> {
-        RuntimeWorldOwnerRoot::exclusive_range(self, request, head, below, budget)
-    }
-
-    fn fast_forward_relation(
-        &self,
-        request: &worth_execution::ExecutionRequest<'_, '_>,
-        target: &ProductBranchObservation,
-        source: &ProductBranchObservation,
-        budget: Option<std::num::NonZeroUsize>,
-    ) -> Result<crate::history::RetainedFastForward, crate::history::CompositeMergeBaseDenial> {
-        RuntimeWorldOwnerRoot::fast_forward_relation(self, request, target, source, budget)
-    }
-
     fn observe_archived_branch(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,

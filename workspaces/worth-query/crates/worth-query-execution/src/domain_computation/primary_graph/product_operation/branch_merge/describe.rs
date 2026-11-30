@@ -1,15 +1,17 @@
 //! Records and columns by the names their schema declares.
 use worth_query_installation::facade::ApplicationFieldBindingOwnerKind;
-use worth_relational::facade::identity::KindId;
+use worth_relational::facade::identity::{KindId, RelationId};
 use worth_relational::facade::transactions::planned_single_field_locator;
 
 use super::conflict::{WorthQueryMergedColumn, WorthQueryMergedEntity};
+use super::disclosure::Projection;
 use super::policies::FieldRef;
 use super::records::{EntityState, RelationState};
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
 
 pub(super) fn entity(
     layout: &WorthQueryPrimaryGraphLayout,
+    shown: &Projection,
     state: &EntityState,
 ) -> WorthQueryMergedEntity {
     let key = layout
@@ -22,7 +24,7 @@ pub(super) fn entity(
             .unwrap_or_default()
             .to_owned(),
         key,
-        identity: state.id,
+        identity: shown.is_whole().then_some(state.id),
     }
 }
 
@@ -48,6 +50,7 @@ pub(super) fn relation_name(layout: &WorthQueryPrimaryGraphLayout, kind: KindId)
 
 /// One relation and the records it joins.
 pub(super) struct NamedRelation {
+    pub(super) identity: Option<RelationId>,
     pub(super) relation: String,
     pub(super) from: WorthQueryMergedEntity,
     pub(super) to: WorthQueryMergedEntity,
@@ -56,18 +59,20 @@ pub(super) struct NamedRelation {
 /// `ends` are the endpoints' states, where either head still holds them.
 pub(super) fn relation(
     layout: &WorthQueryPrimaryGraphLayout,
+    shown: &Projection,
     state: &RelationState,
     ends: (Option<EntityState>, Option<EntityState>),
 ) -> NamedRelation {
     let end = |held: Option<EntityState>, identity| match held {
-        Some(held) => entity(layout, &held),
+        Some(held) => entity(layout, shown, &held),
         None => WorthQueryMergedEntity {
             kind: String::new(),
             key: None,
-            identity,
+            identity: shown.is_whole().then_some(identity),
         },
     };
     NamedRelation {
+        identity: shown.is_whole().then_some(state.id),
         relation: relation_name(layout, state.kind),
         from: end(ends.0, state.from),
         to: end(ends.1, state.to),

@@ -53,10 +53,13 @@ impl ReservedHistorySlots {
         if let Some(parent) = installed_parent {
             reachability.install_forming_child(parent, &identity);
         }
-        if let Some(source) = entry.commit().parent().merged_source() {
-            reachability.install_forming_merge(source);
+        for kept in entry.commit().ancestry().kept() {
+            reachability.install_forming_keeper(kept);
         }
         drop(reachability);
+        if entry.commit().patch().is_some() {
+            state.patching.insert(identity.ordinal());
+        }
         self.entry
             .set(entry)
             .expect("one reservation populates one immutable occurrence");

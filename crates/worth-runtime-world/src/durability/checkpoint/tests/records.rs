@@ -124,7 +124,7 @@ pub(super) fn open(head: &DurableWorldHead, commit: u64) -> WorldOpenAttemptReco
         expected: head.clone(),
         program_revision: [3; 32],
         commit_generation: 1,
-        merge: None,
+        source: None,
         movement: None,
     }
 }

@@ -3,12 +3,15 @@
 use std::sync::Arc;
 
 use super::reservation::ReservedHistoryPublication;
-use crate::branch::ProductBranchReferenceSnapshot;
-use crate::history::{CanonicalPublicationEnvelope, MergeParents, OrdinaryParent};
+use crate::branch::{MovementRole, MovementSource, ProductBranchReferenceSnapshot};
+use crate::history::dag::MergeParentsDenial;
+use crate::history::{CanonicalPublicationEnvelope, DirectedPatch, MergeParents, OrdinaryParent};
 use crate::identity::{CompositeCommitIdentity, CompositePublicationAttemptIdentity};
 
+use super::directed_patch::recorded_edge;
 use super::support::{
-    ancestry_of, is_retained, lock_state, validate_owner, validate_parent_for_reservation,
+    ancestry_of, is_retained, lock_state, validate_kept_commits, validate_owner,
+    validate_parent_for_reservation,
 };
 #[cfg(test)]
 use super::CompositeRuntimeWorldCommit;
@@ -34,15 +37,18 @@ impl CompositeHistoryCatalog {
         identity: CompositeCommitIdentity,
         parent: CompositeCommitParent,
     ) -> Result<ReservedCompositeCommitCapacity, CompositeHistoryCatalogDenial> {
-        self.reserve_capacity(identity, parent, ReservedHistoryPublication::NoPublication)
+        let publication = ReservedHistoryPublication::NoPublication;
+        self.reserve_capacity(identity, parent, None, publication)
     }
 
     pub(crate) fn reserve_readmitted_capacity(
         &self,
         identity: CompositeCommitIdentity,
         parent: CompositeCommitParent,
+        patch: Option<DirectedPatch>,
     ) -> Result<ReservedCompositeCommitCapacity, CompositeHistoryCatalogDenial> {
-        self.reserve_capacity(identity, parent, ReservedHistoryPublication::Readmitted)
+        let publication = ReservedHistoryPublication::Readmitted;
+        self.reserve_capacity(identity, parent, patch, publication)
     }
 
     pub(crate) fn reserve_publication_capacity(
@@ -50,7 +56,7 @@ impl CompositeHistoryCatalog {
         identity: CompositeCommitIdentity,
         attempt: CompositePublicationAttemptIdentity,
         expected: ProductBranchReferenceSnapshot,
-        merge_source: Option<&CompositeCommitIdentity>,
+        source: Option<&MovementSource>,
     ) -> Result<ReservedCompositeCommitCapacity, CompositeHistoryCatalogDenial> {
         for actual in [attempt.owner_identity(), expected.owner_identity()] {
             if actual != identity.owner_identity() {
@@ -60,38 +66,57 @@ impl CompositeHistoryCatalog {
                 });
             }
         }
-        let parent = self.successor_parent(expected.selected_commit(), merge_source)?;
+        let (parent, patch) = self.successor_parent(expected.selected_commit(), source)?;
         let revision = Arc::clone(&lock_state(&self.state).publication_revision);
         let publication =
             CanonicalPublicationEnvelope::reserve(identity.clone(), attempt, expected, revision);
         self.reserve_capacity(
             identity,
             parent,
+            patch,
             ReservedHistoryPublication::Live(publication),
         )
     }
 
-    /// The parents of a commit that moves a reference off `selected`.
+    /// The parents of a commit that moves a reference off `selected`, and the
+    /// patch it uses.
     fn successor_parent(
         &self,
         selected: &CompositeCommitIdentity,
-        merge_source: Option<&CompositeCommitIdentity>,
-    ) -> Result<CompositeCommitParent, CompositeHistoryCatalogDenial> {
-        let Some(source) = merge_source else {
-            return Ok(CompositeCommitParent::Ordinary(OrdinaryParent::new(
-                selected.clone(),
-            )));
+        source: Option<&MovementSource>,
+    ) -> Result<(CompositeCommitParent, Option<DirectedPatch>), CompositeHistoryCatalogDenial> {
+        let ordinary = CompositeCommitParent::Ordinary(OrdinaryParent::new(selected.clone()));
+        let Some(source) = source else {
+            return Ok((ordinary, None));
         };
+        let commit = source.observed.selected_commit();
         let state = lock_state(&self.state);
-        MergeParents::admit(state.owner, selected, source, is_retained(&state, source))
-            .map(CompositeCommitParent::Merge)
-            .map_err(CompositeHistoryCatalogDenial::Merge)
+        match source.role {
+            MovementRole::Merged => {
+                MergeParents::admit(state.owner, selected, commit, is_retained(&state, commit))
+                    .map(|parents| (CompositeCommitParent::Merge(parents), None))
+                    .map_err(CompositeHistoryCatalogDenial::Merge)
+            }
+            MovementRole::Patched(edge, direction) => {
+                let parent = recorded_edge(&state, commit, edge).ok_or(
+                    CompositeHistoryCatalogDenial::Merge(MergeParentsDenial::SourceUnavailable),
+                )?;
+                let patch = DirectedPatch {
+                    commit: *commit,
+                    parent,
+                    edge,
+                    direction,
+                };
+                Ok((ordinary, Some(patch)))
+            }
+        }
     }
 
     fn reserve_capacity(
         &self,
         identity: CompositeCommitIdentity,
         parent: CompositeCommitParent,
+        patch: Option<DirectedPatch>,
         publication: ReservedHistoryPublication,
     ) -> Result<ReservedCompositeCommitCapacity, CompositeHistoryCatalogDenial> {
         let mut state = lock_state(&self.state);
@@ -105,7 +130,8 @@ impl CompositeHistoryCatalog {
             return Err(CompositeHistoryCatalogDenial::RootAlreadyInstalled);
         }
         validate_parent_for_reservation(&mut state, &parent)?;
-        let ancestry = ancestry_of(&state, parent)?;
+        let ancestry = ancestry_of(&state, parent)?.using(patch);
+        validate_kept_commits(&state, &ancestry)?;
         let parent = ancestry.parent();
         let maximum_commits = state.limits.maximum_commits().get();
         if let Some(maximum_commits) =
@@ -116,10 +142,10 @@ impl CompositeHistoryCatalog {
             });
         }
 
-        let commit_charge = metadata::HistoryMetadataCharge::for_parent(parent)
+        let commit_charge = metadata::HistoryMetadataCharge::for_ancestry(&ancestry)
             .and_then(|charge| publication.charge(charge))
             .map_err(|_| CompositeHistoryCatalogDenial::ArithmeticOverflow)?;
-        let reservation_charge = metadata::HistoryReservationCharge::for_parent(parent)
+        let reservation_charge = metadata::HistoryReservationCharge::for_ancestry(&ancestry)
             .map_err(|_| CompositeHistoryCatalogDenial::ArithmeticOverflow)?;
         let preview = {
             counters::lock_counters(&state.counters).record_metadata_reservation_check();
@@ -149,8 +175,8 @@ impl CompositeHistoryCatalog {
         if let Some(mainline) = parent.mainline() {
             lock_index(&state.reachability).increment_descendant_dependency(mainline)?;
         }
-        if let Some(source) = parent.merged_source() {
-            lock_index(&state.reachability).reserve_merge(source);
+        for kept in ancestry.kept() {
+            lock_index(&state.reachability).reserve_keeper(kept);
         }
         // Populate the eventual indexes now. Promotion fills these resident
         // slots; it never asks either lookup index to allocate after effects.
@@ -227,11 +253,7 @@ impl CompositeHistoryCatalog {
                 ));
             }
         }
-        if let Some(source) = commit.parent().merged_source()
-            && !is_retained(&state, source)
-        {
-            return Err(CompositeHistoryCatalogDenial::MissingParent(source.clone()));
-        }
+        validate_kept_commits(&state, commit.ancestry())?;
         let maximum_commits = state.limits.maximum_commits().get();
         if let Some(maximum_commits) =
             maximum_commits.filter(|maximum| state.entries.len() >= *maximum)
@@ -242,8 +264,9 @@ impl CompositeHistoryCatalog {
         }
         let commit_charge = metadata::HistoryMetadataCharge::for_commit(&commit)
             .map_err(|_| CompositeHistoryCatalogDenial::ArithmeticOverflow)?;
-        let reservation_charge = metadata::HistoryReservationCharge::for_parent(commit.parent())
-            .map_err(|_| CompositeHistoryCatalogDenial::ArithmeticOverflow)?;
+        let reservation_charge =
+            metadata::HistoryReservationCharge::for_ancestry(commit.ancestry())
+                .map_err(|_| CompositeHistoryCatalogDenial::ArithmeticOverflow)?;
         let preview = {
             counters::lock_counters(&state.counters).record_metadata_reservation_check();
             state
@@ -271,8 +294,8 @@ impl CompositeHistoryCatalog {
         if let Some((ancestor, _)) = &spliced_parent {
             lock_index(&state.reachability).increment_descendant_dependency(ancestor)?;
         }
-        if let Some(source) = commit.parent().merged_source() {
-            lock_index(&state.reachability).reserve_merge(source);
+        for kept in commit.ancestry().kept() {
+            lock_index(&state.reachability).reserve_keeper(kept);
         }
         let slots = super::slots::ReservedHistorySlots::reserve(&mut state, &identity);
         assert!(state.inspection_order.insert(identity.clone()));

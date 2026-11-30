@@ -43,7 +43,13 @@ pub enum BranchDenial {
     Reference(RuntimeWorldReferenceDenial),
     Catalog(WorthQueryBranchCatalogDenial),
     FastForward(WorthQueryRootFastForwardDenial),
-    /// The diff or merge itself refused.
+    /// The scope asked for is more than the principal may be shown. Nothing was
+    /// read to decide it.
+    DisclosureInsufficient,
+    /// A commit is disclosed from a branch, and a scope narrower than the product
+    /// shows no branch's commits.
+    HistoryNotDisclosed,
+    /// The diff, merge, pick or revert itself refused.
     Merge(WorthQueryBranchMergeDenial),
     Close(WorthQueryApplicationProductBranchCloseDenial),
     Inventory(RuntimeWorldServiceDenial<ProductBranchInventoryDenial>),
@@ -88,7 +94,11 @@ worth_query_admission::query_denial_report!(
     match {
         Self::InvalidName | Self::ReservedName => (InvalidInput),
         Self::Name(cause) => (from cause),
-        Self::AbilityNotDeclared(_) | Self::AbilityDenied(_) | Self::ForkConfined => (Authorization),
+        Self::AbilityNotDeclared(_)
+        | Self::AbilityDenied(_)
+        | Self::ForkConfined
+        | Self::DisclosureInsufficient
+        | Self::HistoryNotDisclosed => (Authorization),
         Self::AuthenticationExpired => (Authorization, Disposition::Retry(RetryHint::WithFreshAuthority)),
         Self::Ability(cause) => (from cause),
         Self::NotFound => (NotFound),

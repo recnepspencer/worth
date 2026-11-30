@@ -5,7 +5,8 @@ use crate::domain_computation::primary_graph::WorthQueryAdvancementDenial;
 use worth_execution::report::{Disposition, RetryHint};
 use worth_relational::facade::transactions::RelationalExecutionDenialCause;
 use worth_runtime_world::facade::{
-    CompositeMergeBaseDenial, NoEffectCause, ProductBranchMergeDenial, RuntimeWorldServiceDenial,
+    CompositeMergeBaseDenial, DirectedPatchDenial, NoEffectCause, ProductBranchMergeDenial,
+    RuntimeWorldReferenceDenial, RuntimeWorldServiceDenial,
 };
 
 #[derive(Debug)]
@@ -40,6 +41,34 @@ pub enum WorthQueryBranchMergeDenial {
     /// One side removed a member of a set that only grows.
     SetRemovalForbidden {
         relation: String,
+    },
+    /// A revert would give back an add to a set that only grows.
+    RevertDisallowedByPolicy {
+        relation: String,
+    },
+    /// The branch does not hold the change to revert.
+    PatchNotApplied,
+    /// The branch holds the change to revert, and has reverted it already.
+    AlreadyCompensated,
+    /// The branch has undone part of the change, so it can be neither applied nor
+    /// reverted whole.
+    PartlyCompensated,
+    /// The commit to revert changed nothing.
+    EmptyPatch,
+    /// The commit has no parent, so it changed nothing.
+    RootCommit,
+    /// The commit is a merge, and neither of its parents was named.
+    ParentNotNamed,
+    /// The commit has no parent of this index.
+    NoSuchParent {
+        index: u8,
+    },
+    /// What was asked for is more than the principal may be shown. Nothing was
+    /// read to decide it.
+    DisclosureInsufficient,
+    /// A disclosure scope names what the installed schema does not have.
+    ScopeNotInstalled {
+        name: String,
     },
     /// The exact merged counter lies outside its column's type.
     CounterOverflow {
@@ -83,6 +112,25 @@ impl From<RuntimeWorldServiceDenial<CompositeMergeBaseDenial>> for WorthQueryBra
     }
 }
 
+impl From<RuntimeWorldServiceDenial<DirectedPatchDenial>> for WorthQueryBranchMergeDenial {
+    fn from(cause: RuntimeWorldServiceDenial<DirectedPatchDenial>) -> Self {
+        use DirectedPatchDenial as Patch;
+        match cause {
+            RuntimeWorldServiceDenial::Denied(Patch::RootCommit) => Self::RootCommit,
+            RuntimeWorldServiceDenial::Denied(Patch::ParentNotNamed) => Self::ParentNotNamed,
+            RuntimeWorldServiceDenial::Denied(Patch::NoSuchParent { index }) => {
+                Self::NoSuchParent { index }
+            }
+            RuntimeWorldServiceDenial::Denied(Patch::Ancestry(cause)) => {
+                RuntimeWorldServiceDenial::Denied(cause).into()
+            }
+            RuntimeWorldServiceDenial::OwnerUnavailable(cause) => {
+                Self::Ancestry(RuntimeWorldServiceDenial::OwnerUnavailable(cause))
+            }
+        }
+    }
+}
+
 impl From<RelationalExecutionDenialCause> for WorthQueryBranchMergeDenial {
     fn from(cause: RelationalExecutionDenialCause) -> Self {
         Self::Read(cause)
@@ -91,7 +139,12 @@ impl From<RelationalExecutionDenialCause> for WorthQueryBranchMergeDenial {
 
 impl From<WorthQueryBranchCatalogDenial> for WorthQueryBranchMergeDenial {
     fn from(cause: WorthQueryBranchCatalogDenial) -> Self {
-        Self::Catalog(cause)
+        match cause {
+            WorthQueryBranchCatalogDenial::Reference(RuntimeWorldReferenceDenial::Protection(
+                denial,
+            )) => Self::Protected(denial),
+            cause => Self::Catalog(cause),
+        }
     }
 }
 
@@ -118,6 +171,12 @@ worth_query_admission::query_denial_report!(
         | Self::DerivedOutputMergeNotYetAdmitted
         | Self::ProgramMismatch
         | Self::SetRemovalForbidden { .. }
+        | Self::RevertDisallowedByPolicy { .. }
+        | Self::EmptyPatch
+        | Self::RootCommit
+        | Self::ParentNotNamed
+        | Self::NoSuchParent { .. }
+        | Self::ScopeNotInstalled { .. }
         | Self::CounterOverflow { .. }
         | Self::NotAdmissible => (InvalidInput),
         Self::PolicyColumnNotInstalled { .. }
@@ -130,6 +189,9 @@ worth_query_admission::query_denial_report!(
         Self::Ancestry(cause) => (from cause),
         Self::Merge(cause) => (from cause),
         Self::Catalog(cause) => (from cause),
+        Self::PatchNotApplied => (NotFound),
+        Self::AlreadyCompensated | Self::PartlyCompensated => (Conflict),
+        Self::DisclosureInsufficient => (Authorization),
         Self::Moved => (Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
         Self::Protected(cause) => (from cause),
         Self::Read(_) | Self::RecordUnreadable => (Unavailable),

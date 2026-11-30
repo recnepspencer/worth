@@ -1,19 +1,54 @@
 //! What an original open records about the movement it was admitted for.
 use super::{WorldDurableFrameDenial, WorldOpenAttemptRecord};
 use crate::history::dag::successor_generation;
+use crate::history::{CommitParentEdge, PatchDirection};
 use worth_foundational::facade::DurableCompositeCommitIdentity;
 use worth_proof::{ReferenceMoveDecision, ReferenceMoveKind};
 
-/// The second parent of a merge, with the generation recovery checks.
+/// The commit beside the mainline a movement draws on, with the generation
+/// recovery checks.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct WorldMergeSource {
+pub(crate) struct WorldMovementSource {
     pub(crate) commit: DurableCompositeCommitIdentity,
     pub(crate) commit_generation: u64,
+    pub(crate) role: WorldMovementRole,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum WorldMovementRole {
+    /// The second parent of a merge.
+    Merged,
+    /// The commit whose change against `parent` is applied or compensated. It
+    /// is no parent of the commit that uses it.
+    Patched {
+        parent: DurableCompositeCommitIdentity,
+        edge: CommitParentEdge,
+        direction: PatchDirection,
+    },
+}
+
+impl WorldMovementSource {
+    fn merged(&self) -> Option<&Self> {
+        match self.role {
+            WorldMovementRole::Merged => Some(self),
+            WorldMovementRole::Patched { .. } => None,
+        }
+    }
+
+    /// Every recorded commit the movement keeps retained.
+    pub(crate) fn kept(&self) -> impl Iterator<Item = DurableCompositeCommitIdentity> {
+        let parent = match self.role {
+            WorldMovementRole::Merged => None,
+            WorldMovementRole::Patched { parent, .. } => Some(parent),
+        };
+        [self.commit].into_iter().chain(parent)
+    }
 }
 
 impl WorldOpenAttemptRecord {
     pub(crate) const fn move_kind(&self) -> ReferenceMoveKind {
-        match self.merge {
+        match self.source {
+            // A patch brings in another commit's change under the same rules.
             Some(_) => ReferenceMoveKind::Merge,
             None => ReferenceMoveKind::Write,
         }
@@ -24,13 +59,12 @@ impl WorldOpenAttemptRecord {
     pub(in crate::durability) fn validate_description(
         &self,
     ) -> Result<(), WorldDurableFrameDenial> {
+        let merged = self.source.as_ref().and_then(WorldMovementSource::merged);
         let generation = successor_generation(
             self.expected.commit_generation,
-            self.merge.map(|source| source.commit_generation),
+            merged.map(|source| source.commit_generation),
         );
-        let merges_itself = self
-            .merge
-            .is_some_and(|source| source.commit == self.expected.commit);
+        let merges_itself = merged.is_some_and(|source| source.commit == self.expected.commit);
         if generation != Some(self.commit_generation)
             || merges_itself
             || self.movement.is_some_and(|decision| {

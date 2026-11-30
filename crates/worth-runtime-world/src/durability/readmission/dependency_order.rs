@@ -78,10 +78,10 @@ impl StepDependencies {
                 let attempt = image.collected_occurrences[position].attempt;
                 let open = image.opens.get(&attempt)?;
                 let previous = (open.expected.incarnation, open.expected.generation, 0);
-                let merged = open
-                    .merge
+                let drawn = open
+                    .source
                     .and_then(|source| self.minted_by.get(&source.commit).copied());
-                [Some(previous), merged].into_iter().flatten().find(&unmet)
+                [Some(previous), drawn].into_iter().flatten().find(&unmet)
             }
             CollectedWorldHistoryStep::BranchCreated(attempt) => {
                 let intent = &image.created[attempt].created().intent;
@@ -177,7 +177,7 @@ impl WorldCheckpointImage {
         self.collected_steps = Default::default();
         self.collected_occurrences = Default::default();
         self.resolve_collected_history_retirements(request)?;
-        self.resolve_merge_parents(request)?;
+        self.resolve_movement_sources(request)?;
         Ok(())
     }
 

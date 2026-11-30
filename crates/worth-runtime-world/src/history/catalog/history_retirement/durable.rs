@@ -76,7 +76,7 @@ impl PendingDurableHistoryRetirement {
                         assert!(
                             reachability.direct_protections() == 0
                                 && reachability.descendant_dependencies() == 0
-                                && !reachability.is_merged()
+                                && !reachability.is_kept()
                                 && !reachability.held_by_product_head(),
                             "acknowledged durable interior retirement violated retiring fence for {commit:?}: {reachability:?}"
                         );
@@ -96,7 +96,7 @@ impl PendingDurableHistoryRetirement {
                     assert!(
                         reachability.direct_protections() == 0
                             && reachability.descendant_dependencies() == 0
-                            && !reachability.is_merged()
+                            && !reachability.is_kept()
                             && !reachability.held_by_product_head(),
                         "acknowledged durable retired-branch retirement violated retiring fence for {commit:?}: {reachability:?}"
                     );
@@ -236,17 +236,17 @@ impl CompositeHistoryCatalog {
         validate_owner(&state, from.owner_identity())?;
         let mut release = SimulatedRelease::default();
         let held = release.walk(&state, from);
-        // What a removed merge had merged is released after it. A source still
-        // held waits for a later walk.
-        let mut sources: Vec<_> = state.unmerged_sources.iter().cloned().collect();
+        // What a removed commit kept is released after it. One still held waits
+        // for a later walk.
+        let mut sources: Vec<_> = state.unkept_commits.iter().cloned().collect();
         let mut waiting = HashSet::new();
-        while let Some(source) = sources.pop().or_else(|| release.unmerged.pop()) {
+        while let Some(source) = sources.pop().or_else(|| release.unkept.pop()) {
             waiting.extend(release.walk(&state, &source));
         }
         state
-            .unmerged_sources
+            .unkept_commits
             .retain(|source| release.removed.contains(source));
-        state.unmerged_sources.extend(waiting);
+        state.unkept_commits.extend(waiting);
         let commits = release.commits;
         for commit in &commits {
             state.retiring.insert(commit.clone());
@@ -268,9 +268,9 @@ impl CompositeHistoryCatalog {
 struct SimulatedRelease {
     commits: Vec<CompositeCommitIdentity>,
     removed: HashSet<CompositeCommitIdentity>,
-    /// Second parents of the merges removed, to walk next.
-    unmerged: Vec<CompositeCommitIdentity>,
-    removed_merges: HashMap<CompositeCommitIdentity, usize>,
+    /// What the removed commits kept, to walk next.
+    unkept: Vec<CompositeCommitIdentity>,
+    removed_keepers: HashMap<CompositeCommitIdentity, usize>,
 }
 
 impl SimulatedRelease {
@@ -294,9 +294,9 @@ impl SimulatedRelease {
                 RetiredBranchNeed::Unneeded => {}
             }
             next = effective_parent(state, entry.commit()).map(|(parent, _)| parent);
-            if let Some(source) = entry.commit().parent().merged_source() {
-                *self.removed_merges.entry(source.clone()).or_default() += 1;
-                self.unmerged.push(source.clone());
+            for kept in entry.commit().ancestry().kept() {
+                *self.removed_keepers.entry(*kept).or_default() += 1;
+                self.unkept.push(*kept);
             }
             self.removed.insert(commit.clone());
             self.commits.push(commit);
@@ -327,8 +327,8 @@ impl SimulatedRelease {
                 RetiredBranchNeed::Owned
             };
         }
-        let removed_merges = self.removed_merges.get(commit).copied().unwrap_or(0);
-        if reachability.installed_merges() > removed_merges {
+        let removed_keepers = self.removed_keepers.get(commit).copied().unwrap_or(0);
+        if reachability.installed_keepers() > removed_keepers {
             return RetiredBranchNeed::Owned;
         }
         let awaits_delivery = installed(state, commit)
@@ -336,7 +336,7 @@ impl SimulatedRelease {
             .is_some_and(|publication| publication.awaits_delivery());
         if awaits_delivery
             || reachability.direct_protections() > 0
-            || reachability.has_forming_merge()
+            || reachability.has_forming_keeper()
         {
             RetiredBranchNeed::Held
         } else {
