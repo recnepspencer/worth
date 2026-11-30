@@ -18,12 +18,8 @@ where
     K: NamingCodec + Ord + Clone,
     V: NamingCodec + Clone,
 {
-    /// Writes the current side as this branch sees it and shows every commit
-    /// again, for a capture. Discard hidden replacement records and retain
-    /// visible ones for future forks.
-    ///
-    /// Scans resident rows or the merged scheme when a hidden range crosses
-    /// the checkpoint. Applies one ordered edit per affected row.
+    /// Materializes visible rows and removes hidden replacements for capture.
+    /// A range crossing the checkpoint requires scanning the merged scheme.
     pub(super) fn settle(
         &mut self,
         id: &str,

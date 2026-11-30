@@ -1,15 +1,11 @@
-//! A branch's group state behind its head.
-//!
-//! [`BranchGroupState::fork_at`] shares every table and records which ancestor
-//! commits the fork must not read. A checkpoint capture is the one place that
-//! writes the rows those commits hide out, through [`BranchGroupState::settled_in`].
+//! Historical group forks and checkpoint settlement.
 
 use std::sync::Arc;
 
 use crate::contracts::history::data::coordinates::{BranchId, CommitId};
 use crate::contracts::storage::data::storage_unavailable::RelationalStorageUnavailableCause as Cause;
 use crate::lineage::naming_pages::store::ColdNamingStore;
-use crate::lineage::tiered::NamingBaseLink;
+use crate::lineage::tiered::{HiddenCommits, NamingBaseLink};
 
 use super::branch_state::{BranchGroupState, GroupHistory};
 
@@ -37,11 +33,8 @@ impl GroupHistory {
 }
 
 impl BranchGroupState {
-    /// This branch's state as of `commit`, forked over `base`.
-    ///
-    /// Complexity: O(schemes + log commits), independent of live groups, group
-    /// log, checkpoints and how far back `commit` is; reads no row and faults
-    /// no page.
+    /// Forks at `commit` without reading any rows. Cost depends on schemes,
+    /// commit seeks and merged hidden ranges.
     pub(crate) fn fork_at(&self, commit: CommitId, base: Option<NamingBaseLink>) -> Self {
         let mut fork = self.fork(base);
         let Some(latest) = self.latest_commit.filter(|latest| *latest > commit) else {
@@ -64,37 +57,34 @@ impl BranchGroupState {
         fork
     }
 
-    /// This branch's state as of `commit`, read through `target`'s own route.
     pub(crate) fn forked_to(&self, target: &BranchId, commit: CommitId) -> Self {
         self.fork_at(commit, self.base.as_ref().map(|b| b.forked(target.clone())))
     }
 
-    /// Whether some shared row is one this branch does not read.
-    pub(crate) fn hides_commits(&self) -> bool {
-        self.history.hidden.is_some()
+    pub(crate) fn hidden_commits(&self) -> Option<Arc<HiddenCommits>> {
+        self.history.hidden.clone()
     }
 
-    /// Writes the visible rows for checkpoint capture, scanning resident tables
-    /// or merged tables if a hidden range crosses the checkpoint.
+    // Keep descendant masks: they can still hide writes visible to the sealed root.
+    pub(crate) fn adopt_settlement(&mut self, mask: &HiddenCommits, paged: Option<CommitId>) {
+        if self.base.is_some() {
+            self.history.clean_through = paged;
+            self.history
+                .applied
+                .discard(|commit, _| mask.hides(*commit));
+            for groups in self.schemes.values_mut() {
+                groups.adopt_settlement(mask, paged);
+            }
+        }
+    }
+
     pub(crate) fn settled_in(&self, store: Option<&ColdNamingStore>) -> Result<Self, Cause> {
         let mut settled = self.fork(self.base.clone());
         let resident = self.history.hidden_are_resident();
         for groups in settled.schemes.values_mut() {
             groups.settle(store, resident)?;
         }
-        if let Some(hidden) = settled.history.hidden.take() {
-            for (after, through) in hidden.ranges() {
-                let first = CommitId(after.0 + 1);
-                for (commit, _) in self
-                    .history
-                    .applied
-                    .iter_from(&first)
-                    .take_while(|(c, _)| **c <= through)
-                {
-                    settled.history.applied.remove(commit);
-                }
-            }
-        }
+        settled.history.hidden = None;
         Ok(settled)
     }
 }

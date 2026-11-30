@@ -1,14 +1,6 @@
-//! One table of a group scheme: its current rows, and beside them the values
-//! later commits replaced, keyed by row and then by the commit that did.
-//!
-//! Every value carries the commit that wrote it. A head reads current rows only.
-//! A fork behind its source's head shares both sides copy-on-write and hides the
-//! commits after its fork point: a current row no hidden commit wrote stands,
-//! and any other reads the prior value from the range of its latest write.
-//! Checkpoints page both sides. Forks and reads skip group lineage replay.
-//!
-//! Replaced values share their table's tag under the empty scheme id, which
-//! names no scheme, so they never interleave with a scheme's current rows.
+//! Current group rows and the values later commits replaced, keyed by row
+//! and replacing commit. Both page independently under the same table tag;
+//! the empty scheme id separates replacements from current rows.
 use std::sync::Arc;
 
 use crate::contracts::history::data::coordinates::CommitId;
@@ -21,7 +13,6 @@ use crate::lineage::tiered::{
 
 use super::scheme_groups::SchemeKey;
 
-/// A value and the commit that wrote it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct Written<V> {
     pub(super) since: CommitId,
@@ -56,19 +47,16 @@ impl<V> CommitKeyedRow for Written<V> {
     }
 }
 
-/// A row and the commit that replaced its value.
 pub(super) type ReplacedKey<K> = SchemeKey<(SchemeKey<K>, CommitId)>;
 
 #[derive(Debug, Eq, PartialEq)]
 pub(super) struct GroupTable<K: Ord, V> {
     pub(super) current: TieredMap<SchemeKey<K>, Written<V>>,
     pub(super) replaced: TieredMap<ReplacedKey<K>, Written<V>>,
-    /// The newest commit whose replaced values the base holds, when this table
-    /// began hiding commits.
+    /// The cold base's group head while this table hides commits.
     paged_through: Option<CommitId>,
 }
 
-/// The page prefix of scheme `id`'s replaced rows in `table`.
 pub(super) fn replaced_prefix(table: u8, id: &str) -> Vec<u8> {
     replaced_under(&scoped_prefix(table, id))
 }
@@ -121,9 +109,8 @@ where
             .row_key(&Self::replaced_key(row, CommitId(u64::MAX)))
     }
 
-    /// The first replaced value at or above `from` under `prefix`.
-    ///
-    /// Complexity: O(log N), and at most one page fault per delta layer.
+    /// Seeks the first replacement under `prefix` in O(log N) and at most
+    /// one page fault per delta layer.
     fn first_replaced(
         &self,
         from: &ReplacedKey<K>,
@@ -139,12 +126,34 @@ where
         Ok(first)
     }
 
-    /// Undo the range containing the last physical write. A birth does not
-    /// record an absent prior; the first replacement then points inside that
-    /// range (or there is no replacement). A visible deletion ends the search.
-    ///
-    /// Complexity: ordered point seeks, independent of the number of older
-    /// hidden ranges, with at most one cold seek.
+    fn resident_deletion(
+        replaced: &TieredMap<ReplacedKey<K>, Written<V>>,
+        row: &SchemeKey<K>,
+    ) -> Option<CommitId> {
+        let at = Self::replaced_key(row.clone(), CommitId(u64::MAX));
+        let ((_, (key, commit)), _) = replaced.resident_at_or_below(&at)?;
+        (key == row).then_some(*commit)
+    }
+
+    /// Drop shadows of rows the selected root already settled.
+    pub(super) fn adopt_settlement(&mut self, settled: &HiddenCommits, paged: Option<CommitId>) {
+        if self.current.base().is_none() {
+            return;
+        }
+        self.current.discard_delta(|row, value| {
+            let commit = value
+                .as_ref()
+                .map(|v| v.since)
+                .or_else(|| Self::resident_deletion(&self.replaced, row));
+            commit.is_some_and(|c| settled.hides(c))
+        });
+        self.replaced
+            .discard_delta(|(_, (_, commit)), _| settled.hides(*commit));
+        self.paged_through = paged;
+    }
+
+    /// Undo the last write's range. A birth has no prior outside that range.
+    /// Uses ordered point seeks with at most one cold seek.
     fn restored(
         &self,
         row: &SchemeKey<K>,
@@ -154,16 +163,13 @@ where
     ) -> Result<Option<Written<V>>, Cause> {
         let last = match since {
             Some(since) => Some(since),
-            None => {
+            None if self.current.base().is_none()
+                || matches!(self.current.slot(row), Some(None)) =>
+            {
                 scope.admit_fault(1, 0)?;
-                let at = Self::replaced_key(row.clone(), CommitId(u64::MAX));
-                // Without a resident deletion, use the one range that covers
-                // the checkpoint head.
-                self.replaced
-                    .resident_at_or_below(&at)
-                    .and_then(|((_, (key, commit)), _)| (key == row).then_some(*commit))
-                    .or(self.paged_through)
+                Self::resident_deletion(&self.replaced, row).or(self.paged_through)
             }
+            None => self.paged_through,
         };
         let Some((after, through)) = last.and_then(|commit| hidden.range_of(commit)) else {
             return Ok(None);
@@ -189,7 +195,6 @@ where
         Ok(prior.filter(|prior| !hidden.hides(prior.since)))
     }
 
-    /// The value of `row`, owned when it was faulted or restored.
     pub(super) fn get_funded(
         &self,
         row: &SchemeKey<K>,
@@ -209,7 +214,6 @@ where
         Ok(found.map(RowRef::into_owned))
     }
 
-    /// As [`TieredMap::get_in`].
     pub(super) fn get_in<'s>(
         &'s self,
         row: &SchemeKey<K>,
@@ -243,9 +247,7 @@ where
         }
     }
 
-    /// Visits every row under `prefix` from `lower`, ascending, until `visit`
-    /// returns `false`.
-    ///
+    /// Visits visible rows in ascending order until `visit` stops.
     /// Complexity: O(log N + visited rows), plus on a fork behind its source's
     /// head one seek for each row of the visited range some commit replaced.
     pub(super) fn scan(
@@ -270,7 +272,6 @@ where
         let mut going = true;
         self.current
             .scan_prefix_funded(lower, prefix, scope, |key, row| {
-                // A row without a current one may be restored before this one.
                 while let Some(at) = replaced.take_if(|at| *at <= key) {
                     if at != key
                         && let Some(found) = self.get_funded(&at, scope)?

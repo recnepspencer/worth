@@ -701,6 +701,7 @@ on arm64 macOS (serial requests, debug profile).
   share its row prefix. With two live members and 40 → 400 departed
   members, the first regroup grew from 944 to 4,130 calls and 193,051 to
   389,605 bytes (+8.850 calls and +545.98 bytes per departed member).
+  The same history axis was nearly flat on master (1.122× calls).
   Use a commit-indexed replacement stream to merge only departures in
   hidden ranges with the live prefix, or index member tenures by group and
   cutoff to enumerate only visible members.

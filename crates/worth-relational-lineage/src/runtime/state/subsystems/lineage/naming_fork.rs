@@ -1,9 +1,4 @@
-//! Prepared cold-safe fork ancestry staging and installation.
-//!
-//! Historical forks stage their index and group state before durable fork
-//! publication, whether the source is cold or still holds full resident history
-//! (so a concurrent checkpoint ACK clearing `full_history` mid-fork can never
-//! force post-durable cold reads).
+//! Historical fork preparation and cold-safe installation.
 
 use crate::contracts::history::data::coordinates::{BranchId, CommitId};
 use crate::lineage::groups::BranchGroupState;
@@ -14,7 +9,6 @@ use super::name_indexes::BranchNameIndex;
 use super::naming_basis::NamingBasisUnavailable;
 use super::LineageState;
 
-/// Historical lineage state staged before durable fork publication.
 #[derive(Debug)]
 pub struct PreparedForkLineage {
     target: BranchId,
@@ -26,10 +20,7 @@ pub struct PreparedForkLineage {
 }
 
 impl LineageState {
-    /// Prepares a fork from `source` at `fork_commit_id` before durable
-    /// publication, staging every historical component (`head/latest > cutoff`)
-    /// regardless of `full_history` so cutover performs zero cold reads even if
-    /// a concurrent checkpoint ACK clears `full_history` during durable I/O.
+    /// Stages historical components before durable fork publication.
     pub(crate) fn prepare_fork_ancestry(
         &self,
         target: BranchId,
@@ -88,7 +79,9 @@ impl LineageState {
         self.record_fork_ancestry_metadata(target.clone(), source.clone(), fork_commit_id);
         self.bump_branch_generation(&target);
         match group_state {
-            Some(mut groups) => {
+            Some(mut groups)
+                if !base_moved || self.group_states.by_branch.get(&source).is_none() =>
+            {
                 if let Some(source) = &new_source {
                     groups.rebind_source(source, new_root.as_ref());
                 }
@@ -96,7 +89,7 @@ impl LineageState {
                     .by_branch
                     .insert(target.clone(), Ok(groups));
             }
-            None => self.fork_group_state(&target, &source, fork_commit_id),
+            _ => self.fork_group_state(&target, &source, fork_commit_id),
         }
         match name_index {
             Some(mut index) => {
@@ -129,7 +122,6 @@ impl LineageState {
             .map(NamingBaseLink::checkpointed_root)
     }
 
-    /// Registers `target` forked from `source` at `fork_commit_id`.
     pub(crate) fn register_fork_ancestry(
         &mut self,
         target: BranchId,

@@ -319,3 +319,53 @@ fn a_fork_behind_the_head_may_reuse_a_name_its_source_bore_after_the_fork_point(
     world.retire(&world.branch("fork"), later);
     assert_eq!(world.entity(&world.main(), later), on_main);
 }
+
+#[test]
+fn regroup_survives_acknowledgement_of_a_historical_fork_with_late_writes_or_children() {
+    for between in ["unchanged", "commit", "child"] {
+        let world = World::durable();
+        world.authored(&world.main(), &["a".into(), "b".into(), "c".into()]);
+        let [a, b, c] = ["a", "b", "c"].map(World::authored_name);
+        world.group(&world.main(), &[a, b], 2);
+        let cutoff = world.main();
+        world.group(&world.main(), &[b], 1);
+        world.acknowledge_checkpoint();
+        world.group(&world.main(), &[a, b], 2);
+        world.fork_at("historical", &cutoff);
+        let captured = world.capture_checkpoint();
+        let branch = match between {
+            "commit" => {
+                world.group(&world.branch("historical"), &[c], 1);
+                "historical"
+            }
+            "child" => {
+                world.fork_at("late-child", &world.branch("historical"));
+                "late-child"
+            }
+            _ => "historical",
+        };
+        world.acknowledge_captured_checkpoint(captured);
+        world.group(&world.branch(branch), &[b], 1);
+        let reopened = world.reopened();
+        reopened.group(&reopened.branch(branch), &[a, b], 2);
+        let reopened = reopened.reopened();
+        let host = worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request();
+        let request = ExecutionRequest::serial(&host);
+        reopened
+            .runtime
+            .with_persistent_names_at_observation(
+                &request,
+                &reopened.branch(branch).observation(),
+                |view| {
+                    let group = view.group_of_member(GROUP_SCHEME, &a);
+                    assert!(group.is_some(), "{between}");
+                    assert_eq!(view.group_of_member(GROUP_SCHEME, &b), group, "{between}");
+                    assert_eq!(
+                        view.group_of_member(GROUP_SCHEME, &c).is_some(),
+                        between == "commit"
+                    );
+                },
+            )
+            .unwrap();
+    }
+}

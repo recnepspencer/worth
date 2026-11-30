@@ -8,9 +8,9 @@ import PersistentNaming.TimeM
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/tiered/mod.rs:139-164 sha256:d01ef8efd3bb32ce073e8d83422988124417153e2cb261fc28d9d8ce96e8ebc3
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/tiered/mod.rs:226-236 sha256:b3eb33cd63de0b3b81b0db0d0c005c7bacc70599e135a52e7148ef12386379c5
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/index/mod.rs:176-190 sha256:a2e5cb7bb35c7ad9ccbf91c83ac7d18a805739f93cc68c891dd2de2bbf1203cf
--- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/scheme_groups.rs:77-87 sha256:7d0f475b4e08ad39a1d8b88f069f831202faad6824bd28c67c7ebd3b23156b20
--- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/group_table.rs:97-103 sha256:3b4fff1df1b7e236b28bf3f6731e8db00851fa94f85e505a99b300e1a87d0d7d
--- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/branch_state.rs:104-119 sha256:9237fbc206d520db629719129d05633f9d65258bfb608e7b71cde33704c1ae14
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/scheme_groups.rs:73-83 sha256:7d0f475b4e08ad39a1d8b88f069f831202faad6824bd28c67c7ebd3b23156b20
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/group_table.rs:85-91 sha256:3b4fff1df1b7e236b28bf3f6731e8db00851fa94f85e505a99b300e1a87d0d7d
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/branch_state.rs:96-111 sha256:1136ec0fe859e3967f5f81a156efec4821c5df572773069fa45fae86ee02d804
 
 /-!
 # Copy-on-write fork: snapshot isolation and constant fork cost (Store M4.3f P0-B)

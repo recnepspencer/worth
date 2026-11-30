@@ -81,6 +81,17 @@ impl<K: Ord, V> CowMap<K, V> {
 }
 
 impl<K: Ord + Clone, V: Clone> CowMap<K, V> {
+    pub(crate) fn discard(&mut self, mut covered: impl FnMut(&K, &V) -> bool) {
+        let keys: Vec<_> = self
+            .iter()
+            .filter(|(k, v)| covered(k, v))
+            .map(|(k, _)| k.clone())
+            .collect();
+        for key in keys {
+            self.remove(&key);
+        }
+    }
+
     /// The value of `key`, inserting the default when absent and copying a value
     /// another map shares.
     pub(crate) fn get_or_default(&mut self, key: &K) -> &mut V

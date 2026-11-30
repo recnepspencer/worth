@@ -1,16 +1,7 @@
-//! One branch's live groups per installed scheme, derived by applying each
-//! commit's [`CommittedGroupTransition`]s in publication order.
-//!
-//! Application is structural verification, never naming: it refuses any
-//! transition that retires, keeps or revives a group the branch does not hold
-//! in that posture, overlaps two live groups' members, or carries lineage
-//! events its own outcome does not imply. Keeper choice and identity minting
-//! belong to the group naming authority, which recovery re-runs separately.
-//!
-//! Each scheme's live group headers, member rows, retired names and member
-//! owners are tables that keep the values each commit replaced: a reopened
-//! runtime faults, and a commit writes, only the rows the transition touches,
-//! and a fork behind the head shares every row.
+//! Maintains one branch's group tables from published transitions.
+//! Installation verifies row posture, ownership and events. Naming authority
+//! chooses keepers and mints identities before installation.
+//! Forks share the resident tables; cold reads and writes touch only needed rows.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

@@ -285,6 +285,10 @@ where
         self.delta.get(key).cloned()
     }
 
+    pub(crate) fn discard_delta(&mut self, covered: impl FnMut(&K, &Option<V>) -> bool) {
+        self.delta.discard(covered);
+    }
+
     pub fn restore_slot(&mut self, key: K, slot: Option<Option<V>>) {
         match slot {
             Some(value) => self.delta.insert(key, value),

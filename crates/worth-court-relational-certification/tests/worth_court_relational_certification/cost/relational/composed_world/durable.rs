@@ -59,9 +59,12 @@ impl World {
     /// Captures this world to its medium and acknowledges the checkpoint, so
     /// every branch reads the new checkpoint's pages.
     pub fn acknowledge_checkpoint(&self) {
+        self.acknowledge_captured_checkpoint(self.capture_checkpoint());
+    }
+
+    pub fn acknowledge_captured_checkpoint(&self, checkpoint: RelationalNativeCheckpoint) {
         let medium = self.medium.as_ref().expect("a durable world");
         let execution = ExecutionRequest::serial(&self.host);
-        let checkpoint = self.capture_checkpoint();
         medium.file_checkpoint(checkpoint.clone());
         execution
             .run_native_with_checkpoint(|context| {

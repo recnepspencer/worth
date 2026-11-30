@@ -23,11 +23,7 @@ pub(crate) type SchemeKey<T> = (String, T);
 
 crate::lineage::clone_fences::assert_not_clone!(SchemeGroups);
 
-/// One installed scheme's live group headers, member rows, retired names
-/// and member owners.
-///
-/// Not `Clone`: it holds every live group's members. Forks share tables
-/// copy-on-write through [`BranchGroupState::fork`].
+/// Group tables owned by one installed scheme. Forks share their deltas.
 #[derive(Debug, Eq, PartialEq)]
 pub struct SchemeGroups {
     pub(super) id: String,
@@ -126,6 +122,13 @@ impl SchemeGroups {
         each_table!(step);
     }
 
+    pub(super) fn adopt_settlement(&mut self, mask: &HiddenCommits, paged: Option<CommitId>) {
+        self.live.adopt_settlement(mask, paged);
+        self.members.adopt_settlement(mask, paged);
+        self.retired.adopt_settlement(mask, paged);
+        self.member_owner.adopt_settlement(mask, paged);
+    }
+
     pub(super) fn rebind_source(
         &mut self,
         source: &Arc<dyn ColdNamingSource>,
@@ -143,7 +146,6 @@ impl SchemeGroups {
         self.live.current.base()
     }
 
-    /// Every table of this scheme, for capture.
     pub(crate) fn encoded_changes(&self) -> Vec<EncodedRow> {
         let mut changes = Vec::new();
         macro_rules! step {
@@ -155,7 +157,6 @@ impl SchemeGroups {
         changes
     }
 
-    /// Every live row of this scheme merged against `store`, for mixed-base capture.
     pub(crate) fn collect_encoded_in(
         &self,
         store: Option<&ColdNamingStore>,

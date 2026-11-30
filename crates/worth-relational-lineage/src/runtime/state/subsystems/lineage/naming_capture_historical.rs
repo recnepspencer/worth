@@ -28,7 +28,12 @@ impl FrozenLineageNaming {
             .iter()
             .filter_map(|(id, frozen)| Some((id, frozen.historical_index()?)))
             .collect();
-        if forks.is_empty() && !self.branches.values().any(FrozenBranch::hides_groups) {
+        if forks.is_empty()
+            && !self
+                .captured_branches
+                .values()
+                .any(|(_, hidden)| hidden.is_some())
+        {
             return Ok(None);
         }
         forks.sort_by_key(|(_, index)| {
@@ -48,7 +53,7 @@ impl FrozenLineageNaming {
         Ok(Some(Self {
             branches,
             branch_forks: self.branch_forks.clone(),
-            branch_generations: self.branch_generations.clone(),
+            captured_branches: self.captured_branches.clone(),
             group_log: self.group_log.clone(),
             cold: self.cold.clone(),
         }))
@@ -84,10 +89,6 @@ impl FrozenBranch {
             Some(BranchNameIndex::Current(index)) if index.hides_commits() => Some(index),
             _ => None,
         }
-    }
-
-    fn hides_groups(&self) -> bool {
-        matches!(&self.groups, Some(Ok(groups)) if groups.hides_commits())
     }
 
     /// This branch with its groups written out, and `written` as its index when

@@ -1,13 +1,7 @@
-//! Installation of a checkpoint's paged naming state without reading a page.
-//!
-//! Reopen installs, per branch the checkpoint recorded, the resident scalar
-//! headers and tables whose rows stay cold behind a [`NamingBaseLink`]: it
-//! reads no naming, group, lineage node or lineage event page. The installed
-//! state drops the full-history capability, so no full-history rebuild can
-//! run on it, and it never ingests readmitted lineage events into naming:
-//! the cold base already reflects every checkpointed event.
+//! Checkpoint naming installation. Reopen installs resident headers and cold
+//! routes, then drops full-history rebuild authority.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use worth_relational_storage::internal_port::storage::substrate::owned_state::RuntimeOwnedState;
@@ -17,22 +11,21 @@ use crate::contracts::history::data::coordinates::{BranchId, CommitId};
 use crate::lineage::groups::{BranchGroupState, GroupStateDenial};
 use crate::lineage::index::{PersistentNameBranchIndex, PersistentNameIndexDenial};
 use crate::lineage::naming_pages::CheckpointNamingState;
-use crate::lineage::tiered::{ColdNamingSource, NamingBaseLink};
+use crate::lineage::tiered::{ColdNamingSource, HiddenCommits, NamingBaseLink};
 
 use super::name_indexes::BranchNameIndex;
 use super::{LineageState, LineageSubsystem};
 
-/// Weakly-referenced hook invoked when a checkpoint is acknowledged so the
-/// lineage subsystem consolidates unchanged resident deltas onto the newly
-/// acknowledged cold naming base without holding a reference cycle.
+/// Frozen mutation stamps and the hidden group ranges sealed for each branch.
+pub type CapturedNamingBranches = BTreeMap<BranchId, (u64, Option<Arc<HiddenCommits>>)>;
+
+/// The weakly referenced owner of checkpoint naming consolidation.
 #[derive(Debug)]
 pub struct LineageNamingAckHook {
     state: RuntimeOwnedState<LineageState>,
 }
 
-/// Non-blocking write-lock guard acquired before checkpoint ACK mutates the
-/// selected directory so directory swap and naming consolidation serialize
-/// atomically without deadlocking read callbacks that inspect cold stats.
+/// Serializes directory swap and naming consolidation with naming readers.
 pub struct LineageNamingAckGuard<'a>(std::sync::RwLockWriteGuard<'a, LineageState>);
 
 impl LineageNamingAckGuard<'_> {
@@ -40,9 +33,9 @@ impl LineageNamingAckGuard<'_> {
         mut self,
         source: Arc<dyn ColdNamingSource>,
         naming: &CheckpointNamingState,
-        captured_generations: &BTreeMap<BranchId, u64>,
+        captured_branches: &CapturedNamingBranches,
     ) {
-        consolidate_locked(&mut self.0, source, naming, captured_generations);
+        consolidate_locked(&mut self.0, source, naming, captured_branches);
     }
 }
 
@@ -51,9 +44,7 @@ impl LineageNamingAckHook {
         Self { state }
     }
 
-    /// Acquires the lineage write lock without blocking; returns `None` when a
-    /// concurrent reader/writer holds it so ACK yields `Busy` instead of
-    /// deadlocking against read callbacks that acquire the selection mutex.
+    /// Returns `None` rather than deadlocking with reads that need selection.
     pub fn try_lock_for_ack(&self) -> Option<LineageNamingAckGuard<'_>> {
         self.state.try_write().map(LineageNamingAckGuard)
     }
@@ -63,19 +54,22 @@ fn consolidate_locked(
     state: &mut LineageState,
     source: Arc<dyn ColdNamingSource>,
     naming: &CheckpointNamingState,
-    captured_generations: &BTreeMap<BranchId, u64>,
+    captured_branches: &CapturedNamingBranches,
 ) {
     state.cold_naming = Some(source.clone());
     state.cold_base_moves += 1;
-    let mut cleaned = std::collections::BTreeSet::new();
+    let mut cleaned = BTreeSet::new();
     for root in &naming.branches {
-        let captured = captured_generations.get(&root.branch).copied().unwrap_or(0);
-        let current = state
+        let captured = captured_branches
+            .get(&root.branch)
+            .map_or(0, |(generation, _)| *generation);
+        if state
             .branch_generations
             .get(&root.branch)
             .copied()
-            .unwrap_or(0);
-        if current != captured {
+            .unwrap_or(0)
+            != captured
+        {
             continue;
         }
         let link = NamingBaseLink::new(source.clone(), root.branch.clone());
@@ -95,28 +89,24 @@ fn consolidate_locked(
         }
         cleaned.insert(root.branch.clone());
     }
-    // Rebind every dirty or post-capture forked branch onto its nearest
-    // ancestor present in `naming` so `NamingBaseLink` stays O(1) and
-    // never resolves against an ancestor that mutated after the fork.
-    let remaining: Vec<BranchId> = state
+    // Route dirty branches to the nearest ancestor in the sealed roster.
+    let remaining: BTreeSet<_> = state
         .name_indexes
         .by_branch
         .keys()
         .chain(state.group_states.by_branch.keys())
         .filter(|b| !cleaned.contains(*b))
         .cloned()
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
         .collect();
     for branch in remaining {
         use std::ops::ControlFlow::{Break, Continue};
         let Ok(nearest) = worth_relational_branch::internal_port::history::access::ancestry_walk::walk_acyclic_chain(
             branch.clone(),
-            &mut std::collections::BTreeSet::new(),
+            &mut BTreeSet::new(),
             || Ok::<_, std::convert::Infallible>(()),
             |cursor| {
-                Ok(if naming.root(&cursor).is_some() {
-                    Break(Some(cursor))
+                Ok(if let Some(root) = naming.root(&cursor) {
+                    Break(Some(root))
                 } else if let Some((parent, _)) = state.branch_forks.get(&cursor) {
                     Continue(parent.clone())
                 } else {
@@ -124,21 +114,28 @@ fn consolidate_locked(
                 })
             },
         );
-        let nearest = nearest.flatten();
-        let Some(anc) = nearest else {
+        let Some(root) = nearest.flatten() else {
             continue;
         };
+        let anc = &root.branch;
         if let Some(BranchNameIndex::Current(index)) = state.name_indexes.by_branch.get_mut(&branch)
         {
-            index.rebind_source(&source, Some(&anc));
+            index.rebind_source(&source, Some(anc));
         }
         if let Some(Ok(groups)) = state.group_states.by_branch.get_mut(&branch) {
-            groups.rebind_source(&source, Some(&anc));
+            groups.rebind_source(&source, Some(anc));
+            if let Some((_, Some(mask))) = captured_branches.get(anc) {
+                let paged = root
+                    .groups
+                    .as_ref()
+                    .and_then(|header| header.latest_commit)
+                    .map(CommitId);
+                groups.adopt_settlement(mask, paged);
+            }
         }
     }
     if let Some(through) = naming.group_log_through {
-        // Covered group log records move to the checkpoint's pages, so the
-        // resident ones no longer rebuild a whole group state.
+        // Retire the frames covered by the selected checkpoint.
         state.full_history = None;
         state
             .published_group_lineage
@@ -173,10 +170,7 @@ impl LineageSubsystem {
         self.fork_with_pinned_cold().0
     }
 
-    /// Installs `naming`'s headers as each recorded branch's naming basis,
-    /// name index and group state, with every table cold behind `source`.
-    ///
-    /// Complexity: O(branches + schemes); reads no page.
+    /// Installs cold routes and headers in O(branches + schemes), without I/O.
     pub fn install_cold_naming(
         &self,
         source: Arc<dyn ColdNamingSource>,
@@ -233,9 +227,7 @@ impl LineageSubsystem {
         state.cold_base_moves += 1;
     }
 
-    /// Atomically forks this subsystem together with a custody-pinned handle to
-    /// the exact cold naming store backing the forked routes, so a concurrent
-    /// checkpoint ACK cannot mix pre-ACK routes with a post-ACK directory.
+    /// Forks the routes and pins their exact directory under the same lock.
     pub fn fork_with_pinned_cold(
         &self,
     ) -> (Self, Option<crate::lineage::tiered::PinnedNamingStore>) {
@@ -258,16 +250,11 @@ impl LineageSubsystem {
         (forked, pinned)
     }
 
-    /// Whether this subsystem is backed by a cold checkpoint's naming pages.
     pub fn has_cold_naming(&self) -> bool {
         self.state.read().cold_naming.is_some()
     }
 
-    /// Raises `branch`'s naming retention floor: its name index atomically
-    /// compacts to retained bases and preserves retired-name continuity. Group
-    /// state keeps its history: a selection may restore any published commit.
-    ///
-    /// Complexity: O(branch rows) once per raise.
+    /// Compacts the name index in O(branch rows). Group history is retained.
     pub fn advance_naming_retention_floor(
         &self,
         branch: &BranchId,

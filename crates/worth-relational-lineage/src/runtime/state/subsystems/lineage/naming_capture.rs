@@ -1,12 +1,5 @@
-//! Capture of the runtime's naming state as `CHK24` naming pages.
-//!
-//! Freezing takes `O(branches + schemes)` copy-on-write handles under the
-//! lineage read lock, preserving each component's exact actual cold base
-//! (`None` for pure-resident components, `Some(link)` only when actually
-//! backed by a cold checkpoint root). Sealing merges each branch's resident
-//! changes over its common cold base (`O(touched)` pages) or materializes
-//! per-component rows against the pinned store when a branch mixes resident
-//! and cold components (e.g. a cold historical fork with shared cold groups).
+//! Freeze pins each branch's actual naming bases in O(branches + schemes).
+//! Seal edits touched pages or materializes branches with mixed bases.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,6 +17,7 @@ use crate::lineage::naming_pages::{
 use crate::lineage::tiered::{CowMap, NamingBaseLink, PinnedNamingStore};
 
 use super::branch_tables::BranchTable;
+use super::cold_naming::CapturedNamingBranches;
 use super::group_states::PublishedGroupLineage;
 use super::name_indexes::BranchNameIndex;
 use super::LineageSubsystem;
@@ -181,10 +175,11 @@ impl FrozenBranch {
 /// Pins the exact checkpoint naming store (and its directory custody) active
 /// at freeze time so a concurrent checkpoint ACK cannot swap the base out
 /// from underneath this capture before sealing finishes.
+/// Frozen naming routes with custody of the store they were frozen against.
 pub struct FrozenLineageNaming {
     branches: BTreeMap<BranchId, FrozenBranch>,
     branch_forks: CowMap<BranchId, (BranchId, CommitId)>,
-    branch_generations: BTreeMap<BranchId, u64>,
+    captured_branches: CapturedNamingBranches,
     group_log: im::Vector<PublishedGroupLineage>,
     cold: Option<PinnedNamingStore>,
 }
@@ -200,10 +195,7 @@ impl std::fmt::Debug for FrozenLineageNaming {
 }
 
 impl LineageSubsystem {
-    /// Freezes every branch's naming state for capture, preserving each
-    /// component's exact actual cold base without falling back to global state.
-    ///
-    /// Complexity: O(branches + schemes).
+    /// Shares the current branch roots and pins their cold store.
     pub fn freeze_naming(&self) -> FrozenLineageNaming {
         let state = self.state.read();
         let mut ids: BTreeSet<BranchId> = state.name_indexes.by_branch.keys().cloned().collect();
@@ -220,20 +212,23 @@ impl LineageSubsystem {
                 (branch, frozen)
             })
             .collect();
-        let branch_generations = branches
-            .keys()
-            .map(|branch| {
-                (
-                    branch.clone(),
-                    state.branch_generations.get(branch).copied().unwrap_or(0),
-                )
+        let captured_branches = branches
+            .iter()
+            .map(|(branch, frozen)| {
+                let generation = state.branch_generations.get(branch).copied().unwrap_or(0);
+                let hidden = frozen
+                    .groups
+                    .as_ref()
+                    .and_then(|g| g.as_ref().ok())
+                    .and_then(BranchGroupState::hidden_commits);
+                (branch.clone(), (generation, hidden))
             })
             .collect();
         let cold = state.cold_naming.as_ref().and_then(|source| source.store());
         FrozenLineageNaming {
             branches,
             branch_forks: state.branch_forks.clone(),
-            branch_generations,
+            captured_branches,
             group_log: state.published_group_lineage.clone(),
             cold,
         }
@@ -246,15 +241,11 @@ impl FrozenLineageNaming {
         self.cold.as_ref()
     }
 
-    /// Per-branch mutation generations observed when this capture was frozen.
-    pub fn branch_generations(&self) -> &BTreeMap<BranchId, u64> {
-        &self.branch_generations
+    pub fn captured_branches(&self) -> &CapturedNamingBranches {
+        &self.captured_branches
     }
 
-    /// Pages every committed branch in `committed_branches` (never deleted
-    /// branches absent from the committed branch roster) and the group log
-    /// into `sink`.
-    ///
+    /// Seals the committed branch roster and group log into `sink`.
     /// Complexity: O(names + fork deltas + rows of touched pages).
     pub fn seal(
         &self,
