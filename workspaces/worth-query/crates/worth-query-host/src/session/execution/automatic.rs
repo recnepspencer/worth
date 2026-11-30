@@ -51,7 +51,7 @@ where
         &self,
         intent: Intent,
     ) -> Result<
-        crate::session::WorthQueryDryRunReceipt,
+        crate::session::compute::WorthQueryDryRunReceipt,
         WorthQuerySessionRunDenial<<Intent::Binding as ApplicationMutationBinding<Schema>>::Denial>,
     >
     where

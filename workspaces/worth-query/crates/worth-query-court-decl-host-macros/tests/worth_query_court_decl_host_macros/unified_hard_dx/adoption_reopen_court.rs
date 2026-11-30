@@ -33,7 +33,7 @@ fn directory_reopens_after_checkpoint_and_preview_adoption() {
     drop(home);
 
     let home = open("reopen with an adoption and close in the journal tail");
-    assert_reopened_with_sibling(&home, &request);
+    assert_reopened_with_sibling(&home, &clock);
     assert_eq!(read_state(&home, &clock, 1), "DONE");
     assert_eq!(read_state(&home, &clock, 3), "LATER");
     adopt_task_state(&home, &clock, 3, "DONE");
@@ -42,7 +42,7 @@ fn directory_reopens_after_checkpoint_and_preview_adoption() {
     drop(home);
 
     let home = open("reopen with the closed roots in the checkpoint");
-    assert_reopened_with_sibling(&home, &request);
+    assert_reopened_with_sibling(&home, &clock);
     assert_eq!(read_state(&home, &clock, 1), "DONE");
     assert_eq!(read_state(&home, &clock, 3), "DONE");
     drop(home);
@@ -73,7 +73,7 @@ fn directory_reopens_when_closed_root_is_both_fork_source_and_publication_predec
     );
     let request = ExecutionRequest::serial(&serial);
     let home = open("reopen after closing the published root");
-    assert_reopened_with_sibling(&home, &request);
+    assert_reopened_with_sibling(&home, &clock);
     assert_eq!(read_state(&home, &clock, 1), "OPEN");
     assert_eq!(read_state(&home, &clock, 3), "LATER");
     home.checkpoint(&request)
@@ -81,7 +81,7 @@ fn directory_reopens_when_closed_root_is_both_fork_source_and_publication_predec
     drop(home);
 
     let home = open("reopen with the closed branch history in the checkpoint");
-    assert_reopened_with_sibling(&home, &request);
+    assert_reopened_with_sibling(&home, &clock);
     assert_eq!(read_state(&home, &clock, 1), "OPEN");
     assert_eq!(read_state(&home, &clock, 3), "LATER");
     drop(home);
@@ -122,12 +122,15 @@ fn leave_edited_sibling(home: &DaymarkHome, clock: &WorthQueryAdmissionClock) {
         .expect("commit on the sibling");
 }
 
-fn assert_reopened_with_sibling(home: &DaymarkHome, request: &ExecutionRequest<'_, '_>) {
+fn assert_reopened_with_sibling(home: &DaymarkHome, clock: &WorthQueryAdmissionClock) {
     assert_eq!(
         home.open_disposition(),
         WorthQueryHomeOpenDisposition::Opened
     );
-    let inventory = home.branches().installed_product_branches(request).unwrap();
+    let inventory = home
+        .branches()
+        .installed_product_branches(&home.session(owner(home, clock)))
+        .unwrap();
     assert_eq!(
         inventory.branches().len(),
         2,

@@ -1,6 +1,7 @@
 //! What a principal may do in a fork is never more than its origin granted,
 //! the live Home grants now, and the fork's creator may do.
 use worth_query_host::facade::forks::{ForkAbility, ForkDenial, ForkPrincipalPolicy, ForkSpec};
+use worth_query_host::facade::HomeWorldAccessDenial;
 
 use super::forked_home::{on_each_medium, ForkedHome, SandboxFork};
 use super::program::{identity, Principal};
@@ -222,6 +223,25 @@ fn a_confined_fork_creator_cannot_create_a_nested_fork() {
                 .branches()
                 .fork_environment(ForkSpec::sandbox("undiscardable")),
             Err(ForkDenial::NotForker),
+        ));
+    });
+}
+
+#[test]
+fn a_fork_session_reaches_no_home_world_access() {
+    on_each_medium("fork-world-access", |world| {
+        let fork = world
+            .fork("admin", ForkSpec::sandbox("inspect"))
+            .expect("an administrator forks the site");
+        let branches = world.home.branches();
+        let live = world.session("admin");
+        assert!(branches.installed_product_branches(&live).is_ok());
+        let forked = fork
+            .session(&world.principal("admin"), &world.scope())
+            .expect("the fork is open");
+        assert!(matches!(
+            branches.installed_product_branches(&forked),
+            Err(HomeWorldAccessDenial::ForeignSession)
         ));
     });
 }

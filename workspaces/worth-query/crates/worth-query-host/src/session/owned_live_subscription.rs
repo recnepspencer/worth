@@ -7,13 +7,17 @@ use worth_query_declaration::facade::{
     },
     application_schema::ApplicationSchema,
 };
-use worth_query_execution::facade::primary_graph::WorthQueryApplicationProjection;
+use worth_query_execution::facade::primary_graph::{
+    ObservationPolicy, WorthQueryApplicationProjection,
+};
 use worth_query_publication::facade::application_entry::WorthQueryApplicationLiveOpenRequestDenial;
 
+use super::live::LiveSessionAffinity;
 use super::live_slot::{HeldLive, LiveSlot};
 use super::live_subscription::{WorthQueryTypedLiveRefreshDenial, WorthQueryTypedLiveSubscription};
 use super::owned_session::WorthQueryOwnedSession;
 use super::{QueryBinding, QueryMarker, QueryRow, WorthQueryHostSession};
+use crate::application_home::owned_holds::OwnedRuntimeHolds;
 
 /// A typed whole-result live subscription with no Home borrow.
 ///
@@ -57,17 +61,40 @@ where
             >,
         QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
 {
-        let opened = self.open_whole_result(intent)?;
+        self.open_owned(intent, ObservationPolicy::default(), None)
+    }
+
+    /// Opens an owned subscription released by its Home and by `owner`.
+    pub(super) fn open_owned<Intent>(
+        &self,
+        intent: Intent,
+        observation: ObservationPolicy,
+        owner: Option<&OwnedRuntimeHolds>,
+    ) -> Result<
+        WorthQueryOwnedLiveSubscription<Schema, Intent>,
+        WorthQueryApplicationLiveOpenRequestDenial,
+    >
+    where
+        Intent: ApplicationQueryIntent<Schema>,
+        <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::ScopeBinding:
+            ApplicationQueryScopeResolution<
+                Schema,
+                <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
+            >,
+        QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
+{
+        let opened = self.open_whole_result(intent, observation)?;
         let mut owned = opened
             .into_owned(self.home.runtime().live_keepalive())
             .map_err(|_| WorthQueryApplicationLiveOpenRequestDenial::ForeignRuntime)?;
         let current = owned
             .take_initial()
             .expect("opened whole-result live subscription always captures initial snapshot");
-        let held = HeldLive::new(owned, self.home.holds());
+        let held = HeldLive::new(owned, std::iter::once(&**self.home.holds()).chain(owner));
         Ok(WorthQueryTypedLiveSubscription::from_slot(
             LiveSlot::Held(held),
             current,
+            LiveSessionAffinity::of(self),
         ))
     }
 }

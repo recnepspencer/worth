@@ -14,6 +14,7 @@ use worth_query_execution::facade::primary_graph::{
 };
 use worth_query_publication::facade::application_entry::WorthQueryApplicationLiveOpenRequestDenial;
 
+use super::live::LiveSessionAffinity;
 use super::live_subscription::WorthQueryTypedLiveSubscription;
 use super::{QueryBinding, QueryMarker, QueryRow, QueryScope, SessionLive, WorthQueryHostSession};
 
@@ -45,7 +46,8 @@ where
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = QueryScope<Schema, Intent>>
             + 'static,
 {
-        self.live().subscribe_governed(intent, capability, operation, input)
+        self.live()
+            .subscribe_governed(intent, capability, operation, input)
     }
 
     /// Opens an approved-elevation typed whole-result live subscription.
@@ -73,7 +75,8 @@ where
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = QueryScope<Schema, Intent>>
             + 'static,
 {
-        self.live().subscribe_approved(intent, approved, capability, operation, input)
+        self.live()
+            .subscribe_approved(intent, approved, capability, operation, input)
     }
 }
 
@@ -102,12 +105,18 @@ impl<'home, Schema: ApplicationSchema, Program> SessionLive<'_, 'home, Schema, P
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = QueryScope<Schema, Intent>>
             + 'static,
 {
-        self.session.open_live_query(intent, |query, phase, limits| {
-            query.subscribe_whole_result_governed_in_advancement(
-                phase, capability, operation, input, limits,
-            )
-        })
-        .map(WorthQueryTypedLiveSubscription::from_opened)
+        self.session
+            .open_live_query(intent, |query, phase, limits| {
+                query.subscribe_whole_result_governed_in_advancement(
+                    phase, capability, operation, input, limits,
+                )
+            })
+            .map(|opened| {
+                WorthQueryTypedLiveSubscription::from_opened(
+                    opened,
+                    LiveSessionAffinity::of(self.session),
+                )
+            })
     }
 
     /// Opens an approved-elevation typed whole-result live subscription.
@@ -135,11 +144,17 @@ impl<'home, Schema: ApplicationSchema, Program> SessionLive<'_, 'home, Schema, P
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = QueryScope<Schema, Intent>>
             + 'static,
 {
-        self.session.open_live_query(intent, |query, phase, limits| {
-            query.subscribe_whole_result_approved_in_advancement(
-                phase, approved, capability, operation, input, limits,
-            )
-        })
-        .map(WorthQueryTypedLiveSubscription::from_opened)
+        self.session
+            .open_live_query(intent, |query, phase, limits| {
+                query.subscribe_whole_result_approved_in_advancement(
+                    phase, approved, capability, operation, input, limits,
+                )
+            })
+            .map(|opened| {
+                WorthQueryTypedLiveSubscription::from_opened(
+                    opened,
+                    LiveSessionAffinity::of(self.session),
+                )
+            })
     }
 }

@@ -437,7 +437,9 @@ checkpoint.
 `home.checkpoint(&request)` takes one explicitly, `home.inspect_checkpoint(&request)`
 reports what is due, and `home.recover_checkpoint(&request)` finishes an accepted
 attempt. On MemoryOnly they return
-`WorthQueryApplicationHomeCheckpointDenial::MemoryLifecycleRequired`.
+`WorthQueryApplicationHomeCheckpointDenial::MemoryLifecycleRequired`. A `Home<P>`
+takes an `ExecutionRequestPolicy` for the same calls, as in
+`home.checkpoint(DEFAULT_HOST_EXECUTION_POLICY)`.
 `home.discard_derived_for_test(&request)` is a sealed D14 certification door
 (recorded in `tools/boundary-check/config/control-callers.txt`) that discards
 the Home's durable derived checkpoint (`home.checkpoint` and its anchored

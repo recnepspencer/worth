@@ -50,7 +50,7 @@ fn directory_reopen_in_advancement_retires_orphan_and_preserves_serving_gesture(
     {
         let observed = home
             .branches()
-            .observe_installed_product_branches(&request)
+            .observe_installed_product_branches(&caller)
             .unwrap();
         let live = observed
             .branches()
@@ -90,14 +90,7 @@ fn directory_reopen_in_advancement_retires_orphan_and_preserves_serving_gesture(
     );
 
     let assert_recovered = |home: &DaymarkHome| {
-        assert_gesture_recovery(
-            home,
-            &clock,
-            &request,
-            &orphan_name,
-            &adopted_first,
-            &adopted_second,
-        );
+        assert_gesture_recovery(home, &clock, &orphan_name, &adopted_first, &adopted_second);
     };
     let home = reopen_in_advancement(path.clone(), &clock);
     assert_recovered(&home);
@@ -119,13 +112,15 @@ fn directory_reopen_in_advancement_retires_orphan_and_preserves_serving_gesture(
 fn assert_gesture_recovery(
     home: &DaymarkHome,
     clock: &WorthQueryAdmissionClock,
-    request: &ExecutionRequest<'_, '_>,
     orphan_name: &str,
     adopted_first: &WorkspaceHeadReceipt,
     adopted_second: &WorkspaceHeadReceipt,
 ) {
     let session = home.session(owner(home, clock)).into_owned();
-    let installed = home.branches().installed_product_branches(request).unwrap();
+    let installed = home
+        .branches()
+        .installed_product_branches(&home.session(owner(home, clock)))
+        .unwrap();
     assert!(installed
         .branches()
         .iter()

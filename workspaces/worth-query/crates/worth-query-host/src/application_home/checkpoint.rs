@@ -9,6 +9,8 @@ use worth_store_application::{
 #[derive(Debug)]
 pub enum WorthQueryApplicationHomeCheckpointDenial {
     MemoryLifecycleRequired,
+    /// The Home's installed execution policy refused the requested funding.
+    Execution(worth_query_execution::facade::application_contribution::WorthQueryAdvancementDenial),
     CoupledOutputRetention(
         worth_query_execution::facade::primary_graph::WorthQueryOutputDemandDenial,
     ),
@@ -131,6 +133,7 @@ worth_query_admission::query_denial_report!(
     "query.host.checkpoint", "The Home could not create a checkpoint.",
     match {
         Self::MemoryLifecycleRequired => (InvalidInput),
+        Self::Execution(cause) => (from cause),
         Self::CoupledOutputRetention(cause) => (from cause),
         Self::Directory(cause) => (from cause.as_ref()),
     }

@@ -13,7 +13,8 @@ use worth_query_execution::facade::{
     },
     primary_graph::{
         WorthQueryConditionalClockHandle, WorthQueryConditionalClockObservationDenial,
-        WorthQueryPrimaryGraphApplicationRuntime, WorthQueryProductBranchAdmissionDenial,
+        WorthQueryConditionalClockObservationPort, WorthQueryPrimaryGraphApplicationRuntime,
+        WorthQueryProductBranchAdmissionDenial,
     },
 };
 use worth_query_installation::facade::{WorthQueryClockCoordinate, WorthQueryNamedClock};
@@ -72,6 +73,18 @@ impl<Schema: ApplicationSchema, Program> SessionSchedule<'_, '_, Schema, Program
         &self,
         clock: &WorthQueryConditionalClockHandle<Schema, Node, Clock>,
     ) -> Result<Option<MonotonicDeadline>, SessionScheduleDenial> {
+        self.with_conditional_clock(clock, |_, clock| clock.next_wake())
+    }
+
+    /// Admits this Session and lends its branch's installed clock once.
+    pub(super) fn with_conditional_clock<Node, Clock, Output>(
+        &self,
+        clock: &WorthQueryConditionalClockHandle<Schema, Node, Clock>,
+        body: impl FnOnce(
+            &ExecutionRequest<'_, '_>,
+            &WorthQueryConditionalClockObservationPort<'_, Schema, Node, Clock>,
+        ) -> Output,
+    ) -> Result<Output, SessionScheduleDenial> {
         let session = self.session;
         let graph = session.home.graph_runtime();
         let scope = session.fresh_scope();
@@ -88,7 +101,7 @@ impl<Schema: ApplicationSchema, Program> SessionSchedule<'_, '_, Schema, Program
                 let clock = selected
                     .conditional_clock(&execution, clock)
                     .map_err(SessionScheduleDenial::Clock)?;
-                Ok(clock.next_wake())
+                Ok(body(&execution, &clock))
             })
             .map_err(SessionScheduleDenial::Execution)?
     }

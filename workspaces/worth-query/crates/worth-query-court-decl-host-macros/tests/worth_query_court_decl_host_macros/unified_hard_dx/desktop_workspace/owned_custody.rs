@@ -6,7 +6,7 @@ use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock,
     primary_graph::{WorthQueryHomeRetirementDenial, WorthQueryHomeRetirementOwner},
     workspace::SessionWorkspaceDenial,
-    OwnedWorkspaceGesture, PreviewMode, WorthQueryApplicationHomeClosePhase,
+    HomeWorldAccessDenial, OwnedWorkspaceGesture, PreviewMode, WorthQueryApplicationHomeClosePhase,
     WorthQueryHomeRetirementDenialCause, WorthQueryHomeRetirementStop,
     WorthQueryOwnedSessionDenial, DEFAULT_HOST_EXECUTION_POLICY,
 };
@@ -27,6 +27,23 @@ fn assert_program_runtime_busy(stop: &WorthQueryHomeRetirementStop) {
             WorthQueryHomeRetirementOwner::ProgramRuntime
         ))
     ));
+}
+
+#[test]
+fn a_session_funds_world_access_on_its_own_home_only() {
+    let clock = WorthQueryAdmissionClock::system();
+    let (home, other) = (open(None, &clock), open(None, &clock));
+    let session = owned(&home, &clock);
+    session
+        .with_session(|call| {
+            let branches = home.branches().installed_product_branches(call).unwrap();
+            assert_eq!(branches.branches().len(), 1);
+            assert!(matches!(
+                other.branches().installed_product_branches(call),
+                Err(HomeWorldAccessDenial::ForeignSession)
+            ));
+        })
+        .unwrap();
 }
 
 #[test]

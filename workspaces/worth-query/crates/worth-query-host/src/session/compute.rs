@@ -64,14 +64,20 @@ where
             >,
     {
         use worth_query_execution::facade::primary_graph::WorthQueryApplicationUncommitted;
-        match self.session.advance_auto_intent(intent, AutoMutationMode::DryRun)? {
+        match self
+            .session
+            .advance_auto_intent(intent, AutoMutationMode::DryRun)?
+        {
             WorthQueryApplicationMutationOutcome::Commit(
                 WorthQueryApplicationUncommitted::NoEffect(evidence),
-            ) => evidence.into_dry_run().map(WorthQueryDryRunReceipt).map_err(|evidence| {
-                WorthQuerySessionRunDenial::Uncommitted(WorthQueryApplicationUncommitted::NoEffect(
-                    evidence,
-                ))
-            }),
+            ) => evidence
+                .into_dry_run()
+                .map(WorthQueryDryRunReceipt)
+                .map_err(|evidence| {
+                    WorthQuerySessionRunDenial::Uncommitted(
+                        WorthQueryApplicationUncommitted::NoEffect(evidence),
+                    )
+                }),
             outcome => match map_mutation_outcome(outcome) {
                 Err(denial) => Err(denial),
                 Ok(committed) => Err(WorthQuerySessionRunDenial::AlreadyCommitted(
@@ -83,3 +89,9 @@ where
 }
 
 mod demand;
+mod managed;
+
+pub use managed::{
+    ComputeBudget, ComputeProgress, ManagedComputeDenial, ManagedComputeHandle, ManagedComputeJob,
+    ManagedComputeStep,
+};

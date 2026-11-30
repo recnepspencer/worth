@@ -50,12 +50,11 @@ mod capability_eligibility;
 mod change_stream;
 mod collection;
 pub use collection::SessionCollection;
-mod compute;
+pub(crate) mod compute;
 pub(crate) mod connectivity;
 mod domain_refusal;
 mod eligibility;
 mod environment;
-pub use compute::{SessionCompute, WorthQueryDryRunReceipt};
 mod execution;
 pub(crate) mod feature_refresh;
 mod historical_snapshot;
@@ -65,7 +64,9 @@ mod keyed_refusal;
 pub use index_fold::SessionIndex;
 pub(crate) mod lease;
 mod live;
-pub use live::SessionLive;
+pub use live::{
+    SessionLive, SessionLiveCause, SessionLiveClock, SessionLiveClockDenial, SessionLiveObservation,
+};
 mod live_governed;
 mod live_open;
 mod live_slot;
@@ -98,7 +99,10 @@ mod work_ledger;
 pub use work_ledger::{OperationWorkLedger, SessionWorkLedger};
 mod gesture;
 mod workflow;
-pub use gesture::{OwnedWorkspaceGesture, WorkspaceGestureAdoptDenial, WorkspaceHeadReceipt};
+pub use gesture::{
+    OwnedPreviewSubscription, OwnedWorkspaceGesture, WorkspaceGestureAdoptDenial,
+    WorkspaceHeadReceipt,
+};
 pub use workflow::SessionWorkflows;
 pub(crate) mod workspace;
 pub use auto_key::WorthQueryAutoIdempotencyKey;

@@ -83,7 +83,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryTypedLiveRefreshDenial {
             Self::Next(_) | Self::Unavailable => BUSY,
             Self::Cancelled => CANCELLED,
             Self::DeadlineExceeded => TIMED_OUT,
-            Self::Closed | Self::PreviewClosed => LIVE_CLOSED,
+            Self::Closed | Self::PreviewClosed | Self::HomeClosed => LIVE_CLOSED,
             Self::SessionExpired => SESSION_EXPIRED,
         }
         .with_report(self)
