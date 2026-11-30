@@ -73,8 +73,9 @@ pub enum ManagedComputeDenial<Stopped> {
     Ended,
     /// The Session could not fund this advance. No step ran.
     Admission(WorthQueryAdvancementDenial),
-    /// The request or a step refused. [`ManagedComputeHandle::is_ended`] tells
-    /// whether a step refused; a request refused between steps keeps the job.
+    /// The request stopped or a step refused. The trailing request poll runs
+    /// only after the steps return successfully. If the request stops, use
+    /// [`ManagedComputeHandle::is_ended`] to see if the job is still available.
     Computation(WorthQueryManagedComputationDenial<Stopped>),
 }
 

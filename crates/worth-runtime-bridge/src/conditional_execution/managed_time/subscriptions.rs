@@ -169,7 +169,8 @@ impl ClockObservations {
         &self,
         execution: &ExecutionRequest<'_, '_>,
     ) -> Result<SignalObservationDispatch, WorkCeilingDenial> {
-        let windows = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut windows = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        windows.retain(|_, window| window.strong_count() != 0);
         if windows.is_empty() {
             return Ok(SignalObservationDispatch {
                 windows: Vec::new(),

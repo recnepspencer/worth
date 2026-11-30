@@ -45,7 +45,8 @@ type MutationDenial<Schema, Intent> =
     >>::Denial;
 
 /// One modal gesture. Settle it with [`Self::adopt`] or [`Self::cancel`];
-/// dropping it discards the fork.
+/// dropping it attempts to discard the fork. A preview opened on another
+/// thread can defer discard until the Home next reopens.
 #[must_use = "adopt or cancel the workspace gesture"]
 pub struct OwnedWorkspaceGesture<Schema: ApplicationSchema, Program> {
     home: Arc<HomeInner<Schema, Program>>,
@@ -279,8 +280,6 @@ where
 }
 
 impl<Schema: ApplicationSchema, Program> Drop for OwnedWorkspaceGesture<Schema, Program> {
-    /// An unsettled gesture discards its fork; a fork that cannot be discarded
-    /// now is retired when the Home next reopens.
     fn drop(&mut self) {
         self.previews.release_all();
         if let Some(preview) = self.preview.take() {

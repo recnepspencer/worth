@@ -11,7 +11,7 @@ use worth_query_execution::facade::primary_graph::{
 };
 use worth_query_publication::facade::application_entry::WorthQueryApplicationLiveOpenRequestDenial;
 
-use super::SessionLive;
+use super::{LiveSessionAffinity, SessionLive};
 use crate::session::{
     QueryBinding, QueryMarker, QueryRow, WorthQueryHostSession, WorthQueryOwnedLiveSubscription,
     WorthQueryTypedLiveSubscription,
@@ -62,7 +62,12 @@ where
 {
         self.session
             .open_whole_result(intent, self.policy)
-            .map(WorthQueryTypedLiveSubscription::from_opened)
+            .map(|opened| {
+                WorthQueryTypedLiveSubscription::from_opened(
+                    opened,
+                    LiveSessionAffinity::of(self.session),
+                )
+            })
     }
 }
 

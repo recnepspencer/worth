@@ -70,7 +70,8 @@ pub mod principal_registry {
 pub mod eligibility;
 /// Reusable authenticated Host session and typed whole-result / managed-index live handles.
 pub use worth_runtime_bridge::facade::{
-    BridgePreviewActiveSubscription, BridgePreviewSessionHandle, BridgePreviewSubscriptionDenial,
+    BridgeConditionalCausalObservation, BridgeLiveDeliveryBatch, BridgePreviewActiveSubscription,
+    BridgePreviewSessionHandle, BridgePreviewSubscriptionDenial,
 };
 pub mod writeback;
 pub use crate::session::compute::{

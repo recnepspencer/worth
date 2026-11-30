@@ -23,6 +23,7 @@ use worth_query_publication::facade::application_entry::{
     WorthQueryApplicationWholeResultLiveSubscription as Native,
 };
 
+use super::live::LiveSessionAffinity;
 use super::live_slot::LiveSlot;
 use super::{QueryMarker, QueryRow, WorthQueryHostSession};
 use crate::application_home::owned_holds::OwnedRuntimeHold;
@@ -85,6 +86,7 @@ where
     QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
 {
     inner: LiveSlot<'home, Schema, Intent>,
+    affinity: LiveSessionAffinity,
     current: Option<Snapshot<Schema, Intent>>,
     /// The snapshot an expired-session poll withheld, pending confirmation.
     withheld: Option<Snapshot<Schema, Intent>>,
@@ -100,24 +102,33 @@ where
     Intent: ApplicationQueryIntent<Schema>,
     QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
 {
-    pub(super) fn from_opened(mut inner: Native<'home, Schema, Intent>) -> Self {
+    pub(super) fn from_opened(
+        mut inner: Native<'home, Schema, Intent>,
+        affinity: LiveSessionAffinity,
+    ) -> Self {
         let current = inner
             .take_initial()
             .expect("opened whole-result live subscription always captures initial snapshot");
-        Self::from_slot(LiveSlot::Direct(inner), current)
+        Self::from_slot(LiveSlot::Direct(inner), current, affinity)
     }
 
     pub(super) fn from_slot(
         inner: LiveSlot<'home, Schema, Intent>,
         current: Snapshot<Schema, Intent>,
+        affinity: LiveSessionAffinity,
     ) -> Self {
         Self {
             inner,
+            affinity,
             current: Some(current),
             withheld: None,
             last_publication: None,
             resume_basis: None,
         }
+    }
+
+    pub(super) const fn affinity(&self) -> &LiveSessionAffinity {
+        &self.affinity
     }
 
     fn invalidate(&mut self) {

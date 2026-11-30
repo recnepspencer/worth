@@ -17,7 +17,7 @@ use worth_query_execution::facade::{
 };
 use worth_runtime_bridge::facade::{BridgeConditionalCausalObservation, BridgeLiveDeliveryBatch};
 
-use super::SessionLiveObservation;
+use super::{LiveSessionAffinity, SessionLiveObservation};
 use crate::session::{
     QueryMarker, QueryRow, SessionScheduleDenial, WorthQueryHostSession,
     WorthQueryTypedLiveRefreshDenial, WorthQueryTypedLiveSubscription,
@@ -28,6 +28,7 @@ use crate::temporal_contribution::WorthQueryDesktopTemporalHomeBinding;
 /// [`SessionLiveObservation::subscribe_clock`]. Read them in order with a live
 /// view through [`WorthQueryTypedLiveSubscription::refresh_with_clock`].
 pub struct SessionLiveClock {
+    affinity: LiveSessionAffinity,
     signal: BridgeManagedSignalSubscription,
 }
 
@@ -42,6 +43,10 @@ pub enum SessionLiveCause<'live, Row> {
 
 #[derive(Debug)]
 pub enum SessionLiveClockDenial {
+    /// The clock was opened on another Home or branch.
+    ForeignClock,
+    /// The live view was opened on another Home or branch.
+    ForeignView,
     Schedule(SessionScheduleDenial),
     Subscription(WorthQueryConditionalSignalSubscriptionDenial),
     Execution(WorthQueryAdvancementDenial),
@@ -52,6 +57,7 @@ pub enum SessionLiveClockDenial {
 worth_query_admission::query_denial_report!(
     SessionLiveClockDenial, "query.host.live.clock", "The live view could not follow its clock.",
     match {
+        Self::ForeignClock | Self::ForeignView => (Authorization),
         Self::Schedule(cause) => (from cause),
         Self::Subscription(_) => (Unavailable),
         Self::Execution(cause) => (from cause),
@@ -92,7 +98,10 @@ impl<Schema: ApplicationSchema, Program> SessionLiveObservation<'_, '_, Schema, 
                 clock.subscribe_signal(execution, options)
             })
             .map_err(SessionLiveClockDenial::Schedule)?
-            .map(|signal| SessionLiveClock { signal })
+            .map(|signal| SessionLiveClock {
+                affinity: LiveSessionAffinity::of(self.session),
+                signal,
+            })
             .map_err(SessionLiveClockDenial::Subscription)
     }
 }
@@ -103,9 +112,10 @@ where
     Intent: ApplicationQueryIntent<Schema>,
     QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
 {
-    /// [`Self::refresh`] merged with `clock`: a waiting commit is delivered
-    /// before a waiting timer, whose cause stays queued for the next call. A
-    /// refused refresh also leaves the timer queued.
+    /// [`Self::refresh`] merged with `clock`. The view, clock and session must
+    /// share a Home and branch. A pending update from a landed commit takes
+    /// precedence over a queued timer. A commit update or a refused refresh
+    /// leaves the timer queued. An affinity refusal leaves the live view as is.
     pub fn refresh_with_clock<Program>(
         &mut self,
         session: &WorthQueryHostSession<'_, Schema, Program>,
@@ -113,7 +123,10 @@ where
     ) -> Result<Option<SessionLiveCause<'_, QueryRow<Schema, Intent>>>, SessionLiveClockDenial>
     {
         use SessionLiveClockDenial as Denial;
-        // Peeked first, so every commit the timer followed is visible to the refresh.
+        if !self.affinity().matches(session) {
+            return Err(Denial::ForeignView);
+        }
+        // Peek first so the refresh can see commits that landed before this timer.
         let timer = clock.funded(session, |request| clock.signal.read_one(request))?;
         let committed = self.refresh(session).map_err(Denial::Refresh)?.is_some();
         if committed {
@@ -135,6 +148,9 @@ impl SessionLiveClock {
             &ExecutionRequest<'_, '_>,
         ) -> Result<Output, BridgeManagedSignalSubscriptionDenial>,
     ) -> Result<Output, SessionLiveClockDenial> {
+        if !self.affinity.matches(session) {
+            return Err(SessionLiveClockDenial::ForeignClock);
+        }
         let lease = session
             .open_lease(&session.fresh_scope())
             .map_err(SessionLiveClockDenial::Execution)?;

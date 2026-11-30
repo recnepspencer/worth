@@ -8,11 +8,18 @@ use worth_foundational::facade::CanonicalDate;
 use worth_query_decl::facade::application_identity::ApplicationIdentityNamespace;
 use worth_query_decl::facade::{worth_query_identity_namespace, WorthQuery, WorthQueryRow};
 use worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock;
-use worth_query_host::facade::primary_graph::ObservationPolicy;
+use worth_query_host::facade::{
+    primary_graph::{BackpressurePosture, DeliveryCoalescing, ObservationPolicy},
+    BridgeDiagnosticsTier, BridgeRuntimePosture, BridgeStandardDiagnosticsExplanation,
+    DEFAULT_HOST_EXECUTION_POLICY,
+};
+use worth_query_host::{Home, Session};
 
 use super::actions::RescheduleTask;
 use super::courts::temp_home_path;
-use super::desktop_workspace::support::{borrowed, open, retire, set};
+use super::desktop_workspace::support::{borrowed, config, retire, set};
+use super::program::DaymarkProgram;
+use super::queries::FindTasksByTitle;
 use super::schema::*;
 
 const SLOT_ROW_NS: ApplicationIdentityNamespace =
@@ -56,7 +63,14 @@ fn notified(commits: &Receiver<()>) {
 
 fn follow_task_slots(directory: Option<&Path>) {
     let clock = WorthQueryAdmissionClock::system();
-    let home = open(directory, &clock);
+    let config = config(&clock)
+        .with_runtime_posture(BridgeRuntimePosture::Forensic)
+        .with_diagnostics_tier(BridgeDiagnosticsTier::Exhaustive);
+    let home = match directory {
+        Some(path) => Home::open_directory(path, config),
+        None => Home::open_memory(config),
+    }
+    .unwrap();
     let (tx, commits) = channel();
     let watch = home
         .on_commit(move || tx.send(()).unwrap_or_default())
@@ -73,6 +87,15 @@ fn follow_task_slots(directory: Option<&Path>) {
     let mut parked = observe(ObservationPolicy::visited())
         .subscribe_owned(slots())
         .unwrap();
+    let latest = session.clone().with_live_delivery(
+        DeliveryCoalescing::KeepLatest,
+        BackpressurePosture::OverflowMarker,
+    );
+    let mut recomputed = latest
+        .live()
+        .observe(ObservationPolicy::recomputed())
+        .subscribe(slots())
+        .unwrap();
     let opened = viewport.current().unwrap().to_vec();
 
     session.run(set(1, "DONE")).unwrap();
@@ -84,6 +107,7 @@ fn follow_task_slots(directory: Option<&Path>) {
     assert_eq!(viewport.current().unwrap(), opened);
     assert_eq!(every_commit.refresh(&session).unwrap().unwrap(), opened);
     assert_eq!(parked.refresh(&session).unwrap().unwrap(), opened);
+    assert!(recomputed.refresh(&session).unwrap().is_none());
 
     let moved = CanonicalDate::parse_iso("2026-12-24").unwrap();
     session
@@ -102,11 +126,40 @@ fn follow_task_slots(directory: Option<&Path>) {
     assert_eq!(viewport.refresh(&session).unwrap().unwrap(), expected);
     assert_eq!(every_commit.refresh(&session).unwrap().unwrap(), expected);
     assert_eq!(parked.refresh(&session).unwrap().unwrap(), expected);
+    assert_eq!(recomputed.refresh(&session).unwrap().unwrap(), expected);
     assert!(viewport.refresh(&session).unwrap().is_none());
     assert!(every_commit.refresh(&session).unwrap().is_none());
 
-    drop((viewport, every_commit, parked, session, watch));
+    // A coalesced delivery loses exact routing and rechecks the full footprint.
+    for state in ["REVIEW", "DONE"] {
+        session.run(set(1, state)).unwrap();
+        notified(&commits);
+    }
+    assert_eq!(recomputed.refresh(&session).unwrap().unwrap(), expected);
+    assert!(recomputed.refresh(&session).unwrap().is_none());
+
+    assert_bridge_evaluation(&home, &session);
+    drop((viewport, every_commit, parked, recomputed));
+    drop((latest, session, watch));
+    if directory.is_some() {
+        let checkpoint = home.checkpoint(DEFAULT_HOST_EXECUTION_POLICY).unwrap();
+        assert!(checkpoint.bytes() > 0);
+    }
     retire(home);
+}
+
+fn assert_bridge_evaluation(home: &Home<DaymarkProgram>, session: &Session<'_, DaymarkProgram>) {
+    let titles = FindTasksByTitle {
+        project: 1,
+        prefix: "Draft".into(),
+    };
+    session.ensure_index_ready(titles.clone()).unwrap();
+    let index = session.watch(titles).unwrap();
+    assert!(matches!(
+        home.explain_last_bridge_action(),
+        Some(BridgeStandardDiagnosticsExplanation::Evaluation(_))
+    ));
+    index.close().unwrap();
 }
 
 #[test]
