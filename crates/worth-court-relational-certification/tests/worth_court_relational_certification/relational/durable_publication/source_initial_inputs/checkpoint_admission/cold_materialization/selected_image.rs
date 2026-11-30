@@ -99,7 +99,7 @@ pub(crate) fn member(
         image
             .checkpoint()
             .bytes()
-            .strip_prefix(b"WORTH-REL-CHK25\n")
+            .strip_prefix(b"WORTH-REL-CHK26\n")
             .unwrap(),
     )
     .unwrap();

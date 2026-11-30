@@ -174,7 +174,8 @@ impl RelationalRegionResidency {
                 relation_slots: partition.relation_arena.slot_count(),
                 unavailable_records: partition.entity_arena.lifecycle_counts().unavailable
                     + partition.relation_arena.lifecycle_counts().unavailable,
-                head: captured.head.0,
+                head: captured.head.summary.0,
+                head_pages: Arc::new(captured.head.roster),
                 history: captured.history.0,
                 chunks: Arc::new(captured.chunks.placement),
             };
@@ -191,7 +192,8 @@ impl RelationalRegionResidency {
             }
             members.extend(complete::chunk_members(captured.chunks.members));
             members.extend(complete::chunk_members(directory.members));
-            members.extend([captured.head, captured.history].into_iter().map(
+            members.extend(complete::chunk_members(captured.head.pages));
+            members.extend([captured.head.summary, captured.history].into_iter().map(
                 |(locator, bytes)| RelationalCheckpointMember::New {
                     locator,
                     bytes: worth_execution::ExecutionImmutableBytes::from_external_bytes(

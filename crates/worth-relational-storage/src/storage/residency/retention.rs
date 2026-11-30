@@ -221,6 +221,34 @@ impl RelationalRegionRetention {
         Ok(lease)
     }
 
+    /// Point-read custody for one record: an already admitted Head or Full
+    /// lease of this custody serves it; otherwise the cell decides between
+    /// warming its whole Head and decoding one slot.
+    pub fn demand_record<'s>(
+        &'s self,
+        custody: impl Into<ResidencyCustody<'s>>,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        locus: super::RegionRecordLocus,
+        limit: u64,
+    ) -> Result<super::RegionRecordLease, Failure> {
+        crate::execution::check_request(execution).map_err(Failure::Request)?;
+        self.cell.check_damage()?;
+        let slot = custody.into().slot(&self.cell);
+        if let Some(lease) = slot.full.get() {
+            return Ok(super::RegionRecordLease::Region(lease.as_head()));
+        }
+        if let Some(lease) = slot.head.get() {
+            return Ok(super::RegionRecordLease::Region(lease.clone()));
+        }
+        let lease = self
+            .cell
+            .demand_record(execution, locus, limit, self.authority.as_deref())?;
+        if let super::RegionRecordLease::Region(head) = &lease {
+            let _ = slot.head.set(head.clone());
+        }
+        Ok(lease)
+    }
+
     pub fn capture_region<'s>(
         &'s self,
         custody: impl Into<ResidencyCustody<'s>>,

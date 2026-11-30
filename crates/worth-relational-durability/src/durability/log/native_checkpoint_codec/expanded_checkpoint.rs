@@ -316,6 +316,7 @@ fn expand_regions(
                 source: Some(source.clone()),
                 partition_id: leaf.partition_id,
                 head: leaf.head,
+                head_pages: leaf.head_pages.clone(),
                 history: leaf.history,
                 history_members: history_members.clone(),
                 schema: schema.clone(),

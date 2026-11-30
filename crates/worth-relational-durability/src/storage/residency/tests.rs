@@ -275,7 +275,10 @@ fn reconstructed_heads_reuse_original_custody_without_serving_and_retire_it() {
         assert!(second
             .view()
             .same_region_view(RelationalRegionHeadView::new(&original)));
-        assert_eq!(checkpoint.archive.reads.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            checkpoint.archive.reads.load(Ordering::SeqCst),
+            fixture.head_member_reads()
+        );
         assert_eq!(checkpoint.archive.history_reads.load(Ordering::SeqCst), 0);
         assert_eq!(cell.leases.load(Ordering::SeqCst), 0);
         assert!(!cell.has_checkpoint_contents_for_test().unwrap());
@@ -315,7 +318,10 @@ fn reconstructed_heads_do_not_alias_distinct_cells_with_equal_partition_ids() {
             .unwrap();
         assert!(!first.view().same_region_view(second.view()));
         for fixture in &fixtures {
-            assert_eq!(fixture.source.reads.load(Ordering::SeqCst), 1);
+            assert_eq!(
+                fixture.source.reads.load(Ordering::SeqCst),
+                fixture.head_member_reads()
+            );
             assert_eq!(fixture.cell.leases.load(Ordering::SeqCst), 0);
             assert!(!fixture.cell.has_checkpoint_contents_for_test().unwrap());
         }
@@ -335,14 +341,17 @@ fn reconstructed_heads_check_stopped_requests_and_retain_only_proven_damage() {
         let host = worth_harness::facade::execution_fixture::serial_request();
         let execution = worth_execution::ExecutionRequest::serial(&host);
         let lane = fixture_lane;
-        for expected_reads in [0, 1] {
+        for expected_reads in [0, fixture.head_member_reads()] {
             assert!(matches!(
                 cell.reconstruct_head(lane, &stopped, None),
                 Err(RelationalResidencyDemandFailure::Request(_))
             ));
             assert_eq!(fixture.source.reads.load(Ordering::SeqCst), expected_reads);
             drop(cell.reconstruct_head(lane, &execution, None).unwrap());
-            assert_eq!(fixture.source.reads.load(Ordering::SeqCst), 1);
+            assert_eq!(
+                fixture.source.reads.load(Ordering::SeqCst),
+                fixture.head_member_reads()
+            );
         }
         let damaged = region_with_history();
         damaged.source.corrupt.store(true, Ordering::SeqCst);

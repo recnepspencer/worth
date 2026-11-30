@@ -216,6 +216,19 @@ impl RelationalPersistentRegionSet {
             .demand_lease(execution)
     }
 
+    /// Point-read custody for one record: whole Head when admissible, one
+    /// decoded slot when the region's whole Head cannot fit its pool.
+    pub fn demand_region_record(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        partition: PartitionId,
+        locus: crate::storage::residency::RegionRecordLocus,
+        residency: &OperationResidency,
+    ) -> Result<Option<crate::storage::residency::RegionRecordLease>, Failure> {
+        self.project_selected_head(partition, residency)
+            .demand_record(execution, locus)
+    }
+
     pub fn entity_ids_of_kind(
         &self,
         kind: crate::identity::data::KindId,

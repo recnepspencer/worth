@@ -195,6 +195,17 @@ impl<'root> RelationalRootRead<'root> {
             .demand_region_head(execution, id, self.residency())
     }
 
+    pub fn demand_region_record(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        id: PartitionId,
+        locus: crate::storage::residency::RegionRecordLocus,
+    ) -> Result<Option<crate::storage::residency::RegionRecordLease>, Failure> {
+        self.root
+            .regions
+            .demand_region_record(execution, id, locus, self.residency())
+    }
+
     pub fn demand_region_head_cached(
         &self,
         execution: &ExecutionRequest<'_, '_>,

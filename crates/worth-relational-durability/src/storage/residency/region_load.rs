@@ -1,5 +1,7 @@
 pub mod head_validation;
 pub mod owned_partition;
+mod paged_head;
+mod slot_read;
 use crate::durability::checkpoints::aspect_state_images::CheckpointAspectContractCatalog;
 use crate::durability::checkpoints::images::{
     partition_from_image_for_request, partition_to_image_with_contracts,
@@ -26,6 +28,7 @@ pub static CHECKPOINT_REGION_READMISSION: worth_relational_storage::internal_por
     worth_relational_storage::internal_port::storage::residency::cold_readmission::ColdRegionReadmission::new(
         load_head,
         load_full,
+        slot_read::load_slot,
         super::region_capture::capture_region_members,
         owned_partition::with_codec,
     );
@@ -39,36 +42,10 @@ fn load_head(
     ReconstructionLane::enter_reconstruction(|lane| {
         let (_contract_memory, contract_bound) =
             funding::contracts(cold.schema.as_ref(), execution)?;
-        check_member_limit(cold.head.length, limit).map_err(|cause| unavailable(cold, cause))?;
-        let _read = funding::Funding::reserve(
-            funding::vector::<u8>(
-                usize::try_from(cold.head.length).map_err(|_| funding::overflow())?,
-            )?,
-            execution,
-        )?;
-        funding::work(execution, cold.head.length)?;
-        let bytes = source
-            .read_member(cold.head, limit)
-            .map_err(|cause| unavailable(cold, cause))?;
-        let frame = RelationalRegionImage::decode(
-            lane,
-            &mut |_, _| Ok(()),
-            &bytes,
-            cold.head,
-            cold.partition_id,
-            cold.schema_carrier_digest,
-            RelationalRegionImageKind::Head,
-        )
-        .map_err(|cause| unavailable(cold, cause))?;
-        let quote =
-            funding::region_image::head(funding::Raw(frame.payload), contract_bound, execution)
-                .map_err(|cause| funding::at_region(cause, cold.partition_id))?;
-        // Capacity quotes reserve backing; decoding pays for the bytes it visits.
-        funding::work(execution, frame.payload.len() as u64)?;
-        let memory = funding::MaterializationFunding::admit(quote, execution)?;
+        let paged = paged_head::read(lane, cold, source, execution, limit, contract_bound)?;
+        let memory = paged.memory;
         let (mut partition, frontiers, mut historical) = (|| -> Result<_, Failure> {
-            let head: RegionHeadImage = rmp_serde::from_slice(frame.payload)
-                .map_err(|_| unavailable(cold, Cause::Damaged))?;
+            let head = paged.head;
             worth_relational_storage::internal_port::storage::residency::kind_commitment::verify(
                 lane,
                 &head.kind_projection,

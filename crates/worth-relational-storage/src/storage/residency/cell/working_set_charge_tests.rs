@@ -32,6 +32,7 @@ static DUMMY_READMISSION: ColdRegionReadmission = ColdRegionReadmission::new(
     |_, _, _, _| unreachable!(),
     |_, _, _, _, _| unreachable!(),
     |_, _, _, _, _, _| unreachable!(),
+    |_, _, _, _, _, _| unreachable!(),
     |_, _, _| unreachable!(),
 );
 
@@ -79,6 +80,7 @@ fn bound_cold_cell(
         source: None,
         partition_id: pid,
         head: loc,
+        head_pages: Default::default(),
         history: loc,
         history_members: Arc::new(RelationalHistoryMemberDirectory::default()),
         schema: Arc::new(DummySchema::default()),

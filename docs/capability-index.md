@@ -192,6 +192,11 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
   Resource close targets one retained occurrence. The installed Query
   Resource request exposes no parent/child selection or hierarchy
   cancellation port, though Bridge's resource owner supports hierarchy.
+- **Edits inside an oversized placement group.** Point reads of a placement
+  group larger than the head budget decode only the record they name, but
+  editing a record still loads the whole group and refuses with retryable
+  `MemoryExhausted` when it does not fit. Store M4.8b slice 2 owns slot-scoped
+  edits; see [Use an Application Home](application-home.md).
 
 ### Compose World with an admitted application Home
 

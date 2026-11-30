@@ -90,6 +90,7 @@ pub(crate) fn capture_region_members(
                     AdjacencyKindBasis::Current,
                     checkpoint,
                 )?,
+                head_pages: Default::default(),
             };
             let bases = history.direct_bases(lane);
             let history = RelationalRegionImage::encode(
@@ -132,13 +133,12 @@ pub(crate) fn capture_region_members(
                 directory,
                 history_members,
                 kind_authority,
-                head: RelationalRegionImage::encode(
+                head: worth_relational_storage::internal_port::storage::residency::head_page_members::encode_paged_head(
                     lane,
                     checkpoint,
                     partition.partition_id,
                     schema_carrier_digest,
-                    RelationalRegionImageKind::Head,
-                    &head,
+                    head,
                 )?,
                 history,
             })

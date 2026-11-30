@@ -659,16 +659,48 @@ reads what it released or moved, so each stage completes when the next
 checkpoint retires that root. A retired branch's commits stay in the
 canonical commit journal (retained history).
 
-One more gap keeps part of the completion requirements below open (M4.8b):
+M4.8b slice 1 makes current rows slot-addressable and point reads
+slot-scoped:
 
-- Cold reads stay O(touched), but editing one record makes its whole region
-  resident, so a large placement group is warmed whole (768 faces: about 6.4 MB,
-  refused with `MemoryExhausted` under a 128 KiB head budget). A REG8 chunk
-  holds 4096 slots and its images carry only slot digests; current rows live in
-  the single region head member. Closing it needs a slot-scoped Head residency
-  (demand, charge and decode by slot), sparse commitment, kind-index and
-  record-directory maintenance, mirror publication over a sparse base, and a
-  layered head-delta checkpoint format that reseals only touched chunks.
+- `CHK26`/`REG9` paged heads. A region's head member is now a summary
+  (projections, frontiers, the bare partition shape and its own page roster);
+  current rows, their adjacency entries and live/reclaimable bits live in head
+  page members, one per aligned 32-slot range of a slot domain. The leaf
+  records the page roster (`RegionHeadPageRoster`), so checkpoint custody pins
+  every page without reading one and manifest admission checks it read-free.
+  Because the summary names its roster, a summary member never stands for two
+  different row sets. A whole Head readmission reads the summary and every
+  page under the member limit, preflights each before Serde allocates, merges
+  them back into the producer's exact image and refuses a summary whose roster
+  disagrees with the leaf. `CHK25` and `REG8` frames are refused with their
+  typed versions; there is no dual reader.
+- Slot-scoped point reads. A cold region whose whole Head exceeds its fill
+  ledger or its pool ceiling (`HeadAdmissionClass::SlotScoped`) serves a
+  transaction point read (`read_entity`, `read_relation`) by reading only the
+  head page holding the slot, decoding only that row and charging only its
+  resident bytes to the Head pool (`RegionRecordLease::Slot`); a slot no page
+  covers is an authenticated absence with no read. The slot lease exposes point
+  lookups only, so a partial row set never answers a whole-region question.
+  Smaller regions, and any resident region, still serve through their ordinary
+  Head lease.
+- `consumer_acceptance::cad_brep_kernel::single_group_point_reads` reopens the
+  768-face WORTH CAD group under a 128 KiB head budget: faces at the start,
+  middle and end of the group read back exactly, each at the same bounded
+  member cost, with `head_resident_bytes` inside 128 KiB and no borrow left;
+  observing the whole model still refuses with retryable `MemoryExhausted`
+  (`DenialClass::Exhausted`, `Retry(AfterBackoff)`) and releases every borrow.
+
+One gap keeps part of the completion requirements below open (M4.8b slice 2):
+
+- Editing one record still makes its whole region resident: a face edit in the
+  768-face group warms about 6.4 MB (one summary and 24 head pages) and is
+  refused with `MemoryExhausted` under a 128 KiB head budget. Closing it needs
+  slot-scoped preparation and validation over a sparse base, sparse
+  commitment, kind-index and record-directory maintenance (the canonical
+  Patricia content index already carries opaque subtrees, so aligned page
+  subtree summaries keep a sparse commitment bit-identical), mirror publication
+  of a layered head-delta region, and a checkpoint that reseals only the
+  touched pages and chunk.
 
 Semantic Git Phase 2A leaves four naming costs for follow-on work. The
 `naming_fork_scaling` court measured allocation calls and requested bytes

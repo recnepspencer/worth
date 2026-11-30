@@ -80,8 +80,9 @@ pub(super) fn region_with_history() -> RegionFixture {
         let directory = members.directory.seal(lane, execution).unwrap();
         let source = Arc::new(CountedSource {
             history: members.history.0,
-            members: [members.head.clone(), members.history.clone()]
+            members: [members.head.summary.clone(), members.history.clone()]
                 .into_iter()
+                .chain(members.head.pages.iter().cloned())
                 .chain(members.chunks.members.iter().cloned())
                 .chain(directory.members.iter().cloned())
                 .collect::<BTreeMap<_, _>>(),
@@ -100,7 +101,8 @@ pub(super) fn region_with_history() -> RegionFixture {
             kind_authority: members.kind_authority,
             source: Some(source.clone()),
             partition_id: partition.partition_id,
-            head: members.head.0,
+            head: members.head.summary.0,
+            head_pages: Arc::new(members.head.roster.clone()),
             history: members.history.0,
             schema,
             schema_carrier_digest: schema_digest,
@@ -307,4 +309,11 @@ pub(super) fn selected_region_archive(
             members: CapturedCheckpointMembers::capture(request, members.len(), members).unwrap(),
         }
     })
+}
+
+impl RegionFixture {
+    /// Members one whole Head readmission reads: the summary and every page.
+    pub(super) fn head_member_reads(&self) -> usize {
+        1 + self.cold.head_pages.pages.len()
+    }
 }

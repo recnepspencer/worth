@@ -35,16 +35,16 @@ use worth_testkit_relational::aspect_storage::{
 use worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request;
 
 /// The native checkpoint prefix; it is emitted but not sized.
-const CHECKPOINT_MAGIC: &[u8] = b"WORTH-REL-CHK25\n";
+const CHECKPOINT_MAGIC: &[u8] = b"WORTH-REL-CHK26\n";
 /// Journal artifact header: magic 8, version 2, position 8, commit 8,
 /// digest 32, payload length 8.
 const ARTIFACT_HEADER_BYTES: usize = 66;
 /// The payload digest's root hashes its domain `worth.relational.canonical.v8\0`,
 /// the position, the commit and the three field digests.
 const DIGEST_ROOT_BYTES: usize = 30 + 8 + 8 + 3 * 32;
-/// A region image member: `WORTH-REL-REG8\n`, then version 2, partition 4,
+/// A region image member: `WORTH-REL-REG9\n`, then version 2, partition 4,
 /// schema digest 32 and kind 1 before its payload.
-const REGION_IMAGE_MAGIC: &[u8] = b"WORTH-REL-REG8\n";
+const REGION_IMAGE_MAGIC: &[u8] = b"WORTH-REL-REG9\n";
 const REGION_IMAGE_FRAME_BYTES: usize = 15 + 2 + 4 + 32 + 1;
 /// The empty checkpoint's total charge: 2 x 2,581 - 16 + 175, the first court.
 const EMPTY_TOTAL: u64 = 5_321;

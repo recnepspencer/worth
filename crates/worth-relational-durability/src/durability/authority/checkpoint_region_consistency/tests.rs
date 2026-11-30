@@ -121,6 +121,7 @@ fn leaf_values() -> (RelationalRootRegionCheckpoint, RelationalCheckpointRegion)
         relation_slots: 0,
         unavailable_records: 0,
         head: locator,
+        head_pages: Default::default(),
         history: locator,
         chunks: std::sync::Arc::new(worth_relational_storage::internal_port::storage::residency::chunked::region_placement::RegionChunkPlacement::empty()),
     };

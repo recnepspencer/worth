@@ -23,6 +23,7 @@ pub mod resident_head;
 #[path = "cell/resident_leases.rs"]
 pub mod resident_leases;
 pub mod selected_readmission;
+pub mod slot_demand;
 mod shared_region;
 pub(super) use shared_region::SharedResidentRegion;
 pub mod weak;
@@ -48,6 +49,7 @@ pub struct RelationalColdRegion {
     pub source: Option<Arc<dyn RelationalDurableColdSource>>,
     pub partition_id: PartitionId,
     pub head: RelationalDurableMemberLocator,
+    pub head_pages: Arc<crate::storage::data::region_head_pages::RegionHeadPageRoster>,
     pub history: RelationalDurableMemberLocator,
     pub history_members:
         Arc<crate::storage::data::history_member_directory::RelationalHistoryMemberDirectory>,
@@ -76,6 +78,7 @@ impl RelationalColdRegion {
             relation_slots: self.relation_slots,
             unavailable_records: self.unavailable_records,
             head: self.head,
+            head_pages: self.head_pages.clone(),
             history: self.history,
             chunks: self.chunks.clone(),
         }

@@ -228,6 +228,7 @@ impl ReadmittedRegionDirectory {
                             source: Some(self.directory.source.clone()),
                             partition_id: leaf.partition_id,
                             head: leaf.head,
+                            head_pages: leaf.head_pages.clone(),
                             history: leaf.history,
                             history_members: self.directory.history_members.clone(),
                             schema: schema.clone(),

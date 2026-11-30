@@ -50,6 +50,20 @@ impl<'selected> SelectedSnapshotHead<'selected> {
             .transpose()
     }
 
+    /// Point-read custody for one record of the selected partition.
+    pub(in crate::internal_port::branch) fn demand_record(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        locus: crate::storage::residency::RegionRecordLocus,
+    ) -> Result<
+        Option<crate::storage::residency::RegionRecordLease>,
+        RelationalResidencyDemandFailure,
+    > {
+        self.retention
+            .map(|retention| retention.demand_record(self.residency, execution, locus, 1 << 30))
+            .transpose()
+    }
+
     pub fn demand_with_symbols(
         &self,
         execution: &ExecutionRequest<'_, '_>,

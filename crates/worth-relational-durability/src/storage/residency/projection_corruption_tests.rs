@@ -36,15 +36,15 @@ fn historical_projection_is_reconstructed_from_owned_record_history() {
         }
         cache.kinds.retain(|(_, relations)| !relations.is_empty());
         head.history_kind_projection = history.kind_projection.clone();
-        let head_member = RelationalRegionImage::encode(
+        let paged = worth_relational_storage::internal_port::storage::residency::head_page_members::encode_paged_head(
             fixture_lane,
             &mut |_, _| Ok(()),
             fixture.cold.partition_id,
             fixture.cold.schema_carrier_digest,
-            RelationalRegionImageKind::Head,
-            &head,
+            head,
         )
         .unwrap();
+        let head_member = paged.summary;
         let member = RelationalRegionImage::encode(
             fixture_lane,
             &mut |_, _| Ok(()),
@@ -65,8 +65,10 @@ fn historical_projection_is_reconstructed_from_owned_record_history() {
         // history. The canonical root separately prevents replacing peer authority.
         let mut members = fixture.source.members.clone();
         members.insert(head_member.0, head_member.1);
+        members.extend(paged.pages);
         members.insert(member.0, member.1);
         cold.head = head_member.0;
+        cold.head_pages = Arc::new(paged.roster);
         cold.history = member.0;
         let source = Arc::new(CountedSource {
             members,

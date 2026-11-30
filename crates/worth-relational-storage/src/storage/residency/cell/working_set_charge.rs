@@ -90,9 +90,9 @@ impl RelationalRegionResidency {
     ) -> Option<WorkingSetAdmission> {
         let binding = self.working_set.get()?;
         let cold = self.backing.as_ref()?;
-        let head_bytes = if need_head { cold.head.length } else { 0 };
+        let head_bytes = if need_head { cold.head_encoded_bytes() } else { 0 };
         let full_bytes = if need_full {
-            cold.head.length.saturating_add(cold.history.length)
+            cold.head_encoded_bytes().saturating_add(cold.history.length)
         } else {
             0
         };

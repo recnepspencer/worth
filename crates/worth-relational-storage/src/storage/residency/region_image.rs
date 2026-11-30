@@ -10,14 +10,27 @@ use crate::storage::data::partition_checkpoint_image::{
 use crate::storage::data::RelationalStorageUnavailableCause as Cause;
 use crate::storage::overlay::PartitionHistoryFrontiers;
 
-pub const MAGIC: &[u8] = b"WORTH-REL-REG8\n";
-pub const VERSION: u16 = 8;
+pub const MAGIC: &[u8] = b"WORTH-REL-REG9\n";
+pub const VERSION: u16 = 9;
 const FAMILY: &[u8] = b"WORTH-REL-REG";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RelationalRegionImageKind {
+    /// The head summary: projections, frontiers and the bare partition shape.
     Head,
     History,
+    /// One aligned slot page of current rows (`data::region_head_pages`).
+    HeadPage,
+}
+
+impl RelationalRegionImageKind {
+    const fn tag(self) -> u8 {
+        match self {
+            Self::Head => 0,
+            Self::History => 1,
+            Self::HeadPage => 2,
+        }
+    }
 }
 
 pub struct RelationalRegionImage<'bytes> {
@@ -33,6 +46,10 @@ pub struct RegionHeadImage {
     pub history_frontiers: PartitionHistoryFrontiers,
     pub adjacency_kinds: Vec<RegionAdjacencyKinds>,
     pub reverse_adjacency_kinds: Vec<RegionAdjacencyKinds>,
+    /// The summary's own page roster, so the summary member's identity pins
+    /// every row: two leaves never share a summary while differing in rows.
+    #[serde(default)]
+    pub head_pages: crate::storage::data::region_head_pages::RegionHeadPageRoster,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -118,10 +135,7 @@ impl<'bytes> RelationalRegionImage<'bytes> {
         bytes.extend_from_slice(&VERSION.to_be_bytes());
         bytes.extend_from_slice(&partition_id.as_u32().to_be_bytes());
         bytes.extend_from_slice(&schema_carrier_digest);
-        bytes.push(match kind {
-            RelationalRegionImageKind::Head => 0,
-            RelationalRegionImageKind::History => 1,
-        });
+        bytes.push(kind.tag());
         bytes.extend_from_slice(&payload);
         Ok((
             RelationalDurableMemberLocator {
@@ -169,10 +183,7 @@ impl<'bytes> RelationalRegionImage<'bytes> {
             .strip_prefix(MAGIC)
             .ok_or_else(|| obsolete_frame(bytes))?;
         let (header, payload) = frame.split_at_checked(39).ok_or(Cause::Damaged)?;
-        let expected_kind = match kind {
-            RelationalRegionImageKind::Head => 0,
-            RelationalRegionImageKind::History => 1,
-        };
+        let expected_kind = kind.tag();
         if header[..2] != VERSION.to_be_bytes()
             || header[2..6] != partition_id.as_u32().to_be_bytes()
             || header[6..38] != schema_carrier_digest
@@ -204,10 +215,7 @@ impl RelationalRegionImage<'_> {
         frame[..2].copy_from_slice(&VERSION.to_be_bytes());
         frame[2..6].copy_from_slice(&partition_id.as_u32().to_be_bytes());
         frame[6..38].copy_from_slice(&schema_digest);
-        frame[38] = match kind {
-            RelationalRegionImageKind::Head => 0,
-            RelationalRegionImageKind::History => 1,
-        };
+        frame[38] = kind.tag();
         let bytes = crate::durability::artifact_payload_emission::request::encode_compact(
             &header, payload, request,
         )?;
@@ -279,7 +287,10 @@ mod version_tests {
             .err()
             .unwrap()
         };
-        for (frame, found) in [(&b"WORTH-REL-REG7\n"[..], 7), (&b"WORTH-REL-REG9\n"[..], 9)] {
+        for (frame, found) in [
+            (&b"WORTH-REL-REG8\n"[..], 8),
+            (&b"WORTH-REL-REG10\n"[..], 10),
+        ] {
             let bytes = [frame, &[0; 40]].concat();
             let expected = Cause::UnsupportedRegionImageVersion {
                 found,
@@ -291,17 +302,17 @@ mod version_tests {
         for frame in [
             &b"WORTH-REL-REGX\n"[..],
             b"WORTH-REL-REG0\n",
-            b"WORTH-REL-REG08\n",
+            b"WORTH-REL-REG09\n",
+            b"WORTH-REL-REG+9\n",
             b"WORTH-REL-REG+8\n",
-            b"WORTH-REL-REG+7\n",
-            b"WORTH-REL-REG07\n",
-            b"WORTH-REL-CHK25\n",
+            b"WORTH-REL-REG08\n",
+            b"WORTH-REL-CHK26\n",
             b"",
         ] {
             let bytes = [frame, &[0; 40]].concat();
             assert_eq!(obsolete_frame(&bytes), Cause::Damaged);
             assert_eq!(decode_err(&bytes), Cause::Damaged);
         }
-        assert_eq!(MAGIC, b"WORTH-REL-REG8\n");
+        assert_eq!(MAGIC, b"WORTH-REL-REG9\n");
     }
 }

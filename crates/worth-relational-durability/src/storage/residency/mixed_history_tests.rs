@@ -317,7 +317,10 @@ pub(super) fn recapture(
         .unwrap();
         let source = Arc::new(CountedSource {
             history: members.history.0,
-            members: BTreeMap::from([members.head.clone(), members.history.clone()]),
+            members: [members.head.summary.clone(), members.history.clone()]
+                .into_iter()
+                .chain(members.head.pages.iter().cloned())
+                .collect(),
             reads: AtomicUsize::new(0),
             history_reads: AtomicUsize::new(0),
             corrupt: AtomicBool::new(false),
@@ -334,7 +337,8 @@ pub(super) fn recapture(
                     )
                     .unwrap(),
                 history_members: members.history_members,
-                head: members.head.0,
+                head: members.head.summary.0,
+                head_pages: std::sync::Arc::new(members.head.roster.clone()),
                 history: members.history.0,
                 kind_authority: members.kind_authority,
                 live_counts: super::LiveRecordCounts::from_partition(partition),

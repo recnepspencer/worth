@@ -167,6 +167,9 @@ fn validate_leaves(
         }
         leaf.validate_directory()
             .map_err(|detail| corrupt(format!("checkpoint region {detail}")))?;
+        leaf.head_pages
+            .validate()
+            .map_err(|detail| corrupt(format!("checkpoint {detail}")))?;
         leaf.chunks.admit().map_err(|refusal| {
             corrupt(format!(
                 "checkpoint region chunk placement is invalid: {refusal:?}"

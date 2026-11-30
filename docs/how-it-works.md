@@ -373,10 +373,11 @@ Canonical commit payloads reference schema by digest and include projection mate
 on transitions. Self-contained checkpoint and artifact exports retain the vocabulary
 needed for cold readmission. Branch-root image version 5 and canonical artifact
 version 7 refuse prior encodings before admitting their different commitments.
-Native checkpoints are `CHK25` frames whose region members are `REG8` images;
+Native checkpoints are `CHK26` frames whose region members are `REG9` images;
 the paged and chunked manifest grammar described below arrived with the
-Milestone 4 `CHK24`/`REG8` cutover. An earlier frame such as `CHK24`, `CHK23`
-or `REG7` is refused before any body byte is read,
+Milestone 4 `CHK24`/`REG8` cutover, and `CHK26`/`REG9` (M4.8b) pages each
+region's current rows. An earlier frame such as `CHK25`, `CHK24` or `REG8` is
+refused before any body byte is read,
 with the typed `RecoveryFailureClass::UnsupportedCheckpointVersion` or
 `RelationalStorageUnavailableCause::UnsupportedRegionImageVersion`; there is no
 dual-format reader. The manifest keeps the record-identity allocator's four
@@ -422,7 +423,20 @@ checks exact coverage, the root and the roster. A cold region serves head-kind
 scans and outgoing-adjacency traversals from its chunks through the working
 set, skipping chunks whose summary proves the kind or edge absent. Chunks commit
 to current heads and adjacency; record history stays in the region's layered
-history members, and warm materialization still reads the region head image.
+history members.
+A region's current rows are paged (`REG9`). The head member is a summary:
+kind projections, history frontiers, the bare partition shape and its own page
+roster. Rows, their adjacency entries and their live and reclaimable bits sit
+in head page members, one per aligned 32-slot range of a slot domain, and the
+leaf records the roster (`RegionHeadPageRoster`) so custody pins every page and
+manifest admission checks alignment and order without a read. A whole Head
+readmission reads the summary and every page, preflights each before Serde
+allocates, merges them into the producer's exact image and refuses a summary
+whose roster differs from the leaf's. A point read of a cold region whose whole
+Head exceeds its fill ledger or its pool ceiling reads only the page holding
+the slot and decodes and charges only that row (`RegionRecordLease::Slot`); a
+slot no page covers is absent without a read. Editing a record still warms its
+whole region (Store M4.8b slice 2 remains).
 
 Transaction reads carry the effective record forward over appended staged mutations.
 Their immutable staged-history handle provides `iter()`, `len()` and `is_empty()`;

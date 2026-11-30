@@ -115,7 +115,8 @@ impl RelationalRegionResidency {
             relation_slots: partition.relation_arena.slot_count(),
             unavailable_records: partition.entity_arena.lifecycle_counts().unavailable
                 + partition.relation_arena.lifecycle_counts().unavailable,
-            head: captured.head.0,
+            head: captured.head.summary.0,
+            head_pages: Arc::new(captured.head.roster),
             history: captured.history.0,
             chunks: Arc::new(captured.chunks.placement),
         };
@@ -127,8 +128,8 @@ impl RelationalRegionResidency {
             leaf,
             members: [
                 RelationalCheckpointMember::New {
-                    locator: captured.head.0,
-                    bytes: captured.head.1,
+                    locator: captured.head.summary.0,
+                    bytes: captured.head.summary.1,
                 },
                 RelationalCheckpointMember::New {
                     locator: captured.history.0,
@@ -136,6 +137,13 @@ impl RelationalRegionResidency {
                 },
             ]
             .into_iter()
+            .chain(
+                captured
+                    .head
+                    .pages
+                    .into_iter()
+                    .map(|(locator, bytes)| RelationalCheckpointMember::New { locator, bytes }),
+            )
             .chain(chunk_members(captured.chunks.members))
             .chain(chunk_members(captured.directory.members))
             .collect(),

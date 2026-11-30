@@ -12,6 +12,8 @@ use worth_relational::facade::history::BranchId;
 use worth_relational::facade::identity::{EntityId, KindId, PartitionId, RelationId};
 use worth_relational::facade::transactions::WorkerIntentBatch;
 
+mod single_group_point_reads;
+
 const VERTEX_PARTITION: u32 = 3;
 const FACE_PARTITION: u32 = 4;
 const VERTEX_DEGREE: usize = 768;
@@ -28,6 +30,8 @@ fn import_budget() -> ResidencyBudget {
     }
 }
 
+/// A local edit still makes its whole placement group resident (Store M4.8b
+/// slice 2 remains), so the editing kernel keeps an import-sized allowance.
 fn kernel_budget() -> ResidencyBudget {
     ResidencyBudget {
         head_working_set_bytes: 32 * 1024 * 1024,

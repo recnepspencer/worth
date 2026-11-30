@@ -15,6 +15,9 @@ use crate::storage::{
 use crate::symbols::data::Symbol;
 use std::collections::BTreeSet;
 
+pub mod head;
+pub use head::{head, head_page, paged_head};
+
 fn revision_maps(raw: Raw<'_>, fields: bool, request: &ExecutionRequest<'_, '_>) -> Result<Quote> {
     let mut quote = Quote::default();
     let count = sequence(raw, request, |row| {
@@ -280,62 +283,6 @@ fn frontiers(raw: Raw<'_>, request: &ExecutionRequest<'_, '_>) -> Result<Quote> 
         )?;
         Ok(())
     })?;
-    Ok(quote)
-}
-pub fn head(raw: Raw<'_>, contract: u64, request: &ExecutionRequest<'_, '_>) -> Result<Quote> {
-    work(request, raw.0.len() as u64)?;
-    let mut quote = Quote::bytes(
-        sum(
-            shared::<RegionHeadImage>()?,
-            vector::<[usize; 2]>(16 * usize::BITS as usize)?,
-        )?,
-        0,
-    );
-    record(
-        raw,
-        &[
-            "kind_projection",
-            "history_kind_projection",
-            "partition",
-            "history_frontiers",
-            "adjacency_kinds",
-            "reverse_adjacency_kinds",
-        ],
-        request,
-        |i, value| {
-            quote.add(match i {
-                0 | 1 => projection(value, request)?,
-                2 => {
-                    let mut q = Quote::default();
-                    record(
-                        value,
-                        &[
-                            "partition_id",
-                            "entity_arena",
-                            "relation_arena",
-                            "adjacency",
-                            "reverse_adjacency",
-                        ],
-                        request,
-                        |i, value| {
-                            if i != 0 {
-                                q.add(if i <= 2 {
-                                    arena(value, i == 1, contract, request)?
-                                } else {
-                                    adjacency(value, request)?
-                                })?;
-                            }
-                            Ok(())
-                        },
-                    )?;
-                    q
-                }
-                3 => frontiers(value, request)?,
-                4 | 5 => kinds(value, request)?,
-                _ => return Err(damaged()),
-            })
-        },
-    )?;
     Ok(quote)
 }
 pub(in crate::internal_port::storage::residency) fn history(

@@ -69,6 +69,7 @@ fn head_capture_acknowledges_and_carries_the_entire_layer_closure_without_loadin
             let next_source = counted(members, captured.leaf.history);
             cold = RelationalColdRegion {
                 head: captured.leaf.head,
+                head_pages: captured.leaf.head_pages.clone(),
                 history: captured.leaf.history,
                 history_members: Arc::new(directory),
                 source: Some(next_source.clone()),
@@ -232,7 +233,8 @@ pub(super) fn encode_layer(
                 members.insert(member, source.members[&member].clone());
             }
         }
-        members.insert(captured.head.0, captured.head.1);
+        members.insert(captured.head.summary.0, captured.head.summary.1);
+        members.extend(captured.head.pages);
         members.insert(captured.history.0, captured.history.1);
         members.extend(captured.chunks.members);
         let directory = captured.directory.seal(fixture_lane, execution).unwrap();
@@ -242,7 +244,8 @@ pub(super) fn encode_layer(
             RelationalColdRegion {
                 directory: directory.descriptor,
                 chunks: Arc::new(captured.chunks.placement),
-                head: captured.head.0,
+                head: captured.head.summary.0,
+                head_pages: Arc::new(captured.head.roster),
                 history: captured.history.0,
                 history_members: captured.history_members,
                 content_digest: commitment.digest(partition.partition_id),

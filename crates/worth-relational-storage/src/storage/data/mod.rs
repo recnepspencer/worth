@@ -126,5 +126,6 @@ pub mod symbol_residency;
 pub mod checkpoint_member;
 pub mod checkpoint_region;
 pub mod partition_checkpoint_image;
+pub mod region_head_pages;
 
 pub mod directory_source_edge;
