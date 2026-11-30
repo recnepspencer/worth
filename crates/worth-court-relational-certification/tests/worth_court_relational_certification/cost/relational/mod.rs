@@ -1,10 +1,11 @@
 mod allocation_attribution;
 mod augmented_index;
 pub(crate) mod checkpoint_stage;
-mod composed_world;
+pub(crate) mod composed_world;
 mod durability_append_matrix;
 mod embedded_cost;
 mod index_retirement;
+mod naming_fork_scaling;
 mod naming_scaling;
 #[path = "relational_certification/mod.rs"]
 pub(crate) mod relational_certification;

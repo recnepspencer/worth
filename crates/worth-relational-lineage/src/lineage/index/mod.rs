@@ -11,10 +11,12 @@
 //! rows through a [`NamingReadScope`].
 
 pub mod batch;
-mod commit_basis;
 pub mod codec;
+mod commit_basis;
 pub mod denial;
 pub mod entry;
+pub mod hidden_rows;
+pub mod historical_fork;
 pub mod ingest_group;
 pub mod ingest_lineage;
 pub mod journal;
@@ -22,7 +24,7 @@ pub mod member_groups;
 pub mod preflight;
 pub mod recorded_name;
 pub mod retention;
-pub mod truncate;
+mod touched_rows;
 
 #[cfg(test)]
 mod name_index_conformance_trace;
@@ -40,6 +42,7 @@ use crate::lineage::naming_pages::tables;
 use crate::lineage::tiered::{NamingBaseLink, NamingReadScope, TieredMap};
 
 use journal::IngestionJournal;
+use touched_rows::TouchedRowLog;
 
 /// The record a lineage was created for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -54,7 +57,7 @@ crate::lineage::clone_fences::assert_not_clone!(PersistentNameBranchIndex);
 ///
 /// Deliberately not `Clone`: a fork shares its tables copy-on-write through
 /// [`Self::fork_to`], so an `O(names)` copy cannot be written by accident.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct PersistentNameBranchIndex {
     branch_id: BranchId,
     retention_floor: Option<CommitId>,
@@ -67,7 +70,25 @@ pub struct PersistentNameBranchIndex {
     holder_lineages: TieredMap<LineageHolder, HolderEpochs>,
     /// Per member name and group scheme: which group held it from each commit.
     member_groups: TieredMap<PersistentNameIdentity, member_groups::MemberTenures>,
+    /// The rows recent commits wrote; derived, so never compared.
+    touched: TouchedRowLog,
 }
+
+impl PartialEq for PersistentNameBranchIndex {
+    fn eq(&self, other: &Self) -> bool {
+        self.branch_id == other.branch_id
+            && self.retention_floor == other.retention_floor
+            && self.earliest_commit == other.earliest_commit
+            && self.head == other.head
+            && self.names == other.names
+            && self.lineage_names == other.lineage_names
+            && self.lineage_holders == other.lineage_holders
+            && self.holder_lineages == other.holder_lineages
+            && self.member_groups == other.member_groups
+    }
+}
+
+impl Eq for PersistentNameBranchIndex {}
 
 impl PersistentNameBranchIndex {
     /// An empty index for `branch_id`. Bases below `min_retained_commit`
@@ -95,6 +116,7 @@ impl PersistentNameBranchIndex {
             lineage_holders: TieredMap::over(tables::INDEX_LINEAGE_HOLDER, base.clone()),
             holder_lineages: TieredMap::over(tables::INDEX_HOLDER_LINEAGES, base.clone()),
             member_groups: TieredMap::over(tables::INDEX_MEMBER_GROUPS, base),
+            touched: TouchedRowLog::starting_after(head),
         }
     }
 
@@ -162,6 +184,7 @@ impl PersistentNameBranchIndex {
             lineage_holders: self.lineage_holders.fork(base.clone()),
             holder_lineages: self.holder_lineages.fork(base.clone()),
             member_groups: self.member_groups.fork(base),
+            touched: self.touched.clone(),
         }
     }
 
@@ -247,17 +270,6 @@ impl PersistentNameBranchIndex {
             .lineage_at(basis)
     }
 
-    /// The name a lineage was bound to when its named record was created.
-    ///
-    /// Complexity: O(log N) probe.
-    pub(crate) fn name_of_lineage(
-        &self,
-        lineage: LineageId,
-        scope: &NamingReadScope,
-    ) -> Option<PersistentNameKey> {
-        self.lineage_names.get_in(&lineage, scope).copied()
-    }
-
     /// The entry of `key`, borrowed for `scope`.
     ///
     /// Complexity: O(log N) probe and at most one page fault.
@@ -298,6 +310,7 @@ impl PersistentNameBranchIndex {
                         .map_or(batch.commit, |e| e.min(batch.commit)),
                 );
                 self.head = Some(batch.commit);
+                self.touched.record(batch.commit, journal.into_touched());
                 Ok(())
             }
             Err(denial) => {

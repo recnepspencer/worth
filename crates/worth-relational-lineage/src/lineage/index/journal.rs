@@ -19,6 +19,7 @@ use worth_relational_contracts::internal_port::lineage::data::name_resolution::P
 use worth_relational_contracts::internal_port::lineage::data::naming::PersistentNameIdentity;
 
 use super::member_groups::MemberTenures;
+use super::touched_rows::TouchedRows;
 use super::{HolderEpochs, LineageHolder, NameEntry, PersistentNameBranchIndex};
 use crate::lineage::tiered::TieredMap;
 
@@ -201,6 +202,20 @@ impl IngestionJournal {
     ) {
         if self.in_place_holders.contains(&holder) {
             self.holder_ended.push((holder, key, prior_ended_at));
+        }
+    }
+
+    /// The commit-keyed rows the ingested batch wrote.
+    pub(super) fn into_touched(self) -> TouchedRows {
+        let single_schemes = self.saved_tenures.into_iter().map(|(member, _)| member);
+        TouchedRows {
+            names: self.saved_names.into_iter().collect(),
+            holders: self.saved_holders.into_iter().collect(),
+            members: self
+                .saved_member_deltas
+                .into_iter()
+                .chain(single_schemes)
+                .collect(),
         }
     }
 

@@ -1,9 +1,9 @@
 import PersistentNaming.TimeM
 
 -- Production Rust this model mirrors (`python3 specs/proof_mirror_check.py`):
--- proof-mirror: crates/worth-relational-lineage/src/runtime/state/subsystems/lineage/name_indexes.rs:147-180 sha256:124b9d4e0fdf34ab4a009bbfcc74b464f2e6d92b2050b72a1e7f396355629a07
--- proof-mirror: crates/worth-relational-lineage/src/runtime/state/subsystems/lineage/naming_rebuild.rs:57-84 sha256:d9e62c0d572e07d41f4e24110a976d27149e76a7322429abef1f0c8283bf5a50
--- proof-mirror: crates/worth-relational-lineage/src/runtime/state/subsystems/lineage/state.rs:27-27 sha256:7d73c54afb0ba858c6ac38747a1ea187bc0d874c356850b0a2cc049567a2af16
+-- proof-mirror: crates/worth-relational-lineage/src/runtime/state/subsystems/lineage/name_indexes.rs:147-180 sha256:208fbedc8d4a5235ac41de62e1aa31f59df1f17b0a774a61e7d11e80506a6bc2
+-- proof-mirror: crates/worth-relational-lineage/src/runtime/state/subsystems/lineage/naming_rebuild.rs:56-82 sha256:fdeda8363711c0951a945ee4009cc47f253a5dee523fe4bbbf8a70897b33fe27
+-- proof-mirror: crates/worth-relational-lineage/src/runtime/state/subsystems/lineage/state.rs:27-27 sha256:c8c35e6cb7eeda3f945d4d1db42838ed08f90bbb1c2675601de154318d276d6a
 
 /-!
 # Forks inheriting a commit: the walk (public #461)
@@ -21,7 +21,7 @@ abbrev ByCutoff := List (Nat × List Nat)
 /-- `fork_children`: each branch's rows, `[]` for a branch without forks. -/
 abbrev Forks := Nat → ByCutoff
 
-/-- The rows `by_cutoff.range(c..)` yields. -/
+/-- The rows `by_cutoff.iter_from(c)` yields. -/
 def inheriting (c : Nat) (l : ByCutoff) : ByCutoff := l.filter fun e => decide (c ≤ e.1)
 
 /-- The walk: stack of `(branch, inherited bound)`, marked forks, popped
@@ -43,7 +43,7 @@ def visitChildren (bound : Nat) : List Nat → Walk → Walk
        else { w with stack := (x, bound) :: w.stack, marked := x :: w.marked,
                      scan := w.scan + 1 })
 
-/-- `for (fork_commit, children) in by_cutoff.range(c..)`: one step a row. -/
+/-- `for (fork_commit, children) in by_cutoff.iter_from(c)`: one step a row. -/
 def visitRange (c p ib : Nat) : ByCutoff → Walk → Walk
   | [], w => w
   | (fc, xs) :: rest, w =>

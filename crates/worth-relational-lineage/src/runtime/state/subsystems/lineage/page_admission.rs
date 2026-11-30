@@ -177,7 +177,6 @@ impl super::LineageState {
         crate::contracts::storage::data::storage_unavailable::RelationalStorageUnavailableCause,
     > {
         use crate::contracts::storage::data::storage_unavailable::RelationalStorageUnavailableCause as Cause;
-        let mut fresh = 0;
         for (event, publication_commit_id) in rows.clone() {
             if let Some(position) = self.published_event_positions.get(&event.event_id()) {
                 let existing = &self.published_events[*position];
@@ -186,17 +185,9 @@ impl super::LineageState {
                 {
                     return Err(Cause::Damaged);
                 }
-            } else {
-                fresh += 1;
             }
         }
-        self.published_events
-            .try_reserve(fresh)
-            .map_err(|_| Cause::MemoryExhausted)?;
-        let prior_max_event_id = self
-            .published_event_positions
-            .last_key_value()
-            .map(|(&id, _)| id);
+        let prior_max_event_id = self.published_event_positions.last().map(|(id, _)| *id);
         let mut in_order_positions = Vec::new();
         for (event, publication_commit_id) in rows {
             if !self

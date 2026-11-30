@@ -19,11 +19,11 @@ use crate::lineage::naming_pages::builder::seal_pages;
 use crate::lineage::naming_pages::store::ColdNamingStore;
 use crate::lineage::naming_pages::tables::{branch_key_digest, row_key, GROUP_LOG};
 use crate::lineage::naming_pages::{
-    BranchNamingRoot, CheckpointNamingState, GroupStateHeader, NameIndexHeader,
-    SchemeHeader,
+    BranchNamingRoot, CheckpointNamingState, GroupStateHeader, NameIndexHeader, SchemeHeader,
 };
-use crate::lineage::tiered::{NamingBaseLink, PinnedNamingStore};
+use crate::lineage::tiered::{CowMap, NamingBaseLink, PinnedNamingStore};
 
+use super::branch_tables::BranchTable;
 use super::group_states::PublishedGroupLineage;
 use super::name_indexes::BranchNameIndex;
 use super::LineageSubsystem;
@@ -36,6 +36,8 @@ mod delta;
 mod diff;
 #[path = "naming_capture_forest.rs"]
 mod forest;
+#[path = "naming_capture_historical.rs"]
+mod historical;
 
 pub(super) struct FrozenBranch {
     pub(super) index: Option<BranchNameIndex>,
@@ -134,14 +136,13 @@ impl FrozenBranch {
 
     fn delta_len(&self) -> usize {
         (match &self.index {
-                Some(BranchNameIndex::Current(i)) => i.delta_len(),
-                _ => 0,
-            })
-            + self
-                .groups
-                .as_ref()
-                .and_then(|s| s.as_ref().ok())
-                .map_or(0, |g| g.delta_len())
+            Some(BranchNameIndex::Current(i)) => i.delta_len(),
+            _ => 0,
+        }) + self
+            .groups
+            .as_ref()
+            .and_then(|s| s.as_ref().ok())
+            .map_or(0, |g| g.delta_len())
     }
 
     fn encoded_changes(&self) -> Vec<(Vec<u8>, Option<Vec<u8>>)> {
@@ -181,9 +182,9 @@ impl FrozenBranch {
 /// from underneath this capture before sealing finishes.
 pub struct FrozenLineageNaming {
     branches: BTreeMap<BranchId, FrozenBranch>,
-    branch_forks: BTreeMap<BranchId, (BranchId, CommitId)>,
+    branch_forks: CowMap<BranchId, (BranchId, CommitId)>,
     branch_generations: BTreeMap<BranchId, u64>,
-    group_log: Vec<PublishedGroupLineage>,
+    group_log: im::Vector<PublishedGroupLineage>,
     cold: Option<PinnedNamingStore>,
 }
 
@@ -201,36 +202,26 @@ impl LineageSubsystem {
     /// Freezes every branch's naming state for capture, preserving each
     /// component's exact actual cold base without falling back to global state.
     ///
-    /// Complexity: O(branches + schemes + resident group records).
+    /// Complexity: O(branches + schemes).
     pub fn freeze_naming(&self) -> FrozenLineageNaming {
         let state = self.state.read();
         let mut ids: BTreeSet<BranchId> = state.name_indexes.by_branch.keys().cloned().collect();
         ids.extend(state.group_states.by_branch.keys().cloned());
-        let branches: BTreeMap<BranchId, FrozenBranch> =
-            ids.into_iter()
-                .map(|branch| {
-                    let frozen =
-                        FrozenBranch {
-                            index: state.name_indexes.by_branch.get(&branch).map(
-                                |index| match index {
-                                    BranchNameIndex::Current(index) => BranchNameIndex::Current(
-                                        index.fork_to(branch.clone(), index.base().cloned()),
-                                    ),
-                                    BranchNameIndex::Unavailable(denial) => {
-                                        BranchNameIndex::Unavailable(denial.clone())
-                                    }
-                                },
-                            ),
-                            groups: state.group_states.by_branch.get(&branch).map(|groups| {
-                                match groups {
-                                    Ok(groups) => Ok(groups.fork(groups.base().cloned())),
-                                    Err(denial) => Err(denial.clone()),
-                                }
-                            }),
-                        };
-                    (branch, frozen)
-                })
-                .collect();
+        let branches: BTreeMap<BranchId, FrozenBranch> = ids
+            .into_iter()
+            .map(|branch| {
+                let index = state.name_indexes.by_branch.get(&branch);
+                let groups = state.group_states.by_branch.get(&branch);
+                let frozen = FrozenBranch {
+                    index: index.map(BranchTable::separate),
+                    groups: groups.map(|groups| match groups {
+                        Ok(groups) => Ok(groups.settled()),
+                        Err(denial) => Err(denial.clone()),
+                    }),
+                };
+                (branch, frozen)
+            })
+            .collect();
         let branch_generations = branches
             .keys()
             .map(|branch| {
@@ -284,7 +275,10 @@ impl FrozenLineageNaming {
         sink: &mut dyn ChunkMemberSink,
     ) -> Result<(CheckpointNamingState, usize), Cause> {
         let all_branches: BTreeSet<BranchId> = committed_branches.iter().cloned().collect();
-        let (roots, retired_forks, visited) = delta::seal_all_branches(self, &all_branches, sink)?;
+        let written = self.historical_forks_written_out()?;
+        let sealed = written.as_ref().unwrap_or(self);
+        let (roots, retired_forks, visited) =
+            delta::seal_all_branches(sealed, &all_branches, sink)?;
         let (group_log, group_log_through) = self.seal_group_log(sink)?;
         Ok((
             CheckpointNamingState {

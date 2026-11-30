@@ -24,48 +24,10 @@ use crate::contracts::storage::data::storage_unavailable::RelationalStorageUnava
 use crate::lineage::naming_pages::tables;
 use crate::lineage::tiered::{NamingBaseLink, TieredMap};
 
+use super::denial::GroupStateDenial;
 use super::group_rows::{GroupMemberKey, GroupOwnerRow};
+use super::undo_log::GroupUndoLog;
 use super::CommittedGroupTransition;
-
-/// Why a committed group transition cannot apply to a branch's group state.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum GroupStateDenial {
-    /// One commit carries two transitions for one scheme.
-    DuplicateScheme { scheme_id: String },
-    /// The transition's continuity rule differs from the scheme's history.
-    RuleChanged { scheme_id: String },
-    /// The named group is not in the posture the transition requires.
-    GroupPosture {
-        scheme_id: String,
-        group: AggregateIdentity,
-        detail: &'static str,
-    },
-    /// A next-state group has no members.
-    EmptyGroup {
-        scheme_id: String,
-        group: AggregateIdentity,
-    },
-    /// One member would belong to two live groups of the scheme.
-    MemberOverlap {
-        scheme_id: String,
-        member: CanonicalGroupMemberIdentity,
-    },
-    /// The lineage events disagree with the transition's own outcome.
-    EventMismatch {
-        scheme_id: String,
-        detail: &'static str,
-    },
-    /// A cold group page the state needed is missing or damaged.
-    StorageUnavailable(Cause),
-    /// The reopened checkpoint recorded this branch's group state unavailable.
-    CheckpointedUnavailable,
-}
-
-impl From<Cause> for GroupStateDenial {
-    fn from(cause: Cause) -> Self {
-        Self::StorageUnavailable(cause)
-    }
-}
 
 pub(crate) type SchemeKey<T> = (String, T);
 
@@ -189,13 +151,26 @@ impl SchemeGroups {
 ///
 /// Deliberately not `Clone`: head reads borrow the maintained state and forks
 /// share tables copy-on-write through [`Self::fork`].
-#[derive(Debug, Default, Eq, PartialEq)]
+#[derive(Debug, Default)]
 pub struct BranchGroupState {
     pub(super) schemes: BTreeMap<String, SchemeGroups>,
     pub(super) earliest_commit: Option<CommitId>,
     pub(super) latest_commit: Option<CommitId>,
     pub(super) base: Option<NamingBaseLink>,
+    /// The rows recent commits replaced; derived, so never compared.
+    pub(super) undo: GroupUndoLog,
 }
+
+impl PartialEq for BranchGroupState {
+    fn eq(&self, other: &Self) -> bool {
+        self.schemes == other.schemes
+            && self.earliest_commit == other.earliest_commit
+            && self.latest_commit == other.latest_commit
+            && self.base == other.base
+    }
+}
+
+impl Eq for BranchGroupState {}
 
 impl BranchGroupState {
     /// The state a checkpoint recorded: scheme headers resident, tables cold.
@@ -213,6 +188,7 @@ impl BranchGroupState {
             earliest_commit,
             latest_commit,
             base,
+            undo: GroupUndoLog::starting_after(latest_commit),
         }
     }
 
@@ -230,7 +206,10 @@ impl BranchGroupState {
     ///
     /// Complexity: O(schemes).
     pub(crate) fn fork(&self, base: Option<NamingBaseLink>) -> Self {
-        self.fork_subset(self.schemes.keys().map(String::as_str), base)
+        Self {
+            undo: self.undo.clone(),
+            ..self.fork_subset(self.schemes.keys().map(String::as_str), base)
+        }
     }
 
     /// Like [`Self::fork`], retaining only the schemes named by `keep` while
@@ -256,6 +235,7 @@ impl BranchGroupState {
             earliest_commit: self.earliest_commit,
             latest_commit: self.latest_commit,
             base,
+            undo: GroupUndoLog::starting_after(self.latest_commit),
         }
     }
 
@@ -265,6 +245,7 @@ impl BranchGroupState {
             groups.rebind_clean(base.clone());
         }
         self.base = Some(base);
+        self.restart_undo_log();
     }
 
     /// Rebinds all existing cold bases onto `source` (and optional `checkpointed_root`).
@@ -278,6 +259,10 @@ impl BranchGroupState {
         }
         for groups in self.schemes.values_mut() {
             groups.rebind_source(source, root);
+        }
+        // Rows the log found in the base sat in the one just replaced.
+        if self.reads_cold_base() {
+            self.restart_undo_log();
         }
     }
 
@@ -353,8 +338,11 @@ impl BranchGroupState {
         transitions: &[CommittedGroupTransition],
     ) -> Result<(), GroupStateDenial> {
         self.verify(transitions)?;
+        let mut undo = Vec::with_capacity(transitions.len());
         for committed in transitions {
-            self.schemes
+            let began = !self.schemes.contains_key(committed.scheme_id());
+            let groups = self
+                .schemes
                 .entry(committed.scheme_id().to_owned())
                 .or_insert_with(|| {
                     SchemeGroups::over(
@@ -362,33 +350,14 @@ impl BranchGroupState {
                         committed.scheme.rule(),
                         None,
                     )
-                })
-                .install(committed)?;
+                });
+            undo.push(groups.install_recording(committed, began)?);
         }
         if !transitions.is_empty() {
             self.earliest_commit = Some(self.earliest_commit.map_or(commit, |at| at.min(commit)));
             self.latest_commit = Some(self.latest_commit.map_or(commit, |at| at.max(commit)));
+            self.undo.record(commit, undo);
         }
         Ok(())
-    }
-}
-
-/// A branch's group state as of one commit: the maintained state itself
-/// when no later group lineage applies to it, else one rebuilt for that
-/// historical commit.
-#[derive(Debug)]
-pub enum GroupStateAt<'state> {
-    Head(&'state BranchGroupState),
-    Rebuilt(BranchGroupState),
-}
-
-impl std::ops::Deref for GroupStateAt<'_> {
-    type Target = BranchGroupState;
-
-    fn deref(&self) -> &BranchGroupState {
-        match self {
-            Self::Head(state) => state,
-            Self::Rebuilt(state) => state,
-        }
     }
 }

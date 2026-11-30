@@ -1,7 +1,7 @@
 import CanonicalGroupDelta.TimeM
 
 -- Production Rust this model mirrors (`python3 specs/proof_mirror_check.py`):
--- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/group_read.rs:199-233 sha256:81f6bb8bdcce3fb4a458edc0a086f0d5b98b293bb509929cb8bd82555b5ecef5
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/group_read.rs:200-234 sha256:81f6bb8bdcce3fb4a458edc0a086f0d5b98b293bb509929cb8bd82555b5ecef5
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/group_install.rs:43-67 sha256:b6b90c65dc5d924f90be8ed90d42b8745e6cb4b6afd3880315e624e4c35de8a9
 -- proof-mirror: crates/worth-relational-mutation/src/aggregate_identity/transition/group/delta/naming.rs:166-211 sha256:51e2e866637caeb04a4143a23ed7bd1cf9b66f7264180ce9a51da2266e9f0443
 -- proof-mirror: crates/worth-relational-mutation/src/aggregate_identity/transition/group/delta/scope.rs:226-283 sha256:4c643e6399b100b4d4a25f045228ed2ddfcd63cb139d8c8dbf7178e82ca33692

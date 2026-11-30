@@ -17,6 +17,7 @@ use std::sync::Arc;
 use crate::contracts::history::data::coordinates::{BranchId, CommitId};
 use crate::lineage::groups::{BranchGroupState, CommittedGroupTransition, GroupStateDenial};
 
+use super::branch_tables::{BranchTable, BranchTables};
 use super::recovery_token::FullLineageRecoveryToken;
 use super::LineageState;
 
@@ -28,31 +29,31 @@ pub(super) struct PublishedGroupLineage {
     pub(super) transitions: Arc<[CommittedGroupTransition]>,
 }
 
+impl BranchTable for Result<BranchGroupState, GroupStateDenial> {
+    fn separate(&self) -> Self {
+        match self {
+            Ok(state) => Ok(state.fork(state.base().cloned())),
+            Err(denial) => Err(denial.clone()),
+        }
+    }
+}
+
 /// Every branch's derived group state, or the refusal that stopped it.
 ///
 /// Deliberately not `Clone`: [`Self::fork_all`] shares tables copy-on-write.
 #[derive(Debug, Default)]
 pub(crate) struct BranchGroupStates {
-    pub(super) by_branch: BTreeMap<BranchId, Result<BranchGroupState, GroupStateDenial>>,
+    pub(super) by_branch: BranchTables<Result<BranchGroupState, GroupStateDenial>>,
 }
 
 impl BranchGroupStates {
     /// Every state for a forked runtime, preserving each branch's own cold base.
     ///
-    /// Complexity: O(branches * schemes).
+    /// Complexity: O(1).
     pub(super) fn fork_all(&self) -> Self {
-        let by_branch = self
-            .by_branch
-            .iter()
-            .map(|(branch, state)| {
-                let state = match state {
-                    Ok(state) => Ok(state.fork(state.base().cloned())),
-                    Err(denial) => Err(denial.clone()),
-                };
-                (branch.clone(), state)
-            })
-            .collect();
-        Self { by_branch }
+        Self {
+            by_branch: self.by_branch.shared(),
+        }
     }
 }
 
@@ -72,7 +73,7 @@ impl LineageState {
             return;
         }
         self.bump_branch_generation(branch);
-        if !self.group_states.by_branch.contains_key(branch) {
+        if self.group_states.by_branch.get(branch).is_none() {
             self.group_states
                 .by_branch
                 .insert(branch.clone(), Ok(BranchGroupState::empty_over(None)));
@@ -83,11 +84,12 @@ impl LineageState {
         {
             *slot = Err(denial);
         }
-        self.published_group_lineage.push(PublishedGroupLineage {
-            branch: branch.clone(),
-            commit,
-            transitions: transitions.into(),
-        });
+        self.published_group_lineage
+            .push_back(PublishedGroupLineage {
+                branch: branch.clone(),
+                commit,
+                transitions: transitions.into(),
+            });
     }
 
     /// Replaces the published group lineage with canonical recovered records
@@ -123,7 +125,7 @@ impl LineageState {
             .expect("full_history checked present above");
         self.rebuild_group_states(&full);
         self.full_history = Some(full);
-        for (branch, state) in &self.group_states.by_branch {
+        for (branch, state) in self.group_states.by_branch.iter() {
             if let Err(denial) = state {
                 return Err((branch.clone(), denial.clone()));
             }
@@ -151,37 +153,28 @@ impl LineageState {
         branch: &BranchId,
         commit: CommitId,
     ) -> Option<&PublishedGroupLineage> {
-        let start = self
-            .published_group_lineage
-            .partition_point(|record| record.commit < commit);
-        self.published_group_lineage[start..]
-            .iter()
+        let start = self.group_lineage_before(commit);
+        (start..self.published_group_lineage.len())
+            .map(|position| &self.published_group_lineage[position])
             .take_while(|record| record.commit == commit)
             .find(|record| &record.branch == branch)
     }
 
     /// Starts `target`'s group state from `source`'s at `fork_commit`,
-    /// preserving `source`'s own actual cold base when shared unchanged.
+    /// preserving `source`'s own actual cold base.
     pub(super) fn fork_group_state(
         &mut self,
         target: &BranchId,
         source: &BranchId,
         fork_commit: CommitId,
     ) {
-        let inherited = match (
-            self.group_states.by_branch.get(source),
-            self.full_history.as_ref(),
-        ) {
-            (None, _) => return,
-            (Some(Ok(state)), _) if state.latest_commit().is_none_or(|at| at <= fork_commit) => {
-                let link = state.base().map(|base| base.forked(target.clone()));
-                Ok(state.fork(link))
+        let inherited = match self.group_states.by_branch.get(source) {
+            None => return,
+            Some(Err(denial)) => Err(denial.clone()),
+            Some(Ok(groups)) => {
+                let link = groups.base().map(|base| base.forked(target.clone()));
+                self.fork_groups_at(groups, source, fork_commit, link)
             }
-            (Some(Err(denial)), _) => Err(denial.clone()),
-            (Some(Ok(_)), Some(full)) => {
-                self.rebuild_branch_group_state(full, target, CommitId(u64::MAX))
-            }
-            (Some(Ok(_)), None) => self.rebuild_historical_group_state(source, fork_commit),
         };
         self.group_states
             .by_branch
@@ -224,10 +217,8 @@ impl LineageState {
     ) -> Result<BranchGroupState, GroupStateDenial> {
         let bounds: BTreeMap<_, _> = self.ancestry(branch, cutoff).into_iter().collect();
         let mut state = BranchGroupState::default();
-        let through = self
-            .published_group_lineage
-            .partition_point(|record| record.commit <= cutoff);
-        for record in &self.published_group_lineage[..through] {
+        let records = self.published_group_lineage.iter();
+        for record in records.take_while(|record| record.commit <= cutoff) {
             if bounds
                 .get(&record.branch)
                 .is_some_and(|bound| record.commit <= *bound)
@@ -236,6 +227,16 @@ impl LineageState {
             }
         }
         Ok(state)
+    }
+
+    /// How many resident records precede `commit`.
+    fn group_lineage_before(&self, commit: CommitId) -> usize {
+        self.published_group_lineage
+            .binary_search_by(|record| match record.commit < commit {
+                true => std::cmp::Ordering::Less,
+                false => std::cmp::Ordering::Greater,
+            })
+            .unwrap_or_else(|start| start)
     }
 
     /// Published group lineage records of `branch` through `bound`.

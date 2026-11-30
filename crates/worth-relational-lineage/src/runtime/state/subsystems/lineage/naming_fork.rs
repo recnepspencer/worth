@@ -1,13 +1,14 @@
 //! Prepared cold-safe fork ancestry staging and installation.
 //!
-//! Historical forks reconstruct any required truncated index, naming basis,
-//! and group state before durable fork publication—whether the source is cold
-//! or still holds full resident history (so a concurrent checkpoint ACK
-//! clearing `full_history` mid-fork can never force post-durable cold reads).
+//! Historical forks stage their index and group state before durable fork
+//! publication, whether the source is cold or still holds full resident history
+//! (so a concurrent checkpoint ACK clearing `full_history` mid-fork can never
+//! force post-durable cold reads).
 
 use crate::contracts::history::data::coordinates::{BranchId, CommitId};
 use crate::lineage::groups::{BranchGroupState, GroupStateDenial};
 use crate::lineage::index::PersistentNameBranchIndex;
+use crate::lineage::tiered::NamingBaseLink;
 
 use super::name_indexes::BranchNameIndex;
 use super::naming_basis::NamingBasisUnavailable;
@@ -19,6 +20,7 @@ pub struct PreparedForkLineage {
     target: BranchId,
     source: BranchId,
     fork_commit_id: CommitId,
+    cold_base_moves: u64,
     group_state: Option<BranchGroupState>,
     name_index: Option<PersistentNameBranchIndex>,
 }
@@ -52,6 +54,7 @@ impl LineageState {
             target,
             source,
             fork_commit_id,
+            cold_base_moves: self.cold_base_moves,
             group_state: None,
             name_index: None,
         };
@@ -59,30 +62,39 @@ impl LineageState {
             self.name_indexes.by_branch.get(&prepared.source)
             && index.head().is_some_and(|head| head > fork_commit_id)
         {
-            let truncated = index
-                .truncate_at(prepared.target.clone(), fork_commit_id)
+            let fork = index
+                .fork_at(prepared.target.clone(), fork_commit_id)
                 .map_err(|denial| NamingBasisUnavailable::from(&denial))?;
-            prepared.name_index = Some(truncated);
+            prepared.name_index = Some(fork);
         }
         if let Some(Ok(groups)) = self.group_states.by_branch.get(&prepared.source)
             && groups.latest_commit().is_some_and(|at| at > fork_commit_id)
         {
-            let rebuilt = match self.full_history.as_ref() {
-                Some(full) => {
-                    self.rebuild_branch_group_state(full, &prepared.source, fork_commit_id)
-                }
-                None => self.rebuild_historical_group_state(&prepared.source, fork_commit_id),
-            }
-            .and_then(|rebuilt| {
-                let link = groups.base().map(|b| b.forked(prepared.target.clone()));
-                rebuilt
-                    .rebase_over(groups, link)
-                    .map_err(GroupStateDenial::StorageUnavailable)
-            })
-            .map_err(map_group_denial)?;
-            prepared.group_state = Some(rebuilt);
+            let link = groups
+                .base()
+                .map(|base| base.forked(prepared.target.clone()));
+            let fork = self
+                .fork_groups_at(groups, &prepared.source, fork_commit_id, link)
+                .map_err(map_group_denial)?;
+            prepared.group_state = Some(fork);
         }
         Ok(prepared)
+    }
+
+    /// `source`'s `groups` forked over `link` as of `fork_commit`. Only a commit
+    /// older than the last checkpoint replays group lineage.
+    pub(super) fn fork_groups_at(
+        &self,
+        groups: &BranchGroupState,
+        source: &BranchId,
+        fork_commit: CommitId,
+        link: Option<NamingBaseLink>,
+    ) -> Result<BranchGroupState, GroupStateDenial> {
+        if let Some(fork) = groups.fork_at(fork_commit, link.clone())? {
+            return Ok(fork);
+        }
+        let replayed = self.rebuild_historical_group_state(source, fork_commit)?;
+        Ok(replayed.rebase_over(groups, link)?)
     }
 
     /// Installs a fork prepared by [`Self::prepare_fork_ancestry`] after durable
@@ -92,13 +104,19 @@ impl LineageState {
             target,
             source,
             fork_commit_id,
+            cold_base_moves,
             group_state,
             name_index,
         } = prepared;
         self.record_fork_ancestry_metadata(target.clone(), source.clone(), fork_commit_id);
         self.bump_branch_generation(&target);
         match group_state {
-            Some(groups) => {
+            Some(mut groups) => {
+                // A checkpoint acknowledged since preparation moved the base
+                // beneath the undo log the fork inherited.
+                if cold_base_moves != self.cold_base_moves {
+                    groups.restart_undo_log();
+                }
                 self.group_states
                     .by_branch
                     .insert(target.clone(), Ok(groups));
@@ -126,11 +144,11 @@ impl LineageState {
             target,
             source,
             fork_commit_id,
+            cold_base_moves: self.cold_base_moves,
             group_state: None,
             name_index: None,
         });
     }
-
 }
 
 #[cfg(test)]
@@ -233,10 +251,7 @@ mod tests {
         let prepared = state
             .prepare_fork_ancestry(child.clone(), main, CommitId(2))
             .unwrap();
-        assert!(
-            prepared.name_index.is_some()
-                && prepared.group_state.is_some()
-        );
+        assert!(prepared.name_index.is_some() && prepared.group_state.is_some());
         state.full_history = None;
         state.cold_naming = None;
         state.published_group_lineage.clear();

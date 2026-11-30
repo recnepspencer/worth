@@ -1,20 +1,21 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use crate::contracts::history::data::coordinates::BranchId;
 use crate::contracts::identity::data::primitives::LineageId;
 use crate::contracts::identity::data::record_ids::EntityId;
 use crate::contracts::lineage::data::events::LineageEventRecord;
 use crate::contracts::lineage::data::graph::LineageNode;
+use crate::lineage::tiered::CowMap;
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct LineageResolutionIndexes {
     /// Every lineage each entity was bound to across restore epochs.
-    entity_lineages: BTreeMap<EntityId, BTreeSet<LineageId>>,
-    branch_event_positions: BTreeMap<BranchId, Vec<usize>>,
-    branch_source_event_positions: BTreeMap<BranchId, BTreeMap<LineageId, Vec<usize>>>,
-    branch_lineage_event_positions: BTreeMap<BranchId, BTreeMap<LineageId, Vec<usize>>>,
-    source_event_branches: BTreeMap<LineageId, BTreeSet<BranchId>>,
-    lineage_event_branches: BTreeMap<LineageId, BTreeSet<BranchId>>,
+    entity_lineages: CowMap<EntityId, BTreeSet<LineageId>>,
+    branch_event_positions: CowMap<BranchId, im::Vector<usize>>,
+    branch_source_event_positions: CowMap<BranchId, CowMap<LineageId, Vec<usize>>>,
+    branch_lineage_event_positions: CowMap<BranchId, CowMap<LineageId, Vec<usize>>>,
+    source_event_branches: CowMap<LineageId, BTreeSet<BranchId>>,
+    lineage_event_branches: CowMap<LineageId, BTreeSet<BranchId>>,
 }
 
 impl LineageResolutionIndexes {
@@ -23,39 +24,30 @@ impl LineageResolutionIndexes {
     /// order, so the set never depends on admission order.
     pub(super) fn record_node(&mut self, node: &LineageNode) {
         self.entity_lineages
-            .entry(node.entity_id())
-            .or_default()
+            .get_or_default(&node.entity_id())
             .insert(node.lineage_id());
     }
 
     pub(super) fn append_event(&mut self, position: usize, event: &LineageEventRecord) {
         self.branch_event_positions
-            .entry(event.branch_id().clone())
-            .or_default()
-            .push(position);
+            .get_or_default(event.branch_id())
+            .push_back(position);
         let source_positions = self
             .branch_source_event_positions
-            .entry(event.branch_id().clone())
-            .or_default();
+            .get_or_default(event.branch_id());
         for source in event.sources() {
-            source_positions.entry(*source).or_default().push(position);
+            source_positions.get_or_default(source).push(position);
             self.source_event_branches
-                .entry(*source)
-                .or_default()
+                .get_or_default(source)
                 .insert(event.branch_id().clone());
         }
         let lineage_positions = self
             .branch_lineage_event_positions
-            .entry(event.branch_id().clone())
-            .or_default();
+            .get_or_default(event.branch_id());
         for lineage_id in event.sources().iter().chain(event.targets()) {
-            lineage_positions
-                .entry(*lineage_id)
-                .or_default()
-                .push(position);
+            lineage_positions.get_or_default(lineage_id).push(position);
             self.lineage_event_branches
-                .entry(*lineage_id)
-                .or_default()
+                .get_or_default(lineage_id)
                 .insert(event.branch_id().clone());
         }
     }
@@ -75,11 +67,19 @@ impl LineageResolutionIndexes {
         }
     }
 
-    pub(super) fn branch_event_positions(&self, branch_id: &BranchId) -> &[usize] {
+    pub(super) fn has_branch_events(&self, branch_id: &BranchId) -> bool {
+        self.branch_event_positions.contains_key(branch_id)
+    }
+
+    pub(super) fn branch_event_positions(
+        &self,
+        branch_id: &BranchId,
+    ) -> impl Iterator<Item = usize> + use<'_> {
         self.branch_event_positions
             .get(branch_id)
-            .map(Vec::as_slice)
-            .unwrap_or_default()
+            .into_iter()
+            .flatten()
+            .copied()
     }
 
     pub(super) fn branch_event_positions_for_sources(

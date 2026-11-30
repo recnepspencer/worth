@@ -9,6 +9,7 @@
 
 pub mod branch_state;
 pub mod committed;
+mod denial;
 mod group_diff;
 mod group_install;
 pub mod group_read;
@@ -18,7 +19,11 @@ mod group_verify;
 mod kept_delta_conformance_trace;
 #[cfg(test)]
 mod kept_delta_installation;
+mod state_at;
+mod undo_log;
 
-pub use branch_state::{BranchGroupState, GroupStateAt, GroupStateDenial, SchemeGroups};
+pub use branch_state::{BranchGroupState, SchemeGroups};
 pub use committed::{CommittedGroupTransition, GroupTransitionKind};
+pub use denial::GroupStateDenial;
 pub use group_read::{GroupStateRead, SchemeGroupsRead};
+pub use state_at::GroupStateAt;

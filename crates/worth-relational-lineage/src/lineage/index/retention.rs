@@ -219,6 +219,7 @@ impl PersistentNameBranchIndex {
                 Some(compacted) => self.member_groups.insert(member, compacted),
             }
         }
+        self.touched.forget_through(floor);
         self.retention_floor = Some(floor);
         Ok(())
     }

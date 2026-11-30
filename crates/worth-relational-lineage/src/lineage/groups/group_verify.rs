@@ -15,7 +15,8 @@ use crate::contracts::aggregate_identity::transition::group::delta::{
 use crate::contracts::aggregate_identity::transition::group::model::AggregateGroupOrigin;
 use crate::contracts::aggregate_identity::transition::group::model::CanonicalGroupMemberIdentity;
 
-use super::branch_state::{GroupStateDenial, SchemeGroups};
+use super::branch_state::SchemeGroups;
+use super::denial::GroupStateDenial;
 use super::group_rows::GroupMemberKey;
 use super::{CommittedGroupTransition, GroupTransitionKind};
 use crate::lineage::tiered::NamingReadScope;

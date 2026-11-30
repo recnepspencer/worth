@@ -3,7 +3,7 @@
 //! Derived from canonical lineage events installed in publication order; a
 //! refused batch marks that branch unavailable until canonical rebuild.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use crate::contracts::history::data::coordinates::{BranchId, CommitId};
 use crate::contracts::lineage::data::events::LineageEventRecord;
@@ -12,6 +12,7 @@ use crate::lineage::index::{
 };
 use crate::lineage::tiered::NamingReadScope;
 
+use super::branch_tables::{BranchTable, BranchTables};
 use super::group_states::PublishedGroupLineage;
 use super::naming_rebuild::named_holders;
 use super::recovery_token::FullLineageRecoveryToken;
@@ -25,12 +26,23 @@ pub(super) enum BranchNameIndex {
     Unavailable(PersistentNameIndexDenial),
 }
 
+impl BranchTable for BranchNameIndex {
+    fn separate(&self) -> Self {
+        match self {
+            Self::Current(index) => {
+                Self::Current(index.fork_to(index.branch_id().clone(), index.base().cloned()))
+            }
+            Self::Unavailable(denial) => Self::Unavailable(denial.clone()),
+        }
+    }
+}
+
 /// Every branch's derived name index.
 ///
 /// Deliberately not `Clone`: [`Self::fork_all`] shares tables copy-on-write.
 #[derive(Debug, Default)]
 pub(crate) struct BranchNameIndexes {
-    pub(super) by_branch: BTreeMap<BranchId, BranchNameIndex>,
+    pub(super) by_branch: BranchTables<BranchNameIndex>,
 }
 
 impl BranchNameIndexes {
@@ -53,24 +65,11 @@ impl BranchNameIndexes {
 
     /// Every index for a forked runtime, preserving each branch's own cold base.
     ///
-    /// Complexity: O(branches).
+    /// Complexity: O(1).
     pub(super) fn fork_all(&self) -> Self {
-        let by_branch = self
-            .by_branch
-            .iter()
-            .map(|(branch, index)| {
-                let index = match index {
-                    BranchNameIndex::Current(index) => BranchNameIndex::Current(
-                        index.fork_to(branch.clone(), index.base().cloned()),
-                    ),
-                    BranchNameIndex::Unavailable(denial) => {
-                        BranchNameIndex::Unavailable(denial.clone())
-                    }
-                };
-                (branch.clone(), index)
-            })
-            .collect();
-        Self { by_branch }
+        Self {
+            by_branch: self.by_branch.shared(),
+        }
     }
 
     /// Ingests one commit's events for `branch_id`, creating a pure-resident
@@ -78,16 +77,13 @@ impl BranchNameIndexes {
     ///
     /// Complexity: O(batch events), independent of retained names or commits.
     fn ingest(&mut self, branch_id: &BranchId, batch: &PersistentNameCommittedBatch) {
-        let slot = self.by_branch.entry(branch_id.clone()).or_insert_with(|| {
-            BranchNameIndex::Current(PersistentNameBranchIndex::over(
-                branch_id.clone(),
-                None,
-                None,
-                None,
-                None,
-            ))
-        });
-        if let BranchNameIndex::Current(index) = slot
+        if self.by_branch.get(branch_id).is_none() {
+            let empty = PersistentNameBranchIndex::new(branch_id.clone(), None);
+            self.by_branch
+                .insert(branch_id.clone(), BranchNameIndex::Current(empty));
+        }
+        if let Some(slot) = self.by_branch.get_mut(branch_id)
+            && let BranchNameIndex::Current(index) = slot
             && let Err(denial) = index.apply(batch)
         {
             *slot = BranchNameIndex::Unavailable(denial);
@@ -125,8 +121,12 @@ impl LineageState {
     /// their branch indexes.
     pub(super) fn ingest_installed_name_events(&mut self, from: usize, from_group: usize) {
         let mut name_indexes = std::mem::take(&mut self.name_indexes);
-        let groups: Vec<_> = self.published_group_lineage[from_group..].iter().collect();
-        let batches = self.name_batches(&self.published_events[from..], &groups);
+        let groups: Vec<_> = (from_group..self.published_group_lineage.len())
+            .map(|position| &self.published_group_lineage[position])
+            .collect();
+        let events =
+            (from..self.published_events.len()).map(|position| &self.published_events[position]);
+        let batches = self.name_batches(events, &groups);
         for (branch_id, batch) in &batches {
             self.bump_branch_generation(branch_id);
             name_indexes.ingest(branch_id, batch);
@@ -164,7 +164,7 @@ impl LineageState {
             let Some(by_cutoff) = self.fork_children.get(parent) else {
                 continue;
             };
-            for (&fork_commit, children) in by_cutoff.range(batch_commit..) {
+            for (&fork_commit, children) in by_cutoff.iter_from(&batch_commit) {
                 let bound = inherited_bound.min(fork_commit);
                 if bound < batch_commit {
                     continue;
@@ -197,56 +197,41 @@ impl LineageState {
         self.name_indexes = name_indexes;
     }
 
-    /// Starts `target`'s index from `source`'s at `fork_commit`, enforcing the
-    /// retention floor unconditionally before any fast path and preserving
-    /// `source`'s own actual cold base when shared unchanged.
+    /// Starts `target`'s index from `source`'s at `fork_commit`, sharing every
+    /// table and refusing a fork below the retention floor.
+    ///
+    /// Complexity: O(log branches), independent of names and history.
     pub(super) fn fork_name_index(
         &mut self,
         target: &BranchId,
         source: &BranchId,
         fork_commit: CommitId,
     ) {
-        let inherited = match (
-            self.name_indexes.by_branch.get(source),
-            self.full_history.as_ref(),
-        ) {
-            (Some(BranchNameIndex::Current(index)), _)
-                if index
-                    .retention_floor()
-                    .is_some_and(|floor| fork_commit < floor) =>
-            {
-                BranchNameIndex::Unavailable(PersistentNameIndexDenial::BasisPruned {
-                    basis: fork_commit,
-                    retention_floor: index.retention_floor().unwrap(),
-                })
-            }
-            (Some(BranchNameIndex::Current(index)), _)
-                if index.head().is_none_or(|head| head <= fork_commit) =>
-            {
-                let link = index.base().map(|base| base.forked(target.clone()));
-                BranchNameIndex::Current(index.fork_to(target.clone(), link))
-            }
-            (Some(BranchNameIndex::Unavailable(denial)), _) => {
-                BranchNameIndex::Unavailable(denial.clone())
-            }
-            (None, None) => BranchNameIndex::Current(PersistentNameBranchIndex::over(
-                target.clone(),
-                None,
-                None,
-                None,
-                None,
-            )),
-            (Some(BranchNameIndex::Current(index)), _) => {
-                match index.truncate_at(target.clone(), fork_commit) {
-                    Ok(truncated) => BranchNameIndex::Current(truncated),
+        let inherited = match self.name_indexes.by_branch.get(source) {
+            Some(BranchNameIndex::Current(index)) => {
+                match index.fork_at(target.clone(), fork_commit) {
+                    Ok(fork) => BranchNameIndex::Current(fork),
                     Err(denial) => BranchNameIndex::Unavailable(denial),
                 }
             }
-            (None, Some(full)) => self.rebuild_branch_name_index(full, target, CommitId(u64::MAX)),
+            Some(BranchNameIndex::Unavailable(denial)) => {
+                BranchNameIndex::Unavailable(denial.clone())
+            }
+            None => match self.full_history.as_ref() {
+                Some(full) if self.has_recorded_lineage(source) => {
+                    self.rebuild_branch_name_index(full, target, CommitId(u64::MAX))
+                }
+                _ => BranchNameIndex::Current(PersistentNameBranchIndex::new(target.clone(), None)),
+            },
         };
         self.name_indexes
             .by_branch
             .insert(target.clone(), inherited);
+    }
+
+    /// Whether `branch` has events of its own or a fork ancestry to rebuild from.
+    fn has_recorded_lineage(&self, branch: &BranchId) -> bool {
+        self.resolution_indexes.has_branch_events(branch) || self.branch_forks.contains_key(branch)
     }
 
     /// Rebuilds every branch index from the installed canonical events.
@@ -323,9 +308,9 @@ impl LineageState {
     }
 
     /// Groups consecutive events by branch and commit into committed batches.
-    fn name_batches(
+    fn name_batches<'event>(
         &self,
-        events: &[PublishedLineageEvent],
+        events: impl IntoIterator<Item = &'event PublishedLineageEvent>,
         groups: &[&PublishedGroupLineage],
     ) -> Vec<(BranchId, PersistentNameCommittedBatch)> {
         let mut batches: Vec<(BranchId, CommitId, Vec<LineageEventRecord>)> = Vec::new();

@@ -1,28 +1,28 @@
 import PersistentNaming.ForkChildren
 
 -- Production Rust this model mirrors (`python3 specs/proof_mirror_check.py`):
--- proof-mirror: crates/worth-relational-lineage/src/runtime/state/subsystems/lineage/name_indexes.rs:147-180 sha256:124b9d4e0fdf34ab4a009bbfcc74b464f2e6d92b2050b72a1e7f396355629a07
--- proof-mirror: crates/worth-relational-lineage/src/runtime/state/subsystems/lineage/naming_rebuild.rs:57-84 sha256:d9e62c0d572e07d41f4e24110a976d27149e76a7322429abef1f0c8283bf5a50
--- proof-mirror: crates/worth-relational-lineage/src/runtime/state/subsystems/lineage/state.rs:27-27 sha256:7d73c54afb0ba858c6ac38747a1ea187bc0d874c356850b0a2cc049567a2af16
+-- proof-mirror: crates/worth-relational-lineage/src/runtime/state/subsystems/lineage/name_indexes.rs:147-180 sha256:208fbedc8d4a5235ac41de62e1aa31f59df1f17b0a774a61e7d11e80506a6bc2
+-- proof-mirror: crates/worth-relational-lineage/src/runtime/state/subsystems/lineage/naming_rebuild.rs:56-82 sha256:fdeda8363711c0951a945ee4009cc47f253a5dee523fe4bbbf8a70897b33fe27
+-- proof-mirror: crates/worth-relational-lineage/src/runtime/state/subsystems/lineage/state.rs:27-27 sha256:c8c35e6cb7eeda3f945d4d1db42838ed08f90bbb1c2675601de154318d276d6a
 
 /-!
 # Forks inheriting a commit: result and step bound (public #461)
 
 Models `LineageState::forks_inheriting` of `crates/worth-relational-lineage/
 src/runtime/state/subsystems/lineage/name_indexes.rs` over the cutoff-indexed
-`fork_children` (`BTreeMap<BranchId, BTreeMap<CommitId, BTreeSet<BranchId>>>`
+`fork_children` (`CowMap<BranchId, CowMap<CommitId, BTreeSet<BranchId>>>`
 of `state.rs`, kept by `record_fork_ancestry_metadata` in `naming_rebuild.rs`
 with one row per forked branch and no empty sets). After a commit `c`, the
 walk finds every fork whose inherited history reaches `c`: from each
-committing branch it takes the rows `by_cutoff.range(c..)` and, for each
+committing branch it takes the rows `by_cutoff.iter_from(c)` and, for each
 child whose bound `min(inherited, cutoff)` still reaches `c`, marks it and
 walks it in turn.
 
 A branch's rows are `(cutoff, children)` pairs; `inheriting c` is the
-`range(c..)` the `BTreeMap` yields (a filter: the map is ordered, so it is
+`iter_from(c)` the `CowMap` yields (a filter: the map is ordered, so it is
 that ordered suffix). Steps are one per popped branch, the range seek charged
 `log₂ C + 1` for a branch with `C` cutoff rows (the design's cost model of
-one ordered `BTreeMap` descent, as `NameResolution` charges its probes), one
+one ordered `CowMap` descent, as `NameResolution` charges its probes), one
 per yielded row and one per visited child. The seeks are kept apart from the
 walk (`run`'s `TimeM` steps) so the walk can be compared exactly.
 

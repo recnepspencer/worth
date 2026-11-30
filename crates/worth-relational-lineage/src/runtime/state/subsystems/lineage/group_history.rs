@@ -1,7 +1,8 @@
 //! A branch's exact group state at a past commit, for history selection.
 //!
 //! When the maintained state has applied nothing after `commit`, it is borrowed
-//! in O(1) (`GroupStateAt::Head`). Otherwise it is replayed from published
+//! in O(1) (`GroupStateAt::Head`). For a commit since the last checkpoint, the
+//! rows changed after it are taken back. Otherwise it is replayed from published
 //! group lineage along the branch's fork ancestry: a full-history state replays
 //! its resident records through `commit`; a cold-backed state replays the
 //! selected checkpoint's paged group log (one page resident at a time) and then
@@ -18,8 +19,9 @@ use super::LineageState;
 
 impl LineageState {
     /// `branch`'s group state as of `commit`. Borrows the maintained state in
-    /// O(1) when it has applied nothing after `commit`; otherwise replays
-    /// canonical published group lineage through `commit`.
+    /// O(1) when it has applied nothing after `commit`; otherwise takes the
+    /// rows changed after `commit` back, or replays canonical published group
+    /// lineage through it.
     pub(crate) fn group_state_at(
         &self,
         branch: &BranchId,
@@ -29,6 +31,11 @@ impl LineageState {
             && state.latest_commit().is_none_or(|at| at <= commit)
         {
             return Ok(GroupStateAt::Head(state));
+        }
+        if let Some(Ok(state)) = self.group_states.by_branch.get(branch)
+            && let Some(past) = state.fork_at(commit, state.base().cloned())?
+        {
+            return Ok(GroupStateAt::Rebuilt(past));
         }
         self.rebuild_historical_group_state(branch, commit)
             .map(GroupStateAt::Rebuilt)
@@ -71,10 +78,8 @@ impl LineageState {
                 return Err(denial);
             }
         }
-        let tail_end = self
-            .published_group_lineage
-            .partition_point(|record| record.commit <= newest);
-        for record in &self.published_group_lineage[..tail_end] {
+        let records = self.published_group_lineage.iter();
+        for record in records.take_while(|record| record.commit <= newest) {
             if through.is_some_and(|through| record.commit <= through) {
                 continue;
             }

@@ -202,6 +202,7 @@ impl RelationalDurableColdSource for TestDurableMedium {
         locator: RelationalDurableMemberLocator,
         limit: u64,
     ) -> Result<Vec<u8>, Cause> {
+        self.record_member_read(locator);
         if let Some(cancellation) = self.member_cancellation.lock().unwrap().take() {
             cancellation.cancel();
         }

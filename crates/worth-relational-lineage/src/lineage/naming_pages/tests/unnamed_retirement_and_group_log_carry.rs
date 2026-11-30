@@ -87,7 +87,7 @@ fn retired_unnamed_lineage_not_resurrected_in_truncated_naming_basis() {
         )
         .unwrap();
     let basis_at = |idx: &PersistentNameBranchIndex, name: &str, c: u64| {
-        let child = idx.truncate_at(BranchId(name.into()), CommitId(c)).unwrap();
+        let child = idx.fork_at(BranchId(name.into()), CommitId(c)).unwrap();
         assert_eq!(child.head(), Some(CommitId(c)));
         child.audit_commit_basis().unwrap()
     };

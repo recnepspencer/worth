@@ -1,12 +1,12 @@
-//! Named reconstruction-lane entry point and detached COW fork for
-//! `LineageState`. Naming and group tables are shared copy-on-write via
-//! [`LineageState::fork_detached`].
+//! Named reconstruction-lane entry point and detached fork for `LineageState`.
+//! Every collection is persistent, so [`LineageState::fork_detached`] shares
+//! them all and either side copies only what it later writes.
 
 use super::super::recovery_token::{next_state_id, FullLineageRecoveryToken};
 use super::LineageState;
 
 impl LineageState {
-    /// An independent state for a forked runtime (`O(resident)` COW fork).
+    /// An independent state for a forked runtime in `O(1)`.
     pub fn fork_detached(&self) -> Self {
         let state_id = next_state_id();
         Self {
@@ -20,10 +20,10 @@ impl LineageState {
             naming_rebuilt_event_frontier: self.naming_rebuilt_event_frontier,
             published_events: self.published_events.clone(),
             published_event_positions: self.published_event_positions.clone(),
-            event_commits_by_branch: self.event_commits_by_branch.clone(),
             published_group_lineage: self.published_group_lineage.clone(),
             group_states: self.group_states.fork_all(),
             cold_naming: self.cold_naming.clone(),
+            cold_base_moves: self.cold_base_moves,
             branch_generations: self.branch_generations.clone(),
             next_generation: self.next_generation,
             full_history: self
@@ -36,8 +36,7 @@ impl LineageState {
     }
 
     /// A reconstruction lane's working copy of the lineage state; the lane
-    /// token keeps it off every ordinary open, commit and read path, and
-    /// naming/group tables share copy-on-write (`O(resident)`).
+    /// token keeps it off every ordinary open, commit and read path.
     pub fn duplicate_for_reconstruction(
         &self,
         _lane: &crate::contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane<'_>,

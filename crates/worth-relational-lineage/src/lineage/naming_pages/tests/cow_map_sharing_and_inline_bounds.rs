@@ -59,6 +59,8 @@ impl NamingCodec for CountedPayload {
     }
 }
 
+crate::lineage::tiered::commitless_rows!(CountedPayload);
+
 #[test]
 fn cow_map_fork_and_disjoint_writes_clone_zero_unrelated_payloads() {
     let clones = Arc::new(AtomicUsize::new(0));

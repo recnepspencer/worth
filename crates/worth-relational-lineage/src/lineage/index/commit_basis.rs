@@ -104,7 +104,7 @@ impl PersistentNameBranchIndex {
         lineage: LineageId,
         scope: &NamingReadScope,
     ) -> Option<(PersistentNameHolder, PersistentNameIdentity)> {
-        let holder = match *self.lineage_holders.get_in(&lineage, scope)? {
+        let holder = match self.holder_of_lineage(lineage, scope)? {
             LineageHolder::Entity(entity) => PersistentNameHolder::Entity(entity),
             LineageHolder::Relation(relation) => PersistentNameHolder::Relation(relation),
         };
