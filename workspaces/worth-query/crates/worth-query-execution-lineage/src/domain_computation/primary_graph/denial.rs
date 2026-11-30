@@ -256,6 +256,20 @@ impl WorthQueryPrimaryGraphInstallationDenial {
             Binding::IDENTITY,
         )
     }
+    /// A complete feature's typed index provider was left unconfigured.
+    #[doc(hidden)]
+    pub fn missing_managed_index_provider<Schema, Index>() -> Self
+    where
+        Schema: worth_query_declaration::facade::application_schema::ApplicationSchema,
+        Index: worth_query_declaration::facade::application_query::ApplicationManagedIndexBinding<
+            Schema,
+        >,
+    {
+        Self::new(
+            WorthQueryPrimaryGraphInstallationDenialKind::MissingManagedIndexProvider,
+            Index::NAME,
+        )
+    }
     pub fn new(
         kind: WorthQueryPrimaryGraphInstallationDenialKind,
         subject: impl Into<String>,

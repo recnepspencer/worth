@@ -5,6 +5,7 @@ use worth_query_execution::facade::primary_graph::WorthQueryManagedIndex;
 
 mod completion;
 mod eviction;
+mod fold;
 mod governed;
 mod watch;
 

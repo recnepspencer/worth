@@ -1,4 +1,5 @@
 mod occurrences;
+mod spatial_box;
 
 use std::ops::Bound::Included;
 use worth_execution::ExecutionRequest;

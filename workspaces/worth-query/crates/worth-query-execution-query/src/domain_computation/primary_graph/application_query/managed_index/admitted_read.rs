@@ -1,4 +1,5 @@
 //! The decision reader's actual Parent and Source admissions share its Native borrow.
+mod decision;
 use super::{
     execution::ProviderExecutionDenial as Denial,
     receiver::{BoundPlan, ResultValue},
@@ -20,6 +21,7 @@ use crate::domain_computation::primary_graph::{
     },
     source_facts::SourceFactsAllocation,
 };
+pub use decision::{fold::fold_decision, read_decision, DecisionSource};
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::{
@@ -142,15 +144,6 @@ where
         .ok_or(Denial::ForeignAssociation)
 }
 
-pub enum DecisionSource {
-    Committed(Arc<crate::domain_computation::primary_graph::application_attempt::ManagedSourceRead>),
-    Applied {
-        facts: Vec<crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact>,
-        authorization: Arc<crate::domain_computation::primary_graph::application_attempt::SourceReadAuthorization>,
-        allocation: Arc<SourceFactsAllocation>,
-    },
-}
-
 pub fn admit_parent<S, B>(
     execution: &ExecutionRequest<'_, '_>,
     access: &SourceQueryReaderAccess<'_, S>,
@@ -199,101 +192,6 @@ where
         SourceQueryObservationStop::Read(one_shot::map_selected_read_stop(cause, plan.query.name()))
     })?;
     Ok(association)
-}
-
-pub fn read_decision<S, B>(
-    execution: &ExecutionRequest<'_, '_>,
-    access: &SourceQueryReaderAccess<'_, S>,
-    intent: B::Input,
-    context: &std::cell::Cell<
-        crate::domain_computation::primary_graph::handler::DecisionContextUse,
-    >,
-    admit_scope: &mut dyn FnMut(
-        worth_relational::facade::identity::EntityId,
-        worth_relational::facade::identity::EntityId,
-    ) -> bool,
-    native: &mut ApplicationQueryNativeAccess<'_>,
-    applied: Option<super::AppliedManagedIndexRead<'_>>,
-) -> Result<(Vec<ResultValue<S, B>>, DecisionSource), super::WorthQueryManagedIndexDenial>
-where
-    S: ApplicationSchema,
-    B: ApplicationQueryBinding<S>,
-    B::Input:
-        worth_query_declaration::facade::application_query::ApplicationQueryIntent<S, Binding = B>,
-    B::ScopeBinding:
-        worth_query_declaration::facade::application_query::ApplicationQueryScopeResolution<
-            S,
-            B::PrincipalIdentity,
-        >,
-    ResultValue<S, B>: WorthQueryApplicationProjection<S, B::Query>,
-{
-    use super::denial::{managed_index_denial, ReceiverCause};
-    let allocation = SourceFactsAllocation::open(execution)
-        .map_err(|cause| managed_index_denial(ReceiverCause::Execution(cause), None))?;
-    let consume = |plan: BoundPlan<'_, S, B>, native: &mut ApplicationQueryNativeAccess<'_>| {
-        // The resolved scope and principal are admitted by the operation's
-        // declared authority before any Parent or provider work.
-        if !admit_scope(plan.scope.entity_id(), plan.graph_work.principal()) {
-            return Err(Denial::ForeignAssociation);
-        }
-        let association = admit_parent::<S, B>(execution, access, &plan, native, &allocation)?;
-        // An aligned applied read keeps the committed index probe; its claim
-        // is the read's candidate support. Anything else reads the candidate.
-        let alignment = match applied {
-            None if access.authored_prefix => {
-                Some(super::applied_alignment::authored_prefix::<S, B>(
-                    execution, access, &plan, &association, &allocation,
-                )?)
-            }
-            None => None,
-            Some(applied) => match applied.aligned(
-                execution, access.application, &association, plan.scope.entity_id(),
-                plan.query.read_graph(),
-                &worth_query_declaration::facade::application_query::ApplicationQueryBindingReference::of::<S, B>(),
-            )? {
-                Some(alignment) => Some(alignment),
-                None => return super::applied_read::read_decision::<S, B>(
-                    execution, access, plan, applied, association, &allocation, native,
-                ),
-            },
-        };
-        let completed = read::<S, B>(execution, access, plan, association, native, &allocation)?;
-        let dependency = completed
-            .read
-            .result_set_observation()
-            .source()
-            .invocation_managed_source()
-            .map_err(|_| Denial::ForeignAssociation)?
-            .ok_or(Denial::ForeignAssociation)?;
-        let dependency = DecisionSource::Committed(match alignment {
-            Some(alignment) => {
-                allocation.claim_arc::<crate::domain_computation::primary_graph::application_attempt::ManagedSourceRead>(execution)?;
-                Arc::new(
-                    dependency
-                        .as_ref()
-                        .clone()
-                        .with_applied_alignment(alignment),
-                )
-            }
-            None => Arc::clone(dependency),
-        });
-        Ok((completed.read.into_rows(), dependency))
-    };
-    let result = match applied {
-        Some(applied) => {
-            context.set(context.get().source_query_permission());
-            access.with_applied_plan::<B, _, Denial>(
-                execution,
-                intent,
-                applied.before,
-                applied.candidate,
-                native,
-                consume,
-            )
-        }
-        None => access.with_plan::<B, _, Denial>(execution, intent, context, native, consume),
-    };
-    result.map_err(|cause| managed_index_denial(ReceiverCause::Provider(cause), Some(allocation)))
 }
 
 /// The already resolved selected Source consumes the same Native transport.

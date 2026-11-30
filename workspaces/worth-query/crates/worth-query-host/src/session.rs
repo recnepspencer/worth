@@ -60,6 +60,8 @@ pub(crate) mod feature_refresh;
 mod historical_snapshot;
 mod home_access;
 mod keyed_refusal;
+mod index_fold;
+pub use index_fold::SessionIndex;
 pub(crate) mod lease;
 mod live;
 pub use live::SessionLive;

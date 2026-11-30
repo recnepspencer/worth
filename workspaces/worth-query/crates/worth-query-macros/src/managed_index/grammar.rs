@@ -9,6 +9,7 @@ use syn::{DeriveInput, Expr, Ident, LitInt, LitStr, Type};
 
 mod refinement;
 mod source_scope;
+pub(super) use refinement::RefinementSource;
 
 const STRUCT_KEYS: &[&str] = &[
     "schema",
@@ -28,6 +29,7 @@ const STRUCT_KEYS: &[&str] = &[
     "membership",
     "maintenance",
     "refinement",
+    "summary",
 ];
 
 pub(super) struct ManagedIndexDeclaration {
@@ -45,7 +47,8 @@ pub(super) struct ManagedIndexDeclaration {
     pub(super) membership: Option<Expr>,
     pub(super) maintenance: Option<Expr>,
     pub(super) refinement: Option<Expr>,
-    pub(super) register_refinement: bool,
+    pub(super) register_refinement: Option<RefinementSource>,
+    pub(super) summary: Option<Type>,
 }
 
 pub(super) enum ProbeSpec {
@@ -118,6 +121,7 @@ struct StructKeys {
     membership: Once<Expr>,
     maintenance: Once<Expr>,
     refinement: Once<Expr>,
+    summary: Once<Type>,
 }
 
 impl ManagedIndexDeclaration {
@@ -142,6 +146,7 @@ impl ManagedIndexDeclaration {
             membership: Once::new("membership"),
             maintenance: Once::new("maintenance"),
             refinement: Once::new("refinement"),
+            summary: Once::new("summary"),
         };
         visit_keys_for(
             &input.attrs,
@@ -224,7 +229,7 @@ impl ManagedIndexDeclaration {
         let refinement = keys.refinement.optional();
         let register_refinement = match (&kind, &refinement) {
             (Some(kind), Some(expr)) => refinement::provider_refinement(kind, expr)?,
-            _ => false,
+            _ => None,
         };
         Ok(Self {
             schema: keys.schema.required(missing, DERIVE)?,
@@ -242,6 +247,7 @@ impl ManagedIndexDeclaration {
             maintenance: keys.maintenance.optional(),
             refinement,
             register_refinement,
+            summary: keys.summary.optional(),
         })
     }
 }
@@ -268,6 +274,7 @@ impl StructKeys {
             "membership" => self.membership.set(meta, value(meta)?),
             "maintenance" => self.maintenance.set(meta, value(meta)?),
             "refinement" => self.refinement.set(meta, value(meta)?),
+            "summary" => self.summary.set(meta, value(meta)?),
             _ => Err(unknown_key(meta, DERIVE, STRUCT_KEYS)),
         }
     }

@@ -134,6 +134,18 @@ macro_rules! __worth_query_complete_feature {
             $($rest)*
         );
     };
+    (@members $head:tt $actions:tt $handlers:tt $bodies:tt $roles:tt $queries:tt [$($indexes:tt)*]
+        $invariants:tt $aliases:tt $spec:tt;
+        managed_index $field:ident($Index:ty, $Provider:ty) {
+            install: |$registration:ident| $install:expr;
+        }; $($rest:tt)*
+    ) => {
+        $crate::__worth_query_complete_feature!(@members $head $actions $handlers $bodies $roles
+            $queries
+            [$($indexes)* ($Index, [configured $field, $Index, $Provider, $registration, $install])]
+            $invariants $aliases $spec; $($rest)*
+        );
+    };
     (@members $head:tt $actions:tt $handlers:tt $bodies:tt $roles:tt $queries:tt $indexes:tt
         [$($invariants:tt)*] $aliases:tt $spec:tt;
         invariant($Invariant:ty) { definition: $definition:expr; rule: $rule:expr; }; $($rest:tt)*

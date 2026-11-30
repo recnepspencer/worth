@@ -17,10 +17,6 @@ mod sources;
 mod text_prefix;
 mod tree;
 
-use std::cmp::Ordering;
-use worth_query_declaration::facade::{
-    application_query::ApplicationManagedIndexBinding, application_schema::ApplicationSchema,
-};
 use crate::facade::primary_graph::{
     WorthQueryManagedIndexControl, WorthQueryManagedIndexNodeId, WorthQueryManagedIndexNodeRegion,
     WorthQueryManagedIndexNodeWriter, WorthQueryManagedIndexPredicateProvider,
@@ -30,8 +26,17 @@ use crate::facade::primary_graph::{
     WorthQueryManagedIndexSourceRows, WorthQueryManagedIndexSourceSlot,
     WorthQueryManagedIndexSummarySources,
 };
+use std::cmp::Ordering;
+use worth_query_declaration::facade::{
+    application_query::ApplicationManagedIndexBinding, application_schema::ApplicationSchema,
+};
 
-pub use crate::domain_computation::primary_graph::application_query::managed_index::invariant_read::AdmittedOrderedIndexFold;
+pub use crate::domain_computation::primary_graph::application_query::managed_index::{
+    index_fold::{
+        AdmittedOrderedIndexFold, WorthQueryManagedIndexFold, WorthQueryManagedIndexRangeFold,
+    },
+    refinement::WorthQueryManagedIndexRowRefinement,
+};
 pub use bounds::{
     compare_text_fields, compare_text_metered, map_projection_denial, map_text_read_denial,
     prefix_bounds_may_match_field, prefix_bounds_may_match_metered, prefix_matches_text_field,
@@ -44,7 +49,9 @@ pub use box_3d::{WorthQueryBox3DDomain, WorthQueryBox3DEnvelope, WorthQueryBox3D
 pub use interval_1d::{
     WorthQueryInterval1DDomain, WorthQueryInterval1DEnvelope, WorthQueryInterval1DIndex,
 };
-pub use key_field::{WorthQueryOrderedChildKey, WorthQueryOrderedKeyField, WorthQueryOrderedTextKeyField};
+pub use key_field::{
+    WorthQueryOrderedChildKey, WorthQueryOrderedKeyField, WorthQueryOrderedTextKeyField,
+};
 pub use probes::{
     WorthQueryBox2D, WorthQueryBox2DBinding, WorthQueryBox2DF64, WorthQueryBox2DF64Binding,
     WorthQueryBox2DProbe, WorthQueryBox3D, WorthQueryBox3DBinding, WorthQueryBox3DF64,
@@ -55,7 +62,8 @@ pub use sources::{root_summary, WorthQueryOrderedIndexNode, WorthQueryOrderedInd
 pub use text_prefix::{WorthQueryTextPrefixDomain, WorthQueryTextPrefixIndex};
 pub use worth_relational::facade::indexes::{
     AxisEnvelope as WorthQueryAxisEnvelope, OrderedCoordinate as WorthQueryOrderedCoord,
-    RangeInclusion as WorthQueryRangeInclusion, StockIndexDenial as WorthQueryStockIndexDenial,
+    RangeInclusion as WorthQueryRangeInclusion, SpatialBox3D as WorthQuerySpatialBox3D,
+    StockIndexDenial as WorthQueryStockIndexDenial,
 };
 
 /// Pure metered domain contract for a checked ordered managed index.

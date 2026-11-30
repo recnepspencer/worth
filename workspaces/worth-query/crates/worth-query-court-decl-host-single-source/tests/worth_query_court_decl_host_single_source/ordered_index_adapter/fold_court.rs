@@ -15,6 +15,17 @@ use worth_query_testkit_document_retention::facade::document_retention_model::op
 };
 
 use focus_interval::FocusEnvelope;
+use worth_query_host::facade::ordered_index::{
+    WorthQueryManagedIndexFold, WorthQueryOrderedSlotBounds,
+};
+
+impl WorthQueryManagedIndexFold<DaymarkSchema> for FocusIntervalIndex {
+    type Summary = FocusEnvelope;
+}
+/// Its provider declares no fold identity, so it prunes but never folds.
+impl WorthQueryManagedIndexFold<DaymarkSchema> for TitlePrefixIndex {
+    type Summary = WorthQueryOrderedSlotBounds;
+}
 
 type FoldPair = (FocusEnvelope, FocusEnvelope);
 pub(super) type FoldRecords = Mutex<Option<Vec<FoldPair>>>;
@@ -126,14 +137,13 @@ impl WorthQueryApplicationInvariantRule<DaymarkSchema> for Rule {
             return Ok(WorthQueryApplicationInvariantVerdict::Pass);
         };
         let focus = context.managed_index(focus)?;
-        let proposed = focus.proposed().fold::<FocusEnvelope>()?.into_summary();
-        let committed = focus.committed().fold::<FocusEnvelope>()?.into_summary();
-        assert_unavailable(focus.proposed().fold::<u64>().unwrap_err());
+        let proposed = focus.proposed().root_summary()?.into_summary();
+        let committed = focus.committed().root_summary()?.into_summary();
         assert_unavailable(
             context
                 .managed_index(title)?
                 .proposed()
-                .fold::<worth_query_host::facade::ordered_index::WorthQueryOrderedSlotBounds>()
+                .root_summary()
                 .unwrap_err(),
         );
         if !context

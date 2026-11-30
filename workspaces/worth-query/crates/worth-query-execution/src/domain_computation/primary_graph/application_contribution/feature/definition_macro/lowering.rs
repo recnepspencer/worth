@@ -26,6 +26,7 @@ macro_rules! __worth_query_complete_feature_lowering {
             [$vis $Runtime [$($names)*] [$($declared)*] [$($where)*] $Schema]
             [$(($field, $HandlerBinding, $Handler))*]
             [$(($role, $Roles, $IH, $PH))*]
+            [] $($index_install)*
         );
         impl<$($declared)*> $crate::facade::declaration::application_program::ApplicationFeatureDefinition<$Schema>
             for $Definition<$($names)*> where $($where)*
@@ -91,7 +92,7 @@ macro_rules! __worth_query_complete_feature_lowering {
                 $(setup.handler::<$HandlerBinding, _>($field)?;)*
                 $(setup.operation_body::<$BodyBinding>()?;)*
                 $(setup.feature::<$Roles>(configuration.$role)?;)*
-                $($crate::__worth_query_complete_feature_lowering!(@configure_index setup, $Schema, $IndexBinding, $index_install)?;)*
+                $($crate::__worth_query_complete_feature_lowering!(@configure_index configuration, setup, $Schema, $IndexBinding, $index_install)?;)*
                 $({
                     let definition: $crate::facade::declaration::application_schema::ApplicationInvariantDefinition<$Schema, $Invariant> =
                         $invariant_definition;
@@ -102,17 +103,30 @@ macro_rules! __worth_query_complete_feature_lowering {
             }
         }
     };
-    (@configure_index $setup:ident, $Schema:ty, $IndexBinding:ty, [auto]) => {
+    (@configure_index $configuration:ident, $setup:ident, $Schema:ty, $IndexBinding:ty, [auto]) => {
         <$IndexBinding as $crate::facade::application_contribution::WorthQueryApplicationManagedIndexRegistration<$Schema>>::install_managed_index($setup)
     };
-    (@configure_index $setup:ident, $Schema:ty, $IndexBinding:ty, [custom $provider:expr]) => {
+    (@configure_index $configuration:ident, $setup:ident, $Schema:ty, $IndexBinding:ty, [custom $provider:expr]) => {
         $setup.managed_index_provider::<$IndexBinding, _>($provider).install()
     };
-    (@configure_index $setup:ident, $Schema:ty, $IndexBinding:ty, [custom_watches $provider:expr]) => {
+    (@configure_index $configuration:ident, $setup:ident, $Schema:ty, $IndexBinding:ty, [custom_watches $provider:expr]) => {
         $setup
             .managed_index_provider::<$IndexBinding, _>($provider)
             .with_predicate_routing()
             .install()
+    };
+    (@configure_index $configuration:ident, $setup:ident, $Schema:ty, $IndexBinding:ty,
+        [configured $field:ident, $Index:ty, $Provider:ty, $registration:ident, $install:expr]
+    ) => {
+        match $configuration.$field {
+            ::core::option::Option::Some(provider) => {
+                let $registration = $setup.managed_index_provider::<$IndexBinding, _>(provider);
+                $install.install()
+            }
+            ::core::option::Option::None => ::core::result::Result::Err(
+                $crate::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenial::missing_managed_index_provider::<$Schema, $IndexBinding>(),
+            ),
+        }
     };
     (@aliases $head:tt) => {};
     (@aliases [$vis:vis, $Schema:ty, $Feature:ty]

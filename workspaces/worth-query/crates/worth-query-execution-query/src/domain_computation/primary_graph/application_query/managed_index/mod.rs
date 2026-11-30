@@ -5,7 +5,7 @@ pub mod applied_alignment;
 pub use applied_alignment::AppliedManagedIndexRead;
 pub mod certification;
 pub use admitted_read::read_source_admitted;
-pub use admitted_read::{read_decision, DecisionSource};
+pub use admitted_read::{fold_decision, read_decision, DecisionSource};
 mod build;
 mod candidates;
 pub mod configuration;
@@ -15,6 +15,7 @@ mod control {
 pub mod denial;
 mod execution;
 pub mod handle;
+pub mod index_fold;
 pub mod invariant_read;
 pub mod invocation;
 

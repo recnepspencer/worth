@@ -64,7 +64,7 @@ fn malformed_managed_indexes_are_refused() {
             "#[worth_index(schema = S, record = E, source = Src, probe = P, \
              kind = interval_1d(start(), end()), refinement = Some(refinement()))] \
              struct StockIndexWithRefinement;",
-            "stock managed index kinds do not support refinement; use `kind = custom(provider)` with a refinement-capable provider",
+            "a stock managed index kind refines with one row function",
         ),
     ];
     for (source, expected) in cases {
@@ -120,7 +120,8 @@ fn valid_managed_index_expands_with_checked_tree_defaults_and_overrides() {
     let target_dx = syn::parse_str(
         "#[worth_index(schema = Schema, record = Task, source = Source, probe = FocusWindow, \
          kind = interval_1d(TaskRow::start(), TaskRow::end()), \
-         namespace = \"daymark.focus_overlap\", version = 2)] \
+         namespace = \"daymark.focus_overlap\", version = 2, \
+         refinement = Some(exact::focus), summary = FocusEnvelope)] \
          pub struct FocusOverlapIndex;",
     )
     .unwrap();
@@ -139,6 +140,18 @@ fn valid_managed_index_expands_with_checked_tree_defaults_and_overrides() {
     );
     assert!(
         expanded_dx.contains("with_predicate_routing"),
+        "{expanded_dx}"
+    );
+    assert!(
+        expanded_dx.contains("row_local (\"daymark.focus_overlap.v2.refinement\" , 2u32)"),
+        "{expanded_dx}"
+    );
+    assert!(
+        expanded_dx.contains("with_row_refinement (exact :: focus) . with_fold ()"),
+        "{expanded_dx}"
+    );
+    assert!(
+        expanded_dx.contains("type Summary = FocusEnvelope"),
         "{expanded_dx}"
     );
 }

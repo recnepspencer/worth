@@ -44,6 +44,9 @@ fn collect_used_idents(input: &DeriveInput, spec: &ManagedIndexDeclaration) -> B
     {
         collect_stream_idents(expr.to_token_stream(), &mut used);
     }
+    if let Some(summary) = &spec.summary {
+        collect_stream_idents(summary.to_token_stream(), &mut used);
+    }
     if let Some(kind) = &spec.kind {
         for expr in kind.exprs() {
             collect_stream_idents(expr.to_token_stream(), &mut used);
