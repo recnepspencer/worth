@@ -56,6 +56,7 @@ where
     }
 
     /// Author a runtime-length envelope on the same atomic publication path.
+    /// Declared dependencies order its stages; a cycle of them refuses.
     pub fn runtime_stages<Key>(
         &self,
         key: Key,
@@ -64,8 +65,42 @@ where
     where
         Key: serde::Serialize + Send + Sync + 'static,
     {
+        self.execute_runtime_stages(key, |draft| draft, author)
+    }
+
+    /// Author a runtime-length envelope whose stages run in the authored order,
+    /// each reading what the stages before it produced. The order is part of
+    /// the intent `key` names.
+    pub fn ordered_runtime_stages<Key>(
+        &self,
+        key: Key,
+        author: impl FnOnce(&mut WorthQueryRuntimeEditEnvelope<'_, '_, Schema, Program, Key>),
+    ) -> Result<WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeExecutionDenial>
+    where
+        Key: serde::Serialize + Send + Sync + 'static,
+    {
+        self.execute_runtime_stages(key, |draft| draft.ordered(), author)
+    }
+
+    fn execute_runtime_stages<Key, Order>(
+        &self,
+        key: Key,
+        order: impl for<'request> FnOnce(
+            WorthQueryEditEnvelope<'request, Schema, NoEditStages>,
+        ) -> WorthQueryEditEnvelope<
+            'request,
+            Schema,
+            NoEditStages<Order>,
+        >,
+        author: impl FnOnce(&mut WorthQueryRuntimeEditEnvelope<'_, '_, Schema, Program, Key>),
+    ) -> Result<WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeExecutionDenial>
+    where
+        Key: serde::Serialize + Send + Sync + 'static,
+    {
         self.execute(|draft, phase| {
-            let mut stages = draft.idempotency(key).runtime_stages(self.session.home.runtime());
+            let mut stages = order(draft)
+                .idempotency(key)
+                .runtime_stages(self.session.home.runtime());
             author(&mut stages);
             stages.execute_performed_in_advancement(phase)
         })

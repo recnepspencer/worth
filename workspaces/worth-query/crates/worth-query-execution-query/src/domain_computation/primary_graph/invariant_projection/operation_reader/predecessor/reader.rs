@@ -1,6 +1,10 @@
 //! Read-only tracked access; no raw reader, mutation target, query or computation.
 use super::*;
-use worth_query_declaration::facade::application_schema::ApplicationEntityRef;
+use crate::domain_computation::primary_graph::{BeforeBasis, FragmentDenial, Inspecting, View};
+use worth_query_declaration::facade::application_schema::{
+    fragment::Fragment, ApplicationEntityRef,
+};
+use worth_query_execution_lineage::facade::ports::FragmentInspectionInternalPort as _;
 
 mod identity;
 pub use identity::{BeforeEntity, BeforeRelation};
@@ -73,6 +77,15 @@ impl<S: ApplicationSchema, O> BeforeDecisionReader<'_, '_, '_, S, O> {
         C: worth_query_declaration::facade::application_schema::ApplicationContentBinding,
     {
         self.reader.decision_content(&entity.identity, content)
+    }
+    /// Read the predecessor through one installed fragment. Its entities cross
+    /// in as [`BeforeEntity::for_fragment`] and stay at this basis: no current
+    /// view reads them and no write accepts them.
+    pub fn fragment<F: Fragment>(
+        &mut self,
+        marker: F,
+    ) -> Result<View<'_, F, Inspecting<'_, BeforeBasis>>, FragmentDenial> {
+        self.reader.inspect_fragment(marker, None)
     }
     pub fn relations_from<R: OperationReads<O>, F, T>(
         &mut self,

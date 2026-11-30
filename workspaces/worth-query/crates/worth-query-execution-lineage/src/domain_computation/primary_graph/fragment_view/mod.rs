@@ -12,7 +12,7 @@ pub mod relation;
 pub mod write;
 
 pub use access::{AdmittedReadPort, ContentAttachment, ContentScope, ReadPort, WritePort};
-pub use access::{Inspecting, Reading, Writing};
+pub use access::{BeforeBasis, CurrentBasis, Inspecting, Reading, RefusalRetention, Writing};
 pub use denial::FragmentDenial;
 pub use entity::{CandidateEntity, ObservedEntity, ObservedTarget};
 pub use entity::{ErasedCandidate, ErasedObserved};
@@ -29,11 +29,15 @@ pub struct View<'a, F: Fragment, Access> {
     marker: PhantomData<fn() -> F>,
 }
 
-impl<'a, F: Fragment, Port: ReadPort + ?Sized> View<'a, F, Reading<'a, Port>> {
-    pub(crate) fn reading(definition: &'a FragmentDefinition, access: &'a mut Port) -> Self {
+impl<'a, F: Fragment, Port: ReadPort + ?Sized, Basis> View<'a, F, Reading<'a, Port, Basis>> {
+    pub(crate) fn reading(
+        definition: &'a FragmentDefinition,
+        access: &'a mut Port,
+        refusals: Option<&'a dyn RefusalRetention>,
+    ) -> Self {
         Self {
             definition,
-            access: Reading { port: access },
+            access: Reading::new(access, refusals),
             marker: PhantomData,
         }
     }
@@ -55,18 +59,19 @@ impl<'a, F: Fragment> View<'a, F, Writing<'a>> {
     }
 }
 
-/// Crate-boundary internal port for constructing fragment read/write views.
+/// Crate-boundary internal port that opens a read-only view over an operation
+/// reader. The caller states the basis its reader is projected at.
 /// Never exported on `worth-query-execution::facade` or Host.
-pub trait FragmentReadingViewInternalPort<'a, F: Fragment>: Sized {
-    fn from_reading(definition: &'a FragmentDefinition, access: &'a mut dyn ReadPort) -> Self;
+pub trait FragmentInspectionInternalPort {
+    fn inspect_fragment<'a, F: Fragment, Basis>(
+        &'a mut self,
+        marker: F,
+        refusals: Option<&'a dyn RefusalRetention>,
+    ) -> Result<View<'a, F, Inspecting<'a, Basis>>, FragmentDenial>;
 }
 
-impl<'a, F: Fragment> FragmentReadingViewInternalPort<'a, F> for View<'a, F, Inspecting<'a>> {
-    fn from_reading(definition: &'a FragmentDefinition, access: &'a mut dyn ReadPort) -> Self {
-        Self::reading(definition, access)
-    }
-}
-
+/// Crate-boundary internal port for constructing fragment write views.
+/// Never exported on `worth-query-execution::facade` or Host.
 pub trait FragmentWritingViewInternalPort<'a, F: Fragment>: Sized {
     fn from_writing(
         definition: &'a FragmentDefinition,

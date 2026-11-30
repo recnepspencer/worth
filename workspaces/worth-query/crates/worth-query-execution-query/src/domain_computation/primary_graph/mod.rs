@@ -3,8 +3,8 @@ pub use content::{
     RelationalContentDenial, RelationalContentRejection,
 };
 pub use fragment_view::{
-    CandidateEntity, FragmentDenial, ObservedEntity, ObservedTarget, Readable as FragmentReadable,
-    Reading, View, Writing,
+    BeforeBasis, CandidateEntity, CurrentBasis, FragmentDenial, Inspecting, ObservedEntity,
+    ObservedTarget, Readable as FragmentReadable, Reading, View, Writing,
 };
 pub use output_lineage::SourceInvalidationOwner;
 pub use principal_key::WorthQueryApplicationPrincipalKey;

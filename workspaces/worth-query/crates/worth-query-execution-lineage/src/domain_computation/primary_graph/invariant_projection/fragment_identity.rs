@@ -1,18 +1,15 @@
 //! Schema erasure retains the exact projection and operation affinities.
 
-use super::super::fragment_view::{ErasedObserved, ObservedEntity};
+use super::super::fragment_view::{
+    entity::FragmentObservedEntityInternalPort, ErasedObserved, ObservedEntity,
+};
 use super::{WorthQueryInvariantEntityIdentity, WorthQueryInvariantMutationTarget};
 use std::marker::PhantomData;
 use std::sync::Arc;
 
 impl<S, E> WorthQueryInvariantEntityIdentity<S, E> {
     pub fn for_fragment(&self) -> ObservedEntity<E> {
-        ObservedEntity {
-            erased: ErasedObserved {
-                identity: self.fragment_schema::<()>(),
-            },
-            marker: PhantomData,
-        }
+        self.observed_at()
     }
     pub(crate) fn fragment_schema<Schema>(&self) -> WorthQueryInvariantEntityIdentity<Schema, ()> {
         WorthQueryInvariantEntityIdentity {
@@ -23,6 +20,14 @@ impl<S, E> WorthQueryInvariantEntityIdentity<S, E> {
             phase: self.phase,
             _marker: PhantomData,
         }
+    }
+}
+
+impl<S, E> FragmentObservedEntityInternalPort<E> for WorthQueryInvariantEntityIdentity<S, E> {
+    fn observed_at<Basis>(&self) -> ObservedEntity<E, Basis> {
+        ObservedEntity::observed(ErasedObserved {
+            identity: self.fragment_schema::<()>(),
+        })
     }
 }
 

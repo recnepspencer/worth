@@ -1,6 +1,7 @@
 //! Owned children read through a fragment view: found by owner-scoped key or
 //! listed in canonical order, targeted for writing, and refused by kind.
 mod element;
+mod ordered_batch_court;
 mod ordering_court;
 mod precision_court;
 mod probe;

@@ -15,9 +15,18 @@ pub struct ErasedCandidate {
     pub program: Arc<()>,
 }
 
-pub struct ObservedEntity<E> {
+/// An entity read at one basis. Views of another basis do not accept it.
+pub struct ObservedEntity<E, Basis = super::CurrentBasis> {
     pub(crate) erased: ErasedObserved,
-    pub(crate) marker: PhantomData<fn() -> E>,
+    marker: PhantomData<fn() -> (E, Basis)>,
+}
+impl<E, Basis> ObservedEntity<E, Basis> {
+    pub(crate) fn observed(erased: ErasedObserved) -> Self {
+        Self {
+            erased,
+            marker: PhantomData,
+        }
+    }
 }
 pub struct CandidateEntity<E> {
     pub(crate) erased: ErasedCandidate,
@@ -28,24 +37,11 @@ pub struct ObservedTarget<E> {
     pub(crate) marker: PhantomData<fn() -> E>,
 }
 
-/// Crate-boundary internal ports for fragment-view entity handles.
+/// Crate-boundary internal ports for fragment-view entity handles. The caller
+/// of `observed_at` states the basis the identity was read at.
 /// Never exported on `worth-query-execution::facade` or Host.
-pub trait FragmentObservedEntityInternalPort<E>: Sized {
-    fn from_erased(erased: ErasedObserved) -> Self;
-    fn erased_ref(&self) -> &ErasedObserved;
-}
-
-impl<E> FragmentObservedEntityInternalPort<E> for ObservedEntity<E> {
-    fn from_erased(erased: ErasedObserved) -> Self {
-        Self {
-            erased,
-            marker: PhantomData,
-        }
-    }
-
-    fn erased_ref(&self) -> &ErasedObserved {
-        &self.erased
-    }
+pub trait FragmentObservedEntityInternalPort<E> {
+    fn observed_at<Basis>(&self) -> ObservedEntity<E, Basis>;
 }
 
 pub trait FragmentCandidateEntityInternalPort<E>: Sized {

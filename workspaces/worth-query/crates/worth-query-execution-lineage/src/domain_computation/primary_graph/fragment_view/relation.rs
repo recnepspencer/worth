@@ -1,38 +1,30 @@
 //! Fragment traversal delegates to the original tracked adjacency read.
 use super::{FragmentDenial, ObservedEntity, ReadPort, Reading, View};
-use std::marker::PhantomData;
 use worth_query_declaration::facade::application_schema::fragment::{
     Entity, Fragment, In, Relation,
 };
-impl<F: Fragment, Port: ReadPort + ?Sized> View<'_, F, Reading<'_, Port>> {
+impl<F: Fragment, Port: ReadPort + ?Sized, Basis> View<'_, F, Reading<'_, Port, Basis>> {
     #[inline(always)]
     pub fn relations_from<E, R, EP, RP>(
         &mut self,
-        from: &ObservedEntity<E>,
+        from: &ObservedEntity<E, Basis>,
         _: R,
-    ) -> Result<Vec<ObservedEntity<R::To>>, FragmentDenial>
+    ) -> Result<Vec<ObservedEntity<R::To, Basis>>, FragmentDenial>
     where
         E: Entity,
         R: Relation + In<F::Members, (EP, RP), (F, E)>,
     {
-        let definition =
-            self.definition
-                .relation::<E, R>()
-                .ok_or(FragmentDenial::MemberNotInstalled {
-                    entity: E::NAME,
-                    member: R::NAME,
-                })?;
-        Ok(typed_targets(
-            self.access.port.relations_from(&from.erased, definition)?,
-        ))
+        let definition = self.definition;
+        let targets = self.access.attempt(|port| {
+            let relation =
+                definition
+                    .relation::<E, R>()
+                    .ok_or(FragmentDenial::MemberNotInstalled {
+                        entity: E::NAME,
+                        member: R::NAME,
+                    })?;
+            port.relations_from(&from.erased, relation)
+        })?;
+        Ok(targets.into_iter().map(ObservedEntity::observed).collect())
     }
-}
-fn typed_targets<E>(targets: Vec<super::ErasedObserved>) -> Vec<ObservedEntity<E>> {
-    targets
-        .into_iter()
-        .map(|erased| ObservedEntity {
-            erased,
-            marker: PhantomData,
-        })
-        .collect()
 }

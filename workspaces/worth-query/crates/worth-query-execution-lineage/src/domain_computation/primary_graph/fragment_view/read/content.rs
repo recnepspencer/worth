@@ -9,13 +9,13 @@ use worth_query_declaration::facade::application_schema::{
     ApplicationContentBinding, ApplicationContentFieldRef, ApplicationContentReferenceBinding,
 };
 
-impl<F: Fragment, Port: ReadPortLoan + ?Sized> View<'_, F, Reading<'_, Port>> {
+impl<F: Fragment, Port: ReadPortLoan + ?Sized, Basis> View<'_, F, Reading<'_, Port, Basis>> {
     /// Returns the frame the field references, or `None` when an optional
     /// field or aspect is absent. The operation must read the field
     /// (`read_fields`, `reads_records` or `reads_one_of`).
     pub fn read_content<E, S, C, EntityWitness, AspectWitness>(
         &mut self,
-        target: &ObservedEntity<E>,
+        target: &ObservedEntity<E, Basis>,
         content: ApplicationContentFieldRef<S, C>,
     ) -> Result<Option<AdmittedContent<C>>, FragmentDenial>
     where
@@ -26,21 +26,17 @@ impl<F: Fragment, Port: ReadPortLoan + ?Sized> View<'_, F, Reading<'_, Port>> {
         C: ApplicationContentBinding,
     {
         let selection = content.field();
-        if self
-            .definition
-            .selected_column(selection.identity())
-            .is_none()
-        {
-            return Err(FragmentDenial::MemberNotInstalled {
-                entity: E::NAME,
-                member: S::Aspect::NAME,
-            });
-        }
-        let frame = self
-            .access
-            .port
-            .inspect()
-            .content(&target.erased, ContentFieldSelection::of::<S, C>(selection))?;
+        let definition = self.definition;
+        let frame = self.access.attempt(|port| {
+            if definition.selected_column(selection.identity()).is_none() {
+                return Err(FragmentDenial::MemberNotInstalled {
+                    entity: E::NAME,
+                    member: S::Aspect::NAME,
+                });
+            }
+            port.inspect()
+                .content(&target.erased, ContentFieldSelection::of::<S, C>(selection))
+        })?;
         Ok(frame.map(AdmittedContent::from_resolved_frame))
     }
 }
