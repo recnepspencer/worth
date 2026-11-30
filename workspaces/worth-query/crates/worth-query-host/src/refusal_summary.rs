@@ -40,6 +40,7 @@
 //! ```
 mod audit_inspection;
 mod custody;
+mod derived_reading;
 mod eligibility;
 mod history_read;
 mod home;

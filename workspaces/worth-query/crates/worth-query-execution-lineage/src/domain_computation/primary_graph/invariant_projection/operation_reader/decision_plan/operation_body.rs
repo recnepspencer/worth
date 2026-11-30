@@ -131,6 +131,8 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
                 field.entity(),
             ))
         };
+        // The answer is this principal's alone.
+        self.reader.native.untracked();
         let entity_id = self.admitted_principal.ok_or_else(refused)?;
         let kind = self
             .reader

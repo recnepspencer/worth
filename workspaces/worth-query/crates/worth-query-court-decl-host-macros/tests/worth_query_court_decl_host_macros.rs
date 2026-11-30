@@ -17,12 +17,16 @@ mod admission_time_dx;
 mod body_admission_time_dx;
 #[path = "worth_query_court_decl_host_macros/coupled_feature_dx/mod.rs"]
 mod coupled_feature_dx;
+#[path = "worth_query_court_decl_host_macros/diamond_readiness/mod.rs"]
+mod diamond_readiness;
 #[path = "worth_query_court_decl_host_macros/domain_refusal_dx/mod.rs"]
 mod domain_refusal_dx;
 #[path = "worth_query_court_decl_host_macros/exclusive_case_dx/mod.rs"]
 mod exclusive_case_dx;
 #[path = "worth_query_court_decl_host_macros/execution_authority.rs"]
 mod execution_authority;
+#[path = "worth_query_court_decl_host_macros/feature_refresh/mod.rs"]
+mod feature_refresh;
 #[path = "worth_query_court_decl_host_macros/local_calendar_dx.rs"]
 mod local_calendar_dx;
 #[path = "worth_query_court_decl_host_macros/macros/mod.rs"]
@@ -37,6 +41,8 @@ mod rebac_dx;
 mod rebac_eligibility_dx;
 #[path = "worth_query_court_decl_host_macros/scope_access_dx/mod.rs"]
 mod scope_access_dx;
+#[path = "worth_query_court_decl_host_macros/session_reading/mod.rs"]
+mod session_reading;
 #[path = "worth_query_court_decl_host_macros/session_schedule.rs"]
 mod session_schedule;
 #[path = "worth_query_court_decl_host_macros/sparse_index_dx/mod.rs"]

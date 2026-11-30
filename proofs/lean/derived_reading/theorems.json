@@ -1,0 +1,46 @@
+{
+  "imports": [
+    "DerivedReading",
+    "DerivedReading.Schedule",
+    "DerivedReading.Span"
+  ],
+  "allowed_axioms": [],
+  "theorems": [
+    {
+      "name": "DerivedReading.Schedule.refreshed_once",
+      "type": "∀ (e : DerivedReading.Schedule.Edit) {features : List Nat}, features.Nodup → (DerivedReading.Schedule.refreshed (DerivedReading.Schedule.schedule e features)).Nodup"
+    },
+    {
+      "name": "DerivedReading.Schedule.refreshed_after_sources",
+      "type": "∀ (e : DerivedReading.Schedule.Edit) {features : List Nat}, features.Nodup → (DerivedReading.Schedule.refreshed (DerivedReading.Schedule.schedule e features)).Pairwise fun earlier later => (earlier, later) ∉ e.links"
+    },
+    {
+      "name": "DerivedReading.Schedule.refreshed_iff_source_changed",
+      "type": "∀ (e : DerivedReading.Schedule.Edit) {features : List Nat}, features.Nodup → ∀ {v : DerivedReading.Schedule.Visit}, v ∈ (DerivedReading.Schedule.schedule e features).visits → (v.2 = true ↔ v.1 ∈ e.relinked ∨ ∃ x, (v.1, x) ∈ e.links ∧ x ∈ (DerivedReading.Schedule.schedule e features).changed)"
+    },
+    {
+      "name": "DerivedReading.Schedule.changed_iff_moved",
+      "type": "∀ (e : DerivedReading.Schedule.Edit) {features : List Nat}, features.Nodup → ∀ {v : DerivedReading.Schedule.Visit}, v ∈ (DerivedReading.Schedule.schedule e features).visits → (v.1 ∈ (DerivedReading.Schedule.schedule e features).changed ↔ v.1 ∈ e.edited ∨ (v.2 = true ∧ e.moves v.1 = true))"
+    },
+    {
+      "name": "DerivedReading.Schedule.acyclic_settles",
+      "type": "∀ (e : DerivedReading.Schedule.Edit) {features : List Nat} (rank : Nat → Nat), (∀ l ∈ e.links, rank l.2 < rank l.1) → (DerivedReading.Schedule.schedule e features).waiting = []"
+    },
+    {
+      "name": "DerivedReading.Schedule.acyclic_visits_all",
+      "type": "∀ (e : DerivedReading.Schedule.Edit) {features : List Nat}, features.Nodup → ∀ (rank : Nat → Nat), (∀ l ∈ e.links, rank l.2 < rank l.1) → ∀ {k : Nat}, k ∈ features → ∃ d, (k, d) ∈ (DerivedReading.Schedule.schedule e features).visits"
+    },
+    {
+      "name": "DerivedReading.Span.verdict_untouched",
+      "type": "∀ {τ : Type} {h : DerivedReading.Span.History τ} {intersects : τ → Bool} {after through bound : Nat}, DerivedReading.Span.verdict h intersects after through bound = DerivedReading.Span.Verdict.untouched → DerivedReading.Span.Clear h intersects after through"
+    },
+    {
+      "name": "DerivedReading.Span.untouched_observes_the_same",
+      "type": "∀ {τ α : Type} {h : DerivedReading.Span.History τ} {intersects : τ → Bool} {observe : Nat → α}, DerivedReading.Span.Frames h intersects observe → ∀ {after through bound : Nat}, DerivedReading.Span.verdict h intersects after through bound = DerivedReading.Span.Verdict.untouched → observe through = observe after"
+    },
+    {
+      "name": "DerivedReading.Span.missing_is_not_untouched",
+      "type": "∀ {τ : Type} {h : DerivedReading.Span.History τ} {intersects : τ → Bool} {after through bound : Nat}, after ≠ through → h through = none → DerivedReading.Span.verdict h intersects after through bound = DerivedReading.Span.Verdict.unretained"
+    }
+  ]
+}

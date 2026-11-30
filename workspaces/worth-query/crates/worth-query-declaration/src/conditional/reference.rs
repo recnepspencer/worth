@@ -63,6 +63,12 @@ impl<D, O, F, N> PartialEq for WorthQueryConditionalNodeRef<D, O, F, N> {
 
 impl<D, O, F, N> Eq for WorthQueryConditionalNodeRef<D, O, F, N> {}
 
+/// A typed marker that names one declared conditional node, so that a work
+/// ledger of `Schema` can be asked for it by type.
+pub trait WorthQueryConditionalNodeMarker<Schema>: 'static {
+    fn node_location() -> WorthQueryConditionalNodeLocation;
+}
+
 /// Declares a typed marker for one conditional node of a graph-read domain
 /// operation, located either in the operation itself or in one workflow stage.
 ///
@@ -94,6 +100,12 @@ macro_rules! worth_query_conditional_node {
                 )
             }
         }
+
+        impl<Schema> $crate::facade::conditional::WorthQueryConditionalNodeMarker<Schema> for $Node {
+            fn node_location() -> $crate::facade::conditional::WorthQueryConditionalNodeLocation {
+                Self::reference().location().clone()
+            }
+        }
     };
     (
         $vis:vis $Node:ident in $Domain:ty, $Operation:ty, $Family:ty
@@ -116,6 +128,12 @@ macro_rules! worth_query_conditional_node {
                     )
                     .expect("declared workflow-stage conditional-node identities are valid"),
                 )
+            }
+        }
+
+        impl<Schema> $crate::facade::conditional::WorthQueryConditionalNodeMarker<Schema> for $Node {
+            fn node_location() -> $crate::facade::conditional::WorthQueryConditionalNodeLocation {
+                Self::reference().location().clone()
             }
         }
     };

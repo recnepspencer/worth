@@ -116,6 +116,9 @@ Tier-3 certification runs in Track C4 / Landing 3). For the short lifecycle path
 | Compute from tracked inputs | [Managed computation](#36-declare-and-install-a-partitioned-managed-computation) | Tracked gathering, pure numerical data and original-owner completion |
 | Share execution across applications and reopened sessions | [One process execution service](#one-process-execution-service) | One process-owned `Arc<ExecutionAuthority>`, an explicit worker policy and the original requests |
 | Install or reopen an application | [Use an Application Home](application-home.md), [build identity](#application-build-identity), then [installation](#41-one-program) | One immutable identity from the build pipeline, configuration and installed resources |
+| Read a derived answer and keep it while it holds | [Read a derived answer](#read-a-derived-answer) | A reading's declared access, its observation and its computation |
+| Rebuild what depends on an edited feature | [Downstream refresh](#refresh-the-features-downstream-of-an-edit) | An `acyclic` dependency relation, a refresh action and an output reading |
+| Check what one call evaluated | [Work ledger](#count-the-work-a-call-causes) | The declared markers to count |
 | Submit, recover and close an action | [Owning actions](#53-execute-through-the-program) | Original input, source and key; fresh authorized requests for progression |
 
 An application imports exactly two crates, `worth-query-decl` and
@@ -189,8 +192,8 @@ some declaration macros. `worth_query_mutation_binding!`,
 | 1 | Declare schema, rows, actions & unified queries | `#[derive(WorthQuerySchema)]`, `#[derive(WorthQueryRecord)]`, `#[derive(WorthQueryRow)]`, `#[derive(WorthQueryAction)]`, `#[derive(WorthQuery)]` | [Quickstart](#unified-application-quickstart-target-dx-18), [§2](#2-declare-the-schema-and-its-contributions) |
 | 2 | Declare features, managed indexes & the program in one block | `worth_query_application_program!` | [Complete definitions](#complete-feature-definitions), [§3](#3-declare-features-and-the-program) |
 | 3 | Open or reopen a persistent Directory Home | `WorthQueryApplicationHome::open_directory(&path, WorthQueryHomeConfig::desktop_default(build))` / `home.open_disposition()` / `home.close_clean()` | [§4](#4-install-or-reopen) |
-| 4 | Run actions, typed queries, whole-result live subscriptions & managed-index watches | `let session = home.session(&me);` → `session.run(...)`, `session.query(...) -> Vec<Row>`, `session.subscribe(...)`, `session.watch(...)`, `session.ensure_index_ready(intent)` / `session.ensure_default_index_ready::<Query>()` | [§5](#5-run-the-program) |
-| 5 | Fork "what-if" previews | `home.fork_preview(...)` / `home.adopt_preview(...)` | [§5](#5-run-the-program) |
+| 4 | Run actions, typed queries, whole-result live subscriptions & managed-index watches | `let session = home.session(&me);` → `session.run(...)`, `session.query(...) -> Vec<Row>`, `session.read::<Reading>(...)`, `session.subscribe(...)`, `session.watch(...)`, `session.ensure_index_ready(intent)` / `session.ensure_default_index_ready::<Query>()` | [§5](#5-run-the-program) |
+| 5 | Fork "what-if" previews, and refresh what an edit moved before adopting it | `home.fork_preview(...)` / `home.adopt_preview(...)`, `gesture.run_refreshing::<Family, _>(...)` | [§5](#5-run-the-program) |
 | 6 | Install the workflow vocabulary | `WorthQueryApplicationWorkflowSpecInstallation::begin(..)…finish()`, then `retain_workflow_spec(..)` | [§6.2](#62-install-the-workflow-vocabulary-once) |
 | 7 | Author and validate a workflow | `ApplicationWorkflowDefinitionBuilder::<Spec>::new(..)`, nodes, connections, `finish()?.validate()?` | [§6.3](#63-author-a-definition) |
 | 8 | Publish, start, and advance it | `bind_definition`, `prepare_workflow_publication`, `prepare_workflow_instance_start`, `prepare_workflow_advance` | [§6.6](#66-publish-discover-start-advance) |
@@ -5128,6 +5131,131 @@ Workflow: the runnable authored example obtains the actual awaited slot, capture
         .unwrap_or_else(|_| panic!("native effect cleanup"));
     assert_eq!(read_retention(runtime, instance.branch()), days);
 ```
+
+### Read a derived answer
+
+A `WorthQueryReading` answers something computed from rows, such as a mesh, a
+measurement or a summary. It observes the rows it needs and computes the
+answer from what it observed:
+
+<!-- illustrative -->
+```rust,ignore
+// A body's size and the total area of its faces.
+#[derive(WorthQueryReading)]
+#[worth_query(
+    schema = BodySchema, identity = "session-reading.display.v1", scope = Body,
+    root = BodyRow::COL.id, context = Desk, parameters = u64, stopped = String,
+    reads(entities(Body, Face), relations(BodyFace)), memoize(capacity = 2)
+)]
+pub struct Display;
+
+// In the contribution that owns it:
+setup.reading(DisplayRead::reference(), Display)?;
+
+// In a session:
+let display = session.read::<Display>(&body_id, &tolerance)?;
+```
+
+`reads(..)` also accepts `derived_relations(..)` and
+`component_sets(Name = path)`. It declares the read-only operation
+`DisplayRead`, which is the access `observe` has. Generated `{Name}Read`
+operations default to principal-only authorization. For custom abilities,
+declare the operation yourself and use `operation = ..` in place of `reads(..)`.
+
+Every call admits the session's principal against that operation before a kept
+answer is looked up. `observe` runs under a read loan, which ends before
+`compute` starts, so a long computation blocks no commit. `compute` runs under
+a `WorthQueryManagedComputationCheckpoint`, which carries cancellation.
+
+`memoize(capacity = N)` keeps the N most recently used answers in memory for
+the life of the Home. An answer is found by the reading's identity and version,
+the installation, branch and exact root and parameter bytes. It is given again
+when no commit on that branch since it was kept touched anything it read. That
+includes what it read and did not find, and the ranges it scanned. An answer is
+computed again when the commits in between are no longer retained, or when there
+are more than 256 of them. A reading that exceeds the 65,536-address footprint
+cap or uses an untracked accessor safely falls back to uncached recomputation
+(`reading_cache_hits == 0`). A refusal is never kept.
+
+A reading over an operation whose policy depends on the principal must add
+`disclosure_scope_key = principal` to keep answers. Each principal then has its
+own. Installation refuses the reading otherwise.
+
+The [session_reading courts](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/session_reading/courts.rs)
+compile these declarations and cover a commit during `compute`, exact
+invalidation and unretained history. The
+[disclosure courts](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/session_reading/disclosure_courts.rs)
+cover governed readings.
+
+### Refresh the features downstream of an edit
+
+A family of features names the relation from each consumer to the sources it is
+built from, the action that rebuilds one feature, and the reading of what a
+feature produces:
+
+<!-- illustrative -->
+```rust,ignore
+// A part is refreshed after the parts it is built from.
+#[derive(WorthQueryFeatureDependsOn)]
+#[worth_query(
+    schema = PartSchema, identity = "feature-refresh.parts.v1", feature = Part,
+    key = PartRow::COL.id, depends_on = DependsOn, refresh = Edit, output = PartShape
+)]
+pub struct Parts;
+
+// `Edit: From<key>` names the refresh of one part.
+setup.feature_refresh::<Parts>()?;
+
+let gesture = session.workspace().begin_gesture("edit")?;
+let refreshed = gesture.run_refreshing::<Parts, _>(&[part], edit)?;
+let order = refreshed.refreshed().to_vec();
+home.branches().adopt_preview(refreshed.into_permit().complete())?;
+```
+
+The relation must be declared `acyclic`, so a commit that links a cycle is
+refused there. `run_refreshing` runs the edit on the gesture's branch, finds
+the features downstream of `edited`, and refreshes the dirty ones. Sources are
+refreshed before their consumers, ties go to the smallest key, and each feature
+is refreshed at most once. A feature is dirty when one of its sources produces
+something else than it did before the edit, or when its own links changed. A
+refresh that leaves its output equal refreshes nothing further down.
+
+`edited` names every feature the edit creates, removes or changes, including a
+consumer whose links it changes. Any refusal discards the gesture, so no partial
+refresh can be adopted.
+
+The [feature_refresh courts](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/feature_refresh/refresh_courts.rs)
+cover chains, diamonds, cut-off, relinking and cycles. Lean proofs of the order
+are in [`proofs/lean/derived_reading`](../proofs/lean/derived_reading/DerivedReading/Schedule.lean).
+
+### Count the work a call causes
+
+`session.with_work_ledger()` runs the same calls and returns a count of what
+each one evaluated, asked for by declared marker:
+
+<!-- illustrative -->
+```rust,ignore
+let (commit, ledger) = session.with_work_ledger().run(edit)?;
+assert_eq!(ledger.invariant_evals::<Buildable>(), 1);
+
+let (shape, ledger) = session.with_work_ledger().read::<PartShape>(&part, &())?;
+assert_eq!(ledger.reading_computes::<PartShape>(), 0);
+assert_eq!(ledger.reading_cache_hits::<PartShape>(), 1);
+```
+
+Use `record(|session| ..)` to count several calls together, refused ones
+included. The ledger also answers `producer_evals`, `producer_early_cutoffs`,
+`managed_index_updates` and `signal_node_evals`. It holds counts by declared
+identity and no row or value. Nothing that runs reads it, so a call commits and
+is charged the same with or without one.
+
+A Signal node is counted at its declared location. Two operations that declare
+a node at one location share that count.
+
+The [feature_refresh ledger courts](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/feature_refresh/ledger_courts.rs)
+cover invariants, readings, growth and parity. The
+[diamond_readiness courts](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/diamond_readiness/courts.rs)
+cover producers and readiness nodes.
 
 ### 5.4 Mutations with required outputs
 

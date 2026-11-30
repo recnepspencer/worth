@@ -1,6 +1,7 @@
 //! Prepare a producer once and retain owner completion until canonical apply.
 use super::*;
 use crate::domain_computation::primary_graph::WorthQueryApplicationCommitOutcome;
+use worth_execution::WorkLedgerEvent;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
@@ -166,6 +167,8 @@ where
                     move |slots| {
                         assert!(slots.is_empty(), "stable reuse has no compute slots");
                         let published = publish(&admission)?;
+                        input_execution
+                            .record_work(WorkLedgerEvent::ProducerCutOff, Binding::IDENTITY);
 
                         if let Some(identity) = application_identity {
                             crate::domain_computation::primary_graph::application_contribution::request_execution::record_event(
@@ -236,14 +239,15 @@ where
         None,
         || {
             *producer_contacts += 1;
+            input_execution.record_work(WorkLedgerEvent::ProducerEvaluated, Binding::IDENTITY);
 
-                super::super::contact_observation::record(
-                    runtime.runtime.authority_identity().as_u64(),
-                    contact_root,
-                );
-            },
-            crate::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
-        );
+            super::super::contact_observation::record(
+                runtime.runtime.authority_identity().as_u64(),
+                contact_root,
+            );
+        },
+        crate::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
+    );
     if let Some(stop) = source_query.take_control_failure() {
         return Err(super::super::denial::request_admission_rejected(stop));
     }

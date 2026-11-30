@@ -1,10 +1,10 @@
 #![doc = include_str!("facade/contract.md")]
 
-pub use worth_execution::MonotonicDeadline;
 pub use worth_execution::report::{
     DenialClass, DiagnosticDetail, Disposition, OperatorReport, ReportCode, ReportProjection,
     Reportable, RetryHint,
 };
+pub use worth_execution::MonotonicDeadline;
 pub use worth_query_admission::facade as admission;
 pub use worth_query_declaration::facade as declaration;
 pub use worth_query_declaration::{
@@ -29,25 +29,26 @@ pub mod ordered_index;
 /// Shared scope access grants and authenticated single-owner remote transport.
 pub mod shared_access;
 pub use crate::application_home::{
-    discard_home, ApplicationHomeQueryRootDenial, HomeBranches, HomeCustodyReadmissionDenial, HomeStreams,
-    NoHomeProgramTransition, PreviewMode, QueryHomeProgramActivationDenial,
-    UnadmittedHomeQueryCustodyRefused, UnadmittedHomeQueryService, WorldCompositionRetained,
-    WorthQueryApplicationHome, WorthQueryApplicationHomeCheckpoint,
-    WorthQueryApplicationHomeCheckpointDenial, WorthQueryApplicationHomeCheckpointInspection,
+    discard_home, ApplicationHomeQueryRootDenial, HomeBranches, HomeCustodyReadmissionDenial,
+    HomeCustodyRetry, HomeOpenPhase, HomeStreams, NoHomeProgramTransition, PreviewMode,
+    QueryHomeProgramActivationDenial, UnadmittedHomeQueryCustodyRefused,
+    UnadmittedHomeQueryService, WorldCompositionRetained, WorthQueryApplicationHome,
+    WorthQueryApplicationHomeCheckpoint, WorthQueryApplicationHomeCheckpointDenial,
+    WorthQueryApplicationHomeCheckpointInspection,
     WorthQueryApplicationHomeCheckpointJournalObservation,
     WorthQueryApplicationHomeCheckpointLimits, WorthQueryApplicationHomeCloseOutcome,
     WorthQueryApplicationHomeClosePhase, WorthQueryApplicationHomeCloseRefused,
     WorthQueryApplicationHomeCloseReport, WorthQueryApplicationHomeClosed,
     WorthQueryApplicationHomeDiscardDenial, WorthQueryApplicationHomeLocation,
-    WorthQueryApplicationHomeOpenRefused, HomeOpenPhase, HomeCustodyRetry,
-    WorthQueryApplicationHomeOpeningCloseRefused, WorthQueryApplicationHomeOpeningClosed,
-    WorthQueryApplicationHomeRequest, WorthQueryApplicationHomeTransitionRequired,
-    WorthQueryDirectoryOpenDenial, WorthQueryDirectoryOpenRetired, WorthQueryHomeCloseOptions,
-    WorthQueryHomeClosePolicyRefused, WorthQueryHomeConfig, WorthQueryHomeOpenDisposition,
-    WorthQueryHomeProgramTransition, WorthQueryHomeProgramTransitionDenial,
-    WorthQueryHomeProgramTransitionOpenPhase, WorthQueryHomeProgramTransitionOpenRefused,
-    WorthQueryHomeProgramTransitionPlan, WorthQueryHomeProgramTransitionStep,
-    WorthQueryHomeRetirement, WorthQueryHomeRetirementDenialCause, WorthQueryHomeRetirementStop,
+    WorthQueryApplicationHomeOpenRefused, WorthQueryApplicationHomeOpeningCloseRefused,
+    WorthQueryApplicationHomeOpeningClosed, WorthQueryApplicationHomeRequest,
+    WorthQueryApplicationHomeTransitionRequired, WorthQueryDirectoryOpenDenial,
+    WorthQueryDirectoryOpenRetired, WorthQueryHomeCloseOptions, WorthQueryHomeClosePolicyRefused,
+    WorthQueryHomeConfig, WorthQueryHomeOpenDisposition, WorthQueryHomeProgramTransition,
+    WorthQueryHomeProgramTransitionDenial, WorthQueryHomeProgramTransitionOpenPhase,
+    WorthQueryHomeProgramTransitionOpenRefused, WorthQueryHomeProgramTransitionPlan,
+    WorthQueryHomeProgramTransitionStep, WorthQueryHomeRetirement,
+    WorthQueryHomeRetirementDenialCause, WorthQueryHomeRetirementStop,
     WorthQueryPreviewAdoptDenial, WorthQueryPreviewAdoptFailure, WorthQueryPreviewDiscardDenial,
     WorthQueryPreviewDiscardFailure, WorthQueryPreviewFork, WorthQueryPreviewForkDenial,
     WorthQueryWorkflowHomeBindingRefused, DEFAULT_HOST_EXECUTION_POLICY,
@@ -73,20 +74,22 @@ pub use worth_runtime_bridge::facade::{
 };
 pub mod writeback;
 pub use crate::session::{
-    PrincipalModel, RecoveryProgression, SessionAudit, SessionAuditDenial, SessionAuthority,
-    SessionBatch, SessionCollection, SessionCompute, SessionLive, SessionNaming, SessionNamingReadDenial,
-    SessionRecovery, SessionResourceCloseDenial, SessionResources, SessionSchedule,
-    SessionScheduleDenial, SessionWorkflows, WorthQueryDryRunReceipt,
+    GovernedManagedWatch, WorthQueryAutoIdempotencyKey, WorthQueryHostSession,
+    WorthQueryLocalSessionDenial, WorthQueryOwnedLiveSubscription, WorthQueryOwnedSession,
+    WorthQueryOwnedSessionDenial, WorthQueryPage, WorthQueryPageCursor,
+    WorthQueryPreviewSubscription, WorthQueryPreviewSubscriptionDenial, WorthQueryReadDenial,
+    WorthQuerySessionCommit, WorthQuerySessionIndexedQuery, WorthQuerySessionPrincipalSource,
+    WorthQuerySessionQuery, WorthQuerySessionRunDenial, WorthQuerySessionSnapshot,
+    WorthQuerySessionSnapshotDenial, WorthQueryTypedLiveCloseDenial,
+    WorthQueryTypedLiveRefreshDenial, WorthQueryTypedLiveSubscription,
+    WorthQueryTypedManagedIndexRefreshDenial, WorthQueryTypedManagedIndexWatch,
 };
 pub use crate::session::{
-    WorthQueryAutoIdempotencyKey, WorthQueryHostSession, WorthQueryLocalSessionDenial,
-    WorthQueryOwnedLiveSubscription, WorthQueryOwnedSession, WorthQueryOwnedSessionDenial,
-    WorthQueryPage, WorthQueryPageCursor, WorthQueryPreviewSubscription,
-    WorthQueryPreviewSubscriptionDenial, WorthQuerySessionCommit, WorthQuerySessionIndexedQuery,
-    WorthQuerySessionPrincipalSource, WorthQuerySessionQuery, WorthQuerySessionRunDenial,
-    WorthQuerySessionSnapshot, WorthQuerySessionSnapshotDenial, WorthQueryTypedLiveCloseDenial,
-    WorthQueryTypedLiveRefreshDenial, WorthQueryTypedLiveSubscription,
-    GovernedManagedWatch, WorthQueryTypedManagedIndexRefreshDenial, WorthQueryTypedManagedIndexWatch,
+    OperationWorkLedger, PrincipalModel, RecoveryProgression, SessionAudit, SessionAuditDenial,
+    SessionAuthority, SessionBatch, SessionCollection, SessionCompute, SessionLive, SessionNaming,
+    SessionNamingReadDenial, SessionRecovery, SessionResourceCloseDenial, SessionResources,
+    SessionSchedule, SessionScheduleDenial, SessionWorkLedger, SessionWorkflows,
+    WorthQueryDryRunReceipt,
 };
 pub use crate::{
     worth_query_principal_registry, worth_query_remote_codec, worth_query_scope_access,
@@ -166,7 +169,13 @@ pub use worth_runtime_bridge::facade::{
 };
 pub use worth_runtime_world::facade::RuntimeWorldExecutionPlacement;
 pub mod workspace {
-    pub use crate::session::workspace::{PersonalWorkspacePermit, ProductRef, SessionWorkspace, SessionWorkspaceDenial};
+    pub use crate::session::feature_refresh::{
+        WorthQueryFeatureRefreshDenial, WorthQueryFeatureRefreshFailure,
+        WorthQueryFeaturesRefreshed, WorthQuerySessionIntent,
+    };
+    pub use crate::session::workspace::{
+        PersonalWorkspacePermit, ProductRef, SessionWorkspace, SessionWorkspaceDenial,
+    };
 }
 
 pub mod connectivity {

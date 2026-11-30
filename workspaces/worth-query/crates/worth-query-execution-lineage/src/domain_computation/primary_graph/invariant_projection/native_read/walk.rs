@@ -133,17 +133,15 @@ impl NativeRead<'_, '_> {
             self.walk_checkpoint(context, relation)?;
             seeds.push(root.entity_id);
         }
-        let pin =
-            self.native
-                .pin(self.snapshot, self.execution)
-                .map_err(|denial| {
-                    match denial {
+        let pin = self
+            .native
+            .pin_recorded(self.snapshot, self.execution)
+            .map_err(|denial| match denial {
                 worth_relational::facade::runtime::RelationalPinnedReadAdmissionDenial::Request(
                     stop,
                 ) => self.walk_stop(stop, relation),
                 _ => Denial::new(Kind::EndpointUnavailable, relation),
-            }
-                })?;
+            })?;
         let origin = self.native.origin(self.snapshot);
         let query = StructuralWalkQuery {
             relation,
@@ -180,6 +178,17 @@ impl NativeRead<'_, '_> {
         self.record_walk_reads(reads);
         if !self.budget.consume(work) {
             return Err(Denial::new(Kind::WorkBudgetExceeded, relation));
+        }
+        match (&observed, self.native.footprint()) {
+            (Ok(walk), Some(recorder)) => {
+                let direction = super::super::read_basis::footprint::direction(direction);
+                for visit in walk.native().visits() {
+                    recorder.adjacency(visit.entity.entity_id, layout.kind, direction);
+                }
+            }
+            // A stopped walk saw rows its answer does not retain.
+            (Err(_), Some(recorder)) => recorder.untracked(),
+            (_, None) => {}
         }
         let walk = match observed {
             Ok(walk) => walk,

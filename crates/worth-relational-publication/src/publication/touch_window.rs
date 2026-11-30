@@ -1,10 +1,10 @@
 //! Bounded selection from canonical publication history across authoring branches.
 use super::canonical_history::try_patch_stream_commits_after;
-mod matching;
+mod branch_span;
 mod live;
-pub use live::CommitTouchPublication;
-pub(crate) use live::CommitTouchListeners;
+mod matching;
 use crate::runtime::state::subsystems::history::history_canonical_routes::RelationalPublicationHistory;
+pub use branch_span::{CommitTouchSpan, CommitTouchSpanVerdict};
 use contracts::execution::denial_cause::RelationalExecutionDenialCause as Denial;
 use contracts::history::data::coordinates::{BranchId, CommitId};
 use contracts::identity::data::{EntityId, KindId};
@@ -12,6 +12,8 @@ use contracts::publication::patch::data::patch_position::PatchStreamPosition;
 use contracts::storage::data::storage_unavailable::{
     RelationalStorageSubject, RelationalStorageUnavailable, RelationalStorageUnavailableCause,
 };
+pub(crate) use live::CommitTouchListeners;
+pub use live::CommitTouchPublication;
 use matching::{select_touches, CommitMatch};
 use std::collections::BTreeSet;
 use worth_execution::{
@@ -92,8 +94,14 @@ impl<'a> CommitTouchFeed<'a> {
 
     /// Register for newly settled publications. The receiver owns the listener.
     /// Listeners must not reenter the publishing runtime.
-    pub fn listen(&self, listener: &std::sync::Arc<dyn Fn(CommitTouchPublication<'_>) + Send + Sync>) {
-        self.history.canonical_publication_routes.touch_listeners.insert(listener);
+    pub fn listen(
+        &self,
+        listener: &std::sync::Arc<dyn Fn(CommitTouchPublication<'_>) + Send + Sync>,
+    ) {
+        self.history
+            .canonical_publication_routes
+            .touch_listeners
+            .insert(listener);
     }
 
     pub fn latest_position(&self) -> Option<PatchStreamPosition> {

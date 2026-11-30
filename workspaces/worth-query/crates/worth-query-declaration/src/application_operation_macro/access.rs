@@ -112,6 +112,36 @@ macro_rules! __worth_query_operation_access {
     (@register read_relations $schema:ident $operation:ident [$($Member:ty),*]) => {
         $schema$(.operation_read_relation($operation, <$Member>::reference()))*
     };
+    (@capabilities read_derived_relations $Operation:tt [$($Member:ty),* $(,)?]) => {
+        $crate::__worth_query_operation_access!(@capability $Operation OperationReads [$($Member),*]);
+    };
+    (@register read_derived_relations $schema:ident $operation:ident [$($Member:ty),* $(,)?]) => {
+        $schema$(.operation_read_derived_relation($operation, <$Member>::reference()))*
+    };
+    (@capabilities read_component_sets $Operation:tt [$($Set:ty => $path:expr),* $(,)?]) => {
+        $crate::__worth_query_operation_access!(@capability $Operation OperationReads [$($Set),*]);
+    };
+    (@register read_component_sets $schema:ident $operation:ident [$($Set:ty => $path:expr),* $(,)?]) => {
+        $schema$(.operation_component_read(
+            $crate::facade::application_schema::ApplicationOperationComponentReadDefinition::new(
+                $operation, <$Set>::reference(), $path,
+            )
+        ))*
+    };
+    (@capabilities read_projected_component_sets $Operation:tt
+        [$($Set:ty : $Domain:ty => $path:expr),* $(,)?]
+    ) => {
+        $crate::__worth_query_operation_access!(@capability $Operation OperationReads [$($Set),*]);
+    };
+    (@register read_projected_component_sets $schema:ident $operation:ident
+        [$($Set:ty : $Domain:ty => $path:expr),* $(,)?]
+    ) => {
+        $schema$(.operation_component_read(
+            $crate::facade::application_schema::ApplicationOperationComponentReadDefinition::projected(
+                $operation, <$Set>::reference(), <$Domain>::reference(), $path,
+            )
+        ))*
+    };
     (@capabilities writes $Operation:tt [$($Member:expr),* $(,)?]) => {};
     (@register writes $schema:ident $operation:ident [$($Member:expr),* $(,)?]) => {
         $schema$(.operation_write($operation, $Member))*

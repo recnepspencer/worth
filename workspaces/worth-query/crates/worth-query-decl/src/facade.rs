@@ -126,10 +126,11 @@ pub use worth_query_declaration::{
 pub use worth_query_macros::{
     WorthBinaryValue, WorthManagedIndex, WorthQuery, WorthQueryAbilities, WorthQueryAction,
     WorthQueryComponentSet, WorthQueryContext, WorthQueryDerived, WorthQueryDerivedRelation,
-    WorthQueryEdit, WorthQueryFeature, WorthQueryFiniteCase, WorthQueryInvariant, WorthQueryOneOf,
-    WorthQueryProducer, WorthQueryProgram, WorthQueryProjectedDomain, WorthQueryProjection,
-    WorthQueryReading, WorthQueryRecord, WorthQueryRelation, WorthQueryResource, WorthQueryRow,
-    WorthQueryScalar, WorthQuerySchema, WorthQueryVocabulary,
+    WorthQueryEdit, WorthQueryFeature, WorthQueryFeatureDependsOn, WorthQueryFiniteCase,
+    WorthQueryInvariant, WorthQueryOneOf, WorthQueryProducer, WorthQueryProgram,
+    WorthQueryProjectedDomain, WorthQueryProjection, WorthQueryReading, WorthQueryRecord,
+    WorthQueryRelation, WorthQueryResource, WorthQueryRow, WorthQueryScalar, WorthQuerySchema,
+    WorthQueryVocabulary,
 };
 
 /// Canonical proof-carrying query artifact for declaration consumers.

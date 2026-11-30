@@ -97,8 +97,10 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
                 field.field(),
             )
         })?;
+        // Candidates are read through the runtime directly.
+        self.reader.native.untracked();
         let native = match &self.reader.native {
-            super::super::super::read_basis::NativeProjectionRead::Committed(runtime) => {
+            super::super::super::read_basis::NativeProjectionRead::Committed(runtime, _) => {
                 let view = runtime
                     .read_truth()
                     .project_observation(&self.reader.observation)
@@ -204,7 +206,7 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
             )
         })?;
         let outcome = match &self.reader.native {
-            super::super::super::read_basis::NativeProjectionRead::Committed(runtime) => {
+            super::super::super::read_basis::NativeProjectionRead::Committed(runtime, _) => {
                 let outcome =
                     runtime
                         .index_access()

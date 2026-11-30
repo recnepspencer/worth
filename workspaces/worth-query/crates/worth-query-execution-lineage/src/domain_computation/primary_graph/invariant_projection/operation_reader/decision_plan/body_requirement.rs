@@ -26,6 +26,7 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
         crate::domain_computation::primary_graph::application_query::ObservedQueryExpressionContext,
         HandlerExecutionDenial,
     > {
+        self.reader.native.untracked();
         self.query_context.filter(|context| context.query_identifier() == query).cloned().ok_or_else(|| HandlerExecutionDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact, query)))
     }
     pub(crate) fn body_requirement_operand<Entity>(
@@ -37,6 +38,7 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
     ) -> Result<PreparedRequirementOperand, HandlerExecutionDenial> {
         match source {
             Source::QueryContext { query, .. } => {
+                self.reader.native.untracked();
                 let context = self.query_context.filter(|context| context.query_identifier() == query.name()).ok_or_else(|| HandlerExecutionDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact, query.name())))?;
                 // Values are already retained by the admission; this is an Arc
                 // clone, not another query, decode or allocation of the tree.

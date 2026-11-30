@@ -1,0 +1,286 @@
+//! Parts, the parts each one is built from, and one operation editing them.
+use std::sync::{Arc, Mutex};
+
+use serde::{Deserialize, Serialize};
+use worth_query_decl::facade::{
+    application_identity::ApplicationIdentityNamespace,
+    application_schema::{fragment::*, *},
+    authentication::*,
+    worth_query_identity, worth_query_identity_namespace, worth_query_native_scalar_bindings,
+    worth_query_principal_binding, worth_query_structured_value_binding, WorthQueryAction,
+    WorthQueryRecord, WorthQueryRelation, WorthQuerySchema,
+};
+use worth_query_host::facade::primary_graph::{
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
+    WorthQueryInvariantMutationTarget as Target, WorthQueryOperationBodyDenial,
+};
+
+pub const PARTS: ApplicationIdentityNamespace =
+    worth_query_identity_namespace!("feature-refresh.v1");
+
+#[derive(Clone, Copy, WorthQuerySchema)]
+#[worth_query(
+    schema,
+    owner = "worth.feature-refresh",
+    name = "feature_refresh",
+    members(super::program::PartContribution)
+)]
+pub struct PartSchema;
+
+#[derive(Clone, Copy, WorthQuerySchema)]
+#[worth_query(
+    fragment, name = "feature_refresh", bindings = Codecs, members(Owner, Mapping, Part)
+)]
+pub struct Records;
+
+worth_query_native_scalar_bindings!(pub Codecs);
+impl Scalar<WorthQueryExternalPrincipalIdentity> for Codecs {
+    type Binding = WorthQueryExternalPrincipalIdentityBinding;
+    const WRITABLE: bool = false;
+}
+impl Scalar<WorthQueryPrincipalMappingStatus> for Codecs {
+    type Binding = WorthQueryPrincipalMappingStatusBinding;
+}
+
+#[derive(Clone, Copy, WorthQuerySchema)]
+#[worth_query(entity, aspects(OwnerFacts), reference(PartSchema, Records))]
+pub struct Owner;
+
+#[derive(Clone, Copy, WorthQuerySchema)]
+#[worth_query(
+    entity,
+    aspects(MappingFacts),
+    relations(MappingOwner),
+    reference(PartSchema, Records)
+)]
+pub struct Mapping;
+
+#[derive(Clone, Copy, WorthQuerySchema)]
+#[worth_query(
+    entity,
+    aspects(PartFacts),
+    relations(DependsOn),
+    reference(PartSchema, Records)
+)]
+pub struct Part;
+
+#[derive(WorthQueryRelation)]
+#[worth_query(to = Owner, from = Mapping, reference(PartSchema, Records))]
+pub struct MappingOwner;
+
+/// From a part to one it is built from.
+#[derive(WorthQueryRelation)]
+#[worth_query(
+    to = Part,
+    from = Part,
+    reference(PartSchema, Records),
+    acyclic,
+    self_edges = false,
+    unique = ApplicationRelationUniquenessScope::DirectedSemanticEdge,
+)]
+pub struct DependsOn;
+
+#[derive(WorthQueryRecord)]
+#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
+pub struct OwnerRow {
+    #[worth_query(equality, read_only)]
+    pub id: u64,
+}
+
+#[derive(WorthQueryRecord)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
+pub struct MappingRow {
+    #[worth_query(equality)]
+    pub external_identity: WorthQueryExternalPrincipalIdentity,
+    #[worth_query(equality)]
+    pub mapping_status: WorthQueryPrincipalMappingStatus,
+}
+
+/// A part's shape is its base plus the shapes it is built from, up to its cap.
+#[derive(WorthQueryRecord)]
+#[worth_query(
+    bindings = Codecs, aspect = PartFacts, fragment = Records, entity = Part, legacy_aliases
+)]
+pub struct PartRow {
+    #[worth_query(equality, unique, read_only)]
+    pub id: u64,
+    pub base: u64,
+    #[worth_query(read_only)]
+    pub cap: u64,
+    pub shape: u64,
+}
+
+worth_query_structured_value_binding!(pub PartDenial for WorthQueryOperationBodyDenial {
+    identity: worth_query_identity!(PARTS, denial)
+});
+
+worth_query_principal_binding! {
+    pub OwnerBinding in PartSchema, mapping Mapping => Owner {
+        identity: MappingRow::COL.external_identity,
+        status: MappingRow::COL.mapping_status,
+        target: MappingOwner,
+        principal: OwnerRow::COL.id,
+    }
+    context pub Desk {
+        idempotency: u64 = worth_query_identity!(PARTS, idempotency),
+        denial: PartDenial,
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub enum Verb {
+    SetBase(u64),
+    /// Takes the shape the part's sources give it now.
+    Rebuild,
+    BuildFrom(u64),
+    StopBuildingFrom(u64),
+    Retire,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, WorthQueryAction)]
+#[worth_query(
+    schema = PartSchema, context = Desk, namespace = PARTS, member,
+    input = EditInput, operation = EditOp, binding = EditBinding,
+    delivery = PartEdited, result = UnitApplicationValueBinding,
+    decision = Edited, program, principal_only,
+    access(
+        read_entities: [Part];
+        read_fields: [
+            PartRow::COL.id, PartRow::COL.base, PartRow::COL.cap, PartRow::COL.shape,
+        ];
+        read_relations: [DependsOn];
+        writes: [PartRow::COL.base, PartRow::COL.shape];
+        links: [DependsOn];
+        unlinks: [DependsOn];
+        deletes: [Part];
+    )
+)]
+pub struct Edit {
+    #[worth_query(scope = PartRow::COL.id)]
+    pub part: u64,
+    pub verb: Verb,
+}
+/// Both written fields are the same selection type.
+impl OperationWrites<EditOp> for Shape {}
+
+/// Refreshing a part rebuilds it.
+impl From<u64> for Edit {
+    fn from(part: u64) -> Self {
+        let verb = Verb::Rebuild;
+        Self { part, verb }
+    }
+}
+
+pub struct Edited {
+    part: Target<PartSchema, Part>,
+    /// The part this one is, or was, built from.
+    other: Option<Target<PartSchema, Part>>,
+    /// The parts built from this one.
+    consumers: Vec<Target<PartSchema, Part>>,
+    shape: u64,
+}
+
+/// Edits parts, keeping which parts it rebuilt.
+#[derive(Clone, Default)]
+pub struct PartEditor(pub Arc<Mutex<Vec<u64>>>);
+
+type Failure = HandlerFailure<WorthQueryOperationBodyDenial>;
+
+fn execution(cause: impl std::error::Error + Send + Sync + 'static) -> Failure {
+    HandlerFailure::Execution(HandlerExecutionDenial::new(cause))
+}
+
+impl OperationHandler<PartSchema, EditBinding> for PartEditor {
+    fn decide(
+        &self,
+        input: &Edit,
+        reader: &mut DecisionReader<'_, '_, '_, PartSchema, EditBinding>,
+    ) -> Result<Edited, Failure> {
+        let number = |found: Option<u64>| found.expect("every part holds every field");
+        let part = reader
+            .resolve_entity(PartRow::COL.id, input.part)
+            .map_err(execution)?;
+        let cap = reader.field(&part, PartRow::COL.cap).map_err(execution)?;
+        let base = reader.field(&part, PartRow::COL.base).map_err(execution)?;
+        reader.field(&part, PartRow::COL.shape).map_err(execution)?;
+        let mut shape = match input.verb {
+            Verb::SetBase(base) => base,
+            _ => number(base),
+        };
+        let sources = reader
+            .relations_from(DependsOn::reference(), &part)
+            .map_err(execution)?;
+        for link in sources {
+            let source = reader.field(link.to(), PartRow::COL.shape);
+            shape += number(source.map_err(execution)?);
+        }
+        let mut consumers = Vec::new();
+        if let Verb::Retire = input.verb {
+            reader.entity(&part, Part::reference()).map_err(execution)?;
+            let links = reader.relations_to(DependsOn::reference(), &part);
+            for link in links.map_err(execution)? {
+                consumers.push(reader.mutation_target(link.from()).map_err(execution)?);
+            }
+        }
+        let other = match input.verb {
+            Verb::BuildFrom(other) | Verb::StopBuildingFrom(other) => {
+                let other = reader
+                    .resolve_entity(PartRow::COL.id, other)
+                    .map_err(execution)?;
+                Some(reader.mutation_target(&other).map_err(execution)?)
+            }
+            Verb::SetBase(_) | Verb::Rebuild | Verb::Retire => None,
+        };
+        Ok(Edited {
+            part: reader.mutation_target(&part).map_err(execution)?,
+            other,
+            consumers,
+            shape: shape.min(number(cap)),
+        })
+    }
+
+    fn build_candidate(
+        &self,
+        input: &Edit,
+        edited: Edited,
+        writer: &mut CandidateWriter<'_, PartSchema, EditBinding>,
+    ) -> Result<(), Failure> {
+        let part = writer.projected_entity(&edited.part).map_err(execution)?;
+        let other = match &edited.other {
+            Some(other) => Some(writer.projected_entity(other).map_err(execution)?),
+            None => None,
+        };
+        match (input.verb, other) {
+            (Verb::SetBase(base), _) => {
+                writer
+                    .write_field(&part, PartFacts::base(), base)
+                    .map_err(execution)?;
+                writer.write_field(&part, PartFacts::shape(), edited.shape)
+            }
+            (Verb::Rebuild, _) => {
+                self.0.lock().unwrap().push(input.part);
+                writer.write_field(&part, PartFacts::shape(), edited.shape)
+            }
+            (Verb::BuildFrom(id), Some(source)) => {
+                let link = format!("depends-{}-{id}", input.part);
+                writer.link(DependsOn::reference(), link, &part, &source)
+            }
+            (Verb::StopBuildingFrom(_), Some(source)) => {
+                writer.unlink(DependsOn::reference(), &part, &source)
+            }
+            (Verb::Retire, _) => {
+                for consumer in &edited.consumers {
+                    let consumer = writer.projected_entity(consumer).map_err(execution)?;
+                    writer
+                        .unlink(DependsOn::reference(), &consumer, &part)
+                        .map_err(execution)?;
+                }
+                writer.delete_entity(Part::reference(), &part)
+            }
+            (Verb::BuildFrom(_) | Verb::StopBuildingFrom(_), None) => {
+                unreachable!("the decision resolved the other part")
+            }
+        }
+        .map_err(execution)
+    }
+}

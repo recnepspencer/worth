@@ -1,17 +1,27 @@
 //! What the panel program promises, observed through its session.
-use worth_query_host::facade::application_entry::WorthQueryApplicationOutputDemandProgress as Progress;
+use worth_query_host::facade::{
+    application_contribution::WorthQueryProducerReadiness,
+    application_entry::WorthQueryApplicationOutputDemandProgress as Progress,
+    WorthQueryHostSession,
+};
 
 use super::panel::{Inspect, Resize};
-use super::producer::SheetDemand;
-use super::program::{PanelProgram, SheetGraph, PANEL_IDS, WIDTH};
+use super::producer::{FirstCutProducer, RecutProducer, SheetDemand};
+use super::program::{PanelProgram, SheetFeature, SheetGraph, PANEL_IDS, WIDTH};
 use super::schema::*;
 use super::Workshop;
+
+type Session<'home> = WorthQueryHostSession<'home, PanelSchema, PanelProgram>;
+type Ready<Producer> = WorthQueryProducerReadiness<SheetFeature, Producer>;
 
 const PANEL: u64 = PANEL_IDS[0];
 
 /// Settles the panel's sheet and reports how many producer runs that took.
 fn cut(workshop: &Workshop) -> usize {
-    let session = workshop.session();
+    cut_in(workshop, &workshop.session())
+}
+
+fn cut_in(workshop: &Workshop, session: &Session<'_>) -> usize {
     let mut demand = session
         .request(&session.fresh_scope())
         .demand(SheetDemand(PANEL))
@@ -65,6 +75,28 @@ fn the_required_pair_creates_a_sheet_and_then_settles_that_same_sheet() {
             .expect("the owner resizes the panel");
         assert_eq!(cut(&workshop), 1);
         assert_eq!(sheet(&workshop), expected(width * width, 1));
+    }
+}
+
+#[test]
+fn a_cut_evaluates_its_producer_and_that_producers_readiness_once() {
+    let workshop = Workshop::open();
+    let counted = workshop.session().with_work_ledger();
+    let mut cut_of = |session: &Session<'_>| cut_in(&workshop, session);
+    for width in [None, Some(5), Some(6)] {
+        if let Some(width) = width {
+            let panel = PANEL;
+            workshop.session().run(Resize { panel, width }).unwrap();
+        }
+        let (_, ledger) = counted.record(&mut cut_of);
+        let first = u64::from(width.is_none());
+        let evals = [
+            ledger.producer_evals::<FirstCutProducer>(),
+            ledger.signal_node_evals::<Ready<FirstCutProducer>>(),
+            ledger.producer_evals::<RecutProducer>(),
+            ledger.signal_node_evals::<Ready<RecutProducer>>(),
+        ];
+        assert_eq!(evals, [first, first, 1 - first, 1 - first]);
     }
 }
 

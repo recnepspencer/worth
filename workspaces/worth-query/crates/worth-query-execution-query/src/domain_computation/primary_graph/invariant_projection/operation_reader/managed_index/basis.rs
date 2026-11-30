@@ -30,8 +30,10 @@ impl<'r> DecisionReadBasis<'r> {
             return Err(Failure::ForeignProjection);
         }
         let native = reader.reader().native();
+        // The index answers from its own structure, outside recorded addresses.
+        native.untracked();
         let basis = match *native {
-            NativeProjectionRead::Committed(runtime) => Self::Committed(runtime),
+            NativeProjectionRead::Committed(runtime, _) => Self::Committed(runtime),
             NativeProjectionRead::Applied { before, candidate } => {
                 // The candidate must be built on exactly the borrowed basis.
                 if candidate

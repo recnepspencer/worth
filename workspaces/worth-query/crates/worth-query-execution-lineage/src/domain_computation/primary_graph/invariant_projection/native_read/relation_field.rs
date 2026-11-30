@@ -35,7 +35,10 @@ impl NativeRead<'_, '_> {
         let [key] = locator.field_path().fields() else {
             return None;
         };
-        let projection = self.native.projection(self.snapshot)?;
+        let projection = self.native.projection_recorded(self.snapshot)?;
+        if let Some(recorder) = self.native.footprint() {
+            recorder.relation_field(relation_id, (from.entity_id, to.entity_id), &locator);
+        }
         let work = projection.exact_relation_state_read_work_bound()?;
         // Projection work counts one field. The Native request separately
         // funds the physical descent to the exact edge.

@@ -2,17 +2,18 @@
 //! are sparse: rows without a key never match, `None <-> Some` edits move rows
 //! in and out of probe and watch results, and a cold rebuild agrees. Their
 //! live Source is itself an owned subscription.
+mod index_updates;
 mod live_source;
 mod probe;
 mod program;
 mod refinement;
 mod schema;
 
-use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use program::{open, owner, SparseHome};
 use schema::*;
 use worth_query_decl::facade::application_schema::CanonicalTimestamp;
 use worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 
 fn at(seconds: i64) -> CanonicalTimestamp {
     CanonicalTimestamp {

@@ -37,6 +37,10 @@ impl NativeRead<'_, '_> {
         let read = self.read_adjacency(name, anchor.entity_id, layout.kind, direction)?;
         for record in read {
             self.scope.record_relation(record.source, record.target);
+            if let Some(recorder) = self.native.footprint() {
+                recorder.entity(record.source);
+                recorder.entity(record.target);
+            }
             let (from, to) = match direction {
                 RelationDirection::Forward => (
                     anchor.owned(),
@@ -62,6 +66,9 @@ impl NativeRead<'_, '_> {
         WorthQueryInvariantProjectionTraversalDenial,
     > {
         let view = self.branch_view(entity)?;
+        if let Some(recorder) = self.native.footprint() {
+            recorder.entity(entity_id);
+        }
         let work = &mut self.work;
         let available = view
             .entity_record_with_projection_scope_admitted(
@@ -122,12 +129,13 @@ impl NativeRead<'_, '_> {
             _marker: PhantomData,
         }
     }
-    pub fn branch_view(
+    /// A view whose caller records every dependency of what it reads.
+    fn branch_view(
         &self,
         subject: &str,
     ) -> Result<VisibilityProjectionView, WorthQueryInvariantProjectionTraversalDenial> {
         self.native
-            .projection(self.snapshot)
+            .projection_recorded(self.snapshot)
             .ok_or_else(|| endpoint_unavailable(subject))
     }
     pub fn admit_adjacency_list(
@@ -161,6 +169,13 @@ impl NativeRead<'_, '_> {
     ) -> Result<Vec<RelationReadRecord>, WorthQueryInvariantProjectionTraversalDenial> {
         let view = self.branch_view(subject)?;
         self.admit_adjacency_list(subject)?;
+        if let Some(recorder) = self.native.footprint() {
+            recorder.adjacency(
+                member,
+                kind,
+                super::super::read_basis::footprint::direction(direction),
+            );
+        }
         let read = match direction {
             RelationDirection::Forward => view.bounded_outgoing_relations_of_kind_admitted(
                 self.execution,

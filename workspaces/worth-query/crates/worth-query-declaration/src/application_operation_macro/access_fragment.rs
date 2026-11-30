@@ -26,7 +26,8 @@
 /// (`read_fields`, `writes`, `expects_version`, `expects_fact`) may repeat
 /// across fragments and inline clauses; the schema registers each once.
 /// Entity, relation and effect members (`read_entities`, `read_relations`,
-/// `creates`, `deletes`, `links`, `unlinks`, `emits`) each implement a Rust
+/// `read_derived_relations`, `read_component_sets`,
+/// `read_projected_component_sets`, `creates`, `deletes`, `links`, `unlinks`, `emits`) each implement a Rust
 /// capability trait for the including operation, so one operation names each
 /// of those members once across everything it includes; a repeat is a
 /// conflicting-impl compile error.

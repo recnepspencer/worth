@@ -146,6 +146,7 @@ impl ExecutionAuthority {
                 serial_budget,
                 deadline: request.deadline,
                 cancellation: request.cancellation,
+                work_ledger: None,
             }),
             policy: request.policy,
         })

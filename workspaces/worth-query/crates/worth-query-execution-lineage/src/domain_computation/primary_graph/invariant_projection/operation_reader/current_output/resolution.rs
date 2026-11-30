@@ -135,8 +135,10 @@ where
         // A current output the applied overlay supplied makes stale committed
         // heads tolerable, as a current committed head does.
         let applied = !entities.is_empty();
+        // Output lineage has no address a commit's touches lower to.
+        self.reader.native.untracked();
         let committed = match &self.reader.native {
-            NativeProjectionRead::Committed(native) => Some(*native),
+            NativeProjectionRead::Committed(native, _) => Some(*native),
             NativeProjectionRead::Applied { .. } => None,
         };
         let correspondences = if let Some(native) = committed {

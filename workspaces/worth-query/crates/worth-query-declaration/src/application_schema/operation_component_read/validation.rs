@@ -43,12 +43,22 @@ pub(in crate::application_schema) fn validate_closure(
         }
         _ => None,
     });
-    let operation_matches = members.iter().any(|member| {
-        matches!(member,
+    let mut mutation_scopes = members.iter().filter_map(|member| match member {
         Member::ApplicationMutation { description }
-            if description.operation() == meaning.operation()
-                && description.scope().entity == meaning.root())
+            if description.operation() == meaning.operation() =>
+        {
+            Some(description.scope().entity.as_str())
+        }
+        _ => None,
     });
+    // An operation no mutation binds is read only. Its admitted root must still
+    // be this one before any component is issued.
+    let operation_matches = match mutation_scopes.next() {
+        Some(scope) => scope == meaning.root() || mutation_scopes.any(|scope| scope == meaning.root()),
+        None => members.iter().any(|member| {
+            matches!(member, Member::Operation { operation, .. } if operation == meaning.operation())
+        }),
+    };
     let paths = meaning.paths();
     if terminal.is_none()
         || !operation_matches

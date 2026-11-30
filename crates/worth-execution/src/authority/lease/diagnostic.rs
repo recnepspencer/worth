@@ -39,6 +39,7 @@ impl ExecutionResourceLease<'_> {
                 serial_budget: None,
                 deadline: node.deadline.clone(),
                 cancellation: node.cancellation.clone(),
+                work_ledger: node.work_ledger.clone(),
             })
         }
         let policy = if self.has_accounting() {

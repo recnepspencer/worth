@@ -254,6 +254,16 @@ impl super::execution_view::BridgeConditionalExecutionView<'_> {
                 &mut condition,
                 &mut comparator,
                 worth_signal::facade::SignalConditionalBaselineCompute(|output_version_before| {
+                    if let Some(ledger) = execution.work_ledger() {
+                        let location = request.lowering.location();
+                        ledger.record(
+                            worth_execution::WorkLedgerEvent::SignalNodeEvaluated,
+                            &worth_execution::staged_work_identity(
+                                location.stage_identity(),
+                                location.node_identity(),
+                            ),
+                        );
+                    }
                     compute
                         .compute_from_baseline(compute_context, output_version_before)
                         .map_err(worth_signal::facade::SignalError::invalid_input)

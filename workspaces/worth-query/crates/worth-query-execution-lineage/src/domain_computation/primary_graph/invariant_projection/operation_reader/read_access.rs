@@ -47,7 +47,8 @@ where
         Ok(native.entity_id)
     }
 
-    pub const fn version(&self) -> worth_relational::facade::identity::VersionId {
+    /// Every commit moves the version, so an answer that uses it is untracked.
+    pub fn version(&self) -> worth_relational::facade::identity::VersionId {
         self.reader.version()
     }
 

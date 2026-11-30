@@ -12,6 +12,7 @@ pub(crate) mod entry_internal_port;
 pub mod observation_room;
 pub mod operation;
 pub mod query_controls;
+pub mod reading;
 pub mod security_basis;
 pub mod shared_query_basis;
 
@@ -49,6 +50,7 @@ pub use context::{
 };
 pub use correction_source::WorthQueryCorrectionIntent;
 pub use query_controls::WorthQueryProductQueryControls;
+pub use reading::WorthQuerySessionReadingDenial;
 pub use security_basis::{
     SelectedPermissionSecurityStop, WorthQueryProductSecurityBasis,
     WorthQuerySelectedPermissionSecurityBasis,

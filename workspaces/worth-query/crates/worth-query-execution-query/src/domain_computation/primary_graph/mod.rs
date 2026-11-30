@@ -78,6 +78,7 @@ pub mod operation_body;
 pub mod ordinary_read {
     pub use worth_query_execution_lineage::facade::primary_graph::ordinary_read::*;
 }
+pub mod feature_refresh;
 pub mod original_operation;
 pub mod output_reuse;
 pub mod principal_currentness_capture;
@@ -198,9 +199,8 @@ pub use application_attempt::{
     WorthQueryMandatoryReviewOutcome, WorthQueryMandatoryReviewProgram,
     WorthQueryMutationPreconditionComparisonEvidence, WorthQueryObservedApplicationRelation,
     WorthQueryOrdinaryApplicationRead, WorthQueryProjectedApplicationMutation,
-    WorthQueryRequestedElevation, WorthQueryReviewedElevation,
-    WorthQueryWorkflowInstanceAdapter, WorthQueryWorkflowInstanceDiscoveryIntent,
-    WorthQueryWorkflowProposalAdapter,
+    WorthQueryRequestedElevation, WorthQueryReviewedElevation, WorthQueryWorkflowInstanceAdapter,
+    WorthQueryWorkflowInstanceDiscoveryIntent, WorthQueryWorkflowProposalAdapter,
 };
 pub use application_contribution::observe_discarded;
 pub use application_contribution::producer::registry::semantic_edition_ext::InstalledProducerEditionExt;
@@ -281,30 +281,31 @@ pub use invariant_installation::{
 };
 pub use invariant_projection::{
     BeforeDecisionReader, BeforeEntity, BeforeRelation, VerificationCapacityStop,
-    WorthQueryApplicationInvariantProjectionAuthority, WorthQueryApplicationProjectionAuthority,
+    WorthQueryApplicationInvariantProjectionAuthority,
     WorthQueryApplicationInvariantProjectionReader,
     WorthQueryApplicationInvariantProjectionSnapshot,
     WorthQueryApplicationOperationInvariantProjectionReader,
     WorthQueryApplicationOperationInvariantProjectionSnapshot,
-    WorthQueryCompletedInvariantProjection, WorthQueryCompletedOperationInvariantProjection,
-    WorthQueryCurrentOutputDenial, WorthQueryCurrentOutputDenialKind,
-    WorthQueryCurrentOutputSelection, WorthQueryInspectedOperationInvariantProjection,
-    WorthQueryInvariantAggregate, WorthQueryInvariantAggregateDenial,
-    WorthQueryInvariantAggregateDenialKind, WorthQueryInvariantDecisionPlanDenial,
-    WorthQueryInvariantDecisionPlanDenialKind, WorthQueryInvariantDerivedMemberRelation,
-    WorthQueryInvariantDerivedRelation, WorthQueryInvariantDerivedWalk,
-    WorthQueryInvariantDerivedWalkStep, WorthQueryInvariantEntityIdentity,
-    WorthQueryInvariantGraphComponent, WorthQueryInvariantGraphMember,
-    WorthQueryInvariantMutationTarget, WorthQueryInvariantProjectionComponent,
-    WorthQueryInvariantProjectionDenial, WorthQueryInvariantProjectionDenialKind,
-    WorthQueryInvariantProjectionOrbit, WorthQueryInvariantProjectionTraversalDenial,
-    WorthQueryInvariantProjectionTraversalDenialKind, WorthQueryInvariantProjectionWalk,
-    WorthQueryInvariantProjectionWalkIter, WorthQueryInvariantProjectionWalkStep,
-    WorthQueryInvariantProjectionWork, WorthQueryInvariantRelation,
-    WorthQueryObservedOutputAvailability, WorthQueryOperationProjectionDenial,
-    WorthQueryOperationProjectionDenialKind, WorthQueryOutputAvailabilityDenial,
-    WorthQueryOutputAvailabilityState, WorthQueryPreparedEntitySelection,
-    WorthQueryPriorOutputFamilyMember, WorthQueryRetainedSnapshotRead, WorthQueryValueDecodeDenial,
+    WorthQueryApplicationProjectionAuthority, WorthQueryCompletedInvariantProjection,
+    WorthQueryCompletedOperationInvariantProjection, WorthQueryCurrentOutputDenial,
+    WorthQueryCurrentOutputDenialKind, WorthQueryCurrentOutputSelection,
+    WorthQueryInspectedOperationInvariantProjection, WorthQueryInvariantAggregate,
+    WorthQueryInvariantAggregateDenial, WorthQueryInvariantAggregateDenialKind,
+    WorthQueryInvariantDecisionPlanDenial, WorthQueryInvariantDecisionPlanDenialKind,
+    WorthQueryInvariantDerivedMemberRelation, WorthQueryInvariantDerivedRelation,
+    WorthQueryInvariantDerivedWalk, WorthQueryInvariantDerivedWalkStep,
+    WorthQueryInvariantEntityIdentity, WorthQueryInvariantGraphComponent,
+    WorthQueryInvariantGraphMember, WorthQueryInvariantMutationTarget,
+    WorthQueryInvariantProjectionComponent, WorthQueryInvariantProjectionDenial,
+    WorthQueryInvariantProjectionDenialKind, WorthQueryInvariantProjectionOrbit,
+    WorthQueryInvariantProjectionTraversalDenial, WorthQueryInvariantProjectionTraversalDenialKind,
+    WorthQueryInvariantProjectionWalk, WorthQueryInvariantProjectionWalkIter,
+    WorthQueryInvariantProjectionWalkStep, WorthQueryInvariantProjectionWork,
+    WorthQueryInvariantRelation, WorthQueryObservedOutputAvailability,
+    WorthQueryOperationProjectionDenial, WorthQueryOperationProjectionDenialKind,
+    WorthQueryOutputAvailabilityDenial, WorthQueryOutputAvailabilityState,
+    WorthQueryPreparedEntitySelection, WorthQueryPriorOutputFamilyMember,
+    WorthQueryRetainedSnapshotRead, WorthQueryValueDecodeDenial,
 };
 pub use lineage_ports::RetainedPreImageExt;
 pub use operation_body::{
@@ -359,8 +360,8 @@ pub use application_contribution::{
     query_test_execution_authority_for_test, test_execution_workers_for_test,
     WorthQueryAdvancementEventForTest, WorthQueryAdvancementEventKindForTest,
     WorthQueryAdvancementIdentityForTest, WorthQueryAdvancementObservationForTest,
-    WorthQueryReductionCourtSchedule, WorthQueryPartitionedComputationRunForTest,
-    WorthQueryPublishedComputationStateForTest,
+    WorthQueryPartitionedComputationRunForTest, WorthQueryPublishedComputationStateForTest,
+    WorthQueryReductionCourtSchedule,
 };
 pub use application_query::{
     query_read_kernel_entries_by_root_on_this_thread_for_test,

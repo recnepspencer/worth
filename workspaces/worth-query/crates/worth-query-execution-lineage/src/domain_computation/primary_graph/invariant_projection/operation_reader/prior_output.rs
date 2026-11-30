@@ -255,6 +255,8 @@ where
                     subject,
                 )
             })?;
+        // Nothing a commit's touches lower to addresses this.
+        self.reader.native.untracked();
         self.require_role_budget(1, subject)?;
         let selection = self
             .reader

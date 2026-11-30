@@ -13,6 +13,7 @@ use crate::validation::engine::budget::InvariantBudget;
 use crate::validation::engine::context::InvariantExecutionContext;
 use crate::validation::engine::evaluator::evaluate_rule;
 use crate::validation::engine::InvariantRuntimeView;
+use worth_execution::WorkLedgerEvent;
 
 use super::super::packets::InvariantWorkPacket;
 
@@ -152,6 +153,7 @@ fn evaluate_custom_registration<'state>(
                 work.for_evaluation(structural)
             }
         });
+    let rule = registration.rule_id().as_str();
     let ready = budget.is_none_or(|budget| budget.checkpoint(1));
     let context = CustomInvariantExecutionContext::new(
         runtime,
@@ -171,6 +173,7 @@ fn evaluate_custom_registration<'state>(
     {
         Outcome::Verdict(CustomInvariantVerdict::Pass)
     } else if let Some(budget) = budget {
+        execution.record_work(WorkLedgerEvent::InvariantEvaluated, rule);
         match prepared_execution.evaluate_checked(&context, budget.custom_meter()) {
             Some(outcome) => outcome,
             None if runtime.custom_kernel_posture
@@ -184,6 +187,7 @@ fn evaluate_custom_registration<'state>(
             }
         }
     } else {
+        execution.record_work(WorkLedgerEvent::InvariantEvaluated, rule);
         prepared_execution.evaluate(&context)
     };
     let mut verdicts = match outcome {
