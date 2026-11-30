@@ -1,5 +1,5 @@
 //! Each role lowers to the public schema traits a hand-written marker implements.
-use super::grammar::{Reference, RelationLaws, Role, SchemaMarker};
+use super::grammar::{Reference, RelationLaws, RelationSource, Role, SchemaMarker};
 use crate::facade_paths::{declaration, fragment};
 use crate::grammar::Header;
 use proc_macro2::TokenStream;
@@ -25,11 +25,7 @@ pub(super) fn marker(input: &DeriveInput, marker: &SchemaMarker) -> TokenStream 
             relations,
             reference,
         } => entity(input, &name, aspects, relations, reference.as_ref()),
-        Role::Relation {
-            to,
-            reference,
-            laws,
-        } => relation(input, &name, to, reference.as_ref(), laws),
+        Role::Relation { to, source, laws } => relation(input, &name, to, source.as_ref(), laws),
     }
 }
 
@@ -124,7 +120,7 @@ pub(crate) fn relation(
     input: &DeriveInput,
     name: &LitStr,
     to: &Type,
-    reference: Option<&(syn::Path, Reference)>,
+    source: Option<&RelationSource>,
     laws: &RelationLaws,
 ) -> TokenStream {
     let header = Header::new(input);
@@ -173,6 +169,14 @@ pub(crate) fn relation(
     let reaches_at_least = laws.reaches_at_least.as_ref().map(|value| {
         quote!(const REACHES_AT_LEAST: ::core::option::Option<#schema::ApplicationRelationMinimumReachability> = ::core::option::Option::Some(#value);)
     });
+    let relation_from = source.map(|RelationSource { from, .. }| {
+        quote! {
+            impl #parameters #frag::RelationFrom for #ident #arguments #constraints {
+                type From = #from;
+            }
+        }
+    });
+    let reference = source.and_then(|source| Some((&source.from, source.reference.as_ref()?)));
     let owned_relation = laws
         .owned
         .as_ref()
@@ -204,6 +208,7 @@ pub(crate) fn relation(
             #reaches_at_least
             #owned
         }
+        #relation_from
         #owned_relation
         #reference
     }
@@ -220,7 +225,6 @@ fn owned_relation(
     let (decl, frag, ident) = (declaration(), self::fragment(), header.ident);
     quote! {
         impl #parameters #frag::OwnedRelation<#schema> for #ident #arguments #constraints {
-            type Child = #from;
             type Fragment = #fragment;
 
             fn owned_reference(

@@ -1,5 +1,8 @@
 //! Read and write loans expose only their original Query phase's verbs.
 
+use super::super::invariant_projection::operation_reader::decision_plan::owned_children::{
+    OwnedChildKey, OwnedRelationNames,
+};
 use super::super::WorthQueryInvariantMutationTarget;
 use super::{ErasedCandidate, ErasedObserved, FragmentDenial};
 use std::collections::BTreeMap;
@@ -71,6 +74,19 @@ pub trait ReadPort {
         &mut self,
         from: &ErasedObserved,
         relation: &RelationDefinition,
+    ) -> Result<Vec<ErasedObserved>, FragmentDenial>;
+    /// Seeks the child holding `key` under `owner` through the owned-key index.
+    fn owned_child_by_key(
+        &mut self,
+        owner: &ErasedObserved,
+        relation: OwnedRelationNames<'_>,
+        key: OwnedChildKey,
+    ) -> Result<Option<ErasedObserved>, FragmentDenial>;
+    /// Reads every child of `owner` in `(key, child identity)` order.
+    fn owned_children(
+        &mut self,
+        owner: &ErasedObserved,
+        relation: OwnedRelationNames<'_>,
     ) -> Result<Vec<ErasedObserved>, FragmentDenial>;
     /// Reads a content field's admitted frame under the field read grant.
     fn content(

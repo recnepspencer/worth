@@ -55,7 +55,7 @@ pub(super) enum Role {
     },
     Relation {
         to: Type,
-        reference: Option<(Path, Reference)>,
+        source: Option<RelationSource>,
         laws: RelationLaws,
     },
 }
@@ -80,6 +80,12 @@ pub(crate) struct RelationLaws {
 pub(crate) struct Owned {
     pub(crate) key: Expr,
     pub(crate) cascade_delete: LitBool,
+}
+
+/// `from = Entity`, with the `reference(..)` that needs it.
+pub(crate) struct RelationSource {
+    pub(crate) from: Path,
+    pub(crate) reference: Option<Reference>,
 }
 
 /// `reference(Schema, Fragment)`: where the generated `reference()` points.
@@ -318,10 +324,10 @@ impl Keys {
             },
             RoleKey::Relation => {
                 let to = self.to.required(missing, DERIVE)?;
-                let reference = relation_reference(self.from, self.reference, missing)?;
+                let source = relation_source(self.from, self.reference, missing)?;
                 Role::Relation {
                     to,
-                    reference,
+                    source,
                     laws: self.laws.finish()?,
                 }
             }
@@ -329,19 +335,19 @@ impl Keys {
     }
 }
 
-pub(crate) fn relation_reference(
+pub(crate) fn relation_source(
     from: Once<Path>,
     reference: Once<Reference>,
     missing: proc_macro2::Span,
-) -> syn::Result<Option<(Path, Reference)>> {
+) -> syn::Result<Option<RelationSource>> {
     let reference_span = reference.span();
     match (from.optional(), reference.optional()) {
-        (Some(from), Some(reference)) => Ok(Some((from, reference))),
+        (Some(from), reference) => Ok(Some(RelationSource { from, reference })),
         (None, Some(_)) => Err(syn::Error::new(
             reference_span.unwrap_or(missing),
             "a relation `reference(..)` also needs `from = Entity`",
         )),
-        (_, None) => Ok(None),
+        (None, None) => Ok(None),
     }
 }
 

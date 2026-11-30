@@ -6,6 +6,7 @@ mod declaration_contract;
 pub mod denial;
 pub mod entity;
 pub mod group_read;
+pub mod owned;
 pub mod read;
 pub mod relation;
 pub mod write;

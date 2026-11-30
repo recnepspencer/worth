@@ -5,6 +5,7 @@ use super::super::super::fragment_view::{
     AdmittedReadPort, ErasedObserved, FragmentDenial, Inspecting, ReadPort, Reading, View,
 };
 use super::super::super::HandlerExecutionDenial;
+use super::decision_plan::owned_children::{OwnedChildKey, OwnedRelationNames};
 use super::WorthQueryApplicationOperationInvariantProjectionReader as Reader;
 use std::collections::BTreeMap;
 use worth_query_declaration::facade::application_schema::fragment::{AspectDefinition, Fragment};
@@ -100,6 +101,31 @@ impl<S: ApplicationSchema, O, const MUTABLE: bool> ReadPort for Reader<'_, '_, S
             },
         )
         .map_err(|cause| FragmentDenial::Read(HandlerExecutionDenial::new(cause)))
+    }
+
+    fn owned_child_by_key(
+        &mut self,
+        owner: &ErasedObserved,
+        relation: OwnedRelationNames<'_>,
+        key: OwnedChildKey,
+    ) -> Result<Option<ErasedObserved>, FragmentDenial> {
+        let owner = owner.identity.native_identity();
+        let child = Reader::owned_child_by_key(self, relation, owner, key)?;
+        Ok(child.map(|identity| ErasedObserved { identity }))
+    }
+
+    fn owned_children(
+        &mut self,
+        owner: &ErasedObserved,
+        relation: OwnedRelationNames<'_>,
+    ) -> Result<Vec<ErasedObserved>, FragmentDenial> {
+        let owner = owner.identity.native_identity();
+        let children =
+            Reader::owned_children(self, relation, owner).map_err(HandlerExecutionDenial::new)?;
+        Ok(children
+            .into_iter()
+            .map(|identity| ErasedObserved { identity })
+            .collect())
     }
 
     fn content(

@@ -20,7 +20,7 @@ where
         owner: &WorthQueryInvariantEntityIdentity<Schema, Relation::To>,
         key: &Key,
     ) -> Result<
-        Option<WorthQueryInvariantEntityIdentity<Schema, Relation::Child>>,
+        Option<WorthQueryInvariantEntityIdentity<Schema, Relation::From>>,
         HandlerExecutionDenial,
     >
     where
@@ -44,7 +44,7 @@ where
         _: Relation,
         owner: &WorthQueryInvariantEntityIdentity<Schema, Relation::To>,
     ) -> Result<
-        Vec<WorthQueryInvariantEntityIdentity<Schema, Relation::Child>>,
+        Vec<WorthQueryInvariantEntityIdentity<Schema, Relation::From>>,
         WorthQueryInvariantProjectionTraversalDenial,
     >
     where

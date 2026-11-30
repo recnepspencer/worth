@@ -70,7 +70,7 @@ pub use one_of::{CaseDefinition, GroupDefinition};
 pub use one_of::{Exclusive, JoinCases, OneOf, OneOfCaseVisitor, WorthQueryOneOfValue};
 #[doc(hidden)]
 pub use optional_record_edit::OptionalRecordEdit;
-pub use owned_relation::OwnedRelation;
+pub use owned_relation::{OwnedRelation, RelationFrom};
 pub use provenance::RecordBinding;
 pub use record::{field, no_fields, BindingSet, Record, Scalar, Shape};
 pub use record_fields::Then;

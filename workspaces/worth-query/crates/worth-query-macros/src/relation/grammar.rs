@@ -2,7 +2,7 @@
 use super::DERIVE;
 use crate::grammar::{unknown_key, value, visit_keys, Once};
 use crate::schema::grammar::{
-    parse_reference, relation_reference, Reference, RelationLawKeys, RelationLaws,
+    parse_reference, relation_source, Reference, RelationLawKeys, RelationLaws, RelationSource,
 };
 use syn::meta::ParseNestedMeta;
 use syn::{DeriveInput, LitStr, Path, Type};
@@ -28,7 +28,7 @@ const KEYS: &[&str] = &[
 pub(super) struct RelationDeclaration {
     pub(super) name: Option<LitStr>,
     pub(super) to: Type,
-    pub(super) reference: Option<(Path, Reference)>,
+    pub(super) source: Option<RelationSource>,
     pub(super) laws: RelationLaws,
 }
 
@@ -46,11 +46,11 @@ impl RelationDeclaration {
         visit_keys(&input.attrs, |key, meta| keys.read(key, meta))?;
         let missing = input.ident.span();
         let to = keys.to.required(missing, DERIVE)?;
-        let reference = relation_reference(keys.from, keys.reference, missing)?;
+        let source = relation_source(keys.from, keys.reference, missing)?;
         Ok(Self {
             name: keys.name.optional(),
             to,
-            reference,
+            source,
             laws: keys.laws.finish()?,
         })
     }

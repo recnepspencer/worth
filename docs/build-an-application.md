@@ -1199,6 +1199,11 @@ other case. `View<Reading>::read_content(&entity, content_field(..))` is the
 view's typed content door under the column's read grant. A raw candidate loan
 opened without a handler refuses with `FragmentDenial::ContentScopeUnavailable`.
 
+To author a child of an [owned relation](../workspaces/worth-query/docs/modeling/relation-laws.md#own-keyed-children),
+find it in the decision with `View<Reading>::owned_child_by_key(&owner, ElementOf, &key)`,
+return `view.target(&child)` from the decision, and pass the writing view's
+`target(&observed)` to `attach_content`, `write_one_of`, `apply_edit` or `delete`.
+
 The immutable
 `InlineBytes` carrier admits at most **4,294,967,290 payload bytes**
 (`u32::MAX - 5`). The existing native scalar frame uses a 32-bit body length;

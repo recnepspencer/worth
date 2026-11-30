@@ -664,6 +664,14 @@ Read children in a handler through its decision reader:
   child identity. It reads each child's key and sorts them. It depends on the
   whole membership and every key in it.
 
+A fragment's `View<Reading>` runs the same reads as
+`view.owned_child_by_key(&sketch, ElementOf, &key)` and
+`view.owned_children(&sketch, ElementOf)`. The operation declares the relation
+in `read_relations` and its key column in `read_fields` or `reads_records`. A
+relation outside the fragment does not compile. A relation without
+`owned(..)`, a key of another type, an owner another Home observed, or a
+missing grant refuses with `FragmentDenial::Read`.
+
 `WorthQuerySessionRunDenial::owned_relation()` names the refused law:
 `OwnedKeyCollision` or `DeletionRestricted`. Deleting an owner that itself keeps
 live children reports `RelationEndpointDeletionIntegrity` through
