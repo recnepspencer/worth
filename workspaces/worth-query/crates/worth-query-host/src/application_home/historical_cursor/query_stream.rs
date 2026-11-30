@@ -7,10 +7,12 @@ use sha2::{Digest, Sha256};
 
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
+use worth_query_execution::facade::application_home_integration::decode_request_cause;
 use worth_query_execution::facade::primary_graph::{
     KnownProjectedHeapBytes, WorthQueryApplicationOneShotDenialKind,
-    WorthQueryApplicationQueryAdmissionDenialKind, WorthQueryApplicationRootWindow,
-    WorthQueryEntityResolutionDenialKind, WorthQueryPrincipalResolutionDenialKind,
+    WorthQueryApplicationProjectionDenialKind, WorthQueryApplicationQueryAdmissionDenialKind,
+    WorthQueryApplicationRootWindow, WorthQueryEntityResolutionDenialKind,
+    WorthQueryPrincipalResolutionDenialKind,
 };
 use worth_query_execution::facade::product::WorthQueryProductBranchAdmissionDenial;
 use worth_query_publication::facade::application_entry::{
@@ -201,6 +203,9 @@ fn map_query_denial(
                 | WorthQueryApplicationOneShotDenialKind::ExecutionRequest(_) => {
                     HistoricalReadDenial::RequestStopped
                 }
+                WorthQueryApplicationOneShotDenialKind::Projection(
+                    WorthQueryApplicationProjectionDenialKind::ValueDecode(cause),
+                ) if decode_request_cause(cause).is_some() => HistoricalReadDenial::RequestStopped,
                 _ => HistoricalReadDenial::UnsupportedHistoricalMeaning {
                     schema_version: schema_version.clone(),
                 },
@@ -219,7 +224,10 @@ fn map_query_denial(
         },
         WorthQueryApplicationRequestQueryDenial::ProductSelection(
             WorthQueryProductBranchAdmissionDenial::Stopped(_),
-        ) => HistoricalReadDenial::RequestStopped,
+        )
+        | WorthQueryApplicationRequestQueryDenial::ExecutionRequest(_) => {
+            HistoricalReadDenial::RequestStopped
+        }
         WorthQueryApplicationRequestQueryDenial::PrincipalResolution(ref d)
             if matches!(
                 d.kind(),
@@ -240,9 +248,6 @@ fn map_query_denial(
             HistoricalReadDenial::UnsupportedHistoricalMeaning {
                 schema_version: schema_version.clone(),
             }
-        }
-        WorthQueryApplicationRequestQueryDenial::ExecutionRequest(_) => {
-            HistoricalReadDenial::RequestStopped
         }
         _ => corrupt(),
     }

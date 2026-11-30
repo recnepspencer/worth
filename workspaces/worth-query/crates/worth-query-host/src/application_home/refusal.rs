@@ -284,6 +284,8 @@ impl<Schema: ApplicationSchemaComposition, Program>
                 ..
             } => Some(cause),
             Self::Preparation(cause) => Some(cause),
+            Self::SignalProgramPreparation { query, .. }
+            | Self::TransitionSignalProgramPreparation { query, .. } => Some(query.reason()),
             Self::NativeInstallation { query, .. } => Some(query.reason()),
             Self::NativeReadmission { home, .. } => Some(home.reason()),
             Self::WorldSourcePreparation { home, .. }

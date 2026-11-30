@@ -223,7 +223,11 @@ fn config(
     let build = ApplicationBuildIdentity::parse("5a1e0000-0000-4000-8000-5a1e00000001").unwrap();
     let config = WorthQueryHomeConfig::new(build, (QmsRuntime::new(AssignRoleHandler),))
         .with_initial_state(move |_, graph, installed| seed(graph, installed, &window))
-        .with_authorization_time_source(clock);
+        .with_authorization_time_source(
+            clock
+                .into()
+                .with_admission_clock(WorthQueryAdmissionClock::system()),
+        );
     match calendar {
         Some(calendar) => config.with_capability_calendar(calendar),
         None => config,

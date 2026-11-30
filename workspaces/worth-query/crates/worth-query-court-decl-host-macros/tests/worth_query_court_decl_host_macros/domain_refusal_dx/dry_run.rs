@@ -96,47 +96,41 @@ fn commit_same_intent(home: &StockHome, clock: &WorthQueryAdmissionClock) {
 }
 
 fn persisted_files(home: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    fn collect(path: &Path, files: &mut BTreeMap<PathBuf, Vec<u8>>) {
+    fn collect(path: &Path, mutation_lock: &Path, files: &mut BTreeMap<PathBuf, Vec<u8>>) {
         for entry in std::fs::read_dir(path).unwrap() {
             let entry = entry.unwrap();
             let path = entry.path();
             let kind = entry.file_type().unwrap();
             if kind.is_dir() {
-                collect(&path, files);
-            } else if kind.is_file() {
+                collect(&path, mutation_lock, files);
+            } else if kind.is_file() && path != mutation_lock {
                 files.insert(path.clone(), std::fs::read(path).unwrap());
             }
         }
     }
     let mut files = BTreeMap::new();
-    collect(home, &mut files);
+    // This file coordinates mutation ownership and Windows locks its bytes
+    // while the Home is open. Snapshot all publication data around the dry runs.
+    let mutation_lock = home.join("namespace").join("mutation.lock");
+    collect(home, &mutation_lock, &mut files);
     files
 }
 
 #[test]
 fn program_typed_home_refuses_an_unchecked_invariant_under_parallel_placement() {
     use super::{program, schema::ReadLot};
-    use std::{num::NonZeroUsize, sync::Arc};
-    use worth_query_host::facade::{
-        runtime::{ExecutionAuthority, ExecutionAuthorityConfig},
-        ExecutionPlacement,
-    };
+    use crate::execution_authority::process_execution_authority;
+    use std::num::NonZeroUsize;
+    use worth_query_host::facade::ExecutionPlacement;
 
     let clock = WorthQueryAdmissionClock::system();
     let workers = NonZeroUsize::new(2).unwrap();
     let placement = ExecutionPlacement::Parallel {
         max_workers: workers,
     };
-    let authority = Arc::new(
-        ExecutionAuthority::try_construct(ExecutionAuthorityConfig {
-            max_workers: workers,
-            charged_memory_bytes: None,
-        })
-        .unwrap(),
-    );
     let home = worth_query_host::Home::<program::StockProgram>::open_memory(
         program::config(&clock)
-            .with_execution_authority(authority)
+            .with_execution_authority(process_execution_authority())
             .with_execution_placement(placement),
     )
     .unwrap();
