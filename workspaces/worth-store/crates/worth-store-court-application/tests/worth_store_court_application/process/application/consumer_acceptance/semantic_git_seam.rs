@@ -156,10 +156,13 @@ fn semantic_git_grandchild_lease_survives_parent_expiry_segment_retirement_and_c
         // Unrelated garbage keeps reclaiming while the whole overlay chain is live.
         author_documents(&home, 200, 8);
         // Retirement and its maintenance under the live overlay chain. The
-        // draft's superseded generations leave, but the checkpoint's new sealed
-        // page can outweigh them: sparse sealed pages are not repacked (the
-        // roadmap's residual), while Daymark, Bank World and `space_return`
-        // assert strict shrink.
+        // chain's durable pins hold roots from before the draft, so every
+        // sealed generation those roots read stays (repacking skips a
+        // generation a pin has held since its birth: a copy would only add
+        // bytes) and the checkpoints' new values can outweigh what the draft
+        // returns. This court asserts exact pinned reads; strict shrink
+        // without long-lived pins is asserted by `sealed_branch_space`,
+        // Daymark, Bank World and `space_return`.
         let space = retire_draft(&home, &location, "forge-draft", 250);
         eprintln!("Semantic Git segment bytes across draft retirement under pins: {space:?}");
         assert!(

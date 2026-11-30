@@ -167,8 +167,9 @@ impl RecordPublicationDirector {
                         )
                         .map_err(|_| damaged())?,
                     );
+                // A released (unrouted) slot cannot be republished unwitnessed.
                 let route_metadata = selected_routes
-                    .require_selected_inline_metadata(
+                    .selected_inline_metadata_if_routed(
                         &allocation,
                         descriptor.record,
                         source_page,
@@ -176,7 +177,8 @@ impl RecordPublicationDirector {
                         descriptor.slot_generation,
                         u64::from(descriptor.payload_bytes),
                     )
-                    .map_err(|_| damaged())?;
+                    .map_err(|_| damaged())?
+                    .ok_or_else(span_not_live)?;
                 let slot = authority
                     .slot_cell(
                         segment.segment.segment_id(),

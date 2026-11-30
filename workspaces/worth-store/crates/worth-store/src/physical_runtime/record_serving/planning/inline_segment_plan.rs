@@ -106,6 +106,9 @@ pub(in crate::physical_runtime::record_serving) struct InlineSegmentPlanningCont
         &'plan mut BTreeMap<PersistedRecordIdentity, CurrentPhysicalRecordPlacement>,
     pub(in crate::physical_runtime::record_serving) residency: PhysicalResidencyWorkPort,
     pub(in crate::physical_runtime::record_serving) allow_published_reuse: bool,
+    /// With reuse, whether records may join the published tail page (copied
+    /// forward). Without it they start a fresh page of the tail segment.
+    pub(in crate::physical_runtime::record_serving) copy_tail_page: bool,
 }
 
 pub(in crate::physical_runtime::record_serving) fn plan_inline_segments(
@@ -132,6 +135,7 @@ pub(in crate::physical_runtime::record_serving) fn plan_inline_segments(
         placements,
         residency,
         allow_published_reuse,
+        copy_tail_page,
     } = context;
     let artifacts = ServingRecordArtifacts::serving(media, residency.clone());
     let last_inline = if allow_published_reuse {
@@ -162,7 +166,9 @@ pub(in crate::physical_runtime::record_serving) fn plan_inline_segments(
     } else {
         (None, 0)
     };
-    let loaded_tail = if let (Some(last), Some(segment)) = (last_inline, active.as_ref()) {
+    let loaded_tail = if let (true, Some(last), Some(segment)) =
+        (copy_tail_page, last_inline, active.as_ref())
+    {
         let loaded = load_published_tail_page(
             allocation,
             &artifacts,

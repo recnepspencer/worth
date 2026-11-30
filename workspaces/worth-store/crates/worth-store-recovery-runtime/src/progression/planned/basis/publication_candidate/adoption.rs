@@ -21,12 +21,8 @@ pub(super) fn admit_observed(
     let root = &observed.root;
     let selected = base.selected_root();
     let free = &observed.free_space;
-    let last_inline_record = final_inventory
-        .last_inline_record
-        .or(selected.last_inline_record());
-    let last_inline_segment = final_inventory
-        .last_inline_segment
-        .or(selected.last_inline_segment());
+    let last_inline_record = final_inventory.last_inline_record;
+    let last_inline_segment = final_inventory.last_inline_segment;
     admit_equal(
         root.generation(),
         base.destination_generation(),

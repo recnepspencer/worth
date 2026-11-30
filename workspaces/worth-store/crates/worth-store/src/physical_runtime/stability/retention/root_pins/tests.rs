@@ -101,6 +101,8 @@ fn an_unrestored_pin_table_protects_every_root_and_admits_no_pin() {
     registry.pins().mark_unrestored();
     assert!(protects_root(&registry, 1));
     assert!(protects_root_at_or_below(&registry, 0));
+    // No pin is known, so moving an artifact is not judged a mere copy.
+    assert!(!registry.pins().known_pin_between(0, u64::MAX));
     assert!(reaches(
         &registry,
         ReachWindow::Roots {

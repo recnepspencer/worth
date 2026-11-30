@@ -33,14 +33,6 @@ pub(super) fn fold_segments(
             worth_store_physical_format::PhysicalPageId::from_raw(page)
                 .map_err(|_| CandidateBuildDenial::Invalid)?,
         );
-        // A removal names a page the folded membership holds.
-        if update.update().is_none()
-            && !events
-                .iter()
-                .any(|(present, _, entry)| *present == key && entry.is_some())
-        {
-            return Err(CandidateBuildDenial::Invalid);
-        }
         events.push((key, ordinal, update.update()));
     }
     events.sort_unstable_by_key(|event| (event.0, event.1));
@@ -48,14 +40,25 @@ pub(super) fn fold_segments(
     let mut index = 0;
     while index < events.len() {
         let key = events[index].0;
-        let mut next = index + 1;
-        while next < events.len() && events[next].0 == key {
-            next += 1;
+        // One key's events in ordinal order: the source entry (if any), then
+        // each update. A removal names a page the run holds at that point,
+        // so removing a page twice, or one never held, refuses.
+        let mut held = None;
+        while index < events.len() && events[index].0 == key {
+            held = match (held, events[index].2) {
+                (_, Some(entry)) => Some(entry),
+                (Some(_), None) => None,
+                (None, None) => {
+                    release(events, allowance)?;
+                    release(result, allowance)?;
+                    return Err(CandidateBuildDenial::Invalid);
+                }
+            };
+            index += 1;
         }
-        if let Some(entry) = events[next - 1].2 {
+        if let Some(entry) = held {
             result.push(entry);
         }
-        index = next;
     }
     release(events, allowance)?;
     Ok(result)

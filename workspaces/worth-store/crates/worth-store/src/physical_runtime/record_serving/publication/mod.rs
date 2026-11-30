@@ -6,7 +6,7 @@ mod completion_projection;
 mod data_image;
 mod director;
 pub(in crate::physical_runtime) use director::extent_copy::{
-    AdoptedExtentCopy, CompletedExtentCopy,
+    AdoptedExtentCopy, CompletedExtentCopy, ExtentCopyResidue,
 };
 pub use director::extent_copy::{
     PhysicalExtentCopyPhase, PhysicalExtentCopyProgress, PhysicalExtentCopyResolutionProgress,

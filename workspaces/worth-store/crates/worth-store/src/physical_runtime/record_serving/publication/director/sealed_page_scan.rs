@@ -67,6 +67,16 @@ impl RecordPublicationDirector {
         }) {
             return Ok(None);
         }
+        self.scan_generation(allocation, root, target)
+    }
+
+    /// Reads `target` under `root`, the inline tail's generation included.
+    pub(super) fn scan_generation(
+        &self,
+        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        root: &DurablePhysicalRootManifest,
+        target: SealedGeneration,
+    ) -> Result<Option<SealedGenerationScan>, RecordAppendError> {
         let segment = PhysicalSegmentId::from_raw(target.segment).map_err(|_| damaged())?;
         let mut discovery = ManifestDiscoveryCounterSnapshot::default();
         let mut named = SegmentMembershipReader::serving(
@@ -158,14 +168,16 @@ impl RecordPublicationDirector {
     }
 
     /// The next sealed generation worth repacking under the current root,
-    /// resuming after the last one considered. Scans at most `SCAN_LIMIT`.
+    /// resuming after the last one considered and wrapping around once. At
+    /// most `SCAN_LIMIT` generations are examined, each segment found by one
+    /// membership path from the cursor. A generation a durable pin has held
+    /// since its birth is skipped (repacking it would only duplicate it while
+    /// the pin keeps the original), as is one with nothing live when the root
+    /// has no inline tail to carry its repack.
     pub(in crate::physical_runtime) fn next_sealed_page_repack(
         &self,
     ) -> Result<Option<SealedGeneration>, RecordAppendError> {
         let (root, _) = self.root_owner.snapshot();
-        let Some(tail) = root.last_inline_segment() else {
-            return Ok(None);
-        };
         let page_bytes = u64::from(self.format.declaration().page_size().bytes());
         let allocation = self
             .residency
@@ -183,32 +195,163 @@ impl RecordPublicationDirector {
             self.access,
             root.clone(),
         );
-        let mut candidates = std::collections::BTreeSet::new();
-        for segment in 1..=tail.segment_id().get() {
+        let start = self.superseded_inline.repack_cursor();
+        let mut order = ResumeOrder::after(start);
+        let mut minimum = start.map_or(1, |cursor| cursor.segment);
+        let mut examined = 0;
+        loop {
             let mut discovery = ManifestDiscoveryCounterSnapshot::default();
-            let id = PhysicalSegmentId::from_raw(segment).map_err(|_| damaged())?;
-            let entries = membership
-                .segment_entries(&allocation, id, &mut discovery)
-                .map_err(|_| damaged())?;
-            candidates.extend(entries.iter().map(|entry| SealedGeneration {
-                segment,
-                generation: entry.data_generation(),
-            }));
+            let Some(segment) = membership
+                .first_segment_from(&allocation, minimum, &mut discovery)
+                .map_err(|_| damaged())?
+            else {
+                if !order.wrap() {
+                    return Ok(None);
+                }
+                minimum = 1;
+                continue;
+            };
+            let mut generations = membership
+                .segment_entries(&allocation, segment, &mut discovery)
+                .map_err(|_| damaged())?
+                .iter()
+                .map(|entry| entry.data_generation())
+                .collect::<Vec<_>>();
+            generations.sort_unstable();
+            generations.dedup();
+            for generation in generations {
+                let candidate = SealedGeneration {
+                    segment: segment.get(),
+                    generation,
+                };
+                match order.admit(candidate) {
+                    Admission::Skip => continue,
+                    Admission::Done => return Ok(None),
+                    Admission::Consider => {}
+                }
+                if examined == SCAN_LIMIT {
+                    return Ok(None);
+                }
+                examined += 1;
+                self.superseded_inline.set_repack_cursor(candidate);
+                if self.root_owner.pinned_since_birth(
+                    crate::physical_runtime::durability::RetiredArtifact::Segment {
+                        segment: candidate.segment,
+                        generation: candidate.generation,
+                    },
+                ) {
+                    continue;
+                }
+                if self
+                    .scan_sealed_generation(&allocation, &root, candidate)?
+                    .is_some_and(|scan| {
+                        scan.worth_repacking()
+                            && (!scan.live.is_empty() || root.last_inline_record().is_some())
+                    })
+                {
+                    return Ok(Some(candidate));
+                }
+            }
+            minimum = segment.get().checked_add(1).ok_or_else(damaged)?;
         }
-        // Resume after the last candidate considered, wrapping around.
-        let after = self.superseded_inline.repack_cursor();
-        let (later, earlier): (Vec<_>, Vec<_>) = candidates
-            .into_iter()
-            .partition(|candidate| after.is_none_or(|after| *candidate > after));
-        for candidate in later.into_iter().chain(earlier).take(SCAN_LIMIT) {
-            self.superseded_inline.set_repack_cursor(candidate);
-            if self
-                .scan_sealed_generation(&allocation, &root, candidate)?
-                .is_some_and(|scan| scan.worth_repacking())
-            {
-                return Ok(Some(candidate));
+    }
+}
+
+/// Where a candidate falls in one wrap-around pass that resumes after a
+/// cursor: first every candidate above it, then from the start through it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Admission {
+    Consider,
+    Skip,
+    Done,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ResumeOrder {
+    after: Option<SealedGeneration>,
+    wrapped: bool,
+}
+
+impl ResumeOrder {
+    const fn after(after: Option<SealedGeneration>) -> Self {
+        Self {
+            after,
+            wrapped: after.is_none(),
+        }
+    }
+
+    /// Restarts from the lowest candidate; `false` once already wrapped.
+    fn wrap(&mut self) -> bool {
+        !std::mem::replace(&mut self.wrapped, true)
+    }
+
+    fn admit(&self, candidate: SealedGeneration) -> Admission {
+        match (self.after, self.wrapped) {
+            (None, _) => Admission::Consider,
+            (Some(after), false) if candidate <= after => Admission::Skip,
+            (Some(after), true) if candidate > after => Admission::Done,
+            _ => Admission::Consider,
+        }
+    }
+}
+
+#[cfg(test)]
+mod resume_order_tests {
+    use super::{Admission, ResumeOrder, SealedGeneration};
+
+    fn generation(segment: u64, generation: u64) -> SealedGeneration {
+        SealedGeneration {
+            segment,
+            generation,
+        }
+    }
+
+    /// Replays one pass over `candidates` (ascending, as membership yields
+    /// them), wrapping at the end once.
+    fn pass(after: Option<SealedGeneration>, candidates: &[SealedGeneration]) -> Vec<SealedGeneration> {
+        let mut order = ResumeOrder::after(after);
+        let mut visited = Vec::new();
+        loop {
+            for candidate in candidates {
+                match order.admit(*candidate) {
+                    Admission::Skip => {}
+                    Admission::Consider => visited.push(*candidate),
+                    Admission::Done => return visited,
+                }
+            }
+            if !order.wrap() {
+                return visited;
             }
         }
-        Ok(None)
+    }
+
+    #[test]
+    fn a_pass_resumes_after_the_cursor_and_visits_every_candidate_once() {
+        let all = [
+            generation(1, 1),
+            generation(1, 3),
+            generation(2, 2),
+            generation(4, 1),
+        ];
+        assert_eq!(pass(None, &all), all.to_vec());
+        assert_eq!(
+            pass(Some(generation(1, 3)), &all),
+            vec![
+                generation(2, 2),
+                generation(4, 1),
+                generation(1, 1),
+                generation(1, 3)
+            ]
+        );
+        // A cursor whose generation has since left membership still resumes.
+        assert_eq!(
+            pass(Some(generation(3, 9)), &all),
+            vec![
+                generation(4, 1),
+                generation(1, 1),
+                generation(1, 3),
+                generation(2, 2)
+            ]
+        );
     }
 }

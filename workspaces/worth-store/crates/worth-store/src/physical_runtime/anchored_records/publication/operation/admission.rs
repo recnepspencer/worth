@@ -129,7 +129,13 @@ impl AnchoredRecords<'_> {
             CurrentDecision::Replace { target, released } => (target, released),
         };
         if !released.is_empty() {
-            super::super::release_basis::establish(self.runtime, name, target)?;
+            super::super::release_basis::establish(
+                self.runtime,
+                name,
+                target,
+                publication.deadline,
+                interruption.as_ref(),
+            )?;
         }
         let header = AnchoredRecordHeader::describe(
             name.anchor(),

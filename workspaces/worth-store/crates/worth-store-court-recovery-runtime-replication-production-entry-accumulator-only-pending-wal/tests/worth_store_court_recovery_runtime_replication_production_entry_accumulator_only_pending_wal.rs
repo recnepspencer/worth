@@ -27,6 +27,9 @@ pub(crate) mod checkpoint_wal_join;
 #[path = "worth_store_court_recovery_runtime_replication_production_entry_accumulator_only_pending_wal/support/copy_frame/mod.rs"]
 pub(crate) mod copy_frame;
 #[allow(dead_code, unused_imports)]
+#[path = "worth_store_court_recovery_runtime_replication_production_entry_accumulator_only_pending_wal/support/historical_release/mod.rs"]
+pub(crate) mod historical_release;
+#[allow(dead_code, unused_imports)]
 #[path = "worth_store_court_recovery_runtime_replication_production_entry_accumulator_only_pending_wal/support/mixed_history/mod.rs"]
 pub(crate) mod mixed_history;
 #[allow(dead_code, unused_imports)]

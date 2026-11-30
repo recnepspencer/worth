@@ -262,13 +262,13 @@ impl ExtentArenaAllocationOwner {
         self.free.exclude(arena)
     }
 
-    pub(in crate::physical_runtime::record_serving) fn sparse_candidate(
+    pub(in crate::physical_runtime::record_serving) fn sparse_candidates(
         &self,
         published_next: u64,
         threshold: super::ArenaEvacuationThreshold,
-    ) -> Option<ExtentArenaId> {
+    ) -> Vec<ExtentArenaId> {
         self.free
-            .sparse_candidate(self.capacity.get(), published_next, threshold)
+            .sparse_candidates(self.capacity.get(), published_next, threshold)
     }
 
     /// The newest published arena and its live bytes.

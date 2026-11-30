@@ -57,6 +57,10 @@ impl ServingPhysicalRuntime {
         };
         let stepped = request
             .run_native_with_checkpoint(|context| {
+                let interruption = context
+                    .retain_interruption_view(None)
+                    .ok()
+                    .map(std::sync::Arc::new);
                 let mut admit = || {
                     if context.has_accounting() {
                         context.checkpoint(1)
@@ -65,7 +69,13 @@ impl ServingPhysicalRuntime {
                     }
                     .map_err(WorkCeilingDenial::Stopped)
                 };
-                self.repack_checked(placement, max_generations, &mut pass, &mut admit)
+                self.repack_checked(
+                    placement,
+                    max_generations,
+                    &mut pass,
+                    &mut admit,
+                    interruption.as_ref(),
+                )
             })
             .map_err(|stop| (pass, stop))?;
         stepped.0.map_err(|stop| (pass, stop))?;
@@ -78,6 +88,7 @@ impl ServingPhysicalRuntime {
         max_generations: u64,
         pass: &mut PhysicalSealedPageRepackPass,
         admit: &mut impl FnMut() -> Result<(), Stop>,
+        interruption: Option<&std::sync::Arc<worth_execution::ExecutionInterruptionView>>,
     ) -> Result<(), Stop> {
         let director = &self.parts.publication;
         let submission = self.record_submission();
@@ -100,7 +111,7 @@ impl ServingPhysicalRuntime {
             };
             admit()?;
             let request = self
-                .evacuation_checkpoint()
+                .evacuation_checkpoint(interruption)
                 .and_then(|_| mutation_key(&submission))
                 .and_then(|key| mutation_request(&key));
             let Some(request) = request else {

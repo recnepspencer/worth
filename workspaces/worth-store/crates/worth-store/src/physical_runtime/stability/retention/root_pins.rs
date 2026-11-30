@@ -143,10 +143,13 @@ impl RootPinTable {
         !state.restored || query(&state.core)
     }
 
-    /// Whether a durable pin (or its overlay chain) holds a root in
-    /// `first..=last`; unrestored pins hold every root.
-    pub(in crate::physical_runtime) fn protects_root_between(&self, first: u64, last: u64) -> bool {
-        self.protects(|core| core.protected_root_between(first, last).is_some())
+    /// Whether a restored durable pin (or its overlay chain) is known to hold
+    /// a root in `first..=last`. Unrestored pins answer no: this decides only
+    /// whether moving an artifact would merely duplicate it, and reclamation
+    /// itself still treats unrestored pins as holding every root.
+    pub(in crate::physical_runtime) fn known_pin_between(&self, first: u64, last: u64) -> bool {
+        let state = self.lock();
+        state.restored && state.core.protected_root_between(first, last).is_some()
     }
 
     pub(in crate::physical_runtime) fn protects_root_at_or_below(&self, generation: u64) -> bool {

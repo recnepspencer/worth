@@ -6,7 +6,9 @@
 //! replacement that releases records therefore first completes a fuzzy Store
 //! checkpoint, before its first member batch, so that walk always has a basis
 //! and spans only this publication's steps and later ones. A checkpoint that
-//! does not complete refuses the publication with no effect.
+//! does not complete refuses the publication with no effect. The checkpoint
+//! runs within the publication's own deadline and observes its interruption,
+//! so a cancelled or expired caller never waits on it.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -14,7 +16,7 @@ use super::super::AnchoredRecordName;
 use super::AnchoredRecordPublicationFailure as Failure;
 use crate::physical_runtime::{
     PhysicalCheckpointDeadline, PhysicalCheckpointIdempotencyKey, PhysicalCheckpointOutcome,
-    PhysicalCheckpointRequest, ServingPhysicalRuntime,
+    PhysicalCheckpointRequest, PhysicalMutationDeadline, ServingPhysicalRuntime,
 };
 use worth_proof::TransitionOutcome;
 
@@ -22,6 +24,8 @@ pub(super) fn establish(
     runtime: &ServingPhysicalRuntime,
     name: AnchoredRecordName,
     target: u64,
+    deadline: PhysicalMutationDeadline,
+    interruption: Option<&std::sync::Arc<worth_execution::ExecutionInterruptionView>>,
 ) -> Result<(), Failure> {
     // A retry after a failed checkpoint must not replay that checkpoint's fate.
     static ATTEMPT: AtomicU64 = AtomicU64::new(1);
@@ -35,10 +39,13 @@ pub(super) fn establish(
     key[24..24 + take].copy_from_slice(&label[..take]);
     let request = PhysicalCheckpointRequest::fuzzy(
         PhysicalCheckpointIdempotencyKey::new(key),
-        PhysicalCheckpointDeadline::after_milliseconds(30_000)
-            .expect("release checkpoint deadline is nonzero"),
+        PhysicalCheckpointDeadline::at(deadline.signal_deadline()),
     );
-    let TransitionOutcome::Success(handle) = runtime.checkpoints().start(request).into_raw() else {
+    let TransitionOutcome::Success(handle) = runtime
+        .checkpoints()
+        .start_observing(request, interruption.cloned())
+        .into_raw()
+    else {
         return Err(Failure::ReleaseBasisUnavailable);
     };
     match handle.wait() {

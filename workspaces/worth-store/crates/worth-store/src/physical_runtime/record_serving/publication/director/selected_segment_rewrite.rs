@@ -246,8 +246,11 @@ impl RecordPublicationDirector {
         let mut records = Vec::with_capacity(loaded.records.len());
         let mut logical_bytes = 0_u64;
         for descriptor in &loaded.records {
+            // A slot an anchored replacement released stays in the page but
+            // no route names it; copying the page would publish it again with
+            // nothing to witness it, so the page cannot be rewritten in place.
             let route_metadata = selected_routes
-                .require_selected_inline_metadata(
+                .selected_inline_metadata_if_routed(
                     &allocation,
                     descriptor.record,
                     loaded.geometry.page_cell(),
@@ -255,7 +258,10 @@ impl RecordPublicationDirector {
                     descriptor.slot_generation,
                     u64::from(descriptor.payload_bytes),
                 )
-                .map_err(|_| damaged())?;
+                .map_err(|_| damaged())?
+                .ok_or(RecordAppendError::Denied(
+                    RecordAppendDenial::RewriteSpanNotLive,
+                ))?;
             let slot = authority
                 .slot_cell(
                     segment.segment.segment_id(),

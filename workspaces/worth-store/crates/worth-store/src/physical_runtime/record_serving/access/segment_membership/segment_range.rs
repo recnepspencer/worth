@@ -45,6 +45,42 @@ impl SegmentMembershipReader<'_> {
     }
 }
 
+impl SegmentMembershipReader<'_> {
+    /// The smallest segment at or above `minimum` that membership names.
+    ///
+    /// Blocks are ordered by key and each child's key range is known, so one
+    /// root-to-leaf path decides it: the cost is the routing height.
+    pub(in crate::physical_runtime::record_serving) fn first_segment_from(
+        &self,
+        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        minimum: u64,
+        counters: &mut ManifestDiscoveryCounterSnapshot,
+    ) -> Result<Option<PhysicalSegmentId>, ManifestLookupFailure> {
+        let reaches = |reference: &SegmentManifestBlockReference| {
+            reference.last().segment().get() >= minimum
+        };
+        let Some(mut reference) = self.root.segment_root().filter(|root| reaches(root)) else {
+            return Ok(None);
+        };
+        loop {
+            match self.read_block(allocation, reference, counters)? {
+                PhysicalSegmentMembershipBlock::Leaf { entries, .. } => {
+                    return Ok(entries
+                        .into_iter()
+                        .map(|entry| entry.page_cell().segment_id())
+                        .find(|segment| segment.get() >= minimum));
+                }
+                PhysicalSegmentMembershipBlock::Branch { children, .. } => {
+                    let Some(child) = children.into_iter().find(|child| reaches(child)) else {
+                        return Ok(None);
+                    };
+                    reference = child;
+                }
+            }
+        }
+    }
+}
+
 fn spans_segment(reference: SegmentManifestBlockReference, segment: PhysicalSegmentId) -> bool {
     reference.first().segment() <= segment && segment <= reference.last().segment()
 }

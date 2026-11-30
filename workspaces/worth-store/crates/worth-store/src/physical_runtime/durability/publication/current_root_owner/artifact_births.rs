@@ -114,9 +114,9 @@ impl PhysicalCurrentRootOwner {
         );
     }
 
-    /// Whether a durable pin holds a root from `artifact`'s birth through
-    /// the current root: draining it then only doubles its bytes, since the
-    /// drained original stays until that pin expires.
+    /// Whether a durable pin is known to hold a root from `artifact`'s birth
+    /// through the current root: draining it then only doubles its bytes,
+    /// since the drained original stays until that pin expires.
     pub(in crate::physical_runtime) fn pinned_since_birth(
         &self,
         artifact: RetiredArtifact,
@@ -130,6 +130,6 @@ impl PhysicalCurrentRootOwner {
         };
         self.read_protection
             .pins()
-            .protects_root_between(born, current)
+            .known_pin_between(born, current)
     }
 }

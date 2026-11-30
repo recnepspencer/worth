@@ -634,11 +634,15 @@ commit never runs it.
   the released records' older WAL images historical drops.
 - **Repack.** A sealed segment generation whose pages are at most half live
   is repacked: its live records move to fresh tail pages (same identities)
-  and its pages leave segment membership in one root step.
+  and its pages leave segment membership in one root step. A generation with
+  nothing live is carried by moving the inline tail record to a fresh page. A
+  generation a durable pin has held since it was written is left alone.
 - **Compaction.** An arena whose file is at least a quarter reclaimable is
   drained: its live extents are copied into another arena and the emptied
   arena file is retired. An arena a durable pin still reads is left alone,
-  since copying it would only double its bytes.
+  since copying it would only double its bytes; the next sparse arena is
+  drained instead. A copy that a cancelled or expired pass left unfinished
+  is resumed by the next pass; one a crash left behind is settled first.
 - **Retirement.** Displaced artifacts leave disk once no live root, pin,
   lease or reader reaches any root that read them: superseded and vacated
   segment generations, released and moved extents, and drained arenas. Each

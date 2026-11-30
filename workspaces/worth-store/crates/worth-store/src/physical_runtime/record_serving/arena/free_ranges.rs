@@ -101,32 +101,39 @@ impl ArenaFreeRanges {
             || self.by_address.contains_key(&(arena, range.end()))
     }
 
-    /// The first published arena, other than the newest, whose live bytes
-    /// fall below the policy threshold of its capacity.
-    pub(super) fn sparse_candidate(
+    /// Every published arena, other than the newest, whose live bytes fall
+    /// below the policy threshold of its capacity, oldest first. Bounded by
+    /// the arenas the free index names.
+    pub(super) fn sparse_candidates(
         &self,
         capacity: u64,
         published_next: u64,
         threshold: super::ArenaEvacuationThreshold,
-    ) -> Option<ExtentArenaId> {
-        let mut arena = None;
-        let mut free = 0_u64;
-        for (&(id, _), &length) in &self.by_address {
-            if Some(id) != arena {
-                if let Some(previous) = arena
-                    && threshold.requires_evacuation(capacity.saturating_sub(free), capacity)
-                {
-                    return Some(previous);
-                }
-                if id.get().saturating_add(1) >= published_next {
-                    return None;
-                }
-                arena = Some(id);
-                free = 0;
+    ) -> Vec<ExtentArenaId> {
+        let mut sparse = Vec::new();
+        let mut current: Option<(ExtentArenaId, u64)> = None;
+        let mut admit = |(arena, free): (ExtentArenaId, u64)| {
+            if threshold.requires_evacuation(capacity.saturating_sub(free), capacity) {
+                sparse.push(arena);
             }
-            free = free.saturating_add(length);
+        };
+        for (&(id, _), &length) in &self.by_address {
+            if id.get().saturating_add(1) >= published_next {
+                break;
+            }
+            match &mut current {
+                Some((arena, free)) if *arena == id => *free = free.saturating_add(length),
+                _ => {
+                    if let Some(previous) = current.replace((id, length)) {
+                        admit(previous);
+                    }
+                }
+            }
         }
-        arena.filter(|_| threshold.requires_evacuation(capacity.saturating_sub(free), capacity))
+        if let Some(last) = current {
+            admit(last);
+        }
+        sparse
     }
 
     /// The newest published arena, which allocations still extend, and the

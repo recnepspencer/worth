@@ -225,6 +225,7 @@ impl RecordPublicationDirector {
             },
             classified,
             true,
+            true,
         )?;
         prepared
             .materialization_observation()

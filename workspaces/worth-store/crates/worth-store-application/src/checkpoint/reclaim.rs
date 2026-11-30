@@ -48,16 +48,19 @@ pub(crate) fn after_checkpoint(
             return;
         };
         let repacked = repack.repacked_generations > 0;
-        let evacuation = serving.evacuate_arenas_within_request(
+        // A stopped request (cancelled or past its deadline) ends the round.
+        let Ok(evacuation) = serving.evacuate_arenas_within_request(
             execution,
             crate::open::physical_admission::placement(),
             EVACUATION_MOVES,
-        );
+        ) else {
+            return;
+        };
         if !reclaim(serving, execution) {
             return;
         }
-        let evacuated = matches!(evacuation, Ok(pass) if pass.moved_extents > 0
-            || pass.end == PhysicalArenaEvacuationPassEnd::AwaitingRetirement);
+        let evacuated = evacuation.moved_extents > 0
+            || evacuation.end == PhysicalArenaEvacuationPassEnd::AwaitingRetirement;
         if !repacked && !evacuated {
             return;
         }

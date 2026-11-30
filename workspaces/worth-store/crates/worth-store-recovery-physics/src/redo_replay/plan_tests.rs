@@ -312,3 +312,25 @@ fn selected_allocation_capacity_rejects_a_coordinated_foreign_root_projection() 
         Err(PhysicalRedoPlanningDenial::InvalidRecoveryProjection)
     );
 }
+
+#[test]
+fn an_allocated_page_no_witness_names_still_counts_as_used() {
+    let plan_with = |used_pages| {
+        let projection = projection_with_allocation(1, 2, 2, 4, used_pages);
+        let member = PhysicalRedoMemberInput::new(
+            range(),
+            [1; 32],
+            RecoveryOperationFate::Indeterminate,
+            &encoded_redo_with_projection(&canonical_target_bytes(), projection),
+        );
+        plan_physical_redo(vec![member], vec![observation(1, 9, [0; 32])], 1).unwrap()
+    };
+    // One target page is witnessed; a second allocated page (emptied by a
+    // release or vacated by a repack) has no witness.
+    assert!(plan_with(2)
+        .admit_inline_allocation_truth(&[], Some((1, 4)))
+        .is_ok());
+    assert!(plan_with(1)
+        .admit_inline_allocation_truth(&[], Some((1, 4)))
+        .is_ok());
+}

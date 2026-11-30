@@ -61,6 +61,7 @@ pub(in crate::physical_runtime::record_serving) fn prepare_payload_plan(
     context: PlacementPlanningContext<'_>,
     classified: ClassifiedBatch,
     allow_published_reuse: bool,
+    copy_tail_page: bool,
 ) -> Result<PreparedRecordPayloadPlan, RecordAppendError> {
     let PlacementPlanningContext {
         allocation,
@@ -98,6 +99,7 @@ pub(in crate::physical_runtime::record_serving) fn prepare_payload_plan(
             placements: &mut placements,
             residency,
             allow_published_reuse,
+            copy_tail_page,
         },
         classified.inline,
     )?;

@@ -575,7 +575,12 @@ disk space):
   sibling and a retained audit basis, then a crash and reopen) shrink strictly.
   The Semantic Git draft retirements do not (no change to one page of growth).
 
-M4.8a slice 2 closed Gap 1:
+M4.8a slice 2 closes Gap 1 for sealed data: a retired branch's sealed records,
+pages and extents, and replaced checkpoint values, return their disk space
+across ordinary checkpoints. A retired branch's commits stay in the canonical
+commit journal by design (retained history), and data a durable pin, lease or
+retained basis still reaches stays until released. The remaining gap below
+stays open for M4.8b.
 
 - Anchored release. An anchored value's replacement drops the routes of the
   records only the replaced value reached (its record and every uncarried
@@ -588,19 +593,41 @@ M4.8a slice 2 closed Gap 1:
   recovery treats it exactly as a derived-directory retirement: the ordered
   root history verifies the route delta and the released records' older WAL
   images are historical drops, while unrecorded missing targets still refuse.
-  A releasing replacement first completes a Store checkpoint, so the walk
-  always has a basis (the `historical_cursors` and `store_m4_dst` reopen
-  courts pass).
+  A releasing replacement first completes a Store checkpoint (within the
+  publication's own deadline and interruption), so the walk always has a
+  basis (the `historical_cursors` and `store_m4_dst` reopen courts pass). A
+  released record that was the root's inline tail leaves the root with no
+  tail, in the publishing step, the recovery root-step check and the recovery
+  candidate alike, so the next inline append opens a fresh page.
 - Sealed-page repacking. A sealed segment generation at most half live is
   repacked in one root step: live records move to fresh tail pages with their
   identities, and its pages leave segment membership
-  (`segment_removals`, verified by the ordinary root-step check and folded by
-  recovery's candidate rebuild). A Store checkpoint precedes it, so the
-  vacated pages' WAL images are never redo targets.
+  (`segment_removals`, carried in the member's canonical recovery projection,
+  verified by the ordinary root-step check and folded by recovery's candidate
+  rebuild, which refuses removing a page twice). A generation with nothing
+  live is carried by relocating the live records of a one-page inline tail
+  generation (only the tail record when that generation spans several pages)
+  to a fresh page of the tail segment, vacating that tail generation with
+  it, so every repack is the same canonical relocation member and a tail
+  page that may hold released slots is never copied. A Store checkpoint
+  precedes it, so the vacated pages' WAL
+  images are never redo targets. Recovery's allocation checks count a page a
+  release emptied or a repack vacated as allocated: live routes and redo
+  targets bound a segment's used pages from below.
+  Selection resumes from a cursor over segment membership, examines at most
+  sixteen generations per call and skips a generation a durable pin has held
+  since its birth.
 - Arena compaction. Home maintenance drains sparse arenas (the newest once a
   quarter of its file is reclaimable) by WAL-owned extent copies and retires
   the emptied arena file, charged at its occupied bytes; an arena a durable
-  pin still reads is left alone.
+  pin still reads is left alone and never shadows a later sparse arena. Each
+  pass first deals with the copy an earlier one left: a copy the caller's
+  cancellation or deadline stopped stays live and is resumed; a refused or
+  crash-recovered copy staged in a published arena is cancelled and resolved
+  by covering checkpoints (within the caller's interruption); one staged in
+  an arena no root has published is held, since resolving it would leave a
+  file reopen cannot explain. A source an anchored replacement released
+  mid-scan is skipped like a moved one.
 - Exact reach windows. Every displaced artifact is protected by the roots
   from its birth through its last reader (plus inline-tail holders for a
   segment generation), so a long-lived pin holds nothing written after it. A
@@ -613,9 +640,19 @@ M4.8a slice 2 closed Gap 1:
   together drop below their size before retirement (2,233,020 to 2,056,943
   bytes), the footprint stays bounded across twelve checkpoints without pins,
   a crash and reopen keep every survivor, and a retained basis on the retired
-  branch keeps every row. Daymark, Bank World, Semantic Git and `space_return`
-  (live sibling, `Expiring` pin, nested grandchild lease, retained audit
-  basis, crash and reopen) shrink their segment files.
+  branch keeps every row. Daymark, Bank World and `space_return` (live
+  sibling, `Expiring` pin, nested grandchild lease, retained audit basis,
+  crash and reopen) assert that their segment files shrink; Bank World seals
+  its tellers' postings with an ordinary checkpoint first, so it measures the
+  tellers' own files rather than garbage maintenance had not yet compacted. The Semantic Git
+  draft retirements run under a live chain of durable pins that hold the
+  pre-draft generations, and assert exact pinned reads, not shrink.
+- Store courts (`worth-store-court-recovery-runtime-replication-production-entry-accumulator-only-pending-wal`,
+  module `historical_release`) cover the edges directly: a released inline
+  tail followed by inline writes and a crash and reopen, an empty-generation
+  repack beside a released tail-page slot, crashes after the repack's WAL
+  append and after its root replacement, a live evacuation copy resumed by
+  the next pass, and a crash-recovered copy settled by it.
 
 Space returns over a few checkpoints: a checkpoint's own selected read root
 reads what it released or moved, so each stage completes when the next

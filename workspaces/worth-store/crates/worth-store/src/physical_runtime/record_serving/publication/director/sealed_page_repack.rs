@@ -3,8 +3,10 @@
 //! that generation from segment membership, so its file is no longer read.
 //!
 //! Records keep their identities and route metadata; only placements change.
-//! A generation with nothing live rides on a one-page tail rewrite, which is
-//! an ordinary record-bearing step. The step's source root is the last root
+//! A generation with nothing live is carried by relocating the root's inline
+//! tail record (`sealed_page_carrier`), so every repack is the same canonical
+//! relocation member, its page removals in its recovery projection. The step's
+//! source root is the last root
 //! that names the generation, so the file is charged displaced over exactly
 //! the roots from the one that created it through that source root: a pin,
 //! lease or reader on any of them keeps the file, and one on an older root,
@@ -35,6 +37,9 @@ use crate::physical_runtime::{
     PreparedPhysicalMutation, PreparedPhysicalMutationContext, SealedGeneration,
 };
 
+#[path = "sealed_page_carrier.rs"]
+mod carrier;
+
 fn damaged() -> RecordAppendError {
     RecordAppendError::Denied(RecordAppendDenial::PublishedLayoutDamaged)
 }
@@ -55,15 +60,14 @@ impl RecordPublicationDirector {
         }
         let (root, _) = self.root_owner.snapshot();
         // The WAL member is sized by its batch: one entry per relocated
-        // record, or the one tail-rewrite entry when nothing is live. The
-        // build re-reads the same root and must find the same records.
-        let live = match self.repack_payloads(&root, target) {
-            Ok(Some(live)) => live,
+        // record (the carrier when nothing is live). The build re-reads the
+        // same root and must find the same records.
+        let batch = match self.repack_payloads(&root, target) {
+            Ok(Some(relocated)) => relocated,
             Ok(None) => return map_record_denial(RecordAppendDenial::RewriteSpanNotLive),
             Err(RecordAppendError::Denied(denial)) => return map_record_denial(denial),
             Err(_) => return map_record_denial(RecordAppendDenial::PublishedLayoutDamaged),
         };
-        let batch = if live.is_empty() { vec![vec![0]] } else { live };
         let record_count = u32::try_from(batch.len()).unwrap_or(u32::MAX);
         let batch_bytes = batch.iter().map(|record| record.len() as u64).sum::<u64>();
         let mut digest = Sha256::new();
@@ -126,8 +130,8 @@ impl RecordPublicationDirector {
     }
 
     /// Plans the repack at its source root: re-reads `target`, relocates its
-    /// live records (or rides a tail rewrite when none is live), removes its
-    /// pages and charges its file.
+    /// live records (or the carrier when none is live), removes its pages and
+    /// charges its file.
     pub(super) fn build_sealed_page_repack(
         &self,
         prepared: &PreparedPhysicalMutation,
@@ -148,41 +152,74 @@ impl RecordPublicationDirector {
             .map_err(|denial| {
                 RecordAppendError::Denied(RecordAppendDenial::from_residency(denial))
             })?;
-        let scan = self
+        let mut scan = self
             .scan_sealed_generation(&scan_allocation, &current_root, target)?
             .ok_or(RecordAppendError::Denied(
                 RecordAppendDenial::RewriteSpanNotLive,
             ))?;
+        let carried = scan.live.is_empty();
+        let mut vacated = vec![(target, std::mem::take(&mut scan.pages), scan.file_bytes)];
+        let relocated = if carried {
+            let carrier::CarriedRelocation {
+                relocated,
+                vacated: tail,
+            } = self
+                .carried_relocation(&scan_allocation, &current_root, target)?
+                .ok_or(RecordAppendError::Denied(
+                    RecordAppendDenial::RewriteSpanNotLive,
+                ))?;
+            vacated.extend(tail);
+            relocated
+        } else {
+            std::mem::take(&mut scan.live)
+        };
         drop(scan_allocation);
         let prepared_batch = prepared.duplicate_prepared_batch();
-        if prepared_batch.records.len() != scan.live.len().max(1) {
+        if prepared_batch.records.len() != relocated.len()
+            || prepared_batch
+                .records
+                .iter()
+                .zip(&relocated)
+                .any(|(prepared, relocated)| {
+                    !matches!(
+                        prepared,
+                        crate::physical_runtime::record_serving::publication::batch::RecordAppendInput::Bytes(bytes)
+                            if *bytes == relocated.bytes
+                    )
+                })
+        {
             return Err(RecordAppendError::Denied(
                 RecordAppendDenial::RewriteSpanNotLive,
             ));
         }
         drop(prepared_batch);
-        let (data, mut root) = if scan.live.is_empty() {
-            self.build_selected_segment_rewrite(prepared)?
-        } else {
-            self.build_relocation(prepared, &current_root, &current_free_space, scan.live)?
-        };
-        if scan
-            .pages
-            .iter()
-            .any(|page| root.segment_updates.contains_key(page))
-        {
-            return Err(damaged());
+        // The carrier leaves the tail page untouched: a fresh page of the tail
+        // segment (so recovery's allocation order holds), never a copy.
+        let (data, mut root) = self.build_relocation(
+            prepared,
+            &current_root,
+            &current_free_space,
+            relocated,
+            !carried,
+        )?;
+        for (generation, pages, file_bytes) in vacated {
+            if pages
+                .iter()
+                .any(|page| root.segment_updates.contains_key(page))
+            {
+                return Err(damaged());
+            }
+            root.segment_removals.extend(pages);
+            self.root_owner.note_displaced(
+                prepared.mutation_identity(),
+                current_root.generation(),
+                RetiredArtifact::Segment {
+                    segment: generation.segment,
+                    generation: generation.generation,
+                },
+                file_bytes,
+            );
         }
-        root.segment_removals.extend(scan.pages.iter().copied());
-        self.root_owner.note_displaced(
-            prepared.mutation_identity(),
-            current_root.generation(),
-            RetiredArtifact::Segment {
-                segment: target.segment,
-                generation: target.generation,
-            },
-            scan.file_bytes,
-        );
         Ok((data, root))
     }
 
@@ -202,19 +239,35 @@ impl RecordPublicationDirector {
             .map_err(|denial| {
                 RecordAppendError::Denied(RecordAppendDenial::from_residency(denial))
             })?;
+        let Some(scan) = self.scan_sealed_generation(&allocation, root, target)? else {
+            return Ok(None);
+        };
+        if !scan.live.is_empty() {
+            return Ok(Some(
+                scan.live.into_iter().map(|record| record.bytes).collect(),
+            ));
+        }
         Ok(self
-            .scan_sealed_generation(&allocation, root, target)?
-            .map(|scan| scan.live.into_iter().map(|record| record.bytes).collect()))
+            .carried_relocation(&allocation, root, target)?
+            .map(|carried| {
+                carried
+                    .relocated
+                    .into_iter()
+                    .map(|record| record.bytes)
+                    .collect()
+            }))
     }
 
-    /// Appends `live` to the tail as existing records: same identities and
-    /// route metadata, new placements, nothing inserted into the routes.
+    /// Appends `live` as existing records: same identities and route
+    /// metadata, new placements, nothing inserted into the routes. The tail
+    /// segment is always reused; the tail page only when `copy_tail_page`.
     fn build_relocation(
         &self,
         prepared: &PreparedPhysicalMutation,
         current_root: &worth_store_physical_format::DurablePhysicalRootManifest,
         current_free_space: &worth_store_physical_format::DurableFreeSpaceManifestHeader,
         live: Vec<crate::physical_runtime::record_serving::planning::batch_placement::MaterializedInlineInput>,
+        copy_tail_page: bool,
     ) -> Result<(PreparedPhysicalDataPlan, PreparedPhysicalRootProjection), RecordAppendError> {
         let runtime = self.runtime.upgrade().ok_or(RecordAppendError::Denied(
             RecordAppendDenial::PublicationAuthorityReleased,
@@ -265,6 +318,7 @@ impl RecordPublicationDirector {
             },
             classified,
             true,
+            copy_tail_page,
         )?;
         let (data, mut root) = materialize_durable_data(
             payload,

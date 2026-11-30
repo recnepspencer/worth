@@ -86,6 +86,7 @@ pub(super) fn build(
         base.actions(),
         base.segment_updates(),
         base.root_states(),
+        (selected.last_inline_record(), selected.last_inline_segment()),
         selected.node_capacity(),
         generation,
         maximum_staging_bytes / 40,
@@ -360,16 +361,8 @@ fn build_new<'a>(
     .tier_epoch_anchor(base.tier_epoch_anchor())
     .record_anchors(base.record_anchors())
     .derived_family_directory(base.derived_family_directory())
-    .last_inline_record(
-        final_inventory
-            .last_inline_record
-            .or(selected.last_inline_record()),
-    )
-    .last_inline_segment(
-        final_inventory
-            .last_inline_segment
-            .or(selected.last_inline_segment()),
-    )
+    .last_inline_record(final_inventory.last_inline_record)
+    .last_inline_segment(final_inventory.last_inline_segment)
     .admit()
     .ok_or(CandidateBuildDenial::Invalid)?;
     let root = if maintenance || selected.requires_maintenance_protocol() {
