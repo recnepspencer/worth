@@ -40,7 +40,9 @@
 //!             Ok(report.plan_digest)
 //!         }
 //!         Err((unchanged, denial)) => {
-//!             let _ = unchanged.discard(&auth);
+//!             if let Some(unchanged) = unchanged {
+//!                 let _ = unchanged.discard(&auth);
+//!             }
 //!             Err(denial)
 //!         }
 //!     }
