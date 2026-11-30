@@ -300,11 +300,18 @@ pub use super::provider::{
 };
 mod decision_read;
 pub use super::ordinary_read::{
-    InspectProjectionReader, WorthQueryApplicationProjectionAuthority, WorthQueryOrdinaryReadBatch,
-    WorthQueryOrdinaryReadMetadata, WorthQueryOrdinaryReadProjection,
+    InspectProjectionReader, WorthQueryApplicationProjectionAuthority, WorthQueryFeatureLinks,
+    WorthQueryFeatureLinksDenial, WorthQueryFeatureLinksReading, WorthQueryFeatureRefresh,
+    WorthQueryOrdinaryReadBatch, WorthQueryOrdinaryReadMetadata, WorthQueryOrdinaryReadProjection,
     WorthQueryOrdinaryReadVersion, WorthQueryReading, WorthQueryReadingMeta,
-    WorthQueryReadingRegistrationDenial, WorthQueryReadingTable, WorthQuerySimpleReading,
+    WorthQueryReadingDenial, WorthQueryReadingDisclosure, WorthQueryReadingMemo,
+    WorthQueryReadingRegistrationDenial, WorthQueryReadingTable, WorthQuerySessionReading,
+    WorthQuerySimpleReading,
 };
+pub use worth_query_execution_query::facade::primary_graph::feature_refresh::{
+    WorthQueryFeatureOutputChange, WorthQueryFeatureRefreshSchedule,
+};
+pub use worth_query_execution_query::facade::primary_graph::product_operation::WorthQuerySessionReadingDenial;
 pub use super::output_lineage::invalidation::{
     inexact_native_deliveries_on_this_thread_for_test, native_marking_on_this_thread_for_test,
     readmitted_chains_on_this_thread_for_test, settlement_registrations_on_this_thread_for_test,

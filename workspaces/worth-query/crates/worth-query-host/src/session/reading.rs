@@ -1,0 +1,88 @@
+//! `session.read::<R>(&root, &parameters)`: a derived answer over the branch
+//! head, admitted on every call and kept by the Home when the reading asks.
+//!
+//! The reading observes under a read loan that ends before it computes, so a
+//! long computation blocks no commit.
+//!
+//! ```text
+//! let mesh = session.read::<BodyDisplay>(&body_id, &tolerance)?;
+//! ```
+use std::sync::Arc;
+
+use serde::Serialize;
+use worth_query_declaration::facade::{
+    application_program::ApplicationProgramDefinition,
+    application_schema::{fragment::RecordSelection, ApplicationSchema},
+};
+use worth_query_execution::facade::{
+    application_contribution::WorthQueryAdvancementDenial,
+    primary_graph::{WorthQuerySessionReading, WorthQuerySessionReadingDenial},
+};
+
+use super::{WorthQueryHostSession, WorthQueryOwnedSession, WorthQueryOwnedSessionDenial};
+
+/// Why a reading was not answered. Nothing was kept or written.
+#[derive(Debug)]
+pub enum WorthQueryReadDenial<Stopped> {
+    /// The session's execution policy refused to fund the read.
+    ExecutionRequest(WorthQueryAdvancementDenial),
+    /// The read itself refused: see the typed cause.
+    Reading(WorthQuerySessionReadingDenial<Stopped>),
+}
+
+worth_query_admission::query_denial_report!(
+    impl [Stopped: std::fmt::Debug + Send + Sync + 'static] WorthQueryReadDenial<Stopped>,
+    "query.host.session.read", "The session could not answer the reading.",
+    match {
+        Self::ExecutionRequest(cause) => (from cause),
+        Self::Reading(cause) => (from cause),
+    }
+);
+
+impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Program> {
+    /// The answer of installed reading `R` rooted at `root`.
+    ///
+    /// The session's principal is admitted first, whether or not the answer
+    /// is kept.
+    pub fn read<R>(
+        &self,
+        root: &<R::Root as RecordSelection>::Value,
+        parameters: &R::Parameters,
+    ) -> Result<Arc<R::Value>, WorthQueryReadDenial<R::Stopped>>
+    where
+        R: WorthQuerySessionReading<Schema>,
+        R::Parameters: Serialize,
+        R::Value: Send + Sync + 'static,
+        <R::Root as RecordSelection>::Value: Clone,
+    {
+        let scope = self.fresh_scope();
+        let principal = self.call_principal();
+        let request = self.request_as(&principal, &scope);
+        self.with_funded_advancement(&scope, |phase| {
+            request.read_installed_reading::<R>(&phase, root.clone(), parameters)
+        })
+        .map_err(WorthQueryReadDenial::ExecutionRequest)?
+        .map_err(WorthQueryReadDenial::Reading)
+    }
+}
+
+impl<Schema, Program> WorthQueryOwnedSession<Schema, Program>
+where
+    Schema: ApplicationSchema + 'static,
+    Program: ApplicationProgramDefinition<Schema> + 'static,
+{
+    /// [`WorthQueryHostSession::read`]; refuses `HomeClosed` once it closed.
+    pub fn read<R>(
+        &self,
+        root: &<R::Root as RecordSelection>::Value,
+        parameters: &R::Parameters,
+    ) -> Result<Arc<R::Value>, WorthQueryOwnedSessionDenial<WorthQueryReadDenial<R::Stopped>>>
+    where
+        R: WorthQuerySessionReading<Schema>,
+        R::Parameters: Serialize,
+        R::Value: Send + Sync + 'static,
+        <R::Root as RecordSelection>::Value: Clone,
+    {
+        self.try_with_session(|session| session.read::<R>(root, parameters))
+    }
+}

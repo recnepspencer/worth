@@ -18,6 +18,7 @@ mod capability_eligibility;
 mod current_read;
 mod eligibility;
 mod inspection;
+mod reading;
 mod resources;
 mod workflow_history;
 mod workflow_pages;

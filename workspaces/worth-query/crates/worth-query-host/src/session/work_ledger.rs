@@ -1,0 +1,187 @@
+//! `session.with_work_ledger()`: the same calls, plus a count of the declared
+//! work each one caused.
+//!
+//! A ledger counts evaluations by declared identity. It holds no row or value,
+//! and nothing that runs reads it, so a call answers, commits and is limited
+//! exactly as it would be without one.
+//!
+//! ```text
+//! let (commit, ledger) = session.with_work_ledger().run(SetLength { .. })?;
+//! assert_eq!(ledger.invariant_evals::<CadCellIntegrity>(), 1);
+//! ```
+use std::{fmt, marker::PhantomData, sync::Arc};
+
+use serde::Serialize;
+use worth_execution::{staged_work_identity, WorkLedgerEvent as Event, WorkLedgerSink};
+use worth_query_declaration::facade::{
+    application_operation::{
+        ApplicationMutationBinding, ApplicationMutationIntent, ApplicationMutationScopeResolution,
+        NoApplicationMutationSource,
+    },
+    application_program::ApplicationProgramDefinition,
+    application_query::ApplicationManagedIndexBinding,
+    application_schema::{
+        fragment::RecordSelection, ApplicationInvariantMarkerIdentity, ApplicationSchema,
+    },
+    conditional::WorthQueryConditionalNodeMarker,
+};
+use worth_query_execution::facade::{
+    application_contribution::WorthQueryApplicationProducerBinding,
+    primary_graph::{WorthQueryReadingMeta, WorthQuerySessionReading},
+};
+
+use super::{
+    WorthQueryAutoIdempotencyKey, WorthQueryHostSession, WorthQueryReadDenial,
+    WorthQuerySessionCommit, WorthQuerySessionRunDenial,
+};
+
+/// What one call evaluated, asked for by declared marker type.
+pub struct OperationWorkLedger<Schema> {
+    sink: Arc<WorkLedgerSink>,
+    schema: PhantomData<fn() -> Schema>,
+}
+
+impl<Schema> fmt::Debug for OperationWorkLedger<Schema> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.sink.fmt(formatter)
+    }
+}
+
+impl<Schema: ApplicationSchema> OperationWorkLedger<Schema> {
+    /// Evaluations of one declared invariant.
+    pub fn invariant_evals<Rule>(&self) -> u64
+    where
+        Rule: ApplicationInvariantMarkerIdentity<Schema>,
+    {
+        self.sink.count(Event::InvariantEvaluated, Rule::IDENTIFIER)
+    }
+
+    /// Runs of one producer's handler.
+    pub fn producer_evals<Producer>(&self) -> u64
+    where
+        Producer: WorthQueryApplicationProducerBinding<Schema>,
+    {
+        self.sink
+            .count(Event::ProducerEvaluated, Producer::IDENTITY)
+    }
+
+    /// Times one producer's unchanged input kept its output without a run.
+    pub fn producer_early_cutoffs<Producer>(&self) -> u64
+    where
+        Producer: WorthQueryApplicationProducerBinding<Schema>,
+    {
+        self.sink.count(Event::ProducerCutOff, Producer::IDENTITY)
+    }
+
+    /// Computations of one reading.
+    pub fn reading_computes<R: WorthQueryReadingMeta<Schema>>(&self) -> u64 {
+        self.sink.count(Event::ReadingComputed, R::IDENTITY)
+    }
+
+    /// Answers of one reading returned from its memo.
+    pub fn reading_cache_hits<R: WorthQueryReadingMeta<Schema>>(&self) -> u64 {
+        self.sink.count(Event::ReadingCacheHit, R::IDENTITY)
+    }
+
+    /// Incremental updates of one managed index.
+    pub fn managed_index_updates<Index>(&self) -> u64
+    where
+        Index: ApplicationManagedIndexBinding<Schema>,
+    {
+        self.sink.count(Event::ManagedIndexUpdated, Index::NAME)
+    }
+
+    /// Computations of the Signal node declared at `Node`'s location.
+    pub fn signal_node_evals<Node: WorthQueryConditionalNodeMarker<Schema>>(&self) -> u64 {
+        let location = Node::node_location();
+        let identity = staged_work_identity(location.stage_identity(), location.node_identity());
+        self.sink.count(Event::SignalNodeEvaluated, &identity)
+    }
+}
+
+/// A session whose every call also returns its [`OperationWorkLedger`].
+///
+/// Obtained from [`WorthQueryHostSession::with_work_ledger`].
+pub struct SessionWorkLedger<'home, Schema: ApplicationSchema, Program> {
+    session: WorthQueryHostSession<'home, Schema, Program>,
+}
+
+impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Schema, Program> {
+    /// This session, counting the work each call causes.
+    pub fn with_work_ledger(&self) -> SessionWorkLedger<'home, Schema, Program> {
+        SessionWorkLedger {
+            session: self.clone(),
+        }
+    }
+}
+
+impl<'home, Schema: ApplicationSchema, Program> SessionWorkLedger<'home, Schema, Program> {
+    /// Counts everything `calls` causes through the session it is lent,
+    /// refused calls included.
+    pub fn record<Output>(
+        &self,
+        calls: impl FnOnce(&WorthQueryHostSession<'home, Schema, Program>) -> Output,
+    ) -> (Output, OperationWorkLedger<Schema>) {
+        let sink = Arc::new(WorkLedgerSink::default());
+        let mut session = self.session.clone();
+        session.settings.work_ledger = Some(Arc::clone(&sink));
+        let ledger = OperationWorkLedger {
+            sink,
+            schema: PhantomData,
+        };
+        (calls(&session), ledger)
+    }
+
+    /// [`WorthQueryHostSession::read`] with its ledger.
+    pub fn read<R>(
+        &self,
+        root: &<R::Root as RecordSelection>::Value,
+        parameters: &R::Parameters,
+    ) -> Result<(Arc<R::Value>, OperationWorkLedger<Schema>), WorthQueryReadDenial<R::Stopped>>
+    where
+        R: WorthQuerySessionReading<Schema>,
+        R::Parameters: Serialize,
+        R::Value: Send + Sync + 'static,
+        <R::Root as RecordSelection>::Value: Clone,
+    {
+        let (value, ledger) = self.record(|session| session.read::<R>(root, parameters));
+        Ok((value?, ledger))
+    }
+}
+
+type Committed<S, B> = WorthQuerySessionCommit<<B as ApplicationMutationBinding<S>>::Result>;
+type RunDenial<S, B> = WorthQuerySessionRunDenial<<B as ApplicationMutationBinding<S>>::Denial>;
+
+impl<Schema, Program> SessionWorkLedger<'_, Schema, Program>
+where
+    Schema: ApplicationSchema,
+    Program: ApplicationProgramDefinition<Schema>,
+{
+    /// [`WorthQueryHostSession::run`] with its ledger.
+    pub fn run<Intent>(
+        &self,
+        intent: Intent,
+    ) -> Result<
+        (
+            Committed<Schema, Intent::Binding>,
+            OperationWorkLedger<Schema>,
+        ),
+        RunDenial<Schema, Intent::Binding>,
+    >
+    where
+        Intent: ApplicationMutationIntent<Schema> + Clone + Send + Sync,
+        Intent::Binding:
+            ApplicationMutationBinding<Schema, SourceExpectation = NoApplicationMutationSource>,
+        <Intent::Binding as ApplicationMutationBinding<Schema>>::Input: Clone + Send + Sync,
+        <Intent::Binding as ApplicationMutationBinding<Schema>>::IdempotencyKey:
+            WorthQueryAutoIdempotencyKey,
+        <Intent::Binding as ApplicationMutationBinding<Schema>>::ScopeBinding:
+            ApplicationMutationScopeResolution<
+                Schema,
+                <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
+            >,
+    {
+        let (commit, ledger) = self.record(|session| session.run(intent));
+        Ok((commit?, ledger))
+    }
+}

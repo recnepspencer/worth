@@ -90,7 +90,10 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
     ) -> Result<T, Denial> {
         let reader = &*self.reader;
         let candidate = match &reader.native {
-            NativeProjectionRead::Committed(runtime) => return Ok(read(runtime)),
+            NativeProjectionRead::Committed(runtime, _) => {
+                reader.native.untracked();
+                return Ok(read(runtime));
+            }
             NativeProjectionRead::Applied { candidate, .. } => candidate,
         };
         self.require_candidate_aligned()?;

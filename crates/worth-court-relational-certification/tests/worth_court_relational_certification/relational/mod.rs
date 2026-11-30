@@ -5,6 +5,7 @@ mod authored_write_history;
 mod branch_basis_admission;
 mod cold_index_refresh;
 mod commit_touch_feed;
+mod commit_touch_span;
 pub(crate) mod durable_publication;
 mod incoming_relation_aggregates;
 #[path = "leased_preparation/mod.rs"]

@@ -18,6 +18,7 @@ mod evaluated_requirement;
 mod evolution;
 mod external_input;
 mod feature;
+mod feature_dependency;
 mod identity;
 mod instance;
 mod locality;
@@ -101,6 +102,7 @@ pub use feature::{
     ApplicationRequiredFeatureOutput, ApplicationRequiredFeatureRoleDeclaration,
     ApplicationRequiredFeatureRoleKind, ApplicationRequiredFeatureRoles,
 };
+pub use feature_dependency::{FeatureDependsOn, FeatureKeyValue};
 pub use identity::ApplicationProgramIdentity;
 pub use instance::{ApplicationCompositionInstance, ApplicationRootComposition};
 pub use locality::{

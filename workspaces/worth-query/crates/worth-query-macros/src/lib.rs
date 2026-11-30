@@ -53,6 +53,7 @@ mod derive_contract_tests;
 mod edit;
 mod facade_paths;
 mod feature;
+mod feature_dependency;
 mod finite_case;
 mod grammar;
 mod hygiene;
@@ -68,6 +69,7 @@ mod program;
 mod projected_domain;
 mod projection;
 mod query;
+mod read_operation;
 mod reading;
 mod record;
 mod relation;
@@ -187,10 +189,19 @@ pub fn derive_resource(input: TokenStream) -> TokenStream {
     expand(input, resource::expand)
 }
 
-/// Expands the corresponding typed declaration contract.
+/// Declares an executable reading and, unless `operation` names one, its
+/// `{Name}Read` operation observing exactly `reads(..)`. With `root` and
+/// `context` a session reads it; `memoize(capacity = N)` keeps its answers.
 #[proc_macro_derive(WorthQueryReading, attributes(worth_query))]
 pub fn derive_reading(input: TokenStream) -> TokenStream {
     expand(input, reading::expand)
+}
+
+/// Declares a family of features refreshed in the order of their `acyclic`
+/// `depends_on` relation, and its `{Name}Links` operation observing them.
+#[proc_macro_derive(WorthQueryFeatureDependsOn, attributes(worth_query))]
+pub fn derive_feature_depends_on(input: TokenStream) -> TokenStream {
+    expand(input, feature_dependency::expand)
 }
 
 /// Expands the corresponding typed declaration contract.

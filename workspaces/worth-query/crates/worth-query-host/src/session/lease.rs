@@ -3,16 +3,15 @@
 use std::num::NonZeroUsize;
 
 use worth_execution::{
-    ExecutionAllocationPolicy, ExecutionResourceLease, LeaseDenial, LeaseRequest,
-    MemoryLimitDenial, MemoryLimitLevel,
+    ExecutionResourceLease, LeaseDenial, LeaseRequest, MemoryLimitDenial, MemoryLimitLevel,
 };
 use worth_foundational::facade::{ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy};
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::{
     application_contribution::{
-        WorthQueryAdvancementDenial, WorthQueryAdvancementPhase,
-        WorthQueryManagedComputationResourceDenial, WorthQueryMemoryLimitLevel,
+        WorthQueryAdvancementDenial, WorthQueryManagedComputationResourceDenial,
+        WorthQueryMemoryLimitLevel,
     },
     primary_graph::{WorthQueryExecutionLeaseDenial, WorthQueryPrimaryGraphApplicationRuntime},
 };
@@ -152,20 +151,6 @@ pub(crate) fn open_policy_lease<'a, Schema: ApplicationSchema>(
         }
         Err(WorthQueryExecutionLeaseDenial::Lease(denial)) => Err(map_lease_denial(denial)),
     }
-}
-
-pub(super) fn with_policy_advancement<Schema: ApplicationSchema, R>(
-    graph: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    policy: ExecutionRequestPolicy,
-    scope: &WorthQueryRequestScope,
-    body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
-) -> Result<R, WorthQueryAdvancementDenial> {
-    let lease = open_policy_lease(graph, policy, scope)?;
-    graph.with_funded_application_advancement(
-        scope,
-        ExecutionAllocationPolicy::Execution(&lease),
-        body,
-    )
 }
 
 fn map_lease_denial(denial: LeaseDenial) -> WorthQueryAdvancementDenial {

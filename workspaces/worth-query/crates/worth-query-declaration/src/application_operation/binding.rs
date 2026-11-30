@@ -23,12 +23,12 @@ pub use descriptor::{
     ApplicationMutationIdempotencyMetadata,
 };
 pub use identity::{
-    application_computation_input_digest, application_computation_input_digest_polled,
-    application_computation_item_digest, application_computation_item_digest_polled,
-    application_computation_partition_digest_polled, application_computation_partition_identity,
-    application_value_identity, ApplicationCanonicalIdentity, ApplicationCanonicalInput,
-    ApplicationCanonicalInputBytes, ApplicationCanonicalInputDenial,
-    ApplicationCanonicalInputScalar, ApplicationCanonicalWork,
+    application_canonical_value_bytes, application_computation_input_digest,
+    application_computation_input_digest_polled, application_computation_item_digest,
+    application_computation_item_digest_polled, application_computation_partition_digest_polled,
+    application_computation_partition_identity, application_value_identity,
+    ApplicationCanonicalIdentity, ApplicationCanonicalInput, ApplicationCanonicalInputBytes,
+    ApplicationCanonicalInputDenial, ApplicationCanonicalInputScalar, ApplicationCanonicalWork,
     ApplicationComputationPartitionIdentity, ApplicationComputationPartitionIdentityDenial,
     ApplicationEditEnvelopeKey, ApplicationEditEnvelopeOrder, ApplicationEditIntentIdentity,
     ApplicationEditStageIdentity, ApplicationEditStageIntent, ApplicationEncodedInput,

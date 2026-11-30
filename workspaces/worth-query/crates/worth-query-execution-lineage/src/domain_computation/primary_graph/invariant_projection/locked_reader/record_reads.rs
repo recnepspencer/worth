@@ -5,7 +5,8 @@ impl<Schema> WorthQueryApplicationInvariantProjectionReader<'_, Schema>
 where
     Schema: ApplicationSchema,
 {
-    pub const fn version(&self) -> worth_relational::facade::identity::VersionId {
+    pub fn version(&self) -> worth_relational::facade::identity::VersionId {
+        self.native.untracked();
         self.native.version(self.snapshot)
     }
 

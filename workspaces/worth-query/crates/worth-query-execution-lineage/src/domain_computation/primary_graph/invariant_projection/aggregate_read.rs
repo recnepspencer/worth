@@ -4,12 +4,14 @@ use super::{
     WorthQueryInvariantProjectionTraversalDenial as Denial,
     WorthQueryInvariantProjectionTraversalDenialKind as Kind,
 };
-use crate::domain_computation::primary_graph::aggregate_observation::{
-    AggregateObservation, AggregateQuery, AggregateSelection,
+use crate::domain_computation::primary_graph::{
+    aggregate_observation::{AggregateObservation, AggregateQuery, AggregateSelection},
+    application_attempt::WorthQueryApplicationAdjacencyDirection as Direction,
 };
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::runtime::{
-    PinnedAggregateReadDenial, PinnedAggregateReadDenialKind, RelationalPinnedReadAdmissionDenial,
+    PinnedAggregateReadDenial, PinnedAggregateReadDenialKind, RelationalAdjacencyDirection,
+    RelationalPinnedReadAdmissionDenial,
 };
 impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionReader<'_, Schema> {
     pub(crate) fn read_aggregate_identity(
@@ -24,15 +26,13 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionReader<'
             >,
         >,
     ) -> Result<std::sync::Arc<AggregateObservation>, Denial> {
-        let pin =
-            self.native
-                .pin(self.snapshot, self.execution)
-                .map_err(|denial| match denial {
-                    RelationalPinnedReadAdmissionDenial::Request(stop) => {
-                        self.walk_stop(stop, subject)
-                    }
-                    _ => Denial::new(Kind::EndpointUnavailable, subject),
-                })?;
+        let pin = self
+            .native
+            .pin_recorded(self.snapshot, self.execution)
+            .map_err(|denial| match denial {
+                RelationalPinnedReadAdmissionDenial::Request(stop) => self.walk_stop(stop, subject),
+                _ => Denial::new(Kind::EndpointUnavailable, subject),
+            })?;
         let result = AggregateObservation::read_projected(
             &pin,
             self.native.origin(self.snapshot),
@@ -47,7 +47,31 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionReader<'
                 control: None,
             },
         );
+        self.record_aggregate_footprint(result.as_ref().ok());
         self.finish_aggregate_read(result, selection, subject)
+    }
+
+    /// What an aggregate consulted, or everything when it kept no witness.
+    ///
+    /// Complexity: O(consulted records and lists).
+    fn record_aggregate_footprint(&self, aggregate: Option<&std::sync::Arc<AggregateObservation>>) {
+        let Some(recorder) = self.native.footprint() else {
+            return;
+        };
+        let Some(witness) = aggregate.and_then(|read| read.native().touched_witness()) else {
+            recorder.untracked();
+            return;
+        };
+        for &(entity, _) in &witness.touched_entities {
+            recorder.entity(entity);
+        }
+        for &(anchor, direction, revision) in &witness.touched_adjacencies {
+            let direction = match direction {
+                RelationalAdjacencyDirection::Outgoing => Direction::Outgoing,
+                RelationalAdjacencyDirection::Incoming => Direction::Incoming,
+            };
+            recorder.adjacency(anchor, revision.relation_kind, direction);
+        }
     }
 
     pub(crate) fn read_member_aggregate_identity(

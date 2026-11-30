@@ -21,6 +21,8 @@ pub struct CompletedProjectionRead<Output> {
 
 pub enum NativeReadAccess<'a> {
     Acquire,
+    /// Acquire, and record what the read depends on.
+    AcquireRecorded(&'a super::super::read_basis::ReadFootprintRecorder),
     Borrowed(&'a worth_relational::facade::runtime::RelationalRuntime),
     Applied(
         &'a worth_relational::facade::runtime::RelationalPinnedRead,
@@ -130,26 +132,32 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
         let decode_work = std::cell::Cell::new(None);
         let decode =
             super::super::super::value_decode::ValueDecodeState::new(self.value_bindings.clone());
+        let recorder = match access {
+            NativeReadAccess::AcquireRecorded(recorder) => Some(recorder),
+            _ => None,
+        };
         let decoded = decode.run(execution, |value_decode| match access {
-            NativeReadAccess::Acquire => self.graph.with_runtime(execution, |runtime| {
-                catch_unwind(AssertUnwindSafe(|| {
-                    self.execute_reader(
-                        execution,
-                        NativeProjectionRead::Committed(runtime),
-                        value_decode,
-                        basis,
-                        snapshot,
-                        work_budget,
-                        projection,
-                        retention_control,
-                        &decode_work,
-                    )
-                }))
-            }),
+            NativeReadAccess::Acquire | NativeReadAccess::AcquireRecorded(_) => {
+                self.graph.with_runtime(execution, |runtime| {
+                    catch_unwind(AssertUnwindSafe(|| {
+                        self.execute_reader(
+                            execution,
+                            NativeProjectionRead::Committed(runtime, recorder),
+                            value_decode,
+                            basis,
+                            snapshot,
+                            work_budget,
+                            projection,
+                            retention_control,
+                            &decode_work,
+                        )
+                    }))
+                })
+            }
             NativeReadAccess::Borrowed(native) => catch_unwind(AssertUnwindSafe(|| {
                 self.execute_reader(
                     execution,
-                    NativeProjectionRead::Committed(native),
+                    NativeProjectionRead::Committed(native, None),
                     value_decode,
                     basis,
                     snapshot,

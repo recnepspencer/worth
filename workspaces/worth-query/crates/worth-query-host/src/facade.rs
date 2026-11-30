@@ -73,16 +73,16 @@ pub use worth_runtime_bridge::facade::{
 };
 pub mod writeback;
 pub use crate::session::{
-    PrincipalModel, RecoveryProgression, SessionAudit, SessionAuditDenial, SessionAuthority,
+    OperationWorkLedger, PrincipalModel, RecoveryProgression, SessionAudit, SessionAuditDenial, SessionAuthority,
     SessionBatch, SessionCollection, SessionCompute, SessionLive, SessionNaming, SessionNamingReadDenial,
     SessionRecovery, SessionResourceCloseDenial, SessionResources, SessionSchedule,
-    SessionScheduleDenial, SessionWorkflows, WorthQueryDryRunReceipt,
+    SessionScheduleDenial, SessionWorkLedger, SessionWorkflows, WorthQueryDryRunReceipt,
 };
 pub use crate::session::{
     WorthQueryAutoIdempotencyKey, WorthQueryHostSession, WorthQueryLocalSessionDenial,
     WorthQueryOwnedLiveSubscription, WorthQueryOwnedSession, WorthQueryOwnedSessionDenial,
     WorthQueryPage, WorthQueryPageCursor, WorthQueryPreviewSubscription,
-    WorthQueryPreviewSubscriptionDenial, WorthQuerySessionCommit, WorthQuerySessionIndexedQuery,
+    WorthQueryPreviewSubscriptionDenial, WorthQueryReadDenial, WorthQuerySessionCommit, WorthQuerySessionIndexedQuery,
     WorthQuerySessionPrincipalSource, WorthQuerySessionQuery, WorthQuerySessionRunDenial,
     WorthQuerySessionSnapshot, WorthQuerySessionSnapshotDenial, WorthQueryTypedLiveCloseDenial,
     WorthQueryTypedLiveRefreshDenial, WorthQueryTypedLiveSubscription,
@@ -166,6 +166,10 @@ pub use worth_runtime_bridge::facade::{
 };
 pub use worth_runtime_world::facade::RuntimeWorldExecutionPlacement;
 pub mod workspace {
+    pub use crate::session::feature_refresh::{
+        WorthQueryFeatureRefreshDenial, WorthQueryFeatureRefreshFailure,
+        WorthQueryFeaturesRefreshed, WorthQuerySessionIntent,
+    };
     pub use crate::session::workspace::{PersonalWorkspacePermit, ProductRef, SessionWorkspace, SessionWorkspaceDenial};
 }
 

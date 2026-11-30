@@ -21,4 +21,5 @@ mod history_read;
 mod managed_index;
 mod one_shot_execution;
 mod permission_and_identity_refresh;
+mod session_reading;
 mod source_expectations;

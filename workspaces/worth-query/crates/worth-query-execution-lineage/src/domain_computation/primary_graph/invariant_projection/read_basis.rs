@@ -1,7 +1,9 @@
 //! An operation reads one genuine Native phase. Applied rows do not borrow a
 //! mutable runtime or acquire the graph owner's lock during Native preparation.
 use super::*;
+pub mod footprint;
 pub mod selection;
+pub use footprint::{CapturedReadFootprint, ReadFootprintRecorder};
 pub use selection::ProjectionEntitySelection;
 use worth_relational::facade::{
     runtime::{
@@ -12,7 +14,9 @@ use worth_relational::facade::{
 };
 
 pub enum NativeProjectionRead<'a> {
-    Committed(&'a RelationalRuntime),
+    /// The recorder is present only where the caller wants the read's
+    /// dependencies. Reaching the runtime itself leaves them untracked.
+    Committed(&'a RelationalRuntime, Option<&'a ReadFootprintRecorder>),
     Applied {
         before: &'a RelationalPinnedRead,
         candidate: &'a RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
@@ -31,7 +35,7 @@ impl<'r> NativeProjectionRead<'r> {
         snapshot: &'a SnapshotHandle,
     ) -> super::super::projection_read_origin::ProjectionReadOriginRef<'a> {
         match self {
-            Self::Committed(_) => {
+            Self::Committed(..) => {
                 super::super::projection_read_origin::ProjectionReadOriginRef::Committed(snapshot)
             }
             Self::Applied { candidate, .. } => {
@@ -43,13 +47,13 @@ impl<'r> NativeProjectionRead<'r> {
     }
     pub fn candidate_identity(&self) -> Option<&RelationalAppliedCandidateReadIdentity> {
         match self {
-            Self::Committed(_) => None,
+            Self::Committed(..) => None,
             Self::Applied { candidate, .. } => Some(candidate.candidate_identity()),
         }
     }
     pub fn runtime_instance_id(&self) -> u64 {
         match self {
-            Self::Committed(runtime) => runtime.runtime_instance_id(),
+            Self::Committed(runtime, _) => runtime.runtime_instance_id(),
             Self::Applied { candidate, .. } => candidate
                 .candidate_identity()
                 .proposal()
@@ -58,7 +62,7 @@ impl<'r> NativeProjectionRead<'r> {
     }
     pub const fn version(&self, snapshot: &SnapshotHandle) -> VersionId {
         match self {
-            Self::Committed(_) => snapshot.version_id(),
+            Self::Committed(..) => snapshot.version_id(),
             Self::Applied { candidate, .. } => candidate
                 .candidate_identity()
                 .proposal()
@@ -71,7 +75,7 @@ impl<'r> NativeProjectionRead<'r> {
     ) -> Option<&'r RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>> {
         match self {
             Self::Applied { candidate, .. } => Some(candidate),
-            Self::Committed(_) => None,
+            Self::Committed(..) => None,
         }
     }
     pub fn applied_pin(
@@ -79,7 +83,7 @@ impl<'r> NativeProjectionRead<'r> {
     ) -> Option<&RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>> {
         match self {
             Self::Applied { candidate, .. } => Some(candidate),
-            Self::Committed(_) => None,
+            Self::Committed(..) => None,
         }
     }
     pub fn coupled_chain_overlay(
@@ -90,15 +94,30 @@ impl<'r> NativeProjectionRead<'r> {
     /// The committed runtime this read borrows, for the read's whole life:
     /// a nested committed read lends it without holding the reader.
     pub fn committed_runtime_lent(&self) -> Option<&'r RelationalRuntime> {
+        self.untracked();
         match self {
-            Self::Committed(runtime) => Some(runtime),
+            Self::Committed(runtime, _) => Some(runtime),
             Self::Applied { .. } => None,
         }
     }
     pub fn committed_runtime(&self) -> Option<&RelationalRuntime> {
+        self.untracked();
         match self {
-            Self::Committed(runtime) => Some(runtime),
+            Self::Committed(runtime, _) => Some(runtime),
             Self::Applied { .. } => None,
+        }
+    }
+    /// The recorder of a read whose dependencies the caller wants.
+    pub fn footprint(&self) -> Option<&'r ReadFootprintRecorder> {
+        match self {
+            Self::Committed(_, recorder) => *recorder,
+            Self::Applied { .. } => None,
+        }
+    }
+    /// This answer rests on more than recorded addresses.
+    pub fn untracked(&self) {
+        if let Some(recorder) = self.footprint() {
+            recorder.untracked();
         }
     }
     pub fn pin(
@@ -109,8 +128,20 @@ impl<'r> NativeProjectionRead<'r> {
         RelationalPinnedRead<()>,
         worth_relational::facade::runtime::RelationalPinnedReadAdmissionDenial,
     > {
+        self.untracked();
+        self.pin_recorded(snapshot, execution)
+    }
+    /// A pin whose caller records every dependency of what it reads.
+    pub fn pin_recorded(
+        &self,
+        snapshot: &SnapshotHandle,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<
+        RelationalPinnedRead<()>,
+        worth_relational::facade::runtime::RelationalPinnedReadAdmissionDenial,
+    > {
         match self {
-            Self::Committed(runtime) => runtime
+            Self::Committed(runtime, _) => runtime
                 .read_truth()
                 .pin_read_capability(snapshot, &[], execution)
                 .map(RelationalPinnedRead::into_projection_read),
@@ -118,8 +149,16 @@ impl<'r> NativeProjectionRead<'r> {
         }
     }
     pub fn projection(&self, snapshot: &SnapshotHandle) -> Option<VisibilityProjectionView> {
+        self.untracked();
+        self.projection_recorded(snapshot)
+    }
+    /// A view whose caller records every dependency of what it reads.
+    pub fn projection_recorded(
+        &self,
+        snapshot: &SnapshotHandle,
+    ) -> Option<VisibilityProjectionView> {
         match self {
-            Self::Committed(runtime) => runtime.read_truth().project_snapshot(snapshot),
+            Self::Committed(runtime, _) => runtime.read_truth().project_snapshot(snapshot),
             Self::Applied { candidate, .. } => Some(candidate.project_candidate()),
         }
     }
@@ -137,9 +176,23 @@ impl<'r> NativeProjectionRead<'r> {
         Option<Output>,
         worth_relational::facade::transactions::RelationalExecutionDenialCause,
     > {
-        let Some(view) = self.projection(snapshot) else {
+        let Some(view) = self.projection_recorded(snapshot) else {
+            self.untracked();
             return Ok(None);
         };
+        let recorder = self.footprint();
+        if let Some(recorder) = recorder {
+            recorder.field(entity, locator);
+        }
+        let action =
+            |observed: worth_relational::facade::runtime::RelationalProjectedFieldObservation<
+                '_,
+            >| {
+                if let (Some(recorder), None) = (recorder, observed.value()) {
+                    recorder.aspect(entity, locator.aspect().aspect_key());
+                }
+                action(observed)
+            };
         super::super::application_attempt::observe_field_from_view_admitted(
             &view, execution, entity, kind, locator, action,
         )
@@ -158,7 +211,7 @@ impl<'r> NativeProjectionRead<'r> {
         usize,
     ) {
         match self {
-            Self::Committed(runtime) => {
+            Self::Committed(runtime, recorder) => {
                 let truth = match installed.at_snapshot(
                     runtime,
                     snapshot,
@@ -167,8 +220,14 @@ impl<'r> NativeProjectionRead<'r> {
                     Ok(truth) => truth,
                     Err(cause) => return (Err(cause), 0),
                 };
+                if let Some(recorder) = recorder {
+                    record_resolution(recorder, installed, (entity, aspect, field), &expected);
+                }
                 let (result, work) =
                     truth.resolve_with_work(execution, entity, aspect, field, expected);
+                if let (Some(recorder), Ok(value)) = (recorder, &result) {
+                    recorder.entity(value.entity_id());
+                }
                 (
                     result.map(|value| ProjectionResolvedEntity {
                         entity: value.entity_id(),
@@ -192,6 +251,22 @@ impl<'r> NativeProjectionRead<'r> {
                 )
             }
         }
+    }
+}
+
+/// Records the equality point a resolution probes, whether or not it answers.
+fn record_resolution(
+    recorder: &ReadFootprintRecorder,
+    installed: &super::super::WorthQueryInstalledEntityResolutionContext,
+    (entity, aspect, field): (&str, &str, &str),
+    expected: &worth_foundational::facade::AspectValue,
+) {
+    let layout = installed.layout.equality_field(entity, aspect, field);
+    match layout.and_then(|layout| layout.equality_index_id.map(|index| (layout, index))) {
+        Some((layout, index)) => {
+            recorder.index_point(index, layout.entity_kind, &layout.locator, expected);
+        }
+        None => recorder.untracked(),
     }
 }
 

@@ -1,15 +1,22 @@
 //! An installation inventory whose digest does not enter program revisions.
-use std::{any::Any, collections::BTreeMap, sync::Arc};
+use std::{
+    any::Any,
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
+};
 use worth_foundational::{facade::CanonicalDigestId, Sha256Digest};
 use worth_query_declaration::facade::application_schema::{
     ApplicationOperationMarkerIdentity, ApplicationSchema, ApplicationSchemaBindingIdentity,
     ApplicationSchemaMember,
 };
 use worth_query_installation::facade::{
-    WorthQueryInstalledApplicationOperation, WorthQueryInstalledApplicationSchema,
+    WorthQueryInstalledApplicationOperation, WorthQueryInstalledApplicationOperationAuthorization,
+    WorthQueryInstalledApplicationSchema,
 };
 
 use super::reading::WorthQueryReadingMeta;
+use super::reading_memo::{InstalledReadingMemo, WorthQueryReadingDisclosure};
+use crate::equality_type_id::EqualityTypeId;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct ReadingKey {
@@ -21,12 +28,21 @@ struct ReadingKey {
 struct Entry {
     definition: [u8; 32],
     reading: Arc<dyn Any + Send + Sync>,
+    memo: Option<InstalledReadingMemo>,
+}
+
+/// One installed reading and the answers its home keeps for it.
+pub(super) struct InstalledReading<'table, R> {
+    pub(super) reading: &'table R,
+    pub(super) memo: Option<&'table InstalledReadingMemo>,
 }
 
 /// Each entry binds an authored reading to an installed read-only operation.
 pub struct WorthQueryReadingTable {
     binding: ApplicationSchemaBindingIdentity,
     entries: BTreeMap<ReadingKey, Entry>,
+    /// Point lookup only; canonical order is the declared key's.
+    by_type: HashMap<EqualityTypeId, ReadingKey>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -36,6 +52,9 @@ pub enum WorthQueryReadingRegistrationDenial {
     InvalidIdentity,
     EffectfulOperation,
     DuplicateReading,
+    /// A reading governed by per-principal authority keeps answers without
+    /// saying whose they are.
+    UndisclosedGovernedMemo,
 }
 
 impl std::fmt::Display for WorthQueryReadingRegistrationDenial {
@@ -46,6 +65,9 @@ impl std::fmt::Display for WorthQueryReadingRegistrationDenial {
             Self::InvalidIdentity => "invalid reading identity",
             Self::EffectfulOperation => "reading operation declares effects",
             Self::DuplicateReading => "reading identity and version are already installed",
+            Self::UndisclosedGovernedMemo => {
+                "a governed reading must declare a disclosure_scope_key to memoize"
+            }
         })
     }
 }
@@ -55,6 +77,7 @@ impl WorthQueryReadingTable {
         Self {
             binding: schema.binding_identity(),
             entries: BTreeMap::new(),
+            by_type: HashMap::new(),
         }
     }
 
@@ -98,6 +121,15 @@ impl WorthQueryReadingTable {
         {
             return Err(Denial::EffectfulOperation);
         }
+        let admits_by_principal_alone = matches!(
+            contract.authorization(),
+            WorthQueryInstalledApplicationOperationAuthorization::Principal
+        );
+        let shared_memo =
+            R::MEMO.is_some_and(|memo| memo.disclosure() == WorthQueryReadingDisclosure::Admitted);
+        if shared_memo && !admits_by_principal_alone {
+            return Err(Denial::UndisclosedGovernedMemo);
+        }
         use std::collections::btree_map::Entry as Slot;
         let key = ReadingKey {
             contribution: contribution.to_owned(),
@@ -107,9 +139,12 @@ impl WorthQueryReadingTable {
         match self.entries.entry(key) {
             Slot::Occupied(_) => Err(Denial::DuplicateReading),
             Slot::Vacant(slot) => {
+                self.by_type
+                    .insert(EqualityTypeId::of::<R>(), slot.key().clone());
                 slot.insert(Entry {
                     definition: operation.definition_identity_bytes(),
                     reading: Arc::new(reading),
+                    memo: R::MEMO.map(InstalledReadingMemo::new),
                 });
                 Ok(())
             }
@@ -126,6 +161,21 @@ impl WorthQueryReadingTable {
             version: R::VERSION,
         };
         self.entries.get(&key)?.reading.downcast_ref()
+    }
+
+    /// The installed reading of exactly this type.
+    ///
+    /// Complexity: O(log installed readings).
+    pub(super) fn installed<S: ApplicationSchema, R: WorthQueryReadingMeta<S>>(
+        &self,
+    ) -> Option<InstalledReading<'_, R>> {
+        let entry = self
+            .entries
+            .get(self.by_type.get(&EqualityTypeId::of::<R>())?)?;
+        Some(InstalledReading {
+            reading: entry.reading.downcast_ref()?,
+            memo: entry.memo.as_ref(),
+        })
     }
 
     /// Digest of the installed reading inventory, in canonical key order.

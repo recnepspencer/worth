@@ -78,6 +78,7 @@ pub mod operation_body;
 pub mod ordinary_read {
     pub use worth_query_execution_lineage::facade::primary_graph::ordinary_read::*;
 }
+pub mod feature_refresh;
 pub mod original_operation;
 pub mod output_reuse;
 pub mod principal_currentness_capture;

@@ -15,12 +15,13 @@ pub(crate) use lease::{
     interruption_backing_lease, unrelated_interruption_context, InterruptionViewBuilder,
 };
 pub use lease::{
-    ConstructionDenial, ExecutionAllocationDenial, ExecutionAllocationDenialClass,
-    ExecutionAllocationPolicy, ExecutionArray, ExecutionArrayBuilder, ExecutionArrayIntoIter,
-    ExecutionAuthority, ExecutionAuthorityConfig, ExecutionByteBuffer, ExecutionImmutableBytes,
-    ExecutionInterruptionView, ExecutionInterruptionViewDenial, ExecutionLeaseStatus,
-    ExecutionPhysicalAllocationDenialKind, ExecutionPolicyDenial, ExecutionRequestArrayBuilder,
-    ExecutionRequestArrayDenial, ExecutionResourceLease, LeaseDenial, LeaseRequest,
+    staged_work_identity, ConstructionDenial, ExecutionAllocationDenial,
+    ExecutionAllocationDenialClass, ExecutionAllocationPolicy, ExecutionArray,
+    ExecutionArrayBuilder, ExecutionArrayIntoIter, ExecutionAuthority, ExecutionAuthorityConfig,
+    ExecutionByteBuffer, ExecutionImmutableBytes, ExecutionInterruptionView,
+    ExecutionInterruptionViewDenial, ExecutionLeaseStatus, ExecutionPhysicalAllocationDenialKind,
+    ExecutionPolicyDenial, ExecutionRequestArrayBuilder, ExecutionRequestArrayDenial,
+    ExecutionResourceLease, LeaseDenial, LeaseRequest, WorkLedgerEvent, WorkLedgerSink,
 };
 pub use memory::{
     ExecutionMemoryReservation, ExecutionResultMemory, MemoryLimitDenial, MemoryLimitLevel,

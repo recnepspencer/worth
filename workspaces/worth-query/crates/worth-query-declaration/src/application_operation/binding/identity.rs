@@ -44,6 +44,7 @@
 //! one key; a commit the host authors itself uses `for_host_commit`, scoped to
 //! the operation it commits under, and is the only constructor a host names.
 
+mod canonical_bytes;
 mod captured_input;
 mod recorded_input;
 pub use recorded_input::ApplicationRetainedInputDenial;
@@ -68,6 +69,7 @@ pub use captured_input::{
 pub use encoder::CanonicalEncodingCharge;
 pub use input::ApplicationEncodedInput;
 mod retained_input;
+pub use canonical_bytes::application_canonical_value_bytes;
 pub use partition::{
     application_computation_input_digest, application_computation_item_digest,
     application_computation_partition_identity, ApplicationComputationPartitionIdentity,

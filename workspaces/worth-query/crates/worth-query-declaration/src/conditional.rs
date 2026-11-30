@@ -49,7 +49,7 @@ pub use output_contract::{
     WorthQueryConditionalConsequenceRole, WorthQueryConditionalNodeOutput,
     WorthQueryConditionalTouchRole,
 };
-pub use reference::WorthQueryConditionalNodeRef;
+pub use reference::{WorthQueryConditionalNodeMarker, WorthQueryConditionalNodeRef};
 pub use temporal::{
     IntervalAnchor, MissedTickPolicy, TemporalConditionSpec, WorthQueryTemporalCondition,
     WorthQueryTemporalWake,

@@ -37,15 +37,15 @@ pub use storage::{
 };
 
 pub use authority::{
-    CancellationSource, CancellationToken, ConstructionDenial, EquivalencePredicate,
-    ExecutionAllocationDenial, ExecutionAllocationDenialClass, ExecutionAllocationPolicy,
-    ExecutionArray, ExecutionArrayBuilder, ExecutionArrayIntoIter, ExecutionAuthority,
-    ExecutionAuthorityConfig, ExecutionByteBuffer, ExecutionImmutableBytes,
+    staged_work_identity, CancellationSource, CancellationToken, ConstructionDenial,
+    EquivalencePredicate, ExecutionAllocationDenial, ExecutionAllocationDenialClass,
+    ExecutionAllocationPolicy, ExecutionArray, ExecutionArrayBuilder, ExecutionArrayIntoIter,
+    ExecutionAuthority, ExecutionAuthorityConfig, ExecutionByteBuffer, ExecutionImmutableBytes,
     ExecutionInterruptionView, ExecutionInterruptionViewDenial, ExecutionLeaseStatus,
     ExecutionMemoryReservation, ExecutionPhysicalAllocationDenialKind, ExecutionPolicyDenial,
     ExecutionRequest, ExecutionRequestArrayBuilder, ExecutionRequestArrayDenial,
     ExecutionResourceLease, ExecutionResultMemory, LeaseDenial, LeaseRequest, MemoryLimitDenial,
-    MemoryLimitLevel, SerialMemoryBudget, SerialRequest,
+    MemoryLimitLevel, SerialMemoryBudget, SerialRequest, WorkLedgerEvent, WorkLedgerSink,
 };
 pub use oracle::{compare_canonical_values, CanonicalBits};
 

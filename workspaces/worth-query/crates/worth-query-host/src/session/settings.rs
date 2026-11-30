@@ -24,6 +24,7 @@ pub(super) struct SessionSettings<Schema> {
         std::sync::Arc<worth_query_execution::facade::primary_graph::BridgeLiveSubscriptionWake>,
     >,
     pub(super) query_result_limit: Option<NonZeroUsize>,
+    pub(super) work_ledger: Option<std::sync::Arc<worth_execution::WorkLedgerSink>>,
 }
 
 impl<Schema> Clone for SessionSettings<Schema> {
@@ -41,6 +42,7 @@ impl<Schema> Clone for SessionSettings<Schema> {
             live_delivery: self.live_delivery,
             live_wake: self.live_wake.clone(),
             query_result_limit: self.query_result_limit,
+            work_ledger: self.work_ledger.clone(),
         }
     }
 }

@@ -6,9 +6,10 @@
 //! finite policy defaults. Nothing caches authority across calls.
 use std::borrow::Borrow;
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 use std::time::Instant;
 
-use worth_execution::ExecutionResourceLease;
+use worth_execution::{ExecutionAllocationPolicy, ExecutionResourceLease};
 use worth_foundational::facade::{ExecutionBudget, ExecutionRequestPolicy};
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAdmissionClock, WorthQueryAuthenticatedExternalPrincipal,
@@ -55,6 +56,7 @@ mod eligibility;
 mod compute;
 pub use compute::{SessionCompute, WorthQueryDryRunReceipt};
 mod execution;
+pub(crate) mod feature_refresh;
 mod historical_snapshot;
 mod home_access;
 mod keyed_refusal;
@@ -74,6 +76,8 @@ pub(crate) mod page;
 mod preview;
 mod query_execution;
 mod query_intent;
+mod reading;
+pub use reading::WorthQueryReadDenial;
 mod recovery;
 pub use recovery::{RecoveryProgression, SessionRecovery};
 mod relation_law;
@@ -87,6 +91,8 @@ use settings::SessionSettings;
 mod snapshot;
 mod truth_writeback;
 pub use truth_writeback::QueryTruthWritebackAuthority;
+mod work_ledger;
+pub use work_ledger::{OperationWorkLedger, SessionWorkLedger};
 mod workflow;
 pub use workflow::SessionWorkflows;
 pub(crate) mod workspace;
@@ -208,6 +214,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
                 live_delivery: None,
                 live_wake: None,
                 query_result_limit: None,
+                work_ledger: None,
             },
         }
     }
@@ -347,7 +354,12 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         &self,
         scope: &WorthQueryRequestScope,
     ) -> Result<ExecutionResourceLease<'home>, WorthQueryAdvancementDenial> {
-        lease::open_policy_lease(self.home.graph_runtime(), self.settings.policy, scope)
+        let lease =
+            lease::open_policy_lease(self.home.graph_runtime(), self.settings.policy, scope)?;
+        Ok(match &self.settings.work_ledger {
+            Some(ledger) => lease.with_work_ledger(Arc::clone(ledger)),
+            None => lease,
+        })
     }
 
     pub(crate) fn with_funded_advancement<R>(
@@ -355,7 +367,10 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         scope: &WorthQueryRequestScope,
         body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
     ) -> Result<R, WorthQueryAdvancementDenial> {
-        lease::with_policy_advancement(self.home.graph_runtime(), self.settings.policy, scope, body)
+        let lease = self.open_lease(scope)?;
+        let allocation = ExecutionAllocationPolicy::Execution(&lease);
+        let graph = self.home.graph_runtime();
+        graph.with_funded_application_advancement(scope, allocation, body)
     }
 }
 

@@ -104,15 +104,22 @@ impl<
             for aggregate in body.physical_aggregates().ok_or_else(|| Denial::new(Kind::InvalidComponent, set.name()))? { answer.push(WorthQueryInvariantProjectionComponent::new(Arc::clone(aggregate),&layout,self.reader.binding_identity.clone(),self.reader.authority_identity,self.reader.native.candidate_identity().map(|id|id.qualification())).with_selection(Arc::clone(&body))); }
             Ok((answer,body))
         });
+        match (&result, self.reader.native.footprint()) {
+            (Ok((Ok((_, body)), _)), Some(recorder)) => recorder.component(body),
+            // A refused selection retains none of what it saw.
+            (_, Some(recorder)) => recorder.untracked(),
+            (_, None) => {}
+        }
         match result {
             Ok((answer, _)) => answer,
             Err(stop) => Err(self.reader.walk_stop(stop.into(), set.name())),
         }
     }
+    /// A pin for a component selection, whose answer records its whole support.
     fn component_pin(&mut self, subject: &str) -> Result<RelationalPinnedRead<()>, Denial> {
         self.reader
             .native
-            .pin(self.reader.snapshot, self.reader.execution)
+            .pin_recorded(self.reader.snapshot, self.reader.execution)
             .map_err(|stop| match stop {
                 worth_relational::facade::runtime::RelationalPinnedReadAdmissionDenial::Request(
                     stop,

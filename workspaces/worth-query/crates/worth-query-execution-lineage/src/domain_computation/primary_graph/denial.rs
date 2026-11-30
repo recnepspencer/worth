@@ -35,6 +35,9 @@ pub enum WorthQueryPrimaryGraphInstallationDenialKind {
     AlreadyInstalled,
     /// A binding the declaration requires is not installed.
     BindingNotInstalled,
+    /// A reading governed by per-principal authority keeps answers without
+    /// declaring whose they are.
+    ReadingMemoUndisclosed,
     /// A declared managed index has no configured executable provider.
     MissingManagedIndexProvider,
     /// Ordered predecessor reuse requires an ordered-events membership root.

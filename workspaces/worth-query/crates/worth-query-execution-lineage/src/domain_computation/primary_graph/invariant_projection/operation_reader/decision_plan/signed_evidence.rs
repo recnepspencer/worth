@@ -107,6 +107,7 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
     // it is not a supplier field permission or a host-provided expected revision.
     fn active_evidence_program(&mut self, execution: &QueryRequestExecution<'_>) -> Result<(String,
     crate::domain_computation::primary_graph::application_contribution::QueryMemoryReservation), HandlerExecutionDenial>{
+        self.reader.native.untracked();
         let entity_id = self
             .reader
             .program_activation

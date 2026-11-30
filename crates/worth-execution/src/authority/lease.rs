@@ -31,6 +31,7 @@ mod room;
 mod serial_authority;
 mod serial_backing;
 mod stage_origin;
+mod work_ledger;
 mod worker_context;
 mod worker_width;
 pub use array_backing::{
@@ -51,6 +52,7 @@ pub(in crate::authority) use memory::LeaseMemory;
 pub(crate) use reservation::SlotRefusal;
 use reservation::{ClaimSlot, RunInline};
 pub(crate) use stage_origin::StageOrigin;
+pub use work_ledger::{staged_work_identity, WorkLedgerEvent, WorkLedgerSink};
 pub(in crate::authority) use worker_context::active_worker_serial_memory;
 use worker_context::ACTIVE_WORKER;
 
@@ -176,6 +178,7 @@ pub(crate) struct LeaseNode {
     serial_budget: Option<super::SerialMemoryBudget>,
     deadline: Option<crate::MonotonicDeadline>,
     cancellation: CancellationToken,
+    work_ledger: Option<Arc<WorkLedgerSink>>,
 }
 
 #[derive(Debug)]

@@ -14,7 +14,10 @@ use worth_query_declaration::facade::{
     },
     binding::QueryBindingDescriptor,
     canonicalization::{canonicalize_request, CanonicalQueryBundle},
-    conditional::{WorthQueryConditionalNodeLocation, WorthQueryConditionalNodeRef},
+    conditional::{
+        WorthQueryConditionalNodeLocation, WorthQueryConditionalNodeMarker,
+        WorthQueryConditionalNodeRef,
+    },
 };
 use worth_query_execution_query::facade::domain_computation::primary_graph::application_contribution::producer::WorthQueryApplicationProducerBinding;
 use worth_query_installation::facade as domain;
@@ -56,6 +59,19 @@ type OperationBinding<S, P, R> = domain::WorthQueryApplicationConditionalOperati
     R,
     R,
 >;
+
+impl<Schema, Feature, Producer> WorthQueryConditionalNodeMarker<Schema>
+    for WorthQueryProducerReadiness<Feature, Producer>
+where
+    Schema: ApplicationSchema,
+    Feature: 'static,
+    Producer: WorthQueryApplicationProducerBinding<Schema>,
+{
+    fn node_location() -> WorthQueryConditionalNodeLocation {
+        WorthQueryConditionalNodeLocation::operation(Producer::IDENTITY)
+            .expect("an installed producer identity names its readiness node")
+    }
+}
 
 impl<Schema, Feature, Producer> WorthQueryApplicationConditionalBinding<Schema>
     for WorthQueryProducerReadiness<Feature, Producer>

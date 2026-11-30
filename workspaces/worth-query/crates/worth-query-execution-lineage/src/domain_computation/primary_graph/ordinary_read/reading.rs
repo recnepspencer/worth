@@ -1,16 +1,20 @@
 //! Reading declarations and their read-only observation boundary.
 use super::projection::InspectProjectionReader;
+use super::reading_memo::WorthQueryReadingMemo;
 use crate::domain_computation::primary_graph::{
     WorthQueryInvariantEntityIdentity, WorthQueryManagedComputationCheckpoint,
     WorthQueryManagedComputationDenial,
 };
 use worth_query_declaration::facade::application_schema::{
-    ApplicationOperationMarkerIdentity, ApplicationSchema,
+    fragment::RecordSelection, ApplicationBindingContext, ApplicationOperationMarkerIdentity,
+    ApplicationSchema,
 };
 
 pub trait WorthQueryReadingMeta<S: ApplicationSchema>: Send + Sync + 'static {
     const IDENTITY: &'static str;
     const VERSION: u32;
+    /// How many computed answers a home keeps, when this reading declares any.
+    const MEMO: Option<WorthQueryReadingMemo> = None;
     type Operation: ApplicationOperationMarkerIdentity<S> + 'static;
     type Scope;
     type Parameters;
@@ -34,6 +38,17 @@ pub trait WorthQueryReading<S: ApplicationSchema>: WorthQueryReadingMeta<S> {
         observation: Self::Observation,
         checkpoint: &mut WorthQueryManagedComputationCheckpoint<'_>,
     ) -> Result<Self::Value, WorthQueryManagedComputationDenial<Self::Stopped>>;
+}
+
+/// A reading a session can execute by naming its root entity.
+///
+/// `root` is the record field a root value selects the scope by, and `Context`
+/// is the authentication context its principal is resolved in.
+pub trait WorthQuerySessionReading<S: ApplicationSchema>: WorthQueryReading<S> {
+    type Context: ApplicationBindingContext<S>;
+    type Root: RecordSelection<Entity = Self::Scope>;
+
+    fn root() -> Self::Root;
 }
 
 /// Produce a small result directly within the same read-only loan.

@@ -143,7 +143,7 @@ impl<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>, const MUTAB
                 .ok_or_else(denied)?;
             self.admit_derived_sources(relation)?;
             let allocation = crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation::open(self.reader.execution).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;
-            let pin=self.reader.native.pin(self.reader.snapshot, self.reader.execution).map_err(|cause|match cause {
+            let pin=self.reader.native.pin_recorded(self.reader.snapshot, self.reader.execution).map_err(|cause|match cause {
                 worth_relational::facade::runtime::RelationalPinnedReadAdmissionDenial::Request(stop)=>self.reader.walk_stop(stop,set.name()),
                 _=>Denial::new(Kind::EndpointUnavailable,set.name()),
             })?;
@@ -195,6 +195,9 @@ impl<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>, const MUTAB
                 allocation.claim(&execution,u64::try_from(scope.relation().len()).map_err(|_|self.reader.walk_stop(Cause::ChargedBytesOverflow,set.name()))?).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;
                 crate::domain_computation::primary_graph::component_selection::storage::body(&execution,&allocation).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;
                 let selection=Arc::new(ComponentSelection::from_derived(component_scope,scope,layout.clone(),root,member.key.clone(),self.reader.native.origin(self.reader.snapshot).retained(),aggregates,source_facts,allocation.clone(),||AggregateObservation::checkpoint(context)).map_err(|cause|self.reader.walk_stop(cause,set.name()))?.ok_or_else(denied)?);
+                if let Some(recorder) = self.reader.native.footprint() {
+                    recorder.component(&selection);
+                }
                 self.decision_facts.record_component(&selection,admission,Arc::clone(&contracts),self.reader.authority_identity,context).map_err(|error|match error {
                     crate::domain_computation::primary_graph::invariant_projection::operation_reader::decision_reads::structural_walks::WalkRecordDenial::Execution(cause)=>self.reader.walk_stop(cause,set.name()),
                     _=>Denial::new(Kind::ForeignIdentity,set.name()),
@@ -239,6 +242,7 @@ impl<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>, const MUTAB
             })
         })();
         if result.is_err() {
+            self.reader.native.untracked();
             self.decision_facts.fail_component();
             self.fail_member(member);
         }

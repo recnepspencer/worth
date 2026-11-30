@@ -1,0 +1,170 @@
+//! The part program, opened over the parts and links a court names.
+use std::time::Duration;
+
+use worth_query_decl::facade::{
+    application_program::*,
+    application_schema::{fragment::Registration, *},
+    authentication::*,
+    WorthQueryFeature, WorthQueryProgram,
+};
+use worth_query_host::facade::{
+    admission::authenticated_principal::*, application_contribution::*,
+    application_installation::ApplicationBuildIdentity,
+    domain::WorthQueryInstalledApplicationSchema, primary_graph::*, WorthQueryApplicationHome,
+    WorthQueryHomeConfig,
+};
+
+use super::family::*;
+use super::invariant::{self, Buildable};
+use super::schema::*;
+
+worth_query_decl::facade::worth_query_authentication_method!(PartMethod);
+worth_query_decl::facade::worth_query_authentication_audience!(PartAudience);
+worth_query_decl::facade::worth_query_principal_issuer!(PartIssuer);
+
+pub struct OnePart;
+impl ApplicationLocalityScope for OnePart {
+    const IDENTITY: &'static str = "feature-refresh.one-part";
+    const GRANULE: ApplicationLocalityGranule = ApplicationLocalityGranule::Root;
+}
+pub struct Editing;
+impl ApplicationChangeShape for Editing {
+    const IDENTITY: &'static str = "feature-refresh.editing";
+    const POSTURE: ApplicationChangePosture = ApplicationChangePosture::Reconstruct;
+}
+
+#[derive(WorthQueryFeature)]
+#[worth_query(
+    schema = PartSchema, identity = "feature-refresh.feature.v1",
+    actions((EditBinding, PartEdited)), locality_and_change = (OnePart, Editing),
+)]
+pub struct PartFeature;
+
+pub struct Contracts;
+impl Registration<PartSchema> for Contracts {
+    fn register(
+        schema: ApplicationSchemaDeclarationBuilder<PartSchema>,
+    ) -> Result<ApplicationSchemaDeclarationBuilder<PartSchema>, ApplicationSchemaDeclarationDenial>
+    {
+        let edit = EditOp::reference().definition();
+        Ok(invariant::declare(PartFeature::declare_members(schema))
+            .declared_operation::<EditOp>(edit.no_external_effect().no_aftermath().finish())
+            .application_mutation_binding::<EditBinding>())
+    }
+}
+
+pub struct PartContribution;
+impl ApplicationSchemaContribution<PartSchema> for PartContribution {
+    const IDENTITY: ApplicationSchemaContributionIdentity =
+        ApplicationSchemaContributionIdentity::new("feature-refresh.contribution.v1");
+    type Members = (Records, OwnerBinding, Contracts, PartsLinks, PartShapeRead);
+}
+impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
+    type Configuration = PartEditor;
+    fn contracts(
+        _: &mut WorthQueryApplicationContributionContracts<PartSchema>,
+    ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
+        Ok(())
+    }
+    fn configure(
+        editor: PartEditor,
+        setup: &mut WorthQueryApplicationContributionSetup<'_, PartSchema>,
+    ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
+        setup.handler::<EditBinding, _>(editor)?;
+        setup.reading(PartShapeRead::reference(), PartShape)?;
+        setup.feature_refresh::<Parts>()?;
+        invariant::install(setup)
+    }
+}
+
+#[derive(WorthQueryProgram)]
+#[worth_query(
+    schema = PartSchema, identity = "feature-refresh.program.v1",
+    contributions = (PartContribution,), features = PartFeature,
+    rules = ApplicationRuleList<
+        ApplicationRuleAt<
+            ApplicationLocalRuleRef<PartSchema, PartFeature, Buildable>,
+            ApplicationCommitBoundary,
+        >,
+        ApplicationRuleLeaf,
+    >,
+)]
+pub struct PartProgram;
+pub type PartHome = WorthQueryApplicationHome<PartSchema, PartProgram>;
+
+/// A seeded part of base 1, its cap, and the shape it starts with.
+#[derive(Clone, Copy)]
+pub struct SeededPart {
+    pub id: u64,
+    pub cap: u64,
+    pub shape: u64,
+}
+
+fn identity() -> WorthQueryExternalPrincipalIdentity {
+    WorthQueryExternalPrincipalIdentity::new(PartIssuer, "owner").unwrap()
+}
+
+fn part_key(id: u64) -> WorthQueryApplicationEntityKey<PartSchema, Part> {
+    WorthQueryApplicationEntityKey::new(format!("part-{id}")).unwrap()
+}
+
+fn seed(
+    graph: &mut WorthQueryPrimaryGraphBootstrap<PartSchema>,
+    installed: &WorthQueryInstalledApplicationSchema<PartSchema>,
+    parts: &[SeededPart],
+    links: &[(u64, u64)],
+) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
+    let binding = installed
+        .principal_binding(OwnerBinding::reference())
+        .unwrap();
+    graph.bind_principal(
+        &binding,
+        WorthQueryApplicationPrincipalKey::new("owner").unwrap(),
+        1_u64,
+        identity(),
+        WorthQueryPrincipalMappingStatus::Enabled,
+    )?;
+    for part in parts {
+        graph.bind_entity(
+            WorthQueryApplicationEntitySeed::new(Part::reference(), part_key(part.id))
+                .field(PartRow::COL.id, part.id)
+                .field(PartRow::COL.base, 1)
+                .field(PartRow::COL.cap, part.cap)
+                .field(PartRow::COL.shape, part.shape),
+        )?;
+    }
+    for (consumer, source) in links {
+        graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+            DependsOn::reference(),
+            format!("depends-{consumer}-{source}"),
+            part_key(*consumer),
+            part_key(*source),
+        ))?;
+    }
+    Ok(())
+}
+
+/// Opens a Home over `parts`, each link naming a consumer and its source.
+pub fn open(
+    clock: &WorthQueryAdmissionClock,
+    editor: &PartEditor,
+    parts: &[SeededPart],
+    links: &[(u64, u64)],
+) -> PartHome {
+    let build = ApplicationBuildIdentity::parse("fea7fea7-fea7-4ea7-8ea7-fea7fea7fea7").unwrap();
+    let (parts, links) = (parts.to_vec(), links.to_vec());
+    let config = WorthQueryHomeConfig::new(build, (editor.clone(),))
+        .with_clock(clock.clone())
+        .with_initial_state(move |_, graph, installed| seed(graph, installed, &parts, &links));
+    PartHome::open_memory(config).unwrap_or_else(|denial| panic!("part Home opens: {denial}"))
+}
+
+pub fn local_owner() -> WorthQueryLocalProcessPrincipal {
+    WorthQueryLocalProcessPrincipal::new(
+        identity(),
+        PartAudience,
+        PartMethod,
+        Duration::from_secs(600),
+    )
+    .unwrap()
+}

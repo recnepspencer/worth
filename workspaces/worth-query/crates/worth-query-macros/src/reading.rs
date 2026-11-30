@@ -1,9 +1,16 @@
 //! WorthQueryReading lowers to its existing declaration contract.
-use crate::facade_paths::{declaration, host};
-use crate::grammar::{type_list, unknown_key, value, visit_keys, Header, Once};
+use crate::facade_paths::host;
+use crate::grammar::field_selector::FieldSelector;
+use crate::grammar::{unknown_key, value, visit_keys, Header, Once};
+use crate::read_operation;
+use memoize::Memoize;
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
+use reads::Reads;
 use syn::{DeriveInput, Expr, LitInt, Type};
+
+mod memoize;
+mod reads;
 
 const DERIVE: &str = "WorthQueryReading";
 const KEYS: &[&str] = &[
@@ -15,6 +22,9 @@ const KEYS: &[&str] = &[
     "parameters",
     "reads",
     "stopped",
+    "root",
+    "context",
+    "memoize",
 ];
 
 pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
@@ -24,8 +34,11 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let mut operation = Once::<Type>::new("operation");
     let mut version = Once::<LitInt>::new("version");
     let mut reading_parameters = Once::<Type>::new("parameters");
-    let mut reads = Once::<Vec<Type>>::new("reads");
+    let mut reads = Once::<Reads>::new("reads");
     let mut stopped = Once::<Type>::new("stopped");
+    let mut root = Once::<FieldSelector>::new("root");
+    let mut context = Once::<Type>::new("context");
+    let mut memoize = Once::<Memoize>::new("memoize");
     visit_keys(&input.attrs, |key, meta| match key {
         "schema" => schema.set(meta, value(meta)?),
         "identity" => identity.set(meta, value(meta)?),
@@ -33,8 +46,11 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         "operation" => operation.set(meta, value(meta)?),
         "version" => version.set(meta, value(meta)?),
         "parameters" => reading_parameters.set(meta, value(meta)?),
-        "reads" => reads.set(meta, type_list(meta)?),
+        "reads" => reads.set(meta, Reads::parse_group(meta)?),
         "stopped" => stopped.set(meta, value(meta)?),
+        "root" => root.set(meta, value(meta)?),
+        "context" => context.set(meta, value(meta)?),
+        "memoize" => memoize.set(meta, Memoize::parse(meta)?),
         _ => Err(unknown_key(meta, DERIVE, KEYS)),
     })?;
     let header = Header::new(input);
@@ -48,49 +64,26 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         !operation.is_set(),
         "a reading with an existing read operation",
     )?;
-    let decl = declaration();
-    let model = quote!(#decl::application_schema);
+    let session = match (root.span(), context.span()) {
+        (Some(_), Some(_)) => Some((
+            root.required(span, DERIVE)?.resolve(None, span)?,
+            context.required(span, DERIVE)?,
+        )),
+        (None, None) => None,
+        (Some(at), None) | (None, Some(at)) => {
+            return Err(syn::Error::new(
+                at,
+                "a session reading names both `root = Row::COL.field` and `context = ..`",
+            ))
+        }
+    };
     let (operation, marker) = if let Some(operation) = operation.optional() {
         (quote!(#operation), TokenStream::new())
     } else {
         let operation = format_ident!("{name}Read");
-        let marker = header.companion(&operation);
-        let reads = reads.optional().unwrap_or_default();
-        (
-            quote!(#operation #arguments),
-            quote! {
-                #marker
-                impl #parameters #model::ApplicationOperationMarkerIdentity<#schema>
-                    for #operation #arguments #constraints
-                {
-                    type InputBinding = #model::UnitApplicationValueBinding;
-                    const IDENTIFIER: &'static str = stringify!(#operation);
-                }
-                impl #parameters #operation #arguments #constraints {
-                    pub const fn reference() -> #model::ApplicationOperationRef<#schema, Self, ()> {
-                        #model::ApplicationOperationRef::from_declaration()
-                    }
-                }
-                #decl::worth_query_operation!(@generic_action
-                    ([#parameters] [#constraints] [#operation #arguments]) [#schema];
-                    access { read_entities: [#(#reads),*]; }
-                );
-                impl #parameters #model::fragment::Registration<#schema>
-                    for #operation #arguments #constraints
-                {
-                    fn register(
-                        schema: #model::ApplicationSchemaDeclarationBuilder<#schema>,
-                    ) -> ::core::result::Result<
-                        #model::ApplicationSchemaDeclarationBuilder<#schema>,
-                        #model::ApplicationSchemaDeclarationDenial,
-                    > {
-                        Ok(schema.declared_operation(
-                            Self::reference().definition().no_external_effect().no_aftermath().finish(),
-                        ))
-                    }
-                }
-            },
-        )
+        let access = reads.optional().unwrap_or_default().access(&scope);
+        let marker = read_operation::emit(&header, &operation, &schema, &access);
+        (quote!(#operation #arguments), marker)
     };
     let version = version.optional().unwrap_or_else(|| syn::parse_quote!(1));
     let reading_parameters = reading_parameters
@@ -100,6 +93,21 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         .optional()
         .unwrap_or_else(|| syn::parse_quote!(::core::convert::Infallible));
     let host = host();
+    let memo = memoize.optional().map(|memoize| memoize.contract());
+    let session = session.map(|((selection, value), context)| {
+        quote! {
+            impl #parameters #host::primary_graph::WorthQuerySessionReading<#schema>
+                for #name #arguments #constraints
+            {
+                type Context = #context;
+                type Root = #selection;
+
+                fn root() -> Self::Root {
+                    #value
+                }
+            }
+        }
+    });
     Ok(quote! {
         #marker
         impl #parameters #host::primary_graph::WorthQueryReadingMeta<#schema>
@@ -107,10 +115,12 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         {
             const IDENTITY: &'static str = #identity;
             const VERSION: u32 = #version;
+            #memo
             type Operation = #operation;
             type Scope = #scope;
             type Parameters = #reading_parameters;
             type Stopped = #stopped;
         }
+        #session
     })
 }

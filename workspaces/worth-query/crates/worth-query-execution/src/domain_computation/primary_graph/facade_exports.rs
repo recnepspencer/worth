@@ -2,8 +2,11 @@
 pub use facade::{
     InspectProjectionReader, WorthQueryApplicationProjectionAuthority,
     WorthQueryConditionalSignalSubscriptionDenial, WorthQueryInvariantComponentSetBindingDenial,
-    WorthQueryProducerSpec, WorthQueryReading, WorthQueryReadingMeta, WorthQueryReadingRegistrationDenial,
-    WorthQueryReadingTable, WorthQuerySimpleReading,
+    WorthQueryFeatureLinks, WorthQueryFeatureLinksDenial, WorthQueryFeatureLinksReading,
+    WorthQueryFeatureOutputChange, WorthQueryFeatureRefresh, WorthQueryFeatureRefreshSchedule,
+    WorthQueryProducerSpec, WorthQueryReading, WorthQueryReadingDenial, WorthQueryReadingDisclosure,
+    WorthQueryReadingMemo, WorthQueryReadingMeta, WorthQueryReadingRegistrationDenial, WorthQueryReadingTable,
+    WorthQuerySessionReading, WorthQuerySessionReadingDenial, WorthQuerySimpleReading,
     CandidateWriter, DecisionReader, ExecutionRequest, HandlerExecutionDenial, HandlerFailure, HandlerInterruption,
     HandlerResult, InvariantViolationFields, one_of_heap_bytes, KnownProjectedHeapBytes, MutationHandlerExecutionDenial, NamingScope,
     OperationHandler, PerformedWorkflowApproval, PerformedWorkflowAssessmentEvidence, PerformedWorkflowDefinitionPublication,

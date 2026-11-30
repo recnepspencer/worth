@@ -42,7 +42,7 @@ impl<
     ) -> Result<PinnedDerivedRelationRead, Denial> {
         let definition = self.admit_derived_sources(relation)?;
         let native={
-            let pin=self.reader.native.pin(self.reader.snapshot, self.reader.execution)
+            let pin=self.reader.native.pin_recorded(self.reader.snapshot, self.reader.execution)
                 .map_err(|cause| match cause {
                     worth_relational::facade::runtime::RelationalPinnedReadAdmissionDenial::Request(stop)=>
                         self.reader.walk_stop(stop,relation.name()),
@@ -50,7 +50,11 @@ impl<
                 })?;
             pin.derived_source(self.reader.execution,&definition,root, shape,
                 self.reader.work_budget.remaining())
-        }.map_err(|cause|self.derived_denial(cause,relation.name()))?;
+        }.map_err(|cause|{
+            // A refused acquisition retains none of what it saw.
+            self.reader.native.untracked();
+            self.derived_denial(cause,relation.name())
+        })?;
         let reads = native.data().reads();
         self.reader
             .work
@@ -182,6 +186,9 @@ impl<
                 .map_err(|cause| self.reader.walk_stop(cause.into(), relation))?;
             let name = self.reader.layout.entity_name(kind).ok_or_else(denied)?;
             self.reader.realized_scope.record(entity);
+            if let Some(recorder) = self.reader.native.footprint() {
+                recorder.entity(entity);
+            }
             self.decision_facts.record(
                 Fact::Entity {
                     entity: name.to_owned(),
@@ -200,6 +207,9 @@ impl<
                 .find(|(_, kind, _, _)| *kind == relation_kind)
                 .map(|(name, _, _, _)| name)
                 .ok_or_else(denied)?;
+            if let Some(recorder) = self.reader.native.footprint() {
+                recorder.adjacency(anchor, relation_kind, direction);
+            }
             self.decision_facts.record(
                 Fact::Adjacency {
                     relation: name.to_string(),

@@ -97,7 +97,10 @@ impl NativeFragmentRead<'_, '_> {
         // A record the successor's own chain wrote is read as it was at the
         // chain head's pre-pin (#277), as the recorded fact and its
         // recomparison read it.
-        let present = match self.native.native.projection(self.native.snapshot) {
+        if let Some(recorder) = self.native.native.footprint() {
+            recorder.aspect(identity.entity_id, locator.aspect().aspect_key());
+        }
+        let present = match self.native.native.projection_recorded(self.native.snapshot) {
             Some(view) => observe_aspect_presence_in_view(
                 &view,
                 self.native.execution,

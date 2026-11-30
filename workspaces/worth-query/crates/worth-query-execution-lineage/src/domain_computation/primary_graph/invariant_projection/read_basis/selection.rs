@@ -68,15 +68,31 @@ impl NativeProjectionRead<'_> {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<ProjectionEntitySelection, ProjectionSelectionStop> {
         match self {
-            Self::Committed(runtime) => runtime
-                .index_access()
-                .execute_bounded_entity_field_lookup(
-                    request,
-                    BoundedIndexParityMode::Production,
-                    execution,
-                )
-                .map(ProjectionEntitySelection::committed)
-                .map_err(ProjectionSelectionStop::Committed),
+            Self::Committed(runtime, recorder) => {
+                if let Some(recorder) = recorder {
+                    recorder.index_point(
+                        request.index_id(),
+                        request.entity_kind(),
+                        request.field_locator(),
+                        request.value(),
+                    );
+                }
+                let selected = runtime
+                    .index_access()
+                    .execute_bounded_entity_field_lookup(
+                        request,
+                        BoundedIndexParityMode::Production,
+                        execution,
+                    )
+                    .map(ProjectionEntitySelection::committed)
+                    .map_err(ProjectionSelectionStop::Committed)?;
+                if let Some(recorder) = recorder {
+                    for candidate in selected.candidate_entity_ids() {
+                        recorder.entity(*candidate);
+                    }
+                }
+                Ok(selected)
+            }
             Self::Applied { before, candidate } => {
                 let prepared = before
                     .prepare_entity_field_lookup(

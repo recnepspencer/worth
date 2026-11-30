@@ -6,7 +6,7 @@ use crate::domain_computation::primary_graph::access_strategy::coverage::{
 };
 use crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity as Session;
 use std::{any::Any, sync::Arc};
-use worth_execution::ExecutionRequest;
+use worth_execution::{ExecutionRequest, WorkLedgerEvent};
 use worth_proof::ManagedCoverageDisposition as Disposition;
 use worth_query_declaration::facade::{
     application_query::ApplicationManagedIndexBinding, application_schema::ApplicationSchema,
@@ -346,6 +346,7 @@ where
             if let Some(previous) = retained.structure.as_ref() {
                 writer.track_changes(previous);
             }
+            execution.record_work(WorkLedgerEvent::ManagedIndexUpdated, I::NAME);
             let root = provider_result(
                 execution,
                 control,

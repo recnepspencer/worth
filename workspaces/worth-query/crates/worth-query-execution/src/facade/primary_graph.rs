@@ -24,9 +24,12 @@ pub use crate::domain_computation::primary_graph::FragmentReadable;
 pub use crate::domain_computation::primary_graph::{
     AdmittedContent, CandidateEntity, ContentReadDenial, ContentWriteDenial, FragmentDenial,
     InspectProjectionReader, ObservedEntity, ObservedTarget, Reading, RelationalContentDenial,
-    RelationalContentRejection, View, WorthQueryApplicationProjectionAuthority, WorthQueryReading,
+    RelationalContentRejection, View, WorthQueryApplicationProjectionAuthority, WorthQueryFeatureLinks,
+    WorthQueryFeatureLinksDenial, WorthQueryFeatureLinksReading, WorthQueryFeatureOutputChange,
+    WorthQueryFeatureRefresh, WorthQueryFeatureRefreshSchedule, WorthQueryReading,
+    WorthQueryReadingDenial, WorthQueryReadingDisclosure, WorthQueryReadingMemo,
     WorthQueryReadingMeta, WorthQueryReadingRegistrationDenial, WorthQueryReadingTable,
-    WorthQuerySimpleReading, Writing,
+    WorthQuerySessionReading, WorthQuerySessionReadingDenial, WorthQuerySimpleReading, Writing,
 };
 pub use crate::domain_computation::{
     WorthQueryInvariantExecutionDenialKind, WorthQueryInvariantExecutionFailure,

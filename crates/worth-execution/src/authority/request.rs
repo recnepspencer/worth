@@ -4,6 +4,7 @@ mod completion;
 mod native_preparation;
 mod retained_memory;
 mod single_stage;
+mod work_ledger;
 
 use super::{ExecutionResourceLease, SerialRequest};
 use crate::{ExecutionWorkCeiling, WorkCeilingDenial};

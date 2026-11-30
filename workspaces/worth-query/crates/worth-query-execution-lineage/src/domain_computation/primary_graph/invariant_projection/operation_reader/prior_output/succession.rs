@@ -59,6 +59,8 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
             .reader
             .selected_source_partition_identity
             .ok_or_else(unavailable)?;
+        // Nothing a commit's touches lower to addresses this.
+        self.reader.native.untracked();
         let selected = self
             .reader
             .output_lineage
