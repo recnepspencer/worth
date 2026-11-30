@@ -21,6 +21,8 @@ mod coupled_feature_dx;
 mod domain_refusal_dx;
 #[path = "worth_query_court_decl_host_macros/exclusive_case_dx/mod.rs"]
 mod exclusive_case_dx;
+#[path = "worth_query_court_decl_host_macros/execution_authority.rs"]
+mod execution_authority;
 #[path = "worth_query_court_decl_host_macros/local_calendar_dx.rs"]
 mod local_calendar_dx;
 #[path = "worth_query_court_decl_host_macros/macros/mod.rs"]

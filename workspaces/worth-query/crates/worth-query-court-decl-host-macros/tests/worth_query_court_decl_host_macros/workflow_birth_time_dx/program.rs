@@ -235,7 +235,10 @@ pub(super) fn config(
     let build = ApplicationBuildIdentity::parse("b1e70000-0000-4000-8000-b1e700000001").unwrap();
     WorthQueryHomeConfig::new(build, (BirthRuntime::new(),))
         .with_initial_state(|_, graph, installed| seed(graph, installed))
-        .with_authorization_time_source(trusted_time)
+        .with_authorization_time_source(
+            WorthQueryRuntimeClock::from(trusted_time)
+                .with_admission_clock(WorthQueryAdmissionClock::system()),
+        )
 }
 
 /// The owner authenticated as a local process, with the request scope it acts in.

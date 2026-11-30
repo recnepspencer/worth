@@ -148,16 +148,17 @@ fn an_action_validate_reason_reaches_the_user_verbatim() {
 
 #[test]
 fn discarding_a_held_command_explains_its_close_refusal() {
-    // Native still settling, or cleanup busy, is worth retrying shortly.
+    // Retained Native work can settle after a short wait.
     assert_summary(
         &WorthQueryOperationCloseDenial::NativeObligationRetained,
         Category::Unavailable,
     );
+    // A concurrent cleanup can consume the record before a retry reaches it.
     assert_summary(
         &WorthQueryOperationCloseDenial::Owner(
             WorthQueryProductBranchOwnerCleanupDenial::CleanupBusy,
         ),
-        Category::Unavailable,
+        Category::Conflict,
     );
     assert_summary(
         &WorthQueryOperationCloseDenial::CleanupCapacity,

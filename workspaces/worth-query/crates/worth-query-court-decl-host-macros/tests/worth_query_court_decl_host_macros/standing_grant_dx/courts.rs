@@ -6,7 +6,9 @@ use worth_query_host::facade::runtime::time::ControlledTime;
 use worth_query_host::facade::{
     local_calendar::WorthQueryTimeZone,
     primary_graph::{
-        WorthQueryOperationAuthorizationDenialKind as Denial, WorthQueryPrincipalResolutionMode,
+        WorthQueryOperationAuthorizationDenialKind as Denial,
+        WorthQueryPrimaryGraphInstallationDenial, WorthQueryPrimaryGraphInstallationDenialKind,
+        WorthQueryPrincipalResolutionMode,
     },
 };
 
@@ -161,9 +163,14 @@ fn a_home_installing_local_date_roles_refuses_to_open_without_a_calendar() {
     let Err(refused) = open(&path, clock, None, november()) else {
         panic!("a local-date role needs the Home's calendar");
     };
-    assert!(
-        format!("{refused:?}").contains("CapabilityCalendarMissing"),
-        "{refused:?}"
+    let denial = std::iter::successors(Some(&refused as &dyn std::error::Error), |cause| {
+        cause.source()
+    })
+    .find_map(|cause| cause.downcast_ref::<WorthQueryPrimaryGraphInstallationDenial>())
+    .expect("the Home refusal preserves its graph installation cause");
+    assert_eq!(
+        denial.kind(),
+        WorthQueryPrimaryGraphInstallationDenialKind::CapabilityCalendarMissing
     );
 }
 

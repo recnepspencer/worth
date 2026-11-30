@@ -1,13 +1,11 @@
 //! Desktop Home policy reaches the installed owners and ordinary Host operations.
+use crate::execution_authority::process_execution_authority;
 use std::{num::NonZeroUsize, sync::Arc};
 
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock,
     application_installation::ApplicationBuildIdentity,
-    runtime::{
-        CancellationToken, ExecutionAllocationPolicy, ExecutionAuthority, ExecutionAuthorityConfig,
-        LeaseRequest,
-    },
+    runtime::{CancellationToken, ExecutionAllocationPolicy, LeaseRequest},
     BridgeDiagnosticsRetentionBudget, BridgeDiagnosticsTier, BridgeRuntimePosture,
     ParallelAdmissionPolicy, SignalDiagnosticsTier, SignalRuntimePolicy, WorthQueryApplicationHome,
     WorthQueryHomeConfig, DEFAULT_HOST_EXECUTION_POLICY,
@@ -106,13 +104,7 @@ fn home_reports_independent_bridge_and_signal_policies() {
 #[test]
 fn home_operations_admit_against_the_callers_execution_authority() {
     let clock = WorthQueryAdmissionClock::system();
-    let authority = Arc::new(
-        ExecutionAuthority::try_construct(ExecutionAuthorityConfig {
-            max_workers: NonZeroUsize::MIN,
-            charged_memory_bytes: None,
-        })
-        .expect("one-worker authority"),
-    );
+    let authority = process_execution_authority();
     let home = WorthQueryApplicationHome::open_memory(
         config(&clock).with_execution_authority(Arc::clone(&authority)),
     )
@@ -197,16 +189,9 @@ fn installed_parallel_placement_simulates_and_publishes_a_regular_action() {
     let placement = ExecutionPlacement::Parallel {
         max_workers: workers,
     };
-    let authority = Arc::new(
-        ExecutionAuthority::try_construct(ExecutionAuthorityConfig {
-            max_workers: workers,
-            charged_memory_bytes: None,
-        })
-        .unwrap(),
-    );
     let home = WorthQueryApplicationHome::open_memory(
         config(&clock)
-            .with_execution_authority(authority)
+            .with_execution_authority(process_execution_authority())
             .with_execution_placement(placement),
     )
     .unwrap();
