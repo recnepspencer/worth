@@ -62,7 +62,9 @@ pub enum RelationalPredecessorBasisDenial {
 impl std::fmt::Display for RelationalPredecessorBasisDenial {
     fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         output.write_str(match self {
-            Self::PredecessorBasisUnavailable | Self::PredecessorBasisUnavailableForOrigin(_) => "predecessor basis unavailable",
+            Self::PredecessorBasisUnavailable | Self::PredecessorBasisUnavailableForOrigin(_) => {
+                "predecessor basis unavailable"
+            }
             Self::PredecessorMismatch => "predecessor basis mismatch",
             Self::BasisAdmission(_) => "predecessor basis admission refused",
             Self::Selection(_) => "predecessor selection refused",
@@ -155,8 +157,7 @@ pub fn predecessor_publication_input(
     // locator: values always come from the matched hold's recorded root.
     let image = selected
         .publication_cell()
-        .head_retention()
-        .publication_bases()
+        .and_then(|cell| cell.head_retention().publication_bases())
         .unwrap_or_else(|| {
             PublicationBasisImage::at_for_owner(&selected.root_read(), &history.retention_binding())
         });
@@ -208,7 +209,7 @@ pub fn predecessor_publication_input(
         retained.descriptor.clone(),
         cell.identity().clone(),
         std::sync::Arc::clone(&retained.root),
-        cell.clone(),
+        Some(cell.clone()),
         &retained.binding,
     )
     .and_then(|basis| cell.register_basis(basis))

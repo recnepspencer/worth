@@ -86,6 +86,11 @@ impl BoundLivePublicationInputs {
                                 "publication decision basis differs from candidate basis",
                             ));
                         }
+                        let publication_cell = basis.publication_cell().ok_or_else(|| {
+                            contracts::transactions::data::outcomes::transaction_commit_error::origin_denial(
+                                "publication basis has no registered branch cell",
+                            )
+                        })?;
                         let parent_bytes = basis.reference().target().as_basis()
                             .map_or(0, |target| target.parent_commit_ids().len())
                             .checked_mul(std::mem::size_of::<u64>());
@@ -116,7 +121,7 @@ impl BoundLivePublicationInputs {
                                 root: Arc::clone(&basis.owner_inner().root),
                                 binding: basis.owner_inner().retention_binding.clone(),
                                 applied,
-                                publication_cell: basis.publication_cell().clone(),
+                                publication_cell: publication_cell.clone(),
                                 _count_guard: worth_relational_branch::internal_port::history::retention::publication_basis::PublicationBasisCountGuard::acquire(
                                     &basis.owner_inner().retention_binding,
                                 ),

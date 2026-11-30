@@ -1,6 +1,6 @@
-use worth_relational_contracts::internal_port::execution::monotonic_time::RelationalCutoverDeadline;
 use std::sync::Arc;
 use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasisFieldsPort as _;
+use worth_relational_contracts::internal_port::execution::monotonic_time::RelationalCutoverDeadline;
 use worth_relational_contracts::internal_port::runtime::operation_control::RelationalOperationControlOwnerPort as _;
 use worth_relational_publication::internal_port::mvcc::publication::outcome::{
     PerformedRelationalCommitOwnerPort as _, RelationalPublicationOutcomeOwnerPort as _,
@@ -38,10 +38,17 @@ impl PreparedBranchPublicationPreflight {
             return Some(outcome);
         }
         let _critical_section =
-            crate::mvcc::publication::current_read::PublicationReadCoordination::enter(
+            match crate::mvcc::publication::current_read::PublicationReadCoordination::enter(
                 &self.publication_cell,
                 self.current_read.as_ref(),
-            );
+            ) {
+                Ok(guard) => guard,
+                Err(denial) => {
+                    return Some(RelationalPublicationOutcome::denied(
+                        super::RelationalPublicationDenial::CurrentReadDependency(denial),
+                    ))
+                }
+            };
         if let Some(outcome) = self.before_critical_section_stop() {
             return Some(outcome);
         }

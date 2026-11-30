@@ -190,6 +190,10 @@ impl RelationalBranchReferenceRegistry {
         self.write().retired_names.insert(branch_id);
     }
 
+    pub fn is_name_retired(&self, branch_id: &BranchId) -> bool {
+        self.read().retired_names.contains(branch_id)
+    }
+
     /// Every retired name, sorted.
     pub fn retired_names(&self) -> Vec<BranchId> {
         let mut names = self

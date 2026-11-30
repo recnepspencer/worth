@@ -1,3 +1,6 @@
+use worth_relational_contracts::internal_port::branch::identity::{
+    RelationalBranchIdentity, RelationalBranchIdentityOwnerPort as _,
+};
 use worth_relational_durability::internal_port::durability::authority::recorded_component_readmission::RefusedRelationalRecordedComponentOwnerPort as _;
 use worth_relational_durability::internal_port::durability::authority::RecoveredRelationalBranchBasisOwnerPort as _;
 use super::{RefusedRelationalRecordedComponent, RelationalRecordedComponentAdmissionCause};
@@ -97,24 +100,31 @@ impl RecoveredRelationalRuntimeAuthority {
             }
             _ => return Err(refused(Cause::RecordedTargetMismatch)),
         }
-        let identity = runtime
-            .branch_identity(descriptor.branch_id())
-            .map_err(|_| refused(Cause::MissingRecoveredImage))?;
-        let cell = runtime
-            .history
-            .branch_cell(descriptor.branch_id())
-            .ok_or_else(|| refused(Cause::MissingRecoveredImage))?;
+        let branch = descriptor.branch_id();
         crate::execution::check_request(execution)
             .map_err(|cause| refused(Cause::Request(cause)))?;
+        let Some(cell) = runtime.history.branch_cell(branch) else {
+            // The exact recovered image can outlive the branch's publication cell.
+            if !runtime.history.branch_cells.is_name_retired(branch) {
+                return Err(refused(Cause::MissingRecoveredImage));
+            }
+            let identity = RelationalBranchIdentity::new(self.runtime_instance_id, branch.clone());
+            return runtime
+                .history
+                .retention_owner
+                .admit_recovered_retired_basis(descriptor, identity, root)
+                .map(RecoveredRelationalBranchBasis::from_readmission)
+                .map_err(|cause| refused(Cause::Basis(cause)));
+        };
         let binding = cell
             .head_retention()
             .binding()
             .map_err(|_| refused(Cause::MissingRecoveredImage))?;
         let basis = crate::branch::issue_admitted_relational_branch_basis_with_retention(
             descriptor,
-            identity,
+            cell.identity().clone(),
             root,
-            cell.publication_cell(),
+            Some(cell.publication_cell()),
             &binding,
         )
         .map_err(|cause| refused(Cause::Basis(cause)))?;

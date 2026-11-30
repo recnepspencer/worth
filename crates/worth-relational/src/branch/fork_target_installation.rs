@@ -63,7 +63,7 @@ impl RelationalForkPort {
                 descriptor,
                 target.target_cell.identity().clone(),
                 Arc::clone(&target_root),
-                target.target_cell.publication_cell(),
+                Some(target.target_cell.publication_cell()),
                 &retention_binding,
             )
             .map_err(map_basis_denial)?;

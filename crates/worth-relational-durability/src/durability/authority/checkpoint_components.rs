@@ -54,7 +54,7 @@ pub fn capture(history: &HistorySubsystem) -> Result<CapturedComponents, Durabil
                 descriptor.clone(),
                 cell.identity().clone(),
                 root.clone(),
-                cell.publication_cell(),
+                Some(cell.publication_cell()),
                 &binding,
             )
             .map_err(|cause| corrupt(format!("component capture custody: {cause:?}")))?;

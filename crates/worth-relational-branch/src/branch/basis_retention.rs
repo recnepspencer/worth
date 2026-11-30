@@ -59,20 +59,7 @@ pub fn retain_component_basis(
     instrumentation: &RuntimeInstrumentation,
     basis: &AdmittedRelationalBranchBasis,
 ) -> Result<RelationalBranchRetentionLease, RelationalBranchBasisDenial> {
-    if basis.identity().runtime_instance_id() != runtime_id {
-        return Err(RelationalBranchBasisDenial::ForeignRuntime {
-            expected_runtime_instance_id: runtime_id,
-            actual_runtime_instance_id: basis.identity().runtime_instance_id(),
-        });
-    }
-    if basis
-        .inner
-        .retention
-        .owner_relationship(&history.retention_binding())
-        != crate::history::retention::RelationalRetentionOwnerRelationship::SameOwner
-    {
-        return Err(RelationalBranchBasisDenial::UnavailableRetainedTarget);
-    }
+    super::basis_identity_validation::require_local_retained_basis(runtime_id, history, basis)?;
     let lease = RelationalBranchRetentionLease::new(
         basis.observation(),
         &basis.inner.retention_binding,
@@ -113,7 +100,7 @@ pub fn release_component_basis(
     }
 }
 
-pub(super) fn map_retention_acquisition_denial(
+pub(crate) fn map_retention_acquisition_denial(
     denial: crate::history::retention::RelationalRetentionAcquisitionDenial,
 ) -> RelationalBranchBasisDenial {
     match denial {

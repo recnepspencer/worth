@@ -104,7 +104,7 @@ pub struct AdmittedRelationalBranchBasisInner {
     pub retention: crate::history::retention::RelationalObservationRetentionObligation,
     pub retention_binding: crate::history::retention::RelationalBranchRetentionBinding,
     pub publication_cell:
-        crate::branch::reference_publication_cell::RelationalBranchPublicationCell,
+        Option<crate::branch::reference_publication_cell::RelationalBranchPublicationCell>,
     pub registry_lease: OnceLock<super::basis_registry::RelationalBasisRegistryLease>,
 }
 
@@ -135,7 +135,8 @@ impl AdmittedRelationalBranchBasis {
     pub fn publication_state_locked_for_test(&self) -> bool {
         self.inner
             .publication_cell
-            .publication_state_locked_for_test()
+            .as_ref()
+            .is_some_and(|cell| cell.publication_state_locked_for_test())
     }
     pub fn materialization_is_complete(&self) -> bool {
         !self.inner.root.has_materialization_unavailable()
@@ -189,7 +190,7 @@ impl AdmittedRelationalBranchBasisFieldsPort for AdmittedRelationalBranchBasis {
 pub trait AdmittedRelationalBranchBasisOwnerPort: Sized {
     fn publication_cell(
         &self,
-    ) -> &crate::branch::reference_publication_cell::RelationalBranchPublicationCell;
+    ) -> Option<&crate::branch::reference_publication_cell::RelationalBranchPublicationCell>;
     fn is_current(&self) -> bool;
     /// Commit identity carried by this exact owner-admitted immutable root.
     fn commit_identity(&self) -> Option<crate::history::commit::RelationalCommitIdentity>;
@@ -198,12 +199,14 @@ pub trait AdmittedRelationalBranchBasisOwnerPort: Sized {
 impl AdmittedRelationalBranchBasisOwnerPort for AdmittedRelationalBranchBasis {
     fn publication_cell(
         &self,
-    ) -> &crate::branch::reference_publication_cell::RelationalBranchPublicationCell {
-        &self.inner.publication_cell
+    ) -> Option<&crate::branch::reference_publication_cell::RelationalBranchPublicationCell> {
+        self.inner.publication_cell.as_ref()
     }
 
     fn is_current(&self) -> bool {
-        let cell = self.publication_cell();
+        let Some(cell) = self.publication_cell() else {
+            return false;
+        };
         let state = cell.enter_state();
         cell.identity() == self.identity()
             && state.lifecycle_posture()
