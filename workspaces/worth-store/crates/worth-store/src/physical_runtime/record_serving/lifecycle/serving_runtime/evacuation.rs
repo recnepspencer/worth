@@ -116,10 +116,18 @@ impl ServingPhysicalRuntime {
         admit: &mut impl FnMut() -> Result<(), Stop>,
         interruption: Option<&Arc<worth_execution::ExecutionInterruptionView>>,
     ) -> Result<(), Stop> {
+        if max_moves == 0 {
+            pass.end = PhysicalArenaEvacuationPassEnd::BudgetExhausted;
+            return Ok(());
+        }
         let submission = self.record_submission();
         match self.settle_copy_residue(&submission, admit, interruption)? {
             Residue::Clear => {}
             Residue::Moved => pass.moved_extents += 1,
+            Residue::Deferred => {
+                pass.end = PhysicalArenaEvacuationPassEnd::BudgetExhausted;
+                return Ok(());
+            }
             Residue::Blocked => {
                 pass.end = PhysicalArenaEvacuationPassEnd::Refused;
                 return Ok(());
@@ -170,28 +178,35 @@ impl ServingPhysicalRuntime {
                     return Ok(());
                 }
             };
-            if !self.move_extent(&submission, progress.phase, admit, interruption)? {
-                // Settle what the refused move left now, when budget allows,
-                // so the next pass starts clean either way.
-                self.settle_copy_residue(&submission, admit, interruption)?;
-                pass.end = PhysicalArenaEvacuationPassEnd::Refused;
-                return Ok(());
+            match self.move_extent(&submission, progress.phase, admit, interruption)? {
+                MoveOutcome::Moved => pass.moved_extents += 1,
+                MoveOutcome::Deferred => {
+                    pass.end = PhysicalArenaEvacuationPassEnd::BudgetExhausted;
+                    return Ok(());
+                }
+                MoveOutcome::Refused => {
+                    // Settle what the refused move left now, when budget allows,
+                    // so the next pass starts clean either way.
+                    self.settle_copy_residue(&submission, admit, interruption)?;
+                    pass.end = PhysicalArenaEvacuationPassEnd::Refused;
+                    return Ok(());
+                }
             }
-            pass.moved_extents += 1;
         }
     }
 
-    /// Copies, adopts and finalizes one extent. `false` when the copy was
-    /// refused: it is cancelled through its WAL owner and its obligation left
-    /// for `settle_copy_residue`. A stopped caller leaves the copy live for the
-    /// next pass to resume.
+    /// Copies, adopts and finalizes one extent. On refusal, abandons the copy
+    /// safely (cancelling only when pre-intent or staged in a published arena,
+    /// and otherwise parking it as `Held` without writing `Kind::Cancelled`).
+    /// Exhausting `COPY_ADVANCES` or hitting a caller stop leaves the copy live
+    /// for the next pass to resume.
     fn move_extent<Stop>(
         &self,
         submission: &PhysicalRecordSubmission,
         mut phase: PhysicalExtentCopyPhase,
         admit: &mut impl FnMut() -> Result<(), Stop>,
         interruption: Option<&Arc<worth_execution::ExecutionInterruptionView>>,
-    ) -> Result<bool, Stop> {
+    ) -> Result<MoveOutcome, Stop> {
         for _ in 0..COPY_ADVANCES {
             if phase == PhysicalExtentCopyPhase::ReadyForAdoption {
                 break;
@@ -204,30 +219,36 @@ impl ServingPhysicalRuntime {
                     std::thread::yield_now();
                 }
                 Err(_) => {
-                    let _ = submission.cancel_extent_copy();
-                    return Ok(false);
+                    submission.abandon_evacuation_copy();
+                    return Ok(MoveOutcome::Refused);
                 }
             }
         }
         if phase != PhysicalExtentCopyPhase::ReadyForAdoption {
-            let _ = submission.cancel_extent_copy();
-            return Ok(false);
+            return Ok(MoveOutcome::Deferred);
         }
         let Ok(prepared) = submission.prepare_completed_extent_copy() else {
-            let _ = submission.cancel_extent_copy();
-            return Ok(false);
+            submission.abandon_evacuation_copy();
+            return Ok(MoveOutcome::Refused);
         };
         // A publication that did not complete (proven no effect, refused,
-        // indeterminate) leaves the copy to be cancelled or finalized.
+        // indeterminate) leaves the copy to be settled or held safely.
         if !matches!(prepared.execute(), PhysicalMutationOutcome::Completed(_)) {
-            return Ok(false);
+            return Ok(MoveOutcome::Refused);
         }
-        Ok(self.settle_copy_residue(submission, admit, interruption)? == Residue::Clear)
+        Ok(
+            if self.settle_copy_residue(submission, admit, interruption)? == Residue::Clear {
+                MoveOutcome::Moved
+            } else {
+                MoveOutcome::Refused
+            },
+        )
     }
 
     /// Deals with the copy obligation an earlier copy holds: resumes a live
-    /// evacuation copy, or cancels an unpublished copy (a published one
-    /// refuses cancellation) and finalizes it across covering checkpoints.
+    /// evacuation copy, or cancels an unpublished copy on a published arena
+    /// (a published copy refuses cancellation) and finalizes it across
+    /// covering checkpoints.
     fn settle_copy_residue<Stop>(
         &self,
         submission: &PhysicalRecordSubmission,
@@ -238,33 +259,53 @@ impl ServingPhysicalRuntime {
             ExtentCopyResidue::None => return Ok(Residue::Clear),
             ExtentCopyResidue::Busy | ExtentCopyResidue::Held => return Ok(Residue::Blocked),
             ExtentCopyResidue::Resume(phase) => {
-                return Ok(if self.move_extent(submission, phase, admit, interruption)? {
-                    Residue::Moved
-                } else {
-                    Residue::Blocked
-                });
+                return match self.move_extent(submission, phase, admit, interruption)? {
+                    MoveOutcome::Moved => Ok(Residue::Moved),
+                    MoveOutcome::Deferred => Ok(Residue::Deferred),
+                    MoveOutcome::Refused => {
+                        if submission.extent_copy_residue() == ExtentCopyResidue::Settle {
+                            let _ = self.finish_settle_obligation(submission, admit, interruption)?;
+                        }
+                        Ok(Residue::Blocked)
+                    }
+                };
             }
             ExtentCopyResidue::Settle => {}
         }
+        Ok(
+            if self.finish_settle_obligation(submission, admit, interruption)? {
+                Residue::Clear
+            } else {
+                Residue::Blocked
+            },
+        )
+    }
+
+    fn finish_settle_obligation<Stop>(
+        &self,
+        submission: &PhysicalRecordSubmission,
+        admit: &mut impl FnMut() -> Result<(), Stop>,
+        interruption: Option<&Arc<worth_execution::ExecutionInterruptionView>>,
+    ) -> Result<bool, Stop> {
         match submission.cancel_extent_copy() {
-            Ok(PhysicalExtentCopyResolutionProgress::Resolved) => return Ok(Residue::Clear),
+            Ok(PhysicalExtentCopyResolutionProgress::Resolved) => return Ok(true),
             Ok(PhysicalExtentCopyResolutionProgress::AwaitingCheckpoint { .. })
             | Err(RecordAppendError::Denied(RecordAppendDenial::PhysicalPressure)) => {}
-            Err(_) => return Ok(Residue::Blocked),
+            Err(_) => return Ok(false),
         }
         for _ in 0..FINALIZE_CHECKPOINTS {
             admit()?;
             let Some(checkpoint) = self.evacuation_checkpoint(interruption) else {
-                return Ok(Residue::Blocked);
+                return Ok(false);
             };
             match submission.finalize_extent_copy(&checkpoint) {
-                Ok(PhysicalExtentCopyResolutionProgress::Resolved) => return Ok(Residue::Clear),
+                Ok(PhysicalExtentCopyResolutionProgress::Resolved) => return Ok(true),
                 Ok(PhysicalExtentCopyResolutionProgress::AwaitingCheckpoint { .. })
                 | Err(RecordAppendError::Denied(RecordAppendDenial::PhysicalPressure)) => {}
-                Err(_) => return Ok(Residue::Blocked),
+                Err(_) => return Ok(false),
             }
         }
-        Ok(Residue::Blocked)
+        Ok(false)
     }
 
     /// A completed fuzzy Store checkpoint, or `None` when it did not
@@ -297,6 +338,15 @@ impl ServingPhysicalRuntime {
     }
 }
 
+/// Outcome of driving one evacuation copy to adoption and finalization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MoveOutcome {
+    Moved,
+    /// Healthy copy ran out of advance steps; left live for the next pass.
+    Deferred,
+    Refused,
+}
+
 /// What dealing with an earlier copy's obligation left the pass with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Residue {
@@ -304,6 +354,8 @@ enum Residue {
     Clear,
     /// A resumed copy moved its extent and resolved.
     Moved,
+    /// A resumed copy ran out of advance steps; left live for the next pass.
+    Deferred,
     /// The obligation stays (held, owned elsewhere, or not yet resolved).
     Blocked,
 }

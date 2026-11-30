@@ -34,9 +34,58 @@ impl PhysicalRecordSubmission {
             .upgrade()
             .map_or(ExtentCopyResidue::None, |director| director.extent_copy_residue())
     }
+
+    /// Parks or cancels a failed arena-evacuation copy without ever appending
+    /// `Kind::Cancelled` for an intent staged in a never-published arena.
+    pub(in crate::physical_runtime) fn abandon_evacuation_copy(&self) {
+        if let Some(director) = self.director.upgrade() {
+            director.abandon_evacuation_copy();
+        }
+    }
 }
 
 impl RecordPublicationDirector {
+    fn abandon_evacuation_copy(&self) {
+        let published_arenas = self.root_owner.snapshot().1.next_arena();
+        let should_cancel = {
+            let mut session = self.extent_copy.lock().unwrap_or_else(|e| e.into_inner());
+            if !session
+                .as_ref()
+                .is_some_and(|copy| copy.producer == CopyProducer::ArenaEvacuation)
+            {
+                return;
+            }
+            let slot = self
+                .copy_obligation
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let Some(obligation) = slot.as_ref() else {
+                *session = None;
+                return;
+            };
+            let state = obligation.lock().unwrap_or_else(|e| e.into_inner());
+            let staged_arena = state
+                .intent
+                .map(|(intent, _, _)| intent.destination().arena_range().arena().get());
+            match classify(
+                staged_arena,
+                state.publication_lsn.is_some() || state.published_root.is_some(),
+                published_arenas,
+            ) {
+                ExtentCopyResidue::Held => {
+                    // Drop only the live session so the unresolved claim stays
+                    // in `copy_obligation` without writing `Kind::Cancelled`.
+                    *session = None;
+                    false
+                }
+                _ => true,
+            }
+        };
+        if should_cancel {
+            let _ = self.cancel_extent_copy();
+        }
+    }
+
     fn extent_copy_residue(&self) -> ExtentCopyResidue {
         let published_arenas = self.root_owner.snapshot().1.next_arena();
         let session = self.extent_copy.lock().unwrap_or_else(|e| e.into_inner());
