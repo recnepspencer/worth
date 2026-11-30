@@ -184,7 +184,10 @@ where
     // Re-admission names the current occurrence; its program source must be
     // bound by the selected-product owner before the mutation lease retains it.
     let selected = runtime.on_product(execution, product).map_err(|cause| {
-        WorthQueryOperationAuthorizationDenial::product_selection_rejected(operation.operation(), cause)
+        WorthQueryOperationAuthorizationDenial::product_selection_rejected(
+            operation.operation(),
+            cause,
+        )
     })?;
     let product = selected.product().retained_clone();
     let principal = access.principal_entity_id;
@@ -222,6 +225,7 @@ where
         operation,
         OperationAdmission {
             scope: resolved.resource(),
+            environment_time: runtime.environment_time(&revalidated.graph_work),
             graph_work: revalidated
                 .graph_work
                 .with_actor_authentication(authentication),

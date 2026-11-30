@@ -8,7 +8,9 @@ use worth_query_host::facade::primary_graph::{
     WorthQueryInboundOccurrenceClaims, WorthQueryInboundOccurrenceVerifier,
     WorthQueryInboundVerificationDenial, WorthQueryInboundVerifierHandle, WorthQueryRuntimeClock,
 };
-use worth_query_host::facade::runtime::time::{ControlledTime, RawClockAdapter, system_time_sampler};
+use worth_query_host::facade::runtime::time::{
+    system_time_sampler, ControlledTime, RawClockAdapter,
+};
 
 pub(super) struct Owners {
     pub location: std::path::PathBuf,
@@ -81,11 +83,11 @@ impl Owners {
 pub(super) struct Effect {
     pub token: [u8; 32],
     pub correlation: worth_query_host::facade::primary_graph::ExternalEffectCorrelationIdentity,
-    payload: Vec<u8>,
-    protocol: BoundaryProtocolIdentity,
-    version: BoundaryProtocolVersion,
-    family: String,
-    source: String,
+    pub(super) payload: Vec<u8>,
+    pub(super) protocol: BoundaryProtocolIdentity,
+    pub(super) version: BoundaryProtocolVersion,
+    pub(super) family: String,
+    pub(super) source: String,
 }
 pub(super) fn emit(home: &Home, key: u64, scope: &WorthQueryRequestScope) -> Effect {
     emit_notice(home, InboundNoticeIntent(key), key, scope)

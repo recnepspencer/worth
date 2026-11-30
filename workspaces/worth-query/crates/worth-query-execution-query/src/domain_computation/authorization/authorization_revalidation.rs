@@ -1,3 +1,5 @@
+use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationPosture;
+use crate::domain_computation::authorization::fork_ceiling::GovernedCapabilityObservation;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
@@ -12,7 +14,6 @@ use worth_query_installation::facade::ApplicationSchema;
 
 use super::{
     decision_facts::WorthQueryObservedCommitBasis,
-    delegation_admission::WorthQueryCapabilityObservationSource,
 };
 use super::{
     WorthQueryApplicationCommitAuthorization, WorthQueryCapabilityCommitBasis,
@@ -311,8 +312,10 @@ where
                             sample: &sample,
                         },
                     )
-                    .observe_active_capability(
+                    .observe_governed_capability(
                         execution,
+                        self,
+                        WorthQueryCapabilityObservationPosture::Active,
                         Some(capability.grant()),
                         Some(capability.decision()),
                     )

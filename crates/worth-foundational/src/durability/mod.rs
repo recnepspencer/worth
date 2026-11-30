@@ -73,6 +73,7 @@ mod composite_attempt_association;
 pub use composite_attempt_association::{
     CompositeAttemptAssociation, CompositeAttemptAssociationOwnerMismatch,
 };
+mod environment_fork;
 mod home_identity;
 mod home_incarnation;
 mod home_incarnation_domain;
@@ -101,6 +102,10 @@ mod identity_seal {
 /// ```
 pub trait DurableIdentity: identity_seal::Sealed {}
 
+pub use environment_fork::{
+    EnvironmentIsolation, EnvironmentPosture, ForkPrincipalPolicy, OutboundDecision,
+    OutboundPosture,
+};
 pub use home_binding::{
     ApplicationHomeBinding, ApplicationHomeBindingDescriptionDenial, HomeProgramBinding,
 };

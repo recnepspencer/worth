@@ -7,6 +7,7 @@
 
 use super::validation::{denial, validate_decision_consistency};
 use crate::domain_computation::authorization::bridge_observation::lower_bridge_observation;
+use crate::domain_computation::authorization::fork_ceiling::CeilingSubject;
 use crate::domain_computation::authorization::installed_policy::{
     BridgeRuleBinding, WorthQueryInstalledAuthorizationPolicy,
 };
@@ -44,12 +45,27 @@ pub struct WorthQueryInstalledPolicySubject<'a, Schema, Scope> {
 pub struct WorthQueryInstalledPolicyDecision {
     relational: RelationalAuthorizationObservationEvidence,
     bridge: BridgeAuthorizationDecisionEvidence,
+    /// Inside a fork, whether the fork's ceiling also holds the authority.
+    within_ceiling: bool,
 }
 
 impl WorthQueryInstalledPolicyDecision {
-    /// Whether every required path holds and no prohibiting path does.
+    /// Whether every required path holds and no prohibiting path does, here
+    /// and everywhere a fork's ceiling looks.
     pub fn is_allowed(&self) -> bool {
-        self.bridge.is_allowed()
+        self.within_ceiling && self.bridge.is_allowed()
+    }
+
+    /// An allowed verdict the fork's ceiling does not reach is a refusal.
+    pub fn require_within_ceiling(
+        self,
+        subject: &str,
+    ) -> Result<Self, WorthQueryOperationAuthorizationDenial> {
+        if self.within_ceiling {
+            Ok(self)
+        } else {
+            Err(refused(AuthorizationRefusal::ForkCeiling, subject))
+        }
     }
 
     pub fn into_evidence(
@@ -121,7 +137,52 @@ where
     ) -> Result<WorthQueryInstalledPolicyDecision, WorthQueryOperationAuthorizationDenial> {
         let installed = runtime.runtime.authorization.policy(requirement)?;
         self.validate_installation(runtime, installed, requirement, scope_kind)?;
-        let relational = self.observe_relational(execution, installed, requirement, scope)?;
+        let judge = |snapshot: &SnapshotHandle, principal: EntityId| {
+            let scope = if scope == self.principal_entity_id {
+                principal
+            } else {
+                scope
+            };
+            self.evaluate(
+                execution,
+                runtime,
+                requirement,
+                (snapshot, principal, scope),
+            )
+        };
+        let mut decision = judge(&self.snapshot, self.principal_entity_id)?;
+        if !decision.is_allowed() {
+            return Ok(decision);
+        }
+        let subject = requirement.policy();
+        if let Some(ceiling) = runtime.fork_ceiling(self.relational, &self.snapshot, subject)? {
+            let kind = installed.principal_kind();
+            let reached = ceiling.require(execution, runtime, kind, subject, |snapshot, who| {
+                let principal = match who {
+                    CeilingSubject::Acting => self.principal_entity_id,
+                    CeilingSubject::Forker(forker) => forker,
+                };
+                judge(snapshot, principal).map(|decision| decision.is_allowed())
+            });
+            match reached {
+                Ok(()) => {}
+                Err(denial) if is_ceiling_refusal(&denial) => decision.within_ceiling = false,
+                Err(denial) => return Err(denial),
+            }
+        }
+        Ok(decision)
+    }
+
+    /// The installed rule at one snapshot, for one principal on one scope.
+    fn evaluate(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+        requirement: &WorthQueryInstalledAbilityRequirement,
+        site: (&SnapshotHandle, EntityId, EntityId),
+    ) -> Result<WorthQueryInstalledPolicyDecision, WorthQueryOperationAuthorizationDenial> {
+        let installed = runtime.runtime.authorization.policy(requirement)?;
+        let relational = self.observe_relational(execution, installed, requirement, site)?;
         let dependency_identity = *relational.observation_identity().bytes();
         let observation = lower_bridge_observation(installed, &relational, requirement.policy())?;
         let bridge_runtime = runtime.runtime.authorization.bridge();
@@ -138,7 +199,11 @@ where
             dependency_identity,
             requirement.policy(),
         )?;
-        Ok(WorthQueryInstalledPolicyDecision { relational, bridge })
+        Ok(WorthQueryInstalledPolicyDecision {
+            relational,
+            bridge,
+            within_ceiling: true,
+        })
     }
 
     fn validate_installation(
@@ -184,12 +249,12 @@ where
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         installed: &WorthQueryInstalledAuthorizationPolicy,
         requirement: &WorthQueryInstalledAbilityRequirement,
-        scope: EntityId,
+        (snapshot, principal, scope): (&SnapshotHandle, EntityId, EntityId),
     ) -> Result<RelationalAuthorizationObservationEvidence, WorthQueryOperationAuthorizationDenial>
     {
         let plan = RelationalAuthorizationObservationPlan::try_new(
-            self.snapshot.clone(),
-            self.principal_entity_id,
+            snapshot.clone(),
+            principal,
             scope,
             installed.principal_kind(),
             installed.scope_kind(),
@@ -210,6 +275,11 @@ where
                 )
             })
     }
+}
+
+fn is_ceiling_refusal(denial: &WorthQueryOperationAuthorizationDenial) -> bool {
+    denial.kind()
+        == WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForkCeiling)
 }
 
 fn refused(refusal: AuthorizationRefusal, subject: &str) -> WorthQueryOperationAuthorizationDenial {

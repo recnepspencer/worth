@@ -1,3 +1,5 @@
+mod projected_request;
+pub(in crate::domain_computation::primary_graph::tests::authorization) use projected_request::project_request;
 pub use std::time::Duration;
 pub use worth_execution::ExecutionAllocationPolicy as AllocationPolicy;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
@@ -222,34 +224,11 @@ pub fn request_reads(
             Default::default(),
         )
         .unwrap();
-    let (_, projection, _) = world
-        .invariant
-        .project_admitted_operation(
-            &phase_custody.phase_for_application_for_test(&world.application),
-            &admission,
-            |reader, account| {
-                reader
-                    .require_decision_field(account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"))
-                    .unwrap();
-            },
-            AllocationPolicy::SystemAllocation,
-        )
-        .unwrap()
-        .into_parts();
-    world
-        .application
-        .begin_projected_application_read_attempt(
-            &phase_custody.phase_for_application_for_test(&world.application),
-            admission,
-            projection,
-            AllocationPolicy::SystemAllocation,
-        )
-        .unwrap()
-        .complete_projected_dependencies(
-            &phase_custody.phase_for_application_for_test(&world.application),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-        .unwrap()
+    project_request(
+        &phase_custody.phase_for_application_for_test(&world.application),
+        world,
+        admission,
+    )
 }
 
 pub fn request_access(

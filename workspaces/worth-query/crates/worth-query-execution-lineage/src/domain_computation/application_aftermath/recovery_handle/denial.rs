@@ -79,6 +79,8 @@ pub enum WorthQueryRecoveryHandleDenialKind {
     AttemptAdmissionDenied(
         crate::domain_computation::primary_graph::WorthQueryExternalDispatchAttemptDenial,
     ),
+    /// The effect stays inside the environment that committed it.
+    EnvironmentIsolated(worth_foundational::facade::OutboundDecision),
     /// Canonical derivation of the dispatch event identity failed.
     CanonicalDerivationDenied,
     /// The installed runtime clock could not classify the physical attempt.
@@ -184,7 +186,7 @@ worth_query_admission::query_denial_report!(
         Self::StaleIncarnation => (Conflict, Retry(RetryHint::AfterBasisAdvance)),
         Self::UnresolvedExternalPosture => (Indeterminate),
         Self::ProvenNoEffect(_) => (ExternalEffect),
-        Self::RecoveryNotAdmitted | Self::SchemaMismatch | Self::BranchMismatch | Self::ApplicationBindingGenerationMismatch | Self::OperationMismatch | Self::GovernedInputMismatch | Self::ForeignIdempotencyRead | Self::CorrelationMismatch | Self::CompatibilityGenerationMismatch | Self::ForeignPrincipal | Self::ForeignRuntime | Self::ForeignBranchEqualOrdinal | Self::CompensationNotAdmitted | Self::ReconciliationNotAdmitted | Self::FreshAuthorityDenied | Self::DisclosureAdmissionRequired => (Authorization),
+        Self::RecoveryNotAdmitted | Self::SchemaMismatch | Self::BranchMismatch | Self::ApplicationBindingGenerationMismatch | Self::OperationMismatch | Self::GovernedInputMismatch | Self::ForeignIdempotencyRead | Self::CorrelationMismatch | Self::CompatibilityGenerationMismatch | Self::ForeignPrincipal | Self::ForeignRuntime | Self::ForeignBranchEqualOrdinal | Self::CompensationNotAdmitted | Self::ReconciliationNotAdmitted | Self::FreshAuthorityDenied | Self::DisclosureAdmissionRequired | Self::EnvironmentIsolated(_) => (Authorization),
         Self::RecoveryAlreadyMinted | Self::AlreadyTerminal | Self::AlreadyCompleted => (Conflict),
         Self::CompletionPublicationPending | Self::TerminalIndexUnavailable => (Unavailable, Retry(RetryHint::AfterBackoff)),
         Self::DurableClaimPublication | Self::RetainedMaterialUnavailable | Self::DispatchOutboxMissing | Self::TransportNotInstalled | Self::DispatchOwnerReadDenied(_) | Self::TimeObservationDenied => (Unavailable),

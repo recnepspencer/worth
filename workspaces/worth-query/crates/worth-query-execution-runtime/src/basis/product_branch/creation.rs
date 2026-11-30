@@ -11,6 +11,7 @@ use worth_runtime_world::facade::{
 
 use super::{WorthQueryProductBranch, WorthQueryProductBranches};
 mod expected_source;
+use crate::domain_computation::execution_runtime::product_world::RELATIONAL_SUFFIX;
 use crate::domain_computation::execution_runtime::product_world::{
     WorthQueryProductBranchCreationDenial, WorthQueryProductBranchCreationOutcome,
     WorthQueryProductRuntime,
@@ -24,10 +25,15 @@ pub struct WorthQueryProductBranchFork<'runtime> {
     source: ForkSource,
     intent: Option<WorthQueryProductBranchForkIntent>,
     reserved_ordinal: Option<u64>,
-    workspace_name: Option<super::WorthQueryWorkspaceBranchName>,
+    name: Option<ForkName>,
     output_lineage: Option<std::sync::Arc<dyn crate::ports::ForkLineagePort>>,
     commit_coordination: Option<&'runtime dyn crate::ports::BranchCommitCoordinationPort>,
     source_program_resolver: Option<&'runtime dyn WorthQuerySourceProgramResolver>,
+}
+
+enum ForkName {
+    Workspace(super::WorthQueryWorkspaceBranchName),
+    Environment(String),
 }
 
 pub trait WorthQuerySourceProgramResolver {
@@ -71,7 +77,7 @@ impl<'runtime> WorthQueryProductBranches<'runtime> {
             source: ForkSource::Current(source),
             intent: None,
             reserved_ordinal: None,
-            workspace_name: None,
+            name: None,
             output_lineage: None,
             commit_coordination: None,
             source_program_resolver: None,
@@ -119,7 +125,13 @@ impl<'runtime> WorthQueryProductBranchFork<'runtime> {
     /// Name the fork as a workspace gesture, so a
     /// reopened Home recognizes it from its durable World name.
     pub fn with_workspace_name(mut self, name: super::WorthQueryWorkspaceBranchName) -> Self {
-        self.workspace_name = Some(name);
+        self.name = Some(ForkName::Workspace(name));
+        self
+    }
+
+    /// Name the fork as the branch declared by its environment.
+    pub fn with_environment_name(mut self, name: String) -> Self {
+        self.name = Some(ForkName::Environment(name));
         self
     }
 
@@ -151,7 +163,7 @@ impl<'runtime> WorthQueryProductBranchFork<'runtime> {
             source,
             intent,
             reserved_ordinal,
-            workspace_name,
+            name,
             output_lineage,
             commit_coordination,
             source_program_resolver,
@@ -175,8 +187,9 @@ impl<'runtime> WorthQueryProductBranchFork<'runtime> {
             };
             // ordinal is u64: this fixed ASCII prefix, at most 20 decimal digits,
             // and the fixed component suffixes fit both native name grammars/bounds.
-            let product_name = match &workspace_name {
-                Some(name) => name.with_ordinal(ordinal),
+            let product_name = match &name {
+                Some(ForkName::Workspace(name)) => name.with_ordinal(ordinal),
+                Some(ForkName::Environment(name)) => name.clone(),
                 None => format!("query-product-{ordinal}"),
             };
             let relational = match relational {
@@ -186,7 +199,7 @@ impl<'runtime> WorthQueryProductBranchFork<'runtime> {
                 WorthQueryProductBranchComponentPosture::Fork => {
                     RelationalBranchCreationPlan::ForkExact {
                         target: worth_relational::facade::history::BranchId(format!(
-                            "{product_name}-relational"
+                            "{product_name}{RELATIONAL_SUFFIX}"
                         )),
                     }
                 }

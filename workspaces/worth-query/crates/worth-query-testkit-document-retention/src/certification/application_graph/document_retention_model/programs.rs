@@ -28,6 +28,8 @@ pub use super::workflow::{
     WorkflowInstanceStartBinding,
 };
 
+#[path = "programs/forking.rs"]
+mod forking;
 #[path = "programs/removed_assessment_supplier.rs"]
 pub mod removed_assessment_supplier;
 pub use removed_assessment_supplier::{

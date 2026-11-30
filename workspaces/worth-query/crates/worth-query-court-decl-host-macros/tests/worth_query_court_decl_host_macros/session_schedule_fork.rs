@@ -1,0 +1,79 @@
+//! A fork can read its records while its shared Signal clock stays fenced.
+use super::*;
+use worth_query_host::facade::{
+    eligibility::WorthQueryEligibilityQuestion,
+    forks::{ForkAuthorization, ForkSpec},
+    SessionScheduleDenial,
+};
+
+impl InstallableProgram for Program {
+    type Schema = Schema;
+
+    fn fork_authorization() -> Option<ForkAuthorization<Schema>> {
+        Some(ForkAuthorization::forking(
+            WorthQueryEligibilityQuestion::new(
+                Context,
+                ApplicationAbilityRef::<Schema, FireAuthorization, Rule>::from_schema_identifiers(
+                    "RunFixtureOperations",
+                    Rule::reference().name(),
+                ),
+                RuleIdentity::id(),
+                "hub".to_owned(),
+            ),
+        ))
+    }
+}
+
+#[test]
+fn a_fork_cannot_advance_the_shared_signal_clock() {
+    let clock = WorthQueryAdmissionClock::system();
+    let home =
+        worth_query_host::facade::WorthQueryApplicationHome::open_memory(config(&clock)).unwrap();
+    let production = home.local_session(owner(), &clock).unwrap();
+    let scope = production.fresh_scope();
+    let principal = production.current_principal();
+    let sandbox = production
+        .branches()
+        .fork_environment(ForkSpec::sandbox("signal"))
+        .unwrap();
+    let fork = sandbox.session(&principal, &scope).unwrap();
+    let installed = home.runtime().conditional::<Recurrence>().unwrap();
+    let handle = installed.temporal().clock_handle();
+    let graph = home.primary_graph();
+    graph
+        .with_application_advancement(&scope, |phase| {
+            let execution = phase
+                .checked_execution_request_for(graph.product_runtime())
+                .unwrap();
+            let selected = graph.on_branch(fork.branch()).select(&phase).unwrap();
+            let denial = selected
+                .conditional_clock(&execution, handle)
+                .err()
+                .expect("Signal writes require an isolated basis");
+            assert_eq!(
+                denial.kind(),
+                WorthQueryConditionalClockObservationDenialKind::SharedForkSignalBasis
+            );
+        })
+        .unwrap();
+    let attempted = WorthQueryClockCoordinate::from_nanoseconds(35);
+    let clock = installed.desktop_clock();
+    let before = clock.current_time().nanoseconds();
+    let policy = WorthQueryTemporalCatchUpPolicy::bounded(1).unwrap();
+    assert!(matches!(
+        fork.schedule()
+            .catch_up_until::<Recurrence>(attempted, policy),
+        Err(SessionScheduleDenial::ForkBranch)
+    ));
+    assert_eq!(clock.current_time().nanoseconds(), before);
+    let now = WorthQueryClockCoordinate::from_nanoseconds(10);
+    let report = production
+        .schedule()
+        .catch_up_until::<Recurrence>(now, policy)
+        .unwrap();
+    assert_eq!(
+        report.fired(),
+        1,
+        "Production still owns its first scheduled wake"
+    );
+}

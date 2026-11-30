@@ -105,6 +105,15 @@ impl<Schema, Operation, Input, Scope>
         self.core.admitted_at()
     }
 
+    pub(crate) fn application_time(
+        &self,
+    ) -> Result<
+        worth_foundational::facade::CanonicalTimestamp,
+        crate::domain_computation::runtime_time::WorthQueryRuntimeTimeDenial,
+    > {
+        self.core.application_time()
+    }
+
     #[inline]
     pub(crate) fn inherit_admitted_at(
         &mut self,

@@ -262,6 +262,39 @@ impl OutstandingDispatchOwner {
         Ok(())
     }
 
+    /// A contained effect is never sent: forget its reservation.
+    pub(super) fn release_contained(
+        &self,
+        correlation: &ExternalEffectCorrelationIdentity,
+        basis_retention: &mut super::session_commit::WorthQueryReceiptBasisRetentionStore,
+    ) {
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(commit) = entries
+            .by_correlation
+            .get(correlation)
+            .filter(|entry| entry.in_flight == 0)
+            .and_then(|entry| entry.commit)
+        else {
+            return;
+        };
+        let entry = entries
+            .by_correlation
+            .remove(correlation)
+            .expect("present contained dispatch");
+        decrement(&mut entries.counts, &entry.contract);
+        decrement(&mut entries.by_branch, &entry.incarnation);
+        let has_live_basis = entry
+            .original
+            .as_ref()
+            .is_some_and(OutstandingDispatchOriginal::has_live_basis);
+        if has_live_basis && basis_retention.has_mandatory(commit) {
+            basis_retention.release_mandatory(commit);
+        }
+    }
+
     fn release_uncommitted(&self, correlation: ExternalEffectCorrelationIdentity) {
         let mut entries = self
             .entries

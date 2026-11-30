@@ -91,11 +91,13 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         label: impl Into<String>,
         mode: PreviewMode,
     ) -> Result<WorthQueryPreviewFork<'home, Schema>, WorthQueryPreviewForkDenial> {
-        self.home().fork_preview_with_scope(
-            label,
-            mode,
-            &crate::application_home::with_default_preview_deadline(self.fresh_scope()),
-        )
+        self.home()
+            .ok_or(WorthQueryPreviewForkDenial::ForeignHome)?
+            .fork_preview_with_scope(
+                label,
+                mode,
+                &crate::application_home::with_default_preview_deadline(self.fresh_scope()),
+            )
     }
 
     /// Discard a preview of this session's Home; an owned session's call can
@@ -105,7 +107,10 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         preview: WorthQueryPreviewFork<'home, Schema>,
     ) -> Result<WorthQueryProductBranchCloseReceipt, WorthQueryPreviewDiscardFailure<'home, Schema>>
     {
-        preview.discard(self.home())
+        let Some(home) = self.home() else {
+            return Err(preview.foreign_discard());
+        };
+        preview.discard(home)
     }
 
     pub fn preview_handle<'preview>(

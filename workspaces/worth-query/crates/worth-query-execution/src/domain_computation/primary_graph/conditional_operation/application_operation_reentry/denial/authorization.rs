@@ -104,6 +104,8 @@ impl WorthQueryTemporalReentryDenial {
             | Kind::Refused(AuthorizationRefusal::GrantSelectionLimitExceeded)
             | Kind::Refused(AuthorizationRefusal::BridgeEvaluationRejected)
             | Kind::Refused(AuthorizationRefusal::InconsistentDecision)
+            | Kind::Refused(AuthorizationRefusal::ForkCeiling)
+            | Kind::Refused(AuthorizationRefusal::ConfinedPrincipal)
             | Kind::Refused(AuthorizationRefusal::PermissionDenied)) => {
                 Self::Terminal(refused(kind))
             }

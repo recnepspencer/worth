@@ -87,9 +87,9 @@ pub(super) struct WorthQueryAdmittedOperationData {
     >,
     pub(super) required_output_demand:
         Option<crate::domain_computation::primary_graph::RequiredOutputDemandContext>,
-    /// The trusted instant this operation was admitted at, read once from the
-    /// Home's runtime time source; every decision and commit invariant of the
-    /// operation observes this one reading.
+    /// The optional application-facing reading supplied by the fork.
+    pub(super) environment_time: Option<worth_foundational::facade::CanonicalTimestamp>,
+    /// The trusted Home instant used to establish admission and currentness.
     pub(super) admitted_at: Result<
         worth_foundational::facade::CanonicalTimestamp,
         crate::domain_computation::runtime_time::WorthQueryRuntimeTimeDenial,

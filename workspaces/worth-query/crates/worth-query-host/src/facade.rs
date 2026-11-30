@@ -112,6 +112,10 @@ pub use worth_query_macros::*;
 /// Store-neutral release archive codecs and untrusted package descriptors.
 pub use worth_query_package_archive::facade as packages;
 pub mod publication;
+/// Whole-Home forks and what they may reach.
+pub mod forks {
+    pub use crate::application_home::environment_fork::*;
+}
 /// Physical storage and retained frontier capabilities for a Home.
 pub mod storage {
     pub use crate::application_home::storage::*;

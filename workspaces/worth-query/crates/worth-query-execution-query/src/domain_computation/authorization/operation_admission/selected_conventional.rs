@@ -182,6 +182,7 @@ where
         operation,
         OperationAdmission {
             scope: scope.scope(),
+            environment_time: runtime.environment_time(&graph_work),
             graph_work: graph_work
                 .with_actor_authentication(principal.principal().retain_authentication()),
             authorization,

@@ -10,6 +10,7 @@ mod home_config;
 pub use home_config::WorthQueryHomeConfig;
 mod discard;
 mod dispatch_journal;
+pub(crate) mod environment_fork;
 mod failure_close;
 mod historical_cursor;
 mod inbound;

@@ -327,6 +327,8 @@ where
                 | WorthQueryPrincipalResolutionDenialKind::Refused(PrincipalRefusal::StaleInstalledSchema)
                 | WorthQueryPrincipalResolutionDenialKind::Refused(PrincipalRefusal::UnknownPrincipal)
                 | WorthQueryPrincipalResolutionDenialKind::Refused(PrincipalRefusal::DisabledPrincipal)
+                | WorthQueryPrincipalResolutionDenialKind::Refused(PrincipalRefusal::OutsideForkCeiling)
+                | WorthQueryPrincipalResolutionDenialKind::Refused(PrincipalRefusal::ConfinedPrincipal)
                 | WorthQueryPrincipalResolutionDenialKind::Refused(PrincipalRefusal::AmbiguousPrincipal)
                 | WorthQueryPrincipalResolutionDenialKind::Refused(PrincipalRefusal::MissingPrincipalTarget)
                 | WorthQueryPrincipalResolutionDenialKind::Refused(PrincipalRefusal::AmbiguousPrincipalTarget)

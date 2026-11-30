@@ -1,0 +1,173 @@
+//! A Session's entry to the forks of its Home.
+
+use worth_execution::ExecutionAllocationPolicy;
+use worth_query_declaration::facade::{
+    application_program::ApplicationProgramRevision, application_schema::ApplicationSchema,
+};
+use worth_query_execution::facade::{
+    application_home_integration::home_product_branch,
+    application_installation::WorthQueryProgramOwner as _, product::WorthQueryProductBranch,
+};
+use worth_store_application::HomeForkEntry;
+
+use super::dry_run::RosteredSuccessor;
+use super::fork::{require_forker, Fork, ForkCustody};
+use super::maintenance::ForkSettlement;
+use super::typestate::{DryRunOnly, ForkPosture, Promotable, Sandboxed};
+use super::{ForkDenial, ForkMaintenance, ForkSpec};
+use crate::program::InstallableProgram;
+use crate::session::WorthQueryHostSession;
+
+/// Fork the Session's branch, and open or maintain the Home's forks.
+pub struct SessionBranches<'call, 'home, P: InstallableProgram> {
+    session: &'call WorthQueryHostSession<'home, P::Schema, P>,
+}
+
+impl<'home, P: InstallableProgram> WorthQueryHostSession<'home, P::Schema, P> {
+    pub fn branches(&self) -> SessionBranches<'_, 'home, P> {
+        SessionBranches { session: self }
+    }
+}
+
+impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
+    /// Fork the whole Home at the Session's branch. The work does not grow with
+    /// the Home: nothing is copied until the fork writes it.
+    pub fn fork_environment<Posture: ForkPosture>(
+        &self,
+        spec: ForkSpec<Posture>,
+    ) -> Result<Fork<P, Posture, Promotable>, ForkDenial> {
+        super::creation::fork_environment(self.session, spec)
+    }
+
+    /// Open a fork the Session's principal created. Its recorded posture and
+    /// what may become of it never change.
+    pub fn open_fork<Posture: ForkPosture>(
+        &self,
+        name: &str,
+    ) -> Result<Fork<P, Posture, Promotable>, ForkDenial> {
+        let (entry, ()) = self.admit(name, |settlement, entry| {
+            if entry.manifest.isolation.posture() != Posture::POSTURE {
+                return Err(ForkDenial::PostureMismatch);
+            }
+            let selected = settlement.selected_program(&entry)?;
+            let Some(target) = entry.dry_run_target else {
+                return (selected == *self.session.home.runtime().owned_revision())
+                    .then_some(())
+                    .ok_or(ForkDenial::MigrationUnsettled);
+            };
+            if *selected.as_bytes() == target {
+                return Err(ForkDenial::DryRunOnly);
+            }
+            if selected != *self.session.home.runtime().owned_revision() {
+                return Err(ForkDenial::MigrationUnsettled);
+            }
+            // The run stopped before its one publication, so it never happened.
+            let catalog = settlement.environments.catalog();
+            Ok(catalog.void_dry_run(settlement.execution, entry.id)?)
+        })?;
+        let custody = ForkCustody::of(&self.session.home, entry)?;
+        Ok(Fork::from_parts(
+            self.session.home.runtime().clone(),
+            custody,
+        ))
+    }
+
+    /// Open a fork on which a dry run to `Next` happened.
+    pub fn open_dry_run<Next>(
+        &self,
+        name: &str,
+    ) -> Result<Fork<Next, Sandboxed, DryRunOnly>, ForkDenial>
+    where
+        P: InstallableProgram<Schema: Send + Sync> + Send + Sync + 'static,
+        Next: RosteredSuccessor<P>,
+    {
+        let (entry, view) = self.admit(name, |settlement, entry| {
+            let view = self
+                .session
+                .home
+                .runtime()
+                .rostered_view::<Next>()
+                .ok_or(ForkDenial::ProgramNotRostered)?;
+            let target = *view.installed_program().revision();
+            let ran = entry.dry_run_target == Some(*target.as_bytes())
+                && settlement.selected_program(&entry)? == target;
+            ran.then_some(view).ok_or(ForkDenial::NotDryRun)
+        })?;
+        let custody = ForkCustody::of(&self.session.home, entry)?;
+        Ok(Fork::from_parts(view, custody))
+    }
+
+    /// End the leases that are over and release the forks that have drained.
+    pub fn maintain_forks(&self) -> Result<ForkMaintenance, ForkDenial> {
+        self.settled(|settlement| settlement.maintain())
+    }
+
+    /// An open fork of the Session's principal, checked by `check`.
+    fn admit<T>(
+        &self,
+        name: &str,
+        check: impl FnOnce(&ForkSettlement<'_, P::Schema>, HomeForkEntry) -> Result<T, ForkDenial>,
+    ) -> Result<(HomeForkEntry, T), ForkDenial> {
+        let principal = self.session.call_principal().into_owned();
+        self.settled(|settlement| {
+            settlement.settle_interrupted()?;
+            let catalog = settlement.environments.catalog();
+            let entry = catalog.named(name)?.ok_or(ForkDenial::NotFound)?;
+            require_forker(&entry.manifest, &principal)?;
+            super::maintenance::require_active_lease(
+                settlement.graph,
+                &catalog.retention()?,
+                &entry,
+            )?;
+            let id = entry.id;
+            let admitted = check(settlement, entry)?;
+            Ok((catalog.entry(id)?, admitted))
+        })
+    }
+
+    fn settled<T>(
+        &self,
+        body: impl FnOnce(&ForkSettlement<'_, P::Schema>) -> Result<T, ForkDenial>,
+    ) -> Result<T, ForkDenial> {
+        let session = self.session;
+        let scope = session.fresh_scope();
+        let lease = session.open_lease(&scope)?;
+        let graph = session.home.graph_runtime();
+        graph.with_funded_application_completion(
+            &scope,
+            ExecutionAllocationPolicy::Execution(&lease),
+            |phase| {
+                let execution = phase.checked_execution_request_for(graph.product_runtime())?;
+                body(&ForkSettlement::enter(
+                    session.home.environments(),
+                    graph,
+                    &phase,
+                    &execution,
+                ))
+            },
+        )?
+    }
+}
+
+impl<S: ApplicationSchema> ForkSettlement<'_, S> {
+    /// The program the fork's branch runs now.
+    pub(super) fn selected_program(
+        &self,
+        entry: &HomeForkEntry,
+    ) -> Result<ApplicationProgramRevision, ForkDenial> {
+        let branch: WorthQueryProductBranch = self
+            .environments
+            .working_branch(entry)
+            .map(home_product_branch)
+            .ok_or(ForkDenial::ForkExpired)?;
+        let selected = self
+            .graph
+            .on_branch(branch)
+            .select(self.phase)
+            .map_err(ForkDenial::BranchSelection)?;
+        selected
+            .inspect_selected_program()
+            .map(|program| *program.revision())
+            .map_err(ForkDenial::SelectedProgram)
+    }
+}

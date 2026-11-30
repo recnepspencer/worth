@@ -53,6 +53,16 @@ mod domain_computation_primary_graph_application_attempt_provider_execution_exte
         Schema: ApplicationSchema,
     {
         #[doc(hidden)]
+        pub fn require_environment_dispatch_for_test(
+            &self,
+            acting: &worth_relational::facade::history::BranchId,
+            committed: &crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxObservation,
+        ) -> Result<(), WorthQueryExternalDispatchPreparationDenial> {
+            self.inner
+                .require_environment_dispatch_for_test(acting, committed)
+        }
+
+        #[doc(hidden)]
         pub fn perform_committed_external_dispatch_for_test(
             &self,
             execution: &worth_execution::ExecutionRequest<'_, '_>,

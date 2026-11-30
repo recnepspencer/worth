@@ -63,9 +63,9 @@ pub(super) fn verify_and_hash_signal(
 /// Cryptographically verify and hash every entry across all non-Relational
 /// Application journals (`signal.definitions`, `signal.advances`,
 /// `world.branches`, `world.custody`, `world.occurrences`, `home.transitions`,
-/// `query.*`). Fails closed (`None`) if any journal is unreadable, any
+/// `home.forks`, `query.*`). Fails closed (`None`) if any journal is unreadable, any
 /// uncovered Signal/World frame fails verification, or any `world.occurrences` /
-/// `home.transitions` / `query.*` entry exists.
+/// `home.transitions` / `home.forks` / `query.*` entry exists.
 pub(crate) fn verify_application_journals(
     serving: &ServingPhysicalRuntime,
     checkpoint: Option<&CheckpointDigestSummary>,
@@ -76,6 +76,7 @@ pub(crate) fn verify_application_journals(
         "query.obligations",
         "query.dispatch",
         "query.corrections",
+        "home.forks",
     ] {
         let name = OrderedJournalName::new(empty_name).ok()?;
         if serving.ordered_journal(name).ok()?.head().ok()?.is_some() {

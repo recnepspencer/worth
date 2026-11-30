@@ -44,17 +44,16 @@ pub use crate::historical_cursor::{
 pub use crate::home_context::{
     AdmittedApplicationHome, ReadmittedApplicationHome, RecoveredPhysicalHome,
 };
+pub use crate::home_forks::{
+    HomeForkCatalog, HomeForkDenial, HomeForkEntry, HomeForkForker, HomeForkId, HomeForkManifest,
+    HomeForkPhase, HomeForkRetention,
+};
 pub use crate::home_request::ApplicationHomeRequest;
 #[cfg(feature = "certification-test-authority")]
 pub use crate::home_retention::certification_set_m4_omit_product_map_root;
 pub use crate::home_retention::{
     volatile::VolatileHomeRetention, ApplicationFrontierRetentionDenial, DurableHomeRetention,
-};
-pub use crate::storage::{
-    ApplicationHomeReclaimStopped, ApplicationHomeScrub, ApplicationHomeScrubDenial,
-    ApplicationHomeStorage, BlobFacadeDenial, ManagedPhysicalIntegrityScrubProgress,
-    ManagedPhysicalIntegrityScrubRequest, PhysicalBlobFacade, PhysicalReclaimBudget,
-    PhysicalReclaimPass,
+    HomeFrontierLoan,
 };
 #[cfg(feature = "certification-test-authority")]
 pub use crate::open::physical_admission::ApplicationHomeCertificationProfile;
@@ -89,6 +88,12 @@ pub use crate::relational_preparation::{
     RelationalAttachmentRefused, RelationalHomeOpenRefused, RelationalHomeReadmissionRefused,
     UnrecoveredApplicationHome, UnrecoveredApplicationHomeCloseRefused,
     UnsharedApplicationHomeCloseRefused, UnsharedReadmittedApplicationHome,
+};
+pub use crate::storage::{
+    ApplicationHomeReclaimStopped, ApplicationHomeScrub, ApplicationHomeScrubDenial,
+    ApplicationHomeStorage, BlobFacadeDenial, ManagedPhysicalIntegrityScrubProgress,
+    ManagedPhysicalIntegrityScrubRequest, PhysicalBlobFacade, PhysicalReclaimBudget,
+    PhysicalReclaimPass,
 };
 pub use crate::world_section::{
     readmit_query_world, readmit_world, ApplicationHomeOwnerAdmissionRefused,

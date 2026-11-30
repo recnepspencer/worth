@@ -40,6 +40,7 @@ pub(super) fn every_kind() -> Vec<(Kind, Denial, Next)> {
         | Kind::TransportNotInstalled
         | Kind::DispatchOwnerReadDenied(_)
         | Kind::AttemptAdmissionDenied(_)
+        | Kind::EnvironmentIsolated(_)
         | Kind::CanonicalDerivationDenied
         | Kind::TimeObservationDenied
         | Kind::CompensationNotAdmitted
@@ -75,6 +76,7 @@ pub(super) fn every_kind() -> Vec<(Kind, Denial, Next)> {
         (Kind::CompensationNotAdmitted, refused),
         (Kind::ReconciliationNotAdmitted, refused),
         (Kind::ForeignPrincipal, refused),
+        (Kind::EnvironmentIsolated(worth_foundational::facade::OutboundDecision::Capture), refused),
         (Kind::RecoveryAlreadyMinted, moved_on),
         (Kind::StaleIncarnation, moved_on),
         (Kind::AlreadyTerminal, moved_on),

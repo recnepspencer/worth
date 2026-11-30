@@ -79,7 +79,8 @@ where
         {
             Ok(Some(terminal)) => {
                 if !terminal.matches_effect(operation, claims)
-                    || !terminal.matches_completion_operation(installed.contract.completion_operation())
+                    || !terminal
+                        .matches_completion_operation(installed.contract.completion_operation())
                 {
                     return Err(authenticated_owner_conflict(
                         Denial::CorrelationAlreadyOwned,
@@ -116,6 +117,8 @@ where
         let owner = self
             .observe_committed_dispatch_outbox_for_correlation(execution, &correlation)
             .map_err(map_owner_read)?;
+        self.require_dispatched_environment(&owner)
+            .map_err(Denial::EnvironmentIsolated)?;
         installed
             .cost
             .selected_outbox_records

@@ -50,7 +50,13 @@ where
             query
         })
         .map(|query| {
+            let environments =
+                crate::application_home::environment_fork::EnvironmentForks::of_memory(
+                    &query,
+                    retention.volatile(),
+                );
             WorthQueryApplicationHome::from_inner(HomeInner {
+                environments,
                 query,
                 directory: None,
                 checkpoint_limits: request.checkpoint_limits,

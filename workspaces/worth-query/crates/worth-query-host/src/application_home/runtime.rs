@@ -82,6 +82,9 @@ pub struct HomeInner<Schema, Program> {
     pub(crate) owned: std::sync::Arc<super::owned_holds::OwnedRuntimeHolds>,
     /// Commit callbacks of this Home and their notifier.
     pub(crate) commit_watch: std::sync::Arc<crate::background::commit_watch::CommitWatchRegistry>,
+    /// The forks of this Home, which govern its branches.
+    pub(crate) environments:
+        std::sync::Arc<crate::application_home::environment_fork::EnvironmentForks>,
     /// Shared Home-owned durable retained-basis cursor store (Directory Homes).
     pub(super) durable_historical_bases:
         OnceLock<worth_store_application::DurableHistoricalBasisStore>,

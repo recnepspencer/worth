@@ -40,6 +40,8 @@ pub enum SessionScheduleDenial {
     AuthenticationExpired,
     ForeignPrincipal,
     TemporalBindingNotInstalled,
+    /// The clock is the Home's. A fork advances only its own.
+    ForkBranch,
     CatchUp(WorthQueryTemporalCatchUpDenial),
 }
 
@@ -52,6 +54,7 @@ worth_query_admission::query_denial_report!(
         Self::AuthenticationExpired => (Authorization, Retry(RetryHint::WithFreshAuthority)),
         Self::ForeignPrincipal => (Authorization),
         Self::TemporalBindingNotInstalled => (NotFound),
+        Self::ForkBranch => (Authorization),
         Self::CatchUp(cause) => (from cause),
     }
 );
@@ -90,7 +93,8 @@ impl<Schema: ApplicationSchema, Program> SessionSchedule<'_, '_, Schema, Program
             .map_err(SessionScheduleDenial::Execution)?
     }
 
-    /// Advances the Home-wide desktop clock for `Binding` to `now`. Due
+    /// Advances the Home-wide desktop clock for `Binding` to `now`, which a
+    /// Session in a fork may not. Due
     /// occurrences fire on `session.branch()` under the Session's execution
     /// policy, deadline, and cancellation token. The Session must have a
     /// current sign-in proof for this Home. The installed rule admits its
@@ -127,7 +131,12 @@ impl<Schema: ApplicationSchema, Program> SessionSchedule<'_, '_, Schema, Program
             &ExecutionRequest::leased(&lease),
             policy,
         )
-        .map_err(SessionScheduleDenial::CatchUp)
+        .map_err(|cause| match cause {
+            WorthQueryTemporalCatchUpDenial::SharedForkSignalBasis => {
+                SessionScheduleDenial::ForkBranch
+            }
+            cause => SessionScheduleDenial::CatchUp(cause),
+        })
     }
 
     fn validate_session(

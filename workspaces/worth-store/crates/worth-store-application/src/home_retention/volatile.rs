@@ -36,6 +36,14 @@ impl VolatileHomeRetention {
         }
     }
 
+    pub(super) fn hold_loan(&self, pin: PinId) -> Result<(), RetentionPortDenial> {
+        self.table.loan(root_pin(pin)).map(drop).map_err(denial)
+    }
+
+    pub(super) fn release_loan(&self, pin: PinId) {
+        self.table.release_loan(root_pin(pin));
+    }
+
     /// Whether any live pin protects the frontier with this sequence.
     pub fn protects_frontier(&self, frontier_sequence: u64) -> bool {
         self.table.protects_root(frontier_sequence)

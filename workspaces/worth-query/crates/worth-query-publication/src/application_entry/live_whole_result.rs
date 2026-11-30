@@ -305,7 +305,11 @@ where
         {
             Ok(selected) => selected,
             Err(Selection::Stopped(stop)) => return Ok(self.lease.end_with_read_stop(stop)),
-            Err(cause @ (Selection::Refused(_) | Selection::BridgeBasis(_) | Selection::Activation(_))) => {
+            Err(
+                cause @ (Selection::Refused(_)
+                | Selection::BridgeBasis(_)
+                | Selection::Activation(_)),
+            ) => {
                 return Err(WorthQueryApplicationLiveNextDenial::ProductSelection(cause));
             }
         };
@@ -326,6 +330,8 @@ where
                     | PrincipalRefusal::StaleInstalledSchema
                     | PrincipalRefusal::UnknownPrincipal
                     | PrincipalRefusal::DisabledPrincipal
+                    | PrincipalRefusal::OutsideForkCeiling
+                    | PrincipalRefusal::ConfinedPrincipal
                     | PrincipalRefusal::AmbiguousPrincipal
                     | PrincipalRefusal::MissingPrincipalTarget
                     | PrincipalRefusal::AmbiguousPrincipalTarget

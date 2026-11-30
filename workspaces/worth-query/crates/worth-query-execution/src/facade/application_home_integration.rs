@@ -50,6 +50,14 @@ pub use crate::domain_computation::primary_graph::application_runtime::{
     WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial,
 };
 
+pub use crate::domain_computation::execution_runtime::product_world::{
+    EnvironmentGovernance, GovernedEnvironment,
+};
+pub use crate::domain_computation::primary_graph::home_environments::{
+    create_environment_branch, home_branch_observation, home_branch_outbound_effects,
+    home_product_branch, install_home_environments, WorthQueryBranchOutboundEffect,
+    WorthQueryEnvironmentBranchDenial,
+};
 pub use crate::domain_computation::primary_graph::home_world_management::{
     fork_home_retained_branch, home_world_ports, WorthQueryRetainedBranchForkDenial,
 };

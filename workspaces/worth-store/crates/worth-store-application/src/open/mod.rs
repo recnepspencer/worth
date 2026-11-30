@@ -208,7 +208,14 @@ pub fn admit_home(
             descriptor.identity,
             descriptor.incarnation,
         ));
+        let forks = Arc::new(crate::home_forks::HomeForkCatalog::directory(
+            &recovered.serving,
+            descriptor.identity,
+            descriptor.incarnation,
+            *descriptor.binding.selected().revision().bytes(),
+        ));
         let mut context = HomeContext {
+            forks,
             query_corrections,
             query_obligations,
             query_dispatch,

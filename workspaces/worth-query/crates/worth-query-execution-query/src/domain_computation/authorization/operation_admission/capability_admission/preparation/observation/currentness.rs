@@ -1,4 +1,6 @@
 //! Exact-snapshot currentness observation for one prepared capability admission.
+use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationPosture;
+use crate::domain_computation::authorization::fork_ceiling::GovernedCapabilityObservation;
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
@@ -14,7 +16,6 @@ use worth_query_installation::facade::{ApplicationScalarValueBinding, Applicatio
 use super::request_resolution::resolve_capability_request;
 use super::{ObservedCapabilityAdmission, ObservedSeal, WorthQueryResolvedCapabilityRequest};
 use crate::domain_computation::authorization::capability_observation::WorthQueryObservedCapabilityDecision;
-use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationSource;
 use crate::domain_computation::authorization::retained_capability_request::WorthQueryRetainedCapabilityRequest;
 use crate::domain_computation::authorization::{
     WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
@@ -170,9 +171,12 @@ where
                 &snapshot,
                 WorthQueryPrincipalResolutionMode::Ordinary,
             )
-            .map_err(|cause| WorthQueryOperationAuthorizationDenial::capability_resolution_rejected(
-                prepared.capability().contract().name(), cause,
-            ))?;
+            .map_err(|cause| {
+                WorthQueryOperationAuthorizationDenial::capability_resolution_rejected(
+                    prepared.capability().contract().name(),
+                    cause,
+                )
+            })?;
         let resolved = resolve_capability_request(
             execution,
             &truth,
@@ -238,13 +242,16 @@ where
                 request: &revalidation,
                 sample: prepared.sample(),
             });
-        let observed = observation.observe_active_capability(
+        let observed = observation.observe_governed_capability(
             execution,
+            prepared.runtime(),
+            WorthQueryCapabilityObservationPosture::Active,
             None,
             prepared
                 .approved()
                 .map(WorthQueryApprovedElevation::support_decision),
         )?;
+
         Ok(RelationalCapabilityObservation {
             resolved,
             revalidation,
@@ -274,9 +281,12 @@ where
     let expected = WorthQueryExternalPrincipalIdentityBinding::encode(
         prepared.principal().external_identity(),
     )
-    .map_err(|cause| WorthQueryOperationAuthorizationDenial::principal_encoding_rejected(
-        prepared.principal().binding(), cause,
-    ))?;
+    .map_err(|cause| {
+        WorthQueryOperationAuthorizationDenial::principal_encoding_rejected(
+            prepared.principal().binding(),
+            cause,
+        )
+    })?;
     validate_freshness_at_snapshot(
         execution,
         relational,

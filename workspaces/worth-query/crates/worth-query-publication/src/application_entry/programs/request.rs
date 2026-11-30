@@ -14,6 +14,7 @@ pub struct WorthQueryApplicationProgramsRequest<'application, 'principal, 'scope
     pub(super) application: &'application worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     pub(super) principal: &'principal WorthQueryAuthenticatedExternalPrincipal<Schema>,
     pub(super) scope: &'scope WorthQueryRequestScope,
+    adoption_allowed: bool,
     pub(super) branch: worth_query_execution::facade::product::WorthQueryProductBranch,
 }
 
@@ -25,6 +26,7 @@ pub enum WorthQueryApplicationProgramAdoptionRecoveryFailure {
             worth_query_execution::facade::primary_graph::WorthQueryProductBranchAdmissionDenial,
         recovery: worth_query_execution::facade::primary_graph::WorthQueryBranchAdoptionRecovery,
     },
+    DryRunRequired(worth_query_execution::facade::primary_graph::WorthQueryBranchAdoptionRecovery),
     Recovery(worth_query_execution::facade::primary_graph::WorthQueryBranchAdoptionRecoveryFailure),
 }
 
@@ -49,6 +51,7 @@ impl WorthQueryApplicationProgramAdoptionRecoveryFailure {
     ) -> worth_query_execution::facade::primary_graph::WorthQueryBranchAdoptionRecovery {
         match self {
             Self::ProductSelection { recovery, .. } => recovery,
+            Self::DryRunRequired(recovery) => recovery,
             Self::Recovery(failure) => failure.into_recovery(),
         }
     }
@@ -70,7 +73,15 @@ where
             principal,
             scope,
             branch,
+            adoption_allowed: true,
         }
+    }
+
+    /// Retain inspection and comparison on a branch whose adoption has its
+    /// own lifecycle owner.
+    pub fn without_adoption(mut self) -> Self {
+        self.adoption_allowed = false;
+        self
     }
 
     pub fn compare(
@@ -136,6 +147,9 @@ where
         >,
         WorthQueryApplicationProgramAdoptionPreparationDenial,
     > {
+        if !self.adoption_allowed {
+            return Err(WorthQueryApplicationProgramAdoptionPreparationDenial::DryRunRequired);
+        }
         self.admit_adoption_request(requirements.target())?;
         Ok(WorthQueryApplicationProgramAdoptionRequest {
             programs: self,
@@ -161,6 +175,12 @@ where
         prepared: worth_query_execution::facade::primary_graph::WorthQueryPreparedBranchAdoption,
     ) -> worth_query_execution::facade::primary_graph::WorthQueryBranchAdoptionPublicationOutcome
     {
+        if !self.adoption_allowed {
+            return worth_query_execution::facade::primary_graph::WorthQueryBranchAdoptionPublicationOutcome::AuthorizationDenied {
+                cause: worth_query_execution::facade::primary_graph::WorthQueryProgramAdoptionAuthorizationDenial::DryRunRequired,
+                prepared,
+            };
+        }
         if self.branch != prepared.branch() {
             return worth_query_execution::facade::primary_graph::WorthQueryBranchAdoptionPublicationOutcome::AuthorizationDenied {
                 cause: worth_query_execution::facade::primary_graph::WorthQueryProgramAdoptionAuthorizationDenial::ForeignBranch { expected: prepared.branch(), requested: self.branch }, prepared,
@@ -207,6 +227,11 @@ where
         worth_query_execution::facade::primary_graph::WorthQueryBranchAdoptionRecoveryOutcome,
         WorthQueryApplicationProgramAdoptionRecoveryFailure,
     > {
+        if !self.adoption_allowed {
+            return Err(
+                WorthQueryApplicationProgramAdoptionRecoveryFailure::DryRunRequired(recovery),
+            );
+        }
         match self.application.integration_recover_branch_adoption(
             self.branch,
             recovery,

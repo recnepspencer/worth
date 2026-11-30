@@ -1,5 +1,7 @@
 //! Atomic elevation upper-bound and current-support observation.
 
+use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationPosture;
+use crate::domain_computation::authorization::fork_ceiling::GovernedCapabilityObservation;
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use std::sync::Arc;
 
@@ -8,7 +10,6 @@ use worth_query_installation::facade::ApplicationSchema;
 
 use super::WorthQueryExactCapabilityObservation;
 use crate::domain_computation::authorization::capability_registry::WorthQueryInstalledCapabilityPlan;
-use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationSource;
 use crate::domain_computation::authorization::elevation_progression::{
     WorthQueryCurrentElevationSupport, WorthQueryElevationUpperBound,
     WorthQueryObservedElevationSupport,
@@ -83,8 +84,13 @@ where
             &target,
         );
         let observation = self.bind_capability_observation(installed, &retained, sample)?;
-        let observed =
-            observation.observe_upper_bound_capability(execution, grant.entity_id(), None)?;
+        let observed = observation.observe_governed_capability(
+            execution,
+            self.runtime,
+            WorthQueryCapabilityObservationPosture::UpperBound,
+            Some(grant.entity_id()),
+            None,
+        )?;
         let (decision, expiry) = observed
             .into_refresh_for_grant(grant.entity_id())
             .map_err(|()| rejected(installed))?;
@@ -134,9 +140,11 @@ where
         }
         let observation =
             self.bind_capability_observation(installed, supporting.request(), &sample)?;
-        let observed = observation.observe_upper_bound_capability(
+        let observed = observation.observe_governed_capability(
             execution,
-            supporting.grant(),
+            self.runtime,
+            WorthQueryCapabilityObservationPosture::UpperBound,
+            Some(supporting.grant()),
             Some(expected),
         )?;
         Ok(WorthQueryCurrentElevationSupport::new(sample, observed))

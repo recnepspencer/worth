@@ -19,6 +19,8 @@ impl WorthQueryOperationAuthorizationRefusalKind {
             }
             Self::StalePrincipal => describe!(@code "query.authorization.stale-principal"),
             Self::StaleScope => describe!(@code "query.authorization.stale-scope"),
+            Self::ForkCeiling => describe!(@code "query.authorization.fork-ceiling"),
+            Self::ConfinedPrincipal => describe!(@code "query.authorization.confined-principal"),
             Self::MutationPreconditionRejected => {
                 describe!(@code "query.authorization.mutation-precondition-rejected")
             }
