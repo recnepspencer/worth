@@ -48,6 +48,8 @@ fn principal_revoked(kind: Principal) -> bool {
         kind,
         Principal::Refused(
             PrincipalRefusal::DisabledPrincipal
+                | PrincipalRefusal::OutsideForkCeiling
+                | PrincipalRefusal::ConfinedPrincipal
                 | PrincipalRefusal::UnknownPrincipal
                 | PrincipalRefusal::StalePrincipalProof
         )
@@ -68,6 +70,7 @@ fn authorization_revoked(kind: Authorization) -> bool {
         Authorization::Refused(
             AuthorizationRefusal::StalePrincipal
                 | AuthorizationRefusal::StaleScope
+                | AuthorizationRefusal::ForkCeiling
                 | AuthorizationRefusal::CapabilityGrantMissing
                 | AuthorizationRefusal::CapabilityExpired
                 | AuthorizationRefusal::ElevationInactive

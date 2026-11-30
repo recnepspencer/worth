@@ -23,7 +23,13 @@ impl<'home, Schema: ApplicationSchema, Program> HomeBranches<'home, Schema, Prog
         principal: &'principal WorthQueryAuthenticatedExternalPrincipal<Schema>,
         scope: &'scope WorthQueryRequestScope,
     ) -> WorthQueryApplicationProgramsRequest<'home, 'principal, 'scope, Schema> {
-        self.home.graph_runtime().request(principal, scope).on_branch(branch).programs()
+        let graph = self.home.graph_runtime();
+        let programs = graph.request(principal, scope).on_branch(branch).programs();
+        if self.home.environments.governs(graph, branch) {
+            programs.without_adoption()
+        } else {
+            programs
+        }
     }
 
     /// Publish the prepared program on its original branch. Publication
@@ -34,6 +40,7 @@ impl<'home, Schema: ApplicationSchema, Program> HomeBranches<'home, Schema, Prog
         scope: &WorthQueryRequestScope,
         prepared: WorthQueryPreparedBranchAdoption,
     ) -> WorthQueryBranchAdoptionPublicationOutcome {
-        self.programs(prepared.branch(), principal, scope).publish(prepared)
+        self.programs(prepared.branch(), principal, scope)
+            .publish(prepared)
     }
 }

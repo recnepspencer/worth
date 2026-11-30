@@ -6,6 +6,8 @@
 //! them have passed, so a refused asker learns nothing about which scopes
 //! exist. One trusted time sample serves every verdict of one question.
 
+use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationPosture;
+use crate::domain_computation::authorization::fork_ceiling::GovernedCapabilityObservation;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequestProjection;
 use worth_query_declaration::facade::application_schema::{
     ApplicationBindingContext, ApplicationSchema,
@@ -23,7 +25,6 @@ use super::super::WorthQueryAbilityEligibilityDenial as Denial;
 use super::source::FactFreeCapabilityObservation;
 use super::WorthQueryCapabilityEligibility as Verdict;
 use crate::domain_computation::authorization::capability_registry::WorthQueryInstalledCapabilityPlan;
-use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationSource as _;
 use crate::domain_computation::authorization::operation_admission::capability_admission::preparation::observation::request_resolution::{
     resolve_capability_request, resolve_capability_scope, WorthQueryResolvedCapabilityRequest,
 };
@@ -138,7 +139,12 @@ where
                             &snapshot,
                             WorthQueryPrincipalResolutionMode::Ordinary,
                         )
-                        .map_err(|cause| WorthQueryOperationAuthorizationDenial::capability_resolution_rejected(self.name(), cause))?;
+                        .map_err(|cause| {
+                            WorthQueryOperationAuthorizationDenial::capability_resolution_rejected(
+                                self.name(),
+                                cause,
+                            )
+                        })?;
                     resolve(&truth)
                 },
             )
@@ -256,7 +262,13 @@ impl<Schema: ApplicationSchema> CapabilityVerdictSite<'_, Schema> {
                     request,
                     sample: self.sample,
                 }
-                .observe_active_capability(self.execution, None, None)
+                .observe_governed_capability(
+                    self.execution,
+                    self.runtime,
+                    WorthQueryCapabilityObservationPosture::Active,
+                    None,
+                    None,
+                )
                 // The decision is read for its outcome and dropped here.
                 .map(drop)
             },

@@ -50,11 +50,11 @@ mod capability_eligibility;
 mod change_stream;
 mod collection;
 pub use collection::SessionCollection;
-mod compute;
+pub(crate) mod compute;
 pub(crate) mod connectivity;
 mod domain_refusal;
 mod eligibility;
-pub use compute::{SessionCompute, WorthQueryDryRunReceipt};
+mod environment;
 mod execution;
 pub(crate) mod feature_refresh;
 mod historical_snapshot;
@@ -64,7 +64,9 @@ mod keyed_refusal;
 pub use index_fold::SessionIndex;
 pub(crate) mod lease;
 mod live;
-pub use live::SessionLive;
+pub use live::{
+    SessionLive, SessionLiveCause, SessionLiveClock, SessionLiveClockDenial, SessionLiveObservation,
+};
 mod live_governed;
 mod live_open;
 mod live_slot;
@@ -97,7 +99,10 @@ mod work_ledger;
 pub use work_ledger::{OperationWorkLedger, SessionWorkLedger};
 mod gesture;
 mod workflow;
-pub use gesture::{OwnedWorkspaceGesture, WorkspaceGestureAdoptDenial, WorkspaceHeadReceipt};
+pub use gesture::{
+    OwnedPreviewSubscription, OwnedWorkspaceGesture, WorkspaceGestureAdoptDenial,
+    WorkspaceHeadReceipt,
+};
 pub use workflow::SessionWorkflows;
 pub(crate) mod workspace;
 pub use auto_key::WorthQueryAutoIdempotencyKey;
@@ -202,35 +207,22 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         &'home self,
         principal: impl Borrow<WorthQueryAuthenticatedExternalPrincipal<Schema>>,
     ) -> WorthQueryHostSession<'home, Schema, Program> {
-        let principal = principal.borrow().clone();
-        let clock = principal.clock().clone();
         let policy =
             lease::default_session_policy(self.graph_runtime().installed_execution_policy());
         WorthQueryHostSession {
             home: SessionHome::of_home(self),
-            settings: SessionSettings {
-                principal,
-                renewal: None,
-                branch: self.active_branch(),
-                follows_workspace: true,
-                clock,
+            settings: SessionSettings::new(
+                principal.borrow().clone(),
+                self.active_branch(),
                 policy,
-                deadline: None,
-                cancellation: None,
-                live_buffer_capacity: DEFAULT_LIVE_BUFFER_CAPACITY,
-                live_maximum_results: None,
-                live_delivery: None,
-                live_wake: None,
-                query_result_limit: None,
-                work_ledger: None,
-            },
+            ),
         }
     }
 }
 
 impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Schema, Program> {
     /// The Home this session borrows, or an owned session lends for one call.
-    pub(crate) const fn home(&self) -> &'home WorthQueryApplicationHome<Schema, Program> {
+    pub(crate) const fn home(&self) -> Option<&'home WorthQueryApplicationHome<Schema, Program>> {
         self.home.home()
     }
 

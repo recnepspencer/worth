@@ -7,6 +7,7 @@
 //! is not authority: acting still admits the actor freshly.
 
 mod capability;
+pub(in crate::domain_computation::authorization) use capability::FactFreeCapabilityObservation;
 mod inventory;
 mod observation;
 mod prepared;

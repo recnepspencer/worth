@@ -14,12 +14,13 @@ use crate::contracts::aggregate_identity::transition::group::state_view::{
     AggregateGroupHeader, AggregateGroupMembership, AggregateGroupStateView,
 };
 use crate::contracts::storage::data::storage_unavailable::RelationalStorageUnavailableCause as Cause;
-use crate::lineage::naming_pages::tables::scoped_prefix;
+use crate::lineage::naming_pages::tables::{scoped_prefix, GROUP_LIVE};
 use crate::lineage::tiered::NamingReadScope;
 
-use super::branch_state::{BranchGroupState, SchemeGroups};
+use super::branch_state::BranchGroupState;
 use super::denial::GroupStateDenial;
 use super::group_rows::{GroupMemberKey, GroupOwnerRow, ROLES};
+use super::scheme_groups::SchemeGroups;
 use super::CommittedGroupTransition;
 
 /// A branch's group state as one read boundary sees it.
@@ -46,7 +47,7 @@ impl BranchGroupState {
 impl<'s> GroupStateRead<'s> {
     pub fn scheme(&self, scheme_id: &str) -> Option<SchemeGroupsRead<'s>> {
         self.scope.admit_fault(1, 0).ok()?;
-        let groups = self.state.schemes.get(scheme_id)?;
+        let groups = self.state.scheme(scheme_id)?;
         Some(SchemeGroupsRead {
             groups,
             scope: self.scope,
@@ -58,6 +59,7 @@ impl<'s> GroupStateRead<'s> {
         self.state
             .schemes
             .iter()
+            .filter(|(_, groups)| groups.born.is_some())
             .take_while(move |_| scope.admit_fault(1, 0).is_ok())
             .map(move |(id, groups)| (id.as_str(), SchemeGroupsRead { groups, scope }))
     }
@@ -127,16 +129,16 @@ impl<'s> SchemeGroupsRead<'s> {
     /// Complexity: O(live groups and members of the scheme).
     pub fn live(&self) -> Vec<AggregatePriorGroup> {
         let mut headers = Vec::new();
-        let prefix = scoped_prefix(self.groups.live.table(), &self.groups.id);
+        let prefix = scoped_prefix(GROUP_LIVE, &self.groups.id);
         let lower = self.groups.key(AggregateIdentity::from_bytes([0; 32]));
-        let scanned =
-            self.groups
-                .live
-                .scan_prefix_funded(&lower, &prefix, self.scope, |_, header| {
-                    self.admit_header(&header)?;
-                    headers.push(header.into_owned());
-                    Ok(true)
-                });
+        let scanned = self
+            .groups
+            .live
+            .scan(&lower, &prefix, self.scope, |_, header| {
+                self.admit_header(&header)?;
+                headers.push(header.clone());
+                Ok(true)
+            });
         if let Err(cause) = scanned {
             self.scope.fail(cause);
         }

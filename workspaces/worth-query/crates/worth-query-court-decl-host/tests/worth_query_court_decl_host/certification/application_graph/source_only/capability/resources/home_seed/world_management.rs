@@ -25,16 +25,27 @@ fn memory_home_forks_a_retained_source_and_inspects_its_world() {
         let phase = refused.phase();
         panic!(
             "fixture opening refused: {}; preparation: {:?}; Native schema: {:?}",
-            phase.detail(), phase.preparation_denial(), phase.native_preparation_denial()
+            phase.detail(),
+            phase.preparation_denial(),
+            phase.native_preparation_denial()
         );
     });
 
     home.close_blockers(&execution).unwrap();
-    let before = home.branches().installed_product_branches(&execution).unwrap();
+    let scope = request_scope();
+    let actor = authenticate(&home, 1, &scope);
+    let session = home.session(&actor);
+    let before = home
+        .branches()
+        .installed_product_branches(&session)
+        .unwrap();
     let [primary] = before.branches() else {
         panic!("one installed root branch")
     };
-    let observed = home.branches().observe_installed_product_branches(&execution).unwrap();
+    let observed = home
+        .branches()
+        .observe_installed_product_branches(&session)
+        .unwrap();
     let [source] = observed.branches() else {
         panic!("one observed root branch")
     };
@@ -48,8 +59,9 @@ fn memory_home_forks_a_retained_source_and_inspects_its_world() {
             > 0
     );
     let ancestry = home
-        .branches().trace_product_branch_ancestry(
-            &execution,
+        .branches()
+        .trace_product_branch_ancestry(
+            &session,
             primary.lifecycle_incarnation(),
             Some(NonZeroUsize::MIN),
         )
@@ -71,8 +83,9 @@ fn memory_home_forks_a_retained_source_and_inspects_its_world() {
     )
     .unwrap();
     let outcome = home
-        .branches().fork_retained_branch(
-            &execution,
+        .branches()
+        .fork_retained_branch(
+            &session,
             source,
             intent,
             &RuntimeWorldCancellationSource::new().token(),
@@ -81,7 +94,10 @@ fn memory_home_forks_a_retained_source_and_inspects_its_world() {
     let WorthQueryProductBranchCreationOutcome::Performed(child) = outcome else {
         panic!("the actual World fork should perform");
     };
-    let after = home.branches().installed_product_branches(&execution).unwrap();
+    let after = home
+        .branches()
+        .installed_product_branches(&session)
+        .unwrap();
     assert_eq!(after.branches().len(), 2);
     assert!(after
         .branches()
@@ -89,7 +105,7 @@ fn memory_home_forks_a_retained_source_and_inspects_its_world() {
         .any(|branch| branch.lifecycle_incarnation() == child.lifecycle_incarnation()));
     let child_bases = home
         .branches()
-        .observe_installed_product_branches(&execution)
+        .observe_installed_product_branches(&session)
         .unwrap();
     let child_basis = child_bases
         .branches()
@@ -98,22 +114,18 @@ fn memory_home_forks_a_retained_source_and_inspects_its_world() {
         .unwrap();
     let cursor = home
         .branches()
-        .open_exact_history(execution, child_basis)
+        .open_exact_history(&session, child_basis)
         .unwrap();
-    let prepared = home
+    let (first, next) = home
         .branches()
-        .prepare_exact_history_page(execution, &cursor)
+        .exact_history_page(&session, &cursor)
         .unwrap();
-    let (first, next) = cursor.accept_page(prepared).unwrap();
     assert_eq!(
         first.commit().unwrap().identity(),
         child_basis.selected_commit()
     );
     assert!(!first.is_complete(), "the child has its actual fork parent");
-    let parent = home
-        .branches()
-        .prepare_exact_history_page(execution, &next)
-        .unwrap();
+    let (parent, _) = home.branches().exact_history_page(&session, &next).unwrap();
     assert_eq!(
         parent.commit().unwrap().identity(),
         source.selected_commit()
@@ -130,7 +142,7 @@ fn memory_home_forks_a_retained_source_and_inspects_its_world() {
     let stopped = ExecutionRequest::serial(&stopped);
     assert!(home.inspect_world_retention(&stopped, &retention).is_err());
     assert!(home
-        .streams().performed_publication_page(&stopped, None, NonZeroUsize::MIN)
+        .performed_publication_page(&stopped, None, NonZeroUsize::MIN)
         .is_err());
     assert!(home.close_blockers(&stopped).is_err());
     assert!(matches!(
@@ -141,7 +153,7 @@ fn memory_home_forks_a_retained_source_and_inspects_its_world() {
             )
         ))
     ));
-    drop((after, before, ancestry, child, observed));
+    drop((after, before, ancestry, child, observed, session));
     let graph = home.primary_graph();
     graph
         .with_execution_request_advancement(execution, |phase| {

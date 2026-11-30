@@ -1,5 +1,7 @@
 //! Commit-snapshot readmission of an approval from its durable, descriptive basis.
 
+use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationPosture;
+use crate::domain_computation::authorization::fork_ceiling::GovernedCapabilityObservation;
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
@@ -7,7 +9,7 @@ use worth_query_installation::facade::ApplicationSchema;
 
 use super::{
     foreign_runtime, stale_authorization, stale_principal, RevalidationObservationAxes,
-    WorthQueryAuthorizationRevalidationObservation, WorthQueryCapabilityObservationSource,
+    WorthQueryAuthorizationRevalidationObservation,
 };
 use crate::domain_computation::authorization::{
     WorthQueryOperationAuthorizationDenial, WorthQueryWorkflowApprovalAuthorityBasis,
@@ -95,7 +97,7 @@ where
                     sample: &sample,
                 },
             )
-            .observe_active_capability(execution, Some(authority.grant()), None)?;
+            .observe_governed_capability(execution, self, WorthQueryCapabilityObservationPosture::Active, Some(authority.grant()), None)?;
             authority.lineage().matches_view(&observed.decision().durable_lineage_view())
                 .then_some(())
                 .ok_or_else(stale_authorization)?;
@@ -135,9 +137,7 @@ where
                         sample: &sample,
                     },
                 )
-                .observe_retained_capability(execution,
-                    support.posture(),
-                    support.grant(),
+                .observe_governed_capability(execution, self, support.posture(), Some(support.grant()),
                     None,
                 )?;
                 if !support.lineage().matches_view(&observed.decision().durable_lineage_view()) {

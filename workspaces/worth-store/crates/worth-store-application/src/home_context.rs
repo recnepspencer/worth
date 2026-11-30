@@ -70,6 +70,7 @@ pub(crate) struct HomeContext {
     pub(crate) query_corrections: Arc<crate::query_corrections::ApplicationQueryCorrections>,
     pub(crate) query_obligations: Arc<crate::query_obligations::ApplicationQueryObligations>,
     pub(crate) query_dispatch: Arc<crate::query_dispatch::ApplicationHomeDispatchJournal>,
+    pub(crate) forks: Arc<crate::home_forks::HomeForkCatalog>,
     pub(crate) signal_close_probe: Mutex<Option<std::sync::Weak<crate::StoreSignalMedium>>>,
     pub(crate) world_preparation:
         Option<crate::world_section::native_selection::HomeWorldPreparation>,
@@ -156,6 +157,11 @@ impl ReadmittedApplicationHome {
     /// Durable whole-Home frontier pins over this Home's physical Store.
     pub fn frontier_retention(&self) -> crate::home_retention::DurableHomeRetention {
         self.context.frontier_retention()
+    }
+
+    /// The one catalog of this Home's environment forks.
+    pub fn forks(&self) -> Arc<crate::home_forks::HomeForkCatalog> {
+        Arc::clone(&self.context.forks)
     }
 
     /// Returns a handle to this Home's ONE shared durable retained-basis

@@ -10,10 +10,12 @@ pub mod commit_pulse;
 mod conditional_recovery;
 mod creation;
 mod creation_release;
+mod environment;
 pub use creation::{
     WorthQueryProductBranchCreationDenial, WorthQueryProductBranchCreationNoEffect,
     WorthQueryProductBranchCreationOutcome, WorthQueryProductBranchCreationRelease,
 };
+pub use environment::{EnvironmentGovernance, GovernedEnvironment};
 mod history;
 mod home_attachment;
 mod installation_denial;
@@ -92,3 +94,5 @@ pub mod read_lock_probe;
 pub use read_lock_probe::ReadLockProbeForTest;
 
 pub use resources::product_world_resources_for_test;
+
+pub(crate) use environment::RELATIONAL_SUFFIX;

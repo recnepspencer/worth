@@ -11,7 +11,7 @@ use super::{
 
 #[derive(Debug)]
 pub struct WorthQueryProductRootIdentity {
-    _private: (),
+    pub(super) environments: std::sync::OnceLock<Arc<dyn super::EnvironmentGovernance>>,
 }
 
 #[derive(Clone)]
@@ -120,7 +120,9 @@ impl WorthQueryProductRuntime {
                 signal_lifecycle,
                 default_branch,
                 default_occurrence,
-                root_identity: Arc::new(WorthQueryProductRootIdentity { _private: () }),
+                root_identity: Arc::new(WorthQueryProductRootIdentity {
+                    environments: std::sync::OnceLock::new(),
+                }),
                 commit_pulse: super::commit_pulse::WorthQueryCommitPulse::new(),
                 recovered_root_authority,
             }),

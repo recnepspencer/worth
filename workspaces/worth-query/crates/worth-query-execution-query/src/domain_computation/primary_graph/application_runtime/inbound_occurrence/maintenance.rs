@@ -117,12 +117,11 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             let installed = self
                 .installed_inbound_verifier(handle)
                 .ok_or(Denial::ForeignVerifier)?;
-            let discovery_limit = usize::try_from(
-                installed.contract.limits().maximum_discovery_work.get(),
-            )
-            .ok()
-            .and_then(NonZeroUsize::new)
-            .unwrap_or(NonZeroUsize::MAX);
+            let discovery_limit =
+                usize::try_from(installed.contract.limits().maximum_discovery_work.get())
+                    .ok()
+                    .and_then(NonZeroUsize::new)
+                    .unwrap_or(NonZeroUsize::MAX);
             let maximum_work = maximum_work.min(discovery_limit);
             let work = maximum_work.get();
             let inbound_available = self
@@ -212,6 +211,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         | Denial::ForeignOwner
                         | Denial::OriginalDispatchHasNoInboundSupport
                         | Denial::UnsupportedOutbox
+                        | Denial::EnvironmentIsolated(_)
                         | Denial::MessageIdentityConflict
                         | Denial::CorrelationAlreadyOwned
                         | Denial::AuthenticatedPermanent(_)
@@ -262,11 +262,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     ) => report.blocked += 1,
                 }
             }
-            match self.cleanup_completed_inbound_in_request(
-                execution,
-                handle,
-                maximum_work,
-            ) {
+            match self.cleanup_completed_inbound_in_request(execution, handle, maximum_work) {
                 Ok(cleaned) => report.reclaimed = cleaned.reclaimed(),
                 Err(_) => report.blocked += 1,
             }

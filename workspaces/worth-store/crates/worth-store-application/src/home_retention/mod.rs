@@ -5,10 +5,13 @@
 //! reopen before any retirement. The sealed [`HomeRootManifest`] is derived
 //! from the pinned root's own journal anchors, so Native, World, Signal and the
 //! product-map coordinates all name exactly the pinned frontier.
+mod loan;
 mod payload;
 mod request;
 pub mod volatile;
 
+pub use loan::HomeFrontierLoan;
+pub use request::ApplicationFrontierRetentionDenial;
 use std::sync::Arc;
 use worth_foundational::facade::HomeIncarnation;
 use worth_runtime_world::facade::{
@@ -23,7 +26,6 @@ use worth_store::physical_runtime::{
     OrderedJournalName, PhysicalMutationDeadline, ServingPhysicalRuntime,
 };
 use worth_store::pin_table::{RootPinDenial, RootPinDropPolicy, RootPinId, RootPinState};
-pub use request::ApplicationFrontierRetentionDenial;
 
 /// Upper bound for one pin entry's durable write.
 const PIN_WRITE_MILLISECONDS: u64 = 30_000;

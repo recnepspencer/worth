@@ -77,6 +77,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryApplicationHomeCheckpointDenial {
                 Category::Unavailable,
                 "The app is still saving recent changes. Try again in a moment.",
             ),
+            Self::Execution(_) => CAPACITY,
             Self::Directory(_) => STORAGE,
         }
         .with_report(self)

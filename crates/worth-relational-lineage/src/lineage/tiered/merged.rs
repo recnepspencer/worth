@@ -35,7 +35,7 @@ where
         key: &K,
         store: Option<&ColdNamingStore>,
     ) -> Result<Option<RowRef<'_, V>>, Cause> {
-        if let Some(slot) = self.resident_slot(key) {
+        if let Some(slot) = self.delta.get(key) {
             return Ok(slot.as_ref().map(RowRef::Borrowed));
         }
         let Some(base) = self.base() else {
@@ -53,6 +53,21 @@ where
         Ok(row.map(RowRef::Owned))
     }
 
+    /// Every recorded resident row, hidden commits included.
+    pub(crate) fn scan_resident(
+        &self,
+        mut visit: impl FnMut(K, RowRef<'_, V>) -> Result<bool, Cause>,
+    ) -> Result<(), Cause> {
+        for (key, slot) in self.delta.iter() {
+            if let Some(row) = slot
+                && !visit(key.clone(), RowRef::Borrowed(row))?
+            {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     /// Every recorded row, hidden commits included.
     pub(crate) fn scan_recorded(
         &self,
@@ -61,7 +76,8 @@ where
         mut visit: impl FnMut(K, RowRef<'_, V>) -> Result<bool, Cause>,
     ) -> Result<(), Cause> {
         let mut delta = self
-            .resident_slots()
+            .delta
+            .iter()
             .map(|(key, value)| (self.row_key(key), key, value))
             .filter(|(row, _, _)| row.starts_with(prefix))
             .collect::<Vec<_>>();
@@ -194,10 +210,7 @@ where
                     .cloned(),
             )
         };
-        self.delta.is_same_tree(&other.delta)
-            && self.restored.is_empty()
-            && other.restored.is_empty()
-            && root(self) == root(other)
+        self.delta.is_same_tree(&other.delta) && root(self) == root(other)
     }
 
     /// Number of resident delta entries (`O(1)`).

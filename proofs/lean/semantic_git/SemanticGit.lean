@@ -1,2 +1,3 @@
 import SemanticGit.AsOfPrefixClosed
+import SemanticGit.ForkIsolation
 import SemanticGit.ReceiptParents

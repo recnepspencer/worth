@@ -83,7 +83,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryTypedLiveRefreshDenial {
             Self::Next(_) | Self::Unavailable => BUSY,
             Self::Cancelled => CANCELLED,
             Self::DeadlineExceeded => TIMED_OUT,
-            Self::Closed | Self::PreviewClosed => LIVE_CLOSED,
+            Self::Closed | Self::PreviewClosed | Self::HomeClosed => LIVE_CLOSED,
             Self::SessionExpired => SESSION_EXPIRED,
         }
         .with_report(self)
@@ -150,7 +150,7 @@ impl WorthQueryUserFacingRefusal for SessionScheduleDenial {
             Self::Execution(cause) => cause.user_summary(),
             Self::CatchUp(cause) => cause.user_summary(),
             Self::AuthenticationExpired => SESSION_EXPIRED,
-            Self::ForeignPrincipal => PERMISSION,
+            Self::ForeignPrincipal | Self::ForkBranch => PERMISSION,
             Self::TemporalBindingNotInstalled => MISSING_ITEM,
             Self::Branch(_) | Self::Clock(_) => BUSY,
         }
@@ -162,7 +162,11 @@ impl WorthQueryUserFacingRefusal for WorthQueryTemporalCatchUpDenial {
     fn user_summary(&self) -> Summary {
         match self {
             Self::Advancement(cause) => cause.user_summary(),
-            Self::BranchSelection(_) | Self::ClockPort(_) => BUSY,
+            Self::BranchSelection(_) | Self::BranchObservation(_) | Self::ClockPort(_) => BUSY,
+            Self::SharedForkSignalBasis => Summary::with_message(
+                Category::PermissionDenied,
+                "The fork shares its Home's Signal basis.",
+            ),
             Self::InvalidMaxSteps { .. } | Self::ForeignClockHandle | Self::ClockAdvance(_) => {
                 INTERNAL
             }

@@ -10,7 +10,7 @@ use super::WorthQueryProductRuntime;
 #[derive(Clone)]
 pub struct WorthQueryProductSharedRoot {
     pub(super) owner_identity: worth_runtime_world::facade::RuntimeWorldOwnerIdentity,
-    product_identity: Arc<super::runtime::WorthQueryProductRootIdentity>,
+    pub(super) product_identity: Arc<super::runtime::WorthQueryProductRootIdentity>,
     pub(super) bridge: ConditionalOwnerObservation,
 }
 

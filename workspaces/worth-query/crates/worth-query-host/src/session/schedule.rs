@@ -13,7 +13,8 @@ use worth_query_execution::facade::{
     },
     primary_graph::{
         WorthQueryConditionalClockHandle, WorthQueryConditionalClockObservationDenial,
-        WorthQueryPrimaryGraphApplicationRuntime, WorthQueryProductBranchAdmissionDenial,
+        WorthQueryConditionalClockObservationPort, WorthQueryPrimaryGraphApplicationRuntime,
+        WorthQueryProductBranchAdmissionDenial,
     },
 };
 use worth_query_installation::facade::{WorthQueryClockCoordinate, WorthQueryNamedClock};
@@ -40,6 +41,8 @@ pub enum SessionScheduleDenial {
     AuthenticationExpired,
     ForeignPrincipal,
     TemporalBindingNotInstalled,
+    /// The clock is the Home's. A fork advances only its own.
+    ForkBranch,
     CatchUp(WorthQueryTemporalCatchUpDenial),
 }
 
@@ -52,6 +55,7 @@ worth_query_admission::query_denial_report!(
         Self::AuthenticationExpired => (Authorization, Retry(RetryHint::WithFreshAuthority)),
         Self::ForeignPrincipal => (Authorization),
         Self::TemporalBindingNotInstalled => (NotFound),
+        Self::ForkBranch => (Authorization),
         Self::CatchUp(cause) => (from cause),
     }
 );
@@ -69,6 +73,18 @@ impl<Schema: ApplicationSchema, Program> SessionSchedule<'_, '_, Schema, Program
         &self,
         clock: &WorthQueryConditionalClockHandle<Schema, Node, Clock>,
     ) -> Result<Option<MonotonicDeadline>, SessionScheduleDenial> {
+        self.with_conditional_clock(clock, |_, clock| clock.next_wake())
+    }
+
+    /// Admits this Session and lends its branch's installed clock once.
+    pub(super) fn with_conditional_clock<Node, Clock, Output>(
+        &self,
+        clock: &WorthQueryConditionalClockHandle<Schema, Node, Clock>,
+        body: impl FnOnce(
+            &ExecutionRequest<'_, '_>,
+            &WorthQueryConditionalClockObservationPort<'_, Schema, Node, Clock>,
+        ) -> Output,
+    ) -> Result<Output, SessionScheduleDenial> {
         let session = self.session;
         let graph = session.home.graph_runtime();
         let scope = session.fresh_scope();
@@ -85,12 +101,13 @@ impl<Schema: ApplicationSchema, Program> SessionSchedule<'_, '_, Schema, Program
                 let clock = selected
                     .conditional_clock(&execution, clock)
                     .map_err(SessionScheduleDenial::Clock)?;
-                Ok(clock.next_wake())
+                Ok(body(&execution, &clock))
             })
             .map_err(SessionScheduleDenial::Execution)?
     }
 
-    /// Advances the Home-wide desktop clock for `Binding` to `now`. Due
+    /// Advances the Home-wide desktop clock for `Binding` to `now`, which a
+    /// Session in a fork may not. Due
     /// occurrences fire on `session.branch()` under the Session's execution
     /// policy, deadline, and cancellation token. The Session must have a
     /// current sign-in proof for this Home. The installed rule admits its
@@ -127,7 +144,12 @@ impl<Schema: ApplicationSchema, Program> SessionSchedule<'_, '_, Schema, Program
             &ExecutionRequest::leased(&lease),
             policy,
         )
-        .map_err(SessionScheduleDenial::CatchUp)
+        .map_err(|cause| match cause {
+            WorthQueryTemporalCatchUpDenial::SharedForkSignalBasis => {
+                SessionScheduleDenial::ForkBranch
+            }
+            cause => SessionScheduleDenial::CatchUp(cause),
+        })
     }
 
     fn validate_session(

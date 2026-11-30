@@ -41,6 +41,7 @@ impl Denial {
             | Denial::ForeignOwner
             | Denial::OriginalDispatchHasNoInboundSupport
             | Denial::UnsupportedOutbox
+            | Denial::EnvironmentIsolated(_)
             | Denial::MessageIdentityConflict
             | Denial::AuthenticatedPermanent(_)
             | Denial::CapacityExhausted

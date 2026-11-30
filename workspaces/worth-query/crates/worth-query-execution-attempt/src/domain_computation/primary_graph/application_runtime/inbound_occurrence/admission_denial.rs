@@ -19,6 +19,8 @@ pub enum WorthQueryInboundAdmissionDenial {
     ForeignOwner,
     OriginalDispatchHasNoInboundSupport,
     UnsupportedOutbox,
+    /// The original effect never left its environment, so nothing completes it.
+    EnvironmentIsolated(worth_foundational::facade::OutboundDecision),
     MessageIdentityConflict,
     CorrelationAlreadyOwned,
     AuthenticatedPermanent(WorthQueryInboundAuthenticatedPermanentDenial),

@@ -23,14 +23,18 @@ use worth_relational::facade::schema::*;
 use worth_relational::facade::symbols::ClientKey;
 use worth_relational::facade::transactions::*;
 use worth_testkit_relational::aspect_storage::AspectSchemaFixture;
+use worth_testkit_relational::durable_medium::TestDurableMedium;
 
 pub const SCHEME: &str = "worth.probe.member.v1";
 const MEMBER: KindId = KindId(3);
 pub const PIECE: &str = "piece";
 
+mod durable;
+
 pub struct World {
     pub runtime: RelationalRuntime,
     host: SerialRequest,
+    medium: Option<std::sync::Arc<TestDurableMedium>>,
 }
 
 /// A bounded cut discriminator: the 32-byte cutter name and a `u64` step,
@@ -78,15 +82,15 @@ fn delete(entity_id: EntityId) -> MutationIntent {
 
 impl World {
     pub fn new() -> Self {
-        Self::with_member_names(true)
+        Self::with_member_names(true, None)
     }
 
     /// The same world without the member naming scheme: plain commits.
     pub fn unnamed() -> Self {
-        Self::with_member_names(false)
+        Self::with_member_names(false, None)
     }
 
-    fn with_member_names(named: bool) -> Self {
+    fn with_member_names(named: bool, medium: Option<std::sync::Arc<TestDurableMedium>>) -> Self {
         let fixture = AspectSchemaFixture::default();
         let registry = fixture
             .build_registry()
@@ -121,10 +125,12 @@ impl World {
         } else {
             registry
         };
-        let mut runtime = RelationalRuntimeApi::builder()
-            .schema_registry(registry)
-            .build()
-            .unwrap();
+        let builder = RelationalRuntimeApi::builder().schema_registry(registry);
+        let mut runtime = match &medium {
+            Some(medium) => builder.build_durable(medium.attachment()),
+            None => builder.build(),
+        }
+        .unwrap();
         runtime
             .prepare_initial_schema_installation()
             .unwrap()
@@ -135,7 +141,11 @@ impl World {
             CancellationToken::new(),
             None,
         );
-        Self { runtime, host }
+        Self {
+            runtime,
+            host,
+            medium,
+        }
     }
 
     pub fn main(&self) -> AdmittedRelationalBranchBasis {

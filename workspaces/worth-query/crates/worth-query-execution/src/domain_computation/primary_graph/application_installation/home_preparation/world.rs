@@ -33,6 +33,19 @@ impl<Schema: 'static, Program: 'static> worth_proof::AuthorityMarker
 {
 }
 impl<Schema, Program> ReadmittedHomeQueryService<Schema, Program> {
+    /// Govern this Home's fork branches before any recovered effect is read.
+    pub fn install_environments(
+        &self,
+        environments: std::sync::Arc<
+            dyn crate::domain_computation::execution_runtime::product_world::EnvironmentGovernance,
+        >,
+    ) -> bool {
+        crate::domain_computation::primary_graph::home_environments::install_home_environments(
+            self.runtime.runtime(),
+            environments,
+        )
+    }
+
     pub fn correction_material_admission(
         &self,
     ) -> Option<worth_proof::AdmittedHomeQueryCorrections> {

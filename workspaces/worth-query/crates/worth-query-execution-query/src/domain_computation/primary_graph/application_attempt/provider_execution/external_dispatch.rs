@@ -8,6 +8,7 @@ pub use worth_query_execution_attempt::facade::domain_computation::primary_graph
 mod cleanup_dispatch;
 mod committed;
 pub mod durable_attempt;
+mod environment;
 use super::super::WorthQueryApplicationCommitOutcome;
 use crate::domain_computation::application_aftermath::{
     require_fresh_effect_authority, WorthQueryExternalEffectDispatch,
@@ -127,6 +128,8 @@ where
                 &self.runtime.product_runtime.owner_ref().inspection_port(),
             )
             .map_err(WorthQueryExternalRedispatchDenial::OwnerReadDenied)?;
+        self.require_environment_dispatch(admission.graph_work_branch(), &committed)
+            .map_err(WorthQueryExternalDispatchPreparationDenial::redispatch_denial)?;
         let Some(transport) = self.runtime.external_effect_transport.get() else {
             return Err(WorthQueryExternalRedispatchDenial::TransportNotInstalled);
         };
@@ -163,9 +166,15 @@ where
         if receipt.dispatch_outbox().is_none() {
             return WorthQueryApplicationCommitOutcome::Committed(receipt);
         }
-        let Some(transport) = self.runtime.external_effect_transport.get() else {
+        let isolated = self
+            .runtime
+            .product_runtime
+            .environment_of_relational(&receipt.commit_reference().branch_id.0)
+            .is_some();
+        let transport = self.runtime.external_effect_transport.get();
+        if transport.is_none() && !isolated {
             return WorthQueryApplicationCommitOutcome::Committed(receipt);
-        };
+        }
         let committed =
             match self.observe_committed_dispatch_outbox_with_request(execution, &receipt) {
                 Ok(Some(committed)) => committed,
@@ -178,6 +187,14 @@ where
                     );
                 }
             };
+        let Some(transport) = transport else {
+            let contained = self
+                .require_environment_dispatch(&committed.commit_reference().branch_id, &committed);
+            return WorthQueryApplicationCommitOutcome::Committed(match contained {
+                Ok(()) => receipt,
+                Err(denial) => receipt.with_external_dispatch_preparation_denial(denial),
+            });
+        };
         match self.perform_committed_external_dispatch(
             execution,
             phase,
@@ -203,6 +220,16 @@ mod court_doors_for_test {
     where
         Schema: ApplicationSchema,
     {
+        /// Exercise the installed outbox guard against a real committed effect.
+        #[doc(hidden)]
+        pub fn require_environment_dispatch_for_test(
+            &self,
+            acting: &worth_relational::facade::history::BranchId,
+            committed: &crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxObservation,
+        ) -> Result<(), WorthQueryExternalDispatchPreparationDenial> {
+            self.require_environment_dispatch(acting, committed)
+        }
+
         #[doc(hidden)]
         pub fn perform_committed_external_dispatch_for_test(
             &self,

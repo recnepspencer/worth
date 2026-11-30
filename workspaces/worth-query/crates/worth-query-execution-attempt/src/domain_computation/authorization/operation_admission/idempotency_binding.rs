@@ -25,6 +25,15 @@ impl WorthQueryAdmittedOperation {
         self.data.admitted_at
     }
 
+    pub fn application_time(
+        &self,
+    ) -> Result<
+        worth_foundational::facade::CanonicalTimestamp,
+        crate::domain_computation::runtime_time::WorthQueryRuntimeTimeDenial,
+    > {
+        self.data.environment_time.map_or(self.admitted_at(), Ok)
+    }
+
     /// Adopts the advancement's single trusted instant, so every operation and
     /// envelope stage of one commit observes the same reading.
     pub fn inherit_admitted_at(

@@ -15,9 +15,8 @@ use branch::history::commit::cold_catalog::ColdCommitCatalog;
 use branch::history::commit::index_entry::RelationalCommitIndexEntry;
 use contracts::durability::checkpoint_admission::refusal::RelationalCheckpointAdmissionRefusal as Refusal;
 use contracts::durability::data::native_checkpoint_capture_denial::RelationalNativeCheckpointCaptureDenial as Denial;
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak};
-use worth_relational_lineage::internal_port::runtime::state::subsystems::lineage::cold_naming::LineageNamingAckHook;
+use worth_relational_lineage::internal_port::runtime::state::subsystems::lineage::cold_naming::{CapturedNamingBranches, LineageNamingAckHook};
 use worth_relational_storage::internal_port::durability::medium::checkpoint_acknowledgement_denial::RelationalCheckpointAcknowledgementDenial as Ack;
 use worth_relational_storage::internal_port::durability::medium::cold_source::RelationalDurableColdSource;
 use worth_relational_storage::internal_port::storage::residency::working_set::WorkingSetAccountant;
@@ -66,7 +65,7 @@ pub(crate) struct RelationalCheckpointManifestPublication {
     directory: PreparedCheckpointDirectory,
     initial_inputs:
         Option<crate::durability::source_initial_inputs::RelationalSourceInitialInputsArtifact>,
-    naming_generations: BTreeMap<contracts::history::data::coordinates::BranchId, u64>,
+    captured_naming_branches: CapturedNamingBranches,
 }
 
 impl RelationalCheckpointManifestSelection {
@@ -181,7 +180,7 @@ impl RelationalCheckpointManifestSelection {
             capture_base: None,
             selection: self.clone(),
             initial_inputs: None,
-            naming_generations: BTreeMap::new(),
+            captured_naming_branches: CapturedNamingBranches::new(),
             directory: PreparedCheckpointDirectory {
                 manifest,
                 source,
@@ -257,11 +256,11 @@ impl RelationalCheckpointManifestPublication {
             }
         }
     }
-    pub(crate) fn with_naming_generations(
+    pub(crate) fn with_captured_naming_branches(
         mut self,
-        generations: BTreeMap<contracts::history::data::coordinates::BranchId, u64>,
+        branches: CapturedNamingBranches,
     ) -> Self {
-        self.naming_generations = generations;
+        self.captured_naming_branches = branches;
         self
     }
 

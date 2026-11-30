@@ -1,151 +1,23 @@
-//! One branch's live groups per installed scheme, derived by applying each
-//! commit's [`CommittedGroupTransition`]s in publication order.
-//!
-//! Application is structural verification, never naming: it refuses any
-//! transition that retires, keeps or revives a group the branch does not hold
-//! in that posture, overlaps two live groups' members, or carries lineage
-//! events its own outcome does not imply. Keeper choice and identity minting
-//! belong to the group naming authority, which recovery re-runs separately.
-//!
-//! Each scheme's live group headers, member rows, retired names and member
-//! owners are tiered tables: a reopened runtime faults, and a commit
-//! writes, only the rows the transition touches.
+//! Maintains one branch's group tables from published transitions.
+//! Installation verifies row posture, ownership and events. Naming authority
+//! chooses keepers and mints identities before installation.
+//! Forks share the resident tables; cold reads and writes touch only needed rows.
 
 use std::collections::{BTreeMap, BTreeSet};
-
-use worth_foundational::facade::AggregateIdentity;
+use std::sync::Arc;
 
 use crate::contracts::aggregate_identity::transition::group::model::AggregateContinuityRule;
-use crate::contracts::aggregate_identity::transition::group::model::CanonicalGroupMemberIdentity;
-use crate::contracts::aggregate_identity::transition::group::state_view::AggregateGroupHeader;
-use crate::contracts::graph_member::NativeMemberKey;
 use crate::contracts::history::data::coordinates::CommitId;
-use crate::contracts::storage::data::storage_unavailable::RelationalStorageUnavailableCause as Cause;
-use crate::lineage::naming_pages::tables;
-use crate::lineage::tiered::{NamingBaseLink, TieredMap};
+use crate::lineage::tiered::{CowMap, HiddenCommits, NamingBaseLink};
 
 use super::denial::GroupStateDenial;
-use super::group_rows::{GroupMemberKey, GroupOwnerRow};
-use super::undo_log::GroupUndoLog;
+use super::scheme_groups::SchemeGroups;
 use super::CommittedGroupTransition;
 
-pub(crate) type SchemeKey<T> = (String, T);
-
-crate::lineage::clone_fences::assert_not_clone!(SchemeGroups);
 crate::lineage::clone_fences::assert_not_clone!(BranchGroupState);
 crate::lineage::clone_fences::assert_not_clone!(
     crate::contracts::aggregate_identity::transition::group::model::AggregatePriorGroup
 );
-
-/// One installed scheme's live group headers, member rows, retired names
-/// and member owners.
-///
-/// Not `Clone`: it holds every live group's members. Forks share tables
-/// copy-on-write through [`BranchGroupState::fork`].
-#[derive(Debug, Eq, PartialEq)]
-pub struct SchemeGroups {
-    pub(super) id: String,
-    pub(super) rule: AggregateContinuityRule,
-    pub(super) live: TieredMap<SchemeKey<AggregateIdentity>, AggregateGroupHeader>,
-    pub(super) members: TieredMap<SchemeKey<GroupMemberKey>, NativeMemberKey>,
-    pub(super) retired: TieredMap<SchemeKey<AggregateIdentity>, ()>,
-    pub(super) member_owner: TieredMap<SchemeKey<CanonicalGroupMemberIdentity>, GroupOwnerRow>,
-}
-
-impl SchemeGroups {
-    pub(crate) fn over(
-        id: String,
-        rule: AggregateContinuityRule,
-        base: Option<NamingBaseLink>,
-    ) -> Self {
-        Self {
-            id,
-            rule,
-            live: TieredMap::over(tables::GROUP_LIVE, base.clone()),
-            members: TieredMap::over(tables::GROUP_MEMBERS, base.clone()),
-            retired: TieredMap::over(tables::GROUP_RETIRED, base.clone()),
-            member_owner: TieredMap::over(tables::GROUP_MEMBER_OWNER, base),
-        }
-    }
-
-    fn fork(&self, base: Option<NamingBaseLink>) -> Self {
-        Self {
-            id: self.id.clone(),
-            rule: self.rule,
-            live: self.live.fork(base.clone()),
-            members: self.members.fork(base.clone()),
-            retired: self.retired.fork(base.clone()),
-            member_owner: self.member_owner.fork(base),
-        }
-    }
-
-    pub const fn rule(&self) -> AggregateContinuityRule {
-        self.rule
-    }
-
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-
-    pub(super) fn key<T>(&self, value: T) -> SchemeKey<T> {
-        (self.id.clone(), value)
-    }
-
-    fn rebind_clean(&mut self, base: NamingBaseLink) {
-        self.live.rebind_clean(base.clone());
-        self.members.rebind_clean(base.clone());
-        self.retired.rebind_clean(base.clone());
-        self.member_owner.rebind_clean(base);
-    }
-
-    fn rebind_source(
-        &mut self,
-        source: &std::sync::Arc<dyn crate::lineage::tiered::ColdNamingSource>,
-        root: Option<&crate::contracts::history::data::coordinates::BranchId>,
-    ) {
-        self.live.rebind_source(source, root);
-        self.members.rebind_source(source, root);
-        self.retired.rebind_source(source, root);
-        self.member_owner.rebind_source(source, root);
-    }
-
-    pub(crate) fn base(&self) -> Option<&NamingBaseLink> {
-        self.live.base()
-    }
-
-    /// Every table of this scheme, for capture.
-    pub(crate) fn encoded_changes(&self) -> Vec<(Vec<u8>, Option<Vec<u8>>)> {
-        let mut changes = self.live.encoded_changes();
-        changes.extend(self.members.encoded_changes());
-        changes.extend(self.retired.encoded_changes());
-        changes.extend(self.member_owner.encoded_changes());
-        changes
-    }
-
-    /// Every live row of this scheme merged against `store`, for mixed-base capture.
-    pub(crate) fn collect_encoded_in(
-        &self,
-        store: Option<&crate::lineage::naming_pages::store::ColdNamingStore>,
-    ) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>, Cause> {
-        let mut rows = self.live.collect_encoded_prefix_in(
-            &tables::scoped_prefix(tables::GROUP_LIVE, &self.id),
-            store,
-        )?;
-        rows.extend(self.members.collect_encoded_prefix_in(
-            &tables::scoped_prefix(tables::GROUP_MEMBERS, &self.id),
-            store,
-        )?);
-        rows.extend(self.retired.collect_encoded_prefix_in(
-            &tables::scoped_prefix(tables::GROUP_RETIRED, &self.id),
-            store,
-        )?);
-        rows.extend(self.member_owner.collect_encoded_prefix_in(
-            &tables::scoped_prefix(tables::GROUP_MEMBER_OWNER, &self.id),
-            store,
-        )?);
-        Ok(rows)
-    }
-}
 
 /// Every installed scheme's groups on one branch.
 ///
@@ -157,8 +29,20 @@ pub struct BranchGroupState {
     pub(super) earliest_commit: Option<CommitId>,
     pub(super) latest_commit: Option<CommitId>,
     pub(super) base: Option<NamingBaseLink>,
-    /// The rows recent commits replaced; derived, so never compared.
-    pub(super) undo: GroupUndoLog,
+    /// How far back this state reads; derived, so never compared.
+    pub(super) history: GroupHistory,
+}
+
+/// How far back a branch's group state reads, and which ancestor commits it
+/// does not.
+#[derive(Debug, Clone, Default)]
+pub(super) struct GroupHistory {
+    /// The commits applied since `clean_through`.
+    pub(super) applied: CowMap<CommitId, ()>,
+    /// The newest commit whose replaced rows the cold base holds.
+    pub(super) clean_through: Option<CommitId>,
+    /// Ancestor commits a fork behind its source's head does not hold.
+    pub(super) hidden: Option<Arc<HiddenCommits>>,
 }
 
 impl PartialEq for BranchGroupState {
@@ -175,7 +59,7 @@ impl Eq for BranchGroupState {}
 impl BranchGroupState {
     /// The state a checkpoint recorded: scheme headers resident, tables cold.
     pub(crate) fn over(
-        schemes: impl IntoIterator<Item = (String, AggregateContinuityRule)>,
+        schemes: impl IntoIterator<Item = (String, AggregateContinuityRule, CommitId)>,
         earliest_commit: Option<CommitId>,
         latest_commit: Option<CommitId>,
         base: Option<NamingBaseLink>,
@@ -183,22 +67,25 @@ impl BranchGroupState {
         Self {
             schemes: schemes
                 .into_iter()
-                .map(|(id, rule)| (id.clone(), SchemeGroups::over(id, rule, base.clone())))
+                .map(|(id, rule, born)| {
+                    let born = Some(born);
+                    let groups = SchemeGroups::over(id.clone(), rule, born, base.clone());
+                    (id, groups)
+                })
                 .collect(),
             earliest_commit,
             latest_commit,
             base,
-            undo: GroupUndoLog::starting_after(latest_commit),
+            history: GroupHistory {
+                clean_through: latest_commit,
+                ..GroupHistory::default()
+            },
         }
     }
 
-    /// An empty state whose tables read through `base`.
-    pub(crate) fn empty_over(base: Option<NamingBaseLink>) -> Self {
-        Self::over(std::iter::empty(), None, None, base)
-    }
-
     pub fn scheme(&self, scheme_id: &str) -> Option<&SchemeGroups> {
-        self.schemes.get(scheme_id)
+        let groups = self.schemes.get(scheme_id)?;
+        groups.born.is_some().then_some(groups)
     }
 
     /// This state for a fork, sharing every table copy-on-write and preserving
@@ -207,62 +94,45 @@ impl BranchGroupState {
     /// Complexity: O(schemes).
     pub(crate) fn fork(&self, base: Option<NamingBaseLink>) -> Self {
         Self {
-            undo: self.undo.clone(),
-            ..self.fork_subset(self.schemes.keys().map(String::as_str), base)
-        }
-    }
-
-    /// Like [`Self::fork`], retaining only the schemes named by `keep` while
-    /// preserving per-scheme `CowMap` sharing and cold-base posture.
-    pub(crate) fn fork_subset<'a>(
-        &self,
-        keep: impl IntoIterator<Item = &'a str>,
-        base: Option<NamingBaseLink>,
-    ) -> Self {
-        Self {
-            schemes: keep
-                .into_iter()
-                .filter_map(|id| {
-                    let groups = self.schemes.get(id)?;
-                    let scheme_base = if groups.base().is_some() {
-                        base.clone()
-                    } else {
-                        None
-                    };
-                    Some((id.to_owned(), groups.fork(scheme_base)))
+            schemes: self
+                .schemes
+                .iter()
+                .map(|(id, groups)| {
+                    let scheme_base = groups.base().and(base.clone());
+                    (id.clone(), groups.fork(scheme_base))
                 })
                 .collect(),
             earliest_commit: self.earliest_commit,
             latest_commit: self.latest_commit,
             base,
-            undo: GroupUndoLog::starting_after(self.latest_commit),
+            history: self.history.clone(),
         }
     }
 
     /// Rebinds every scheme table cleanly onto an acknowledged cold base.
     pub(crate) fn rebind_clean(&mut self, base: NamingBaseLink) {
+        self.schemes.retain(|_, groups| groups.born.is_some());
         for groups in self.schemes.values_mut() {
             groups.rebind_clean(base.clone());
         }
         self.base = Some(base);
-        self.restart_undo_log();
+        self.history = GroupHistory {
+            clean_through: self.latest_commit,
+            ..GroupHistory::default()
+        };
     }
 
     /// Rebinds all existing cold bases onto `source` (and optional `checkpointed_root`).
     pub(crate) fn rebind_source(
         &mut self,
-        source: &std::sync::Arc<dyn crate::lineage::tiered::ColdNamingSource>,
+        source: &Arc<dyn crate::lineage::tiered::ColdNamingSource>,
         root: Option<&crate::contracts::history::data::coordinates::BranchId>,
     ) {
         if let Some(base) = &mut self.base {
-            *base = base.rebind_source(std::sync::Arc::clone(source), root);
+            *base = base.rebind_source(Arc::clone(source), root);
         }
         for groups in self.schemes.values_mut() {
             groups.rebind_source(source, root);
-        }
-        // Rows the log found in the base sat in the one just replaced.
-        if self.reads_cold_base() {
-            self.restart_undo_log();
         }
     }
 
@@ -282,10 +152,12 @@ impl BranchGroupState {
     }
 
     /// Installed scheme headers in id order.
-    pub(crate) fn scheme_headers(&self) -> impl Iterator<Item = (&str, AggregateContinuityRule)> {
+    pub(crate) fn scheme_headers(
+        &self,
+    ) -> impl Iterator<Item = (&str, AggregateContinuityRule, CommitId)> {
         self.schemes
-            .iter()
-            .map(|(id, groups)| (id.as_str(), groups.rule))
+            .values()
+            .filter_map(|groups| Some((groups.id(), groups.rule, groups.born?)))
     }
 
     pub(crate) fn schemes_raw(&self) -> impl Iterator<Item = &SchemeGroups> {
@@ -315,10 +187,11 @@ impl BranchGroupState {
                 });
             }
             let empty;
-            let groups = match self.schemes.get(scheme_id) {
+            let groups = match self.scheme(scheme_id) {
                 Some(groups) => groups,
                 None => {
-                    empty = SchemeGroups::over(scheme_id.to_owned(), committed.scheme.rule(), None);
+                    let rule = committed.scheme.rule();
+                    empty = SchemeGroups::over(scheme_id.to_owned(), rule, None, None);
                     &empty
                 }
             };
@@ -338,25 +211,19 @@ impl BranchGroupState {
         transitions: &[CommittedGroupTransition],
     ) -> Result<(), GroupStateDenial> {
         self.verify(transitions)?;
-        let mut undo = Vec::with_capacity(transitions.len());
         for committed in transitions {
-            let began = !self.schemes.contains_key(committed.scheme_id());
-            let groups = self
-                .schemes
-                .entry(committed.scheme_id().to_owned())
-                .or_insert_with(|| {
-                    SchemeGroups::over(
-                        committed.scheme_id().to_owned(),
-                        committed.scheme.rule(),
-                        None,
-                    )
-                });
-            undo.push(groups.install_recording(committed, began)?);
+            let (id, rule) = (committed.scheme_id().to_owned(), committed.scheme.rule());
+            let begin = || SchemeGroups::over(id.clone(), rule, None, None);
+            let groups = self.schemes.entry(id.clone()).or_insert_with(begin);
+            if groups.born.is_none() {
+                (groups.born, groups.rule) = (Some(commit), rule);
+            }
+            groups.install(commit, committed)?;
         }
         if !transitions.is_empty() {
             self.earliest_commit = Some(self.earliest_commit.map_or(commit, |at| at.min(commit)));
             self.latest_commit = Some(self.latest_commit.map_or(commit, |at| at.max(commit)));
-            self.undo.record(commit, undo);
+            self.history.applied.insert(commit, ());
         }
         Ok(())
     }

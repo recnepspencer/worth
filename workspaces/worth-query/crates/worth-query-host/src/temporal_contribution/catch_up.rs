@@ -4,6 +4,7 @@ mod types;
 
 use worth_execution::ExecutionRequest;
 use worth_query_execution::facade::{
+    application_home_integration::home_branch_observation,
     primary_graph::{
         WorthQueryConditionalClockHandle, WorthQueryConditionalClockObservationOutcome,
         WorthQueryGranularInvalidationDeliveryBatch, WorthQueryPrimaryGraphApplicationRuntime,
@@ -54,9 +55,7 @@ where
     if let Err(denial) = execution.consult() {
         return Ok(empty_report(classify_work_ceiling_denial(&denial), true));
     }
-    desktop_clock
-        .advance_to(target_now)
-        .map_err(WorthQueryTemporalCatchUpDenial::ClockAdvance)?;
+    advance_product_clock(runtime, branch, desktop_clock, target_now)?;
     pump_temporal_catch_up(runtime, branch, binding.clock_handle(), execution, policy)
 }
 
@@ -84,9 +83,7 @@ where
     if let Err(denial) = execution.consult() {
         return Ok(empty_report(classify_work_ceiling_denial(&denial), true));
     }
-    desktop_clock
-        .advance_to(target_now)
-        .map_err(WorthQueryTemporalCatchUpDenial::ClockAdvance)?;
+    advance_product_clock(runtime, branch, desktop_clock, target_now)?;
     pump_temporal_catch_up_observing(
         runtime,
         branch,
@@ -95,6 +92,28 @@ where
         policy,
         on_invalidations,
     )
+}
+
+/// A fork borrows this clock's Signal basis from the Home. Fence it
+/// before changing the clock, including callers of the direct pump APIs.
+fn advance_product_clock<Schema: ApplicationSchema, Clock: WorthQueryNamedClock>(
+    runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    branch: WorthQueryProductBranch,
+    clock: &WorthQueryDesktopClockHandle<Clock>,
+    now: WorthQueryClockCoordinate<Clock>,
+) -> Result<(), WorthQueryTemporalCatchUpDenial> {
+    let selected = home_branch_observation(runtime, branch)
+        .map_err(WorthQueryTemporalCatchUpDenial::BranchObservation)?;
+    if runtime
+        .product_runtime()
+        .environment_of(selected.branch_identity().name().as_str())
+        .is_some()
+    {
+        return Err(WorthQueryTemporalCatchUpDenial::SharedForkSignalBasis);
+    }
+    clock
+        .advance_to(now)
+        .map_err(WorthQueryTemporalCatchUpDenial::ClockAdvance)
 }
 
 /// Pumps due timed intents from the currently installed named clock source

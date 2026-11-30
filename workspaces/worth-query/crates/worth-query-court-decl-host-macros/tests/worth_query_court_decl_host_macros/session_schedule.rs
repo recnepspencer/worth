@@ -1,5 +1,7 @@
 //! Recurring catch-up and durable progress through the ordinary Session schedule.
 use std::{marker::PhantomData, time::Duration};
+#[path = "session_schedule_live.rs"]
+mod live;
 #[path = "session_schedule_refusals.rs"]
 mod refusals;
 use refusals::{config, TestDirectory};
@@ -318,12 +320,12 @@ worth_query_application_program! {
         feature: Feature => Definition / Runtime {
             identity: "court.schedule.feature",
             query(ReadRulesBinding) { definition: ReadRulesQuery::definition(); };
+            query(live::WatchRulesBinding) { definition: live::WatchRulesQuery::definition(); };
         }
     }
 }
-impl InstallableProgram for Program {
-    type Schema = Schema;
-}
+#[path = "session_schedule_fork.rs"]
+mod fork;
 
 fn owner() -> LocalPrincipal {
     let identity = WorthQueryExternalPrincipalIdentity::new(LocalIssuer, "owner").unwrap();
@@ -360,7 +362,7 @@ fn seed(
 fn schedule_catches_up_missed_occurrences_once_across_directory_reopen() {
     use RuleLifecycle::{Active, Completed};
     use WorthQueryTemporalCatchUpStatus::{CaughtUp, StepLimitReached};
-    let directory = TestDirectory::new();
+    let directory = TestDirectory::new("catch-up");
     let clock = WorthQueryAdmissionClock::system();
     for (steps, status, fired, expected) in [
         (1, StepLimitReached, 1, (2, 20, 1, Active)),

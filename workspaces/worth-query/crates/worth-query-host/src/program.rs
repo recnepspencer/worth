@@ -24,7 +24,9 @@ use crate::application_home::{
 };
 use crate::facade::storage::HomeStorage;
 
+mod checkpoint;
 mod close;
+mod observation;
 mod workflow;
 
 pub use workflow::HomeWorkflowBindingRefused;
@@ -32,6 +34,13 @@ pub use workflow::HomeWorkflowBindingRefused;
 /// Selects the authored schema for the program's ordinary Host entry.
 pub trait InstallableProgram: ApplicationProgramDefinition<Self::Schema> {
     type Schema: ApplicationSchemaComposition;
+
+    /// The installed abilities that govern forking a Home of this program. A
+    /// program that names none cannot be forked.
+    fn fork_authorization(
+    ) -> Option<crate::application_home::environment_fork::ForkAuthorization<Self::Schema>> {
+        None
+    }
 }
 
 pub struct Home<Program: InstallableProgram> {

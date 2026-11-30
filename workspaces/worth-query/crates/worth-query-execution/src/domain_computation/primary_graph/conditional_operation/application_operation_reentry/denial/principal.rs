@@ -31,6 +31,8 @@ impl WorthQueryTemporalReentryDenial {
             | Kind::Refused(PrincipalRefusal::CorruptIdentityIndex)
             | Kind::Refused(PrincipalRefusal::UnknownPrincipal)
             | Kind::Refused(PrincipalRefusal::DisabledPrincipal)
+            | Kind::Refused(PrincipalRefusal::OutsideForkCeiling)
+            | Kind::Refused(PrincipalRefusal::ConfinedPrincipal)
             | Kind::Refused(PrincipalRefusal::AmbiguousPrincipal)
             | Kind::Refused(PrincipalRefusal::MissingPrincipalTarget)
             | Kind::Refused(PrincipalRefusal::AmbiguousPrincipalTarget)

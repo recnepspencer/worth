@@ -92,17 +92,7 @@ impl<'home, Schema: ApplicationSchema> WorthQueryPreviewFork<'home, Schema> {
         if !self.expected.belongs_to(graph) {
             return Err(WorthQueryPreviewForkDenial::ForeignHome);
         }
-        if let Some(handle) = self.handle.get() {
-            return Ok(handle);
-        }
-        let handle = graph
-            .with_application_completion(
-                &fresh_preview_scope(graph.runtime_clock().admission_clock()),
-                |phase| graph.bind_branch_preview(&phase, self.selected_branch(), &self.label),
-            )
-            .map_err(WorthQueryPreviewForkDenial::Advancement)?
-            .map_err(WorthQueryPreviewForkDenial::Selection)?;
-        Ok(self.handle.get_or_init(|| handle))
+        bind_bridge_handle(&self.handle, graph, self.selected_branch(), &self.label)
     }
 
     /// Descriptive identity of the exact source head this preview was forked from.
@@ -145,6 +135,28 @@ impl<'home, Schema: ApplicationSchema> WorthQueryPreviewFork<'home, Schema> {
             .and_then(|closed| closed.map_err(WorthQueryPreviewDiscardDenial::Close))
             .map_err(|denial| WorthQueryPreviewDiscardFailure { preview, denial })
     }
+}
+
+/// Binds `branch`'s preview session into `slot` on first use.
+fn bind_bridge_handle<'slot, Schema: ApplicationSchema>(
+    slot: &'slot OnceLock<BridgePreviewSessionHandle>,
+    graph: &worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<
+        Schema,
+    >,
+    branch: WorthQueryProductBranch,
+    label: &str,
+) -> Result<&'slot BridgePreviewSessionHandle, WorthQueryPreviewForkDenial> {
+    if let Some(handle) = slot.get() {
+        return Ok(handle);
+    }
+    let handle = graph
+        .with_application_completion(
+            &fresh_preview_scope(graph.runtime_clock().admission_clock()),
+            |phase| graph.bind_branch_preview(&phase, branch, label),
+        )
+        .map_err(WorthQueryPreviewForkDenial::Advancement)?
+        .map_err(WorthQueryPreviewForkDenial::Selection)?;
+    Ok(slot.get_or_init(|| handle))
 }
 
 pub(crate) fn fresh_preview_scope(clock: &WorthQueryAdmissionClock) -> WorthQueryRequestScope {

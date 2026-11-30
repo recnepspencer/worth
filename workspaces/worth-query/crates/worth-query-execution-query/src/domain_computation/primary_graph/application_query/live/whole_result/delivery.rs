@@ -14,7 +14,6 @@ use worth_runtime_bridge::facade::BridgeExecutionBasisTerminalDisposition;
 use worth_runtime_world::facade::CompositeCommitIdentity;
 
 use super::super::outcome::WorthQueryApplicationLiveOverflow;
-use super::recipe::WholeResultFootprintStatus;
 use super::{
     CallbackStageObserver, NoopStageObserver, WholeResultLiveStageForTest,
     WholeResultStageObserver, WorthQueryApplicationWholeResultLiveLease,
@@ -350,7 +349,7 @@ where
                 Ok(status) => status,
                 Err(outcome) => return outcome,
             };
-            if status == WholeResultFootprintStatus::Current {
+            if !status.delivers_under(self.controls.observation()) {
                 self.acknowledge(&batch_cell);
                 continue;
             }

@@ -248,6 +248,7 @@ fn directory_post_native_unwind_retains_original_key_without_handler_replay() {
 }
 
 mod dispatch_custody;
+mod environment_fork;
 pub(crate) mod reopening;
 
 mod recovered_custody;

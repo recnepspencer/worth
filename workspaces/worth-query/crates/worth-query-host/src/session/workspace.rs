@@ -70,7 +70,7 @@ impl<'call, 'home, S: ApplicationSchema, P> SessionWorkspace<'call, 'home, S, P>
         &self,
     ) -> Result<Vec<WorthQueryProductBranch>, SessionWorkspaceDenial> {
         let session = self.session;
-        let branches = session.home().graph_runtime().branches();
+        let branches = session.home.graph_runtime().branches();
         session
             .with_funded_advancement(&session.fresh_scope(), |phase| {
                 branches.unsettled_workspace_gestures(&phase)
@@ -89,7 +89,7 @@ impl<'call, 'home, S: ApplicationSchema, P> SessionWorkspace<'call, 'home, S, P>
     ) -> Result<PersonalWorkspacePermit<'call, 'home, S, P>, SessionWorkspaceDenial> {
         use SessionWorkspaceDenial as Denial;
         let session = self.session;
-        let home = session.home();
+        let home = session.home().ok_or(Denial::ActiveBranchRequired)?;
         let branch = session.branch();
         if branch != home.active_branch() {
             return Err(Denial::ActiveBranchRequired);

@@ -125,6 +125,8 @@ pub(super) fn authorization_posture(
         | AuthorizationKind::Refused(AuthorizationRefusal::GrantSelectionLimitExceeded)
         | AuthorizationKind::Refused(AuthorizationRefusal::BridgeEvaluationRejected)
         | AuthorizationKind::Refused(AuthorizationRefusal::InconsistentDecision)
+        | AuthorizationKind::Refused(AuthorizationRefusal::ForkCeiling)
+        | AuthorizationKind::Refused(AuthorizationRefusal::ConfinedPrincipal)
         | AuthorizationKind::Refused(AuthorizationRefusal::PermissionDenied) => Terminal,
     }
 }
@@ -147,6 +149,8 @@ fn principal_posture(kind: PrincipalKind) -> WorthQueryRequiredOutputRecoveryPos
         | PrincipalKind::Refused(PrincipalRefusal::CorruptIdentityIndex)
         | PrincipalKind::Refused(PrincipalRefusal::UnknownPrincipal)
         | PrincipalKind::Refused(PrincipalRefusal::DisabledPrincipal)
+        | PrincipalKind::Refused(PrincipalRefusal::OutsideForkCeiling)
+        | PrincipalKind::Refused(PrincipalRefusal::ConfinedPrincipal)
         | PrincipalKind::Refused(PrincipalRefusal::AmbiguousPrincipal)
         | PrincipalKind::Refused(PrincipalRefusal::MissingPrincipalTarget)
         | PrincipalKind::Refused(PrincipalRefusal::AmbiguousPrincipalTarget)

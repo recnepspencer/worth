@@ -74,7 +74,12 @@ where
         >,
     ) -> Result<Vec<WorthQueryAuthorizationDecisionFact>, WorthQueryOperationAuthorizationDenial>
     {
-        scan_requirements(execution, self, &observation, AuthorizationMode::exact_scope())
+        scan_requirements(
+            execution,
+            self,
+            &observation,
+            AuthorizationMode::exact_scope(),
+        )
     }
 
     pub(super) fn observe_operation_authorization_requirements<
@@ -123,10 +128,7 @@ pub(in crate::domain_computation::authorization) trait AbilityScope {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         requirement: &WorthQueryInstalledAbilityRequirement,
-    ) -> Result<
-        WorthQueryInstalledPolicyDecision,
-        WorthQueryOperationAuthorizationDenial,
-    >;
+    ) -> Result<WorthQueryInstalledPolicyDecision, WorthQueryOperationAuthorizationDenial>;
 }
 
 impl AbilityScope for ExactScope {
@@ -136,10 +138,7 @@ impl AbilityScope for ExactScope {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         requirement: &WorthQueryInstalledAbilityRequirement,
-    ) -> Result<
-        WorthQueryInstalledPolicyDecision,
-        WorthQueryOperationAuthorizationDenial,
-    > {
+    ) -> Result<WorthQueryInstalledPolicyDecision, WorthQueryOperationAuthorizationDenial> {
         subject.decide(execution, runtime, requirement)
     }
 }
@@ -151,10 +150,7 @@ impl AbilityScope for OperationScope {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         requirement: &WorthQueryInstalledAbilityRequirement,
-    ) -> Result<
-        WorthQueryInstalledPolicyDecision,
-        WorthQueryOperationAuthorizationDenial,
-    > {
+    ) -> Result<WorthQueryInstalledPolicyDecision, WorthQueryOperationAuthorizationDenial> {
         subject.decide_for_operation(execution, runtime, requirement, self.0)
     }
 }
@@ -187,7 +183,9 @@ where
         &subject,
         observation.requirements,
         mode,
-        |requirement, decision| mint_decision_fact(observation.session_identity, requirement, decision),
+        |requirement, decision| {
+            mint_decision_fact(observation.session_identity, requirement, decision)
+        },
     )
 }
 
@@ -199,16 +197,21 @@ pub(in crate::domain_computation::authorization) fn scan_installed_abilities<'r,
     subject: &WorthQueryInstalledPolicySubject<'_, Schema, Scope>,
     requirements: impl IntoIterator<Item = &'r WorthQueryInstalledAbilityRequirement>,
     mode: AuthorizationMode<impl AbilityScope>,
-    mut consume: impl FnMut(&'r WorthQueryInstalledAbilityRequirement, WorthQueryInstalledPolicyDecision)
-        -> Result<T, WorthQueryOperationAuthorizationDenial>,
+    mut consume: impl FnMut(
+        &'r WorthQueryInstalledAbilityRequirement,
+        WorthQueryInstalledPolicyDecision,
+    ) -> Result<T, WorthQueryOperationAuthorizationDenial>,
 ) -> Result<Vec<T>, WorthQueryOperationAuthorizationDenial>
 where
     Schema: ApplicationSchema,
 {
-    requirements.into_iter().map(|requirement| {
-        let decision = mode.0.decide(subject, execution, runtime, requirement)?;
-        consume(requirement, decision)
-    }).collect()
+    requirements
+        .into_iter()
+        .map(|requirement| {
+            let decision = mode.0.decide(subject, execution, runtime, requirement)?;
+            consume(requirement, decision)
+        })
+        .collect()
 }
 
 fn mint_decision_fact(
@@ -216,7 +219,9 @@ fn mint_decision_fact(
     requirement: &WorthQueryInstalledAbilityRequirement,
     decision: WorthQueryInstalledPolicyDecision,
 ) -> Result<WorthQueryAuthorizationDecisionFact, WorthQueryOperationAuthorizationDenial> {
-    let (evidence, bridge) = decision.into_evidence();
+    let (evidence, bridge) = decision
+        .require_within_ceiling(requirement.policy())?
+        .into_evidence();
     WorthQueryAuthorizationDecisionFact::from_conventional_observation(
         session_identity,
         requirement,

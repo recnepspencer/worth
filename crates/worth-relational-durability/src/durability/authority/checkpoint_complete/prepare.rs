@@ -142,14 +142,14 @@ pub fn prepare(
     drop(member_map);
     let (bytes, sections) =
         crate::durability::log::native_checkpoint_codec::encode_complete(&manifest, execution)?;
-    let naming_generations = frozen.lineage_naming.branch_generations().clone();
+    let captured_naming_branches = frozen.lineage_naming.captured_branches().clone();
     let publication = placement
         .publication_source()
         .map(|source| {
             RelationalHistoryMemberDirectory::empty_for_request(execution).map(|history| {
                 selection
                     .prepare(manifest.clone(), source, history)
-                    .with_naming_generations(naming_generations.clone())
+                    .with_captured_naming_branches(captured_naming_branches.clone())
             })
         })
         .transpose()

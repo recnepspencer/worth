@@ -21,9 +21,9 @@ use super::*;
 pub(super) struct TestDirectory(PathBuf);
 
 impl TestDirectory {
-    pub(super) fn new() -> Self {
-        let path =
-            std::env::temp_dir().join(format!("worth-session-schedule-{}", std::process::id()));
+    pub(super) fn new(case: &str) -> Self {
+        let name = format!("worth-session-schedule-{case}-{}", std::process::id());
+        let path = std::env::temp_dir().join(name);
         std::fs::create_dir(&path).expect("create a fresh Directory Home");
         Self(path)
     }
@@ -51,7 +51,7 @@ pub(super) fn config(
         .with_initial_state(|_, graph, schema| seed(graph, schema))
 }
 
-struct UninstalledRecurrence;
+pub(super) struct UninstalledRecurrence;
 
 impl WorthQueryApplicationConditionalBinding<Schema> for UninstalledRecurrence {
     type Configuration = WorthQueryRecurringConfig;

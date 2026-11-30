@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use worth_foundational::facade::OutboundDecision;
 use worth_query_execution::facade::domain_computation::WorthQueryCommittedDispatchOutboxReadDenial as Read;
 use worth_query_execution::facade::domain_computation::WorthQueryExternalDispatchAttemptDenial as Attempt;
 use worth_query_execution::facade::domain_computation::WorthQueryExternalRedispatchDenial as Redispatch;
@@ -38,6 +39,13 @@ pub const ATTEMPTS: [Attempt; 9] = [
     Attempt::InFlightCapacityExhausted,
 ];
 
+/// Every decision that keeps an effect inside its environment.
+pub const CONTAINED: [OutboundDecision; 3] = [
+    OutboundDecision::Capture,
+    OutboundDecision::Block,
+    OutboundDecision::Quarantine,
+];
+
 /// Every cause fresh effect authority reports for a live handle.
 pub const FRESH_AUTHORITY: [Kind; 3] = [
     Kind::AlreadyTerminal,
@@ -60,6 +68,7 @@ pub fn every_refusal() -> Vec<Redispatch> {
         | Redispatch::TransportNotInstalled
         | Redispatch::OwnerReadDenied(_)
         | Redispatch::AttemptAdmissionDenied(_)
+        | Redispatch::EnvironmentIsolated(_)
         | Redispatch::AlreadyCompleted
         | Redispatch::CompletionPublicationPending
         | Redispatch::CompletionExecutionDenied { .. }
@@ -107,6 +116,7 @@ pub fn every_refusal() -> Vec<Redispatch> {
     .chain(FRESH_AUTHORITY.map(Redispatch::FreshAuthority))
     .chain(OWNER_READS.map(Redispatch::OwnerReadDenied))
     .chain(ATTEMPTS.map(Redispatch::AttemptAdmissionDenied))
+    .chain(CONTAINED.map(Redispatch::EnvironmentIsolated))
     .map(listed)
     .collect()
 }

@@ -103,7 +103,9 @@ fn resolution_kind(kind: WorthQueryPrincipalResolutionDenialKind) -> BankHttpDen
         Resolution::Stopped(Err(worth_query_host::facade::primary_graph::WorthQueryProviderSessionControlStopKind::Cancelled)) => cancelled(),
         Resolution::Stopped(Err(worth_query_host::facade::primary_graph::WorthQueryProviderSessionControlStopKind::TimedOut)) => deadline(),
         Resolution::Refused(PrincipalRefusal::UnknownPrincipal) | Resolution::Refused(PrincipalRefusal::MissingPrincipalTarget) => malformed_credential(),
-        Resolution::Refused(PrincipalRefusal::DisabledPrincipal) => BankHttpDenial::new(
+        Resolution::Refused(PrincipalRefusal::DisabledPrincipal)
+        | Resolution::Refused(PrincipalRefusal::OutsideForkCeiling)
+        | Resolution::Refused(PrincipalRefusal::ConfinedPrincipal) => BankHttpDenial::new(
             BankHttpDenialKind::PermissionDenied,
             BankHttpNextAction::None,
         ),

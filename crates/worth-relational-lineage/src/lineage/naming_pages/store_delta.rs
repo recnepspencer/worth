@@ -26,9 +26,10 @@ impl<'a> LayerCursor<'a> {
         pages: &'a [NamingPageRef],
         is_delta: bool,
         prefix: &[u8],
+        from: &[u8],
         admit: &impl Fn(u64, u64) -> Result<(), Cause>,
     ) -> Result<Self, Cause> {
-        let start = pages.partition_point(|page| page.last.as_slice() < prefix);
+        let start = pages.partition_point(|page| page.last.as_slice() < from);
         let mut cursor = Self {
             pages,
             is_delta,
@@ -36,7 +37,7 @@ impl<'a> LayerCursor<'a> {
             rows: Vec::new().into_iter(),
             current: None,
         };
-        cursor.advance(store, prefix, admit)?;
+        cursor.advance(store, prefix, from, admit)?;
         Ok(cursor)
     }
 
@@ -44,6 +45,7 @@ impl<'a> LayerCursor<'a> {
         &mut self,
         store: &ColdNamingStore,
         prefix: &[u8],
+        from: &[u8],
         admit: &impl Fn(u64, u64) -> Result<(), Cause>,
     ) -> Result<(), Cause> {
         loop {
@@ -64,7 +66,7 @@ impl<'a> LayerCursor<'a> {
             let page = store.page(reference)?;
             let mut staged = Vec::new();
             for (key, raw) in &page.page.rows {
-                if key.as_slice() < prefix {
+                if key.as_slice() < from {
                     continue;
                 }
                 if !key.starts_with(prefix) {
@@ -155,18 +157,20 @@ impl ColdNamingStore {
         prefix: &[u8],
         visit: impl FnMut(&[u8], &[u8]) -> Result<bool, Cause>,
     ) -> Result<(), Cause> {
-        self.scan_root_with(root, prefix, |_, _| Ok(()), visit)
+        self.scan_root_with(root, prefix, prefix, |_, _| Ok(()), visit)
     }
 
+    /// Visits the live rows at or above `from`, which starts with `prefix`.
     pub(crate) fn scan_root_with(
         &self,
         root: &BranchNamingRoot,
         prefix: &[u8],
+        from: &[u8],
         admit: impl Fn(u64, u64) -> Result<(), Cause>,
         mut visit: impl FnMut(&[u8], &[u8]) -> Result<bool, Cause>,
     ) -> Result<(), Cause> {
         if root.delta_base.is_none() {
-            return self.scan_with(&root.pages, prefix, &admit, visit);
+            return self.scan_with(&root.pages, prefix, from, &admit, visit);
         }
         let domain = prefix
             .first()
@@ -182,7 +186,7 @@ impl ColdNamingStore {
             return Ok(());
         }
         if active.len() == 1 && active[0].delta_base.is_none() {
-            return self.scan_with(&active[0].pages, prefix, &admit, visit);
+            return self.scan_with(&active[0].pages, prefix, from, &admit, visit);
         }
         let mut cursors = Vec::with_capacity(active.len());
         for layer in active {
@@ -191,6 +195,7 @@ impl ColdNamingStore {
                 &layer.pages,
                 layer.delta_base.is_some(),
                 prefix,
+                from,
                 &admit,
             )?);
         }
@@ -234,7 +239,7 @@ impl ColdNamingStore {
             if !keep {
                 return Ok(());
             }
-            cursors[win_idx].advance(self, prefix, &admit)?;
+            cursors[win_idx].advance(self, prefix, from, &admit)?;
             for cursor in &mut cursors[win_idx + 1..] {
                 if cursor
                     .current
@@ -242,7 +247,7 @@ impl ColdNamingStore {
                     .is_some_and(|(key, _)| key.as_slice() == win_key.as_slice())
                 {
                     cursor.current = None;
-                    cursor.advance(self, prefix, &admit)?;
+                    cursor.advance(self, prefix, from, &admit)?;
                 }
             }
         }

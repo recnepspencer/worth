@@ -30,8 +30,8 @@ pub mod ordered_index;
 pub mod shared_access;
 pub use crate::application_home::{
     discard_home, ApplicationHomeQueryRootDenial, HomeBranches, HomeCustodyReadmissionDenial,
-    HomeCustodyRetry, HomeOpenPhase, HomeStreams, NoHomeProgramTransition, PreviewMode,
-    QueryHomeProgramActivationDenial, UnadmittedHomeQueryCustodyRefused,
+    HomeCustodyRetry, HomeOpenPhase, HomeStreams, HomeWorldAccessDenial, NoHomeProgramTransition,
+    PreviewMode, QueryHomeProgramActivationDenial, UnadmittedHomeQueryCustodyRefused,
     UnadmittedHomeQueryService, WorldCompositionRetained, WorthQueryApplicationHome,
     WorthQueryApplicationHomeCheckpoint, WorthQueryApplicationHomeCheckpointDenial,
     WorthQueryApplicationHomeCheckpointInspection,
@@ -70,9 +70,14 @@ pub mod principal_registry {
 pub mod eligibility;
 /// Reusable authenticated Host session and typed whole-result / managed-index live handles.
 pub use worth_runtime_bridge::facade::{
-    BridgePreviewActiveSubscription, BridgePreviewSessionHandle, BridgePreviewSubscriptionDenial,
+    BridgeConditionalCausalObservation, BridgeLiveDeliveryBatch, BridgePreviewActiveSubscription,
+    BridgePreviewSessionHandle, BridgePreviewSubscriptionDenial,
 };
 pub mod writeback;
+pub use crate::session::compute::{
+    ComputeBudget, ComputeProgress, ManagedComputeDenial, ManagedComputeHandle, ManagedComputeJob,
+    ManagedComputeStep, SessionCompute, WorthQueryDryRunReceipt,
+};
 pub use crate::session::{
     GovernedManagedWatch, WorthQueryAutoIdempotencyKey, WorthQueryHostSession,
     WorthQueryLocalSessionDenial, WorthQueryOwnedLiveSubscription, WorthQueryOwnedSession,
@@ -85,12 +90,12 @@ pub use crate::session::{
     WorthQueryTypedManagedIndexRefreshDenial, WorthQueryTypedManagedIndexWatch,
 };
 pub use crate::session::{
-    OperationWorkLedger, OwnedSessionWorkspace, OwnedWorkspaceGesture, PrincipalModel,
-    RecoveryProgression, SessionAudit, SessionAuditDenial, SessionAuthority, SessionBatch,
-    SessionCollection, SessionCompute, SessionLive, SessionNaming, SessionNamingReadDenial,
+    OperationWorkLedger, OwnedPreviewSubscription, OwnedSessionWorkspace, OwnedWorkspaceGesture,
+    PrincipalModel, RecoveryProgression, SessionAudit, SessionAuditDenial, SessionAuthority,
+    SessionBatch, SessionCollection, SessionLive, SessionLiveCause, SessionLiveClock,
+    SessionLiveClockDenial, SessionLiveObservation, SessionNaming, SessionNamingReadDenial,
     SessionRecovery, SessionResourceCloseDenial, SessionResources, SessionSchedule,
     SessionScheduleDenial, SessionWorkLedger, SessionWorkflows, WorkspaceGestureAdoptDenial,
-    WorthQueryDryRunReceipt,
 };
 pub use crate::{
     worth_query_principal_registry, worth_query_remote_codec, worth_query_scope_access,
@@ -112,6 +117,10 @@ pub use worth_query_macros::*;
 /// Store-neutral release archive codecs and untrusted package descriptors.
 pub use worth_query_package_archive::facade as packages;
 pub mod publication;
+/// Whole-Home forks and what they may reach.
+pub mod forks {
+    pub use crate::application_home::environment_fork::*;
+}
 /// Physical storage and retained frontier capabilities for a Home.
 pub mod storage {
     pub use crate::application_home::storage::*;

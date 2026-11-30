@@ -44,6 +44,9 @@ pub struct OperationAdmission<'a, Schema, Scope, Input> {
     pub preconditions: WorthQueryBoundMutationPreconditions,
     pub request: &'a WorthQueryRequestScope,
     pub clock: &'a WorthQueryRuntimeClock,
+    /// A fork's own clock reading, which its operations are admitted at.
+    /// Credentials stay judged on `clock`.
+    pub environment_time: Option<worth_foundational::facade::CanonicalTimestamp>,
     pub identity: WorthQueryOperationAdmissionIdentity,
     pub resource_label: std::sync::Arc<str>,
     pub capability_input: Option<(ApplicationSharedInput<Input>, Option<[u8; 32]>, WorthQueryCanonicalWorkEvidence)>,
@@ -134,6 +137,7 @@ impl<Schema: 'static, Scope, Input> OperationAdmission<'_, Schema, Scope, Input>
             registry,
             clock,
             capability_input,
+            environment_time,
             ..
         } = self;
         let inconsistent = || Denial::inconsistent(installed.operation());
@@ -221,6 +225,7 @@ impl<Schema: 'static, Operation, Input, Scope>
             identity,
             resource_label,
             capability_input,
+            environment_time,
             ..
         } = admission;
         let subject = installed.operation();
@@ -275,6 +280,7 @@ impl<Schema: 'static, Operation, Input, Scope>
             query_context: None,
             required_output_demand: None,
             admitted_at,
+            environment_time,
         };
         let core = WorthQueryAdmittedOperation::retain_original(execution, owner, data)?;
         let tag = BrandTag::from_installed(runtime_authority, installed);

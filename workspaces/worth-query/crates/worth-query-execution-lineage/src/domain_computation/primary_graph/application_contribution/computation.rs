@@ -43,6 +43,7 @@ pub mod decision_plan;
 pub mod denial;
 pub mod preparation_loans;
 pub mod prepared_request;
+pub mod unplaced;
 pub mod wave_dispatch;
 
 pub use checkpoint::{
@@ -129,20 +130,7 @@ where
         WorthQueryCompletedManagedComputation<Schema, Feature, Computation, Owner>,
         WorthQueryManagedComputationDenial<Owner::Stopped>,
     > {
-        execution
-            .request
-            .decision_stage(|context| {
-                let context = std::cell::RefCell::new(context);
-                let mut charge = |units| context.borrow_mut().checkpoint(units);
-                let mut poll = || context.borrow_mut().poll();
-                self.compute_with_checkpoint(WorthQueryManagedComputationCheckpoint {
-                    charge: execution.request.has_accounting().then_some(&mut charge),
-                    poll: &mut poll,
-                    refused: None,
-                    native: None,
-                })
-            })
-            .map_err(|cause| super::execution_denial::managed_advancement_denial(cause.into()))?
+        execution.checkpointed(|checkpoint| self.compute_with_checkpoint(checkpoint))
     }
 
     fn compute_for_member(
@@ -152,21 +140,18 @@ where
         WorthQueryCompletedManagedComputation<Schema, Feature, Computation, Owner>,
         WorthQueryManagedComputationDenial<Owner::Stopped>,
     > {
-        self.compute_with_checkpoint(member.into_checkpoint())
+        self.compute_with_checkpoint(&mut member.into_checkpoint())
     }
 
     fn compute_with_checkpoint(
         self,
-        mut checkpoint: WorthQueryManagedComputationCheckpoint<'_>,
+        checkpoint: &mut WorthQueryManagedComputationCheckpoint<'_>,
     ) -> Result<
         WorthQueryCompletedManagedComputation<Schema, Feature, Computation, Owner>,
         WorthQueryManagedComputationDenial<Owner::Stopped>,
     > {
         checkpoint.poll()?;
-        let computed = self
-            .installed
-            .owner
-            .compute(&self.prepared, &mut checkpoint);
+        let computed = self.installed.owner.compute(&self.prepared, checkpoint);
         checkpoint.poll()?;
         let computed = computed?;
         Ok(WorthQueryCompletedManagedComputation {

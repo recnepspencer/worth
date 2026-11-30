@@ -6,10 +6,7 @@
 //! proof refuses one poll without ending the subscription: the snapshot is
 //! withheld until a renewed session's poll confirms or replaces it.
 use worth_query_declaration::facade::{
-    application_query::{
-        ApplicationQueryIntent,
-    },
-    application_schema::ApplicationSchema,
+    application_query::ApplicationQueryIntent, application_schema::ApplicationSchema,
 };
 use worth_query_execution::facade::application_contribution::WorthQueryAdvancementDenial;
 use worth_query_execution::facade::primary_graph::{
@@ -22,10 +19,11 @@ use worth_query_execution::facade::primary_graph::{
     WorthQueryProviderSessionDenialKind,
 };
 use worth_query_publication::facade::application_entry::{
-    WorthQueryApplicationLiveNextDenial,
-    WorthQueryApplicationRequest, WorthQueryApplicationWholeResultLiveSubscription as Native,
+    WorthQueryApplicationLiveNextDenial, WorthQueryApplicationRequest,
+    WorthQueryApplicationWholeResultLiveSubscription as Native,
 };
 
+use super::live::LiveSessionAffinity;
 use super::live_slot::LiveSlot;
 use super::{QueryMarker, QueryRow, WorthQueryHostSession};
 use crate::application_home::owned_holds::OwnedRuntimeHold;
@@ -50,6 +48,8 @@ pub enum WorthQueryTypedLiveRefreshDenial {
     /// refreshing with a renewed (or self-renewing) session resumes it.
     SessionExpired,
     PreviewClosed,
+    /// The Home this view observed has closed.
+    HomeClosed,
 }
 
 /// Refusal when closing a [`WorthQueryTypedLiveSubscription`].
@@ -86,6 +86,7 @@ where
     QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
 {
     inner: LiveSlot<'home, Schema, Intent>,
+    affinity: LiveSessionAffinity,
     current: Option<Snapshot<Schema, Intent>>,
     /// The snapshot an expired-session poll withheld, pending confirmation.
     withheld: Option<Snapshot<Schema, Intent>>,
@@ -101,24 +102,33 @@ where
     Intent: ApplicationQueryIntent<Schema>,
     QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
 {
-    pub(super) fn from_opened(mut inner: Native<'home, Schema, Intent>) -> Self {
+    pub(super) fn from_opened(
+        mut inner: Native<'home, Schema, Intent>,
+        affinity: LiveSessionAffinity,
+    ) -> Self {
         let current = inner
             .take_initial()
             .expect("opened whole-result live subscription always captures initial snapshot");
-        Self::from_slot(LiveSlot::Direct(inner), current)
+        Self::from_slot(LiveSlot::Direct(inner), current, affinity)
     }
 
     pub(super) fn from_slot(
         inner: LiveSlot<'home, Schema, Intent>,
         current: Snapshot<Schema, Intent>,
+        affinity: LiveSessionAffinity,
     ) -> Self {
         Self {
             inner,
+            affinity,
             current: Some(current),
             withheld: None,
             last_publication: None,
             resume_basis: None,
         }
+    }
+
+    pub(super) const fn affinity(&self) -> &LiveSessionAffinity {
+        &self.affinity
     }
 
     fn invalidate(&mut self) {
@@ -137,6 +147,14 @@ where
     /// Returns `true` while this subscription holds a valid current snapshot.
     pub const fn is_current(&self) -> bool {
         self.current.is_some()
+    }
+
+    /// Whether an owner of this subscription already released it.
+    pub(super) fn is_released(&self) -> bool {
+        match &self.inner {
+            LiveSlot::Direct(_) => false,
+            LiveSlot::Held(held) => held.native().is_none(),
+        }
     }
 
     /// The current complete projected rows for this subscription, or `None`
@@ -340,7 +358,7 @@ worth_query_admission::query_denial_report!(
         Self::ExecutionRequest(cause) => (from cause),
         Self::StalePrincipal => (Authorization),
         Self::SessionExpired => (Authorization, Retry(RetryHint::WithFreshAuthority)),
-        Self::StaleScope | Self::Closed | Self::PreviewClosed => (NotFound),
+        Self::StaleScope | Self::Closed | Self::PreviewClosed | Self::HomeClosed => (NotFound),
         Self::Overflow(_) => (Conflict),
         Self::ResultLimitExceeded => (Exhausted),
         Self::Cancelled => (Cancelled),

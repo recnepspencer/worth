@@ -15,6 +15,7 @@ mod routing;
 use observations::retain_unique_observations;
 use routing::LiveFactRecipe;
 use worth_relational::facade::{publication::PatchStreamPosition, transactions::CommitResult};
+use worth_signal::facade::{runtime::ObservationTrigger, ObservationPolicy};
 
 use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::authenticated_principal::{
@@ -39,8 +40,23 @@ use crate::domain_computation::primary_graph::{
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WholeResultFootprintStatus {
-    Current,
+    /// The commit touched no observed fact.
+    Untouched,
+    /// Observed facts were rechecked and none moved.
+    Rechecked,
+    /// An observed fact moved.
     Invalidated,
+}
+
+impl WholeResultFootprintStatus {
+    /// Whether `observation` delivers a commit with this footprint effect.
+    pub(super) fn delivers_under(self, observation: ObservationPolicy) -> bool {
+        match observation.trigger() {
+            ObservationTrigger::Visited => true,
+            ObservationTrigger::Recomputed => self != Self::Untouched,
+            ObservationTrigger::MeaningfulChange => self == Self::Invalidated,
+        }
+    }
 }
 
 pub enum FootprintStop {
@@ -218,7 +234,8 @@ impl WholeResultInvalidationRecipe {
             None => first_moved_fact_in(&mut verification, self.facts.iter()),
         };
         match moved {
-            Ok(None) => Ok(WholeResultFootprintStatus::Current),
+            Ok(None) if count == 0 => Ok(WholeResultFootprintStatus::Untouched),
+            Ok(None) => Ok(WholeResultFootprintStatus::Rechecked),
             Ok(Some(_)) => Ok(WholeResultFootprintStatus::Invalidated),
             Err(stop) => Err(map_fact_stop(stop)),
         }

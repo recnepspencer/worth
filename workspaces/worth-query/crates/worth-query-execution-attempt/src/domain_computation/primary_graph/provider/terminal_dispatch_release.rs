@@ -24,6 +24,19 @@ impl WorthQueryPrimaryGraphProvider {
             .map(Some)
     }
 
+    /// Forget the reservation of an effect its environment keeps inside.
+    pub fn release_contained_dispatch(
+        &self,
+        correlation: &crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity,
+    ) {
+        let mut basis = self
+            .receipt_basis_retention
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.outstanding_dispatch
+            .release_contained(correlation, &mut basis);
+    }
+
     pub fn release_terminal_dispatch_provenance(
         &self,
         terminal: &WorthQueryInboundTerminalOwnerResult,

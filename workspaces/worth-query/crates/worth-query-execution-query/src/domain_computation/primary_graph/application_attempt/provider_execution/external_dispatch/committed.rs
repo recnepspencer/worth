@@ -16,6 +16,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         request: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
         mut observe: impl FnMut(OriginalDispatchObservation<'_>),
     ) -> Result<WorthQueryExternalEffectDispatch, WorthQueryExternalDispatchPreparationDenial> {
+        self.require_environment_dispatch(&committed.commit_reference().branch_id, &committed)?;
         if committed.record().inbound().is_some()
             && self.has_retained_installed_transport_completion(committed.record().correlation())
         {

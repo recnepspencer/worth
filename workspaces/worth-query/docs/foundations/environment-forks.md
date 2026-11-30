@@ -1,0 +1,101 @@
+# Environment Forks
+
+An environment fork is a whole Home, copied on write inside the Home's own
+storage. Use one to try a change, replay a drill or rehearse a migration with
+production's records and none of production's effects.
+
+```rust
+let sandbox = session.branches().fork_environment(
+    ForkSpec::sandbox("drill")
+        .clock_frozen_at_origin()
+        .outbound(OutboundPosture::Captured)
+        .lease(BranchLease::hours(4)),
+)?;
+let inside = sandbox.session(&principal, &scope)?;
+```
+
+Creating a fork writes a fixed number of catalog records, pins one root and
+creates two branches. The branches share their original data until the fork
+writes it.
+
+## Who may fork
+
+A program names the abilities in `InstallableProgram::fork_authorization`.
+`ForkAuthorization::forking(question)` is required; a program that names none
+cannot be forked. `.impersonating(question)` and `.sending(question)` name the
+abilities for impersonation and for sending a fork's effects. Only the
+principal that created a fork opens, reads or discards it.
+
+## What a fork may reach
+
+A fork's isolation is recorded when it is declared and never changes. It
+belongs to the fork's branch, so every handle, worker and reopening decides the
+same way.
+
+| Fork | Its own effects | Effects it inherited |
+| --- | --- | --- |
+| `sandbox`, `Captured` | kept in the fork, read with `captured_outbound(..)` | quarantined |
+| `sandbox`, `Blocked` | refused | quarantined |
+| `sandbox`, `LiveOutboundOverride` | sent | quarantined |
+| `live` | sent | quarantined |
+
+A quarantined effect belongs to the environment that committed it. Nothing in a
+fork sends it or completes it. A fork of a fork may not reach further than its
+parent: a sandbox forks only sandboxes, and a fork that sends nothing forks only
+forks that send nothing. Captured payloads are the fork's own committed outbox,
+so they survive reopening exactly.
+
+An inherited outbound effect is quarantined and stays with its original
+environment. Ordinary idempotency receipts for pre-fork non-outbound mutations
+are bound to their original product branch. A key first used inside a fork
+never answers for the live Home.
+
+## What a principal may do in a fork
+
+The acting principal's authority must hold at the fork's origin, every ancestor
+fork's origin, and the live Home. Each creator's authority must also hold in the
+live Home. A grant made inside a fork cannot widen that ceiling. Revoking a
+grant in the Home restricts every fork at once. A missing origin refuses access.
+
+`fork.impersonate(..)` lets the creator of a sandbox with
+`ForkPrincipalPolicy::ImpersonateInSandbox` act as another principal. The proof
+it returns is confined to that fork. Creating another fork requires an
+unconfined principal.
+
+## The fork's clock
+
+`clock_frozen_at_origin()` gives a sandbox its own durable clock. Operations in
+the fork see its reading in application handlers and invariants.
+`fork.clock().advance_to(..)` moves it forward and its reading survives reopening.
+Credential, elevation and lease validity use the Home's trusted clock.
+
+Forks share the Home's Signal basis. The Home owns conditional definitions,
+Signal clock advancement and scheduled wake delivery.
+
+## Leases and release
+
+A fork's lease ends on the Home's clock. An ended lease refuses new sessions and
+keeps the ones already open, and it never takes the root from a nested fork.
+`session.branches().maintain_forks()` ends leases and releases every fork whose
+readers and children are gone. `fork.discard(..)` does the same for one fork.
+Dropping a `Fork` keeps it; reopen it by name. An open `Fork` keeps its Home
+open.
+
+## Rehearse a migration
+
+Phase 2B's `fork.into_dry_run::<Next>(&auth, plan)` rehearses adoption of a
+same-schema `RosteredSuccessor<P>` in one branch-local publication. It can apply
+a backfill, revalidate the successor's invariants, and return a
+`Fork<Next, Sandboxed, DryRunOnly>` for querying the result.
+`MigrationPlanDigest` fingerprints the source and successor program revisions.
+
+A refusal returns the predecessor handle when its program remains known. If
+publication is unsettled, reopen the fork. The program selected on the branch
+determines whether to use `open_dry_run::<Next>(..)` or `open_fork(..)`.
+A cross-schema transition such as `SchemaV1` to `SchemaV2` requires a
+branch-scoped transition owner and is deferred to the cross-schema follow-up.
+
+## Related Docs
+
+- [Branches and previews](branches-and-previews.md)
+- [Programs and adoption](programs-and-adoption.md)

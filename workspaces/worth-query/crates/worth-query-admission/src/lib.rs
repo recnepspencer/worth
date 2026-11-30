@@ -28,6 +28,7 @@ pub mod integration {
     }
     pub use crate::application_query::requirements::derive_graph_read_access_requirements_for_contract;
     pub use crate::application_query::requirements::derive_graph_read_access_requirements_for_contract_admitted;
+    pub use crate::authenticated_principal::impersonation::impersonate_in_environment;
     pub use crate::canonical_identity_derivation::{
         WorthQueryCanonicalIdentityPreparationContext, WorthQueryCanonicalIdentityStop,
     };

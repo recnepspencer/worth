@@ -38,7 +38,7 @@ where
     /// The latest delivered publication; its receipt pins the Home's runtime.
     publication: RefCell<Option<WorthQueryCommittedProductPublication>>,
     publication_parked: Cell<bool>,
-    _registration: LocalHoldRegistration,
+    _registrations: Vec<LocalHoldRegistration>,
 }
 
 impl<Schema, Intent> HeldLive<Schema, Intent>
@@ -47,10 +47,10 @@ where
     Intent: ApplicationQueryIntent<Schema>,
     QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
 {
-    /// Holds `native` and registers it with its Home's `holds` on this thread.
-    pub(super) fn new(
+    /// Holds `native` and registers it with each of `owners` on this thread.
+    pub(super) fn new<'owner>(
         native: Native<'static, Schema, Intent>,
-        holds: &OwnedRuntimeHolds,
+        owners: impl Iterator<Item = &'owner OwnedRuntimeHolds>,
     ) -> Rc<Self>
     where
         Intent: 'static,
@@ -61,7 +61,9 @@ where
                 native: RefCell::new(Some(native)),
                 publication: RefCell::new(None),
                 publication_parked: Cell::new(false),
-                _registration: holds.register_local(hold),
+                _registrations: owners
+                    .map(|owner| owner.register_local(hold.clone()))
+                    .collect(),
             }
         })
     }
@@ -91,7 +93,8 @@ where
         if let Ok(mut publication) = self.publication.try_borrow_mut()
             && let Some(publication) = publication.as_mut()
         {
-            self.publication_parked.set(native.park_publication(publication));
+            self.publication_parked
+                .set(native.park_publication(publication));
         }
         native.park_runtime_alias() || self.publication_parked.get()
     }

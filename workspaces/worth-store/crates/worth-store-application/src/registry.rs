@@ -18,6 +18,7 @@ pub(crate) enum HomeJournalAdmission {
     QueryObligations,
     QueryCorrections,
     QueryDispatch,
+    Forks,
     /// Store restores its own durable root pins before serving.
     RootPins,
 }
@@ -28,7 +29,7 @@ pub(crate) struct HomeJournal {
     pub(crate) admission: HomeJournalAdmission,
 }
 
-pub(crate) const HOME_JOURNALS: [HomeJournal; 12] = [
+pub(crate) const HOME_JOURNALS: [HomeJournal; 13] = [
     HomeJournal {
         name: "home.transitions",
         admission: HomeJournalAdmission::Transition,
@@ -72,6 +73,10 @@ pub(crate) const HOME_JOURNALS: [HomeJournal; 12] = [
     HomeJournal {
         name: "query.corrections",
         admission: HomeJournalAdmission::QueryCorrections,
+    },
+    HomeJournal {
+        name: crate::home_forks::HOME_FORKS_JOURNAL,
+        admission: HomeJournalAdmission::Forks,
     },
     HomeJournal {
         name: PHYSICAL_ROOT_PINS,

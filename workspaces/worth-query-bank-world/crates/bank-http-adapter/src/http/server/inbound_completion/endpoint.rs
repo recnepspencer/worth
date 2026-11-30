@@ -144,6 +144,7 @@ fn status(denial: WorthQueryInboundAdmissionDenial) -> StatusCode {
         | Denial::OriginalDispatchHasNoInboundSupport
         | Denial::UnsupportedOutbox
         | Denial::UnknownCorrelation
+        | Denial::EnvironmentIsolated(_)
         | Denial::IncompatibleMeaning
         | Denial::SourceRetired
         | Denial::MessageIdentityConflict

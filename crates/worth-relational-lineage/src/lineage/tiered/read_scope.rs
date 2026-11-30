@@ -13,6 +13,7 @@ use worth_relational_contracts::internal_port::history::data::coordinates::Commi
 use worth_relational_contracts::internal_port::storage::data::storage_unavailable::RelationalStorageUnavailableCause as Cause;
 use worth_relational_contracts::internal_port::validation::data::custom_rule::access_denial::CustomInvariantAccessDenial;
 
+use super::RowRef;
 use crate::lineage::index::PersistentNameIndexDenial;
 
 const CHUNK: usize = 16;
@@ -137,6 +138,22 @@ impl<'payer> NamingReadScope<'payer> {
             .alloc(Box::new(value))
             .downcast_ref::<T>()
             .expect("the arena returns the value it placed")
+    }
+
+    /// Borrows what a point read found, latching its failure.
+    pub(crate) fn hold<'s, V: Send + Sync + 'static>(
+        &'s self,
+        read: Result<Option<RowRef<'s, V>>, Cause>,
+    ) -> Option<&'s V> {
+        match read {
+            Ok(Some(RowRef::Borrowed(value))) => Some(value),
+            Ok(Some(RowRef::Owned(value))) => Some(self.alloc(value)),
+            Ok(None) => None,
+            Err(cause) => {
+                self.fail(cause);
+                None
+            }
+        }
     }
 
     /// Latches the first failure; later ones keep the first cause.
