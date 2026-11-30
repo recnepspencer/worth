@@ -53,10 +53,15 @@ pub(in crate::physical_runtime::record_serving) fn prepare_canonical_payload(
         write_field(&mut digest, &bytes);
         records.push(RecordAppendInput::Bytes(bytes));
     }
-    if let Some(advance) = anchor_advance {
+    if let Some(advance) = &anchor_advance {
         write_field(&mut digest, advance.name.as_str().as_bytes());
         write_field(&mut digest, &advance.expected_generation.to_le_bytes());
         write_field(&mut digest, &advance.record_index.to_le_bytes());
+        write_field(&mut digest, &(advance.released.len() as u64).to_le_bytes());
+        for record in advance.released.iter() {
+            write_field(&mut digest, &record.allocation_epoch());
+            write_field(&mut digest, &record.ordinal().to_le_bytes());
+        }
     }
     Ok(CanonicalRecordAppendPayload {
         batch: RecordAppendBatch {

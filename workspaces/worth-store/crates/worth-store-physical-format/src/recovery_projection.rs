@@ -3,7 +3,7 @@ use crate::{
     ExtentArenaId, ExtentArenaRange, ExtentChunkCoordinate, PersistedPhysicalDataFrameSubject,
     PersistedRecordIdentity, PhysicalExtentId, PhysicalGeneration, PhysicalGenerationAuthority,
     PhysicalPageId, PhysicalRecordSlot, PhysicalSegmentId, RecordArtifactFile,
-    RecordFrameCoordinate, RecordSegmentPageManifestEntry,
+    RecordFrameCoordinate, RecordSegmentPageManifestEntry, SegmentPageKey,
 };
 
 mod codec;
@@ -30,7 +30,7 @@ pub use root_state::{PersistedInlineSegmentAllocation, PersistedPhysicalRecovery
 pub use source_copy::PersistedExtentCopyRecipe;
 
 const PROJECTION_DOMAIN_PREFIX: &[u8] = b"store.physical.recovery-projection.v";
-const CURRENT_RECOVERY_PROJECTION_DOMAIN: &[u8] = b"store.physical.recovery-projection.v16";
+const CURRENT_RECOVERY_PROJECTION_DOMAIN: &[u8] = b"store.physical.recovery-projection.v17";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PersistedDerivedDirectoryRetirement {
@@ -71,6 +71,10 @@ pub struct PersistedPhysicalRecoveryProjection {
     operation: PersistedPhysicalRecoveryOperation,
     placements: Box<[CurrentPhysicalRecordPlacement]>,
     segment_updates: Box<[RecordSegmentPageManifestEntry]>,
+    /// Sealed pages this step removes from segment membership (sorted,
+    /// unique, disjoint from `segment_updates`): their records were relocated
+    /// or released earlier, so no route of the source root names them.
+    segment_removals: Box<[SegmentPageKey]>,
     manifests: Box<[PersistedPhysicalRecoveryManifest]>,
 }
 
@@ -204,6 +208,7 @@ impl PersistedPhysicalRecoveryProjection {
             operation,
             placements: placements.into_boxed_slice(),
             segment_updates: segment_updates.into_boxed_slice(),
+            segment_removals: Box::new([]),
             manifests: manifests.into_boxed_slice(),
         })
         .ok_or_else(|| PhysicalRecoveryProjectionDenial::Malformed.into())
@@ -235,6 +240,27 @@ impl PersistedPhysicalRecoveryProjection {
     }
     pub fn segment_updates(&self) -> &[RecordSegmentPageManifestEntry] {
         &self.segment_updates
+    }
+    pub fn segment_removals(&self) -> &[SegmentPageKey] {
+        &self.segment_removals
+    }
+    /// The same step, also removing `removals` from segment membership.
+    /// `None` unless they are sorted, unique and disjoint from the updates.
+    /// A source-copy step moves one extent and removes nothing.
+    pub fn with_segment_removals(mut self, removals: Vec<SegmentPageKey>) -> Option<Self> {
+        let disjoint = removals.iter().all(|key| {
+            self.segment_updates
+                .binary_search_by_key(key, |entry| SegmentPageKey::from(*entry))
+                .is_err()
+        });
+        (removals.windows(2).all(|pair| pair[0] < pair[1])
+            && disjoint
+            && (removals.is_empty()
+                || matches!(self.payload, PersistedPhysicalRecoveryPayload::Frames(_))))
+        .then(|| {
+            self.segment_removals = removals.into_boxed_slice();
+            self
+        })
     }
     pub fn manifests(&self) -> &[PersistedPhysicalRecoveryManifest] {
         &self.manifests

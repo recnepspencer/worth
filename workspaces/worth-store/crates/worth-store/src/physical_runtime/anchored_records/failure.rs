@@ -65,6 +65,10 @@ pub enum AnchoredRecordPublicationFailure {
     },
     /// Reading the current anchor or value failed before any effect.
     Read(AnchoredRecordReadFailure),
+    /// The replacement releases records, and recovery proves their older WAL
+    /// images historical drops only from a durable Store checkpoint taken
+    /// before the release. That checkpoint did not complete. No effect; retry.
+    ReleaseBasisUnavailable,
 }
 
 impl AnchoredRecordPublicationFailure {
@@ -87,7 +91,8 @@ impl AnchoredRecordPublicationFailure {
             | Self::Idempotency(_)
             | Self::Preparation(_)
             | Self::ProvenNoEffect(_)
-            | Self::Read(_)) => Fate::ProvenNoEffect { detail: failure },
+            | Self::Read(_)
+            | Self::ReleaseBasisUnavailable) => Fate::ProvenNoEffect { detail: failure },
             failure @ (Self::Indeterminate(_)
             | Self::CompletedWithoutRecord
             | Self::OwnedPublication(_)
@@ -159,6 +164,7 @@ impl std::fmt::Debug for AnchoredRecordPublicationFailure {
                 .field("failure", failure)
                 .finish(),
             Self::Read(failure) => f.debug_tuple("Read").field(failure).finish(),
+            Self::ReleaseBasisUnavailable => f.write_str("ReleaseBasisUnavailable"),
         }
     }
 }

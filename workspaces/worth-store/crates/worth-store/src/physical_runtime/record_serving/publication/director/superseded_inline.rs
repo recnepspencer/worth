@@ -20,7 +20,7 @@ use crate::physical_runtime::durability::RetiredArtifact;
 use crate::physical_runtime::record_serving::access::manifest_routing::ManifestDiscoveryCounterSnapshot;
 use crate::physical_runtime::record_serving::access::segment_membership::SegmentMembershipReader;
 use crate::physical_runtime::record_serving::admission::displaced_segments::{
-    SegmentDisplacement, tail_generation_supersession,
+    tail_generation_supersession, SegmentDisplacement,
 };
 use crate::physical_runtime::record_serving::residency::serving_artifacts::ServingRecordArtifacts;
 
@@ -30,9 +30,25 @@ const PENDING_LIMIT: usize = 4096;
 #[derive(Debug, Default)]
 pub(super) struct SupersededInlineGenerations {
     pending: Mutex<VecDeque<SegmentDisplacement>>,
+    /// The sealed generation the last repack selection considered.
+    repack_cursor: Mutex<Option<crate::physical_runtime::SealedGeneration>>,
 }
 
 impl SupersededInlineGenerations {
+    pub(super) fn repack_cursor(&self) -> Option<crate::physical_runtime::SealedGeneration> {
+        *self
+            .repack_cursor
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn set_repack_cursor(&self, cursor: crate::physical_runtime::SealedGeneration) {
+        *self
+            .repack_cursor
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(cursor);
+    }
+
     /// Notes the tail generation `after` superseded, if any. O(1), no I/O.
     pub(super) fn note(
         &self,
@@ -85,6 +101,14 @@ enum StepFate {
 }
 
 impl RecordPublicationDirector {
+    /// Seeds artifact births from the roots reopen loaded.
+    pub(in crate::physical_runtime) fn seed_artifact_births(
+        &self,
+        roots: &[DurablePhysicalRootManifest],
+    ) {
+        self.root_owner.seed_artifact_births(roots);
+    }
+
     pub(super) fn note_superseded_inline_generation(
         &self,
         before: &DurablePhysicalRootManifest,
@@ -169,7 +193,12 @@ impl RecordPublicationDirector {
             runtime.executor.record_serving_media(),
             self.residency.clone(),
         );
+        let page = u64::from(self.format.declaration().page_size().bytes());
         match artifacts.retained_bytes(artifact) {
+            // A multi-page generation keeps sealed pages past the tail copy;
+            // the step that removes its last page charges it (and reopen
+            // rediscovers that charge), never this tail step.
+            Ok(Some(bytes)) if bytes != page => StepFate::Live,
             Ok(Some(bytes)) => {
                 self.root_owner
                     .restore_displaced(step.source_root, artifact, bytes);
@@ -183,7 +212,7 @@ impl RecordPublicationDirector {
 
 #[cfg(test)]
 mod tests {
-    use super::{PENDING_LIMIT, SegmentDisplacement, SupersededInlineGenerations};
+    use super::{SegmentDisplacement, SupersededInlineGenerations, PENDING_LIMIT};
 
     #[test]
     fn pending_queue_stays_bounded_across_restore_and_push() {

@@ -5,13 +5,7 @@ pub(super) fn routes_match(
     result: ReleasedInventoryView<'_>,
     projection: &PersistedPhysicalRecoveryProjection,
 ) -> Result<bool, OrdinaryRootStepDenial> {
-    let dropped = match projection.operation() {
-        Semantic::DerivedDirectory {
-            retirement: Some(retirement),
-            ..
-        } => retirement.dropped_records(),
-        _ => &[],
-    };
+    let dropped = projection.operation().retired_records();
     if dropped.windows(2).any(|pair| pair[0] >= pair[1])
         || dropped.iter().any(|record| {
             source
@@ -101,6 +95,12 @@ pub(super) fn segments_match(
     }
     for update in projection.segment_updates() {
         pages.insert(SegmentPageKey::from(*update), *update);
+    }
+    // A removed page must be a page of the source membership.
+    for removal in projection.segment_removals() {
+        if pages.remove(removal).is_none() {
+            return Ok(false);
+        }
     }
     Ok(pages.len() == result.segments.len()
         && pages.into_values().eq(result.segments.iter().copied()))

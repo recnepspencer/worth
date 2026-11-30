@@ -342,6 +342,8 @@ impl ManifestUpdatePlanning<'_, '_, '_> {
     }
 }
 
+/// A dropped current tail is cleared or replaced by a distinct record this
+/// publication routes, never kept: no later append could locate it.
 fn unhandled_tail_drop<T>(
     current_tail: Option<PersistedRecordIdentity>,
     successor_tail: Option<PersistedRecordIdentity>,
@@ -350,10 +352,10 @@ fn unhandled_tail_drop<T>(
 ) -> bool {
     current_tail.is_some_and(|old_tail| {
         drops.contains(&old_tail)
-            && !successor_tail.is_some_and(|new_tail| {
-                new_tail != old_tail
-                    && !drops.contains(&new_tail)
-                    && placements.contains_key(&new_tail)
+            && successor_tail.is_some_and(|new_tail| {
+                new_tail == old_tail
+                    || drops.contains(&new_tail)
+                    || !placements.contains_key(&new_tail)
             })
     })
 }
@@ -363,12 +365,12 @@ mod tail_drop_tests {
     use super::*;
 
     #[test]
-    fn dropping_current_inline_tail_requires_distinct_routed_successor() {
+    fn a_dropped_current_inline_tail_is_cleared_or_replaced_by_a_distinct_routed_successor() {
         let old = PersistedRecordIdentity::new([7; 16], 1).unwrap();
         let new = PersistedRecordIdentity::new([7; 16], 2).unwrap();
         let drops = BTreeSet::from([old]);
         let mut placements = BTreeMap::new();
-        assert!(unhandled_tail_drop(Some(old), None, &drops, &placements));
+        assert!(!unhandled_tail_drop(Some(old), None, &drops, &placements));
         assert!(unhandled_tail_drop(
             Some(old),
             Some(new),

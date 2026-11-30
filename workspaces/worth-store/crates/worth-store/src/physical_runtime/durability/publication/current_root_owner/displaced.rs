@@ -125,11 +125,11 @@ impl PhysicalCurrentRootOwner {
     ) -> RetirementClaim {
         let state = self.lock_publication_state();
         let Some(displaced) = self.publication.next_displaced_where(|displaced| {
-            !deferred.contains(&displaced.artifact) && !protected(self, displaced)
+            !deferred.contains(&displaced.artifact) && !protected(self, &state, displaced)
         }) else {
             return if self
                 .publication
-                .next_displaced_where(|displaced| !protected(self, displaced))
+                .next_displaced_where(|displaced| !protected(self, &state, displaced))
                 .is_some()
             {
                 // Everything unprotected was deferred for arena index headroom.
@@ -217,9 +217,13 @@ impl PhysicalCurrentRootOwner {
 /// Whether any durable root pin or live in-process registration holds
 /// `displaced`, decided by the verified planner over the artifact's window.
 /// Both protection locks are leaf locks under the current-root lock.
-fn protected(owner: &PhysicalCurrentRootOwner, displaced: &DisplacedArtifact) -> bool {
+fn protected(
+    owner: &PhysicalCurrentRootOwner,
+    state: &PhysicalCurrentRootState,
+    displaced: &DisplacedArtifact,
+) -> bool {
     use crate::physical_runtime::durability::{plan_reclaim, ProtectedReachSet, ReclaimCandidate};
-    let candidate = ReclaimCandidate::of(displaced);
+    let candidate = ReclaimCandidate::of(displaced, state.artifact_births.born(displaced.artifact));
     let mut reach = ProtectedReachSet::default();
     #[cfg(any(test, feature = "certification-test-authority"))]
     let skip_reach = crate::physical_runtime::barrier_trace::m5_skip_reach_projection();
@@ -244,7 +248,7 @@ fn retirement_blocked(
     own: Option<&crate::physical_runtime::durability::PendingPublicationLease>,
 ) -> Option<PhysicalRetirementDenial> {
     use crate::physical_runtime::durability::{plan_reclaim, ProtectedReachSet, ReclaimCandidate};
-    let candidate = ReclaimCandidate::of(displaced);
+    let candidate = ReclaimCandidate::of(displaced, state.artifact_births.born(displaced.artifact));
     let mut reach = ProtectedReachSet::default();
     #[cfg(any(test, feature = "certification-test-authority"))]
     let skip_reach = crate::physical_runtime::barrier_trace::m5_skip_reach_projection();

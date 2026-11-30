@@ -154,25 +154,28 @@ pub(in crate::physical_runtime::record_serving) fn load_current_root(
     let artifacts = ServingRecordArtifacts::new(media, loader);
     let (prior_roots, mut root_lengths) =
         publication_roots(&admission, &current_root, previous.as_ref())?;
-    // Every inline append copies the tail page forward, so superseded tail
-    // generations are rediscovered whether or not a rewrite ever ran.
-    let membership = super::super::access::segment_membership::SegmentMembershipReader::with_loader(
-        media,
-        loader,
-        bootstrap.format,
-        bootstrap.access,
-        &current_root,
-        std::sync::Arc::clone(&admission.lifecycle),
-        resident_integrity_counters,
-    );
+    // Every inline append copies the tail page forward and repacking vacates
+    // sealed generations, so every unnamed generation file is rediscovered.
     let mut displaced = super::displaced_segments::retained_displaced_segments(
         &prior_roots,
         &current_root,
         &artifacts,
-        &membership,
+        |root| {
+            super::super::access::segment_membership::SegmentMembershipReader::with_loader(
+                media,
+                loader,
+                bootstrap.format,
+                bootstrap.access,
+                root,
+                std::sync::Arc::clone(&admission.lifecycle),
+                resident_integrity_counters,
+            )
+        },
         allocation,
     )?;
-    if current_root.requires_maintenance_protocol() {
+    // Rewrites and anchor advances that release records both remove extent
+    // routes, so every retained transition is compared.
+    {
         displaced.extend(super::displaced_extents::retained_displaced_extents(
             &prior_roots,
             &current_root,

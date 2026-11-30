@@ -16,8 +16,8 @@ use worth_relational::facade::identity::{EntityId, KindId};
 use worth_relational::facade::schema::{SchemaId, SchemaVersionId};
 use worth_runtime_world::facade::{
     CanonicalKeyDomain, HistoricalBasisRetentionKind, HistoricalQueryContract, LeaseState,
-    NestedDropPolicy, ORDERING_CANONICAL_ASC, PROJECTION_CANONICAL_FULL, PinId, PinScope, PinSpec,
-    RuntimeWorldRetentionPort,
+    NestedDropPolicy, PinId, PinScope, PinSpec, RuntimeWorldRetentionPort, ORDERING_CANONICAL_ASC,
+    PROJECTION_CANONICAL_FULL,
 };
 use worth_store_application::HistoricalChunkGeometry;
 
@@ -168,7 +168,7 @@ fn retired_branch_space_returns_while_siblings_pins_leases_and_audit_basis_survi
         }
         let space = retire_and_checkpoint(&home, &location, &[scratch], &execution);
         eprintln!("space-return segment bytes across scratch retirement: {space:?}");
-        space.assert_returned("scratch retirement under live pins, leases and siblings");
+        space.assert_segments_returned("scratch retirement under live pins, leases and siblings");
         let survivors = Survivors {
             main: entities
                 .iter()
@@ -180,13 +180,11 @@ fn retired_branch_space_returns_while_siblings_pins_leases_and_audit_basis_survi
             ),
         };
         assert!(survivors.main.iter().all(|(_, value)| value.is_some()));
-        assert!(
-            survivors
-                .sibling
-                .1
-                .as_deref()
-                .is_some_and(|value| value.contains("renamed-41"))
-        );
+        assert!(survivors
+            .sibling
+            .1
+            .as_deref()
+            .is_some_and(|value| value.contains("renamed-41")));
         survivors.assert_exact(&home, &execution);
         assert!(
             grandchild.read_pinned_manifest().is_ok(),

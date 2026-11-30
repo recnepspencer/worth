@@ -1,8 +1,8 @@
 use std::{collections::BTreeMap, num::NonZeroU64};
 
 use worth_store_physical_format::{
-    ExtentChunkFrame, InlineRecordAppend, PersistedRecordIdentity, append_inline_records_owned,
-    prepare_extent_chunk,
+    append_inline_records_owned, prepare_extent_chunk, ExtentChunkFrame, InlineRecordAppend,
+    PersistedRecordIdentity,
 };
 
 use super::{
@@ -15,9 +15,9 @@ use crate::physical_runtime::{
         PreparedPhysicalDataPlan,
     },
     record_serving::{
+        planning::{prepared_payload::PreparedRecordPayloadPlan, PreparedPhysicalRootProjection},
         AdmittedPhysicalRecordFormat, RecordAppendDenial, RecordAppendError, RecordStreamFailure,
         RecordStreamFailureKind,
-        planning::{PreparedPhysicalRootProjection, prepared_payload::PreparedRecordPayloadPlan},
     },
 };
 
@@ -79,6 +79,7 @@ pub(in crate::physical_runtime::record_serving) fn materialize_durable_data(
         placements: payload.placements,
         retired_inline_witnesses: BTreeMap::new(),
         segment_updates: payload.segment_updates,
+        segment_removals: payload.segment_removals,
         inline_allocations: payload.inline_allocations,
         last_inline_record: payload.last_inline_record,
         last_inline_segment: payload.last_inline_segment,

@@ -137,8 +137,9 @@ pub(super) fn recovery_projection(
                 root.source_root_generation()
                     .checked_add(1)
                     .expect("successor generation"),
+                root.recovery_dropped_record_identities().collect(),
             )
-            .expect("nonzero successor generation"),
+            .expect("an anchored append releases a unique set excluding its own record"),
         )
     } else {
         blob_semantic(blob_record_kind, prepared_bytes, root)
@@ -164,5 +165,8 @@ pub(super) fn recovery_projection(
         manifests,
         operation,
     )
+    .and_then(|projection| {
+        projection.with_segment_removals(root.recovery_segment_removals().collect())
+    })
     .expect("a WAL-bound physical mutation has one complete recovery operation")
 }

@@ -173,6 +173,7 @@ pub(in crate::physical_runtime::recovery_construction::selected_rejoin) fn match
     .ok()?;
     (projection.source_root_generation() == claim.source_root().generation()
         && projection.segment_updates().is_empty()
+        && projection.segment_removals().is_empty()
         && projection.root_state().inline_allocations().is_empty()
         && projection.root_state().last_inline_record().is_none()
         && projection.root_state().last_inline_segment().is_none())
@@ -226,17 +227,13 @@ pub(in crate::physical_runtime::recovery_construction::selected_rejoin) fn match
             continue;
         }
         if !projection.segment_updates().is_empty()
+            || !projection.segment_removals().is_empty()
             || !projection.root_state().inline_allocations().is_empty()
             || projection.root_state().last_inline_record().is_some()
             || projection.root_state().last_inline_segment().is_some()
-            || (matches!(
-                projection.operation(),
-                PersistedPhysicalRecoveryOperation::DerivedDirectory {
-                    retirement: Some(_),
-                    ..
-                }
-            ) && member.operation_identity()
-                != claim.descriptor().custody().request().idempotency())
+            || (!projection.operation().retired_records().is_empty()
+                && member.operation_identity()
+                    != claim.descriptor().custody().request().idempotency())
         {
             return false;
         }

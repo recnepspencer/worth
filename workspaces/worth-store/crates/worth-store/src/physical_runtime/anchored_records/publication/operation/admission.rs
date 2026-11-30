@@ -24,6 +24,8 @@ pub(super) struct PublicationPlan {
     pub(super) deadline: PhysicalMutationDeadline,
     pub(super) locators: Vec<AnchoredRecordMemberLocator>,
     pub(super) record_sha256: [u8; 32],
+    /// Records the anchor advance stops routing (see `CurrentDecision`).
+    pub(super) released: Arc<[worth_store_physical_format::PersistedRecordIdentity]>,
     pub(super) _payload_memory: Option<worth_execution::ExecutionMemoryReservation>,
 }
 pub(super) struct FinalSelection {
@@ -113,7 +115,7 @@ impl AnchoredRecords<'_> {
             sha256: Sha256::digest(&publication.payload).into(),
             bytes: publication.payload.len() as u64,
         };
-        let target = match self.decide_against_current(
+        let (target, released) = match self.decide_against_current(
             name,
             publication.expected_generation,
             payload,
@@ -124,8 +126,17 @@ impl AnchoredRecords<'_> {
                     AnchoredRecordPublished::AlreadyPublished(membership),
                 ))
             }
-            CurrentDecision::Replace { target } => target,
+            CurrentDecision::Replace { target, released } => (target, released),
         };
+        if !released.is_empty() {
+            super::super::release_basis::establish(
+                self.runtime,
+                name,
+                target,
+                publication.deadline,
+                interruption.as_ref(),
+            )?;
+        }
         let header = AnchoredRecordHeader::describe(
             name.anchor(),
             target,
@@ -160,6 +171,7 @@ impl AnchoredRecords<'_> {
                     deadline: publication.deadline,
                     locators: Vec::new(),
                     record_sha256: [0; 32],
+                    released: Arc::from(released),
                     _payload_memory: publication.payload_memory,
                 }),
                 final_selection: None,

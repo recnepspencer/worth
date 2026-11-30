@@ -246,13 +246,6 @@ impl ExtentArenaAllocationOwner {
         self.free.touches(range)
     }
 
-    pub(in crate::physical_runtime::record_serving) fn contains_released(
-        &self,
-        range: ExtentArenaRange,
-    ) -> bool {
-        self.free.contains(range)
-    }
-
     pub(in crate::physical_runtime::record_serving) fn begin_evacuation(
         &mut self,
         arena: ExtentArenaId,
@@ -269,13 +262,21 @@ impl ExtentArenaAllocationOwner {
         self.free.exclude(arena)
     }
 
-    pub(in crate::physical_runtime::record_serving) fn sparse_candidate(
+    pub(in crate::physical_runtime::record_serving) fn sparse_candidates(
         &self,
         published_next: u64,
         threshold: super::ArenaEvacuationThreshold,
-    ) -> Option<ExtentArenaId> {
+    ) -> Vec<ExtentArenaId> {
         self.free
-            .sparse_candidate(self.capacity.get(), published_next, threshold)
+            .sparse_candidates(self.capacity.get(), published_next, threshold)
+    }
+
+    /// The newest published arena and its live bytes.
+    pub(in crate::physical_runtime::record_serving) fn newest_arena_live(
+        &self,
+        published_next: u64,
+    ) -> Option<(ExtentArenaId, u64)> {
+        self.free.newest_live(self.capacity.get(), published_next)
     }
 
     pub(super) fn cancel_evacuation(&mut self, arena: ExtentArenaId) {

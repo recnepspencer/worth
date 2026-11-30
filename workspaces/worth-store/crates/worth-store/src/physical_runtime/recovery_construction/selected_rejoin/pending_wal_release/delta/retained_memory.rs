@@ -104,14 +104,8 @@ pub(in crate::physical_runtime::recovery_construction::selected_rejoin::pending_
     for manifest in projection.manifests() {
         bytes = bytes.saturating_add(manifest.bytes().len() as u64);
     }
-    if let worth_store_physical_format::PersistedPhysicalRecoveryOperation::DerivedDirectory {
-        retirement: Some(retirement),
-        ..
-    } = projection.operation()
-    {
-        bytes =
-            bytes.saturating_add(4 * std::mem::size_of_val(retirement.dropped_records()) as u64);
-    }
+    bytes = bytes
+        .saturating_add(4 * std::mem::size_of_val(projection.operation().retired_records()) as u64);
     bytes
 }
 

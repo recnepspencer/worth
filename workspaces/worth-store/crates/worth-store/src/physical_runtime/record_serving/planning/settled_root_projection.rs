@@ -97,6 +97,7 @@ pub(in crate::physical_runtime::record_serving) fn merge_settled_root_projection
             .extend(projection.payload_manifests);
         merged.placements.extend(projection.placements);
         merged.segment_updates.extend(projection.segment_updates);
+        merged.segment_removals.extend(projection.segment_removals);
         merged
             .inline_allocations
             .extend(projection.inline_allocations);
@@ -176,7 +177,12 @@ fn validate(
                 return Err(SettledRootProjectionMergeDenial::DuplicateDroppedRecord);
             }
         }
-        for page in projection.segment_updates.keys() {
+        // A page is updated or removed by at most one member.
+        for page in projection
+            .segment_updates
+            .keys()
+            .chain(projection.segment_removals.iter())
+        {
             if !segment_updates.insert(*page) {
                 return Err(SettledRootProjectionMergeDenial::DuplicateSegmentUpdate);
             }

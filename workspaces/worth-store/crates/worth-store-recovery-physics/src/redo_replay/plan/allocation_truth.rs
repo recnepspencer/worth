@@ -120,8 +120,12 @@ fn validate_group_allocations(
             }
             capacity
         };
+        // Every witnessed page (a selected route or a target) is allocated,
+        // but an allocated page may be witnessed by none: an anchored release
+        // empties pages and a repack vacates them, so witnesses bound the
+        // member's used pages from below.
         if allocation.page_capacity() != capacity
-            || allocation.used_pages() as usize != pages.len()
+            || (allocation.used_pages() as usize) < pages.len()
             || allocation.used_pages() > allocation.page_capacity()
         {
             return Err(PhysicalRedoPlanningDenial::InvalidRecoveryProjection);

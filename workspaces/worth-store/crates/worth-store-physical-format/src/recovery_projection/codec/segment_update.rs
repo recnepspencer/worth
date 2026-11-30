@@ -35,3 +35,20 @@ pub(super) fn read_segment_update(
     )
     .ok_or(PhysicalRecoveryProjectionDenial::InvalidSegmentUpdate)
 }
+
+pub(super) fn write_segment_removal(target: &mut Vec<u8>, key: &SegmentPageKey) {
+    target.extend_from_slice(&key.segment().get().to_le_bytes());
+    target.extend_from_slice(&key.page().get().to_le_bytes());
+}
+
+pub(super) fn read_segment_removal(
+    bytes: &[u8],
+) -> Result<SegmentPageKey, PhysicalRecoveryProjectionDenial> {
+    let mut cursor = Cursor::new(bytes);
+    let segment = PhysicalSegmentId::from_raw(cursor.u64()?)
+        .map_err(|_| PhysicalRecoveryProjectionDenial::InvalidSegmentUpdate)?;
+    let page = PhysicalPageId::from_raw(cursor.u64()?)
+        .map_err(|_| PhysicalRecoveryProjectionDenial::InvalidSegmentUpdate)?;
+    cursor.end()?;
+    Ok(SegmentPageKey::new(segment, page))
+}

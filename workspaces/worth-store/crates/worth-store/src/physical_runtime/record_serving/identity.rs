@@ -20,7 +20,7 @@ impl PhysicalRecordId {
         Self(identity)
     }
 
-    pub(super) const fn persisted(self) -> PersistedRecordIdentity {
+    pub(in crate::physical_runtime) const fn persisted(self) -> PersistedRecordIdentity {
         self.0
     }
 }

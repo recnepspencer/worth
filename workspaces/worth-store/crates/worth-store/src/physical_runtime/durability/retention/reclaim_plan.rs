@@ -22,10 +22,13 @@ const INLINE_TAIL_SPACE: u64 = 2;
 /// The window a holder must project its protection for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::physical_runtime) enum ReachWindow {
-    /// Exactly one root, plus the inline tail it names.
-    Root {
-        generation: u64,
-        inline_tail: (u64, u64),
+    /// Every root from `first` through `last` (the artifact's birth root
+    /// through the last root that reads it), plus, for a segment generation,
+    /// every root whose inline tail names it.
+    Roots {
+        first: u64,
+        last: u64,
+        inline_tail: Option<(u64, u64)>,
     },
     /// Every root at or below `generation`.
     RootsAtOrBelow(u64),
@@ -88,24 +91,49 @@ pub(in crate::physical_runtime) struct ReclaimCandidate {
 }
 
 impl ReclaimCandidate {
-    pub(in crate::physical_runtime) fn of(displaced: &DisplacedArtifact) -> Self {
+    /// `born` is the root that created the artifact (zero when unknown, which
+    /// protects every root at or below its last reader). A segment's or an
+    /// extent's source root is the last root that reads it; an arena's is the
+    /// root that published its emptiness, so its last reader precedes it.
+    pub(in crate::physical_runtime) fn of(displaced: &DisplacedArtifact, born: u64) -> Self {
         let source = displaced.source_root;
         match displaced.artifact {
             RetiredArtifact::Segment {
                 segment,
                 generation,
-            } => Self {
-                spans: [root_span(source, source), inline_span(segment, generation)],
-                len: 2,
-                window: ReachWindow::Root {
-                    generation: source,
-                    inline_tail: (segment, generation),
-                },
-            },
+            } => {
+                let first = born.min(source);
+                Self {
+                    spans: [root_span(first, source), inline_span(segment, generation)],
+                    len: 2,
+                    window: ReachWindow::Roots {
+                        first,
+                        last: source,
+                        inline_tail: Some((segment, generation)),
+                    },
+                }
+            }
             // Every root from the one that placed the extent generation through
             // the rewrite's source root reads it.
-            RetiredArtifact::Extent { .. } => Self::at_or_below(source),
-            RetiredArtifact::Arena { .. } => Self::at_or_below(source.saturating_sub(1)),
+            RetiredArtifact::Extent { .. } => Self::between(born, source),
+            RetiredArtifact::Arena { .. } => Self::between(born, source.saturating_sub(1)),
+        }
+    }
+
+    const fn between(born: u64, last: u64) -> Self {
+        if born == 0 {
+            return Self::at_or_below(last);
+        }
+        let first = if born < last { born } else { last };
+        let span = root_span(first, last);
+        Self {
+            spans: [span, span],
+            len: 1,
+            window: ReachWindow::Roots {
+                first,
+                last,
+                inline_tail: None,
+            },
         }
     }
 

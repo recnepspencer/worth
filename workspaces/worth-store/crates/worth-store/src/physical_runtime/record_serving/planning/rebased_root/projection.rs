@@ -102,11 +102,17 @@ pub(super) fn project_successor_root(
         discovery: free_space_discovery,
     } = free_space;
     let free_space_bytes = free_space_header.encode(context.format.declaration());
-    let segment = project_segment_membership(context, &prepared.segment_updates, generation)?;
-    let (last_inline_record, last_inline_segment) = successor_inline_tail(
+    let segment = project_segment_membership(
+        context,
+        &prepared.segment_updates,
+        &prepared.segment_removals,
+        generation,
+    )?;
+    let (last_inline_record, last_inline_segment) = super::inline_tail::successor_inline_tail(
         context.current_root,
         prepared.last_inline_record,
         prepared.last_inline_segment,
+        &prepared.drop_records,
     );
     let head_claim = prepared.release_head_effect.as_ref();
     let head_upsert = head_claim.and_then(|claim| claim.upsert());
@@ -231,6 +237,7 @@ fn project_free_space(
 fn project_segment_membership(
     context: &RootRebaseContext<'_>,
     updates: &BTreeMap<SegmentPageKey, RecordSegmentPageManifestEntry>,
+    removals: &std::collections::BTreeSet<SegmentPageKey>,
     generation: u64,
 ) -> Result<SegmentMembershipPublicationPlan, RecordAppendError> {
     plan_segment_membership_updates(
@@ -244,6 +251,7 @@ fn project_segment_membership(
             successor_capacity: context.placement.manifest_capacity().get(),
         },
         updates,
+        removals,
     )
     .map_err(manifest_lookup_failure)
 }
@@ -283,30 +291,6 @@ fn project_record_manifest(
         blocks: projected.blocks,
         discovery: projected.discovery,
     })
-}
-
-fn successor_inline_tail(
-    current: &DurablePhysicalRootManifest,
-    prepared_record: Option<PersistedRecordIdentity>,
-    prepared_segment: Option<SegmentGenerationCell>,
-) -> (
-    Option<PersistedRecordIdentity>,
-    Option<SegmentGenerationCell>,
-) {
-    let current_segment = current.last_inline_segment();
-    let prepared_wins = match (prepared_segment, current_segment) {
-        (Some(prepared), Some(current)) => {
-            (prepared.segment_id().get(), prepared.generation().get())
-                >= (current.segment_id().get(), current.generation().get())
-        }
-        (Some(_), None) => true,
-        _ => false,
-    };
-    if prepared_wins {
-        (prepared_record, prepared_segment)
-    } else {
-        (current.last_inline_record(), current_segment)
-    }
 }
 
 #[cfg(test)]

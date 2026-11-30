@@ -87,3 +87,33 @@ fn a_child_cannot_overlay_an_expiring_parent() {
     table.release_loan(parent);
     assert_eq!(table.state(parent), Some(RootPinState::Expired));
 }
+
+#[test]
+fn a_root_range_is_held_only_by_a_live_pin_inside_it() {
+    let table = VolatileRootPinTable::default();
+    let parent = table
+        .pin(PARENT_ROOT, None, retain(), b"parent".to_vec())
+        .unwrap();
+    let child = table
+        .pin(CHILD_ROOT, Some(parent), retain(), b"child".to_vec())
+        .unwrap();
+    let grandchild = table
+        .pin(GRANDCHILD_ROOT, Some(child), retain(), Vec::new())
+        .unwrap();
+    let between = |first, last| table.lock().protected_root_between(first, last);
+    assert_eq!(between(21, 29), None, "no pin between the child and grandchild");
+    assert_eq!(between(GRANDCHILD_ROOT + 1, 40), None, "no pin after the newest");
+    assert_eq!(between(15, 25), Some(CHILD_ROOT));
+    assert_eq!(between(0, PARENT_ROOT), Some(PARENT_ROOT));
+    // Expiring ancestors stay held while the grandchild keeps them.
+    assert_eq!(table.expire(parent), Ok(RootPinState::Expiring));
+    assert_eq!(between(0, PARENT_ROOT), Some(PARENT_ROOT));
+    // With no loan left, expiring the grandchild then the child completes
+    // the whole chain.
+    let _ = table.expire(grandchild);
+    let _ = table.expire(child);
+    for pin in [grandchild, child, parent] {
+        assert_eq!(table.state(pin), Some(RootPinState::Expired));
+    }
+    assert_eq!(between(0, u64::MAX), None, "an expired chain holds nothing");
+}

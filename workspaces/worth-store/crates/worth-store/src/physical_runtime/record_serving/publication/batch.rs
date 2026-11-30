@@ -15,11 +15,16 @@ pub struct RecordAppendBatch {
 /// Only Store-owned journals issue anchor requests; the request is part of the
 /// batch's idempotency fingerprint and is checked against the current root
 /// before any WAL effect.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// `released` are the records the replaced value alone reached: the successor
+/// root stops routing them (sorted, unique; empty for the ordered journals).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::physical_runtime) struct RecordBatchAnchorAdvance {
     pub(in crate::physical_runtime) name: worth_store_physical_format::RecordAnchorName,
     pub(in crate::physical_runtime) expected_generation: u64,
     pub(in crate::physical_runtime) record_index: u16,
+    pub(in crate::physical_runtime) released:
+        std::sync::Arc<[worth_store_physical_format::PersistedRecordIdentity]>,
 }
 
 pub struct RecordAppendBatchBuilder {
@@ -168,7 +173,7 @@ impl RecordAppendBatch {
                 })
                 .collect(),
         );
-        duplicate.anchor_advance = self.anchor_advance;
+        duplicate.anchor_advance = self.anchor_advance.clone();
         duplicate
     }
 

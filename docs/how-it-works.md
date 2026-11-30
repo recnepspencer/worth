@@ -2097,12 +2097,42 @@ and one covering Store checkpoint serves a whole pass.
 
 **Superseded generations.** Each inline append copies the tail page into the
 segment's next generation. Each root advance notes the step in O(1), and the
-bounded pass displaces the previous generation once the current root's
-membership no longer names it; older readers are protected by the same reach
-windows as rewrite sources, and reopen rediscovers the steps from the root
-chain. Records only a retired branch or pruned basis reached are not released
-yet: they stay routed, and their bytes stay on disk
-([Release history and reclaim space](application-home.md#release-history-and-reclaim-space)).
+bounded pass displaces a one-page previous generation once the current root's
+membership no longer names it. A generation that keeps sealed pages is
+charged by the step that removes its last page instead.
+
+**Anchored release.** An anchored value's replacement (Relational's checkpoint
+value among them) carries the records only the replaced value reached: its
+record and every member not carried. The anchor advance's WAL member
+(`PersistedRecordAnchorAdvance::released`) drops their routes in the same root
+step, and the released extents are charged displaced by it. Recovery reads the
+released records exactly as a derived-directory retirement's dropped records
+(`PersistedPhysicalRecoveryOperation::retired_records`): the ordered root
+history verifies the step's route delta, and their older WAL images are
+historical drops, while an unrecorded missing target still refuses. A
+releasing replacement first completes a Store checkpoint, so that history
+always has a basis.
+
+**Sealed-page repacking.** A sealed generation at most half live is repacked
+in one root step: its live records move to fresh tail pages with their
+identities and route metadata, and its pages leave segment membership
+(`PersistedPhysicalRecoveryProjection::segment_removals`, verified by the
+ordinary root-step check and folded by recovery's candidate rebuild). A Store
+checkpoint precedes it, so the vacated pages' WAL images are never redo
+targets.
+
+**Arena compaction.** A sparse arena (the newest one once a quarter of its
+file is reclaimable) is drained by WAL-owned extent copies; the emptied arena
+is retired as a displaced arena charged at the bytes its file occupies. An
+arena a durable pin still reads is not drained.
+
+**Reach windows.** Every displaced artifact is protected by the roots from its
+birth (the root that created the generation, extent or arena) through its last
+reader, plus, for a segment generation, every root whose inline tail names
+it. Births are noted as roots advance and reseeded from the retained roots on
+reopen; an unknown birth protects every root at or below the last reader.
+Reopen rediscovers every unnamed generation file and charges it at the last
+retained root that names it, which is exactly the charge the step made.
 
 The pure transition kernels behind pins (`PinTableKernel`), the reclaim planner
 (`reclamation_plan_validator`) and generation admission

@@ -47,6 +47,7 @@ impl PhysicalCurrentRootOwner {
                 free_space,
                 checkpoint_custody,
                 release_ledger,
+                artifact_births: Default::default(),
             })),
             transition: PhysicalRootPublicationTransitionOwner::new(runtime),
             publication,

@@ -8,6 +8,8 @@ pub(crate) mod c10_phase_five_retirement_crash;
 pub(crate) mod c10_phase_six_span_crash;
 #[path = "c11_arena_copy_crash/mod.rs"]
 pub(crate) mod c11_arena_copy_crash;
+#[path = "historical_release/mod.rs"]
+pub(crate) mod historical_release;
 #[path = "phase_seven_cleanup/mod.rs"]
 pub(crate) mod phase_seven_cleanup;
 #[path = "phase_three_discovery/mod.rs"]

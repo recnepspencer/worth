@@ -26,6 +26,7 @@ mod release_capacity;
 #[cfg(feature = "certification-test-authority")]
 pub use release_capacity::CertificationReleaseHeadObservation;
 pub use release_capacity::{ReleaseCertificateCapacityDenial, SelectedReleaseHeadDenial};
+mod artifact_births;
 mod root_basis;
 mod root_capture;
 mod root_pin_capture;
@@ -109,6 +110,7 @@ pub(super) struct PhysicalCurrentRootState {
     free_space: DurableFreeSpaceManifestHeader,
     checkpoint_custody: certificate_capacity::CheckpointCustodyState,
     release_ledger: release_capacity::ReleaseLedgerState,
+    artifact_births: artifact_births::ArtifactBirths,
 }
 
 struct CompletedPublicationRoots {
@@ -268,13 +270,12 @@ impl PhysicalCurrentRootOwner {
             root_planning_observation,
         ) = candidate.into_root_parts();
         let retained_root = RetainedPhysicalRoot::from_manifest(source_root);
-        state.current_root = current_root.clone();
+        state.select_current(current_root.clone(), successor_free_space);
         if let (Some(fence), Some(mutation)) = (reclaim.as_mut(), reclaim_member) {
             fence.advance(mutation, current_root.root_cell());
         }
         state.previous_root = Some(retained_root.clone());
         state.namespace_evidence = namespace_evidence;
-        state.free_space = successor_free_space;
         PhysicalCurrentRootAdvanceOutcome::Advanced(CompletedPhysicalRootPublication {
             group,
             member_identities,

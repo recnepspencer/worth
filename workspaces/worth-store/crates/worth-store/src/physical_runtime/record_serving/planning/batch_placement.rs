@@ -54,6 +54,30 @@ pub(in crate::physical_runtime::record_serving) struct PhysicalIdentityReservati
 }
 
 impl ClassifiedBatch {
+    /// Existing inline records moved, not appended: each keeps its identity
+    /// and route metadata, and only its placement changes.
+    pub(in crate::physical_runtime::record_serving) fn relocated(
+        records: Vec<MaterializedInlineInput>,
+    ) -> Self {
+        let logical_bytes = records.iter().map(|record| record.bytes.len() as u64).sum();
+        let identities = records.iter().map(|record| record.record).collect();
+        let inline = records
+            .into_iter()
+            .map(|record| PendingInlineInput {
+                record: record.record,
+                length: record.bytes.len() as u64,
+                input: RecordAppendInput::Bytes(record.bytes),
+                route_metadata: record.route_metadata,
+            })
+            .collect();
+        Self {
+            identities,
+            inline,
+            extents: Vec::new(),
+            logical_bytes,
+        }
+    }
+
     pub(in crate::physical_runtime::record_serving) fn identity_reservation_shape(
         &self,
     ) -> Result<PhysicalIdentityReservationShape, RecordAppendError> {

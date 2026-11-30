@@ -5,8 +5,8 @@
 //! by Store maintenance that retires displaced segment generations.
 use super::{commit, create_record, fork, member_reads, open_budgeted, retire_and_checkpoint};
 use crate::process::application::historical_cursors::drain_cursor;
-use worth_execution::ExecutionRequest;
 use worth_execution::report::{Disposition, Reportable};
+use worth_execution::ExecutionRequest;
 use worth_relational::facade::config::ResidencyBudget;
 use worth_relational::facade::history::BranchId;
 use worth_relational::facade::identity::{EntityId, KindId};
@@ -236,11 +236,9 @@ fn daymark_audit_cursor_resumes_across_restart_never_rebinds_to_head_and_pruned_
         combined, audited,
         "resumed audit equals the audited revision"
     );
-    assert!(
-        combined
-            .iter()
-            .all(|row| !row.payload.windows(9).any(|w| w == b"renamed-9"))
-    );
+    assert!(combined
+        .iter()
+        .all(|row| !row.payload.windows(9).any(|w| w == b"renamed-9")));
 
     // Pruning the audit and retiring a scratch branch: history is final, never HEAD.
     let runtime = home.home.relational().runtime();
@@ -269,6 +267,6 @@ fn daymark_audit_cursor_resumes_across_restart_never_rebinds_to_head_and_pruned_
     drop(store);
     let space = retire_and_checkpoint(&home, &location, &[scratch.clone()], &execution);
     eprintln!("Daymark segment bytes across scratch retirement: {space:?}");
-    space.assert_returned("Daymark scratch retirement and audit pruning");
+    space.assert_segments_returned("Daymark scratch retirement and audit pruning");
     crate::durable_run::world::close(home, &execution);
 }

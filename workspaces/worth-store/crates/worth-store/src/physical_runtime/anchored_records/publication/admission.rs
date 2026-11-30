@@ -53,6 +53,16 @@ impl AdmittedMembers {
             .any(|member| matches!(member, AnchoredRecordMember::Carried { .. }))
     }
 
+    /// The records of the carried members.
+    pub(super) fn carried_records(
+        &self,
+    ) -> impl Iterator<Item = worth_store_physical_format::PersistedRecordIdentity> + '_ {
+        self.members.iter().filter_map(|member| match member {
+            AnchoredRecordMember::Carried { locator } => Some(locator.record().persisted()),
+            AnchoredRecordMember::New { .. } => None,
+        })
+    }
+
     /// Each member's content key and length, in order.
     pub(super) fn contents(&self) -> impl ExactSizeIterator<Item = ([u8; 32], u64)> + '_ {
         self.members.iter().map(AnchoredRecordMember::content)

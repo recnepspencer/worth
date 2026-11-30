@@ -74,16 +74,8 @@ pub(super) fn derive(
     .latest_blob_publication(base.latest_blob_publication())
     .latest_blob_quarantine(base.latest_blob_quarantine())
     .derived_family_directory(base.derived_family_directory())
-    .last_inline_record(
-        final_inventory
-            .last_inline_record
-            .or(selected.last_inline_record()),
-    )
-    .last_inline_segment(
-        final_inventory
-            .last_inline_segment
-            .or(selected.last_inline_segment()),
-    )
+    .last_inline_record(final_inventory.last_inline_record)
+    .last_inline_segment(final_inventory.last_inline_segment)
     .admit()
     .ok_or(CandidateBuildDenial::Invalid)?;
     let root = if maintenance

@@ -5,12 +5,13 @@
 //! retires displaced segment generations after branch retirement while every
 //! account stays readable.
 use super::{
-    commit, create_record, fork, open_budgeted, read_entity as read_account, retire_and_checkpoint,
+    checkpoint, commit, create_record, fork, open_budgeted, read_entity as read_account,
+    retire_and_checkpoint,
 };
 use crate::process::application::historical_cursors::drain_cursor;
 use std::sync::{Arc, Barrier};
-use worth_execution::ExecutionRequest;
 use worth_execution::report::{DenialClass, Disposition, Reportable, RetryHint};
+use worth_execution::ExecutionRequest;
 use worth_relational::facade::config::ResidencyBudget;
 use worth_relational::facade::history::BranchId;
 use worth_relational::facade::identity::{EntityId, KindId};
@@ -67,8 +68,8 @@ fn open_ledger(runtime: &RelationalRuntime, execution: &ExecutionRequest<'_, '_>
 }
 
 #[test]
-fn bank_world_ledger_beyond_memory_saturates_with_typed_memory_exhausted_and_prepares_branches_concurrently()
- {
+fn bank_world_ledger_beyond_memory_saturates_with_typed_memory_exhausted_and_prepares_branches_concurrently(
+) {
     let dir = tempfile::tempdir().unwrap();
     let location = dir.path().join("bank");
     let request = crate::workload::serial_request();
@@ -172,21 +173,25 @@ fn bank_world_ledger_beyond_memory_saturates_with_typed_memory_exhausted_and_pre
             .release_snapshot(&settled.snapshot)
             .unwrap();
     }
-    // Each teller keeps posting ledger entries on its own branch, then both retire.
+    // Each teller keeps posting ledger entries on its own branch; an ordinary
+    // checkpoint seals them, then both retire. Sealed, the postings fill
+    // several 16 KiB pages, so the retirement returns the tellers' own segment
+    // files, not merely garbage maintenance had not yet compacted.
     for (offset, teller) in [&teller_a, &teller_b].into_iter().enumerate() {
-        for posting in 0..3 {
+        for posting in 0..12 {
             commit(
                 runtime,
                 &execution,
                 teller,
-                create_record(9_100 + offset * 10 + posting, 3, 2048),
+                create_record(9_100 + offset * 100 + posting, 3, 2048),
             );
         }
     }
 
+    checkpoint(&home, &execution);
     let space = retire_and_checkpoint(&home, &location, &[teller_a, teller_b], &execution);
     eprintln!("Bank World segment bytes across teller retirement: {space:?}");
-    space.assert_returned("Bank World teller retirement");
+    space.assert_segments_returned("Bank World teller retirement");
     for (account, value) in accounts.iter().zip(&expected) {
         assert_eq!(&read_account(runtime, &execution, &main, *account), value);
     }

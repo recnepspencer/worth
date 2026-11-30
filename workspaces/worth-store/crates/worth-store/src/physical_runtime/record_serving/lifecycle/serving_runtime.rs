@@ -10,6 +10,10 @@ use super::super::lifecycle::record_observation::PhysicalRecordObserver;
 use super::super::RecordPublicationResidueObservation;
 
 mod blob_claim;
+mod evacuation;
+pub use evacuation::{PhysicalArenaEvacuationPass, PhysicalArenaEvacuationPassEnd};
+mod repack;
+pub use repack::{PhysicalSealedPageRepackPass, PhysicalSealedPageRepackPassEnd};
 #[cfg(feature = "certification-test-authority")]
 #[path = "serving_runtime/certification/mod.rs"]
 mod certification;

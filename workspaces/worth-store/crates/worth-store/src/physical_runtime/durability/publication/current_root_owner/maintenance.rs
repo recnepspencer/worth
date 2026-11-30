@@ -34,8 +34,7 @@ impl PhysicalCurrentRootOwner {
             replacement: durable.replacement, namespace_synchronization: durable.namespace,
         };
         state.previous_root = Some(RetainedPhysicalRoot::from_manifest(source));
-        state.current_root = root;
-        state.free_space = free;
+        state.select_current(root, free);
         durable.transition.release();
         Ok(())
     }

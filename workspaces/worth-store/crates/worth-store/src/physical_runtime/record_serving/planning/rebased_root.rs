@@ -11,6 +11,7 @@ use super::super::{
 };
 
 mod assembly;
+mod inline_tail;
 mod manifest_residue;
 mod projection;
 mod retirement;

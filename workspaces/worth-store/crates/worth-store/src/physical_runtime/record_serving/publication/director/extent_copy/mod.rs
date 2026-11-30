@@ -15,6 +15,8 @@ mod source;
 mod verification;
 pub(super) use obligation::SharedCopyDestination;
 pub(super) use obligation::SharedCopyObligation;
+mod residue;
+pub(in crate::physical_runtime) use residue::ExtentCopyResidue;
 pub use resolution::PhysicalExtentCopyResolutionProgress;
 mod adoption;
 pub use advance::{PhysicalExtentCopyPhase, PhysicalExtentCopyProgress};
