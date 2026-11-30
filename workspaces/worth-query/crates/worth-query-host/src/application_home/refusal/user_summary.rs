@@ -5,9 +5,7 @@ use worth_store_application::{
     ApplicationHomePhysicalRefusalKind,
 };
 
-use super::{
-    WorthQueryApplicationHomeOpenRefused, OpenFailure as Phase,
-};
+use super::{OpenFailure as Phase, WorthQueryApplicationHomeOpenRefused};
 use crate::refusal_summary::{
     WorthQueryRefusalCategory as Category, WorthQueryRefusalSummary as Summary,
     WorthQueryUserFacingRefusal,
@@ -136,6 +134,7 @@ fn descriptor_open(descriptor: &Descriptor) -> Summary {
         Descriptor::Unavailable(_)
         | Descriptor::Read(_)
         | Descriptor::Publication(_)
-        | Descriptor::IncarnationExhausted => STORAGE,
+        | Descriptor::IncarnationExhausted
+        | Descriptor::EntropyUnavailable => STORAGE,
     }
 }

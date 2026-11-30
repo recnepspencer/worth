@@ -81,115 +81,120 @@ fn prepare(
     let previous = records
         .read(anchor, MAXIMUM_DESCRIPTOR_BYTES as u64)
         .map_err(Denial::Read)?;
-    let (generation, incarnation, binding, definition, binding_bytes, transition) = match previous
-        .as_ref()
-    {
-        Some(record) => {
-            let (incarnation, recorded, exact) = match codec::admit_record(
-                record.bytes(),
-                identity.bytes(),
-                runtime,
-                &profile,
-                &binding_bytes.bytes,
-            )? {
-                codec::DescriptorBindingAdmission::Exact(incarnation) => {
-                    (incarnation, &*binding_bytes.bytes, true)
-                }
-                codec::DescriptorBindingAdmission::TransitionRequired {
-                    recorded,
-                    incarnation,
-                } => (incarnation, recorded, false),
-            };
-            let history =
-                ReadmittedHomeProgramTransitions::read(serving, source, identity, execution)
+    let (generation, incarnation, domain, binding, definition, binding_bytes, transition) =
+        match previous.as_ref() {
+            Some(record) => {
+                let (incarnation, recorded, exact) = match codec::admit_record(
+                    record.bytes(),
+                    identity.bytes(),
+                    runtime,
+                    &profile,
+                    &binding_bytes.bytes,
+                )? {
+                    codec::DescriptorBindingAdmission::Exact(incarnation) => {
+                        (incarnation, &*binding_bytes.bytes, true)
+                    }
+                    codec::DescriptorBindingAdmission::TransitionRequired {
+                        recorded,
+                        incarnation,
+                    } => (incarnation, recorded, false),
+                };
+                let history =
+                    ReadmittedHomeProgramTransitions::read(serving, source, identity, execution)
+                        .map_err(Refusal::Transition)?;
+                history
+                    .require_recorded_successor(recorded, &binding)
                     .map_err(Refusal::Transition)?;
-            history
-                .require_recorded_successor(recorded, &binding)
-                .map_err(Refusal::Transition)?;
-            let (binding, definition, binding_bytes, transition) = if exact {
+                let (binding, definition, binding_bytes, transition) = if exact {
+                    history
+                        .require_successor(&binding, &binding)
+                        .map_err(Refusal::Transition)?;
+                    (
+                        binding,
+                        definition,
+                        binding_bytes,
+                        HomeTransitionAdmission::Current { history },
+                    )
+                } else {
+                    let Some(predecessor) = predecessor else {
+                        return Err(
+                            transition_required::refuse(recorded, binding, execution).into()
+                        );
+                    };
+                    let admitted = predecessor
+                        .binding
+                        .consume(|admitted| admitted.into_description());
+                    let predecessor_bytes = encode_binding(&admitted, execution)?;
+                    if recorded != &*predecessor_bytes.bytes {
+                        let rostered =
+                            binding::readmission::contains_program(recorded, admitted.selected())?;
+                        return Err(if rostered {
+                            Denial::TransitionPredecessorMismatch
+                        } else {
+                            Denial::TransitionPredecessorNotRostered
+                        }
+                        .into());
+                    }
+                    let old_config = predecessor.relational.configuration();
+                    if old_config.execution.runtime_name != *runtime
+                        || format!("{:?}", old_config.profile) != profile
+                    {
+                        return Err(Denial::BindingMismatch.into());
+                    }
+                    history
+                        .require_successor(&admitted, &binding)
+                        .map_err(Refusal::Transition)?;
+                    (
+                        admitted,
+                        predecessor.relational,
+                        predecessor_bytes,
+                        HomeTransitionAdmission::Requested {
+                            history,
+                            successor: binding,
+                        },
+                    )
+                };
+                (
+                    record.version().generation(),
+                    incarnation
+                        .incarnation
+                        .successor()
+                        .map_err(|_| Denial::IncarnationExhausted)?,
+                    incarnation.domain,
+                    binding,
+                    definition,
+                    binding_bytes,
+                    transition,
+                )
+            }
+            None => {
+                let incarnation = match origin {
+                    RecoveryStorePresence::ProvenAbsent => HomeIncarnation::initial(),
+                    RecoveryStorePresence::ExistingArtifacts => {
+                        return Err(Denial::IncompleteInitialization.into())
+                    }
+                };
+                let history =
+                    ReadmittedHomeProgramTransitions::read(serving, source, identity, execution)
+                        .map_err(Refusal::Transition)?;
                 history
                     .require_successor(&binding, &binding)
                     .map_err(Refusal::Transition)?;
                 (
+                    0,
+                    incarnation,
+                    super::domain::mint()?,
                     binding,
                     definition,
                     binding_bytes,
                     HomeTransitionAdmission::Current { history },
                 )
-            } else {
-                let Some(predecessor) = predecessor else {
-                    return Err(transition_required::refuse(recorded, binding, execution).into());
-                };
-                let admitted = predecessor
-                    .binding
-                    .consume(|admitted| admitted.into_description());
-                let predecessor_bytes = encode_binding(&admitted, execution)?;
-                if recorded != &*predecessor_bytes.bytes {
-                    let rostered =
-                        binding::readmission::contains_program(recorded, admitted.selected())?;
-                    return Err(if rostered {
-                        Denial::TransitionPredecessorMismatch
-                    } else {
-                        Denial::TransitionPredecessorNotRostered
-                    }
-                    .into());
-                }
-                let old_config = predecessor.relational.configuration();
-                if old_config.execution.runtime_name != *runtime
-                    || format!("{:?}", old_config.profile) != profile
-                {
-                    return Err(Denial::BindingMismatch.into());
-                }
-                history
-                    .require_successor(&admitted, &binding)
-                    .map_err(Refusal::Transition)?;
-                (
-                    admitted,
-                    predecessor.relational,
-                    predecessor_bytes,
-                    HomeTransitionAdmission::Requested {
-                        history,
-                        successor: binding,
-                    },
-                )
-            };
-            (
-                record.version().generation(),
-                incarnation
-                    .successor()
-                    .map_err(|_| Denial::IncarnationExhausted)?,
-                binding,
-                definition,
-                binding_bytes,
-                transition,
-            )
-        }
-        None => {
-            let incarnation = match origin {
-                RecoveryStorePresence::ProvenAbsent => HomeIncarnation::initial(),
-                RecoveryStorePresence::ExistingArtifacts => {
-                    return Err(Denial::IncompleteInitialization.into())
-                }
-            };
-            let history =
-                ReadmittedHomeProgramTransitions::read(serving, source, identity, execution)
-                    .map_err(Refusal::Transition)?;
-            history
-                .require_successor(&binding, &binding)
-                .map_err(Refusal::Transition)?;
-            (
-                0,
-                incarnation,
-                binding,
-                definition,
-                binding_bytes,
-                HomeTransitionAdmission::Current { history },
-            )
-        }
-    };
+            }
+        };
     let descriptor = HomeDescriptor {
         identity,
         incarnation,
+        domain,
         binding,
         build,
         _binding_memory: None,

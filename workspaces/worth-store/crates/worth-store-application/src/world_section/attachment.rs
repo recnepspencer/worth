@@ -92,6 +92,7 @@ impl UnclaimedWorldSlot {
                             descriptor.incarnation,
                             *descriptor.binding.selected().revision().bytes(),
                         )
+                        .with_incarnation_domain(descriptor.domain)
                     })
                     .with_branch_program_source_authority(program_authority)
                     .with_home_transition_authority(transition)

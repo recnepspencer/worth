@@ -63,9 +63,10 @@ fn legacy_native_descriptor_refuses_application_adoption_without_advancing_its_i
     let config = definition.configuration();
     let mut legacy = Vec::new();
     legacy.extend_from_slice(b"WSRHOME1");
-    legacy.extend_from_slice(&2_u16.to_le_bytes());
+    legacy.extend_from_slice(&3_u16.to_le_bytes());
     legacy.extend_from_slice(&serving.store_identity().bytes());
     legacy.extend_from_slice(&1_u64.to_le_bytes());
+    legacy.extend_from_slice(&[7; 32]);
     for text in [
         &config.execution.runtime_name,
         &format!("{:?}", config.profile),

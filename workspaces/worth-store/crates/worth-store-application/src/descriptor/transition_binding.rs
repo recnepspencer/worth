@@ -59,7 +59,8 @@ impl PreparedHomeTransitionBinding {
             runtime,
             profile,
         )?;
-        if original.incarnation != context.descriptor.incarnation
+        if original.incarnation.incarnation != context.descriptor.incarnation
+            || original.incarnation.domain != context.descriptor.domain
             || !binding::describes(original.binding, &context.descriptor.binding)?
         {
             return Err(Denial::BindingMismatch);
@@ -77,6 +78,7 @@ impl PreparedHomeTransitionBinding {
         let descriptor = HomeDescriptor {
             identity: context.descriptor.identity,
             incarnation: context.descriptor.incarnation,
+            domain: context.descriptor.domain,
             binding: successor.clone(),
             build: context.descriptor.build,
             _binding_memory: metadata,

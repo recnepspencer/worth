@@ -6,9 +6,10 @@
 //! the same bounded `ValueReader` contract certified in
 //! `docs/dx-reference/store_m4_spike/tests/large_value_streaming_heap_bound.rs`.
 use super::{
-    SpaceReturn, commit, create_record, fork, member_reads, open_budgeted, retire_and_checkpoint,
+    commit, create_record, fork, member_reads, open_budgeted, retire_and_checkpoint, SpaceReturn,
 };
 use worth_execution::ExecutionRequest;
+use worth_foundational::facade::{HomeIncarnationDomain, HomeSeparatedIdentity};
 use worth_relational::facade::config::ResidencyBudget;
 use worth_relational::facade::history::BranchId;
 use worth_runtime_world::facade::{
@@ -214,6 +215,28 @@ fn semantic_git_grandchild_lease_survives_parent_expiry_segment_retirement_and_c
 }
 
 #[test]
+fn a_home_incarnation_domain_separates_every_identity_family() {
+    let entropy = |byte| HomeIncarnationDomain::from_entropy([byte; 32]).unwrap();
+    let families = [
+        HomeSeparatedIdentity::HistoryReference,
+        HomeSeparatedIdentity::Custody,
+        HomeSeparatedIdentity::Event,
+        HomeSeparatedIdentity::Idempotency,
+    ];
+    let mut identities = std::collections::BTreeSet::new();
+    for home in [1, 2] {
+        for family in families {
+            for coordinates in [&b""[..], b"a", b"ab", b"b"] {
+                let identity = entropy(home).separate(family, coordinates);
+                assert_eq!(identity, entropy(home).separate(family, coordinates));
+                assert!(identities.insert(identity), "{home} {family:?}");
+            }
+        }
+    }
+    assert_eq!(HomeIncarnationDomain::from_entropy([0; 32]), None);
+}
+
+#[test]
 fn durable_history_reference_uses_the_same_home_key_after_reopening() {
     let directory = tempfile::tempdir().unwrap();
     let location = directory.path().join("home");
@@ -237,10 +260,16 @@ fn durable_history_reference_uses_the_same_home_key_after_reopening() {
 
     let home = open_budgeted(&location, consumer_budget(), true, &execution);
     let original = observe_reference(&home);
+    let domain = home.home.incarnation_domain();
     crate::durable_run::world::close(home, &execution);
 
     let reopened = open_budgeted(&location, consumer_budget(), false, &execution);
     assert_eq!(observe_reference(&reopened), original);
+    assert_eq!(
+        reopened.home.incarnation_domain(),
+        domain,
+        "a Home keeps its domain through reopenings"
+    );
     crate::durable_run::world::close(reopened, &execution);
 
     let other = open_budgeted(
@@ -250,6 +279,7 @@ fn durable_history_reference_uses_the_same_home_key_after_reopening() {
         &execution,
     );
     let other_reference = observe_reference(&other);
+    assert_ne!(other.home.incarnation_domain(), domain);
     assert_eq!(other_reference.0, original.0);
     assert_ne!(other_reference.1, original.1);
     crate::durable_run::world::close(other, &execution);

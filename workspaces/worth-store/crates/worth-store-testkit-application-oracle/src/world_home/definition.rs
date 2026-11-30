@@ -56,7 +56,11 @@ pub(super) fn authored_with_signal(
         .with_budgets(budgets(limit))
         .with_clock(RuntimeWorldClock::new(std::sync::Arc::new(
             worth_execution::time::TimeSampler::new(std::sync::Arc::new(
-                worth_execution::time::ControlledTime::at_unix_secs(0),
+                // One fixed wall source: recorded publications are reproducible.
+                worth_execution::time::ControlledTime::with_source_identity(
+                    0,
+                    worth_foundational::time::ClockSourceIdentity::new(1),
+                ),
             )),
         )))
         .with_execution_policy(ExecutionRequestPolicy::new(

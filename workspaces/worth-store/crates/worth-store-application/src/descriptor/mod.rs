@@ -1,11 +1,13 @@
 pub(crate) mod binding;
 mod codec;
+mod domain;
 pub(crate) mod transition_binding;
 mod transition_required;
 
 use worth_execution::{ExecutionRequest, WorkCeilingDenial};
 use worth_foundational::facade::{
-    ApplicationHomeBinding, DurableArtifactRetention, HomeIdentity, HomeIncarnation, RetentionClass,
+    ApplicationHomeBinding, DurableArtifactRetention, HomeIdentity, HomeIncarnation,
+    HomeIncarnationDomain, RetentionClass,
 };
 use worth_relational::facade::runtime::RelationalRuntimeDefinition;
 use worth_store::physical_runtime::{
@@ -19,6 +21,7 @@ const MAXIMUM_DESCRIPTOR_BYTES: usize = 64 << 10;
 pub(crate) struct HomeDescriptor {
     pub(crate) identity: HomeIdentity,
     pub(crate) incarnation: HomeIncarnation,
+    pub(crate) domain: HomeIncarnationDomain,
     pub(crate) binding: ApplicationHomeBinding,
     pub(crate) build: worth_foundational::facade::ApplicationBuildIdentity,
     pub(crate) _binding_memory: Option<worth_execution::ExecutionMemoryReservation>,
@@ -56,6 +59,8 @@ pub enum ApplicationHomeDescriptorDenial {
     },
     IncompleteInitialization,
     IncarnationExhausted,
+    /// The host gave no entropy to mint a new Home's identity domain.
+    EntropyUnavailable,
 }
 
 pub(crate) struct PreparedDescriptor {
