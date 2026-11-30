@@ -2,9 +2,10 @@
 //!
 //! A record keeps its identity on every branch that inherits it and on every
 //! branch a merge carries it to, so identity corresponds first. Two records
-//! correspond by a declared unique key only where no merge base holds either,
-//! so each side created its own, and only where the whole canonical key is
-//! equal.
+//! correspond by a declared unique key only where neither side removed the
+//! other's, so each side came by its own, and only where the whole canonical key
+//! is equal. Records created apart stay two identities after they are merged, so
+//! a later base may hold one of them.
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -19,9 +20,10 @@ use worth_relational::facade::indexes::{
 };
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::transactions::canonical_aspect_value_bytes;
+use worth_runtime_world::facade::RetainedCommitRange;
 
 use super::policies::FieldRef;
-use super::records::{CommitRecords, EntityState};
+use super::records::{CommitRecords, EntityState, HistoricalRecords};
 use super::regions::TouchedRecords;
 use super::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::exact_basis_access::open_exact_basis_snapshot;
@@ -80,10 +82,31 @@ impl Correspondence {
     }
 }
 
-/// One head's records and the index that finds them by key.
-pub(super) struct KeyedHead<'a> {
-    pub(super) records: &'a CommitRecords<'a>,
+/// One head's records, the index that finds them by key, and what its commits
+/// touched since each base.
+pub(super) struct KeyedHead<'a, 'records> {
+    pub(super) records: &'a CommitRecords<'records>,
     pub(super) basis: &'a AdmittedRelationalBranchBasis,
+    pub(super) history: &'a HistoricalRecords<'records>,
+    pub(super) ranges: Vec<(&'a RetainedCommitRange, &'a [TouchedRecords])>,
+}
+
+impl KeyedHead<'_, '_> {
+    /// The record as it was when a commit of this side removed it. A side that
+    /// never held it did not, though it may have merged commits that touched it.
+    fn removed(&self, id: EntityId) -> Result<Option<EntityState>, Denial> {
+        for (range, touched) in &self.ranges {
+            for (commit, touched) in range.commits().iter().zip(*touched) {
+                if touched.entities.contains(&id)
+                    && self.history.entity(commit.commit(), id)?.is_none()
+                    && let Some(held) = self.history.entity(commit.mainline(), id)?
+                {
+                    return Ok(Some(held));
+                }
+            }
+        }
+        Ok(None)
+    }
 }
 
 pub(super) struct KeyLookup<'a> {
@@ -94,45 +117,78 @@ pub(super) struct KeyLookup<'a> {
 }
 
 impl KeyLookup<'_> {
-    /// Pair every touched record one head was born with and the other was not
-    /// with the other's record of the same unique key.
+    /// Pair every candidate one head holds and the other does not with the
+    /// other's record of the same unique key.
     ///
-    /// Complexity: O(touched records), one index probe for each of their keys.
+    /// Complexity: O(candidates), one index probe for each of their keys.
     pub(super) fn correspond(
         &self,
-        target: &KeyedHead<'_>,
-        source: &KeyedHead<'_>,
+        target: &KeyedHead<'_, '_>,
+        source: &KeyedHead<'_, '_>,
         bases: &[Rc<CommitRecords<'_>>],
-        touched: &TouchedRecords,
+        candidates: &BTreeSet<EntityId>,
     ) -> Result<Correspondence, Denial> {
         let mut twins = BTreeSet::new();
-        for id in &touched.entities {
+        for id in candidates {
             let (on_target, on_source) = (target.records.entity(*id)?, source.records.entity(*id)?);
             match (on_target, on_source) {
                 (None, Some(held)) => {
-                    let found = self.twins(&held, target, source, bases)?;
+                    let found = self.twins(&held, target, source)?;
                     twins.extend(found.into_iter().map(|twin| (twin, *id)));
                 }
                 (Some(held), None) => {
-                    let found = self.twins(&held, source, target, bases)?;
+                    let found = self.twins(&held, source, target)?;
                     twins.extend(found.into_iter().map(|twin| (*id, twin)));
                 }
-                _ => {}
+                (None, None) => match (target.removed(*id)?, source.removed(*id)?) {
+                    (None, Some(held)) => {
+                        let found = self.surviving(&held, target, source, bases)?;
+                        twins.extend(found.into_iter().map(|twin| (twin, *id)));
+                    }
+                    (Some(held), None) => {
+                        let found = self.surviving(&held, source, target, bases)?;
+                        twins.extend(found.into_iter().map(|twin| (*id, twin)));
+                    }
+                    _ => {}
+                },
+                (Some(_), Some(_)) => {}
             }
         }
         Ok(Correspondence::pairing(twins))
     }
 
-    /// The records `other` was born with under one of `held`'s keys.
+    /// The twins `other` still holds of a record `own` removed, where a base
+    /// holds either, so the record is older than its removal.
+    fn surviving(
+        &self,
+        removed: &EntityState,
+        other: &KeyedHead<'_, '_>,
+        own: &KeyedHead<'_, '_>,
+        bases: &[Rc<CommitRecords<'_>>],
+    ) -> Result<Vec<EntityId>, Denial> {
+        let mut found = self.twins(removed, other, own)?;
+        if !inherited(bases, removed.id)? {
+            let mut kept = Vec::new();
+            for twin in found {
+                if inherited(bases, twin)? {
+                    kept.push(twin);
+                }
+            }
+            found = kept;
+        }
+        Ok(found)
+    }
+
+    /// The records `other` holds under one of the keys of `held`, a record of
+    /// `own`, where neither side removed the other's.
     fn twins(
         &self,
         held: &EntityState,
-        other: &KeyedHead<'_>,
-        own: &KeyedHead<'_>,
-        bases: &[Rc<CommitRecords<'_>>],
+        other: &KeyedHead<'_, '_>,
+        own: &KeyedHead<'_, '_>,
     ) -> Result<Vec<EntityId>, Denial> {
         let mut found = Vec::new();
-        if inherited(bases, held.id)? {
+        if other.removed(held.id)?.is_some() {
             return Ok(found);
         }
         for (locator, index) in self.layout.unique_columns(held.kind) {
@@ -147,7 +203,7 @@ impl KeyLookup<'_> {
             };
             if let Some(twin) = self.keyed(other, held, (locator, index, &field), value)?
                 && own.records.entity(twin)?.is_none()
-                && !inherited(bases, twin)?
+                && own.removed(twin)?.is_none()
             {
                 found.push(twin);
             }
@@ -158,7 +214,7 @@ impl KeyLookup<'_> {
     /// The record `other` holds whose `field` is exactly `value`.
     fn keyed(
         &self,
-        other: &KeyedHead<'_>,
+        other: &KeyedHead<'_, '_>,
         held: &EntityState,
         (locator, index, field): (&AspectFieldLocator, DerivedIndexId, &FieldRef),
         value: &AspectValue,
@@ -209,7 +265,7 @@ impl KeyLookup<'_> {
     }
 }
 
-/// Whether a base holds the record, so neither side created it.
+/// Whether a base holds the record.
 fn inherited(bases: &[Rc<CommitRecords<'_>>], id: EntityId) -> Result<bool, Denial> {
     for base in bases {
         if base.entity(id)?.is_some() {

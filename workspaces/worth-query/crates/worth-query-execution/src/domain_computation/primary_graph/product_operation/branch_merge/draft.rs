@@ -5,7 +5,7 @@ use std::rc::Rc;
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::runtime::RelationalRuntime;
-use worth_runtime_world::facade::ProductBranchObservation;
+use worth_runtime_world::facade::{ProductBranchObservation, RetainedCommitRange};
 
 use super::change::WorthQuerySemanticChange;
 use super::conflict::{
@@ -86,12 +86,36 @@ impl OpenedSides<'_> {
             }
         }
         for base in &self.bases {
-            if let Some(held) = base.entity(id)? {
-                return Ok(Some(held));
+            for id in [id, in_source] {
+                if let Some(held) = base.entity(id)? {
+                    return Ok(Some(held));
+                }
             }
         }
         Ok(None)
     }
+}
+
+/// Every record the touched ones are or name, on either head.
+fn named_records(
+    target: &CommitRecords<'_>,
+    source: &CommitRecords<'_>,
+    touched: &TouchedRecords,
+) -> Result<BTreeSet<EntityId>, Denial> {
+    let mut named = touched.entities.clone();
+    for records in [target, source] {
+        for id in &touched.entities {
+            if let Some(held) = records.entity(*id)? {
+                named.extend(held.references().map(|(_, id)| id));
+            }
+        }
+        for id in &touched.relations {
+            if let Some(held) = records.relation(*id)? {
+                named.extend([held.from, held.to]);
+            }
+        }
+    }
+    Ok(named)
 }
 
 impl<'a> DraftBasis<'a> {
@@ -106,7 +130,7 @@ impl<'a> DraftBasis<'a> {
         for commit in target_touches.iter().chain(&source_touches).flatten() {
             touched.extend(commit);
         }
-        let sides = self.open(&history, &touched)?;
+        let sides = self.open(&history, &touched, (&target_touches, &source_touches))?;
         let merge = EntityMerge {
             policies: self.policies,
             history: &history,
@@ -152,7 +176,7 @@ impl<'a> DraftBasis<'a> {
 
     fn touches(
         &self,
-        side: impl Fn(&MergeRegions, usize) -> &worth_runtime_world::facade::RetainedCommitRange,
+        side: impl Fn(&MergeRegions, usize) -> &RetainedCommitRange,
     ) -> Result<Vec<Vec<TouchedRecords>>, Denial> {
         (0..self.regions.bases().len())
             .map(|base| {
@@ -162,10 +186,22 @@ impl<'a> DraftBasis<'a> {
             .collect()
     }
 
+    fn ranges<'t>(
+        &'t self,
+        side: impl Fn(&MergeRegions, usize) -> &RetainedCommitRange,
+        touches: &'t [Vec<TouchedRecords>],
+    ) -> Vec<(&'t RetainedCommitRange, &'t [TouchedRecords])> {
+        let of_base = |(base, touches): (usize, &'t Vec<TouchedRecords>)| {
+            (side(self.regions, base), touches.as_slice())
+        };
+        touches.iter().enumerate().map(of_base).collect()
+    }
+
     fn open(
         &self,
         history: &HistoricalRecords<'a>,
         touched: &TouchedRecords,
+        (target_touches, source_touches): (&[Vec<TouchedRecords>], &[Vec<TouchedRecords>]),
     ) -> Result<OpenedSides<'a>, Denial> {
         let (target_basis, source_basis) = (
             self.target.basis().relational_basis(),
@@ -184,17 +220,22 @@ impl<'a> DraftBasis<'a> {
             execution: self.execution,
             layout: self.layout,
         };
+        let named = named_records(&target, &source, touched)?;
         let (keyed_target, keyed_source) = (
             KeyedHead {
                 records: &target,
                 basis: target_basis,
+                history,
+                ranges: self.ranges(MergeRegions::target, target_touches),
             },
             KeyedHead {
                 records: &source,
                 basis: source_basis,
+                history,
+                ranges: self.ranges(MergeRegions::source, source_touches),
             },
         );
-        let correspondence = lookup.correspond(&keyed_target, &keyed_source, &bases, touched)?;
+        let correspondence = lookup.correspond(&keyed_target, &keyed_source, &bases, &named)?;
         Ok(OpenedSides {
             target,
             source,
