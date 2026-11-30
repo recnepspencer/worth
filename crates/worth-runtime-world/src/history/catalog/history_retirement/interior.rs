@@ -44,6 +44,11 @@ impl EligibleInterior {
         }
         let child = record.sole_installed_child()?.clone();
         let child_entry = installed(state, &child).expect("a reverse child is installed");
+        // A merge authors no change of its own, so it cannot take a commit's
+        // in. Its mainline would lose them.
+        if child_entry.commit().parent().merged_source().is_some() {
+            return None;
+        }
         let (selected_parent, child_span) = effective_parent(state, child_entry.commit())
             .expect("an installed child has its effective parent");
         assert_eq!(

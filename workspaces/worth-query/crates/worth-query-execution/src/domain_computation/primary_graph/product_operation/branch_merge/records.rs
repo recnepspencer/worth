@@ -46,17 +46,30 @@ impl EntityState {
 
     /// The same record with its references renamed.
     pub(super) fn renaming(mut self, rename: impl Fn(EntityId) -> EntityId) -> Self {
-        for value in self.fields.values_mut() {
-            let Some(renamed) = referenced(value).map(&rename) else {
-                continue;
-            };
-            if let AspectValue::EntityRef(held) = value {
-                held.partition_id.0 = renamed.partition_id.0;
-                held.local_slot.0 = renamed.local_slot_value();
-                held.generation.0 = renamed.generation_value();
-            }
-        }
+        rename_references(&mut self.fields, rename);
         self
+    }
+}
+
+impl RelationState {
+    /// The same relation with its endpoints and references renamed.
+    pub(super) fn renaming(mut self, rename: impl Fn(EntityId) -> EntityId) -> Self {
+        (self.from, self.to) = (rename(self.from), rename(self.to));
+        rename_references(&mut self.fields, rename);
+        self
+    }
+}
+
+fn rename_references(fields: &mut Fields, rename: impl Fn(EntityId) -> EntityId) {
+    for value in fields.values_mut() {
+        let Some(renamed) = referenced(value).map(&rename) else {
+            continue;
+        };
+        if let AspectValue::EntityRef(held) = value {
+            held.partition_id.0 = renamed.partition_id.0;
+            held.local_slot.0 = renamed.local_slot_value();
+            held.generation.0 = renamed.generation_value();
+        }
     }
 }
 

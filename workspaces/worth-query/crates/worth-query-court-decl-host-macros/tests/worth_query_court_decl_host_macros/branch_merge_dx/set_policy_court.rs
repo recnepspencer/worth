@@ -122,10 +122,10 @@ fn a_set_that_only_grows_keeps_every_add_and_refuses_a_removal() {
 fn a_plain_edge_merges_by_what_it_joins() {
     in_memory(|room| {
         let main = room.main();
-        room.edit(main, "bolt", Edit::Pin(HEAVY.to_owned()));
+        room.edit(main, "bolt", Edit::Pin(HEAVY.to_owned(), 1));
         let side = room.cut(main, "side");
         for branch in [main, side] {
-            room.edit(branch, "nut", Edit::Pin(COLD.to_owned()));
+            room.edit(branch, "nut", Edit::Pin(COLD.to_owned(), 1));
         }
         room.edit(side, "bolt", Edit::Unpin(HEAVY.to_owned()));
         room.merged(main, side);

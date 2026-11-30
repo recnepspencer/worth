@@ -124,7 +124,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         // Asked again of the observation the decision is bound to, so a grant
         // revoked since the operation began authorizes nothing.
         match kind {
-            ReferenceMoveKind::FastForward => {
+            ReferenceMoveKind::FastForward | ReferenceMoveKind::Merge => {
                 self.require_on(authority, BranchAbility::Merge)?;
             }
             ReferenceMoveKind::Retire => {
@@ -133,7 +133,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             ReferenceMoveKind::Administer => {
                 self.require_on(authority, BranchAbility::AdministerBranchProtection)?;
             }
-            ReferenceMoveKind::Write | ReferenceMoveKind::Merge => {}
+            ReferenceMoveKind::Write => {}
         }
         let abilities = ReferenceMoveAbilities {
             merge: self.holds(authority, BranchAbility::Merge)?,

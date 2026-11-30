@@ -1,5 +1,5 @@
 //! The relations of one merge, once its entities are decided.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use worth_relational::facade::identity::EntityId;
 
@@ -12,7 +12,7 @@ use super::draft::{DraftBasis, Fate, MergeDraft, OpenedSides};
 use super::records::RelationState;
 use super::regions::TouchedRecords;
 use super::relations::{
-    edge, edges_born_on_target, reconcile_relation, set_members, MemberChange, RelationOutcome,
+    reconcile_relation, set_members, EdgeTwin, EdgeTwins, MemberChange, RelationOutcome,
     RelationSides,
 };
 use super::WorthQueryBranchMergeDenial as Denial;
@@ -48,9 +48,9 @@ pub(super) fn draft_relations(
             None => single.push(relation),
         }
     }
-    let converged = edges_born_on_target(&single);
-    for relation in &single {
-        drafting.single(relation, &converged)?;
+    let twins = EdgeTwins::find(&single);
+    for (place, relation) in single.iter().enumerate() {
+        drafting.single(relation, twins.of(place))?;
     }
     drafting.sets(sets)
 }
@@ -63,11 +63,7 @@ struct RelationDraft<'a, 'basis> {
 }
 
 impl RelationDraft<'_, '_> {
-    fn single(
-        &mut self,
-        relation: &RelationSides,
-        converged: &BTreeSet<super::relations::Edge>,
-    ) -> Result<(), Denial> {
+    fn single(&mut self, relation: &RelationSides, twin: Option<EdgeTwin>) -> Result<(), Denial> {
         match reconcile_relation(relation) {
             RelationOutcome::Keep => {
                 if let Some(held) = &relation.target {
@@ -77,10 +73,13 @@ impl RelationDraft<'_, '_> {
             }
             RelationOutcome::Create => {
                 let born = relation.source.as_ref().expect("the source's relation");
-                if converged.contains(&edge(born)) {
-                    return Ok(());
+                match twin {
+                    None => self.create(born),
+                    Some(EdgeTwin::Same) => Ok(()),
+                    Some(EdgeTwin::Different) => {
+                        self.report(born, Kind::CreateCreateIdentity, false)
+                    }
                 }
-                self.create(born)
             }
             RelationOutcome::Delete => {
                 self.delete(relation.target.as_ref().expect("the target's relation"))
@@ -110,6 +109,13 @@ impl RelationDraft<'_, '_> {
             let name = describe::relation_name(self.basis.layout, kind);
             match member.reconcile(discipline, bases, &name)? {
                 MemberChange::Settled { create, delete } => {
+                    for (add, sides) in member.adds.iter().enumerate() {
+                        if let Some(held) = &sides.target
+                            && !delete.contains(&add)
+                        {
+                            self.keep(held)?;
+                        }
+                    }
                     for add in create {
                         let born = member.adds[add].source.as_ref();
                         self.create(born.expect("an add only the source holds"))?;

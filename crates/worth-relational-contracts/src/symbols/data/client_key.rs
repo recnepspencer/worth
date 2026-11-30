@@ -76,7 +76,7 @@ impl ClientKey {
     /// identity it carries, so it is never replaced.
     pub fn interned_text(&self) -> Option<&str> {
         self.as_raw_str()
-            .filter(|text| !text.starts_with(CARRIED_PREFIX))
+            .filter(|_| self.carried_record().is_none())
     }
 
     pub fn as_symbol(&self) -> Option<Symbol> {

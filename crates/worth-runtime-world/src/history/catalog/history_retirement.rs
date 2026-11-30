@@ -3,8 +3,9 @@
 //! History is single-rooted. Retirement walks the kept commit's first-parent
 //! ancestry and removes each commit that nothing needs. A commit is needed while
 //! it holds a direct protection, a second child or reservation, or performed
-//! facts whose delivery is still unconsumed. A merge and its second parent are
-//! both needed: between them they hold an edge no splice can carry. Every commit
+//! facts whose delivery is still unconsumed. A merge and both its parents are
+//! needed: the second parent's edge is one no splice can carry, and a merge
+//! authors no change of its own, so it cannot take its mainline's in. Every commit
 //! with two children or two parents therefore stays, so a merge base found over
 //! what is retained is the merge base of the whole history. A retired base hands
 //! the root to its kept child. A retired interior commit is spliced out: its kept

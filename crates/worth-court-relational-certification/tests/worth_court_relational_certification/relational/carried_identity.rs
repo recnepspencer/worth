@@ -118,13 +118,47 @@ fn only_a_merge_carries_and_only_what_was_issued_and_is_not_held() {
         let error = merging
             .commit(execution, &runtime)
             .expect_err("an identity not issued, or already held, is not carried");
-        assert!(
-            matches!(
-                &error,
-                TransactionCommitError::Conflict { error, .. }
-                    if matches!(error.class, ConflictClass::RecordAllocationDenied { .. })
-            ),
-            "{refused:?}: {error:?}"
-        );
+        assert!(is_allocation_denied(&error), "{refused:?}: {error:?}");
     }
+}
+
+/// A branch that had an identity and retired it never has it again.
+#[test]
+fn an_identity_retired_on_the_same_branch_is_not_carried_back() {
+    let host = serial_request();
+    let execution = &ExecutionRequest::serial(&host);
+    let runtime = memory_runtime();
+    let born = create(execution, &runtime, "born", "main");
+    let delete = WorkerIntentBatch::new("delete").push(MutationIntent::Entity(
+        EntityMutationIntent::Delete(DeleteEntityIntent { entity_id: born }),
+    ));
+    let mut deleting = begin(&runtime, "main", RelationalTransactionIntent::ordinary());
+    deleting
+        .push_batch(delete, execution.allocation_policy())
+        .unwrap();
+    let deleted = deleting.commit(execution, &runtime).unwrap();
+    release_test_commit_snapshot(&runtime, &deleted);
+
+    let mut merging = begin(
+        &runtime,
+        "main",
+        RelationalTransactionIntent::carrying_identities(),
+    );
+    merging
+        .push_batch(carry(born, "again"), execution.allocation_policy())
+        .unwrap();
+    let error = merging
+        .commit(execution, &runtime)
+        .expect_err("a retired identity is not issued twice");
+    assert!(is_allocation_denied(&error), "{error:?}");
+    let next = create(execution, &runtime, "next", "main");
+    assert_ne!(next, born);
+}
+
+fn is_allocation_denied(error: &TransactionCommitError) -> bool {
+    matches!(
+        error,
+        TransactionCommitError::Conflict { error, .. }
+            if matches!(error.class, ConflictClass::RecordAllocationDenied { .. })
+    )
 }

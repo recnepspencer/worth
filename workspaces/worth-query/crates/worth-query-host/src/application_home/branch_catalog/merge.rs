@@ -55,8 +55,8 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         from: WorthQueryProductBranch,
     ) -> Result<WorthQueryPreviewOutcome, BranchDenial> {
         operate(self.session, |operation| {
-            operation.require(BranchAbility::ReadBranches)?;
-            let (target, source) = operation.merging(into, from)?;
+            let (target, source) = operation.disclosed(into, from)?;
+            operation.require(BranchAbility::Merge)?;
             preview_branch_merge(
                 operation.graph,
                 operation.phase,
@@ -78,12 +78,14 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         from: WorthQueryProductBranch,
     ) -> Result<MergeOutcome, BranchDenial> {
         operate(self.session, |operation| {
-            let (target, source) = operation.merging(into, from)?;
+            let (target, source) = operation.disclosed(into, from)?;
+            // Deciding the move asks the merge ability of the authority the
+            // decision is bound to.
+            let draft = source.selected_commit().ordinal().to_le_bytes();
+            let admitted = operation.decide(&target, ReferenceMoveKind::Merge, &draft)?;
             if target.reference_generation().get() != expected.get() {
                 return Err(BranchDenial::Moved);
             }
-            let draft = source.selected_commit().ordinal().to_le_bytes();
-            let admitted = operation.decide(&target, ReferenceMoveKind::Merge, &draft)?;
             let merged = merge_branch(
                 operation.graph,
                 operation.phase,
@@ -106,13 +108,13 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
 }
 
 impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
-    /// The two heads of a merge the principal may make.
-    fn merging(
+    /// The two heads, to a principal a merge of them may be disclosed to.
+    fn disclosed(
         &self,
         into: WorthQueryProductBranch,
         from: WorthQueryProductBranch,
     ) -> Result<(ProductBranchObservation, ProductBranchObservation), BranchDenial> {
-        self.require(BranchAbility::Merge)?;
+        self.require(BranchAbility::ReadBranches)?;
         self.refuse_fork_branch(into)?;
         self.refuse_fork_branch(from)?;
         Ok((self.observe(into)?, self.observe(from)?))

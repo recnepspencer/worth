@@ -158,6 +158,27 @@ fn a_counter_keeps_every_unit_of_a_history_that_was_retired_and_reopened() {
     });
 }
 
+/// A merge authors nothing, so retirement may not fold its mainline's events
+/// into it.
+#[test]
+fn a_counter_keeps_the_events_behind_an_earlier_merge() {
+    on_each_medium("counter-behind-merge", |room| {
+        let main = room.main();
+        let (first, _) = (room.cut(main, "first"), room.cut(main, "second"));
+        room.edit(main, "bolt", Edit::Receive(-20));
+        room.edit(first, "bolt", Edit::Receive(-5));
+        room.merged(main, first);
+        for shelf in ["B1", "B2", "B3"] {
+            room.edit(main, "nut", Edit::Reshelve(shelf.to_owned()));
+        }
+        let room = room.reopened();
+        let (main, second) = (room.main(), room.branch("second"));
+        room.edit(second, "bolt", Edit::Receive(-3));
+        room.merged(main, second);
+        assert_eq!(room.on_hand(main, "bolt"), 72);
+    });
+}
+
 /// The merged count meets its column's range whole, and is refused outside it.
 #[test]
 fn a_count_beyond_its_column_is_refused() {

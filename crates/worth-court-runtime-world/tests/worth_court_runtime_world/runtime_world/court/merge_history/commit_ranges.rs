@@ -166,3 +166,45 @@ fn a_range_survives_retirement_behind_it_and_within_it() {
     drop((forked_at, side, main));
     court.finish();
 }
+
+/// A merge authors no change, so its mainline's changes stay their own commit's.
+#[test]
+fn retirement_keeps_both_parents_of_a_merge() {
+    let funding = crate::test_execution_policy::serial_request();
+    let request = ExecutionRequest::serial(&funding);
+    let court = Court::compile();
+    let root = court.bootstrap();
+    let base = publish(&court, &root, "4");
+    let forked = fork(&court, &request, &base, "side");
+    let later = fork(&court, &request, &base, "later");
+    let side = publish(&court, &forked, "7");
+    let mainline = publish(&court, &base, "5");
+    let merged = merge(&court, &mainline, &side, "9");
+    let head = publish(&court, &merged, "10");
+    let parents = [*mainline.selected_commit(), *side.selected_commit()];
+    drop((mainline, merged, forked));
+    let recovery = court.world.recovery_port();
+    let mut retired = recovery
+        .retire_changed_history_with_request(&request)
+        .unwrap();
+    retired.extend(
+        recovery
+            .retire_unprotected_history_with_request(head.selected_commit(), &request)
+            .unwrap(),
+    );
+    assert_eq!(recovery.retained_commits(&parents).unwrap(), parents);
+    let bases = only_base(&court, &request, &head, &later);
+    assert_eq!(
+        bases.commits().next().unwrap().identity(),
+        base.selected_commit()
+    );
+    let authored: Vec<_> = ranged(&court, &request, &head, &bases)
+        .into_iter()
+        .filter_map(|(commit, _, is_merge)| (!is_merge).then_some(commit))
+        .collect();
+    assert!(parents.iter().all(|parent| authored.contains(parent)));
+    drop(bases);
+    close(&court, &request, &[&side, &later]);
+    drop((root, base, later, side, head));
+    court.finish();
+}

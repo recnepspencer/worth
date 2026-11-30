@@ -6,6 +6,7 @@ use worth_query_host::facade::primary_graph::{
 };
 
 use super::schema::*;
+use worth_query_decl::facade::application_schema::ApplicationEncodedScalarValue;
 
 type Reader<'a, 'b, 'c> = DecisionReader<'a, 'b, 'c, StockSchema, EditStockBinding>;
 type Writer<'a> = CandidateWriter<'a, StockSchema, EditStockBinding>;
@@ -49,7 +50,7 @@ fn decide(
         label: None,
         on_hand: 0,
     };
-    if matches!(input.edit, Edit::Stock { .. }) {
+    if input.edit.stocked().is_some() {
         return Ok(decision);
     }
     let item = reader.resolve_entity(ItemFacts::sku(), input.sku.clone())?;
@@ -91,14 +92,16 @@ fn build(
     decision: &Decision,
     writer: &mut Writer<'_>,
 ) -> Result<(), WorthQueryApplicationAttemptDenial> {
-    if let Edit::Stock { title, on_hand } = &input.edit {
+    if let Some((barcode, title, on_hand)) = input.edit.stocked() {
+        let barcode = barcode.unwrap_or(&input.sku).to_owned();
         let key = WorthQueryApplicationEntityKey::new(input.sku.clone())
             .expect("the court names its items");
         let item = writer.create_entity(Item::reference(), key)?;
         writer.initialize_field(&item, ItemFacts::sku(), input.sku.clone())?;
-        writer.initialize_field(&item, ItemFacts::title(), title.clone())?;
+        writer.initialize_field(&item, ItemFacts::barcode(), barcode)?;
+        writer.initialize_field(&item, ItemFacts::title(), title.to_owned())?;
         writer.initialize_field(&item, ItemFacts::shelf(), String::new())?;
-        writer.initialize_field(&item, ItemFacts::on_hand(), *on_hand)?;
+        writer.initialize_field(&item, ItemFacts::on_hand(), on_hand)?;
         return writer.initialize_field(&item, ItemFacts::notes(), String::new());
     }
     let item = decision
@@ -114,7 +117,7 @@ fn build(
     let label = label.as_ref();
     let edge = || format!("{}-{:?}-{}", input.sku, input.edit, input.by);
     match &input.edit {
-        Edit::Stock { .. } => Ok(()),
+        Edit::Stock { .. } | Edit::StockUnder { .. } => Ok(()),
         Edit::Receive(amount) => {
             writer.write_field(&item, ItemFacts::on_hand(), decision.on_hand + amount)
         }
@@ -126,19 +129,33 @@ fn build(
         Edit::Unlabel(_) => writer.unlink(Labelled::reference(), &item, label.unwrap()),
         Edit::Restrict(_) => writer.link(Restricted::reference(), edge(), &item, label.unwrap()),
         Edit::Unrestrict(_) => writer.unlink(Restricted::reference(), &item, label.unwrap()),
-        Edit::Pin(_) => writer.link(Pinned::reference(), edge(), &item, label.unwrap()),
+        Edit::Pin(_, weight) => {
+            let (pinned, label) = (Pinned::reference(), label.unwrap());
+            let pin = writer.link_for_initialization(pinned, edge(), &item, label)?;
+            let weight = ApplicationEncodedScalarValue::try_new(*weight).expect("a weight encodes");
+            writer.initialize_relation_field(&pin, pin_weight(), weight)
+        }
         Edit::Unpin(_) => writer.unlink(Pinned::reference(), &item, label.unwrap()),
     }
 }
 
 impl Edit {
+    /// The barcode, title and count a newly stocked item has.
+    fn stocked(&self) -> Option<(Option<&str>, &str, i64)> {
+        match self {
+            Self::Stock { title, on_hand } => Some((None, title, *on_hand)),
+            Self::StockUnder { barcode } => Some((Some(barcode), "", 0)),
+            _ => None,
+        }
+    }
+
     fn label(&self) -> Option<&str> {
         match self {
             Self::Label(label)
             | Self::Unlabel(label)
             | Self::Restrict(label)
             | Self::Unrestrict(label)
-            | Self::Pin(label)
+            | Self::Pin(label, _)
             | Self::Unpin(label) => Some(label),
             _ => None,
         }

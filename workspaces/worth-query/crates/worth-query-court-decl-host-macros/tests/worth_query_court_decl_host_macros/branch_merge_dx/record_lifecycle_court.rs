@@ -50,7 +50,7 @@ fn records_created_apart_under_one_key_are_one_record() {
         }
         room.edit(main, "gasket", stock("gasket"));
         room.edit(side, "rivet", stock("rivet"));
-        room.edit(side, "rivet", Edit::Pin("cold".to_owned()));
+        room.edit(side, "rivet", Edit::Pin("cold".to_owned(), 1));
         room.merged(main, side);
         for sku in ["washer", "gasket", "rivet"] {
             assert!(room.item(main, sku).is_some(), "{sku}");
@@ -116,18 +116,112 @@ fn a_removal_of_what_the_other_side_changed_conflicts() {
     });
 }
 
+/// An edge a set keeps needs its ends as much as one a merge creates.
 #[test]
-fn an_edge_to_a_record_the_other_side_removed_conflicts() {
+fn an_edge_to_a_record_the_other_side_removed_conflicts_in_both_directions() {
+    for (edit, edge) in [
+        (Edit::Pin("cold".to_owned(), 1), "Pinned"),
+        (Edit::Label("cold".to_owned()), "Labelled"),
+        (Edit::Restrict("cold".to_owned()), "Restricted"),
+    ] {
+        in_memory(|room| {
+            let (main, side) = (room.main(), room.cut(room.main(), "side"));
+            room.edit(side, "nut", Edit::Discard);
+            room.edit(main, "nut", edit.clone());
+            for (into, from) in [(main, side), (side, main)] {
+                let conflicts = room.conflicts(into, from);
+                let [conflict] = conflicts.as_slice() else {
+                    panic!("the edge conflicts: {conflicts:?}");
+                };
+                assert_eq!(conflict.kind(), ConflictKind::EndpointRetired);
+                let ConflictSubject::Relation { kind, .. } = conflict.subject() else {
+                    panic!("an edge conflicts: {conflict:?}");
+                };
+                assert_eq!(kind, edge);
+            }
+        });
+    }
+}
+
+/// A key names what each side created, never what both inherited: the record
+/// one side replaced and its replacement are two records.
+#[test]
+fn a_record_replaced_under_its_own_key_is_removed_and_created() {
+    let replace = |room: &Stockroom, branch| {
+        room.edit(branch, "bolt", Edit::Discard);
+        room.edit(branch, "bolt", stock("new bolt"));
+    };
+    for replaced_on_source in [true, false] {
+        in_memory(|room| {
+            let (main, side) = (room.main(), room.cut(room.main(), "side"));
+            let (into, from) = match replaced_on_source {
+                true => (main, side),
+                false => (side, main),
+            };
+            replace(&room, side);
+            room.edit(main, "nut", Edit::Receive(-1));
+            room.merged(into, from);
+            let bolt = room.item(into, "bolt").expect("the replacement");
+            assert_eq!((bolt.title.as_str(), bolt.on_hand), ("new bolt", 5));
+            assert!(
+                room.labels(into, "bolt").is_empty(),
+                "the old one's are gone"
+            );
+            assert_eq!(room.on_hand(into, "nut"), 99);
+        });
+    }
     in_memory(|room| {
         let (main, side) = (room.main(), room.cut(room.main(), "side"));
-        room.edit(side, "nut", Edit::Discard);
-        room.edit(main, "nut", Edit::Pin("cold".to_owned()));
+        replace(&room, side);
+        room.edit(main, "bolt", Edit::Receive(-1));
+        for (into, from, expected) in [
+            (main, side, ConflictKind::ModifyDelete),
+            (side, main, ConflictKind::DeleteModify),
+        ] {
+            let conflicts = room.conflicts(into, from);
+            let kinds: Vec<_> = conflicts.iter().map(|one| one.kind()).collect();
+            assert_eq!(kinds, [expected], "the old bolt alone: {conflicts:?}");
+        }
+    });
+}
+
+/// One record cannot be two others, whichever of its keys is asked first.
+#[test]
+fn a_record_whose_keys_are_those_of_two_others_is_neither() {
+    in_memory(|room| {
+        let (main, side) = (room.main(), room.cut(room.main(), "side"));
+        let under = |barcode: &str| Edit::StockUnder {
+            barcode: barcode.to_owned(),
+        };
+        room.edit(main, "washer", under("W-1"));
+        room.edit(main, "gasket", under("G-1"));
+        room.edit(side, "washer", under("G-1"));
+        for (into, from) in [(main, side), (side, main)] {
+            let conflicts = room.conflicts(into, from);
+            let [conflict] = conflicts.as_slice() else {
+                panic!("the crossed item conflicts: {conflicts:?}");
+            };
+            assert_eq!(conflict.kind(), ConflictKind::CreateCreateIdentity);
+            let ConflictSubject::EntityLifecycle { entity } = conflict.subject() else {
+                panic!("the item itself conflicts: {conflict:?}");
+            };
+            assert_eq!(entity.kind(), "Item");
+        }
+    });
+}
+
+#[test]
+fn edges_created_apart_with_different_payloads_conflict() {
+    in_memory(|room| {
+        let (main, side) = (room.main(), room.cut(room.main(), "side"));
+        room.edit(main, "nut", Edit::Pin("cold".to_owned(), 1));
+        room.edit(side, "nut", Edit::Pin("cold".to_owned(), 2));
         for (into, from) in [(main, side), (side, main)] {
             let conflicts = room.conflicts(into, from);
             let [conflict] = conflicts.as_slice() else {
                 panic!("the edge conflicts: {conflicts:?}");
             };
-            assert_eq!(conflict.kind(), ConflictKind::EndpointRetired);
+            assert_eq!(conflict.kind(), ConflictKind::CreateCreateIdentity);
             let ConflictSubject::Relation { kind, .. } = conflict.subject() else {
                 panic!("an edge conflicts: {conflict:?}");
             };

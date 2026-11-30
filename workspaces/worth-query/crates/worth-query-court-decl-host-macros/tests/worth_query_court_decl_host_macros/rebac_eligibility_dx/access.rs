@@ -13,10 +13,14 @@ worth_query_ability!(pub Approve scoped_to Document, in QmsSchema);
 worth_query_ability!(pub ViewApprovers scoped_to Document, in QmsSchema);
 worth_query_ability!(pub ManageOperators scoped_to Site, in QmsSchema);
 worth_query_ability!(pub ReadDocuments scoped_to Site, in QmsSchema);
+worth_query_ability!(pub AuditBranches scoped_to Site, in QmsSchema);
+worth_query_ability!(pub MergeBranches scoped_to Site, in QmsSchema);
 worth_query_policy!(pub ApprovalPolicy in QmsSchema);
 worth_query_policy!(pub RosterPolicy in QmsSchema);
 worth_query_policy!(pub AdministrationPolicy in QmsSchema);
 worth_query_policy!(pub ReadingPolicy in QmsSchema);
+worth_query_policy!(pub AuditPolicy in QmsSchema);
+worth_query_policy!(pub MergePolicy in QmsSchema);
 
 impl worth_query_decl::facade::application_schema::OperationRequiresAbility<ApproveDocumentOp>
     for Approve
@@ -70,10 +74,14 @@ impl Registration<QmsSchema> for QmsAccess {
             .ability(ViewApprovers::reference())
             .ability(ManageOperators::reference())
             .ability(ReadDocuments::reference())
+            .ability(AuditBranches::reference())
+            .ability(MergeBranches::reference())
             .policy(ApprovalPolicy::reference())
             .policy(RosterPolicy::reference())
             .policy(AdministrationPolicy::reference())
             .policy(ReadingPolicy::reference())
+            .policy(AuditPolicy::reference())
+            .policy(MergePolicy::reference())
             .ability_policy(
                 Approve::reference(),
                 ApprovalPolicy::reference(),
@@ -99,6 +107,22 @@ impl Registration<QmsSchema> for QmsAccess {
                 ReadDocuments::reference(),
                 ReadingPolicy::reference(),
                 [on_site("reader").allow(Site::reference())],
+            )
+            .ability_policy(
+                AuditBranches::reference(),
+                AuditPolicy::reference(),
+                [
+                    on_site("admin").allow(Site::reference()),
+                    on_site("branch-auditor").allow(Site::reference()),
+                ],
+            )
+            .ability_policy(
+                MergeBranches::reference(),
+                MergePolicy::reference(),
+                [
+                    on_site("admin").allow(Site::reference()),
+                    on_site("branch-merger").allow(Site::reference()),
+                ],
             )
             .operation_requires_ability(ApproveDocumentOp::reference(), Approve::reference())
             .operation_requires_ability(

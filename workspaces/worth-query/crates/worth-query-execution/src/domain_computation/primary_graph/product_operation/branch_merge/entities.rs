@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_foundational::facade::AspectValue;
 use worth_merge_algebra::reconciler::{
-    check_all_bases_agree, history_accounts_for, reconcile_field, ComparatorVerdict, FieldOutcome,
-    FieldSides, MergePolicy,
+    check_all_bases_agree, history_accounts_for, reconcile_field, ComparatorVerdict,
+    CustomPolicyLaws, FieldOutcome, FieldSides, MergePolicy,
 };
 use worth_merge_algebra::SignedDelta;
 use worth_relational::facade::identity::EntityId;
@@ -159,21 +159,31 @@ impl EntityMerge<'_> {
 
 fn images(compared: WorthQueryComparedValues<'_>, policy: ColumnPolicy) -> FieldSides {
     let image = |value: Option<&AspectValue>| value.map(canonical_aspect_value_bytes);
-    let decide = |target, source| {
-        policy
-            .comparator
-            .map_or(ComparatorVerdict::Conflict, |(_, comparator)| {
-                comparator(WorthQueryComparedValues {
-                    base: compared.base,
-                    target,
-                    source,
-                })
-            })
+    let (base, target, source) = (
+        image(compared.base),
+        image(compared.target),
+        image(compared.source),
+    );
+    let asked = match policy.policy {
+        MergePolicy::Custom(CustomPolicyLaws::TargetBiased) => true,
+        // A symmetric comparator decides only what the values do not.
+        MergePolicy::Custom(CustomPolicyLaws::Symmetric) => {
+            target != source && target != base && source != base
+        }
+        _ => false,
+    };
+    let decide = |target, source| match policy.comparator.filter(|_| asked) {
+        None => ComparatorVerdict::Conflict,
+        Some((_, comparator)) => comparator(WorthQueryComparedValues {
+            base: compared.base,
+            target,
+            source,
+        }),
     };
     FieldSides {
-        base: image(compared.base),
-        target: image(compared.target),
-        source: image(compared.source),
+        base,
+        target,
+        source,
         base_count: SignedDelta::ZERO,
         target_events: Vec::new(),
         source_events: Vec::new(),

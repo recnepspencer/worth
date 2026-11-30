@@ -91,10 +91,16 @@ pub(super) fn ledger(
             continue;
         };
         let before = history.entity(commit.mainline(), entity)?;
+        let held_before = before.as_ref().map(|state| &state.fields);
+        let fields: BTreeSet<_> = held_before
+            .into_iter()
+            .chain([&after.fields])
+            .flat_map(Fields::keys)
+            .collect();
         let weight = counter_delta(held(before.as_ref())?, held(Some(&after))?)
             .ok_or(Denial::HistoryUnavailable)?;
         if !weight.is_zero() {
-            let op_index = op_index(&after.fields, &touched.entities, entity, field)?;
+            let op_index = op_index(&fields, &touched.entities, entity, field)?;
             events.push((commit.event(op_index), weight));
         }
     }
@@ -104,14 +110,14 @@ pub(super) fn ledger(
 /// A delta's place among what its commit wrote: records in identity order, and
 /// a record's fields in declaration order.
 fn op_index(
-    fields: &Fields,
+    fields: &BTreeSet<&FieldRef>,
     entities: &BTreeSet<EntityId>,
     entity: EntityId,
     field: &FieldRef,
 ) -> Result<u32, Denial> {
     const FIELDS_PER_RECORD: usize = 1 << 10;
     let record = entities.range(..entity).count();
-    let place = fields.keys().position(|held| held == field);
+    let place = fields.iter().position(|held| *held == field);
     place
         .filter(|place| *place < FIELDS_PER_RECORD)
         .and_then(|place| record.checked_mul(FIELDS_PER_RECORD)?.checked_add(place))

@@ -64,6 +64,16 @@ impl EntityDraft<'_, '_> {
         Ok(())
     }
 
+    /// Report a record whose unique keys are those of several others.
+    pub(super) fn ambiguous(&mut self, sides: &EntitySides) {
+        let Some(born) = sides.target.as_ref().or(sides.source.as_ref()) else {
+            return;
+        };
+        let named = describe::entity(self.basis.layout, born);
+        self.fates.insert(sides.target_id, Fate::Created);
+        self.conflict(named, Kind::CreateCreateIdentity, false);
+    }
+
     fn create(&mut self, named: WorthQueryMergedEntity, id: EntityId, born: &EntityState) {
         let referring = |(field, id)| {
             let subject = Subject::Field {
@@ -157,6 +167,9 @@ impl EntityDraft<'_, '_> {
         let policy = self.basis.policies.column(target.kind, field);
         match outcome {
             FieldOutcome::Target => Ok(MergedField::Unchanged),
+            FieldOutcome::Source if source.fields.get(field) == target.fields.get(field) => {
+                Ok(MergedField::Unchanged)
+            }
             FieldOutcome::Source => Ok(MergedField::Set(source.fields.get(field).cloned())),
             FieldOutcome::Count(merged) if count(target.fields.get(field))? == merged => {
                 Ok(MergedField::Unchanged)

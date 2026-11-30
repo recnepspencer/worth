@@ -1,5 +1,5 @@
 //! Relations against each base: single edges, and the members of sets.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use worth_merge_algebra::reconciler::{
     check_all_bases_agree, reconcile_field, ComparatorVerdict, FieldOutcome, FieldSides,
@@ -11,7 +11,7 @@ use worth_relational::facade::identity::{EntityId, KindId, RelationId};
 use super::conflict::WorthQueryConflictKind as Kind;
 use super::correspondence::Correspondence;
 use super::policies::WorthQuerySetDiscipline;
-use super::records::{CommitRecords, RelationState};
+use super::records::{CommitRecords, Fields, RelationState};
 use super::WorthQueryBranchMergeDenial as Denial;
 
 /// One relation on both heads and at each base. Endpoints are named as the
@@ -31,11 +31,7 @@ impl RelationSides {
         correspondence: &Correspondence,
     ) -> Result<Self, Denial> {
         let in_target = |state: Option<RelationState>| {
-            state.map(|state| RelationState {
-                from: correspondence.in_target(state.from),
-                to: correspondence.in_target(state.to),
-                ..state
-            })
+            state.map(|state| state.renaming(|id| correspondence.in_target(id)))
         };
         Ok(Self {
             target: target.relation(id)?,
@@ -55,8 +51,14 @@ impl RelationSides {
             .or_else(|| self.bases.iter().flatten().next())
     }
 
-    fn born_on_target(&self) -> bool {
-        self.target.is_some() && self.source.is_none() && self.bases.iter().all(Option::is_none)
+    fn born_on_target(&self) -> Option<&RelationState> {
+        let alone = self.source.is_none() && self.bases.iter().all(Option::is_none);
+        self.target.as_ref().filter(|_| alone)
+    }
+
+    fn born_on_source(&self) -> Option<&RelationState> {
+        let alone = self.target.is_none() && self.bases.iter().all(Option::is_none);
+        self.source.as_ref().filter(|_| alone)
     }
 }
 
@@ -126,14 +128,54 @@ fn ends_image(from: EntityId, to: EntityId) -> Vec<u8> {
         .collect()
 }
 
-/// Edges the target added by itself. The source adding one of them too is one
-/// edge, under the relation the target already holds.
-pub(super) fn edges_born_on_target(relations: &[RelationSides]) -> BTreeSet<Edge> {
-    relations
-        .iter()
-        .filter(|sides| sides.born_on_target())
-        .filter_map(|sides| sides.target.as_ref().map(edge))
-        .collect()
+/// What the target holds of an edge the source added.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum EdgeTwin {
+    /// The target added the same edge with the same payload. They are one edge,
+    /// under the relation the target already holds.
+    Same,
+    /// The target added the same edge with another payload.
+    Different,
+}
+
+/// Edges both sides added by themselves, each matched once.
+pub(super) struct EdgeTwins(BTreeMap<usize, EdgeTwin>);
+
+impl EdgeTwins {
+    pub(super) fn find(relations: &[RelationSides]) -> Self {
+        let mut on_target = BTreeMap::<Edge, Vec<&Fields>>::new();
+        for held in relations.iter().filter_map(RelationSides::born_on_target) {
+            on_target.entry(edge(held)).or_default().push(&held.fields);
+        }
+        let born: Vec<_> = relations
+            .iter()
+            .enumerate()
+            .filter_map(|(place, sides)| Some((place, sides.born_on_source()?)))
+            .collect();
+        let mut twins = BTreeMap::new();
+        for (place, state) in &born {
+            let Some(payloads) = on_target.get_mut(&edge(state)) else {
+                continue;
+            };
+            if let Some(same) = payloads.iter().position(|held| **held == state.fields) {
+                payloads.remove(same);
+                twins.insert(*place, EdgeTwin::Same);
+            }
+        }
+        for (place, state) in born {
+            let parted = on_target
+                .get(&edge(state))
+                .is_some_and(|payloads| !payloads.is_empty());
+            if parted {
+                twins.entry(place).or_insert(EdgeTwin::Different);
+            }
+        }
+        Self(twins)
+    }
+
+    pub(super) fn of(&self, place: usize) -> Option<EdgeTwin> {
+        self.0.get(&place).copied()
+    }
 }
 
 /// The touched adds of one set member. A relation is one add: its identity was

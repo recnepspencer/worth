@@ -128,13 +128,17 @@ impl<'a> DraftBasis<'a> {
         let mut fates = BTreeMap::new();
         for target_id in self.subjects(&sides, &touched) {
             let entity = self.sides_of(&sides, target_id)?;
-            let outcome = merge.reconcile(&entity)?;
-            EntityDraft {
+            let mut drafting = EntityDraft {
                 basis: self,
                 draft: &mut draft,
                 fates: &mut fates,
+            };
+            if sides.correspondence.is_ambiguous(target_id) {
+                drafting.ambiguous(&entity);
+                continue;
             }
-            .apply(entity, outcome)?;
+            let outcome = merge.reconcile(&entity)?;
+            drafting.apply(entity, outcome)?;
         }
         for (subject, id) in std::mem::take(&mut draft.references) {
             if !sides.survives(&fates, id)? {
@@ -169,28 +173,28 @@ impl<'a> DraftBasis<'a> {
         );
         let target = CommitRecords::open(self.runtime, self.execution, target_basis)?;
         let source = CommitRecords::open(self.runtime, self.execution, source_basis)?;
+        let bases: Vec<_> = self
+            .regions
+            .bases()
+            .map(|base| history.at(base))
+            .collect::<Result<_, _>>()?;
         let lookup = KeyLookup {
             graph: self.graph,
             runtime: self.runtime,
             execution: self.execution,
             layout: self.layout,
         };
-        let correspondence = lookup.correspond(
-            &KeyedHead {
+        let (keyed_target, keyed_source) = (
+            KeyedHead {
                 records: &target,
                 basis: target_basis,
             },
-            &KeyedHead {
+            KeyedHead {
                 records: &source,
                 basis: source_basis,
             },
-            touched,
-        )?;
-        let bases = self
-            .regions
-            .bases()
-            .map(|base| history.at(base))
-            .collect::<Result<_, _>>()?;
+        );
+        let correspondence = lookup.correspond(&keyed_target, &keyed_source, &bases, touched)?;
         Ok(OpenedSides {
             target,
             source,

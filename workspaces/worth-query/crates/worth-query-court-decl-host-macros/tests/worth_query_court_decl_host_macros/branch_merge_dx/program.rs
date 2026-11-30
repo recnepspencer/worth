@@ -84,7 +84,9 @@ impl ApplicationFeatureDefinition<StockSchema> for StockDefinition {
     fn members(
         schema: ApplicationSchemaDeclarationBuilder<StockSchema>,
     ) -> ApplicationSchemaDeclarationBuilder<StockSchema> {
-        invariant::declare(<Actions as ApplicationFeatureDefinition<StockSchema>>::members(schema))
+        let schema = <Actions as ApplicationFeatureDefinition<StockSchema>>::members(schema);
+        invariant::declare(schema)
+            .operation_initialize_relation_field(EditStockOp::reference(), pin_weight())
     }
     fn feature_specs() -> Vec<ApplicationFeatureSpec> {
         <Actions as ApplicationFeatureDefinition<StockSchema>>::feature_specs()
@@ -233,6 +235,7 @@ fn seed(
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Item::reference(), key(&item))
                 .field(ItemFacts::sku(), item.clone())
+                .field(ItemFacts::barcode(), item.clone())
                 .field(ItemFacts::title(), item.clone())
                 .field(ItemFacts::shelf(), "A1".to_owned())
                 .field(ItemFacts::on_hand(), 100)

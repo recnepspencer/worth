@@ -64,7 +64,7 @@ pub const OTHER_SITE: &str = "S2";
 pub const DOCUMENTS: [&str; 5] = ["D1", "D2", "D3", "D4", "D5"];
 
 /// Seeded operators: (subject, operator id, enabled, site).
-const OPERATORS: [(&str, u64, bool, &str); 7] = [
+const OPERATORS: [(&str, u64, bool, &str); 9] = [
     ("admin", 1, true, SITE),
     ("alice", 2, true, SITE),
     ("bob", 3, true, SITE),
@@ -72,6 +72,8 @@ const OPERATORS: [(&str, u64, bool, &str); 7] = [
     ("dave", 5, false, SITE),
     ("erin", 6, true, SITE),
     ("admin2", 7, true, OTHER_SITE),
+    ("hugo", 81, true, SITE),
+    ("ines", 82, true, SITE),
 ];
 
 /// Seeded document roles: (key, holder, role, document).
@@ -83,11 +85,14 @@ const DOCUMENT_ROLES: [(&str, &str, &str, &str); 4] = [
 ];
 
 /// Seeded site roles: (key, holder, role, site).
-const SITE_ROLES: [(&str, &str, &str, &str); 4] = [
+const SITE_ROLES: [(&str, &str, &str, &str); 7] = [
     ("admin-site", "admin", "admin", SITE),
     ("admin-reads-site", "admin", "reader", SITE),
     ("carol-reads-site", "carol", "reader", SITE),
     ("admin2-site", "admin2", "admin", OTHER_SITE),
+    ("hugo-audits-site", "hugo", "branch-auditor", SITE),
+    ("hugo-merges-site", "hugo", "branch-merger", SITE),
+    ("ines-merges-site", "ines", "branch-merger", SITE),
 ];
 
 pub fn identity(subject: &str) -> WorthQueryExternalPrincipalIdentity {
@@ -234,23 +239,28 @@ impl InstallableProgram for QmsProgram {
 
     fn branch_authorization() -> Option<BranchAuthorization<QmsSchema>> {
         Some(
-            BranchAuthorization::reading(manages())
+            BranchAuthorization::reading(asks(AuditBranches::reference()))
                 .creating(manages())
                 .deleting(manages())
                 .tagging(manages())
-                .merging(manages())
+                .merging(asks(MergeBranches::reference()))
                 .administering(manages()),
         )
     }
 }
 
 fn manages() -> WorthQueryEligibilityQuestion<QmsSchema, Qms, ManageOperators, SiteId> {
-    WorthQueryEligibilityQuestion::new(
-        Qms,
-        ManageOperators::reference(),
-        SiteFacts::site_id(),
-        SITE.to_owned(),
-    )
+    asks(ManageOperators::reference())
+}
+
+fn asks<Ability>(
+    ability: worth_query_decl::facade::application_schema::ApplicationAbilityRef<
+        QmsSchema,
+        Ability,
+        Site,
+    >,
+) -> WorthQueryEligibilityQuestion<QmsSchema, Qms, Ability, SiteId> {
+    WorthQueryEligibilityQuestion::new(Qms, ability, SiteFacts::site_id(), SITE.to_owned())
 }
 
 /// Authenticates `subject` as a local process; the graph decides whether it

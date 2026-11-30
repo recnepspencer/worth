@@ -57,7 +57,7 @@ pub struct Mapping;
 #[worth_query(
     entity,
     aspects(ItemFacts),
-    relations(Labelled, Restricted, Pinned),
+    relations(Labelled, Restricted, WithAspects<Pinned, (PinFacts,)>),
     reference(StockSchema, Records)
 )]
 pub struct Item;
@@ -86,7 +86,7 @@ pub struct Labelled;
 )]
 pub struct Restricted;
 
-/// Not a set: an ordinary edge.
+/// Not a set: an ordinary edge, which carries a weight.
 #[derive(WorthQueryRelation)]
 #[worth_query(
     to = Label, from = Item, reference(StockSchema, Records),
@@ -116,6 +116,9 @@ pub struct MappingRow {
 pub struct ItemRow {
     #[worth_query(equality, unique, read_only)]
     pub sku: String,
+    /// A second key. An item is its own only where both agree.
+    #[worth_query(equality, unique, read_only)]
+    pub barcode: String,
     pub title: String,
     pub shelf: String,
     pub on_hand: i64,
@@ -128,6 +131,18 @@ pub struct ItemRow {
 pub struct LabelRow {
     #[worth_query(equality, unique, read_only)]
     pub label_text: String,
+}
+
+#[derive(WorthQueryRecord)]
+#[worth_query(bindings = Codecs, aspect = PinFacts)]
+pub struct PinRow {
+    pub weight: u64,
+}
+
+pub type PinWeight = RelationFieldSelection<Records, Item, Pinned, PinFacts, u64>;
+
+pub fn pin_weight() -> PinWeight {
+    select_relation_field(Records, Item, Pinned, PinFacts, "Weight")
 }
 
 worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBodyDenial {
@@ -212,7 +227,14 @@ pub struct ReadPins {
 /// One edit of the stockroom, as data.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Edit {
-    Stock { title: String, on_hand: i64 },
+    Stock {
+        title: String,
+        on_hand: i64,
+    },
+    /// Stock an empty item under a barcode of its own.
+    StockUnder {
+        barcode: String,
+    },
     Receive(i64),
     Retitle(String),
     Reshelve(String),
@@ -222,7 +244,7 @@ pub enum Edit {
     Unlabel(String),
     Restrict(String),
     Unrestrict(String),
-    Pin(String),
+    Pin(String, u64),
     Unpin(String),
 }
 
@@ -241,8 +263,8 @@ pub enum Edit {
         ];
         read_relations: [Labelled, Restricted, Pinned];
         writes: [
-            ItemFacts::sku(), ItemFacts::title(), ItemFacts::shelf(), ItemFacts::on_hand(),
-            ItemFacts::notes()
+            ItemFacts::sku(), ItemFacts::barcode(), ItemFacts::title(), ItemFacts::shelf(),
+            ItemFacts::on_hand(), ItemFacts::notes()
         ];
         creates: [Item];
         deletes: [Item];

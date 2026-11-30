@@ -264,9 +264,15 @@ merge and publishes nothing. `merge` publishes it as one commit of the target
 with two parents, and only where the preview has no conflict. All three read the
 records the commits between the two heads touched, and no others.
 
+Both ends of a merge are disclosed, so each of the three needs the abilities to
+read branches and to merge.
+
 A record is the same record on both branches where it has the same identity, or
-where each branch created it under one `#[worth_query(unique)]` key. A key is
-compared whole, never by its digest. A merge carries a record into the target
+where each branch created it, since their common history, under one
+`#[worth_query(unique)]` key. A key is compared whole, never by its digest. A
+record one side replaced under its own key is removed and created. A record
+whose keys are those of several others is a `CreateCreateIdentity` conflict. A
+merge carries a record into the target
 under the identity it already has.
 
 A program names how a column or relation merges in
@@ -275,7 +281,7 @@ are compared.
 
 | Policy | Both sides changed it |
 | --- | --- |
-| fail on conflict, the default | `BothModified`, unless they agree |
+| fail on conflict, the default | `BothModified`, unless they agree. An edge each side created with its own payload is `CreateCreateIdentity` |
 | `monotonic_counter(column)` | both changes add up. From 100, two branches that each take 20 leave 60 |
 | `custom(column, identity, laws, comparator)` | the comparator decides, and may answer that it cannot |
 | `additive_set(relation, SetDiscipline::UnionOnly)` | every add is kept. A removal is refused with `SetRemovalForbidden` |
@@ -292,6 +298,8 @@ are compared.
   rule is a `PostMergeInvariant` conflict.
 - Two branches that merged each other have several merge bases. A result is
   taken only where every base reaches the same one.
+- An edge whose record the other side removed is an `EndpointRetired` conflict,
+  in a set as anywhere else.
 - `HistoryUnavailable` also answers a merge whose common history was retired.
 
 ### Branch-local application programs
