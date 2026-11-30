@@ -111,13 +111,13 @@ where
 
 pub(crate) enum ReadmittedHorizonCommitSpec<'a> {
     Publication {
-        original_parent: worth_foundational::facade::DurableCompositeCommitIdentity,
+        ancestry: crate::history::CompositeCommitAncestry,
         attempt: worth_foundational::facade::DurableCompositePublicationAttemptIdentity,
         native_commit: Option<worth_relational::facade::history::RelationalCommitIdentity>,
         signal_change: Option<&'a SignalReadmittedSourcePoint>,
     },
     BranchCreation {
-        original_parent: worth_foundational::facade::DurableCompositeCommitIdentity,
+        ancestry: crate::history::CompositeCommitAncestry,
         attempt: worth_foundational::facade::DurableCompositePublicationAttemptIdentity,
         native_forked: bool,
         signal_change: Option<&'a SignalReadmittedSourcePoint>,
@@ -193,14 +193,14 @@ where
             let commit_id = readmit_commit(owner, install.commit).ok_or(Denial::ForeignOwner)?;
             let commit_arc = match install.commit_spec {
                 ReadmittedHorizonCommitSpec::Publication {
-                    original_parent,
+                    ancestry,
                     attempt,
                     native_commit,
                     signal_change,
                 } => crate::history::CompositeRuntimeWorldCommit::from_readmitted_horizon_publication(
                     execution,
                     commit_id.clone(),
-                    readmit_commit(owner, original_parent).ok_or(Denial::ForeignOwner)?,
+                    ancestry,
                     basis.clone(),
                     crate::identity::readmission::readmit_attempt(owner, attempt)
                         .ok_or(Denial::ForeignOwner)?,
@@ -209,14 +209,14 @@ where
                 )
                 .map_err(|_| Denial::BranchLineage)?,
                 ReadmittedHorizonCommitSpec::BranchCreation {
-                    original_parent,
+                    ancestry,
                     attempt,
                     native_forked,
                     signal_change,
                 } => crate::history::CompositeRuntimeWorldCommit::from_readmitted_horizon_branch_creation(
                     execution,
                     commit_id.clone(),
-                    readmit_commit(owner, original_parent).ok_or(Denial::ForeignOwner)?,
+                    ancestry,
                     basis.clone(),
                     crate::identity::readmission::readmit_attempt(owner, attempt)
                         .ok_or(Denial::ForeignOwner)?,

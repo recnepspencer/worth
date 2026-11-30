@@ -34,6 +34,8 @@ impl ProductBranchReferenceCell {
             | super::ProductMovementPhase::MovementInFlight { .. }
             | super::ProductMovementPhase::RecoveryRequired { .. }
             | super::ProductMovementPhase::RetirementInFlight
+            | super::ProductMovementPhase::ProtectionInFlight
+            | super::ProductMovementPhase::ProtectionRecoveryRequired
             | super::ProductMovementPhase::RetirementRecoveryRequired => {}
         }
         if let Some(protection) = image.protection.as_mut() {

@@ -49,6 +49,8 @@ pub(super) fn world_no_effect(
         | NoEffectCause::CapacityExhausted
         | NoEffectCause::OwnerUnavailable
         | NoEffectCause::RelationalDeferred(_)
+        | NoEffectCause::BranchProtection(_)
+        | NoEffectCause::MergeParents(_)
         | NoEffectCause::PreEffectFailure => Stop::NoEffect(no_effect),
     }
 }

@@ -22,3 +22,5 @@ pub(crate) mod call_admission;
 pub(crate) mod memory_original;
 
 mod denial_reports;
+mod merge_history;
+mod reference_protection;

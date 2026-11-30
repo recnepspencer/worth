@@ -25,12 +25,13 @@ mod relational_change_delivery;
 mod transaction;
 
 pub use branches::{
-    WorthQueryApplicationProductBranches, WorthQueryDetachedExpectedProductBranch,
-    WorthQueryExpectedProductBasisSelectionDenial, WorthQueryExpectedProductBranch,
-    WorthQueryExpectedProductBranchAdoptionDenial, WorthQueryExpectedProductBranchAdoptionFailure,
-    WorthQueryExpectedProductBranchCloseFailure,
+    fast_forward_product_root, WorthQueryApplicationProductBranches,
+    WorthQueryDetachedExpectedProductBranch, WorthQueryExpectedProductBasisSelectionDenial,
+    WorthQueryExpectedProductBranch, WorthQueryExpectedProductBranchAdoptionDenial,
+    WorthQueryExpectedProductBranchAdoptionFailure, WorthQueryExpectedProductBranchCloseFailure,
     WorthQueryExpectedProductBranchCreationContinuation, WorthQueryExpectedProductBranchFork,
     WorthQueryProductBranchInventory, WorthQueryProductBranchInventoryDenial,
+    WorthQueryRootFastForwardDenial,
 };
 pub use cleanup::{
     WorthQueryApplicationProductBranchCleanup, WorthQueryApplicationProductBranchCleanupDenial,

@@ -41,6 +41,13 @@ pub trait InstallableProgram: ApplicationProgramDefinition<Self::Schema> {
     ) -> Option<crate::application_home::environment_fork::ForkAuthorization<Self::Schema>> {
         None
     }
+
+    /// The installed abilities that govern the Home's named branches, tags and
+    /// their protection. An ability a program does not name is held by nobody.
+    fn branch_authorization(
+    ) -> Option<crate::application_home::branch_catalog::BranchAuthorization<Self::Schema>> {
+        None
+    }
 }
 
 pub struct Home<Program: InstallableProgram> {

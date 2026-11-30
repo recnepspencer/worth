@@ -1,7 +1,6 @@
 use crate::identity::CompositeCommitIdentity;
 
-/// The sole parent form admitted by milestone 9.17.2. Multi-parent sets are a
-/// later, explicitly versioned successor and are not represented here.
+/// The one parent of a commit that merges nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrdinaryParent {
     commit: CompositeCommitIdentity,

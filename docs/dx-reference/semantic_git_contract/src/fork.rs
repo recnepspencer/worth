@@ -1,6 +1,6 @@
 //! Whole-Home copy-on-write forks and their isolation posture, as
-//! `worth_query_host::facade::forks` ships them. `AtTag` and promotion are
-//! still targets.
+//! `worth_query_host::facade::forks` ships them. Promotion is still a
+//! target.
 
 use crate::{
     AuthContext, InstallableProgram, MergeDenial, MigrationPlan, MigrationPlanDigest, Principal,

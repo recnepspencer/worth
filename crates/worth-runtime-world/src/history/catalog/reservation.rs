@@ -87,7 +87,7 @@ impl std::fmt::Debug for ReservedCompositeCommitCapacity {
         formatter
             .debug_struct("ReservedCompositeCommitCapacity")
             .field("identity", &self.identity)
-            .field("parent", &self.reservation.parent)
+            .field("parent", self.reservation.ancestry.parent())
             .field("metadata_charge", &self.reservation.commit_charge)
             .finish_non_exhaustive()
     }
@@ -107,6 +107,11 @@ impl Drop for ReservedCompositeCommitCapacity {
 impl ReservedCompositeCommitCapacity {
     pub(crate) fn holds_history_reservation(&self) -> bool {
         self.armed
+    }
+
+    /// The parents and generation the reserved commit will record.
+    pub(crate) fn ancestry(&self) -> &crate::history::CompositeCommitAncestry {
+        &self.reservation.ancestry
     }
 
     pub(crate) fn publication_envelope(
@@ -328,7 +333,9 @@ impl ReservedCompositeCommitCapacity {
         if commit.identity() != &self.identity {
             return Err(CompositeHistoryCatalogDenial::ReservationCommitMismatch);
         }
-        if commit.parent() != &reservation.parent || commit.parent() != &self.reservation.parent {
+        if commit.ancestry() != &reservation.ancestry
+            || commit.ancestry() != &self.reservation.ancestry
+        {
             return Err(CompositeHistoryCatalogDenial::ReservationParentMismatch);
         }
         if actual_charge != reservation.commit_charge
@@ -356,7 +363,10 @@ fn promote_reserved_commit(
         .metadata
         .promote(reservation.reservation_charge, reservation.commit_charge);
     super::counters::lock_counters(&state.counters).record_metadata_promotion();
-    if matches!(reservation.parent, super::CompositeCommitParent::Root) {
+    if matches!(
+        reservation.ancestry.parent(),
+        super::CompositeCommitParent::Root
+    ) {
         state.root_reserved = false;
     }
     let result = Arc::clone(&commit);

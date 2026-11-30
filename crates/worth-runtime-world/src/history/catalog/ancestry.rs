@@ -131,12 +131,7 @@ impl CompositeHistoryCatalog {
                 .checked_add(1)
                 .ok_or(CompositeHistoryCatalogDenial::ArithmeticOverflow)?;
             let parent = match path {
-                AncestorSelectionPath::Exact => match entry.commit().parent() {
-                    crate::history::CompositeCommitParent::Ordinary(parent) => {
-                        Some(parent.commit().clone())
-                    }
-                    crate::history::CompositeCommitParent::Root => None,
-                },
+                AncestorSelectionPath::Exact => entry.commit().parent().mainline().cloned(),
                 AncestorSelectionPath::Retained => {
                     effective_parent(&state, entry.commit()).map(|p| p.0)
                 }

@@ -6,14 +6,17 @@ use std::time::Duration;
 use worth_foundational::facade::{EnvironmentIsolation, ForkPrincipalPolicy, OutboundPosture};
 
 use super::typestate::{Live, Sandboxed};
+use worth_runtime_world::facade::TagName;
 
 /// The frontier a fork starts from.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum ForkOrigin {
     /// The head of the Session's branch.
     #[default]
     LiveHead,
+    /// What an immutable tag binds, however far the Home has moved since.
+    AtTag(TagName),
 }
 
 /// Who may act inside a live fork. Impersonation is not among the choices.

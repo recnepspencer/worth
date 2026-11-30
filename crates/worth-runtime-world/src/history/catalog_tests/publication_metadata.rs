@@ -39,7 +39,8 @@ fn publication_envelope_is_charged_before_effects_and_released_with_its_entry() 
         denied.reserve_publication_capacity(
             child.identity().clone(),
             attempt.clone(),
-            expected.clone()
+            expected.clone(),
+            None,
         ),
         Err(CompositeHistoryCatalogDenial::MetadataCapacityExhausted { .. })
     ));
@@ -54,7 +55,7 @@ fn publication_envelope_is_charged_before_effects_and_released_with_its_entry() 
         .append(root.clone(), owner.history_pins(root))
         .unwrap();
     let mut capacity = catalog
-        .reserve_publication_capacity(child.identity().clone(), attempt.clone(), expected)
+        .reserve_publication_capacity(child.identity().clone(), attempt.clone(), expected, None)
         .unwrap();
     assert_eq!(catalog.metadata_ledger().total_occupancy(), maximum);
     assert_eq!(

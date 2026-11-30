@@ -28,6 +28,7 @@ impl WorldCheckpointImage {
                 expected,
                 selected,
                 publishing_incarnation,
+                ..
             } = &record.record
             else {
                 return Err(Denial::WrongJournal);
@@ -38,14 +39,11 @@ impl WorldCheckpointImage {
             if expected.incarnation != current || selected.incarnation == current {
                 return Err(Denial::BranchLineage);
             }
-            let destination = self
-                .branches
-                .get(&selected.incarnation)
-                .ok_or(Denial::BranchLineage)?;
-            match &destination.record().record {
-                WorldRecord::BranchCreated(created)
-                    if created.intent.source.commit == expected.commit => {}
-                _ => return Err(Denial::BranchLineage),
+            // Adoption moves the root along first parents, without a commit.
+            if !self.branches.contains_key(&selected.incarnation)
+                || !self.descends_by_first_parent(selected.commit, expected.commit, request)?
+            {
+                return Err(Denial::BranchLineage);
             }
             for head in [expected, selected] {
                 let reference = self

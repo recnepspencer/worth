@@ -1,0 +1,125 @@
+//! The abilities a program names for its branches.
+
+use worth_query_declaration::facade::application_schema::{
+    fragment::RecordSelection, ApplicationBindingContext, ApplicationSchema,
+};
+use worth_query_execution::facade::{
+    application_contribution::WorthQueryAdvancementPhase,
+    eligibility::WorthQueryEligibilityQuestion,
+};
+use worth_query_publication::facade::application_entry::WorthQueryApplicationRequest;
+
+use super::BranchDenial;
+use crate::application_home::environment_fork::authorization::{ask, Ask};
+
+/// An ability over a Home's branches.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BranchAbility {
+    ReadBranches,
+    CreateBranch,
+    DeleteBranch,
+    TagFrontier,
+    /// Fast-forward the serving branch or merge into a branch that requires it.
+    Merge,
+    AdministerBranchProtection,
+}
+
+/// The installed abilities that govern one program's branches.
+pub struct BranchAuthorization<Schema> {
+    read: Ask<Schema>,
+    create: Option<Ask<Schema>>,
+    delete: Option<Ask<Schema>>,
+    tag: Option<Ask<Schema>>,
+    merge: Option<Ask<Schema>>,
+    administer: Option<Ask<Schema>>,
+}
+
+macro_rules! names_ability {
+    ($(#[$doc:meta])* $method:ident, $field:ident) => {
+        $(#[$doc])*
+        pub fn $method<Context, Ability, Field>(
+            mut self,
+            question: WorthQueryEligibilityQuestion<Schema, Context, Ability, Field>,
+        ) -> Self
+        where
+            Context: ApplicationBindingContext<Schema> + 'static,
+            Ability: 'static,
+            Field: RecordSelection + Send + Sync + 'static,
+            Field::Value: Clone + Send + Sync,
+        {
+            self.$field = Some(ask(question));
+            self
+        }
+    };
+}
+
+impl<Schema: ApplicationSchema> BranchAuthorization<Schema> {
+    /// Listing and resolving references needs the question's ability.
+    pub fn reading<Context, Ability, Field>(
+        question: WorthQueryEligibilityQuestion<Schema, Context, Ability, Field>,
+    ) -> Self
+    where
+        Context: ApplicationBindingContext<Schema> + 'static,
+        Ability: 'static,
+        Field: RecordSelection + Send + Sync + 'static,
+        Field::Value: Clone + Send + Sync,
+    {
+        Self {
+            read: ask(question),
+            create: None,
+            delete: None,
+            tag: None,
+            merge: None,
+            administer: None,
+        }
+    }
+
+    names_ability!(
+        /// Creating a branch needs this ability.
+        creating,
+        create
+    );
+    names_ability!(
+        /// Deleting a branch needs this ability.
+        deleting,
+        delete
+    );
+    names_ability!(
+        /// Tagging a frontier needs this ability.
+        tagging,
+        tag
+    );
+    names_ability!(
+        /// Fast-forwarding the serving branch and merges that require it need this ability.
+        merging,
+        merge
+    );
+    names_ability!(
+        /// Changing a branch's protection needs this ability.
+        administering,
+        administer
+    );
+
+    /// Refuse unless the request's principal holds `ability` at its branch.
+    pub(super) fn require(
+        &self,
+        ability: BranchAbility,
+        request: &WorthQueryApplicationRequest<'_, '_, '_, Schema>,
+        phase: &WorthQueryAdvancementPhase<'_>,
+    ) -> Result<(), BranchDenial> {
+        let asked = match ability {
+            BranchAbility::ReadBranches => Some(&self.read),
+            BranchAbility::CreateBranch => self.create.as_ref(),
+            BranchAbility::DeleteBranch => self.delete.as_ref(),
+            BranchAbility::TagFrontier => self.tag.as_ref(),
+            BranchAbility::Merge => self.merge.as_ref(),
+            BranchAbility::AdministerBranchProtection => self.administer.as_ref(),
+        }
+        .ok_or(BranchDenial::AbilityNotDeclared(ability))?;
+        match asked(request, phase) {
+            Ok(verdict) if verdict.is_eligible() => Ok(()),
+            Ok(_) => Err(BranchDenial::AbilityDenied(ability)),
+            Err(cause) => Err(BranchDenial::Ability(cause)),
+        }
+    }
+}

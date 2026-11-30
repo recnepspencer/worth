@@ -5,7 +5,7 @@ use crate::branch::ProductBranchReferenceCell;
 use crate::branch::{
     ProductBranchCreationIntent, ProductBranchObservation, ProductBranchRetirementReport,
     RuntimeWorldBootstrapIntent, RuntimeWorldBootstrapOutcome, RuntimeWorldBranchAdmissionDenial,
-    RuntimeWorldBranchRetirementDenial,
+    RuntimeWorldBranchRetirementDenial, RuntimeWorldReferenceDenial,
 };
 use crate::identity::ProductBranchIdentity;
 use crate::lifecycle::RuntimeWorldInstant;
@@ -233,6 +233,57 @@ pub(crate) trait RuntimeWorldBranchService:
         crate::branch::ProductBranchReferenceSnapshot,
         crate::branch::RuntimeWorldBranchArchiveDenial,
     >;
+    fn install_reference_move_authority(
+        &self,
+        authority: worth_proof::InstalledReferenceMoveAuthority,
+    ) -> bool;
+    fn reference_move_scope(
+        &self,
+        target: &ProductBranchObservation,
+        authority: &ProductBranchObservation,
+        kind: worth_proof::ReferenceMoveKind,
+    ) -> Result<worth_proof::ReferenceMoveScope, RuntimeWorldReferenceDenial>;
+    fn admit_reference_move(
+        &self,
+        target: ProductBranchObservation,
+        admitted: &worth_proof::AdmittedReferenceMove,
+    ) -> Result<ProductBranchObservation, RuntimeWorldReferenceDenial>;
+    fn branch_protection(
+        &self,
+        occurrence: crate::identity::ProductBranchIncarnation,
+    ) -> Result<crate::branch::BranchProtectionState, RuntimeWorldReferenceDenial>;
+    fn frontier_tag(
+        &self,
+        occurrence: crate::identity::ProductBranchIncarnation,
+    ) -> Result<Option<crate::branch::FrontierTag>, RuntimeWorldReferenceDenial>;
+    fn set_branch_protection(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        target: &ProductBranchObservation,
+        rules: crate::branch::BranchProtection,
+    ) -> Result<crate::branch::BranchProtectionState, RuntimeWorldReferenceDenial>;
+    fn tag_reference(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        sealed: &ProductBranchObservation,
+        tagged: &ProductBranchObservation,
+        pin: crate::retention::frontier_pin::PinId,
+        manifest: &crate::retention::frontier_pin::HomeRootManifest,
+    ) -> Result<crate::branch::FrontierTag, RuntimeWorldReferenceDenial>;
+    fn merge_bases(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        target: &ProductBranchObservation,
+        source: &ProductBranchObservation,
+        budget: std::num::NonZeroUsize,
+    ) -> Result<crate::history::RetainedMergeBases, crate::history::CompositeMergeBaseDenial>;
+    fn fast_forward_relation(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        target: &ProductBranchObservation,
+        source: &ProductBranchObservation,
+        budget: Option<std::num::NonZeroUsize>,
+    ) -> Result<crate::history::RetainedFastForward, crate::history::CompositeMergeBaseDenial>;
     fn observe_archived_branch(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,

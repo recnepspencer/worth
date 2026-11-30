@@ -41,18 +41,24 @@ pub use worth_signal::facade::{SignalError, SignalTransaction};
 pub use crate::basis::AdmittedCompositeRuntimeWorldBasis;
 
 pub use crate::branch::{
-    CurrentProductHead, InstalledProductBranchMetadata, InstalledProductBranches,
-    NoEffectRuntimeWorldBootstrap, ObservedProductBranches, OwnerRetirementWork,
-    PerformedRuntimeWorldBootstrap, PreparedProductExactHistoryPage,
-    ProductBranchAncestorSelection, ProductBranchAncestorSelectionDenial,
-    ProductBranchCreationIntent, ProductBranchCreationPlans, ProductBranchCurrentnessDenial,
-    ProductBranchCurrentnessFailure, ProductBranchHistoryTraversal, ProductBranchInventoryDenial,
-    ProductBranchName, ProductBranchNameDenial, ProductBranchObservation,
-    ProductBranchObservationMismatch, ProductBranchObservationMismatchAxis,
-    ProductBranchReferenceDescription, ProductBranchReferenceReadmissionDenial,
-    ProductBranchReferenceSnapshot, ProductBranchRetirementReport, ProductExactHistoryCursor,
-    ProductExactHistoryDenial, ProductExactHistoryPage, RecoveredRuntimeWorldRootAuthority,
-    RelationalBranchCreationPlan, RetainedProductBranchCreationSource, RuntimeWorldBootstrapIntent,
+    BranchProtection, BranchProtectionDenial, BranchProtectionState, CurrentProductHead,
+    FrontierTag, HomeFrontierId, ProductBranchMergeDenial, RuntimeWorldReferenceDenial, TagName,
+    TAG_REFERENCE_PREFIX,
+};
+
+pub use crate::branch::{
+    InstalledProductBranchMetadata, InstalledProductBranches, NoEffectRuntimeWorldBootstrap,
+    ObservedProductBranches, OwnerRetirementWork, PerformedRuntimeWorldBootstrap,
+    PreparedProductExactHistoryPage, ProductBranchAncestorSelection,
+    ProductBranchAncestorSelectionDenial, ProductBranchCreationIntent, ProductBranchCreationPlans,
+    ProductBranchCurrentnessDenial, ProductBranchCurrentnessFailure, ProductBranchHistoryTraversal,
+    ProductBranchInventoryDenial, ProductBranchName, ProductBranchNameDenial,
+    ProductBranchObservation, ProductBranchObservationMismatch,
+    ProductBranchObservationMismatchAxis, ProductBranchReferenceDescription,
+    ProductBranchReferenceReadmissionDenial, ProductBranchReferenceSnapshot,
+    ProductBranchRetirementReport, ProductExactHistoryCursor, ProductExactHistoryDenial,
+    ProductExactHistoryPage, RecoveredRuntimeWorldRootAuthority, RelationalBranchCreationPlan,
+    RetainedProductBranchCreationSource, RuntimeWorldBootstrapIntent,
     RuntimeWorldBootstrapNoEffectCause, RuntimeWorldBootstrapOutcome,
     RuntimeWorldBranchAdmissionDenial, RuntimeWorldBranchArchiveDenial,
     RuntimeWorldBranchRetirementDenial, RuntimeWorldRetainedBranchAdmissionDenial,
@@ -65,6 +71,20 @@ pub use crate::budget::{
     RuntimeWorldCustodyBudgetInstallation, RuntimeWorldHistoryBudgetInstallation,
     RuntimeWorldObservationBudgetInstallation, RuntimeWorldPublicationBudgetInstallation,
     RuntimeWorldRecoveryBudgetInstallation, RuntimeWorldRetentionBudgetInstallation,
+};
+
+pub use crate::history::dag::MergeParentsDenial;
+/// The verified walks over commit history, for any owner that can read it.
+pub mod commit_dag {
+    pub use crate::history::dag::{
+        admit_merge, maximal_common_ancestors, successor_generation, FirstParentFastForward,
+        FirstParentRelation, MergeBases, MergeClaim, RetainedCommit, RetainedHistory, WalkDenial,
+    };
+}
+
+pub use crate::history::{
+    CompositeMergeBaseDenial, FastForwardRelation, MergeParents, RetainedFastForward,
+    RetainedMergeBases,
 };
 
 pub use crate::history::{

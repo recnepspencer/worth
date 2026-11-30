@@ -19,6 +19,10 @@ pub enum WorthQueryApplicationNoEffectCause {
     CapacityExhausted,
     OwnerUnavailable,
     RelationalDeferred(worth_relational::facade::mvcc::RelationalPublicationDeferred),
+    /// The branch's protection refused the publication.
+    BranchProtection(worth_runtime_world::facade::BranchProtectionDenial),
+    /// The commit to merge was refused.
+    MergeParents(worth_runtime_world::facade::MergeParentsDenial),
     PreEffectFailure,
     DryRun,
 }

@@ -8,6 +8,10 @@ mod denial;
 mod entry;
 mod exact_position;
 mod history_retirement;
+mod merge_base;
+pub use merge_base::{
+    CompositeMergeBaseDenial, FastForwardRelation, RetainedFastForward, RetainedMergeBases,
+};
 mod memory_original;
 pub(crate) use memory_original::{MemoryOriginalRegistration, MemoryOriginalSlot};
 mod metadata;
@@ -95,7 +99,7 @@ impl RuntimeWorldHistoryCatalogContract {
 #[path = "catalog_tests.rs"]
 mod tests;
 
-/// Immutable single-parent history owned by one Runtime World owner.
+/// Immutable history owned by one Runtime World owner.
 #[derive(Debug, Clone)]
 pub(crate) struct CompositeHistoryCatalog {
     state: Arc<Mutex<CompositeHistoryCatalogState>>,
@@ -120,6 +124,8 @@ pub(super) struct CompositeHistoryCatalogState {
     root: Option<CompositeCommitIdentity>,
     spliced: HashMap<CompositeCommitIdentity, history_retirement::SplicedParent>,
     retiring: HashSet<CompositeCommitIdentity>,
+    /// Second parents a removed merge kept, still to be released.
+    unmerged_sources: BTreeSet<CompositeCommitIdentity>,
     root_reserved: bool,
     root_ever_installed: bool,
 }
@@ -160,6 +166,7 @@ impl CompositeHistoryCatalog {
                 root: None,
                 spliced: HashMap::new(),
                 retiring: HashSet::new(),
+                unmerged_sources: BTreeSet::new(),
                 root_reserved: false,
                 root_ever_installed: false,
             })),
@@ -329,7 +336,7 @@ impl CompositeHistoryCatalog {
                 outcome.record_skipped_protected();
                 continue;
             }
-            if reachability.descendant_dependencies() > 0 {
+            if reachability.descendant_dependencies() > 0 || reachability.is_merged() {
                 outcome.record_skipped_with_descendant_dependencies();
                 continue;
             }

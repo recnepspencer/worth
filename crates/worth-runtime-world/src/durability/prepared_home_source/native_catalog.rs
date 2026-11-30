@@ -5,8 +5,8 @@ use crate::durability::{
 };
 use std::sync::Arc;
 use worth_execution::{ExecutionOrderedMap, ExecutionRequest, ExecutionRequestArrayBuilder};
-use worth_foundational::Sha256Digest;
 use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational::Sha256Digest;
 use worth_relational::facade::{
     durability::{
         RelationalWorldCatalogDenial, RelationalWorldEffectCoordinates as Coordinates,
@@ -71,6 +71,7 @@ pub(in crate::durability) fn prepare(
             | WorldRecord::CreationIntent(_)
             | WorldRecord::CreationReleased { .. }
             | WorldRecord::BranchClosed { .. }
+            | WorldRecord::ReferencePolicy(_)
             | WorldRecord::RootAdopted { .. }
             | WorldRecord::HistoryRetired { .. } => return Err(Denial::BranchLineage),
         };

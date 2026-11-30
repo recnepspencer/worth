@@ -24,6 +24,8 @@ use super::ForkAbility;
 
 #[derive(Debug)]
 pub enum ForkDenial {
+    /// The origin could not be resolved.
+    Origin(crate::application_home::branch_catalog::BranchDenial),
     /// The program names no such ability, so nobody holds it.
     AbilityNotDeclared(ForkAbility),
     AbilityDenied(ForkAbility),
@@ -109,6 +111,7 @@ worth_query_admission::query_denial_report!(
         Self::ClockUnavailable => (Unavailable, Disposition::Retry(RetryHint::AfterBackoff)),
         Self::MigrationUnsettled => (Indeterminate, Disposition::Escalate),
         Self::MigrationPreparation(cause) => (from cause.as_ref()),
+        Self::Origin(cause) => (from cause),
         Self::Ability(cause) => (from cause),
         Self::Catalog(cause) => (from cause),
         Self::Advancement(cause) => (from cause),

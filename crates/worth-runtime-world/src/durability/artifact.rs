@@ -1,6 +1,10 @@
 use super::WorldRelationalReleaseEvidence;
 use std::sync::Arc;
 mod creation;
+mod movement;
+mod reference_policy;
+pub(crate) use movement::WorldMergeSource;
+pub(crate) use reference_policy::{WorldReferencePolicyChange, WorldReferencePolicyRecord};
 mod occurrence_stamp;
 mod owner_evidence;
 pub(crate) use creation::{
@@ -26,7 +30,8 @@ use worth_foundational::facade::{
     DurableProductReferenceGeneration, DurableProductUnpublishedOwnerEffectsIdentity,
     DurableWorldOwnerIdentity, HomeIncarnation, WorldDurableJournal,
 };
-pub const WORLD_ARTIFACT_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(8);
+use worth_proof::ReferenceMoveDecision;
+pub const WORLD_ARTIFACT_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(9);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct DurableWorldHead {
@@ -34,6 +39,8 @@ pub(crate) struct DurableWorldHead {
     pub(crate) incarnation: DurableProductBranchIncarnation,
     pub(crate) generation: DurableProductReferenceGeneration,
     pub(crate) commit: DurableCompositeCommitIdentity,
+    /// The selected commit's topological generation.
+    pub(crate) commit_generation: u64,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct WorldOpenAttemptRecord {
@@ -45,6 +52,11 @@ pub(crate) struct WorldOpenAttemptRecord {
     /// The occurrence or release record settles the original's claim.
     pub(crate) expected: DurableWorldHead,
     pub(crate) program_revision: [u8; 32],
+    /// The generation of `commit`.
+    pub(crate) commit_generation: u64,
+    pub(crate) merge: Option<WorldMergeSource>,
+    /// The decision this movement was admitted under. Recovery replays it.
+    pub(crate) movement: Option<ReferenceMoveDecision>,
 }
 /// Which owners an original open attempt declared it would change.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -104,12 +116,15 @@ pub(crate) enum WorldRecord {
         expected: DurableWorldHead,
         selected: DurableWorldHead,
         publishing_incarnation: HomeIncarnation,
+        movement: Option<ReferenceMoveDecision>,
     },
     BranchClosed {
         head: DurableWorldHead,
         retiring_incarnation: HomeIncarnation,
         closure: WorldBranchClosure,
+        movement: Option<ReferenceMoveDecision>,
     },
+    ReferencePolicy(WorldReferencePolicyRecord),
     HistoryRetired {
         owner: DurableWorldOwnerIdentity,
         commits: Vec<DurableCompositeCommitIdentity>,
@@ -136,6 +151,7 @@ impl WorldRecord {
             Self::Owner { owner } => *owner,
             Self::Branch { head, .. } | Self::BranchClosed { head, .. } => head.branch.owner(),
             Self::RootAdopted { expected, .. } => expected.branch.owner(),
+            Self::ReferencePolicy(policy) => policy.head.branch.owner(),
             Self::HistoryRetired { owner, .. } => *owner,
             Self::CreationIntent(intent) => intent.association.attempt().owner(),
             Self::BranchCreated(created) => created.intent.association.attempt().owner(),
@@ -155,6 +171,7 @@ impl WorldRecord {
             | Self::Branch { .. }
             | Self::BranchCreated(_)
             | Self::RootAdopted { .. }
+            | Self::ReferencePolicy(_)
             | Self::BranchClosed { .. } => WorldDurableJournal::Branches,
             Self::OpenAttempt(_)
             | Self::PlannedSignalLeg(_)
@@ -227,6 +244,7 @@ impl WorldDurableArtifact {
             | WorldRecord::CreationReleased { .. }
             | WorldRecord::BranchClosed { .. }
             | WorldRecord::RootAdopted { .. }
+            | WorldRecord::ReferencePolicy(_)
             | WorldRecord::HistoryRetired { .. } => None,
         }
     }

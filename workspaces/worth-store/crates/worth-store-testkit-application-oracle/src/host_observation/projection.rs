@@ -65,6 +65,8 @@ pub struct OccurrenceProjection {
     pub owner: WorldOwnerCoordinate,
     pub commit: u64,
     pub parent: Option<u64>,
+    /// The second parent of a merge.
+    pub merged_source: Option<u64>,
     pub provenance: OccurrenceProvenance,
     pub relational_publication: Option<worth_relational::facade::history::RelationalCommitIdentity>,
     pub relational_fork: Option<worth_relational::facade::history::BranchId>,
@@ -184,10 +186,14 @@ pub fn observe(
         .map(|entry| OccurrenceProjection {
             owner: owner(entry.identity.owner_identity()),
             commit: entry.identity.ordinal(),
-            parent: match &entry.parent {
-                CompositeCommitParent::Root => None,
-                CompositeCommitParent::Ordinary(parent) => Some(parent.commit().ordinal()),
-            },
+            parent: entry
+                .parent
+                .mainline()
+                .map(CompositeCommitIdentity::ordinal),
+            merged_source: entry
+                .parent
+                .merged_source()
+                .map(CompositeCommitIdentity::ordinal),
             provenance: match &entry.provenance {
                 CompositeCommitProvenance::Bootstrap(id) => {
                     OccurrenceProvenance::Bootstrap(id.ordinal())

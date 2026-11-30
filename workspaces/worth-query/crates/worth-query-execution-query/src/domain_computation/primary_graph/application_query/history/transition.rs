@@ -84,7 +84,8 @@ impl WorldTransition {
         let basis = commit.basis().relational_basis();
         let native_commit = match commit.parent() {
             CompositeCommitParent::Root => basis.observation().commit_id(),
-            CompositeCommitParent::Ordinary(_) => commit
+            // A merge records its Relational change on its first parent.
+            CompositeCommitParent::Ordinary(_) | CompositeCommitParent::Merge(_) => commit
                 .relational_publication_identity()
                 .map(|identity| identity.commit_id()),
         };

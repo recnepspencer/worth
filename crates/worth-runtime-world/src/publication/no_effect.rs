@@ -25,6 +25,9 @@ pub enum NoEffectCause {
     OwnerUnavailable,
     RelationalDeferred(worth_relational::facade::mvcc::RelationalPublicationDeferred),
     PreEffectFailure,
+    /// The branch's protection refused before any owner effect.
+    BranchProtection(crate::branch::BranchProtectionDenial),
+    MergeParents(crate::history::dag::MergeParentsDenial),
 }
 
 #[derive(Debug, Clone)]
@@ -145,6 +148,16 @@ crate::denial_report::world_denial_report!(NoEffectCause, "no_effect", {
         "relational_deferred",
         "Relational deferred the World publication before effect.",
         (with crate::denial_report::publication_deferred(cause)); cause
+    ),
+    Self::BranchProtection(cause) => (
+        "branch_protection",
+        "The branch's protection refused the publication before effect.",
+        (from cause)
+    ),
+    Self::MergeParents(cause) => (
+        "merge_parents",
+        "The publication's merge parents were refused before effect.",
+        (from cause)
     ),
     Self::PreEffectFailure => (
         "pre_effect_failure",

@@ -16,6 +16,7 @@ impl CompositeRuntimeWorldCommit {
     pub(crate) fn from_readmitted_publication(
         request: &ExecutionRequest<'_, '_>,
         identity: CompositeCommitIdentity,
+        ancestry: CompositeCommitAncestry,
         predecessor: &CompositeRuntimeWorldCommit,
         basis: AdmittedCompositeRuntimeWorldBasis,
         publication: CompositePublicationAttemptIdentity,
@@ -110,8 +111,9 @@ impl CompositeRuntimeWorldCommit {
                 }
             }
         };
-        let result = Self::from_ordinary_components(
+        let result = Self::from_components(
             identity,
+            ancestry,
             predecessor,
             basis,
             publication,
@@ -126,7 +128,7 @@ impl CompositeRuntimeWorldCommit {
     pub(crate) fn from_readmitted_horizon_publication(
         request: &ExecutionRequest<'_, '_>,
         identity: CompositeCommitIdentity,
-        original_parent: CompositeCommitIdentity,
+        ancestry: CompositeCommitAncestry,
         basis: AdmittedCompositeRuntimeWorldBasis,
         publication: CompositePublicationAttemptIdentity,
         native_commit: Option<RelationalCommitIdentity>,
@@ -152,13 +154,11 @@ impl CompositeRuntimeWorldCommit {
                 }
                 use worth_signal::facade::durability::SignalAuthoredBranchChange;
                 match actual.original().change() {
-                    SignalAuthoredBranchChange::Advanced => {
-                        SignalComponentEvidence::Published(
-                            CompositeSignalPublicationIdentity::Advanced(
-                                actual.basis().admission_identity().clone(),
-                            ),
-                        )
-                    }
+                    SignalAuthoredBranchChange::Advanced => SignalComponentEvidence::Published(
+                        CompositeSignalPublicationIdentity::Advanced(
+                            actual.basis().admission_identity().clone(),
+                        ),
+                    ),
                     SignalAuthoredBranchChange::Created { .. }
                     | SignalAuthoredBranchChange::SnapshotCaptured
                     | SignalAuthoredBranchChange::Restored
@@ -170,9 +170,9 @@ impl CompositeRuntimeWorldCommit {
             },
         };
         let memory = reserve_horizon_commit_memory(request, 0)?;
-        let result = Self::from_horizon_ordinary(
+        let result = Self::from_horizon(
             identity,
-            original_parent,
+            ancestry,
             basis,
             publication,
             memory,
@@ -185,7 +185,7 @@ impl CompositeRuntimeWorldCommit {
     pub(crate) fn from_readmitted_horizon_branch_creation(
         request: &ExecutionRequest<'_, '_>,
         identity: CompositeCommitIdentity,
-        original_parent: CompositeCommitIdentity,
+        ancestry: CompositeCommitAncestry,
         basis: AdmittedCompositeRuntimeWorldBasis,
         attempt: CompositePublicationAttemptIdentity,
         native_forked: bool,
@@ -239,9 +239,9 @@ impl CompositeRuntimeWorldCommit {
             0
         };
         let memory = reserve_horizon_commit_memory(request, extra)?;
-        let result = Self::from_horizon_ordinary(
+        let result = Self::from_horizon(
             identity,
-            original_parent,
+            ancestry,
             basis,
             attempt,
             memory,

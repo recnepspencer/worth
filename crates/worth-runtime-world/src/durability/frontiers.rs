@@ -28,7 +28,9 @@ impl WorldIdentityFrontiers {
     ) -> Result<(), RuntimeWorldIdentityExhaustion> {
         use RuntimeWorldIdentityFamily as Family;
         match record {
-            WorldRecord::Owner { .. } | WorldRecord::RootAdopted { .. } => Ok(()),
+            WorldRecord::Owner { .. }
+            | WorldRecord::RootAdopted { .. }
+            | WorldRecord::ReferencePolicy(_) => Ok(()),
             WorldRecord::Branch {
                 head,
                 bootstrap,
@@ -67,11 +69,7 @@ impl WorldIdentityFrontiers {
             }
             WorldRecord::HistoryRetired { commits, .. } => {
                 for commit in commits {
-                    include(
-                        &mut self.commit,
-                        commit.ordinal(),
-                        Family::CompositeCommit,
-                    )?;
+                    include(&mut self.commit, commit.ordinal(), Family::CompositeCommit)?;
                 }
                 Ok(())
             }

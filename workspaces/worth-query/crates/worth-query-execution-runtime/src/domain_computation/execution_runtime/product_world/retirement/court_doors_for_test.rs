@@ -11,6 +11,6 @@ impl WorthQueryProductRuntime {
         ProductBranchRetirementReport,
         RuntimeWorldServiceDenial<RuntimeWorldBranchRetirementDenial>,
     > {
-        self.retire_product_branch_with_request(observed, execution)
+        self.retire_product_branch_with_request(observed, execution, None)
     }
 }

@@ -1,5 +1,6 @@
 use worth_runtime_world::facade::{
-    ProductBranchRetirementReport, RuntimeWorldBranchRetirementDenial, RuntimeWorldServiceDenial,
+    ProductBranchRetirementReport, RuntimeWorldBranchRetirementDenial, RuntimeWorldReferenceDenial,
+    RuntimeWorldServiceDenial,
 };
 
 use super::WorthQueryProductRuntime;
@@ -12,15 +13,26 @@ impl WorthQueryProductRuntime {
         &self,
         observed: &WorthQueryProductBranchLease,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
+        admitted: Option<&worth_proof::AdmittedReferenceMove>,
     ) -> Result<
         ProductBranchRetirementReport,
         RuntimeWorldServiceDenial<RuntimeWorldBranchRetirementDenial>,
     > {
-        let report = self
-            .fields()
-            .owner
-            .branch_port()
-            .retire_product_branch_with_request(observed.observation(), execution)?;
+        let branches = self.fields().owner.branch_port();
+        let mut retiring = observed.observation().clone();
+        if let Some(admitted) = admitted {
+            retiring = branches
+                .admit_reference_move(retiring, admitted)
+                .map_err(|denial| {
+                    RuntimeWorldServiceDenial::Denied(match denial {
+                        RuntimeWorldReferenceDenial::Protection(denial) => {
+                            RuntimeWorldBranchRetirementDenial::Protection(denial)
+                        }
+                        _ => RuntimeWorldBranchRetirementDenial::OwnerUnavailable,
+                    })
+                })?;
+        }
+        let report = branches.retire_product_branch_with_request(&retiring, execution)?;
         self.fields().activations.release(
             observed.branch_identity(),
             observed.observation().lifecycle_incarnation(),

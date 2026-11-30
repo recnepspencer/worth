@@ -27,12 +27,33 @@ pub enum WorthQueryExpectedProductBranchAdoptionDenial {
     CandidateBasis(RelationalBranchBasisDenial),
     HeadAdmission(RuntimeWorldServiceDenial<RuntimeWorldBranchAdmissionDenial>),
     HeadMoved,
+    /// The candidate moved after the adoption was decided.
+    CandidateMoved,
     ProductRoot(worth_runtime_world::facade::ProductRootAdoptionDenial),
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryExpectedProductBranchAdoptionDenial,
+    "query.host.branch_adoption", "The branch adoption was refused.",
+    match {
+        Self::ForeignPhase => (InvalidInput),
+        Self::Stopped(cause) => (from cause),
+        Self::HeadReplaced
+        | Self::HeadMoved
+        | Self::CandidateMoved
+        | Self::SourceBasis(_)
+        | Self::CandidateBasis(_) => (Conflict),
+        Self::CandidateAdmission(cause) => (from cause),
+        Self::HeadAdmission(cause) => (from cause),
+        Self::ProductRoot(cause) => (from cause),
+    }
+);
 
 enum AdoptionTarget<'head> {
     ApplicationHead(&'head mut WorthQueryProductBranch),
     ProductRoot,
+    /// The root, if the candidate still selects the decided commit.
+    ProductRootAt(&'head CompositeCommitIdentity),
 }
 
 type AdoptedProductRoot = (WorthQueryProductBranch, CompositeCommitIdentity);
@@ -79,12 +100,18 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
         WorthQueryExpectedProductBranchAdoptionFailure<'runtime, Schema>,
     > {
         let mut lease = None;
-        self.adopt_into(AdoptionTarget::ApplicationHead(head), phase, &mut lease)
-            .map(|(previous, _)| previous)
-            .map_err(|denial| WorthQueryExpectedProductBranchAdoptionFailure {
-                candidate: self,
-                denial,
-            })
+        let expected = self.source.observation().clone();
+        self.adopt_into(
+            AdoptionTarget::ApplicationHead(head),
+            &expected,
+            phase,
+            &mut lease,
+        )
+        .map(|(previous, _)| previous)
+        .map_err(|denial| WorthQueryExpectedProductBranchAdoptionFailure {
+            candidate: self,
+            denial,
+        })
     }
 
     /// Adopt at the serving World's root. A Directory World acknowledges the
@@ -95,7 +122,33 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
         phase: &WorthQueryAdvancementPhase<'_>,
     ) -> WorthQueryProductRootAdoption {
         let mut lease = None;
-        let outcome = self.adopt_into(AdoptionTarget::ProductRoot, phase, &mut lease);
+        let outcome = self.adopt_into(
+            AdoptionTarget::ProductRoot,
+            self.source.observation(),
+            phase,
+            &mut lease,
+        );
+        WorthQueryProductRootAdoption {
+            outcome,
+            _lease: lease,
+        }
+    }
+
+    /// Adopt the decided commit at the serving World's root, under the decision
+    /// its authorization owner made for the root's head.
+    pub(super) fn adopt_decided_product_root(
+        &self,
+        expected_source: &ProductBranchObservation,
+        decided: &CompositeCommitIdentity,
+        phase: &WorthQueryAdvancementPhase<'_>,
+    ) -> WorthQueryProductRootAdoption {
+        let mut lease = None;
+        let outcome = self.adopt_into(
+            AdoptionTarget::ProductRootAt(decided),
+            expected_source,
+            phase,
+            &mut lease,
+        );
         WorthQueryProductRootAdoption {
             outcome,
             _lease: lease,
@@ -105,6 +158,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
     fn adopt_into(
         &self,
         target: AdoptionTarget<'_>,
+        expected_source: &ProductBranchObservation,
         phase: &WorthQueryAdvancementPhase<'_>,
         retained_lease: &mut Option<WorthQueryProductBranchLease>,
     ) -> Result<AdoptedProductRoot, WorthQueryExpectedProductBranchAdoptionDenial> {
@@ -116,7 +170,9 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
         execution.check_live().map_err(adoption_stopped)?;
         let selected = match &target {
             AdoptionTarget::ApplicationHead(head) => **head,
-            AdoptionTarget::ProductRoot => application.current_world(),
+            AdoptionTarget::ProductRoot | AdoptionTarget::ProductRootAt(_) => {
+                application.current_world()
+            }
         };
         if selected != self.source.product_branch() {
             return Err(Denial::HeadReplaced);
@@ -142,7 +198,11 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
             .admit_product_occurrence(self.branch.occurrence())
             .map_err(Denial::CandidateAdmission)?;
         let candidate = retained_lease.insert(candidate);
-        let expected_source = self.source.observation();
+        if let AdoptionTarget::ProductRootAt(decided) = &target {
+            if candidate.observation().selected_commit() != *decided {
+                return Err(Denial::CandidateMoved);
+            }
+        }
         application
             .inner
             .runtime
@@ -171,7 +231,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
         let application = self.application;
         let world = application.inner.runtime.product_runtime_ref().owner_ref();
         let head = match target {
-            AdoptionTarget::ProductRoot => {
+            AdoptionTarget::ProductRoot | AdoptionTarget::ProductRootAt(_) => {
                 use worth_runtime_world::facade::ProductRootAdoptionDenial as World;
                 return match world.branch_port().adopt_product_root(
                     execution,

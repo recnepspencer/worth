@@ -25,8 +25,12 @@ fn open_description() -> WorldOpenAttemptRecord {
             incarnation,
             generation: DurableProductReferenceGeneration::from_recorded(0),
             commit: DurableCompositeCommitIdentity::from_recorded(owner, 1),
+            commit_generation: 0,
         },
         program_revision: [3; 32],
+        commit_generation: 1,
+        merge: None,
+        movement: None,
     }
 }
 

@@ -72,6 +72,12 @@ impl WorldCreationIntentRecord {
             Signal::ReuseExact => false,
             Signal::ForkExact { .. } => true,
         };
+        // A reused commit keeps its generation; a forked one succeeds it.
+        let destination_generation = if native_forks || signal_forks {
+            crate::history::dag::successor_generation(intent.source.commit_generation, None)
+        } else {
+            Some(intent.source.commit_generation)
+        };
         if intent.association.branch() != &intent.source.branch
             || intent.association.incarnation() != intent.source.incarnation
             || intent.custody.owner() != owner
@@ -86,6 +92,7 @@ impl WorldCreationIntentRecord {
                 != Some(intent.destination.generation.get())
             || ((native_forks || signal_forks)
                 == (intent.destination.commit == intent.source.commit))
+            || destination_generation != Some(intent.destination.commit_generation)
         {
             return Err(Frame::IdentityMismatch);
         }

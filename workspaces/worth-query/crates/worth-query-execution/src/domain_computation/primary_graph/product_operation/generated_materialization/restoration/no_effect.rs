@@ -32,6 +32,10 @@ pub enum WorthQueryGeneratedOutputPublicationNoEffectCause {
     OwnerUnavailable,
     /// Relational's exact pre-effect stop, including its recovery/budget reason.
     RelationalDeferred(worth_relational::facade::mvcc::RelationalPublicationDeferred),
+    /// The branch's protection refused the publication.
+    BranchProtection(worth_runtime_world::facade::BranchProtectionDenial),
+    /// The commit to merge was refused.
+    MergeParents(worth_runtime_world::facade::MergeParentsDenial),
     /// The publication plan failed a check before any effect.
     PreEffectFailure,
 }
@@ -52,7 +56,9 @@ impl WorthQueryGeneratedOutputPublicationNoEffect {
         }
     }
 
-    pub(super) const fn from_cause(cause: WorthQueryGeneratedOutputPublicationNoEffectCause) -> Self {
+    pub(super) const fn from_cause(
+        cause: WorthQueryGeneratedOutputPublicationNoEffectCause,
+    ) -> Self {
         Self { cause }
     }
 
@@ -116,6 +122,12 @@ fn map_cause(
         }
         WorldCause::RelationalDeferred(reason) => {
             WorthQueryGeneratedOutputPublicationNoEffectCause::RelationalDeferred(reason)
+        }
+        WorldCause::BranchProtection(cause) => {
+            WorthQueryGeneratedOutputPublicationNoEffectCause::BranchProtection(cause)
+        }
+        WorldCause::MergeParents(cause) => {
+            WorthQueryGeneratedOutputPublicationNoEffectCause::MergeParents(cause)
         }
         WorldCause::PreEffectFailure => {
             WorthQueryGeneratedOutputPublicationNoEffectCause::PreEffectFailure

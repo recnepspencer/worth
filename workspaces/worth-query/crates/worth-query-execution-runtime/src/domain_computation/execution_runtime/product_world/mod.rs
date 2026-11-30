@@ -11,6 +11,7 @@ mod conditional_recovery;
 mod creation;
 mod creation_release;
 mod environment;
+mod reference_moves;
 pub use creation::{
     WorthQueryProductBranchCreationDenial, WorthQueryProductBranchCreationNoEffect,
     WorthQueryProductBranchCreationOutcome, WorthQueryProductBranchCreationRelease,

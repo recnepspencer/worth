@@ -146,7 +146,12 @@ impl HorizonContext {
                 branch_previous: None,
                 spliced_parent,
                 commit_spec: ReadmittedHorizonCommitSpec::BranchCreation {
-                    original_parent: created.intent.source.commit,
+                    ancestry: crate::history::CompositeCommitAncestry::recorded(
+                        root.owner_identity(),
+                        &created.intent.source,
+                        None,
+                    )
+                    .ok_or(Denial::BranchLineage)?,
                     attempt: created.intent.association.attempt(),
                     native_forked,
                     signal_change: custody.creation_signals[signal_index].as_ref(),

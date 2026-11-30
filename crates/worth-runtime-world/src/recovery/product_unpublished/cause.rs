@@ -23,6 +23,9 @@ pub enum ProductUnpublishedCause {
     DestinationAdmissionDenied,
     RetentionAdmissionDenied,
     ProductPublicationLost,
+    /// The branch's protection changed after the owners acted and before the
+    /// reference would have moved.
+    BranchProtectionRefused,
     /// The Relational owner could not establish whether its commit became
     /// durable. It refuses every later publication until it is reopened, and
     /// reopening is what resolves the commit's fate.
@@ -87,6 +90,11 @@ crate::denial_report::world_denial_report!(ProductUnpublishedCause, "product_unp
         "world_occurrence_readmission_required",
         "Readmit the original World occurrence before proceeding.",
         (Indeterminate, Escalate)
+    ),
+    Self::BranchProtectionRefused => (
+        "branch_protection_refused",
+        "The branch's protection changed before the publication was selected.",
+        (Authorization, Escalate)
     ),
     Self::SiblingOwnerDenied => (
         "sibling_owner_denied",

@@ -19,12 +19,7 @@ where
             .branches
             .branch_cell_by_lifecycle(occurrence)
             .ok_or(Denial::BranchLineage)?;
-        let (permit, _) = cell
-            .begin_durable_retirement()
-            .map_err(|_| Denial::BranchLineage)?;
-        permit
-            .finalize_archive()
-            .map_err(|_| Denial::BranchLineage)?;
+        cell.restore_archived().map_err(|_| Denial::BranchLineage)?;
     } else {
         let (cell, retirement) = root
             .state

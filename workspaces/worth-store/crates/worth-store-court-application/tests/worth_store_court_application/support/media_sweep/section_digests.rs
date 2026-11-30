@@ -326,11 +326,12 @@ fn hash_world_semantic_row(
         hash_replacing_identities(row, home, sig_digests, out);
         return Some(());
     }
-    // WorldRecord::Branch: tag(1) + head + bootstrap(8) + program_revision(32)
+    // WorldRecord::Branch: tag(1) + head + commit_generation(8) + bootstrap(8)
+    // + program_revision(32)
     // + initial_components(relational_json, signal_wsigownr, bridge_json).
     let mut c = 1usize;
     hash_world_image_head(row, &mut c, home, out)?;
-    out.update(read_slice(row, &mut c, 40)?);
+    out.update(read_slice(row, &mut c, 48)?);
     let rel_len = read_u64(row, &mut c)?;
     let rel_json = read_slice(row, &mut c, rel_len)?;
     hash_normalized_json(rel_json, home, sig_digests, out);

@@ -1,3 +1,6 @@
 import SemanticGit.AsOfPrefixClosed
+import SemanticGit.CommitDag
 import SemanticGit.ForkIsolation
+import SemanticGit.MergeBaseExact
+import SemanticGit.ParentOrderCanonical
 import SemanticGit.ReceiptParents

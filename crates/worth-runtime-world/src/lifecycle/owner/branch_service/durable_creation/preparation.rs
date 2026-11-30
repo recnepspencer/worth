@@ -155,12 +155,19 @@ where
                 )
             }
         };
-        let commit = if attempt.plan().relational().requires_owner_effect()
+        // A fork succeeds its source's commit; exact reuse selects that commit.
+        let source_generation = source.snapshot().commit().generation();
+        let (commit, commit_generation) = if attempt.plan().relational().requires_owner_effect()
             || attempt.plan().signal().requires_owner_effect()
         {
-            attempt.reserved_commit_identity().ordinal()
+            (
+                attempt.reserved_commit_identity().ordinal(),
+                source_generation
+                    .checked_add(1)
+                    .ok_or(Denial::IdentityExhausted)?,
+            )
         } else {
-            source.selected_commit().ordinal()
+            (source.selected_commit().ordinal(), source_generation)
         };
         let subject = WorldDurableArtifact::from_input(
             WorldArtifactInput::CreationIntent(WorldCreationIntentInput {
@@ -180,6 +187,7 @@ where
                     ),
                     generation: DurableProductReferenceGeneration::from_recorded(generation.get()),
                     commit: DurableCompositeCommitIdentity::from_recorded(owner, commit),
+                    commit_generation,
                 },
                 program_revision: revision,
                 relational,

@@ -36,10 +36,7 @@ impl ReservedHistorySlots {
         entry: CompositeHistoryCatalogEntry,
     ) {
         let root = matches!(entry.commit().parent(), CompositeCommitParent::Root);
-        let parent = match entry.commit().parent() {
-            CompositeCommitParent::Root => None,
-            CompositeCommitParent::Ordinary(parent) => Some(parent.commit().clone()),
-        };
+        let parent = entry.commit().parent().mainline().cloned();
         self.install_with_parent(state, entry, parent.as_ref(), root);
     }
 
@@ -55,6 +52,9 @@ impl ReservedHistorySlots {
         reachability.install_reserved_slot(&self.reachability);
         if let Some(parent) = installed_parent {
             reachability.install_forming_child(parent, &identity);
+        }
+        if let Some(source) = entry.commit().parent().merged_source() {
+            reachability.install_forming_merge(source);
         }
         drop(reachability);
         self.entry

@@ -6,6 +6,8 @@ pub enum RuntimeWorldBranchRetirementDenial {
     OwnerUnavailable,
     AlreadyRetired,
     CapacityExhausted,
+    /// The branch's protection forbids ending it.
+    Protection(super::BranchProtectionDenial),
     Request(worth_execution::WorkCeilingDenial),
     /// The request stopped after submission, so the branch remains fenced
     /// until recovery decides the fate of the original journal frame.
@@ -24,6 +26,7 @@ impl std::error::Error for RuntimeWorldBranchRetirementDenial {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Request(cause) | Self::PendingRequest(cause) => Some(cause),
+            Self::Protection(cause) => Some(cause),
             _ => None,
         }
     }
@@ -36,6 +39,7 @@ impl Reportable for RuntimeWorldBranchRetirementDenial {
             Self::OwnerUnavailable => DenialClass::Unavailable,
             Self::CapacityExhausted => DenialClass::Exhausted,
             Self::Request(cause) => cause.denial_class(),
+            Self::Protection(cause) => cause.denial_class(),
             Self::PendingRequest(_) => DenialClass::Indeterminate,
         }
     }
@@ -47,6 +51,7 @@ impl Reportable for RuntimeWorldBranchRetirementDenial {
             }
             Self::AlreadyRetired | Self::CapacityExhausted => Disposition::Final,
             Self::Request(cause) => cause.disposition(),
+            Self::Protection(cause) => cause.disposition(),
             Self::PendingRequest(_) => Disposition::Escalate,
         }
     }
@@ -64,6 +69,7 @@ impl Reportable for RuntimeWorldBranchRetirementDenial {
                     .expect("static report code")
             }
             Self::Request(cause) => cause.report_code(),
+            Self::Protection(cause) => cause.report_code(),
             Self::PendingRequest(_) => ReportCode::new("world.branch_retirement.pending_request")
                 .expect("static report code"),
         }
@@ -75,6 +81,7 @@ impl Reportable for RuntimeWorldBranchRetirementDenial {
             Self::OwnerUnavailable => "The World owner is unavailable.",
             Self::AlreadyRetired => "The product branch is already retired.",
             Self::CapacityExhausted => "The World branch retirement capacity is exhausted.",
+            Self::Protection(cause) => cause.diagnostic_summary(),
             Self::Request(_) => "The execution request did not complete branch retirement.",
             Self::PendingRequest(_) => "Recovery must settle the submitted branch retirement.",
         }

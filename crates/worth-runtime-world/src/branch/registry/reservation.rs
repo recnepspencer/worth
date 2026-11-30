@@ -2,6 +2,8 @@ use crate::identity::{ProductBranchIdentity, ProductBranchIncarnation};
 use std::sync::Arc;
 mod durable_creation;
 mod readmitted_branch;
+mod slot;
+pub(super) use slot::reserve_slot;
 
 use super::{
     ProductBranchInstallationWitness, ProductBranchName, ProductBranchObservation,
@@ -155,13 +157,24 @@ impl ProductBranchRegistryReservation {
         root: bool,
         retirement_boundary: Option<crate::identity::CompositeCommitIdentity>,
     ) -> Result<(), ProductBranchRegistryDenial> {
-        let snapshot = cell.as_ref().expect("original branch destination").atomic_snapshot();
+        let snapshot = cell
+            .as_ref()
+            .expect("original branch destination")
+            .atomic_snapshot();
         let mut installed = BranchInstallation {
-            name, branch, lifecycle, cell, snapshot, retirement_boundary,
+            name,
+            branch,
+            lifecycle,
+            cell,
+            snapshot,
+            retirement_boundary,
         };
         self.admits_installation(&installed, root)?;
         let registry = self.registry.clone();
-        self.insert_installed(&mut registry.state.lock().unwrap_or_else(|e| e.into_inner()), &mut installed)
+        self.insert_installed(
+            &mut registry.state.lock().unwrap_or_else(|e| e.into_inner()),
+            &mut installed,
+        )
     }
 
     /// Keep the destination in the owner's lease through validation and the
@@ -212,8 +225,18 @@ impl ProductBranchRegistryReservation {
         cancellation: &crate::publication::RuntimeWorldCancellationToken,
         source_kind: crate::branch::BranchCreationSourceKind,
     ) -> Result<(), ProductBranchSourceInstallFailure> {
-        self.install_from_source_borrowed(source, branch, lifecycle, cell, cancellation, source_kind)
-            .map_err(|denial| ProductBranchSourceInstallFailure { reservation: self, denial })
+        self.install_from_source_borrowed(
+            source,
+            branch,
+            lifecycle,
+            cell,
+            cancellation,
+            source_kind,
+        )
+        .map_err(|denial| ProductBranchSourceInstallFailure {
+            reservation: self,
+            denial,
+        })
     }
 
     fn install_from_source_borrowed(
@@ -328,11 +351,12 @@ impl ProductBranchRegistryReservation {
         }
         // Exact lookup storage and branch capacity were admitted before effects.
         // The ordered visit index grows on insertion under this same custody lock.
-        installed
+        let destination = installed
             .cell
             .as_ref()
-            .expect("validated destination remains borrowed")
-            .seat_head(true);
+            .expect("validated destination remains borrowed");
+        destination.seat_head(true);
+        destination.join(&self.registry.revisions);
         let cell = installed
             .cell
             .take()
@@ -363,34 +387,4 @@ impl ProductBranchRegistryReservation {
         }
         Ok(())
     }
-}
-
-pub(super) fn reserve_slot(
-    state: &mut ProductBranchRegistryState,
-) -> Result<(), ProductBranchRegistryDenial> {
-    let occupied = state
-        .entries
-        .len()
-        .checked_add(state.reserved_branches)
-        .ok_or(ProductBranchRegistryDenial::CapacityExhausted)?;
-    if state
-        .maximum_branches
-        .is_some_and(|maximum| occupied >= maximum)
-    {
-        return Err(ProductBranchRegistryDenial::CapacityExhausted);
-    }
-    let reserved = state
-        .reserved_branches
-        .checked_add(1)
-        .ok_or(ProductBranchRegistryDenial::CapacityExhausted)?;
-    state
-        .entries
-        .try_reserve(reserved)
-        .map_err(|_| ProductBranchRegistryDenial::CapacityExhausted)?;
-    state
-        .lifecycles
-        .try_reserve(reserved)
-        .map_err(|_| ProductBranchRegistryDenial::CapacityExhausted)?;
-    state.reserved_branches = reserved;
-    Ok(())
 }

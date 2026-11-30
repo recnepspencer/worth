@@ -30,10 +30,11 @@ use crate::basis::{
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 pub use expected_basis::WorthQueryExpectedProductBasisSelectionDenial;
 pub use expected_source::{
-    WorthQueryDetachedExpectedProductBranch, WorthQueryExpectedProductBranch,
-    WorthQueryExpectedProductBranchAdoptionDenial, WorthQueryExpectedProductBranchAdoptionFailure,
-    WorthQueryExpectedProductBranchCloseFailure,
+    fast_forward_product_root, WorthQueryDetachedExpectedProductBranch,
+    WorthQueryExpectedProductBranch, WorthQueryExpectedProductBranchAdoptionDenial,
+    WorthQueryExpectedProductBranchAdoptionFailure, WorthQueryExpectedProductBranchCloseFailure,
     WorthQueryExpectedProductBranchCreationContinuation, WorthQueryExpectedProductBranchFork,
+    WorthQueryRootFastForwardDenial,
 };
 
 /// The product branch lifecycle of one application runtime: fork branches,

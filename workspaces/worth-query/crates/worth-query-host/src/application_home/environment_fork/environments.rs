@@ -57,7 +57,7 @@ impl EnvironmentForks {
         })
     }
 
-    pub(super) const fn catalog(&self) -> &Arc<HomeForkCatalog> {
+    pub(in crate::application_home) const fn catalog(&self) -> &Arc<HomeForkCatalog> {
         &self.catalog
     }
 
@@ -205,7 +205,7 @@ impl EnvironmentForks {
         self.read().get(&entry.manifest.branch)?.occurrence
     }
 
-    pub(super) fn lifecycle(&self) -> MutexGuard<'_, ()> {
+    pub(in crate::application_home) fn lifecycle(&self) -> MutexGuard<'_, ()> {
         self.lifecycle
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

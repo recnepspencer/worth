@@ -1,13 +1,17 @@
 //! World selects one actual product reference as the serving root.
 use super::*;
+use crate::branch::registry::ProductBranchRegistry;
+use crate::branch::{BranchProtectionDenial, TagName};
 use crate::durability::{
     WorldArtifactInput, WorldDurableArtifact, WorldDurablePublicationStop,
     WorldDurableSettlementStop, WorldHeadInput,
 };
+use crate::history::FastForwardRelation;
 use crate::lifecycle::ports::RuntimeWorldObservationService as _;
 use crate::lifecycle::ProductRootAdoptionDenial as Denial;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use worth_execution::ExecutionRequest;
+use worth_proof::ReferenceMoveKind;
 
 impl<D, I, E, Ctx, T> RuntimeWorldOwnerRoot<D, I, E, Ctx, T>
 where
@@ -21,6 +25,9 @@ where
         expected: &ProductBranchObservation,
         candidate: &ProductBranchObservation,
     ) -> Result<(), Denial> {
+        if TagName::of_reference(candidate.branch_identity().name()).is_some() {
+            return Err(Denial::Protection(BranchProtectionDenial::ImmutableTag));
+        }
         let branches = &self.state.branches;
         if branches.root_recovery_required.load(Ordering::Acquire) {
             return Err(Denial::RecoveryRequired);
@@ -47,9 +54,25 @@ where
         let target = self
             .admit_product_branch_currentness(candidate)
             .map_err(Denial::Branch)?;
-        if !branches.is_fork_of(candidate, expected) {
+        // The root moves along first parents only. A candidate that reaches the
+        // root's head through a merged parent would drop it from the mainline.
+        let advance = self
+            .fast_forward_relation(request, expected, candidate, None)
+            .map_err(Denial::Ancestry)?;
+        let admitted = match advance.relation() {
+            FastForwardRelation::FastForward => true,
+            // A fork that shares its source's commit replaces the reference only.
+            FastForwardRelation::AlreadyCurrent => branches.is_fork_of(candidate, expected),
+            FastForwardRelation::NotFirstParent => false,
+        };
+        if !admitted {
             return Err(Denial::CandidateSourceMismatch);
         }
+        let cells = [expected, candidate]
+            .map(|observed| branches.branch_cell_by_lifecycle(observed.lifecycle_incarnation()));
+        let [Some(root), Some(successor)] = cells else {
+            return Err(Denial::RootReplaced);
+        };
         let durable = self
             .state
             .durable
@@ -60,6 +83,7 @@ where
                         expected: WorldHeadInput::from_observation(expected)?,
                         selected: WorldHeadInput::from_observation(candidate)?,
                         publishing_incarnation: binding.binding().incarnation(),
+                        movement: super::reference_policy::recorded_decision(expected),
                     },
                     request,
                 )
@@ -70,11 +94,22 @@ where
         source
             .while_both_current(target, (), |(), _, _| {
                 request.check_live().map_err(Denial::Stopped)?;
+                if successor.frontier_tag().is_some() {
+                    return Err(Denial::Protection(BranchProtectionDenial::ImmutableTag));
+                }
+                // Both heads are held still here, so this is the instant the
+                // root's rules are judged and, below, handed on.
+                root.admit_guarded_move(
+                    expected,
+                    ReferenceMoveKind::FastForward,
+                    expected.move_decision(),
+                )
+                .map_err(Denial::Protection)?;
                 if let Some((binding, subject)) = durable {
-                    let mut publication =
-                        RootPublicationFence::new(&branches.root_recovery_required);
+                    let mut publication = RootPublicationFence::new(branches);
                     match binding.publish_until_settled(&subject, request, None) {
                         Ok(_) => {
+                            root.hand_protection_to(&successor);
                             branches.install_root(candidate.lifecycle_incarnation(), true);
                             publication.resolve();
                             return Ok(());
@@ -95,6 +130,7 @@ where
                         Err(_) => return Err(Denial::RecoveryRequired),
                     }
                 }
+                root.hand_protection_to(&successor);
                 branches.install_root(candidate.lifecycle_incarnation(), true);
                 Ok(())
             })
@@ -104,13 +140,16 @@ where
 
 /// Once submission is possible an unwind is indistinguishable from an
 /// unresolved journal append. Only a known fate permits serving to resume.
-struct RootPublicationFence<'a>(&'a AtomicBool, bool);
+/// Until then no decision made on the root being replaced authorizes a move.
+struct RootPublicationFence<'a>(&'a ProductBranchRegistry, bool);
 impl<'a> RootPublicationFence<'a> {
-    fn new(fence: &'a AtomicBool) -> Self {
-        Self(fence, false)
+    fn new(branches: &'a ProductBranchRegistry) -> Self {
+        branches.set_root_moving(true);
+        Self(branches, false)
     }
 
     fn resolve(&mut self) {
+        self.0.set_root_moving(false);
         self.1 = true;
     }
 }
@@ -118,7 +157,7 @@ impl<'a> RootPublicationFence<'a> {
 impl Drop for RootPublicationFence<'_> {
     fn drop(&mut self) {
         if !self.1 {
-            self.0.store(true, Ordering::Release);
+            self.0.root_recovery_required.store(true, Ordering::Release);
         }
     }
 }

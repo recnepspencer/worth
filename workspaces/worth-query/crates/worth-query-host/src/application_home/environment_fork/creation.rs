@@ -55,8 +55,12 @@ where
             let settlement =
                 ForkSettlement::enter(session.home.environments(), graph, &phase, &execution);
             settlement.settle_interrupted()?;
-            let source = match spec.origin {
+            let source = match &spec.origin {
                 ForkOrigin::LiveHead => session.branch(),
+                ForkOrigin::AtTag(tag) => {
+                    crate::application_home::branch_catalog::tagged_branch(graph, &execution, tag)
+                        .map_err(ForkDenial::Origin)?
+                }
             };
             let fork = declare(session, &execution, &spec, source)?;
             match build(&settlement, fork, source) {

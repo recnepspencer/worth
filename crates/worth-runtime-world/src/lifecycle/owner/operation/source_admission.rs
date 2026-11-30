@@ -40,15 +40,21 @@ where
                 Some(expected.clone()),
             ));
         }
-        self.state
-            .branches
-            .branch_cell(expected.branch_identity())
-            .map(|cell| cell.atomic_snapshot())
-            .ok_or_else(|| {
+        let Some(cell) = self.state.branches.branch_cell(expected.branch_identity()) else {
+            return Err(NoEffectCompositePublication::new(
+                NoEffectCause::OwnerUnavailable,
+                Some(expected.clone()),
+            ));
+        };
+        // A move the rules forbid now is refused before any owner acts. The
+        // movement is judged again when it happens.
+        cell.would_admit(expected.publication_kind(), expected.move_decision())
+            .map_err(|denial| {
                 NoEffectCompositePublication::new(
-                    NoEffectCause::OwnerUnavailable,
+                    NoEffectCause::BranchProtection(denial),
                     Some(expected.clone()),
                 )
-            })
+            })?;
+        Ok(cell.atomic_snapshot())
     }
 }

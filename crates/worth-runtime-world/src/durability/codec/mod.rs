@@ -5,6 +5,7 @@ mod created_branch;
 mod creation;
 mod creation_name_extent;
 mod initial_components;
+mod movement;
 #[cfg(test)]
 pub(in crate::durability) use initial_components::bridge_decode_denial;
 pub(in crate::durability) mod occurrence_backing;
@@ -117,6 +118,7 @@ fn decode_record(
                 } else {
                     super::artifact::WorldBranchClosure::Retired
                 },
+                movement: movement::read_decision(&mut read)?,
             }
         }
         13 => WorldRecord::RootAdopted {
@@ -124,7 +126,9 @@ fn decode_record(
             selected: read.head()?,
             publishing_incarnation: HomeIncarnation::from_recorded(read.number()?)
                 .ok_or(Denial::Malformed)?,
+            movement: movement::read_decision(&mut read)?,
         },
+        15 => WorldRecord::ReferencePolicy(movement::read_policy(&mut read)?),
         12 => {
             let owner = read.owner()?;
             let retiring_incarnation =
@@ -246,23 +250,31 @@ pub(in crate::durability) fn write_record(
             expected,
             selected,
             publishing_incarnation,
+            movement: decision,
         } => {
             out(&[13])?;
             head(out, expected)?;
             head(out, selected)?;
-            number(out, publishing_incarnation.get())
+            number(out, publishing_incarnation.get())?;
+            movement::write_decision(out, decision.as_ref())
+        }
+        WorldRecord::ReferencePolicy(policy) => {
+            out(&[15])?;
+            movement::write_policy(out, policy)
         }
         WorldRecord::BranchClosed {
             head: value,
             retiring_incarnation,
             closure,
+            movement: decision,
         } => {
             out(&[match closure {
                 super::artifact::WorldBranchClosure::Retired => BRANCH_RETIRED_TAG,
                 super::artifact::WorldBranchClosure::Archived => BRANCH_ARCHIVED_TAG,
             }])?;
             head(out, value)?;
-            number(out, retiring_incarnation.get())
+            number(out, retiring_incarnation.get())?;
+            movement::write_decision(out, decision.as_ref())
         }
         WorldRecord::HistoryRetired {
             owner: value,

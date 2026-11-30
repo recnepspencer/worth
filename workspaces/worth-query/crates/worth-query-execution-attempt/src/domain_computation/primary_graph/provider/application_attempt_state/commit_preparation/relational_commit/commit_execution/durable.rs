@@ -23,6 +23,8 @@ pub(super) fn refused_before_open(
             NoEffectCause::StaleExpectedProductHead
             | NoEffectCause::CancelledBeforeEffect
             | NoEffectCause::DeadlineBeforeEffect
+            | NoEffectCause::BranchProtection(_)
+            | NoEffectCause::MergeParents(_)
             | NoEffectCause::ExecutionRequest(WorkCeilingDenial::Stopped(
                 MapKernelStop::Cancelled | MapKernelStop::DeadlineElapsed,
             )) => return world_stop::world_no_effect(no_effect),

@@ -16,6 +16,8 @@ pub enum WorthQueryProductBranchCloseDenial {
     AlreadyClosed,
     CapacityExhausted,
     CleanupCapacityExhausted,
+    /// The branch's protection forbids ending it.
+    Protection(worth_runtime_world::facade::BranchProtectionDenial),
     OwnerCleanupPending(WorthQueryProductBranchOwnerCleanupFailure),
 }
 
@@ -93,7 +95,7 @@ impl WorthQueryProductRuntime {
         use WorthQueryProductBranchCloseDenial::Request;
         self.with_advancement(|phase| {
             let execution = phase.checked_execution_request_for(self).map_err(Request)?;
-            self.begin_product_branch_close_with_request(branch, scope, &execution)
+            self.begin_product_branch_close_with_request(branch, scope, &execution, None)
         })
         .map_err(Request)?
     }
@@ -103,6 +105,7 @@ impl WorthQueryProductRuntime {
         branch: WorthQueryProductBranch,
         scope: WorthQueryProductBranchCloseScope,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
+        admitted: Option<&worth_proof::AdmittedReferenceMove>,
     ) -> Result<WorthQueryPendingProductBranchClose, WorthQueryProductBranchCloseDenial> {
         let observed = self
             .admit_product_occurrence(branch.occurrence())
@@ -121,7 +124,7 @@ impl WorthQueryProductRuntime {
         }
         .map_err(|_| WorthQueryProductBranchCloseDenial::CleanupCapacityExhausted)?;
         let report = self
-            .retire_product_branch_with_request(&observed, execution)
+            .retire_product_branch_with_request(&observed, execution, admitted)
             .map_err(map_retirement_denial)?;
         drop(observed);
         Ok(WorthQueryPendingProductBranchClose {
@@ -154,6 +157,9 @@ fn map_retirement_denial(
         RuntimeWorldServiceDenial::Denied(RuntimeWorldBranchRetirementDenial::AlreadyRetired) => {
             WorthQueryProductBranchCloseDenial::AlreadyClosed
         }
+        RuntimeWorldServiceDenial::Denied(RuntimeWorldBranchRetirementDenial::Protection(
+            denial,
+        )) => WorthQueryProductBranchCloseDenial::Protection(denial),
         RuntimeWorldServiceDenial::Denied(
             RuntimeWorldBranchRetirementDenial::CapacityExhausted,
         ) => WorthQueryProductBranchCloseDenial::CapacityExhausted,
@@ -200,6 +206,11 @@ worth_query_admission::query_denial_report!(WorthQueryProductBranchCloseDenial, 
             Exhausted,
             "Product branch close: cleanup capacity exhausted.",
         ),
+        Self::Protection(cause) => description!(
+            "query.runtime.product_branch_close.protection",
+            from cause,
+            "The branch's protection forbids closing it.",
+        ),
         Self::OwnerCleanupPending(cause) => description!(
             "query.runtime.product_branch_close.owner_cleanup_pending",
             from cause,
@@ -214,6 +225,7 @@ impl std::error::Error for WorthQueryProductBranchCloseDenial {
             Self::Selection(cause) => Some(cause),
             Self::Request(cause) => Some(cause),
             Self::OwnerCleanupPending(cause) => Some(cause),
+            Self::Protection(cause) => Some(cause),
             Self::OwnerUnavailable
             | Self::AlreadyClosed
             | Self::CapacityExhausted

@@ -9,7 +9,7 @@ revision.
 ## Application product branches (host)
 
 A **product branch** is a separate public concept. Runtime World owns its
-identity, current composite commit, bounded single-parent history, and exact
+identity, current composite commit, bounded history, and exact
 Relational/Signal component composition. In a host advancement callback, use
 the supplied `phase` for creation, selection and history traversal:
 
@@ -185,6 +185,63 @@ admission. Drop history pages and historical reads before closing the branch
 whose ancestry they protect.
 See the executable
 [advanced product branching example](../../crates/worth-query-certification/examples/advanced_product_branching.rs).
+
+### Named branches, tags and protection
+
+A Session governs the Home's named branches through `session.branches()`:
+
+```rust,ignore
+let branches = admin.branches();
+let main = admin.branch();
+branches.set_protection(
+    main,
+    BranchProtection::protected()
+        .forbid_direct_writes()
+        .forbid_delete()
+        .require_merge_ability(),
+)?;
+let head = branches.observe(main)?;
+let draft = branches.create_branch(main, &BranchName::new("counsel/redline-1")?, head.revision())?;
+branches.tag_frontier(&TagName::try_new("release/v12")?)?;
+branches.fast_forward(draft.branch(), draft.revision())?;
+```
+
+A program names the abilities in `InstallableProgram::branch_authorization`. An
+ability it does not name is held by nobody. Abilities are asked of the serving
+branch, so a grant written on some other branch governs nothing. A fork's
+session and an impersonated principal are refused.
+
+- `create_branch` cuts a branch at the source's head, or at an earlier revision
+  that is still retained. A resolved tag supplies its branch and bound revision
+  to `create_branch`. `list_branches` pages branches by name. Tags and the
+  branches of forks are not among them. `delete_branch` ends one.
+- `tag_frontier` binds a name to the Home's current frontier and the Session's
+  branch. The tag keeps both. Nothing moves, protects or deletes a tag, and
+  tagging its name again returns `TagAlreadyExists`.
+- `resolve_ref` reads a branch name, a tag, or a commit disclosed from the
+  Session's branch. The answer grants no read.
+- `fast_forward` makes a branch the serving one without a commit. The caller
+  needs the Merge ability on the serving branch. The candidate must descend
+  from the serving branch by first parents. A merged commit is an
+  ancestor of the merge, but its branch does not fast-forward to it.
+
+World checks a branch's rules where the branch moves or ends, under the lock
+every other move needs. Publication, merge, fast-forward, deletion and archive
+all pass there.
+
+| Rule | Refuses |
+| --- | --- |
+| `forbid_direct_writes()` | every move except a merge or fast-forward by a holder of the merge ability |
+| `forbid_delete()` | deleting or archiving the branch |
+| `require_merge_ability()` | a merge or fast-forward by anyone else |
+| `require_bound_review_packet()` | a merge or fast-forward whose draft no review approved |
+
+A decision is made for one branch, revision, kind of move, protection epoch and
+authority epoch, and is void once any of them changes. Every change of the rules
+is recorded with its principal and advances the protection epoch. A protected
+serving branch hands its protection to the branch that replaces it, which keeps
+its own active rules as well. Reopening a Home replays recorded decisions without
+reauthorizing them.
 
 ### Branch-local application programs
 

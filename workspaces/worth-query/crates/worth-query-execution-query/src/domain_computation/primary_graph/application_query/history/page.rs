@@ -125,6 +125,10 @@ impl WorthQueryApplicationHistoryPage {
             .commit()
             .map(|commit| commit.identity())
     }
+    /// The commit a merge recorded as its second parent.
+    pub fn merged_source(&self) -> Option<&worth_runtime_world::facade::CompositeCommitIdentity> {
+        self.world.as_ref()?.page.commit()?.parent().merged_source()
+    }
     /// A root's imported canonical component is distinct from a World publication.
     pub fn is_root_import(&self) -> bool {
         self.world

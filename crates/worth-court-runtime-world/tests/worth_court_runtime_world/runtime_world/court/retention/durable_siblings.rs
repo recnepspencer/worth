@@ -178,6 +178,7 @@ fn mixed_fork_siblings_reopen_both_actual_owner_originals() {
 }
 
 mod close_custody;
+mod merge_reopen;
 mod original_continuation;
 mod original_publication;
 mod unresolved_creation;

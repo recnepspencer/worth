@@ -37,7 +37,8 @@ pub(in crate::durability) fn head(
     branch(out, &value.branch)?;
     number(out, value.incarnation.ordinal())?;
     number(out, value.generation.get())?;
-    number(out, value.commit.ordinal())
+    number(out, value.commit.ordinal())?;
+    number(out, value.commit_generation)
 }
 pub(in crate::durability) fn open(
     out: &mut Emit<'_>,
@@ -50,11 +51,12 @@ pub(in crate::durability) fn open(
     // recovery must retain until this open has a durable outcome.
     head(out, &value.expected)?;
     out(&value.program_revision)?;
-    match value.component_intent {
-        super::super::WorldOpenComponentIntent::RelationalOnly => out(&[1]),
-        super::super::WorldOpenComponentIntent::SignalOnly => out(&[2]),
-        super::super::WorldOpenComponentIntent::RelationalAndSignal => out(&[3]),
-    }
+    out(&[match value.component_intent {
+        super::super::WorldOpenComponentIntent::RelationalOnly => 1,
+        super::super::WorldOpenComponentIntent::SignalOnly => 2,
+        super::super::WorldOpenComponentIntent::RelationalAndSignal => 3,
+    }])?;
+    super::movement::write_open(out, value)
 }
 pub(in crate::durability) fn evidence(
     out: &mut Emit<'_>,
@@ -151,6 +153,7 @@ impl<'a> Read<'a> {
             incarnation: DurableProductBranchIncarnation::from_recorded(owner, self.number()?),
             generation: DurableProductReferenceGeneration::from_recorded(self.number()?),
             commit: DurableCompositeCommitIdentity::from_recorded(owner, self.number()?),
+            commit_generation: self.number()?,
         })
     }
     pub(in crate::durability) fn open(&mut self) -> Result<WorldOpenAttemptRecord, Denial> {
@@ -172,14 +175,20 @@ impl<'a> Read<'a> {
             [3] => super::super::WorldOpenComponentIntent::RelationalAndSignal,
             _ => return Err(Denial::Malformed),
         };
-        Ok(WorldOpenAttemptRecord {
+        let (commit_generation, merge, movement) = super::movement::read_open(self, owner)?;
+        let open = WorldOpenAttemptRecord {
             component_intent,
             association,
             commit,
             custody,
             expected,
             program_revision,
-        })
+            commit_generation,
+            merge,
+            movement,
+        };
+        open.validate_description()?;
+        Ok(open)
     }
     pub(in crate::durability) fn evidence(&mut self) -> Result<WorldRelationalEvidence, Denial> {
         Ok(WorldRelationalEvidence {

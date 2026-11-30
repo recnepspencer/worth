@@ -10,6 +10,7 @@ pub(crate) struct WorldHeadInput<'a> {
     pub(crate) incarnation: DurableProductBranchIncarnation,
     pub(crate) generation: DurableProductReferenceGeneration,
     pub(crate) commit: DurableCompositeCommitIdentity,
+    pub(crate) commit_generation: u64,
 }
 impl<'a> WorldHeadInput<'a> {
     pub(crate) fn from_observation(
@@ -38,6 +39,7 @@ impl<'a> WorldHeadInput<'a> {
                 owner,
                 snapshot.selected_commit().ordinal(),
             ),
+            commit_generation: snapshot.commit().generation(),
         })
     }
     fn materialize(self) -> Result<DurableWorldHead, Denial> {
@@ -46,6 +48,7 @@ impl<'a> WorldHeadInput<'a> {
             incarnation: self.incarnation,
             generation: self.generation,
             commit: self.commit,
+            commit_generation: self.commit_generation,
         })
     }
 
@@ -72,6 +75,9 @@ pub(crate) struct WorldOpenAttemptInput<'a> {
     pub(crate) expected: WorldHeadInput<'a>,
     pub(crate) program_revision: [u8; 32],
     pub(crate) component_intent: WorldOpenComponentIntent,
+    pub(crate) commit_generation: u64,
+    pub(crate) merge: Option<WorldMergeSource>,
+    pub(crate) movement: Option<ReferenceMoveDecision>,
 }
 impl<'a> WorldOpenAttemptInput<'a> {
     pub(super) fn from_record(open: &'a WorldOpenAttemptRecord) -> Self {
@@ -87,9 +93,13 @@ impl<'a> WorldOpenAttemptInput<'a> {
                 incarnation: open.expected.incarnation,
                 generation: open.expected.generation,
                 commit: open.expected.commit,
+                commit_generation: open.expected.commit_generation,
             },
             program_revision: open.program_revision,
             component_intent: open.component_intent,
+            commit_generation: open.commit_generation,
+            merge: open.merge,
+            movement: open.movement,
         }
     }
     pub(super) fn name_bytes(&self) -> Result<usize, Denial> {
@@ -105,14 +115,19 @@ impl<'a> WorldOpenAttemptInput<'a> {
             self.incarnation,
         )
         .map_err(|_| WorldDurableFrameDenial::IdentityMismatch)?;
-        Ok(WorldOpenAttemptRecord {
+        let record = WorldOpenAttemptRecord {
             association,
             commit: self.commit,
             custody: self.custody,
             expected: self.expected.materialize()?,
             program_revision: self.program_revision,
             component_intent: self.component_intent,
-        })
+            commit_generation: self.commit_generation,
+            merge: self.merge,
+            movement: self.movement,
+        };
+        record.validate_description()?;
+        Ok(record)
     }
 }
 
@@ -148,11 +163,18 @@ pub(crate) enum WorldArtifactInput<'a> {
         expected: WorldHeadInput<'a>,
         selected: WorldHeadInput<'a>,
         publishing_incarnation: HomeIncarnation,
+        movement: Option<ReferenceMoveDecision>,
     },
     BranchClosed {
         head: WorldHeadInput<'a>,
         retiring_incarnation: HomeIncarnation,
         closure: super::WorldBranchClosure,
+        movement: Option<ReferenceMoveDecision>,
+    },
+    ReferencePolicy {
+        head: WorldHeadInput<'a>,
+        change: WorldReferencePolicyChange,
+        publishing_incarnation: HomeIncarnation,
     },
     HistoryRetired {
         owner: DurableWorldOwnerIdentity,
@@ -168,7 +190,9 @@ pub(crate) enum WorldArtifactInput<'a> {
 impl WorldArtifactInput<'_> {
     pub(super) fn name_bytes(&self) -> Result<usize, Denial> {
         match self {
-            Self::Branch { head, .. } | Self::BranchClosed { head, .. } => Ok(head.name.len()),
+            Self::Branch { head, .. }
+            | Self::BranchClosed { head, .. }
+            | Self::ReferencePolicy { head, .. } => Ok(head.name.len()),
             Self::RootAdopted {
                 expected, selected, ..
             } => expected
@@ -247,20 +271,37 @@ impl WorldArtifactInput<'_> {
                 expected,
                 selected,
                 publishing_incarnation,
+                movement,
             } => WorldRecord::RootAdopted {
                 expected: expected.materialize()?,
                 selected: selected.materialize()?,
                 publishing_incarnation,
+                movement,
             },
             Self::BranchClosed {
                 head,
                 retiring_incarnation,
                 closure,
+                movement,
             } => WorldRecord::BranchClosed {
                 head: head.materialize()?,
                 retiring_incarnation,
                 closure,
+                movement,
             },
+            Self::ReferencePolicy {
+                head,
+                change,
+                publishing_incarnation,
+            } => {
+                let record = WorldReferencePolicyRecord {
+                    head: head.materialize()?,
+                    change,
+                    publishing_incarnation,
+                };
+                record.validate_description()?;
+                WorldRecord::ReferencePolicy(record)
+            }
             Self::HistoryRetired {
                 owner,
                 commits,

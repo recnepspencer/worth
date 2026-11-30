@@ -16,6 +16,8 @@ pub(super) enum ProductMovementPhase {
     CreationRecoveryRequired(Box<super::durable_creation::WorldCreationCellCustody>),
     RetirementInFlight,
     RetirementRecoveryRequired,
+    ProtectionInFlight,
+    ProtectionRecoveryRequired,
     Archived,
     RecoveryRequired {
         _subject: WorldDurableArtifact,
@@ -29,9 +31,11 @@ impl ProductMovementPhase {
             Self::Archived => Some(ProductBranchReferenceCellDenial::Retired),
             Self::MovementInFlight { .. }
             | Self::CreationInFlight(_)
+            | Self::ProtectionInFlight
             | Self::RetirementInFlight => Some(ProductBranchReferenceCellDenial::MovementInFlight),
             Self::RecoveryRequired { .. }
             | Self::CreationRecoveryRequired(_)
+            | Self::ProtectionRecoveryRequired
             | Self::RetirementRecoveryRequired => {
                 Some(ProductBranchReferenceCellDenial::RecoveryRequired)
             }
@@ -84,6 +88,16 @@ impl ProductBranchReferenceCell {
         } else {
             current.movement.denial()
         };
+        // The rules are judged here, where the head can no longer move before
+        // the occurrence that carries the decision is durable.
+        let denial = denial.or_else(|| {
+            let crate::durability::WorldRecord::Occurrence { open, .. } = subject.record() else {
+                unreachable!("the subject was matched to its occurrence")
+            };
+            self.policy
+                .admit(&current, open.move_kind(), open.movement.as_ref())
+                .err()
+        });
         if let Some(denial) = denial {
             return Err(ProductBranchReferenceLoss {
                 denial,
@@ -289,7 +303,9 @@ impl Drop for WorldProductMovementPermit {
             | ProductMovementPhase::CreationInFlight(_)
             | ProductMovementPhase::CreationRecoveryRequired(_)
             | ProductMovementPhase::RetirementInFlight
-            | ProductMovementPhase::RetirementRecoveryRequired) => phase,
+            | ProductMovementPhase::RetirementRecoveryRequired
+            | ProductMovementPhase::ProtectionInFlight
+            | ProductMovementPhase::ProtectionRecoveryRequired) => phase,
         };
     }
 }

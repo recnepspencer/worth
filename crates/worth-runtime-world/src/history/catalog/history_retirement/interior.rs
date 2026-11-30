@@ -32,10 +32,14 @@ impl EligibleInterior {
         {
             return None;
         }
+        // Splicing out a merge would drop its second parent edge.
+        if entry.commit().parent().merged_source().is_some() {
+            return None;
+        }
         let record = lock_index(&state.reachability)
             .lookup(commit)
             .expect("an installed commit has its reachability record");
-        if record.direct_protections() != 0 {
+        if record.direct_protections() != 0 || record.is_merged() {
             return None;
         }
         let child = record.sole_installed_child()?.clone();

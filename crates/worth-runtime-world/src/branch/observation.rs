@@ -18,6 +18,7 @@ use super::reference_snapshot::ProductBranchReferenceSnapshot;
 pub struct ProductBranchObservation {
     snapshot: Arc<ProductBranchReferenceSnapshot>,
     obligation: Arc<ProductBranchObservationObligation>,
+    pub(super) movement: super::movement::ProductBranchMovement,
 }
 
 impl Clone for ProductBranchObservation {
@@ -25,6 +26,7 @@ impl Clone for ProductBranchObservation {
         Self {
             snapshot: Arc::clone(&self.snapshot),
             obligation: Arc::clone(&self.obligation),
+            movement: self.movement.clone(),
         }
     }
 }
@@ -252,6 +254,7 @@ impl ProductBranchObservation {
                     _components: components,
                     history: OnceLock::new(),
                 }),
+                movement: Default::default(),
             },
         }
     }
@@ -284,6 +287,7 @@ impl ProductBranchObservation {
             obligation: Arc::new(ProductBranchObservationObligation::owner_issued(
                 components, history,
             )),
+            movement: Default::default(),
         })
     }
 
@@ -316,6 +320,16 @@ impl ProductBranchObservation {
 
     pub fn selected_commit(&self) -> &CompositeCommitIdentity {
         self.snapshot.commit().identity()
+    }
+
+    /// The topological generation of the selected commit.
+    pub fn commit_generation(&self) -> u64 {
+        self.snapshot.commit().generation()
+    }
+
+    /// The selected commit's first parent.
+    pub fn parent_commit(&self) -> Option<&CompositeCommitIdentity> {
+        self.snapshot.commit().parent().mainline()
     }
 
     /// Describe the exact retained product head in the durable World namespace.

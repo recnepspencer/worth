@@ -7,9 +7,10 @@ use std::time::Duration;
 use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::{
     admission::authenticated_principal::*, application_installation::ApplicationBuildIdentity,
-    domain::WorthQueryInstalledApplicationSchema, eligibility::WorthQueryEligibilityQuestion,
-    forks::ForkAuthorization, primary_graph::*, runtime::time::ControlledTime,
-    worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
+    branches::BranchAuthorization, domain::WorthQueryInstalledApplicationSchema,
+    eligibility::WorthQueryEligibilityQuestion, forks::ForkAuthorization, primary_graph::*,
+    runtime::time::ControlledTime, worth_query_application_program, WorthQueryApplicationHome,
+    WorthQueryHomeConfig,
 };
 use worth_query_host::InstallableProgram;
 
@@ -82,8 +83,9 @@ const DOCUMENT_ROLES: [(&str, &str, &str, &str); 4] = [
 ];
 
 /// Seeded site roles: (key, holder, role, site).
-const SITE_ROLES: [(&str, &str, &str, &str); 3] = [
+const SITE_ROLES: [(&str, &str, &str, &str); 4] = [
     ("admin-site", "admin", "admin", SITE),
+    ("admin-reads-site", "admin", "reader", SITE),
     ("carol-reads-site", "carol", "reader", SITE),
     ("admin2-site", "admin2", "admin", OTHER_SITE),
 ];
@@ -221,22 +223,34 @@ fn config(
         .with_initial_state(|_, graph, installed| seed(graph, installed))
 }
 
-/// The site's administrators fork it, and may impersonate inside their forks.
-/// Nobody may send a fork's effects.
+/// The site's administrators fork it, may impersonate inside their forks, and
+/// govern its branches. Nobody may send a fork's effects.
 impl InstallableProgram for QmsProgram {
     type Schema = QmsSchema;
 
     fn fork_authorization() -> Option<ForkAuthorization<QmsSchema>> {
-        let manages = || {
-            WorthQueryEligibilityQuestion::new(
-                Qms,
-                ManageOperators::reference(),
-                SiteFacts::site_id(),
-                SITE.to_owned(),
-            )
-        };
         Some(ForkAuthorization::forking(manages()).impersonating(manages()))
     }
+
+    fn branch_authorization() -> Option<BranchAuthorization<QmsSchema>> {
+        Some(
+            BranchAuthorization::reading(manages())
+                .creating(manages())
+                .deleting(manages())
+                .tagging(manages())
+                .merging(manages())
+                .administering(manages()),
+        )
+    }
+}
+
+fn manages() -> WorthQueryEligibilityQuestion<QmsSchema, Qms, ManageOperators, SiteId> {
+    WorthQueryEligibilityQuestion::new(
+        Qms,
+        ManageOperators::reference(),
+        SiteFacts::site_id(),
+        SITE.to_owned(),
+    )
 }
 
 /// Authenticates `subject` as a local process; the graph decides whether it

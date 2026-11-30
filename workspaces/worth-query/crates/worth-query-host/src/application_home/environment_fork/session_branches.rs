@@ -20,7 +20,7 @@ use crate::session::WorthQueryHostSession;
 
 /// Fork the Session's branch, and open or maintain the Home's forks.
 pub struct SessionBranches<'call, 'home, P: InstallableProgram> {
-    session: &'call WorthQueryHostSession<'home, P::Schema, P>,
+    pub(in crate::application_home) session: &'call WorthQueryHostSession<'home, P::Schema, P>,
 }
 
 impl<'home, P: InstallableProgram> WorthQueryHostSession<'home, P::Schema, P> {

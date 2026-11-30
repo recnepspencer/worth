@@ -8,6 +8,10 @@ pub(in crate::history) struct HistoryReachabilityRecord {
     pub(super) dependencies: DagReachability<CompositeCommitIdentity>,
     pub(super) direct_protections: usize,
     pub(super) product_head_protections: usize,
+    /// Installed merges whose second parent this commit is.
+    pub(super) merges: usize,
+    /// Reserved merges that may yet be abandoned.
+    pub(super) forming_merges: usize,
     pub(super) installed_parent: Option<CompositeCommitIdentity>,
     pub(super) previous_sibling: Option<CompositeCommitIdentity>,
     pub(super) next_sibling: Option<CompositeCommitIdentity>,
@@ -26,6 +30,17 @@ impl HistoryReachabilityRecord {
     }
     pub(in crate::history::catalog) const fn held_by_product_head(&self) -> bool {
         self.product_head_protections > 0
+    }
+    /// A merge keeps its second parent as it keeps its first, through every
+    /// retirement and compaction.
+    pub(in crate::history::catalog) const fn is_merged(&self) -> bool {
+        self.merges > 0 || self.forming_merges > 0
+    }
+    pub(in crate::history::catalog) const fn installed_merges(&self) -> usize {
+        self.merges
+    }
+    pub(in crate::history::catalog) const fn has_forming_merge(&self) -> bool {
+        self.forming_merges > 0
     }
     pub(in crate::history::catalog) fn sole_installed_child(
         &self,
