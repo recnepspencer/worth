@@ -55,7 +55,7 @@ impl<S: worth_query_installation::facade::ApplicationSchema>
             .ok_or(FragmentDenial::NotInstalled { fragment: F::NAME })?;
         Ok(
             crate::domain_computation::primary_graph::fragment_view::View::from_writing(
-                definition, candidate,
+                definition, candidate, None,
             ),
         )
     }

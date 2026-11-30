@@ -15,7 +15,7 @@ use worth_relational::facade::identity::EntityId;
 #[cfg(test)]
 mod tests;
 
-pub(super) type CaseTransitions = BTreeMap<(EntityId, std::any::TypeId), Vec<usize>>;
+pub(super) type CaseTransitions = BTreeMap<EntityId, BTreeMap<std::any::TypeId, Vec<usize>>>;
 
 impl<S, O, I, Scope> Builder<S, O, I, Scope> {
     pub(super) fn write_case_record(

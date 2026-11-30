@@ -129,7 +129,8 @@ impl<S, O, I, Scope> Builder<S, O, I, Scope> {
                 self.open_savepoint_transaction(issue_partition, execution)?,
             ));
             // An empty authored body is already the Native transaction's body.
-            self.savepoints.body_current = self.effects.is_empty();
+            self.savepoints.body_current =
+                self.effects.is_empty() && self.content_attachments.is_empty();
         }
         self.stage_savepoint_body(execution)?;
         let id = self

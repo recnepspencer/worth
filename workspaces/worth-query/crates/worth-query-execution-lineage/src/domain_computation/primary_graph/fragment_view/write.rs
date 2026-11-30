@@ -7,6 +7,7 @@ use worth_query_declaration::facade::application_schema::fragment::{
     Record, Relation,
 };
 
+mod content;
 mod one_of;
 
 impl<F: Fragment> View<'_, F, Writing<'_>> {

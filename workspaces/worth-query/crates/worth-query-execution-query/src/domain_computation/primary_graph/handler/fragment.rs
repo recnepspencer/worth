@@ -1,6 +1,6 @@
 //! One installed fragment check opens the current Query phase's view.
 
-use super::super::fragment_view::{FragmentDenial, Reading, View, Writing};
+use super::super::fragment_view::{ContentScope, FragmentDenial, Reading, View, Writing};
 use super::{CandidateWriter, DecisionReader};
 use worth_query_declaration::facade::{
     application_operation::ApplicationMutationBinding,
@@ -25,6 +25,14 @@ impl<S: ApplicationSchema, B: ApplicationMutationBinding<S>> CandidateWriter<'_,
             .value_bindings
             .fragment(marker)
             .ok_or(FragmentDenial::NotInstalled { fragment: F::NAME })?;
-        Ok(View::from_writing(definition, self.candidate))
+        let content = ContentScope {
+            execution: self.execution,
+            bindings: self.value_bindings,
+        };
+        Ok(View::from_writing(
+            definition,
+            self.candidate,
+            Some(content),
+        ))
     }
 }

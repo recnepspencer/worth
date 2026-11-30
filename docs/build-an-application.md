@@ -1184,6 +1184,21 @@ through projection and invariant completion even if a callback catches them.
 The Host `primary_graph`, `application_invariants` and
 `application_contribution` facades export the content custody and denial types.
 
+A fragment view authors content without a second write path.
+`View<Writing>::attach_content(&entity, content_field(Row::COL.field, Format), &value)`
+stages the frame under the column's write grant (`writes`, `writes_records` or
+`writes_one_of`) and returns the reference the column stores. An existing
+entity's column must be writable and must have been read. Put the reference in
+the row, `EntityEdit` or one-of case field you then write; the commit publishes
+the frame with it, and a refused candidate or rolled-back savepoint discards both.
+`attach_content` adopts the frame immediately, and commit refuses an unreferenced
+attachment with `UnreferencedAttachment`, so propagate a failed write or roll
+back its savepoint.
+A content-backed `WorthQueryOneOf` case therefore switches and clears like any
+other case. `View<Reading>::read_content(&entity, content_field(..))` is the
+view's typed content door under the column's read grant. A raw candidate loan
+opened without a handler refuses with `FragmentDenial::ContentScopeUnavailable`.
+
 The immutable
 `InlineBytes` carrier admits at most **4,294,967,290 payload bytes**
 (`u32::MAX - 5`). The existing native scalar frame uses a 32-bit body length;

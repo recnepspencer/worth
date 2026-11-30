@@ -37,8 +37,12 @@ impl EffectCore<'_> {
             })?;
         }
         if let EntityReference::Existing(id) = *native.reference {
-            let key = (id, group.marker());
-            let old_slots = self.case_transitions.get(&key).cloned();
+            let group = group.marker();
+            let old_slots = self
+                .case_transitions
+                .get(&id)
+                .and_then(|groups| groups.get(&group))
+                .cloned();
             let owned = old_slots.as_deref().unwrap_or(&[]);
             check_case_slots(
                 self.effects,
@@ -88,7 +92,10 @@ impl EffectCore<'_> {
                     self.field_write_positions.remember_destruction(id, slot);
                 }
                 self.effects.extend(removals);
-                self.case_transitions.insert(key, fresh_slots);
+                self.case_transitions
+                    .entry(id)
+                    .or_default()
+                    .insert(group, fresh_slots);
             }
             for (field, value) in prepared {
                 self.write_prepared_record_field(native, field, value)?;

@@ -55,17 +55,14 @@ impl EffectCore<'_> {
             })?;
             let locator = self.field_locator(locus.entity(), locus.aspect(), locus.field())?;
             if let EntityReference::Existing(entity) = target.reference {
-                if self
-                    .field_write_positions
-                    .destructive_edits(self.effects, *entity)
-                    .any(|(index, effect)| {
-                        matches!(effect, Effect::RemoveAspect { entity_id, contract, .. }
-                        if *entity_id == *entity && contract.key() == locator.aspect().aspect_key())
-                            && !superseded_removals.contains(&index)
-                    })
-                {
-                    self.require_parent_not_removed(locus.entity(), *entity, &locator)?;
-                }
+                super::super::aspect_removal::require_parent_not_removed(
+                    self.field_write_positions,
+                    self.effects,
+                    locus.entity(),
+                    *entity,
+                    &locator,
+                    |position| superseded_removals.contains(&position),
+                )?;
                 self.require_field_observation(*entity, &locator)?;
                 if self
                     .layout

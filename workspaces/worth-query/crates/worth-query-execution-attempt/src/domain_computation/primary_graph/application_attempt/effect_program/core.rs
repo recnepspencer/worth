@@ -145,6 +145,7 @@ impl EffectCore<'_> {
             entity,
             id,
             locator,
+            |_| false,
         )
     }
     fn revise_effect(&mut self, position: usize) {

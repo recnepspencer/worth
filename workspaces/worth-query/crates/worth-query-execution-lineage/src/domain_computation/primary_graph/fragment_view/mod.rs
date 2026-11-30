@@ -10,7 +10,7 @@ pub mod read;
 pub mod relation;
 pub mod write;
 
-pub use access::{AdmittedReadPort, ReadPort, WritePort};
+pub use access::{AdmittedReadPort, ContentAttachment, ContentScope, ReadPort, WritePort};
 pub use access::{Inspecting, Reading, Writing};
 pub use denial::FragmentDenial;
 pub use entity::{CandidateEntity, ObservedEntity, ObservedTarget};
@@ -41,10 +41,14 @@ impl<'a, F: Fragment> View<'a, F, Writing<'a>> {
     pub(crate) fn writing(
         definition: &'a FragmentDefinition,
         access: &'a mut dyn WritePort,
+        content: Option<ContentScope<'a>>,
     ) -> Self {
         Self {
             definition,
-            access: Writing { port: access },
+            access: Writing {
+                port: access,
+                content,
+            },
             marker: PhantomData,
         }
     }
@@ -63,11 +67,19 @@ impl<'a, F: Fragment> FragmentReadingViewInternalPort<'a, F> for View<'a, F, Ins
 }
 
 pub trait FragmentWritingViewInternalPort<'a, F: Fragment>: Sized {
-    fn from_writing(definition: &'a FragmentDefinition, access: &'a mut dyn WritePort) -> Self;
+    fn from_writing(
+        definition: &'a FragmentDefinition,
+        access: &'a mut dyn WritePort,
+        content: Option<ContentScope<'a>>,
+    ) -> Self;
 }
 
 impl<'a, F: Fragment> FragmentWritingViewInternalPort<'a, F> for View<'a, F, Writing<'a>> {
-    fn from_writing(definition: &'a FragmentDefinition, access: &'a mut dyn WritePort) -> Self {
-        Self::writing(definition, access)
+    fn from_writing(
+        definition: &'a FragmentDefinition,
+        access: &'a mut dyn WritePort,
+        content: Option<ContentScope<'a>>,
+    ) -> Self {
+        Self::writing(definition, access, content)
     }
 }

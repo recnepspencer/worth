@@ -1,6 +1,10 @@
 //! Atomic field-plus-attachment authoring under the existing operation authority.
+use super::core::Target;
 use super::*;
+use crate::domain_computation::primary_graph::content::staging::{format_binding, AcquireBinding};
+use crate::domain_computation::primary_graph::fragment_view::ContentAttachment;
 use crate::domain_computation::primary_graph::ContentWriteDenial as Denial;
+use std::any::Any;
 use worth_foundational::facade::ContentRefId;
 use worth_query_declaration::facade::application_schema::{
     ApplicationContentBinding, ApplicationContentFieldRef,
@@ -10,67 +14,124 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 use worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog as Catalog;
 use worth_relational::facade::content::RelationalContentAttachments;
 
+type Locus<'a> = (&'a str, &'a str, &'a str);
+
+enum ContentTargetUse {
+    FragmentAttachment,
+    FieldWrite,
+}
+
 impl<S, O, I, P> WorthQueryApplicationEffectProgramBuilder<S, O, I, P> {
-    fn admit_content_target<E>(
+    /// An existing field needs an observation. A fragment attachment can
+    /// precede a case write that supersedes the case's pending removal.
+    fn admit_content_target(
         &self,
-        target: &WorthQueryApplicationEffectEntity<S, E>,
-        locus: (&str, &str, &str),
-        initialize: bool,
+        target: Target<'_>,
+        locus: Locus<'_>,
+        target_use: ContentTargetUse,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
         let (entity, aspect, field) = locus;
-        self.validate_target(target, entity)?;
+        let grant = target
+            .created_effect
+            .map_or(&self.program, |position| self.creation_grant(position));
+        core::validate_target(grant, target, entity)?;
         self.admit_program_target(&ApplicationOperationProgramTarget::Write {
             entity: entity.to_owned(),
             aspect: aspect.to_owned(),
             field: field.to_owned(),
         })?;
         let locator = self.field_locator(entity, aspect, field)?;
-        if initialize {
-            let Some(position) = target.created_effect() else {
-                return Err(denial(
-                    WorthQueryApplicationAttemptDenialKind::ForeignEffectTarget,
-                    field,
-                ));
-            };
+        let foreign = || {
+            denial(
+                WorthQueryApplicationAttemptDenialKind::ForeignEffectTarget,
+                field,
+            )
+        };
+        if let Some(position) = target.created_effect {
             if !matches!(
                 self.effects.get(position),
                 Some(WorthQueryApplicationRealizedEffect::CreateEntity { .. })
             ) {
-                return Err(denial(
-                    WorthQueryApplicationAttemptDenialKind::ForeignEffectTarget,
-                    field,
-                ));
+                return Err(foreign());
             }
         } else {
-            let EntityReference::Existing(entity_id) = *target.reference() else {
-                return Err(denial(
-                    WorthQueryApplicationAttemptDenialKind::ForeignEffectTarget,
-                    field,
-                ));
+            let EntityReference::Existing(entity_id) = *target.reference else {
+                return Err(foreign());
             };
-            self.require_parent_not_removed(entity, entity_id, &locator)?;
+            let transitions = match target_use {
+                ContentTargetUse::FragmentAttachment => self.case_transitions.get(&entity_id),
+                ContentTargetUse::FieldWrite => None,
+            };
+            aspect_removal::require_parent_not_removed(
+                &self.field_write_positions,
+                &self.effects,
+                entity,
+                entity_id,
+                &locator,
+                |position| {
+                    transitions.is_some_and(|groups| {
+                        groups.values().any(|slots| slots.contains(&position))
+                    })
+                },
+            )?;
             self.require_field_observation(entity_id, &locator)?;
         }
         Ok(())
     }
-    fn prepare_content<C: ApplicationContentBinding>(
+
+    /// Stages the frame for an admitted target. The caller adopts it separately.
+    fn stage_content(
         &mut self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        bindings: &Catalog,
-        locus: (&str, &str, &str),
-        input: &C::Value,
+        content: (&worth_execution::ExecutionRequest<'_, '_>, &Catalog),
+        locus: Locus<'_>,
+        input: &dyn Any,
+        acquire: AcquireBinding,
     ) -> Result<(RelationalContentAttachments, ContentRefId), Denial> {
         crate::domain_computation::primary_graph::content::ContentStaging {
             basis: self.read_set.lease.product().relational_basis(),
-            execution,
+            execution: content.0,
             current: &self.content_attachments,
-            bindings,
+            bindings: content.1,
             denial: &mut self.content_denial,
         }
-        .prepare(locus, input, |session, entity, aspect, field| {
-            session.content_binding::<C>(entity, aspect, field)
-        })
+        .prepare(locus, input, acquire)
     }
+
+    fn adopt_content(&mut self, staged: RelationalContentAttachments) {
+        if let Some(undo) = self.savepoints.undo.last_mut() {
+            undo.content_changed(&self.content_attachments);
+        }
+        self.content_attachments = staged;
+        self.savepoints.body_changed();
+    }
+
+    /// Stages one fragment content field's frame; the caller's record, edit
+    /// or case write carries the returned reference.
+    pub(super) fn attach_fragment_content(
+        &mut self,
+        target: Target<'_>,
+        content: ContentAttachment<'_>,
+    ) -> Result<ContentRefId, Denial> {
+        if target.created_effect.is_none() && !content.field.writable() {
+            return Err(Denial::Effect(denial(
+                WorthQueryApplicationAttemptDenialKind::UndeclaredEffect,
+                content.field.path(),
+            )));
+        }
+        let field = content.field.recipe().locus();
+        let locus = (field.entity(), field.aspect(), field.field());
+        self.admit_content_target(target, locus, ContentTargetUse::FragmentAttachment)
+            .map_err(Denial::Effect)?;
+        let (staged, identity) = self.stage_content(
+            (&content.scope.execution, content.scope.bindings),
+            locus,
+            content.input,
+            content.acquire,
+        )?;
+        self.adopt_content(staged);
+        Ok(identity)
+    }
+
     pub(crate) fn initialize_content<E, F, C>(
         &mut self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -90,24 +151,20 @@ impl<S, O, I, P> WorthQueryApplicationEffectProgramBuilder<S, O, I, P> {
         C: ApplicationContentBinding,
     {
         let field = content.field();
-        self.admit_content_target(
-            target,
-            (field.entity(), field.aspect(), field.field()),
-            true,
-        )
-        .map_err(Denial::Effect)?;
-        let (staged, identity) = self.prepare_content::<C>(
-            execution,
-            bindings,
-            (field.entity(), field.aspect(), field.field()),
-            value,
-        )?;
+        let locus = (field.entity(), field.aspect(), field.field());
+        if target.created_effect().is_none() {
+            return Err(Denial::Effect(denial(
+                WorthQueryApplicationAttemptDenialKind::ForeignEffectTarget,
+                field.field(),
+            )));
+        }
+        self.admit_content_target(target.borrowed(), locus, ContentTargetUse::FieldWrite)
+            .map_err(Denial::Effect)?;
+        let (staged, identity) =
+            self.stage_content((execution, bindings), locus, value, format_binding::<C>)?;
         self.initialize_field(target, field, <F::Binding as worth_query_declaration::facade::application_schema::ApplicationContentReferenceBinding>::from_reference(identity))
             .map_err(Denial::Effect)?;
-        if let Some(undo) = self.savepoints.undo.last_mut() {
-            undo.content_changed(&self.content_attachments);
-        }
-        self.content_attachments = staged;
+        self.adopt_content(staged);
         Ok(())
     }
     pub(crate) fn write_content<E, F, C>(
@@ -129,24 +186,20 @@ impl<S, O, I, P> WorthQueryApplicationEffectProgramBuilder<S, O, I, P> {
         C: ApplicationContentBinding,
     {
         let field = content.field();
-        self.admit_content_target(
-            target,
-            (field.entity(), field.aspect(), field.field()),
-            false,
-        )
-        .map_err(Denial::Effect)?;
-        let (staged, identity) = self.prepare_content::<C>(
-            execution,
-            bindings,
-            (field.entity(), field.aspect(), field.field()),
-            value,
-        )?;
+        let locus = (field.entity(), field.aspect(), field.field());
+        if target.created_effect().is_some() {
+            return Err(Denial::Effect(denial(
+                WorthQueryApplicationAttemptDenialKind::ForeignEffectTarget,
+                field.field(),
+            )));
+        }
+        self.admit_content_target(target.borrowed(), locus, ContentTargetUse::FieldWrite)
+            .map_err(Denial::Effect)?;
+        let (staged, identity) =
+            self.stage_content((execution, bindings), locus, value, format_binding::<C>)?;
         self.write_field(target, field, <F::Binding as worth_query_declaration::facade::application_schema::ApplicationContentReferenceBinding>::from_reference(identity))
             .map_err(Denial::Effect)?;
-        if let Some(undo) = self.savepoints.undo.last_mut() {
-            undo.content_changed(&self.content_attachments);
-        }
-        self.content_attachments = staged;
+        self.adopt_content(staged);
         Ok(())
     }
 }

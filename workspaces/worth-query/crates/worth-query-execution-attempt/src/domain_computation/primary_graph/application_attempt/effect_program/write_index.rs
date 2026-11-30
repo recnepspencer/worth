@@ -67,15 +67,17 @@ impl FieldWriteIndex {
             .map(|&position| (position, &effects[position]))
     }
 
-    pub(super) fn aspect_removed(
-        &self,
-        effects: &[Effect],
+    pub(super) fn aspect_removals<'a>(
+        &'a self,
+        effects: &'a [Effect],
         entity: EntityId,
-        key: &worth_foundational::facade::AspectKey,
-    ) -> bool {
-        self.destructive_edits(effects, entity).any(|(_, effect)| {
-            matches!(effect, Effect::RemoveAspect { contract, .. } if contract.key() == key)
-        })
+        key: &'a worth_foundational::facade::AspectKey,
+    ) -> impl Iterator<Item = usize> + 'a {
+        self.destructive_edits(effects, entity)
+            .filter_map(move |(position, effect)| {
+                matches!(effect, Effect::RemoveAspect { contract, .. } if contract.key() == key)
+                    .then_some(position)
+            })
     }
 }
 

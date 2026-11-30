@@ -28,21 +28,6 @@ impl<Schema, Operation, Input, Scope>
             selected_aspect::<F, Entity, Aspect>,
         )
     }
-
-    pub(super) fn require_parent_not_removed(
-        &self,
-        entity: &str,
-        id: EntityId,
-        locator: &AspectFieldLocator,
-    ) -> Result<(), WorthQueryApplicationAttemptDenial> {
-        require_parent_not_removed(
-            &self.field_write_positions,
-            &self.effects,
-            entity,
-            id,
-            locator,
-        )
-    }
 }
 
 pub(super) fn aspect_conflict(
@@ -62,9 +47,13 @@ pub(super) fn require_parent_not_removed(
     entity: &str,
     id: EntityId,
     locator: &AspectFieldLocator,
+    superseded: impl Fn(usize) -> bool,
 ) -> Result<(), WorthQueryApplicationAttemptDenial> {
     let aspect = locator.aspect().aspect_key();
-    if positions.aspect_removed(effects, id, aspect) {
+    if positions
+        .aspect_removals(effects, id, aspect)
+        .any(|position| !superseded(position))
+    {
         return Err(aspect_conflict(entity, id, aspect));
     }
     Ok(())

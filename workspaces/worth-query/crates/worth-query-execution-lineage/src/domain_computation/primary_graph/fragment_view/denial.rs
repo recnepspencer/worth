@@ -43,6 +43,11 @@ pub enum FragmentDenial {
     },
     /// A query result row refused to project the value.
     Projection(super::super::WorthQueryApplicationProjectionDenial),
+    /// The loan was opened without a handler request, so it stages no content.
+    ContentScopeUnavailable,
+    /// Content staging refused; its write grant refusal is `Write`.
+    ContentWrite(super::super::content::ContentWriteDenial),
+    ContentRead(super::super::content::ContentReadDenial),
 }
 impl std::fmt::Display for FragmentDenial {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -59,6 +64,8 @@ impl std::error::Error for FragmentDenial {
             Self::Write(cause) => Some(cause),
             Self::DecodeControl { cause, .. } => Some(cause),
             Self::Projection(cause) => Some(cause),
+            Self::ContentWrite(cause) => Some(cause),
+            Self::ContentRead(cause) => Some(cause),
             _ => None,
         }
     }
@@ -71,6 +78,14 @@ impl From<RecordRefusal> for FragmentDenial {
 impl From<HandlerExecutionDenial> for FragmentDenial {
     fn from(value: HandlerExecutionDenial) -> Self {
         Self::Read(value)
+    }
+}
+impl From<super::super::content::ContentWriteDenial> for FragmentDenial {
+    fn from(value: super::super::content::ContentWriteDenial) -> Self {
+        match value {
+            super::super::content::ContentWriteDenial::Effect(cause) => Self::Write(cause),
+            cause => Self::ContentWrite(cause),
+        }
     }
 }
 impl From<WorthQueryApplicationAttemptDenial> for FragmentDenial {

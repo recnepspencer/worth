@@ -29,6 +29,24 @@ impl ReadPortLoan for dyn AdmittedReadPort + '_ {
 }
 pub struct Writing<'a> {
     pub(crate) port: &'a mut dyn WritePort,
+    pub(crate) content: Option<ContentScope<'a>>,
+}
+
+/// The handler's original request and installed bindings, which stage Store
+/// content. A raw candidate loan opened without a handler has none.
+#[derive(Clone, Copy)]
+pub struct ContentScope<'a> {
+    pub execution: worth_execution::ExecutionRequest<'a, 'a>,
+    pub bindings:
+        &'a worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog,
+}
+
+/// One typed payload bound to an installed content field.
+pub struct ContentAttachment<'a> {
+    pub field: &'a RecordFieldDefinition,
+    pub acquire: super::super::content::staging::AcquireBinding,
+    pub input: &'a dyn std::any::Any,
+    pub scope: ContentScope<'a>,
 }
 
 pub trait ReadPort {
@@ -54,6 +72,12 @@ pub trait ReadPort {
         from: &ErasedObserved,
         relation: &RelationDefinition,
     ) -> Result<Vec<ErasedObserved>, FragmentDenial>;
+    /// Reads a content field's admitted frame under the field read grant.
+    fn content(
+        &mut self,
+        target: &ErasedObserved,
+        selection: super::super::content::ContentFieldSelection,
+    ) -> Result<Option<worth_relational::facade::content::RelationalContentFrame>, FragmentDenial>;
 }
 pub trait AdmittedReadPort: ReadPort {
     fn target(
@@ -106,4 +130,10 @@ pub trait WritePort {
         target: &ErasedCandidate,
         aspect: &AspectDefinition,
     ) -> Result<(), FragmentDenial>;
+    /// Stages content under the field's write grant and returns its reference.
+    fn attach_content(
+        &mut self,
+        target: &ErasedCandidate,
+        content: ContentAttachment<'_>,
+    ) -> Result<worth_foundational::facade::ContentRefId, FragmentDenial>;
 }

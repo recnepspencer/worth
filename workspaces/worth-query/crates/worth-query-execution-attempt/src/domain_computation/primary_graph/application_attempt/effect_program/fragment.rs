@@ -6,7 +6,7 @@ use super::{
     WorthQueryApplicationEffectProgramBuilder as Builder,
 };
 use crate::domain_computation::primary_graph::fragment_view::{
-    ErasedCandidate, FragmentDenial, WritePort,
+    ContentAttachment, ErasedCandidate, FragmentDenial, WritePort,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -128,6 +128,15 @@ impl<S, O, I, Scope> WritePort for Builder<S, O, I, Scope> {
         aspect: &AspectDefinition,
     ) -> Result<(), FragmentDenial> {
         self.native_effects().remove_aspect_fragment(target, aspect)
+    }
+
+    fn attach_content(
+        &mut self,
+        target: &ErasedCandidate,
+        content: ContentAttachment<'_>,
+    ) -> Result<worth_foundational::facade::ContentRefId, FragmentDenial> {
+        use super::core::EffectEntityBorrowedExt as _;
+        Ok(self.attach_fragment_content(target.borrowed(), content)?)
     }
 }
 

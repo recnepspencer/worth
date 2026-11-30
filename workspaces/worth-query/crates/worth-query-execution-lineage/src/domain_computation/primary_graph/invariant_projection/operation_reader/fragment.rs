@@ -1,5 +1,6 @@
 //! Fragment reads retain native snapshot reads, decision facts and original controls.
 
+use super::super::super::content::{ContentFieldSelection, ContentReadDenial};
 use super::super::super::fragment_view::{
     AdmittedReadPort, ErasedObserved, FragmentDenial, Inspecting, ReadPort, Reading, View,
 };
@@ -99,6 +100,25 @@ impl<S: ApplicationSchema, O, const MUTABLE: bool> ReadPort for Reader<'_, '_, S
             },
         )
         .map_err(|cause| FragmentDenial::Read(HandlerExecutionDenial::new(cause)))
+    }
+
+    fn content(
+        &mut self,
+        target: &ErasedObserved,
+        selection: ContentFieldSelection,
+    ) -> Result<Option<worth_relational::facade::content::RelationalContentFrame>, FragmentDenial>
+    {
+        let identity = target.identity.native_identity();
+        self.native_decision()
+            .require_field(identity, selection.column)
+            .map_err(|cause| {
+                FragmentDenial::ContentRead(ContentReadDenial::Field(HandlerExecutionDenial::new(
+                    cause,
+                )))
+            })?;
+        self.reader
+            .content_frame(identity, selection)
+            .map_err(FragmentDenial::ContentRead)
     }
 }
 
