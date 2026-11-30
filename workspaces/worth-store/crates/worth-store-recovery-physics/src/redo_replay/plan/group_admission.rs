@@ -25,7 +25,9 @@ pub(super) fn validate_admitted_groups(
                 projection: copy.projection(),
             })),
     );
-    grouped.sort_unstable_by_key(|member| (member.group.group_identity(), member.group.member_ordinal()));
+    grouped.sort_unstable_by_key(|member| {
+        (member.group.group_identity(), member.group.member_ordinal())
+    });
     let mut group_count = 0usize;
     let mut cursor = 0usize;
     while cursor < grouped.len() {
@@ -156,6 +158,7 @@ fn validate_one_group(
             .ok_or(PhysicalRedoPlanningDenial::CounterOverflow)?;
         segment_update_count = segment_update_count
             .checked_add(projection.segment_updates().len())
+            .and_then(|count| count.checked_add(projection.segment_removals().len()))
             .ok_or(PhysicalRedoPlanningDenial::CounterOverflow)?;
     }
     let mut member_identities = budget.reserve_exact::<[u8; 32]>(members.len())?;
@@ -171,11 +174,12 @@ fn validate_one_group(
     require_distinct(records, budget)?;
 
     let mut manifests = budget.reserve_exact(manifest_count)?;
-    manifests.extend(
-        members
+    manifests.extend(members.iter().flat_map(|m| {
+        m.projection
+            .manifests()
             .iter()
-            .flat_map(|m| m.projection.manifests().iter().map(|entry| entry.coordinate())),
-    );
+            .map(|entry| entry.coordinate())
+    }));
     require_distinct(manifests, budget)?;
 
     let mut placements = budget.reserve_exact(placement_count)?;
@@ -192,7 +196,14 @@ fn validate_one_group(
             .segment_updates()
             .iter()
             .map(|update| (update.page_cell().segment_id().get(), update.page().get()))
+            .chain(
+                m.projection
+                    .segment_removals()
+                    .iter()
+                    .map(|key| (key.segment().get(), key.page().get())),
+            )
     }));
+    // A page is updated or removed by at most one member of a group.
     require_distinct(segment_updates, budget)?;
 
     Ok(allocation_bytes)

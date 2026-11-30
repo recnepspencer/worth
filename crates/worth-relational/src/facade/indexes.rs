@@ -54,7 +54,7 @@ pub use crate::indexes::{
     compare_text_metered, decode_f64_box, encode_f64_box, prefix_bounds_may_match_metered,
     prefix_order_metered, prefix_watch_bounds_may_match_metered, AxisBounds, AxisBoxDomain,
     AxisBoxKey, AxisEnvelope, Interval1DDomain, OrderedCoordinate, PrefixOrder, RangeInclusion,
-    StockIndexDenial, TextPrefixDomain, TextPrefixKey,
+    SpatialBox3D, StockIndexDenial, TextPrefixDomain, TextPrefixKey,
 };
 
 pub use crate::indexes::{

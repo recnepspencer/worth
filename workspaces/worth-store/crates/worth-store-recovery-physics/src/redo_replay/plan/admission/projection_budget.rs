@@ -54,7 +54,8 @@ impl ProjectionBudget {
             PersistedPhysicalRecoveryPayload::SourceCopy(_) => 0,
         };
         let placements = projection.placements().len() as u64;
-        let segment_updates = projection.segment_updates().len() as u64;
+        let segment_updates =
+            (projection.segment_updates().len() + projection.segment_removals().len()) as u64;
         let manifests = projection.manifests().len() as u64;
         let claimed = projection
             .operation()

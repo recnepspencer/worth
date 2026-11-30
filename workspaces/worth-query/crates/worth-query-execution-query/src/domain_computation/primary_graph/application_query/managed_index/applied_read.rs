@@ -156,9 +156,7 @@ where
         .material
         .downcast_ref::<ManagedSourceRoot<S, I>>()
         .ok_or(Denial::ForeignAssociation)?;
-    if !root.installed.same_installation(adapter.installed())
-        || !Arc::ptr_eq(adapter, &root.adapter)
-    {
+    if !root.is_installed_by(adapter) {
         return Err(Denial::ForeignAssociation);
     }
     let purpose = purpose::applied::start(

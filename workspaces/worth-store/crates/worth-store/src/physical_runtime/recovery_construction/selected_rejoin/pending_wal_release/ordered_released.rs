@@ -226,19 +226,14 @@ fn verify_delta_with_storage<S: RouteWalkStorage>(
 ) -> Result<(), Denial> {
     if projection.placements() != edge.transition().projected()
         || !projection.segment_updates().is_empty()
+        || !projection.segment_removals().is_empty()
         || !projection.root_state().inline_allocations().is_empty()
         || projection.root_state().last_inline_record().is_some()
         || projection.root_state().last_inline_segment().is_some()
     {
         return Err(Denial::RoutingFrame);
     }
-    let retirement_dropped = match projection.operation() {
-        worth_store_physical_format::PersistedPhysicalRecoveryOperation::DerivedDirectory {
-            retirement: Some(retirement),
-            ..
-        } => retirement.dropped_records(),
-        _ => &[],
-    };
+    let retirement_dropped = projection.operation().retired_records();
     let dropped_count = batch
         .manifest()
         .dropped()

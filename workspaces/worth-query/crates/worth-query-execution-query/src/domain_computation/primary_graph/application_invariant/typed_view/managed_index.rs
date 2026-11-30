@@ -2,12 +2,16 @@
 use super::{WorthQueryApplicationInvariantContext, WorthQueryApplicationInvariantScopePlanner};
 use crate::domain_computation::primary_graph::application_query::{
     managed_index::{
+        index_fold::{
+            AdmittedOrderedIndexFold, IndexRows, WorthQueryManagedIndexFold,
+            WorthQueryManagedIndexRangeFold,
+        },
         invariant_read::{self, ManagedSourceValue},
         WorthQueryManagedIndexInvariantDenial, WorthQueryManagedIndexProbeValue,
     },
     WorthQueryApplicationProjection,
 };
-use std::marker::PhantomData;
+use std::{marker::PhantomData, ops::RangeBounds};
 use worth_query_declaration::facade::application_query::ApplicationManagedIndexMatchPosture as MatchPosture;
 use worth_query_declaration::facade::{
     application_query::{ApplicationManagedIndexBinding, ApplicationQueryBinding},
@@ -169,19 +173,35 @@ where
 impl<S, I> WorthQueryInvariantManagedIndexRead<'_, '_, S, I>
 where
     S: ApplicationSchema,
-    I: ApplicationManagedIndexBinding<S>,
+    I: WorthQueryManagedIndexFold<S>,
 {
     /// Read the complete Source fold on this observation without scanning its rows.
-    pub fn fold<Summary>(
+    pub fn root_summary(
         &self,
-    ) -> Result<invariant_read::AdmittedOrderedIndexFold<Summary>, WorthQueryManagedIndexInvariantDenial>
+    ) -> Result<AdmittedOrderedIndexFold<I::Summary>, WorthQueryManagedIndexInvariantDenial> {
+        self.fold(&IndexRows::all())
+    }
+
+    /// Fold the rows between two keys of the index's own order. A reversed
+    /// range folds nothing. O(log N) expected.
+    pub fn range_summary(
+        &self,
+        keys: impl RangeBounds<I::Key>,
+    ) -> Result<AdmittedOrderedIndexFold<I::Summary>, WorthQueryManagedIndexInvariantDenial>
     where
-        Summary: Copy + Eq + Send + Sync + 'static,
+        I: WorthQueryManagedIndexRangeFold<S>,
     {
+        self.fold(&IndexRows::between(&keys))
+    }
+
+    fn fold(
+        &self,
+        rows: &IndexRows<'_, S, I>,
+    ) -> Result<AdmittedOrderedIndexFold<I::Summary>, WorthQueryManagedIndexInvariantDenial> {
         self.pair
             .context
             .consume_managed_index_source(&self.pair.prepared.native, |source, execution| {
-                invariant_read::fold::<S, I, Summary>(&execution, &source, self.posture)
+                invariant_read::fold::<S, I>(&execution, &source, self.posture, rows)
             })
             .map_err(WorthQueryManagedIndexInvariantDenial::Native)?
     }

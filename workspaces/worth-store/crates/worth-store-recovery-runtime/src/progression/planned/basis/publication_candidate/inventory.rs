@@ -49,6 +49,7 @@ pub(super) fn finalize(
     actions: &[RecoveryBaseImageAction],
     updates: &[RecoverySegmentRoutingAction],
     root_states: &[PersistedPhysicalRecoveryRootState],
+    selected_tail: InlineTail,
     selected_capacity: u16,
     generation: u64,
     maximum_entries: u64,
@@ -77,13 +78,8 @@ pub(super) fn finalize(
         free,
         allowance,
     )?;
-    let (last_inline_record, last_inline_segment) = root_states
-        .iter()
-        .rev()
-        .find_map(|state| state.last_inline_record().zip(state.last_inline_segment()))
-        .map_or((None, None), |(record, segment)| {
-            (Some(record), Some(segment))
-        });
+    let (last_inline_record, last_inline_segment) =
+        final_inline_tail(root_states, selected_tail, &placements);
     Ok(FinalInventory {
         placements,
         segments,
@@ -96,6 +92,38 @@ pub(super) fn finalize(
         last_inline_record,
         last_inline_segment,
     })
+}
+
+pub(super) type InlineTail = (
+    Option<worth_store_physical_format::PersistedRecordIdentity>,
+    Option<worth_store_physical_format::SegmentGenerationCell>,
+);
+
+/// The candidate's inline tail: the last replayed member's tail, else the
+/// selected root's, and no tail when the candidate routes no record it names
+/// (a replayed anchor advance released it), as the root step projects it.
+pub(super) fn final_inline_tail(
+    root_states: &[PersistedPhysicalRecoveryRootState],
+    selected_tail: InlineTail,
+    placements: &[CurrentPhysicalRecordPlacement],
+) -> InlineTail {
+    let (record, segment) = root_states
+        .iter()
+        .rev()
+        .find_map(|state| state.last_inline_record().zip(state.last_inline_segment()))
+        .map_or(selected_tail, |(record, segment)| {
+            (Some(record), Some(segment))
+        });
+    match record {
+        Some(tail)
+            if placements
+                .binary_search_by_key(&tail, |placement| placement.record())
+                .is_err() =>
+        {
+            (None, None)
+        }
+        _ => (record, segment),
+    }
 }
 
 fn common_capacity(

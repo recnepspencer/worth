@@ -40,6 +40,7 @@ impl PreparedPhysicalRootProjection {
             placements: BTreeMap::new(),
             retired_inline_witnesses: BTreeMap::new(),
             segment_updates: BTreeMap::new(),
+            segment_removals: Default::default(),
             inline_allocations: Vec::new(),
             last_inline_record: None,
             last_inline_segment: None,
@@ -73,6 +74,7 @@ impl PreparedRecordPayloadPlan {
             && self.payload_manifests.is_empty()
             && self.placements.is_empty()
             && self.segment_updates.is_empty()
+            && self.segment_removals.is_empty()
             && self.inline_allocations.is_empty()
             && self.last_inline_record.is_none()
             && self.last_inline_segment.is_none()

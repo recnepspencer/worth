@@ -105,11 +105,9 @@ pub struct RecoveryStagingLayoutPlan {
     write_bytes: u64,
 }
 
-/// One complete, immutable artifact construction fixed before Phase 5.
-///
-/// The bytes include every frame needed by the destination artifact, not only
-/// the frames whose logical redo decision was `Apply`. Phase 5 may schedule
-/// and settle this command, but it may not regroup or reconstruct it.
+/// One complete, immutable artifact construction fixed before Phase 5: every
+/// frame the destination needs, not only `Apply` redo frames. Phase 5 may
+/// schedule and settle this command, never regroup or reconstruct it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecoveryStagingCommandPlan {
     ordinal: u64,
@@ -164,7 +162,9 @@ pub enum RecoveryBaseImageAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecoverySegmentRoutingAction {
     ordinal: u64,
-    update: RecordSegmentPageManifestEntry,
+    /// The `(segment, page)` key this sets, or removes when `update` is `None`.
+    key: (u64, u64),
+    update: Option<RecordSegmentPageManifestEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -331,7 +331,10 @@ impl RecoverySegmentRoutingAction {
     pub const fn ordinal(self) -> u64 {
         self.ordinal
     }
-    pub const fn update(self) -> RecordSegmentPageManifestEntry {
+    pub const fn key(self) -> (u64, u64) {
+        self.key
+    }
+    pub const fn update(self) -> Option<RecordSegmentPageManifestEntry> {
         self.update
     }
 }

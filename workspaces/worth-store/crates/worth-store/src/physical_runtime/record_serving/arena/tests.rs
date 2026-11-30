@@ -4,6 +4,7 @@ use worth_store_physical_format::{ExtentArenaId, ExtentArenaRange, PhysicalTierC
 
 mod release_budget;
 mod retained_charge;
+mod sparse_candidates;
 
 fn range(arena: u64, offset: u64, length: u64) -> ExtentArenaRange {
     ExtentArenaRange::new(ExtentArenaId::new(arena).unwrap(), offset, length).unwrap()

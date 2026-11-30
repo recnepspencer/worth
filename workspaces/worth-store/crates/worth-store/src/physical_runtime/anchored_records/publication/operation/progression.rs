@@ -116,6 +116,7 @@ fn submit_next(
             ),
             placement: plan.placement,
             deadline: plan.deadline,
+            released: plan.released.clone(),
         }
         .into_durable_append()
         .map_err(super::super::door_failure)?;

@@ -110,6 +110,11 @@ fn allocation_sequence_above(values: impl IntoIterator<Item = u64>, first: u64) 
     first_invalid_extent(values, first).is_none()
 }
 
+/// The tail segment's reusable pages, from its selected free-space frontier.
+/// `selected_pages` counts the segment's pages a selected route still names:
+/// every such page is allocated, but an allocated page may name none (an
+/// anchored release emptied it, or a repack vacated it), so the routes bound
+/// the frontier from below instead of fixing it.
 fn reusable_capacity(
     entry: RecordFreeSpaceManifestEntry,
     selected_generation: u64,
@@ -118,7 +123,7 @@ fn reusable_capacity(
 ) -> Option<u64> {
     let frontier = entry.inline_free_frontier()?;
     (entry.generation() == selected_generation
-        && frontier.first_unallocated() == selected_pages.saturating_add(1)
+        && frontier.first_unallocated() > selected_pages
         && frontier
             .first_unallocated()
             .checked_add(frontier.unallocated_count())

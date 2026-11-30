@@ -66,7 +66,7 @@ impl RecordPublicationDirector {
         Ok(())
     }
 
-    fn cancel_extent_copy(
+    pub(super) fn cancel_extent_copy(
         &self,
     ) -> Result<PhysicalExtentCopyResolutionProgress, RecordAppendError> {
         let mut session = self.extent_copy.lock().unwrap_or_else(|e| e.into_inner());

@@ -101,39 +101,55 @@ impl ArenaFreeRanges {
             || self.by_address.contains_key(&(arena, range.end()))
     }
 
-    pub(super) fn contains(&self, range: ExtentArenaRange) -> bool {
-        self.by_address
-            .range(..=(range.arena(), range.offset()))
-            .next_back()
-            .is_some_and(|(&(arena, offset), &length)| {
-                arena == range.arena() && offset <= range.offset() && offset + length >= range.end()
-            })
-    }
-
-    pub(super) fn sparse_candidate(
+    /// Every published arena, other than the newest, whose live bytes fall
+    /// below the policy threshold of its capacity, oldest first. Bounded by
+    /// the arenas the free index names.
+    pub(super) fn sparse_candidates(
         &self,
         capacity: u64,
         published_next: u64,
         threshold: super::ArenaEvacuationThreshold,
-    ) -> Option<ExtentArenaId> {
-        let mut arena = None;
-        let mut free = 0_u64;
-        for (&(id, _), &length) in &self.by_address {
-            if Some(id) != arena {
-                if let Some(previous) = arena
-                    && threshold.requires_evacuation(capacity.saturating_sub(free), capacity)
-                {
-                    return Some(previous);
-                }
-                if id.get().saturating_add(1) >= published_next {
-                    return None;
-                }
-                arena = Some(id);
-                free = 0;
+    ) -> Vec<ExtentArenaId> {
+        let mut sparse = Vec::new();
+        let mut current: Option<(ExtentArenaId, u64)> = None;
+        let mut admit = |(arena, free): (ExtentArenaId, u64)| {
+            if threshold.requires_evacuation(capacity.saturating_sub(free), capacity) {
+                sparse.push(arena);
             }
-            free = free.saturating_add(length);
+        };
+        for (&(id, _), &length) in &self.by_address {
+            if id.get().saturating_add(1) >= published_next {
+                break;
+            }
+            match &mut current {
+                Some((arena, free)) if *arena == id => *free = free.saturating_add(length),
+                _ => {
+                    if let Some(previous) = current.replace((id, length)) {
+                        admit(previous);
+                    }
+                }
+            }
         }
-        arena.filter(|_| threshold.requires_evacuation(capacity.saturating_sub(free), capacity))
+        if let Some(last) = current {
+            admit(last);
+        }
+        sparse
+    }
+
+    /// The newest published arena, which allocations still extend, and the
+    /// bytes of it no free range covers.
+    pub(super) fn newest_live(
+        &self,
+        capacity: u64,
+        published_next: u64,
+    ) -> Option<(ExtentArenaId, u64)> {
+        let newest = ExtentArenaId::new(published_next.checked_sub(1)?)?;
+        let free = self
+            .by_address
+            .range((newest, 0)..)
+            .take_while(|((arena, _), _)| *arena == newest)
+            .fold(0_u64, |free, (_, length)| free.saturating_add(*length));
+        Some((newest, capacity.saturating_sub(free)))
     }
 
     pub(super) fn containing(&self, range: ExtentArenaRange) -> Option<ExtentArenaRange> {

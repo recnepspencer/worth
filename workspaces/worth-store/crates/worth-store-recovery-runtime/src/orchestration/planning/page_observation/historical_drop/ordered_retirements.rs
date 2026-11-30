@@ -10,8 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_store_physical_format::{
     CurrentPhysicalRecordPlacement, PersistedPhysicalDataFrameSubject,
-    PersistedPhysicalRecoveryOperation, PersistedPhysicalRecoveryProjection,
-    PersistedRecordIdentity, RecordFrameCoordinate,
+    PersistedPhysicalRecoveryProjection, PersistedRecordIdentity, RecordFrameCoordinate,
 };
 use worth_store_recovery_physics::{
     AdmittedPhysicalRedoMembers, PhysicalRedoGroupBinding, PhysicalRedoTarget,
@@ -110,17 +109,10 @@ impl OrderedRetirements {
             let bound = ordinary
                 .get(&identity.operation)
                 .is_some_and(|edges| edges.contains(&identity));
-            if let (
-                true,
-                PersistedPhysicalRecoveryOperation::DerivedDirectory {
-                    retirement: Some(retirement),
-                    ..
-                },
-            ) = (bound, projection.operation())
-            {
+            if bound {
                 index
                     .retired
-                    .extend(retirement.dropped_records().iter().copied());
+                    .extend(projection.operation().retired_records().iter().copied());
             }
         }
         index

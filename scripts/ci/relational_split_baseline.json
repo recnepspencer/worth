@@ -603,6 +603,7 @@
     "facade::indexes::RetiredPredicate",
     "facade::indexes::SelectedIndexGenerationAdmissionStop",
     "facade::indexes::SelectedIndexReadWork",
+    "facade::indexes::SpatialBox3D",
     "facade::indexes::StockIndexDenial",
     "facade::indexes::TextPrefixDomain",
     "facade::indexes::TextPrefixKey",

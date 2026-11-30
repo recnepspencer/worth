@@ -316,6 +316,20 @@ impl PhysicalCheckpointSubmission {
         owner.start(request, Some(Arc::new(interruption)))
     }
 
+    /// A checkpoint that observes the caller's cancellation and deadline
+    /// when `interruption` is present (a maintenance step or a publication
+    /// funding it on the caller's behalf).
+    pub(in crate::physical_runtime) fn start_observing(
+        &self,
+        request: PhysicalCheckpointRequest,
+        interruption: Option<Arc<worth_execution::ExecutionInterruptionView>>,
+    ) -> PhysicalCheckpointStartOutcome {
+        let Some(owner) = self.owner.upgrade() else {
+            return TransitionOutcome::stale(PhysicalCheckpointStartStale::RuntimeClosing).into();
+        };
+        owner.start(request, interruption)
+    }
+
     pub fn start(&self, request: PhysicalCheckpointRequest) -> PhysicalCheckpointStartOutcome {
         let Some(owner) = self.owner.upgrade() else {
             return TransitionOutcome::stale(PhysicalCheckpointStartStale::RuntimeClosing).into();

@@ -82,6 +82,12 @@ pub struct ManagedSourceRoot<S: ApplicationSchema, I: ApplicationManagedIndexBin
         worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog,
     _allocation: Arc<SourceFactsAllocation>,
 }
+impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>> ManagedSourceRoot<S, I> {
+    /// Whether this exact installed adapter built the root.
+    pub fn is_installed_by(&self, adapter: &Arc<dyn InstalledIndexProvider<S, I>>) -> bool {
+        self.installed.same_installation(adapter.installed()) && Arc::ptr_eq(adapter, &self.adapter)
+    }
+}
 pub struct TypedSourceService<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>, P: WorthQueryManagedIndexProvider<S,I>>
 {
     pub provider: Arc<TypedIndexProvider<S, I, P>>,

@@ -19,6 +19,7 @@ mod derived_collection_pair_reconstruction;
 mod history_open;
 mod history_read;
 mod managed_index;
+mod managed_index_fold;
 mod one_shot_execution;
 mod permission_and_identity_refresh;
 mod session_reading;

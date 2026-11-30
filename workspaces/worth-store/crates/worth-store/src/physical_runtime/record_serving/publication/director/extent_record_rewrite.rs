@@ -310,6 +310,7 @@ impl RecordPublicationDirector {
             placements,
             retired_inline_witnesses: BTreeMap::new(),
             segment_updates: BTreeMap::new(),
+            segment_removals: Default::default(),
             inline_allocations: Vec::new(),
             // None inherits the current inline tail, which this rewrite leaves alone.
             last_inline_record: None,

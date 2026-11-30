@@ -619,20 +619,46 @@ is a Store composition surface (`worth_store::physical_runtime`); it reports a
 `Denied(PhysicalRetirementDenial)` for an artifact that is still protected.
 
 The Home schedules it: every completed Home checkpoint, explicit or automatic,
-runs a few bounded passes after it commits, stopping early when the request is
+runs bounded maintenance after it commits, stopping early when the request is
 cancelled or past its deadline. You do not call reclaim, and a foreground
-commit never runs it. A pass retires displaced artifacts: segments and extents
-superseded by a rewrite or copy, and superseded segment generations. Every
-inline append copies the tail page into the segment's next generation; once
-the current root reads no frame of the previous generation, its file is
-displaced and leaves the Home. An extent whose release would crowd the arena
-allocator's range index stays charged for a later pass.
+commit never runs it.
 
-Current limits (the roadmap keeps this gap open). Retiring a branch or pruning
-history makes its data unreachable to Relational, but no record it alone
-reached leaves the Home yet: those records stay routed in Store's record
-manifest, so their bytes stay on disk. Each checkpoint still seals new segment
-pages and writes new extents, so a steady-state Home keeps growing slowly.
+- **Release.** A checkpoint publishes the Home's new checkpoint value through
+  the anchored-record door. The records only the replaced value reached (its
+  own record and every member the new value does not carry) stop being routed
+  in that same step. Relational's checkpoint already carries every member a
+  live or archived branch, pin, lease, open reader or retained historical
+  basis still reaches, so the released records are exactly the ones a retired
+  branch or pruned basis alone reached. Before releasing, the door completes a
+  Store checkpoint, so crash recovery always has a basis from which to prove
+  the released records' older WAL images historical drops.
+- **Repack.** A sealed segment generation whose pages are at most half live
+  is repacked: its live records move to fresh tail pages (same identities)
+  and its pages leave segment membership in one root step. A generation with
+  nothing live is carried by moving the inline tail record to a fresh page. A
+  generation a durable pin has held since it was written is left alone.
+- **Compaction.** An arena whose file is at least a quarter reclaimable is
+  drained: its live extents are copied into another arena and the emptied
+  arena file is retired. An arena a durable pin still reads is left alone,
+  since copying it would only double its bytes; the next sparse arena is
+  drained instead. A copy that a cancelled or expired pass left unfinished
+  is resumed by the next pass; one a crash left behind is settled first.
+- **Retirement.** Displaced artifacts leave disk once no live root, pin,
+  lease or reader reaches any root that read them: superseded and vacated
+  segment generations, released and moved extents, and drained arenas. Each
+  artifact is protected only by the roots from the one that created it
+  through the last one that read it, so a long-lived pin never holds garbage
+  written after it.
+
+Space comes back over a few checkpoints, not one: a checkpoint's own selected
+read root still reads what that checkpoint released or moved, so each stage
+(release, then repack and compaction, then retirement) completes when the
+next checkpoint retires that root. With no long-lived pins, a Home's record
+footprint stays bounded across checkpoints.
+
+What stays: a branch's commits remain in the canonical commit journal, which
+is retained history, and data a durable pin, lease or retained basis still
+reaches stays until it is released.
 
 ## Shared Scope Access
 

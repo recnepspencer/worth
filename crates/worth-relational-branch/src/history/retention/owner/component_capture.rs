@@ -59,9 +59,8 @@ impl RelationalBranchRetentionOwner {
         for binding in current {
             insert_lane(&mut lanes, binding, &self.inner, request)?;
         }
-        // Head transfer preserves the actual lane; owner reset replaces both
-        // lanes and the retired inventory. Therefore allocation-identity dedup
-        // selects exactly the same per-branch lane as the ordinary name map.
+        // A live lane can appear at several roots, and a closed branch can
+        // have several recovered lanes. Visit each actual lane once.
         for (lane_id, binding) in lanes.iter() {
             binding.capture_checkpoint_components_into(*lane_id, &mut held, request)?;
         }

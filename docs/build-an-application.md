@@ -9280,6 +9280,10 @@ available. Qualify that exact acceptance implies candidate acceptance.
 Install that provider with
 `setup.managed_index_provider::<Index, _>(provider).with_refinement().install()?`.
 Add `.with_predicate_routing()` before `.install()` when it supports watches.
+A stock provider needs no refining wrapper: `.with_row_refinement(row_fn)`, or
+`refinement = Some(row_fn)` on a stock `kind`, refines its matches with one row
+function. The derive names that meaning after the provider and its version, so
+raise `version` when the function changes.
 These optional mechanics share the actual provider object and Source. Select
 exact access explicitly with `.managed_index_refined(Index::reference(), probe())`
 in a Parent definition, or `context.refined_managed_index(&prepared)` for Native

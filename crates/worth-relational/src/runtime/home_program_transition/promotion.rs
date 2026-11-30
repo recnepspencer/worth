@@ -2,6 +2,7 @@
 use super::*;
 use crate::branch::RelationalBranchBasisAdmissionIdentity;
 use crate::runtime::RelationalInitialSchemaInstallationReceipt;
+use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasisOwnerPort as _;
 
 #[derive(Debug)]
 pub enum RelationalHomeProgramPromotionRefused<BindingRefusal> {
@@ -75,8 +76,11 @@ impl RelationalRuntime {
         if !epoch.same_epoch(&target.receiver_epoch) {
             return Err(Refusal::Preparation(Denial::SourceContractChanged));
         }
-        let _coordination = source.owner_inner().publication_cell.coordination().enter();
-        let state = source.owner_inner().publication_cell.enter_state();
+        let publication_cell = source
+            .publication_cell()
+            .ok_or(Refusal::Preparation(Denial::SourceBasisMismatch))?;
+        let _coordination = publication_cell.coordination().enter();
+        let state = publication_cell.enter_state();
         if !state.matches_current_basis(source) {
             return Err(Refusal::Preparation(Denial::SourceBasisMismatch));
         }

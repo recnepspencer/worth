@@ -3,7 +3,7 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/reclamation_plan_validator/mod.rs:106-198 sha256:dd4a272b0d41d3041019cd05f57f46f969fcef8630b0ad06bef87ac76562daac
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/reclamation_plan_validator/resume.rs:13-34 sha256:ba7064218f2566d6675d733527773d926b8d17d89ceb0a312d5f872749fa54f6
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/reclamation_plan_validator/resume.rs:51-84 sha256:9fe19c4287006fad3edee3f6e750778a7c7108332fef1943a4bb4f7d98ae6090
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/retention/reclaim_plan.rs:90-172 sha256:3b44c758b95a25d063f269bc80c3709e39cfb4f59e6087163fdb8b4f1147bfca
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/retention/reclaim_plan.rs:93-200 sha256:66c26c01101f7723db7dd6bde38f628a2fe17d5b619ca881eaae13a2452904a9
 
 /-!
 # Safe physical reclamation (Store Milestone 4, Phase M4.5b)
@@ -428,5 +428,36 @@ theorem M9_readmitting_published_range_double_frees :
   have r5 : Reachable resumeReadmits s5 :=
     Reachable.step r4 (Step.admitToAllocator s4 rfl rfl)
   exact ⟨s5, r5, rfl⟩
+
+/-! ## Birth-bounded reach windows (M4.8a)
+
+A displaced artifact is read only by the roots from its birth (the root that
+created the segment generation, extent generation or arena) through its last
+reader. Store's planner (`ReclaimCandidate::of`) gives it the root span
+`[born, last]`, or `[0, last]` when the birth is unknown. Every reading root
+lies in that span, so any holder of a reading root overlaps the candidate and
+`ReclaimPreservesAllReachableRoots` keeps the artifact. -/
+
+def rootSpace : Nat := 1
+
+def windowSpan (born last : Nat) : Span := ⟨rootSpace, 0, min born last, last⟩
+
+theorem windowSpan_covers_readers {born last r : Nat} (hb : born ≤ r) (hl : r ≤ last) :
+    (windowSpan born last).covers ⟨rootSpace, 0, r⟩ :=
+  ⟨rfl, rfl, Nat.le_trans (Nat.min_le_left born last) hb, hl⟩
+
+theorem unknownBirth_covers_every_root_at_or_below {last r : Nat} (hl : r ≤ last) :
+    (windowSpan 0 last).covers ⟨rootSpace, 0, r⟩ :=
+  windowSpan_covers_readers (Nat.zero_le r) hl
+
+/-- An admitted plan never frees a root a holder protects inside the window:
+a pin on any root from the artifact's birth through its last reader keeps it. -/
+theorem windowed_reader_keeps_artifact (h : Holders) (obligations : List Span)
+    (cov : Coverage) {born last r : Nat} (hb : born ≤ r) (hl : r ≤ last)
+    (hheld : h.protects ⟨rootSpace, 0, r⟩)
+    (hadm : Plan.admitted [([windowSpan born last], cov)] h.reach obligations) : False := by
+  have := (ReclaimPreservesAllReachableRoots h obligations _ hadm).1 _ hheld
+  exact this ⟨_, List.mem_singleton.2 rfl, _, List.mem_singleton.2 rfl,
+    windowSpan_covers_readers hb hl⟩
 
 end StoreM4.ReclamationSafety

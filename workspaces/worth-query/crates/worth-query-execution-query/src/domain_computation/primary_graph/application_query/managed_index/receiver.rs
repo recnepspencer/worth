@@ -28,6 +28,7 @@ use worth_query_installation::facade::WorthQueryInstalledApplicationQueryBinding
 
 mod context;
 mod eviction;
+mod fold;
 mod lifecycle;
 pub mod watch;
 pub use watch::{

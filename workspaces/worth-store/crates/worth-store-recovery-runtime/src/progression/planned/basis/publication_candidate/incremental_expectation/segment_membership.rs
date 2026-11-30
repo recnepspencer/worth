@@ -10,7 +10,8 @@ use crate::progression::planned::PlanningResidentAllowance;
 
 mod capacity_transition;
 
-type Update = (SegmentPageKey, RecordSegmentPageManifestEntry);
+/// `None` removes the selected page from membership.
+type Update = (SegmentPageKey, Option<RecordSegmentPageManifestEntry>);
 
 pub(super) fn derive(
     matcher: &mut CanonicalCandidateMatch<'_>,
@@ -19,7 +20,8 @@ pub(super) fn derive(
     final_inventory: &inventory::FinalInventory,
     allowance: &mut PlanningResidentAllowance,
 ) -> Result<(Option<SegmentManifestBlockReference>, u64), CandidateBuildDenial> {
-    let mut selected = allowance.reserve::<Update>(source.segment_pages.len())?;
+    let mut selected = allowance
+        .reserve::<(SegmentPageKey, RecordSegmentPageManifestEntry)>(source.segment_pages.len())?;
     selected.extend(
         source
             .segment_pages
@@ -27,7 +29,12 @@ pub(super) fn derive(
             .map(|page| (SegmentPageKey::from(page.entry), page.entry)),
     );
     selected.sort_unstable_by_key(|(key, _)| *key);
-    let mut updates = allowance.reserve::<Update>(final_inventory.segments.len())?;
+    let count = final_inventory
+        .segments
+        .len()
+        .checked_add(selected.len())
+        .ok_or(CandidateBuildDenial::Invalid)?;
+    let mut updates = allowance.reserve::<Update>(count)?;
     for entry in &final_inventory.segments {
         let key = SegmentPageKey::from(*entry);
         if selected
@@ -35,9 +42,20 @@ pub(super) fn derive(
             .ok()
             .is_none_or(|index| selected[index].1 != *entry)
         {
-            updates.push((key, *entry));
+            updates.push((key, Some(*entry)));
         }
     }
+    // A selected page the final inventory no longer holds was removed.
+    for (key, _) in &selected {
+        if final_inventory
+            .segments
+            .binary_search_by_key(key, |entry| SegmentPageKey::from(*entry))
+            .is_err()
+        {
+            updates.push((*key, None));
+        }
+    }
+    updates.sort_unstable_by_key(|(key, _)| *key);
     let selected_bytes = PlanningResidentAllowance::vector_bytes(&selected)?;
     drop(selected);
     allowance.release(selected_bytes);
@@ -278,12 +296,12 @@ fn merge_entries(
                 existing += 1;
             }
             (Some(old), Some((key, new))) if SegmentPageKey::from(*old) == *key => {
-                merged.push(*new);
+                merged.extend(*new);
                 existing += 1;
                 update += 1;
             }
             (_, Some((_, new))) => {
-                merged.push(*new);
+                merged.extend(*new);
                 update += 1;
             }
             (Some(old), None) => {

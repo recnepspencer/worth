@@ -5,7 +5,7 @@ use super::super::access::manifest_routing::{
 };
 use super::super::access::segment_membership::SegmentMembershipReader;
 use super::super::residency::serving_artifacts::ServingRecordArtifacts;
-use super::bootstrap::{BootstrapTransitionFailure, RecordBootstrapDenial, backend_before_effect};
+use super::bootstrap::{backend_before_effect, BootstrapTransitionFailure, RecordBootstrapDenial};
 use crate::physical_runtime::durability::{DisplacedArtifact, RetiredArtifact};
 
 /// A root step that advanced the tail segment to its next generation.
@@ -16,47 +16,96 @@ pub(in crate::physical_runtime::record_serving) struct SegmentDisplacement {
     pub(in crate::physical_runtime::record_serving) generation: u64,
 }
 
-/// Steps in the publication chain whose superseded tail segment generation
-/// remains on disk although the current root reads no frame from it.
+/// Segment generation files still on disk that the current root no longer
+/// names, each charged with its exact reach window.
 ///
-/// Both an append to the tail page and a rewrite copy the tail page into the
-/// segment's next generation. The predecessor generation is garbage exactly
-/// when no membership entry of the current root names it: a sealed page or a
-/// span rewrite's untouched prefix keeps it, so only the current membership
-/// decides. Retirement removes the file; the charge ends with the file.
-pub(super) fn retained_displaced_segments(
-    prior: &[DurablePhysicalRootManifest],
-    current: &DurablePhysicalRootManifest,
+/// Every generation file is created as its segment's inline tail, and a root
+/// names it (as tail or through a membership entry) from that root until the
+/// root step that drops its last reference: a tail copy of a one-page file, a
+/// rewrite that displaces it, or a sealed-page repack that removes its pages.
+/// That naming run is contiguous, so its last root is found by bisecting the
+/// retained roots, and the charge's source root is that last root: exactly the
+/// charge the step itself made in memory, so a retirement intent recorded
+/// before a crash matches the rediscovered charge.
+pub(super) fn retained_displaced_segments<'reader>(
+    prior: &'reader [DurablePhysicalRootManifest],
+    current: &'reader DurablePhysicalRootManifest,
     artifacts: &ServingRecordArtifacts,
-    membership: &SegmentMembershipReader<'_>,
+    membership: impl Fn(&'reader DurablePhysicalRootManifest) -> SegmentMembershipReader<'reader>,
     allocation: &worth_store_buffer_pool::OperationAllocationGrant,
 ) -> Result<Vec<DisplacedArtifact>, BootstrapTransitionFailure> {
+    let roots = prior
+        .iter()
+        .chain(std::iter::once(current))
+        .collect::<Vec<_>>();
     let mut displaced = Vec::new();
-    let mut before = prior.first();
-    for root in prior.iter().skip(1).chain(std::iter::once(current)) {
-        if let Some(older) = before
-            && let Some(charge) = tail_generation_supersession(older, root)
-        {
-            let artifact = RetiredArtifact::Segment {
-                segment: charge.segment_id,
-                generation: charge.generation,
-            };
-            let retained = artifacts
-                .retained_bytes(artifact)
-                .map_err(backend_before_effect)?;
-            if let Some(bytes) = retained
-                && unread_by_current_root(membership, allocation, &charge)?
-            {
-                displaced.push(DisplacedArtifact {
-                    source_root: charge.source_root,
-                    artifact,
-                    bytes,
-                });
+    let mut seen = std::collections::BTreeSet::new();
+    let current_tail = current
+        .last_inline_segment()
+        .map(|tail| (tail.segment_id().get(), tail.generation().get()));
+    for (born, root) in roots.iter().enumerate() {
+        let Some(tail) = root.last_inline_segment() else {
+            continue;
+        };
+        let key = (tail.segment_id().get(), tail.generation().get());
+        if Some(key) == current_tail || !seen.insert(key) {
+            continue;
+        }
+        let artifact = RetiredArtifact::Segment {
+            segment: key.0,
+            generation: key.1,
+        };
+        let Some(bytes) = artifacts
+            .retained_bytes(artifact)
+            .map_err(backend_before_effect)?
+        else {
+            continue;
+        };
+        let names = |root: &'reader DurablePhysicalRootManifest| {
+            names_generation(&membership(root), allocation, root, key)
+        };
+        if names(current)? {
+            continue;
+        }
+        // `roots[born]` names it and the current root does not: bisect the
+        // last root of the contiguous naming run.
+        let (mut named, mut unnamed) = (born, roots.len() - 1);
+        while unnamed - named > 1 {
+            let middle = named + (unnamed - named) / 2;
+            if names(roots[middle])? {
+                named = middle;
+            } else {
+                unnamed = middle;
             }
         }
-        before = Some(root);
+        displaced.push(DisplacedArtifact {
+            source_root: roots[named].generation(),
+            artifact,
+            bytes,
+        });
     }
     Ok(displaced)
+}
+
+/// Whether `root` reads generation `key` of its segment: as its inline tail
+/// or through any membership entry.
+fn names_generation(
+    membership: &SegmentMembershipReader<'_>,
+    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    root: &DurablePhysicalRootManifest,
+    (segment, generation): (u64, u64),
+) -> Result<bool, BootstrapTransitionFailure> {
+    if root.last_inline_segment().is_some_and(|tail| {
+        tail.segment_id().get() == segment && tail.generation().get() == generation
+    }) {
+        return Ok(true);
+    }
+    let charge = SegmentDisplacement {
+        source_root: root.generation(),
+        segment_id: segment,
+        generation,
+    };
+    Ok(!unread_by_current_root(membership, allocation, &charge)?)
 }
 
 /// The tail generation `before` read and `after` superseded, if any. A step

@@ -6,13 +6,7 @@ pub(super) fn root_matches(
     projection: &PersistedPhysicalRecoveryProjection,
 ) -> bool {
     let state = projection.root_state();
-    let dropped = match projection.operation() {
-        Semantic::DerivedDirectory {
-            retirement: Some(retirement),
-            ..
-        } => retirement.dropped_records(),
-        _ => &[],
-    };
+    let dropped = projection.operation().retired_records();
     let removed = |record: PersistedRecordIdentity| dropped.binary_search(&record).is_ok();
     let mut latest = source
         .root
@@ -68,8 +62,12 @@ pub(super) fn root_matches(
         (Some(_), None) => true,
         _ => false,
     };
+    // A retained tail whose record this step stops routing leaves no tail,
+    // exactly as the publishing root step projects it.
     let (last_record, last_segment) = if prepared_wins {
         (state.last_inline_record(), state.last_inline_segment())
+    } else if source.root.last_inline_record().is_some_and(removed) {
+        (None, None)
     } else {
         (
             source.root.last_inline_record(),

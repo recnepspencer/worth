@@ -22,6 +22,7 @@ mod batch_capacity;
 mod current;
 mod member_writes;
 pub(super) mod operation;
+mod release_basis;
 pub(in crate::physical_runtime) mod step_custody;
 
 type Failure = AnchoredRecordPublicationFailure;

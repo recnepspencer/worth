@@ -149,6 +149,7 @@ impl WorthQueryApplicationContribution<DaymarkSchema> for Contribution {
                 FocusIntervalDomain,
             ))
             .with_predicate_routing()
+            .with_fold()
             .install()?;
         fold_court::install_rule(setup, configuration.fold_records)?;
         setup.handler::<CreateTaskBinding, _>(CreateTaskHandler)?;

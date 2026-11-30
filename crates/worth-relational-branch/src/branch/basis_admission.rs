@@ -19,7 +19,7 @@ pub fn issue_admitted_relational_branch_basis_with_retention(
     descriptor: RelationalBranchBasisDescriptor,
     identity: RelationalBranchIdentity,
     root: Arc<RelationalBranchRoot>,
-    publication_cell: super::reference_publication_cell::RelationalBranchPublicationCell,
+    publication_cell: Option<super::reference_publication_cell::RelationalBranchPublicationCell>,
     retention_binding: &crate::history::retention::RelationalBranchRetentionBinding,
 ) -> Result<AdmittedRelationalBranchBasis, RelationalBranchBasisDenial> {
     let retention = crate::history::retention::RelationalObservationRetentionObligation::acquire(

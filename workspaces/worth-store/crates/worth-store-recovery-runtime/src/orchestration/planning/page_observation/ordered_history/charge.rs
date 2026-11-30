@@ -9,12 +9,12 @@ use std::num::NonZeroUsize;
 
 use worth_store_physical_format::{
     DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest, FreeSpaceKey,
-    PersistedPhysicalRecoveryOperation, RecordFreeSpaceManifestEntry,
+    RecordFreeSpaceManifestEntry,
 };
 use worth_store_recovery_physics::AdmittedRootStepMemberView;
 
 /// One for the step's result root, and for a WAL member its placements,
-/// segment updates, inline allocations and the records its directory drops.
+/// segment updates and removals, inline allocations and the records its directory drops.
 /// A retirement edge has no member; its free-space difference is charged once
 /// both sides are read. Never nothing: the result root is always counted.
 pub(super) fn step(member: Option<&AdmittedRootStepMemberView<'_>>) -> Option<NonZeroUsize> {
@@ -22,16 +22,10 @@ pub(super) fn step(member: Option<&AdmittedRootStepMemberView<'_>>) -> Option<No
         return Some(NonZeroUsize::MIN);
     };
     let projection = member.materialization();
-    let dropped = match projection.operation() {
-        PersistedPhysicalRecoveryOperation::DerivedDirectory {
-            retirement: Some(retirement),
-            ..
-        } => retirement.dropped_records().len(),
-        _ => 0,
-    };
+    let dropped = projection.operation().retired_records().len();
     declared(
         projection.placements().len(),
-        projection.segment_updates().len(),
+        projection.segment_updates().len() + projection.segment_removals().len(),
         projection.root_state().inline_allocations().len(),
         dropped,
     )

@@ -3,7 +3,9 @@
 //! is declared) with two-layer `const _: ()` hygiene.
 mod child_key;
 
-use super::grammar::{bare_ident, IndexProviderKind, ManagedIndexDeclaration, ProbeSpec};
+use super::grammar::{
+    bare_ident, IndexProviderKind, ManagedIndexDeclaration, ProbeSpec, RefinementSource,
+};
 use super::hygiene::HygienicNames;
 use crate::facade_paths::{declaration, host};
 use crate::grammar::Header;
@@ -42,10 +44,17 @@ pub(super) fn managed_index(input: &DeriveInput, spec: &ManagedIndexDeclaration)
     let structure_val = structure_expr(&aq, spec.structure.as_ref());
     let membership_val = membership_expr(&aq, spec.membership.as_ref());
     let maintenance_val = maintenance_expr(&aq, spec.maintenance.as_ref());
-    let refinement_val = spec.refinement.as_ref().map_or_else(
-        || quote!(::core::option::Option::None),
-        |expr| quote!(#expr),
-    );
+    let refinement_val = refinement_expr(&aq, spec);
+    let fold = spec.summary.as_ref().map(|summary| {
+        let oi = host();
+        quote! {
+            impl #parameters #oi::ordered_index::WorthQueryManagedIndexFold<#schema>
+                for #ident #arguments #constraints
+            {
+                type Summary = #summary;
+            }
+        }
+    });
     let provider = spec
         .kind
         .as_ref()
@@ -68,6 +77,8 @@ pub(super) fn managed_index(input: &DeriveInput, spec: &ManagedIndexDeclaration)
             const REFINEMENT: ::core::option::Option<#aq::ApplicationManagedIndexRefinement> =
                 #refinement_val;
         }
+
+        #fold
 
         #provider
     }
@@ -138,7 +149,14 @@ fn emit_provider_registration(
         IndexProviderKind::Custom { provider, watches } => (quote!(#provider), *watches),
     };
     let routing = with_watches.then(|| quote!(.with_predicate_routing()));
-    let refinement = spec.register_refinement.then(|| quote!(.with_refinement()));
+    let refinement = spec
+        .register_refinement
+        .as_ref()
+        .map(|refinement| match refinement {
+            RefinementSource::Provider => quote!(.with_refinement()),
+            RefinementSource::Row(function) => quote!(.with_row_refinement(#function)),
+        });
+    let fold = spec.summary.as_ref().map(|_| quote!(.with_fold()));
     quote! {
         const _: () = {
             #[allow(dead_code, non_snake_case)]
@@ -154,10 +172,27 @@ fn emit_provider_registration(
                         .managed_index_provider::<Self, _>(#provider_expr)
                         #routing
                         #refinement
+                        #fold
                         .install()
                 }
             }
         };
+    }
+}
+
+/// A row function's meaning is named after its provider and shares its
+/// version, so changing the function means raising `version`.
+fn refinement_expr(aq: &TokenStream, spec: &ManagedIndexDeclaration) -> TokenStream {
+    let (name, version) = (&spec.provider, spec.provider_version);
+    match (&spec.register_refinement, &spec.refinement) {
+        (Some(RefinementSource::Row(_)), _) => {
+            let identity = format!("{}.refinement", name.value());
+            quote!(::core::option::Option::Some(
+                #aq::ApplicationManagedIndexRefinement::row_local(#identity, #version)
+            ))
+        }
+        (_, Some(expr)) => quote!(#expr),
+        (_, None) => quote!(::core::option::Option::None),
     }
 }
 

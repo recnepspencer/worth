@@ -112,7 +112,7 @@ impl BranchObservationInputs<'_> {
             descriptor.clone(),
             identity.clone(),
             root,
-            publication_cell,
+            Some(publication_cell),
             &retention_binding,
         )?;
         require_not_interrupted(interrupted(), &retention_binding)?;

@@ -1,8 +1,11 @@
 //! Deciding a request against the anchor's current value, before any effect:
-//! an identical retry, a generation conflict, a full anchor table, or carried
-//! members the current value does not list.
+//! an identical retry, a generation conflict, a full anchor table, carried
+//! members the current value does not list, and the records the replacement
+//! releases.
 
-use worth_store_physical_format::{RecordAnchor, MAXIMUM_RECORD_ANCHORS};
+use std::collections::BTreeSet;
+
+use worth_store_physical_format::{PersistedRecordIdentity, RecordAnchor, MAXIMUM_RECORD_ANCHORS};
 
 use super::super::{
     AnchoredRecordMembership, AnchoredRecordName, AnchoredRecordPublicationFailure, AnchoredRecords,
@@ -16,7 +19,12 @@ pub(super) enum CurrentDecision {
     /// The requested content is already durable at the target generation.
     AlreadyPublished(AnchoredRecordMembership),
     /// The request replaces the current value with generation `target`.
-    Replace { target: u64 },
+    /// `released` are the records only the replaced value reached: its own
+    /// record and every member the request does not carry (sorted, unique).
+    Replace {
+        target: u64,
+        released: Vec<PersistedRecordIdentity>,
+    },
 }
 
 /// The payload a request would publish.
@@ -27,9 +35,10 @@ pub(super) struct RequestedPayload {
 }
 
 impl AnchoredRecords<'_> {
-    /// Reads the current anchor, and the current value's verified membership
-    /// only when a retry or a carried member needs it. Cost: O(1) without
-    /// carried members, else O(log members) once the value is verified.
+    /// Reads the current anchor and the current value's verified membership.
+    /// A membership read only the release needs and that fails releases
+    /// nothing: the replaced records then stay routed, never dropped unread.
+    /// Cost: O(members) once the value is verified.
     pub(super) fn decide_against_current(
         &self,
         name: AnchoredRecordName,
@@ -47,11 +56,14 @@ impl AnchoredRecords<'_> {
             });
         };
         let current_value = match current {
-            Some(anchor) if anchor.generation() == target || members.carries_any() => Some(
-                self.membership(&reader, name, anchor)
-                    .map_err(Failure::Read)?,
-            ),
-            _ => None,
+            Some(anchor) => match self.membership(&reader, name, anchor) {
+                Ok(value) => Some(value),
+                Err(failure) if anchor.generation() == target || members.carries_any() => {
+                    return Err(Failure::Read(failure));
+                }
+                Err(_) => None,
+            },
+            None => None,
         };
         if let Some(value) = current_value.as_ref().filter(|value| {
             value.selected.generation == target
@@ -68,6 +80,32 @@ impl AnchoredRecords<'_> {
             return Err(Failure::AnchorTableFull);
         }
         members.require_carried_current(current_value.as_deref())?;
-        Ok(CurrentDecision::Replace { target })
+        let released = match (current, current_value.as_deref()) {
+            (Some(anchor), Some(value)) => released_records(anchor, value, members),
+            _ => Vec::new(),
+        };
+        Ok(CurrentDecision::Replace { target, released })
     }
+}
+
+/// The replaced value's record and its members, less every carried member.
+/// Members are anchor-local: a member is only ever carried from the current
+/// value of its own anchor, so no other anchor's value can list these records.
+fn released_records(
+    anchor: RecordAnchor,
+    value: &super::super::membership::ValueMembership,
+    members: &AdmittedMembers,
+) -> Vec<PersistedRecordIdentity> {
+    let carried = members.carried_records().collect::<BTreeSet<_>>();
+    let mut released = value
+        .members
+        .iter()
+        .map(|member| member.record().persisted())
+        .chain(std::iter::once(anchor.record()))
+        .filter(|record| !carried.contains(record))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    released.shrink_to_fit();
+    released
 }

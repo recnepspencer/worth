@@ -41,21 +41,16 @@ pub(super) fn assemble(
     // closure, but it cannot invent the record that a derived retirement drops.
     for projection in &pending.projections {
         let recovery = projection.materialization();
-        if let worth_store_physical_format::PersistedPhysicalRecoveryOperation::DerivedDirectory {
-            retirement: Some(retirement),
-            ..
-        } = recovery.operation()
-            && (retirement.dropped_records().iter().any(|record| {
+        let retired = recovery.operation().retired_records();
+        if !retired.is_empty()
+            && (retired.iter().any(|record| {
                 !selection
                     .page_facts()
                     .placements()
                     .iter()
                     .any(|selected| selected.record() == *record)
             }) || recovery.placements().iter().any(|placement| {
-                retirement
-                    .dropped_records()
-                    .binary_search(&placement.record())
-                    .is_ok()
+                retired.binary_search(&placement.record()).is_ok()
                     && !matches!(placement, CurrentPhysicalRecordPlacement::Inline(_))
             }))
         {
@@ -128,26 +123,18 @@ pub(super) fn assemble(
         .iter()
         .try_fold(verified_drops.len(), |count, projection| {
             count.checked_add(
-                match projection.materialization().operation() {
-                    worth_store_physical_format::PersistedPhysicalRecoveryOperation::DerivedDirectory {
-                        retirement: Some(retirement),
-                        ..
-                    } => retirement.dropped_records().len(),
-                    _ => 0,
-                },
+                projection
+                    .materialization()
+                    .operation()
+                    .retired_records()
+                    .len(),
             )
         })
         .ok_or(ExecutionBasisDenial::Invalid)?;
     let mut all_drops = allowance.reserve(count)?;
     all_drops.extend_from_slice(verified_drops);
     for projection in &pending.projections {
-        if let worth_store_physical_format::PersistedPhysicalRecoveryOperation::DerivedDirectory {
-            retirement: Some(retirement),
-            ..
-        } = projection.materialization().operation()
-        {
-            all_drops.extend_from_slice(retirement.dropped_records());
-        }
+        all_drops.extend_from_slice(projection.materialization().operation().retired_records());
     }
     all_drops.sort_unstable();
     if all_drops.windows(2).any(|pair| pair[0] == pair[1]) {

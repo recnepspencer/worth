@@ -85,6 +85,15 @@ impl RelationalBranchRetentionBinding {
             .contains_key(&root_id)
     }
 
+    pub(super) fn try_has_root_obligation(&self, root_id: u64) -> Option<bool> {
+        let state = match self.lane.state.try_lock() {
+            Ok(state) => state,
+            Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
+        Some(state.root_obligations.contains_key(&root_id))
+    }
+
     pub(super) fn new(
         owner: &Arc<RelationalBranchRetentionOwnerInner>,
         identity: Option<RelationalBranchIdentity>,

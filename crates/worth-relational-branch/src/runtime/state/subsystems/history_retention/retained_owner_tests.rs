@@ -15,7 +15,7 @@ fn observe(history: &HistorySubsystem) -> AdmittedRelationalBranchBasis {
         descriptor_for_cell(&cell.atomic_snapshot(), &root).unwrap(),
         cell.identity().clone(),
         root,
-        cell.publication_cell(),
+        Some(cell.publication_cell()),
         &history.retention_binding(),
     )
     .unwrap()

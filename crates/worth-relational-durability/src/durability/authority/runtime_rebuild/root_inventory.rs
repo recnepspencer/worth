@@ -18,26 +18,30 @@ pub mod world_handoff;
 #[derive(Debug)]
 enum RecoveredRootHold {
     Reconstructing(Arc<RelationalBranchRoot>),
-    Owner(Weak<RelationalBranchRoot>),
+    Materialized(std::sync::Mutex<Weak<RelationalBranchRoot>>),
     Empty {
-        owner: Weak<RelationalBranchRoot>,
+        owner: std::sync::Mutex<Weak<RelationalBranchRoot>>,
         schema: Arc<worth_relational_branch::internal_port::branch::root::schema::RelationalBranchRootSchemaAuthority>,
     },
-    Checkpoint(std::sync::Mutex<Weak<RelationalBranchRoot>>),
 }
 
 impl RecoveredRootHold {
     fn root(&self) -> Option<Arc<RelationalBranchRoot>> {
         match self {
             Self::Reconstructing(root) => Some(root.clone()),
-            Self::Owner(root) => root.upgrade(),
-            Self::Checkpoint(root) => root
+            Self::Materialized(root) => root
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .upgrade(),
-            Self::Empty { owner, schema } => Some(owner.upgrade().unwrap_or_else(|| {
-                RelationalBranchRoot::empty_with_schema_authority(schema.clone())
-            })),
+            Self::Empty { owner, schema } => {
+                // A retained historical Empty image shares one root allocation.
+                let mut owner = owner.lock().unwrap_or_else(|error| error.into_inner());
+                Some(owner.upgrade().unwrap_or_else(|| {
+                    let root = RelationalBranchRoot::empty_with_schema_authority(schema.clone());
+                    *owner = Arc::downgrade(&root);
+                    root
+                }))
+            }
         }
     }
 }
@@ -136,7 +140,8 @@ impl RecoveredRootInventory {
     ) -> Result<Arc<Self>, contracts::durability::data::recovery_stop::RelationalRecoveryStop> {
         for image in self.roots.values_mut() {
             if let RecoveredRootHold::Reconstructing(root) = &image.root {
-                image.root = RecoveredRootHold::Owner(Arc::downgrade(root));
+                image.root =
+                    RecoveredRootHold::Materialized(std::sync::Mutex::new(Arc::downgrade(root)));
             }
         }
         for image in &mut self.empty {
@@ -146,7 +151,7 @@ impl RecoveredRootInventory {
                 // share; historical Empty DATA can outlive that head through
                 // its original immutable schema without retaining Home ports.
                 image.root = RecoveredRootHold::Empty {
-                    owner: Arc::downgrade(root),
+                    owner: std::sync::Mutex::new(Arc::downgrade(root)),
                     schema: root.retained_schema_authority(),
                 };
             }
@@ -190,8 +195,7 @@ impl RecoveredRootInventory {
         };
         let root = match &image.root {
             RecoveredRootHold::Reconstructing(root) => Some(root.clone()),
-            RecoveredRootHold::Owner(root) => root.upgrade(),
-            RecoveredRootHold::Checkpoint(root) => root.try_lock().map_err(|_| ())?.upgrade(),
+            RecoveredRootHold::Materialized(root) => root.try_lock().map_err(|_| ())?.upgrade(),
             RecoveredRootHold::Empty {
                 owner: _,
                 schema: _,

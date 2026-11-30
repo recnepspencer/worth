@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use worth_store_physical_format::{
     durable_artifact_checksum, DurablePhysicalRootManifest, PhysicalSegmentMembershipBlock,
@@ -12,6 +12,9 @@ use crate::physical_runtime::record_serving::{
     residency::PhysicalResidencyWorkPort,
     AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy,
 };
+
+/// Per page key: the entry to set, or `None` to remove the page.
+type Updates = BTreeMap<SegmentPageKey, Option<RecordSegmentPageManifestEntry>>;
 
 pub(in crate::physical_runtime::record_serving) struct SegmentMembershipPublicationPlan {
     pub(in crate::physical_runtime::record_serving) root: Option<SegmentManifestBlockReference>,
@@ -34,7 +37,16 @@ pub(in crate::physical_runtime::record_serving) struct SegmentMembershipUpdateCo
 pub(in crate::physical_runtime::record_serving) fn plan_segment_membership_updates(
     context: SegmentMembershipUpdateContext<'_>,
     updates: &BTreeMap<SegmentPageKey, RecordSegmentPageManifestEntry>,
+    removals: &BTreeSet<SegmentPageKey>,
 ) -> Result<SegmentMembershipPublicationPlan, ManifestLookupFailure> {
+    if removals.iter().any(|key| updates.contains_key(key)) {
+        return Err(ManifestLookupFailure::Damaged);
+    }
+    let updates = &updates
+        .iter()
+        .map(|(key, entry)| (*key, Some(*entry)))
+        .chain(removals.iter().map(|key| (*key, None)))
+        .collect::<Updates>();
     let SegmentMembershipUpdateContext {
         allocation,
         residency,
@@ -70,7 +82,10 @@ pub(in crate::physical_runtime::record_serving) fn plan_segment_membership_updat
             planner.rewrite_all(root, updates)?
         }
         Some(root) => planner.rewrite(root, updates)?,
-        None => planner.write_leaves(updates.values().copied().collect())?,
+        None if removals.is_empty() => {
+            planner.write_leaves(updates.values().flatten().copied().collect())?
+        }
+        None => return Err(ManifestLookupFailure::Damaged),
     };
     while roots.len() > 1 {
         roots = planner.write_branch_level(roots)?;
@@ -98,18 +113,14 @@ impl SegmentMembershipUpdatePlanner<'_> {
     fn rewrite_all(
         &mut self,
         reference: SegmentManifestBlockReference,
-        updates: &BTreeMap<SegmentPageKey, RecordSegmentPageManifestEntry>,
+        updates: &Updates,
     ) -> Result<Vec<SegmentManifestBlockReference>, ManifestLookupFailure> {
         match self
             .reader
             .read_block(self.allocation, reference, &mut self.discovery)?
         {
             PhysicalSegmentMembershipBlock::Leaf { entries, .. } => {
-                let mut merged = entries
-                    .into_iter()
-                    .map(|entry| (SegmentPageKey::from(entry), entry))
-                    .collect::<BTreeMap<_, _>>();
-                merged.extend(updates.iter().map(|(key, entry)| (*key, *entry)));
+                let merged = merge_leaf(entries, updates)?;
                 self.write_leaves(merged.into_values().collect())
             }
             PhysicalSegmentMembershipBlock::Branch { children, .. } => {
@@ -126,18 +137,14 @@ impl SegmentMembershipUpdatePlanner<'_> {
     fn rewrite(
         &mut self,
         reference: SegmentManifestBlockReference,
-        updates: &BTreeMap<SegmentPageKey, RecordSegmentPageManifestEntry>,
+        updates: &Updates,
     ) -> Result<Vec<SegmentManifestBlockReference>, ManifestLookupFailure> {
         match self
             .reader
             .read_block(self.allocation, reference, &mut self.discovery)?
         {
             PhysicalSegmentMembershipBlock::Leaf { entries, .. } => {
-                let mut merged = entries
-                    .into_iter()
-                    .map(|entry| (SegmentPageKey::from(entry), entry))
-                    .collect::<BTreeMap<_, _>>();
-                merged.extend(updates.iter().map(|(key, entry)| (*key, *entry)));
+                let merged = merge_leaf(entries, updates)?;
                 self.write_leaves(merged.into_values().collect())
             }
             PhysicalSegmentMembershipBlock::Branch { children, .. } => {
@@ -149,7 +156,7 @@ impl SegmentMembershipUpdatePlanner<'_> {
     fn rewrite_children(
         &mut self,
         children: Vec<SegmentManifestBlockReference>,
-        updates: &BTreeMap<SegmentPageKey, RecordSegmentPageManifestEntry>,
+        updates: &Updates,
     ) -> Result<Vec<SegmentManifestBlockReference>, ManifestLookupFailure> {
         let assigned = self.assign_updates(&children, updates);
         let mut rewritten = Vec::new();
@@ -166,8 +173,8 @@ impl SegmentMembershipUpdatePlanner<'_> {
     fn assign_updates(
         &mut self,
         children: &[SegmentManifestBlockReference],
-        updates: &BTreeMap<SegmentPageKey, RecordSegmentPageManifestEntry>,
-    ) -> Vec<BTreeMap<SegmentPageKey, RecordSegmentPageManifestEntry>> {
+        updates: &Updates,
+    ) -> Vec<Updates> {
         let mut assigned = vec![BTreeMap::new(); children.len()];
         for (key, entry) in updates {
             let (index, comparisons) =
@@ -252,4 +259,27 @@ impl SegmentMembershipUpdatePlanner<'_> {
         ));
         reference
     }
+}
+
+/// A leaf's entries with `updates` applied. A removal must name a page the
+/// leaf holds: removing an absent page is damage, never a no-op.
+fn merge_leaf(
+    entries: Vec<RecordSegmentPageManifestEntry>,
+    updates: &Updates,
+) -> Result<BTreeMap<SegmentPageKey, RecordSegmentPageManifestEntry>, ManifestLookupFailure> {
+    let mut merged = entries
+        .into_iter()
+        .map(|entry| (SegmentPageKey::from(entry), entry))
+        .collect::<BTreeMap<_, _>>();
+    for (key, update) in updates {
+        match update {
+            Some(entry) => {
+                merged.insert(*key, *entry);
+            }
+            None => {
+                merged.remove(key).ok_or(ManifestLookupFailure::Damaged)?;
+            }
+        }
+    }
+    Ok(merged)
 }

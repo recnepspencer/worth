@@ -33,6 +33,11 @@ where
     ) -> Result<bool, Stop<Self::Denial>>;
 }
 
+/// Exact row-local meaning supplied as a function beside a stock provider.
+/// It reads only its row and probe; the index's `REFINEMENT` versions it.
+pub type WorthQueryManagedIndexRowRefinement<S, I, D> =
+    fn(Row<'_, S, I>, &Probe<S, I>, &Control<'_>) -> Result<bool, Stop<D>>;
+
 pub struct RefinementCallbacks<S, I, P>
 where
     S: ApplicationSchema,
@@ -40,9 +45,20 @@ where
     P: Provider<S, I>,
 {
     pub(crate) meaning: ApplicationManagedIndexRefinement,
-    pub(crate) validate: fn(&P, &Probe<S, I>, &Control<'_>) -> Result<(), Stop<P::Denial>>,
-    pub(crate) evaluate:
-        fn(&P, Row<'_, S, I>, &Probe<S, I>, &Control<'_>) -> Result<bool, Stop<P::Denial>>,
+    evaluation: Evaluation<S, I, P>,
+}
+enum Evaluation<S, I, P>
+where
+    S: ApplicationSchema,
+    I: ApplicationManagedIndexBinding<S>,
+    P: Provider<S, I>,
+{
+    Provider {
+        validate: fn(&P, &Probe<S, I>, &Control<'_>) -> Result<(), Stop<P::Denial>>,
+        evaluate:
+            fn(&P, Row<'_, S, I>, &Probe<S, I>, &Control<'_>) -> Result<bool, Stop<P::Denial>>,
+    },
+    Row(WorthQueryManagedIndexRowRefinement<S, I, P::Denial>),
 }
 impl<S, I, P> Copy for RefinementCallbacks<S, I, P>
 where
@@ -61,20 +77,76 @@ where
         *self
     }
 }
+impl<S, I, P> Copy for Evaluation<S, I, P>
+where
+    S: ApplicationSchema,
+    I: ApplicationManagedIndexBinding<S>,
+    P: Provider<S, I>,
+{
+}
+impl<S, I, P> Clone for Evaluation<S, I, P>
+where
+    S: ApplicationSchema,
+    I: ApplicationManagedIndexBinding<S>,
+    P: Provider<S, I>,
+{
+    fn clone(&self) -> Self {
+        *self
+    }
+}
 impl<S, I, P> RefinementCallbacks<S, I, P>
 where
     S: ApplicationSchema,
     I: ApplicationManagedIndexBinding<S>,
-    P: WorthQueryManagedIndexRefinementProvider<S, I>,
+    P: Provider<S, I>,
 {
-    pub fn new() -> Self {
+    pub fn provided() -> Self
+    where
+        P: WorthQueryManagedIndexRefinementProvider<S, I>,
+    {
         Self {
             meaning: ApplicationManagedIndexRefinement::row_local(
                 P::REFINEMENT_IDENTITY,
                 P::REFINEMENT_VERSION,
             ),
-            validate: P::validate_refinement_probe,
-            evaluate: P::refine_source,
+            evaluation: Evaluation::Provider {
+                validate: P::validate_refinement_probe,
+                evaluate: P::refine_source,
+            },
+        }
+    }
+
+    /// `None` when the index declares no refinement meaning to version the row function.
+    pub fn row(refine: WorthQueryManagedIndexRowRefinement<S, I, P::Denial>) -> Option<Self> {
+        I::REFINEMENT.map(|meaning| Self {
+            meaning,
+            evaluation: Evaluation::Row(refine),
+        })
+    }
+
+    /// The provider validated the probe itself before any candidate was read.
+    pub(crate) fn validate(
+        &self,
+        provider: &P,
+        probe: &Probe<S, I>,
+        control: &Control<'_>,
+    ) -> Result<(), Stop<P::Denial>> {
+        match self.evaluation {
+            Evaluation::Provider { validate, .. } => validate(provider, probe, control),
+            Evaluation::Row(_) => Ok(()),
+        }
+    }
+
+    pub(crate) fn evaluate(
+        &self,
+        provider: &P,
+        row: Row<'_, S, I>,
+        probe: &Probe<S, I>,
+        control: &Control<'_>,
+    ) -> Result<bool, Stop<P::Denial>> {
+        match self.evaluation {
+            Evaluation::Provider { evaluate, .. } => evaluate(provider, row, probe, control),
+            Evaluation::Row(refine) => refine(row, probe, control),
         }
     }
 }

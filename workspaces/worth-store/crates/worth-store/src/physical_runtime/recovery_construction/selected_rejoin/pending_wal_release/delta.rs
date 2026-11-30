@@ -126,13 +126,7 @@ pub(super) fn verify(
     let drop_count = manifest
         .dropped()
         .len()
-        .saturating_add(match projection.operation() {
-            worth_store_physical_format::PersistedPhysicalRecoveryOperation::DerivedDirectory {
-                retirement: Some(retirement),
-                ..
-            } => retirement.dropped_records().len(),
-            _ => 0,
-        });
+        .saturating_add(projection.operation().retired_records().len());
     debit(
         &mut remaining,
         (drop_count as u64).saturating_mul(
@@ -140,16 +134,11 @@ pub(super) fn verify(
         ),
     )?;
     let mut dropped = manifest.dropped().to_vec();
-    if let worth_store_physical_format::PersistedPhysicalRecoveryOperation::DerivedDirectory {
-        retirement: Some(retirement),
-        ..
-    } = projection.operation()
-    {
-        dropped.extend_from_slice(retirement.dropped_records());
-    }
+    dropped.extend_from_slice(projection.operation().retired_records());
     dropped.sort_unstable();
     if dropped.windows(2).any(|pair| pair[0] == pair[1])
         || !projection.segment_updates().is_empty()
+        || !projection.segment_removals().is_empty()
         || !projection.root_state().inline_allocations().is_empty()
     {
         return Err(Denial::RoutingFrame);

@@ -1,36 +1,52 @@
 //! The runtime a complete feature definition is configured from: one optional
-//! handler per handler-taking action and one configuration per required pair.
+//! handler per handler-taking action, one configuration per required pair and
+//! one optional provider per index the feature leaves to its configuration.
 
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __worth_query_feature_runtime {
+    ($head:tt $handlers:tt $roles:tt [$($providers:tt)*]
+        [configured $field:ident, $Index:ty, $Provider:ty, $registration:ident, $install:expr]
+        $($rest:tt)*
+    ) => {
+        $crate::__worth_query_feature_runtime!($head $handlers $roles
+            [$($providers)* ($field, $Index, $Provider)] $($rest)*);
+    };
+    ($head:tt $handlers:tt $roles:tt $providers:tt $installed_by_type:tt $($rest:tt)*) => {
+        $crate::__worth_query_feature_runtime!($head $handlers $roles $providers $($rest)*);
+    };
     (
         [$vis:vis $Runtime:ident [$($names:tt)*] [$($declared:tt)*] [$($where:tt)*] $Schema:ty]
         [$(($field:ident, $Binding:ty, $Handler:ty))*]
         [$(($role:ident, $Roles:ty, $IH:ty, $PH:ty))*]
+        [$(($index:ident, $Index:ty, $Provider:ty))*]
     ) => {
-        /// The handlers and required-pair configurations this feature installs.
+        /// The handlers, required-pair configurations and index providers this
+        /// feature installs.
         ///
         /// Build it by member name with [`Self::builder`], one setter per
-        /// action, or positionally with `new`. `Default` exists when every
-        /// handler and pair configuration is `Default`.
+        /// action or configured index, or positionally with `new`. `Default`
+        /// exists when every handler, pair configuration and provider is.
         $vis struct $Runtime<$($declared)*> where $($where)* {
             $(pub $field: ::core::option::Option<$Handler>,)*
             $(pub $role: $crate::facade::application_contribution::WorthQueryFeaturePairConfiguration<$Schema, $Roles, $IH, $PH>,)*
+            $(pub $index: ::core::option::Option<$Provider>,)*
             schema: ::std::marker::PhantomData<fn() -> ($($names)*)>,
         }
         impl<$($declared)*> $Runtime<$($names)*> where $($where)* {
-            /// Every handler, then every required-pair configuration, in
-            /// member order. Kept for existing callers; prefer
+            /// Every handler, then every required-pair configuration, then every
+            /// configured index provider, in member order. Kept for existing callers; prefer
             /// [`Self::builder`], which names each handler.
             #[allow(clippy::too_many_arguments)]
             pub fn new(
                 $($field: $Handler,)*
                 $($role: $crate::facade::application_contribution::WorthQueryFeaturePairConfiguration<$Schema, $Roles, $IH, $PH>,)*
+                $($index: $Provider,)*
             ) -> Self {
                 Self {
                     $($field: ::core::option::Option::Some($field),)*
                     $($role,)*
+                    $($index: ::core::option::Option::Some($index),)*
                     schema: ::std::marker::PhantomData,
                 }
             }
@@ -44,6 +60,7 @@ macro_rules! __worth_query_feature_runtime {
                 Self {
                     $($field: ::core::option::Option::None,)*
                     $($role,)*
+                    $($index: ::core::option::Option::None,)*
                     schema: ::std::marker::PhantomData,
                 }
             }
@@ -56,15 +73,28 @@ macro_rules! __worth_query_feature_runtime {
                 }
             )*
 
-            /// Refuses the first action still lacking a handler, with the same
-            /// denial installation would return, so a missing handler is
-            /// reported where the runtime is built.
+            $(
+                /// Supplies this index's provider, replacing any earlier one.
+                pub fn $index(mut self, provider: $Provider) -> Self {
+                    self.$index = ::core::option::Option::Some(provider);
+                    self
+                }
+            )*
+
+            /// Refuses the first action still lacking a handler or index still
+            /// lacking a provider, with the same denial installation would
+            /// return, so it is reported where the runtime is built.
             pub fn build(
                 self,
             ) -> ::core::result::Result<Self, $crate::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenial> {
                 $(if self.$field.is_none() {
                     return ::core::result::Result::Err(
                         $crate::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenial::missing_mutation_handler::<$Schema, $Binding>(),
+                    );
+                })*
+                $(if self.$index.is_none() {
+                    return ::core::result::Result::Err(
+                        $crate::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenial::missing_managed_index_provider::<$Schema, $Index>(),
                     );
                 })*
                 ::core::result::Result::Ok(self)
@@ -76,6 +106,7 @@ macro_rules! __worth_query_feature_runtime {
         where
             $(for<'__worth_handler> $Handler: ::core::default::Default,)*
             $(for<'__worth_handler> $crate::facade::application_contribution::WorthQueryFeaturePairConfiguration<$Schema, $Roles, $IH, $PH>: ::core::default::Default,)*
+            $(for<'__worth_handler> $Provider: ::core::default::Default,)*
             $($where)*
         {
             fn default() -> Self {
@@ -84,6 +115,7 @@ macro_rules! __worth_query_feature_runtime {
                     $(<$crate::facade::application_contribution::WorthQueryFeaturePairConfiguration<
                         $Schema, $Roles, $IH, $PH,
                     > as ::core::default::Default>::default(),)*
+                    $(<$Provider as ::core::default::Default>::default(),)*
                 )
             }
         }

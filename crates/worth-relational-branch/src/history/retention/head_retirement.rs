@@ -55,10 +55,6 @@ impl RelationalBranchRetentionBinding {
             .bind_current_head()
     }
 
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "Addresses serve live allocation lookup and custody; canonical order uses declared identity"
-    )]
     pub fn reserve_head_retirement_capacity(
         &self,
         identity: &RelationalBranchIdentity,
@@ -71,6 +67,29 @@ impl RelationalBranchRetentionBinding {
             .ok_or(RelationalRetentionAcquisitionDenial::OwnerUnavailable)?;
         let head = head_retention.reserve(&owner, identity)?;
         let branch_binding = head_retention.binding()?;
+        let (reservation, _) =
+            self.reserve_retired_root(owner, identity, root, branch_binding, Some(head))?;
+        Ok(RelationalHeadRetirementCapacity { reservation })
+    }
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Addresses serve live allocation lookup and custody; canonical order uses declared identity"
+    )]
+    fn reserve_retired_root(
+        &self,
+        owner: Arc<RelationalBranchRetentionOwnerInner>,
+        identity: &RelationalBranchIdentity,
+        root: &Arc<RelationalBranchRoot>,
+        mut branch_binding: RelationalBranchRetentionBinding,
+        head: Option<super::head_cell::CheckedHeadObligation>,
+    ) -> Result<
+        (
+            RelationalHeadRetirementReservation,
+            RelationalBranchRetentionBinding,
+        ),
+        RelationalRetentionAcquisitionDenial,
+    > {
         let root_key = Arc::as_ptr(root) as usize;
         let mut replaced_binding = None;
         let mut roots = owner.write_retired_roots();
@@ -82,10 +101,16 @@ impl RelationalBranchRetentionBinding {
                     .reservations
                     .acquire()
                     .map_err(|_| RelationalRetentionAcquisitionDenial::IdentityExhausted)?;
-                replaced_binding = entry
-                    .get_mut()
-                    .branch_bindings
-                    .insert(identity.branch_id().clone(), branch_binding);
+                let bindings = &mut entry.get_mut().branch_bindings;
+                if head.is_some() {
+                    replaced_binding =
+                        bindings.insert(identity.branch_id().clone(), branch_binding.clone());
+                } else {
+                    branch_binding = bindings
+                        .entry(identity.branch_id().clone())
+                        .or_insert(branch_binding)
+                        .clone();
+                }
                 entry.get().generation
             }
             Entry::Vacant(entry) => {
@@ -96,9 +121,10 @@ impl RelationalBranchRetentionBinding {
                     root: Arc::clone(root),
                     branch_bindings: std::collections::BTreeMap::from([(
                         identity.branch_id().clone(),
-                        branch_binding,
+                        branch_binding.clone(),
                     )]),
                     historical_binding: RelationalBranchRetentionBinding::new(&owner, None),
+                    recovered_bases: Default::default(),
                     reservations,
                     dirty: Default::default(),
                     retired: false,
@@ -115,17 +141,52 @@ impl RelationalBranchRetentionBinding {
                 .retired_root_locators
                 .register(root, root_key, generation);
         }
-        Ok(RelationalHeadRetirementCapacity {
-            reservation: RelationalHeadRetirementReservation {
+        Ok((
+            RelationalHeadRetirementReservation {
                 owner,
                 retention_binding: self.clone(),
-                head: Some(head),
+                head,
                 previous_root: Arc::clone(root),
                 root_key,
                 generation,
                 terminal: false,
             },
-        })
+            branch_binding,
+        ))
+    }
+}
+
+impl super::RelationalBranchRetentionOwner {
+    /// Retain an already-verified recovered component using the existing retired root inventory.
+    pub fn admit_recovered_retired_basis(
+        &self,
+        descriptor: crate::branch::basis::RelationalBranchBasisDescriptor,
+        identity: RelationalBranchIdentity,
+        root: Arc<RelationalBranchRoot>,
+    ) -> Result<
+        crate::branch::basis::AdmittedRelationalBranchBasis,
+        crate::branch::basis_denial::RelationalBranchBasisDenial,
+    > {
+        let binding = self.binding();
+        let (mut reservation, branch_binding) = binding
+            .reserve_retired_root(self.inner.clone(), &identity, &root, binding.clone(), None)
+            .map_err(crate::branch::basis_retention::map_retention_acquisition_denial)?;
+        let registry = reservation.recovered_bases();
+        if let Some(basis) = registry.readmit_retained(&descriptor) {
+            reservation.retire();
+            return Ok(basis);
+        }
+        let basis =
+            crate::branch::basis_admission::issue_admitted_relational_branch_basis_with_retention(
+                descriptor,
+                identity,
+                root,
+                None,
+                &branch_binding,
+            )?;
+        let basis = registry.register(basis)?;
+        reservation.retire();
+        Ok(basis)
     }
 }
 
@@ -150,6 +211,14 @@ impl TransferredHeadRetirement {
     }
 }
 impl RelationalHeadRetirementReservation {
+    fn recovered_bases(&self) -> crate::branch::basis_registry::RelationalBranchBasisRegistry {
+        // The reservation pins the entry until admission and its registry lease are installed.
+        self.owner.read_retired_roots()[&self.root_key]
+            .recovered_bases
+            .get_or_init(Default::default)
+            .clone()
+    }
+
     pub fn transfer_head(
         mut self,
         next_root: &Arc<RelationalBranchRoot>,
