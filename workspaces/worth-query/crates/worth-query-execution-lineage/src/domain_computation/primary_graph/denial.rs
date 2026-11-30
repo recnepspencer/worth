@@ -63,6 +63,12 @@ pub enum WorthQueryPrimaryGraphInstallationDenialKind {
     /// Two bootstrap rows write one value of a unique field; the subject
     /// names the field.
     DuplicateUniqueSeedValue,
+    /// One bootstrap seed writes an exclusive group twice; the subject names
+    /// the group.
+    ConflictingSeedCase,
+    /// A bootstrap seed wrote a case whose column references Store content,
+    /// which a seed cannot attach; the subject names the column.
+    SeedContentUnsupported,
     /// The bootstrap has no content.
     EmptyBootstrap,
     /// A schema member is not valid for installation.

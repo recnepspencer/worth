@@ -265,8 +265,9 @@ impl worth_query_host::InstallableProgram for SketchProgram {
     type Schema = SketchSchema;
 }
 
-/// The seeded sketches.
-pub const SKETCHES: [u64; 2] = [1, 2];
+/// The seeded sketches. The last already owns one unsolved element.
+pub const SKETCHES: [u64; 3] = [1, 2, SEEDED];
+pub const SEEDED: u64 = 3;
 
 fn identity() -> WorthQueryExternalPrincipalIdentity {
     WorthQueryExternalPrincipalIdentity::new(SketchIssuer, "owner").unwrap()
@@ -296,6 +297,19 @@ fn seed(
             .field(StampRow::COL.stamp, 0_u64),
         )?;
     }
+    let element = || WorthQueryApplicationEntityKey::new("element-a").unwrap();
+    graph.bind_entity(
+        WorthQueryApplicationEntitySeed::new(Element::reference(), element())
+            .field(ElementRow::COL.key, "a".to_owned())
+            .field(ElementRow::COL.degree, 1_u64)
+            .one_of(&Solve::Unsolved),
+    )?;
+    graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+        ElementOf::reference(),
+        "element-a-of",
+        element(),
+        WorthQueryApplicationEntityKey::new(format!("sketch-{SEEDED}")).unwrap(),
+    ))?;
     Ok(())
 }
 

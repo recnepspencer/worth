@@ -1,4 +1,5 @@
-//! The sketch program: one seeded dimension per kind, each with one note.
+//! The sketch program: one seeded dimension per kind, each with one note. Two
+//! are seeded as one-of values, the angle one column at a time.
 use std::time::Duration;
 
 use worth_query_decl::facade::application_program::*;
@@ -6,7 +7,7 @@ use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::{
     admission::authenticated_principal::*, application_installation::ApplicationBuildIdentity,
     domain::WorthQueryInstalledApplicationSchema, primary_graph::*,
-    worth_query_application_program, WorthQueryHomeConfig,
+    worth_query_application_program, WorthQueryDirectoryOpenDenial, WorthQueryHomeConfig,
 };
 use worth_query_host::Home;
 
@@ -30,6 +31,7 @@ worth_query_application_program! {
         query(ReadNoteBinding) { definition: ReadNoteQuery::definition(); };
         action set_kind(SetKindBinding, KindSet, KindHandler) as SetKindAction {};
         action keep_angle(SiblingKeptBinding, SiblingKept, KindHandler) as KeepAngleAction {};
+        action inspect_kind(InspectKindBinding, KindInspected, KindHandler) as InspectKindAction {};
         action edit_length(EditLengthBinding, LengthEdited, KindHandler) as EditLengthAction {};
         action retire_note(RetireNoteBinding, NoteRetired, NoteHandler) as RetireNoteAction {};
         action inspect_note(InspectNoteBinding, NoteInspected, NoteHandler) as InspectNoteAction {};
@@ -54,6 +56,7 @@ impl worth_query_host::InstallableProgram for SketchProgram {
 /// Seeded dimensions: their id is also their only note's id.
 pub const LENGTH: u64 = 1;
 pub const ANGLE: u64 = 2;
+pub const FREE: u64 = 3;
 
 fn identity() -> WorthQueryExternalPrincipalIdentity {
     WorthQueryExternalPrincipalIdentity::new(SketchIssuer, "owner").unwrap()
@@ -77,26 +80,27 @@ fn seed(
         identity(),
         WorthQueryPrincipalMappingStatus::Enabled,
     )?;
-    for id in [LENGTH, ANGLE] {
+    for id in [LENGTH, ANGLE, FREE] {
         let dimension = WorthQueryApplicationEntitySeed::new(
             Dimension::reference(),
             entity_key("dimension", id),
         )
         .field(DimensionRow::COL.id, id);
-        graph.bind_entity(if id == LENGTH {
-            dimension
-                .field(kind_cases::LengthRow::COL.value, 40)
-                .field(kind_cases::LengthRow::COL.label, "mm".to_owned())
-        } else {
-            dimension.field(kind_cases::AngleRow::COL.degrees, 90)
+        graph.bind_entity(match id {
+            LENGTH => dimension.one_of(&Kind::Length {
+                value: 40,
+                label: "mm".to_owned(),
+            }),
+            ANGLE => dimension.field(kind_cases::AngleRow::COL.degrees, 90),
+            _ => dimension.one_of(&Kind::Free),
         })?;
         let note = WorthQueryApplicationEntitySeed::new(Note::reference(), entity_key("note", id))
             .field(NoteRow::COL.id, id)
             .field(RemarkRow::COL.text, "check".to_owned());
-        graph.bind_entity(if id == LENGTH {
-            note
-        } else {
-            note.field(drawn_style::BoldRow::COL.weight, 7)
+        graph.bind_entity(match id {
+            LENGTH => note,
+            ANGLE => note.field(drawn_style::BoldRow::COL.weight, 7),
+            _ => note.one_of(&Style::Plain),
         })?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             DimensionNotes::reference(),
@@ -108,20 +112,49 @@ fn seed(
     Ok(())
 }
 
-pub fn open(clock: &WorthQueryAdmissionClock) -> Home<SketchProgram> {
+type Graph = WorthQueryPrimaryGraphBootstrap<SketchSchema>;
+type Seeded = Result<(), WorthQueryPrimaryGraphInstallationDenial>;
+
+/// The court's initial state, then whatever `more` adds to it.
+fn config<'a>(
+    clock: &WorthQueryAdmissionClock,
+    more: impl FnOnce(&mut Graph) -> Seeded + 'a,
+) -> WorthQueryHomeConfig<'a, SketchSchema, SketchProgram> {
     let build = ApplicationBuildIdentity::parse("0e0f0e0f-0e0f-4e0f-8e0f-0e0f0e0f0e0f").unwrap();
     let runtime = SketchRuntime::new(
+        KindHandler,
         KindHandler,
         KindHandler,
         KindHandler,
         NoteHandler,
         NoteHandler,
     );
-    let config = WorthQueryHomeConfig::new(build, (runtime,))
+    WorthQueryHomeConfig::new(build, (runtime,))
         .with_clock(clock.clone())
-        .with_initial_state(|_, graph, installed| seed(graph, installed));
-    Home::<SketchProgram>::open_memory(config)
-        .unwrap_or_else(|denial| panic!("sketch Home opens: {denial}"))
+        .with_initial_state(|_, graph, installed| {
+            seed(graph, installed)?;
+            more(graph)
+        })
+}
+
+/// Opens a Memory Home, or opens or reopens a Directory Home at `path`.
+pub fn open(
+    clock: &WorthQueryAdmissionClock,
+    path: Option<&std::path::Path>,
+) -> Home<SketchProgram> {
+    let config = config(clock, |_| Ok(()));
+    match path {
+        Some(path) => Home::<SketchProgram>::open_directory(path, config),
+        None => Home::<SketchProgram>::open_memory(config),
+    }
+    .unwrap_or_else(|denial| panic!("sketch Home opens: {denial}"))
+}
+
+/// Opens a Memory Home over the court's initial state and `more`.
+pub fn open_seeded(
+    more: impl FnOnce(&mut Graph) -> Seeded,
+) -> Result<Home<SketchProgram>, WorthQueryDirectoryOpenDenial<SketchSchema, SketchProgram>> {
+    Home::<SketchProgram>::open_memory(config(&WorthQueryAdmissionClock::system(), more))
 }
 
 pub fn local_owner() -> WorthQueryLocalProcessPrincipal {

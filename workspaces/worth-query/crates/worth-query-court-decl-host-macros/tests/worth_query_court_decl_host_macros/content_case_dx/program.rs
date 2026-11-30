@@ -83,9 +83,14 @@ fn seed(
     Ok(())
 }
 
-fn config(
+/// A Home's configuration over the seeded drawing and whatever `more` adds.
+pub fn config<'a>(
     clock: &WorthQueryAdmissionClock,
-) -> WorthQueryHomeConfig<'static, SketchSchema, SketchProgram> {
+    more: impl FnOnce(
+            &mut WorthQueryPrimaryGraphBootstrap<SketchSchema>,
+        ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial>
+        + 'a,
+) -> WorthQueryHomeConfig<'a, SketchSchema, SketchProgram> {
     let build = ApplicationBuildIdentity::parse("c0c0c0c0-0e0f-4e0f-8e0f-0e0f0e0f0e0f").unwrap();
     let runtime = SketchRuntime::new(
         SketchHandler,
@@ -97,7 +102,10 @@ fn config(
     );
     WorthQueryHomeConfig::new(build, (runtime,))
         .with_clock(clock.clone())
-        .with_initial_state(|_, graph, installed| seed(graph, installed))
+        .with_initial_state(|_, graph, installed| {
+            seed(graph, installed)?;
+            more(graph)
+        })
 }
 
 /// Opens a Memory Home, or opens or reopens a Directory Home at `path`.
@@ -105,9 +113,10 @@ pub fn open(
     clock: &WorthQueryAdmissionClock,
     path: Option<&std::path::Path>,
 ) -> Home<SketchProgram> {
+    let config = config(clock, |_| Ok(()));
     match path {
-        Some(path) => Home::<SketchProgram>::open_directory(path, config(clock)),
-        None => Home::<SketchProgram>::open_memory(config(clock)),
+        Some(path) => Home::<SketchProgram>::open_directory(path, config),
+        None => Home::<SketchProgram>::open_memory(config),
     }
     .unwrap_or_else(|denial| panic!("sketch Home opens: {denial:?}"))
 }

@@ -1802,7 +1802,11 @@ also names `::worth_query_host`.
   holding each case's `<Case>Row` and `<Case>Aspect`, and implements
   `WorthQueryOneOfValue<F, E>`. `view.write_one_of(&target, &value, work)`
   replaces the active case atomically; `writes_one_of: [Group]` declares that
-  write and the removal of every sibling case. A `WorthQueryEdit` on a case row
+  write and the removal of every sibling case. Initial state stores the same
+  value with `WorthQueryApplicationEntitySeed::one_of(&value)`: the case's
+  columns, or the presence a field-less case is stored as. Seeding one group
+  twice refuses `ConflictingSeedCase`, and a case that references Store content
+  refuses `SeedContentUnsupported`. A `WorthQueryEdit` on a case row
   refuses with `FragmentDenial::MissingAspect` unless the entity holds that
   case.
 - `WorthQueryProjection` on a result row declares a `<row>_slots` module of

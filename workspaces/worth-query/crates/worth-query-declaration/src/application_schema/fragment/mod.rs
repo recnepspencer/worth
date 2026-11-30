@@ -7,6 +7,7 @@ mod column_identity;
 mod column_posture;
 mod declaration;
 mod declared_member;
+mod encoded_record;
 mod entity_edit;
 mod extension;
 mod field_encode_refusal;
@@ -49,6 +50,8 @@ pub use declaration::{
     Fragment, NoBindings, Registration, Relation,
 };
 pub use declared_member::{declared_aspect, DeclaredAspect, DeclaredOneOf};
+#[doc(hidden)]
+pub use encoded_record::EncodedRecord;
 pub use entity_edit::{EntityEdit, FieldEdit};
 pub use extension::Extend;
 #[doc(hidden)]

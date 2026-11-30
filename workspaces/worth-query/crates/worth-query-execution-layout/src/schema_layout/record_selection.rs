@@ -39,6 +39,24 @@ impl WorthQueryPrimaryGraphLayout {
         })
     }
 
+    pub fn fragment_selection(
+        &self,
+        name: &str,
+        select: fn(
+            &worth_query_declaration::facade::application_schema::fragment::FragmentCatalog,
+        ) -> Option<
+            &worth_query_declaration::facade::application_schema::fragment::FragmentDefinition,
+        >,
+    ) -> Result<
+        &worth_query_declaration::facade::application_schema::fragment::FragmentDefinition,
+        WorthQueryUndeclaredRecordSelection,
+    > {
+        select(self.value_bindings.fragments()).ok_or_else(|| WorthQueryUndeclaredRecordSelection {
+            subject: name.to_owned(),
+            cause: None,
+        })
+    }
+
     pub fn record_selection<Field: RecordSelection>(
         &self,
         field: Field,

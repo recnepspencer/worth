@@ -1,5 +1,5 @@
-//! An inline exclusive enum writes, edits and projects as one value, and a
-//! fragment view removes, unlinks and deletes under installed access.
+//! An inline exclusive enum seeds, writes, edits and projects as one value, and
+//! a fragment view removes, unlinks and deletes under installed access.
 mod corrupt_court;
 mod kind;
 mod kind_court;
@@ -7,8 +7,11 @@ mod note;
 mod note_court;
 mod program;
 mod schema;
+mod seed_court;
+mod seed_refusal_court;
 
 use program::SketchProgram;
+use std::path::PathBuf;
 use worth_query_host::{
     facade::{
         admission::authenticated_principal::WorthQueryAdmissionClock,
@@ -17,7 +20,7 @@ use worth_query_host::{
             FragmentDenial, HandlerExecutionDenial, HandlerFailure, MutationHandlerExecutionDenial,
             WorthQueryApplicationAttemptDenial, WorthQueryOperationBodyDenial,
         },
-        WorthQuerySessionRunDenial,
+        WorthQueryHomeCloseOptions, WorthQuerySessionRunDenial,
     },
     Home, Session,
 };
@@ -29,16 +32,52 @@ fn execution(cause: impl std::error::Error + Send + Sync + 'static) -> Failure {
     HandlerFailure::Execution(HandlerExecutionDenial::new(cause))
 }
 
+/// Where a Home keeps its commits.
+#[derive(Clone, Copy, Debug)]
+enum Store {
+    Memory,
+    Directory,
+}
+
 struct Sketch {
     home: Home<SketchProgram>,
     clock: WorthQueryAdmissionClock,
+    path: Option<PathBuf>,
 }
 
 impl Sketch {
     fn open() -> Self {
+        Self::open_in(Store::Memory, "memory")
+    }
+
+    fn open_in(store: Store, label: &str) -> Self {
         let clock = WorthQueryAdmissionClock::system();
-        let home = program::open(&clock);
-        Self { home, clock }
+        let path = matches!(store, Store::Directory).then(|| {
+            let mut path =
+                PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("exclusive-case-{label}"));
+            path.set_extension(std::process::id().to_string());
+            let _ = std::fs::remove_dir_all(&path);
+            path
+        });
+        let home = program::open(&clock, path.as_deref());
+        Self { home, clock, path }
+    }
+
+    /// A Directory Home closes and reopens over its files; Memory stays open.
+    fn reopen(self) -> Self {
+        let Some(path) = self.path else {
+            return self;
+        };
+        self.home
+            .close_with(WorthQueryHomeCloseOptions::DEFAULT)
+            .unwrap_or_else(|_| panic!("the sketch Home closes"))
+            .reclaim();
+        let home = program::open(&self.clock, Some(&path));
+        Self {
+            home,
+            clock: self.clock,
+            path: Some(path),
+        }
     }
 
     fn session(&self) -> Session<'_, SketchProgram> {
