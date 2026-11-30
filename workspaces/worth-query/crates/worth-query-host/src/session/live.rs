@@ -3,6 +3,11 @@
 use super::WorthQueryHostSession;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 
+mod clock;
+mod observation;
+pub use clock::{SessionLiveCause, SessionLiveClock, SessionLiveClockDenial};
+pub use observation::SessionLiveObservation;
+
 pub struct SessionLive<'call, 'home, Schema: ApplicationSchema, Program> {
     pub(super) session: &'call WorthQueryHostSession<'home, Schema, Program>,
 }

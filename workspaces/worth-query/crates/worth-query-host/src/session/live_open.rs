@@ -10,14 +10,17 @@ use worth_query_declaration::facade::{
 use worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase;
 use worth_query_execution::facade::primary_graph::{
     BackpressurePosture, BridgeLiveSubscriptionOptions, BridgeLiveSubscriptionWake,
-    DeliveryCoalescing, WorthQueryApplicationProjection,
+    DeliveryCoalescing, ObservationPolicy, WorthQueryApplicationProjection,
 };
 use worth_query_publication::facade::application_entry::{
     WorthQueryApplicationLiveLimits, WorthQueryApplicationLiveOpenRequestDenial,
     WorthQueryApplicationQueryRequest, WorthQueryApplicationWholeResultLiveSubscription,
 };
 
-use super::{QueryBinding, QueryMarker, QueryRow, SessionLive, WorthQueryHostSession, WorthQueryTypedLiveSubscription};
+use super::{
+    QueryBinding, QueryMarker, QueryRow, SessionLive, WorthQueryHostSession,
+    WorthQueryTypedLiveSubscription,
+};
 
 impl<'home, Schema, Program> WorthQueryHostSession<'home, Schema, Program>
 where
@@ -84,6 +87,7 @@ where
     pub(super) fn open_whole_result<Intent>(
         &self,
         intent: Intent,
+        observation: ObservationPolicy,
     ) -> Result<
         WorthQueryApplicationWholeResultLiveSubscription<'home, Schema, Intent>,
         WorthQueryApplicationLiveOpenRequestDenial,
@@ -98,7 +102,7 @@ where
         QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
 {
         self.open_live_query(intent, |query, phase, limits| {
-            query.subscribe_whole_result_in_advancement(phase, limits)
+            query.subscribe_whole_result_in_advancement(phase, limits.with_observation(observation))
         })
     }
 
@@ -169,7 +173,6 @@ impl<'home, Schema: ApplicationSchema, Program> SessionLive<'_, 'home, Schema, P
             >,
         QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
 {
-        self.session.open_whole_result(intent)
-            .map(WorthQueryTypedLiveSubscription::from_opened)
+        self.observe(ObservationPolicy::default()).subscribe(intent)
     }
 }

@@ -8,6 +8,7 @@ pub fn collect(census: &mut crate::inline_type_sizes::Census) {
         owner.field::<NonZeroUsize>("buffer_capacity");
         owner.field::<BridgeLiveSubscriptionOptions>("options");
         owner.field::<Option<Arc<BridgeLiveSubscriptionWake>>>("wake");
+        owner.field::<ObservationPolicy>("observation");
         owner.field::<NonZeroUsize>("maximum_materialized_record_count");
     }
 }

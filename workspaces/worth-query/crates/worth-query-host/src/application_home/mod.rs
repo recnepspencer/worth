@@ -24,6 +24,7 @@ mod runtime;
 pub(super) mod storage;
 mod streams;
 pub use streams::HomeStreams;
+mod session_access;
 mod transition;
 mod workflow;
 mod world_management;
@@ -65,6 +66,7 @@ pub use retirement::{
 };
 pub(crate) use runtime::HomeInner;
 pub use runtime::{WorthQueryApplicationHome, WorthQueryHomeOpenDisposition};
+pub use session_access::HomeWorldAccessDenial;
 pub use transition::{
     NoHomeProgramTransition, WorthQueryApplicationHomeTransitionRequired,
     WorthQueryHomePredecessorRefusal, WorthQueryHomeProgramTransition,

@@ -19,10 +19,10 @@ use super::super::program::{
 use super::super::queries::ReadTaskDetails;
 use super::super::schema::DaymarkSchema;
 
-pub(super) type DaymarkHome = Home<DaymarkProgram>;
-pub(super) type Owned = WorthQueryOwnedSession<DaymarkSchema, DaymarkProgram>;
+pub(in super::super) type DaymarkHome = Home<DaymarkProgram>;
+pub(in super::super) type Owned = WorthQueryOwnedSession<DaymarkSchema, DaymarkProgram>;
 
-pub(super) fn config(
+pub(in super::super) fn config(
     clock: &WorthQueryAdmissionClock,
 ) -> HomeConfig<'static, DaymarkSchema, DaymarkProgram> {
     HomeConfig::new(build_id(), (DaymarkRuntime::new(),))
@@ -30,7 +30,10 @@ pub(super) fn config(
         .with_initial_state(|_, graph, installed| seed(graph, installed))
 }
 
-pub(super) fn open(directory: Option<&Path>, clock: &WorthQueryAdmissionClock) -> DaymarkHome {
+pub(in super::super) fn open(
+    directory: Option<&Path>,
+    clock: &WorthQueryAdmissionClock,
+) -> DaymarkHome {
     let config = config(clock);
     match directory {
         Some(path) => Home::open_directory(path, config),
@@ -39,11 +42,11 @@ pub(super) fn open(directory: Option<&Path>, clock: &WorthQueryAdmissionClock) -
     .expect("the Daymark Home opens")
 }
 
-pub(super) fn owned(home: &DaymarkHome, clock: &WorthQueryAdmissionClock) -> Owned {
+pub(in super::super) fn owned(home: &DaymarkHome, clock: &WorthQueryAdmissionClock) -> Owned {
     borrowed(home, clock).into_owned()
 }
 
-pub(super) fn borrowed<'home>(
+pub(in super::super) fn borrowed<'home>(
     home: &'home DaymarkHome,
     clock: &WorthQueryAdmissionClock,
 ) -> Session<'home, DaymarkProgram> {
@@ -58,7 +61,7 @@ pub(super) fn borrowed<'home>(
         .expect("the local process authenticates")
 }
 
-pub(super) fn set(task: u64, state: &str) -> SetTaskState {
+pub(in super::super) fn set(task: u64, state: &str) -> SetTaskState {
     SetTaskState {
         task,
         state: state.to_owned(),
@@ -66,7 +69,7 @@ pub(super) fn set(task: u64, state: &str) -> SetTaskState {
 }
 
 /// The state of `task` at the session's current workspace head.
-pub(super) fn task_state(session: &Owned, task: u64) -> String {
+pub(in super::super) fn task_state(session: &Owned, task: u64) -> String {
     session
         .try_with_session(|call| call.query(ReadTaskDetails { task }))
         .expect("the workspace head reads")[0]
@@ -75,7 +78,7 @@ pub(super) fn task_state(session: &Owned, task: u64) -> String {
 }
 
 /// One modal edit: fork, run, adopt. Returns the new workspace head.
-pub(super) fn edit(session: &Owned, task: u64, state: &str) -> WorkspaceHeadReceipt {
+pub(in super::super) fn edit(session: &Owned, task: u64, state: &str) -> WorkspaceHeadReceipt {
     let gesture = session.begin_gesture("edit").expect("the gesture forks");
     gesture
         .run(set(task, state))
@@ -85,7 +88,7 @@ pub(super) fn edit(session: &Owned, task: u64, state: &str) -> WorkspaceHeadRece
         .unwrap_or_else(|(_, denial)| panic!("the gesture adopts: {denial:?}"))
 }
 
-pub(super) fn retire(home: DaymarkHome) {
+pub(in super::super) fn retire(home: DaymarkHome) {
     home.retire(DEFAULT_HOST_EXECUTION_POLICY)
         .unwrap_or_else(|refused| panic!("the Home retires: {:?}", refused.cause()));
 }

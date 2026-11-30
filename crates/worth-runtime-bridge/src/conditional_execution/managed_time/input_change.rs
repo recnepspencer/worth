@@ -100,6 +100,7 @@ impl BridgeConditionalExecutionView<'_> {
 
     /// Carry live deadlines to the fresh evaluation lane for a successor
     /// snapshot. Only the same durable intent revision can inherit its event.
+    /// Signal subscriptions of the predecessor follow the successor.
     /// The caller supplies promoted wakes that still await application re-entry.
     pub fn inherit_managed_input_changes<'wake>(
         &self,
@@ -146,7 +147,9 @@ impl BridgeConditionalExecutionView<'_> {
                 to.inherit_input_changes(&from, &unsettled, control)
             })
             .map_err(BridgeManagedTemporalDenial::execution_denied)?;
-        result
+        result?;
+        predecessor.lease.hand_observations_to(&successor.lease);
+        Ok(())
     }
 
     pub fn managed_clock_has_event_driven_wakes(

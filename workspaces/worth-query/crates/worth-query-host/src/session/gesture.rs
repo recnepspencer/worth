@@ -18,17 +18,22 @@ use worth_query_execution::facade::product::{
     WorthQueryProductBranchReadIdentity, WorthQueryWorkspaceBranchName,
 };
 
+use super::owned_session::OwnedRuntime;
 use super::workspace::SessionWorkspaceDenial;
 use super::{
     SessionHome, SessionSettings, WorthQueryAutoIdempotencyKey, WorthQueryHostSession,
     WorthQueryOwnedSession, WorthQuerySessionCommit, WorthQuerySessionRunDenial,
 };
+use crate::application_home::owned_holds::OwnedRuntimeHolds;
 use crate::application_home::{
     fresh_preview_scope, with_default_preview_deadline, DetachedPreviewFork, HomeInner,
     WorthQueryApplicationHome, WorthQueryPreviewAdoptDenial, WorthQueryPreviewDiscardDenial,
     WorthQueryPreviewForkDenial,
 };
 use worth_runtime_world::facade::CompositeCommitIdentity;
+
+mod preview;
+pub use preview::OwnedPreviewSubscription;
 
 type MutationResult<Schema, Intent> =
     <<Intent as ApplicationMutationIntent<Schema>>::Binding as ApplicationMutationBinding<
@@ -47,6 +52,10 @@ pub struct OwnedWorkspaceGesture<Schema: ApplicationSchema, Program> {
     preview: Option<DetachedPreviewFork<Schema>>,
     parent: WorthQueryProductBranch,
     settings: SessionSettings<Schema>,
+    /// The Home attachment of the session that began this gesture.
+    custody: Arc<OwnedRuntime<Schema, Program>>,
+    /// Live previews of the fork, released as it settles.
+    previews: OwnedRuntimeHolds,
 }
 
 /// The serving branch and exact commit at gesture adoption or conflict observation.
@@ -121,6 +130,8 @@ where
             preview: Some(preview),
             parent,
             settings,
+            custody: Arc::clone(self.custody()),
+            previews: OwnedRuntimeHolds::default(),
         })
     }
 }
@@ -174,7 +185,8 @@ where
 
     /// Adopt the fork as the workspace head if the parent head is still the
     /// fork base. Returns the exact adopted commit and attempts to close the
-    /// superseded branch. A close refusal leaves the adoption committed.
+    /// superseded branch. A close refusal leaves the adoption committed. A
+    /// refused adoption leaves the fork's live previews open.
     pub fn adopt(mut self) -> Result<WorkspaceHeadReceipt, (Self, WorkspaceGestureAdoptDenial)> {
         use WorkspaceGestureAdoptDenial as Denial;
         let home = WorthQueryApplicationHome::lend(Arc::clone(&self.home));
@@ -209,7 +221,8 @@ where
         Err((self, Denial::Adoption(denial)))
     }
 
-    /// Discard the fork in O(1); the parent branch is untouched.
+    /// Discard the fork in O(1); the parent branch is untouched. Its live
+    /// previews are released even when the discard is refused.
     pub fn cancel(
         mut self,
     ) -> Result<WorthQueryProductBranchCloseReceipt, (Self, WorthQueryPreviewDiscardDenial)> {
@@ -222,6 +235,7 @@ where
                 return Err((self, WorthQueryPreviewDiscardDenial::ForeignHome));
             }
         };
+        self.previews.release_all();
         let discarded = preview.discard(&home).map_err(|failure| {
             let (preview, denial) = failure.into_parts();
             (preview.detach(), denial)
@@ -268,6 +282,7 @@ impl<Schema: ApplicationSchema, Program> Drop for OwnedWorkspaceGesture<Schema, 
     /// An unsettled gesture discards its fork; a fork that cannot be discarded
     /// now is retired when the Home next reopens.
     fn drop(&mut self) {
+        self.previews.release_all();
         if let Some(preview) = self.preview.take() {
             let home = WorthQueryApplicationHome::lend(Arc::clone(&self.home));
             if let Ok(preview) = preview.resume(&home) {

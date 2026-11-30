@@ -24,7 +24,9 @@ use crate::application_home::{
 };
 use crate::facade::storage::HomeStorage;
 
+mod checkpoint;
 mod close;
+mod observation;
 mod workflow;
 
 pub use workflow::HomeWorkflowBindingRefused;

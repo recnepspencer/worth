@@ -1,7 +1,7 @@
 //! Policy-controlled observations from the installed clock's settled Signal slots.
 use std::collections::BTreeMap;
 use std::mem::size_of;
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest, WorkCeilingDenial};
 use worth_signal::facade::ObservationPolicy;
@@ -38,13 +38,13 @@ pub(super) struct ClockObservations(Mutex<BTreeMap<usize, Weak<ObservationWindow
 struct ObservationWindow {
     policy: ObservationPolicy,
     window: BridgeLivePublicationWindow<BridgeConditionalCausalObservation>,
+    source: Mutex<Weak<BridgeManagedClockLease>>,
     _backing: Option<ExecutionMemoryReservation>,
 }
 
 pub struct BridgeManagedSignalSubscription {
     cursor: BridgeLiveSubscriptionConsumer<Event>,
     observation: Arc<ObservationWindow>,
-    source: Weak<BridgeManagedClockLease>,
 }
 
 impl BridgeManagedClockBinding {
@@ -75,6 +75,7 @@ impl BridgeManagedClockBinding {
         let observation = Arc::new(ObservationWindow {
             policy: options.observation,
             window,
+            source: Mutex::new(Arc::downgrade(&self.lease)),
             _backing: backing,
         });
         let mut windows = self
@@ -93,7 +94,6 @@ impl BridgeManagedClockBinding {
         Ok(BridgeManagedSignalSubscription {
             cursor,
             observation,
-            source: Arc::downgrade(&self.lease),
         })
     }
 }
@@ -125,13 +125,19 @@ impl BridgeManagedSignalSubscription {
     }
 
     fn is_live(&self) -> bool {
-        self.source.upgrade().is_some_and(|source| source.is_live()) && !self.cursor.is_closed()
+        self.observation
+            .source()
+            .upgrade()
+            .is_some_and(|source| source.is_live())
+            && !self.cursor.is_closed()
     }
 }
 
 impl Drop for BridgeManagedSignalSubscription {
     fn drop(&mut self) {
-        if let Some(source) = self.source.upgrade() {
+        // Held while removing, so a concurrent handover settles on one clock.
+        let source = self.observation.source();
+        if let Some(source) = source.upgrade() {
             source
                 .observations
                 .0
@@ -139,6 +145,12 @@ impl Drop for BridgeManagedSignalSubscription {
                 .unwrap_or_else(PoisonError::into_inner)
                 .remove(&(Arc::as_ptr(&self.observation) as usize));
         }
+    }
+}
+
+impl ObservationWindow {
+    fn source(&self) -> MutexGuard<'_, Weak<BridgeManagedClockLease>> {
+        self.source.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -204,6 +216,31 @@ impl SignalObservationDispatch {
 }
 
 impl BridgeManagedClockLease {
+    /// Hand every subscription of this clock to `successor`, which carries the
+    /// same definition on. Closing this clock afterwards leaves them open.
+    pub(super) fn hand_observations_to(&self, successor: &Arc<Self>) {
+        let windows = std::mem::take(
+            &mut *self
+                .observations
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+        for (key, window) in windows {
+            let Some(observation) = window.upgrade() else {
+                continue;
+            };
+            let mut source = observation.source();
+            successor
+                .observations
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(key, window);
+            *source = Arc::downgrade(successor);
+        }
+    }
+
     pub(in crate::conditional_execution) fn prepare_signal_observation(
         &self,
         execution: &ExecutionRequest<'_, '_>,

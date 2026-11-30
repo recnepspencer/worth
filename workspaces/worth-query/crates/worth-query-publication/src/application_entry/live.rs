@@ -41,7 +41,8 @@ use std::sync::Arc;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution::facade::primary_graph::{
     BackpressurePosture, BridgeLiveResumeBasis, BridgeLiveSubscriptionOptions,
-    BridgeLiveSubscriptionWake, DeliveryCoalescing, WorthQueryApplicationLiveControls,
+    BridgeLiveSubscriptionWake, DeliveryCoalescing, ObservationPolicy,
+    WorthQueryApplicationLiveControls,
 };
 
 /// Bounds for a live query subscription: its buffer capacity, maximum results and maximum
@@ -51,6 +52,7 @@ pub struct WorthQueryApplicationLiveLimits {
     pub(super) maximum_results: usize,
     delivery: BridgeLiveSubscriptionOptions,
     wake: Option<Arc<BridgeLiveSubscriptionWake>>,
+    observation: Option<ObservationPolicy>,
 }
 
 impl WorthQueryApplicationLiveLimits {
@@ -63,6 +65,7 @@ impl WorthQueryApplicationLiveLimits {
                 backpressure: BackpressurePosture::DropOldest,
             },
             wake: None,
+            observation: None,
         }
     }
 
@@ -83,12 +86,20 @@ impl WorthQueryApplicationLiveLimits {
         self
     }
 
+    /// Selects which commits a whole-result subscription delivers, by default
+    /// only those that change an observed fact.
+    pub const fn with_observation(mut self, observation: ObservationPolicy) -> Self {
+        self.observation = Some(observation);
+        self
+    }
+
     pub fn from_controls(controls: &WorthQueryApplicationLiveControls) -> Self {
         Self {
             buffer_capacity: controls.buffer_capacity(),
             maximum_results: controls.maximum_materialized_record_count().get(),
             delivery: controls.delivery_options(),
             wake: controls.wake().cloned(),
+            observation: Some(controls.observation()),
         }
     }
 
@@ -104,7 +115,8 @@ impl WorthQueryApplicationLiveLimits {
         .and_then(|controls| {
             controls.with_delivery(self.delivery.coalescing, self.delivery.backpressure)
         })
-        .map_err(WorthQueryApplicationLiveOpenRequestDenial::Controls)?;
+        .map_err(WorthQueryApplicationLiveOpenRequestDenial::Controls)?
+        .with_observation(self.observation.unwrap_or_default());
         Ok(match &self.wake {
             Some(wake) => controls.with_wake(wake.clone()),
             None => controls,

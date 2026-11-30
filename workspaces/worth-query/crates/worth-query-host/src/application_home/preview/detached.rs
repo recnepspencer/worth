@@ -2,13 +2,17 @@
 use std::sync::OnceLock;
 
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
+use worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_execution::facade::product::{
     WorthQueryDetachedExpectedProductBranch, WorthQueryProductBranch,
     WorthQueryProductBranchReadIdentity,
 };
 use worth_runtime_bridge::facade::BridgePreviewSessionHandle;
 
-use super::{PreviewMode, WorthQueryApplicationHome, WorthQueryPreviewFork};
+use super::{
+    bind_bridge_handle, PreviewMode, WorthQueryApplicationHome, WorthQueryPreviewFork,
+    WorthQueryPreviewForkDenial,
+};
 
 /// A preview whose owner holds the Home itself across calls. It resumes only
 /// on the Home that created it.
@@ -38,6 +42,14 @@ impl<'home, Schema: ApplicationSchema> WorthQueryPreviewFork<'home, Schema> {
 impl<Schema: ApplicationSchema> DetachedPreviewFork<Schema> {
     pub(crate) fn branch(&self) -> WorthQueryProductBranch {
         self.expected.branch()
+    }
+
+    /// [`WorthQueryPreviewFork::bridge_handle_on`] for a held fork.
+    pub(crate) fn bridge_handle_on(
+        &self,
+        graph: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    ) -> Result<&BridgePreviewSessionHandle, WorthQueryPreviewForkDenial> {
+        bind_bridge_handle(&self.handle, graph, self.branch(), &self.label)
     }
 
     pub(crate) fn expected_source(&self) -> &WorthQueryProductBranchReadIdentity {

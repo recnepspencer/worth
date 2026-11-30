@@ -6,7 +6,7 @@
 //! computes on what it owns.
 
 use super::super::application_attempt::retained_decision_facts::StorageControl;
-use super::super::application_contribution::execution_denial::managed_advancement_denial;
+use super::super::application_contribution::computation::unplaced::run_unplaced_computation;
 use super::super::invariant_projection::locked_reader::NativeReadAccess;
 use super::super::invariant_projection::operation_reader::admitted::{self, SourceAccess};
 use super::super::invariant_projection::read_basis::{
@@ -26,13 +26,11 @@ use crate::basis::WorthQueryProductBranchLease;
 use crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime;
 use crate::domain_computation::primary_graph::{
     WorthQueryAdvancementPhase, WorthQueryInvariantEntityIdentity,
-    WorthQueryManagedComputationCheckpoint, WorthQueryManagedComputationDenial,
-    WorthQueryOperationProjectionDenial,
+    WorthQueryManagedComputationDenial, WorthQueryOperationProjectionDenial,
 };
 use crate::ports::TypedAdmittedOperationPort;
 use serde::Serialize;
 use std::any::Any;
-use std::cell::RefCell;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 use worth_execution::{ExecutionAllocationPolicy, ExecutionRequest, WorkLedgerEvent};
@@ -170,8 +168,12 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
         } = observed;
         let observation = observation.map_err(Denial::Observation)?;
         execution.record_work(WorkLedgerEvent::ReadingComputed, R::IDENTITY);
-        let value =
-            Arc::new(compute(phase, runtime, reading, observation).map_err(Denial::Computation)?);
+        let value = Arc::new(
+            run_unplaced_computation(phase, runtime, |checkpoint| {
+                reading.compute(observation, checkpoint)
+            })
+            .map_err(Denial::Computation)?,
+        );
         if let (Some((memo, key)), Some(footprint)) = (key, footprint) {
             memo.insert(
                 key,
@@ -284,42 +286,6 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
             basis: basis.observation().commit_id(),
         })
     }
-}
-
-/// Compute on owned data, with no snapshot, loan or admission held.
-fn compute<Schema, R>(
-    phase: &WorthQueryAdvancementPhase<'_>,
-    runtime: &WorthQueryProductRuntime,
-    reading: &R,
-    observation: R::Observation,
-) -> Result<R::Value, WorthQueryManagedComputationDenial<R::Stopped>>
-where
-    Schema: ApplicationSchema,
-    R: WorthQueryReading<Schema>,
-{
-    let request = phase
-        .execution_for(runtime)
-        .map_err(|cause| managed_advancement_denial(cause.into()))?;
-    request
-        .decision_stage(|context| {
-            let context = RefCell::new(context);
-            let mut charge = |units| context.borrow_mut().checkpoint(units);
-            let mut poll = || context.borrow_mut().poll();
-            let mut checkpoint = WorthQueryManagedComputationCheckpoint {
-                charge: request.has_accounting().then_some(&mut charge),
-                poll: &mut poll,
-                refused: None,
-                native: None,
-            };
-            checkpoint.poll()?;
-            let value = catch_unwind(AssertUnwindSafe(|| {
-                reading.compute(observation, &mut checkpoint)
-            }))
-            .map_err(|_| WorthQueryManagedComputationDenial::Panicked)??;
-            checkpoint.poll()?;
-            Ok(value)
-        })
-        .map_err(|cause| managed_advancement_denial(cause.into()))?
 }
 
 fn foreign_phase(operation: &str) -> WorthQueryOperationProjectionDenial {

@@ -34,9 +34,9 @@ where
     Intent: ApplicationQueryIntent<Schema>,
     QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
 {
-    liveness: worth_runtime_bridge::facade::BridgePreviewSessionLivenessObserver,
-    branch: worth_query_execution::facade::product::WorthQueryProductBranch,
-    subscription: Option<WorthQueryTypedLiveSubscription<'home, Schema, Intent>>,
+    pub(super) liveness: worth_runtime_bridge::facade::BridgePreviewSessionLivenessObserver,
+    pub(super) branch: worth_query_execution::facade::product::WorthQueryProductBranch,
+    pub(super) subscription: Option<WorthQueryTypedLiveSubscription<'home, Schema, Intent>>,
 }
 
 impl<'home, Schema, Intent> WorthQueryPreviewSubscription<'home, Schema, Intent>
@@ -75,6 +75,13 @@ where
         } else {
             None
         })
+    }
+
+    /// Whether an owner already released the live subscription.
+    pub(super) fn is_released(&self) -> bool {
+        self.subscription
+            .as_ref()
+            .is_none_or(WorthQueryTypedLiveSubscription::is_released)
     }
 
     pub fn close(self) -> Result<(), WorthQueryTypedLiveCloseDenial> {
@@ -116,7 +123,9 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
     }
 
     /// Observe a typed preview query through Query's Bridge-backed live lane.
-    /// The registration must be released before the preview can be settled.
+    /// Release the registration before discarding the preview; a gesture's
+    /// [`subscribe_preview`](crate::session::OwnedWorkspaceGesture::subscribe_preview)
+    /// releases its own when it settles.
     pub fn subscribe_preview<Intent>(
         &self,
         preview: &WorthQueryPreviewFork<'home, Schema>,

@@ -77,6 +77,9 @@ worth_query_application_program! {
             query(super::retained_basis_cursor_nested_budget_schema::PredicatedOutlineBinding) {
                 definition: super::retained_basis_cursor_nested_budget_schema::PredicatedOutlineQuery::definition();
             };
+            query(super::viewport_observation_court::LiveTaskSlotsBinding) {
+                definition: super::viewport_observation_court::LiveTaskSlotsQuery::definition();
+            };
             query(TasksByPriorityBinding) { definition: TasksByPriorityQuery::definition(); };
             query(TasksByTitleBinding) { definition: TasksByTitleQuery::definition(); };
             body_action(RescheduleTaskBinding, RescheduleTaskDelivery) as RescheduleTaskAction {

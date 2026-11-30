@@ -1,9 +1,12 @@
 //! Where a managed computation's checkpoints charge, and what they observe.
 
-use super::super::execution_denial::checkpoint_denial;
+use std::cell::RefCell;
+
+use super::super::execution_denial::{checkpoint_denial, managed_advancement_denial};
 use super::super::request_execution::QueryRequestExecution;
 use super::{
-    WorthQueryManagedComputationCheckpointDenial, WorthQueryManagedComputationInterruption,
+    WorthQueryManagedComputationCheckpointDenial, WorthQueryManagedComputationDenial,
+    WorthQueryManagedComputationInterruption,
 };
 
 /// The request a managed computation runs for: its cancellation, its
@@ -20,6 +23,29 @@ impl<'request> WorthQueryManagedComputationExecution<'request> {
     /// The request's cancellation or elapsed deadline, if either has happened.
     pub fn interruption(&self) -> Option<WorthQueryManagedComputationInterruption> {
         self.request.interruption()
+    }
+
+    /// Runs `body` as this request's decision stage, over a checkpoint that
+    /// polls the request and charges whatever accounting it carries.
+    pub(crate) fn checkpointed<Value, Stopped>(
+        &self,
+        body: impl FnOnce(
+            &mut WorthQueryManagedComputationCheckpoint<'_>,
+        ) -> Result<Value, WorthQueryManagedComputationDenial<Stopped>>,
+    ) -> Result<Value, WorthQueryManagedComputationDenial<Stopped>> {
+        self.request
+            .decision_stage(|context| {
+                let context = RefCell::new(context);
+                let mut charge = |units| context.borrow_mut().checkpoint(units);
+                let mut poll = || context.borrow_mut().poll();
+                body(&mut WorthQueryManagedComputationCheckpoint {
+                    charge: self.request.has_accounting().then_some(&mut charge),
+                    poll: &mut poll,
+                    refused: None,
+                    native: None,
+                })
+            })
+            .map_err(|cause| managed_advancement_denial(cause.into()))?
     }
 }
 

@@ -7,6 +7,7 @@ use worth_runtime_bridge::facade::{
     BackpressurePosture, BridgeLiveResumeBasis, BridgeLiveSubscriptionOptions,
     BridgeLiveSubscriptionWake, DeliveryCoalescing,
 };
+use worth_signal::facade::ObservationPolicy;
 
 /// Why live-read controls could not be built from the given bounds.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -25,6 +26,7 @@ pub struct WorthQueryApplicationLiveControls {
     maximum_materialized_record_count: NonZeroUsize,
     options: BridgeLiveSubscriptionOptions,
     wake: Option<Arc<BridgeLiveSubscriptionWake>>,
+    observation: ObservationPolicy,
 }
 
 impl WorthQueryApplicationLiveControls {
@@ -47,6 +49,7 @@ impl WorthQueryApplicationLiveControls {
                 backpressure: BackpressurePosture::DropOldest,
             },
             wake: None,
+            observation: ObservationPolicy::default(),
         })
     }
 
@@ -80,6 +83,17 @@ impl WorthQueryApplicationLiveControls {
     pub fn with_wake(mut self, wake: Arc<BridgeLiveSubscriptionWake>) -> Self {
         self.wake = Some(wake);
         self
+    }
+
+    /// Selects which commits a whole-result subscription delivers. Record
+    /// streams deliver their declared effects and ignore it.
+    pub fn with_observation(mut self, observation: ObservationPolicy) -> Self {
+        self.observation = observation;
+        self
+    }
+
+    pub const fn observation(&self) -> ObservationPolicy {
+        self.observation
     }
 
     pub const fn delivery_options(&self) -> BridgeLiveSubscriptionOptions {
