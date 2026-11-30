@@ -257,6 +257,14 @@ fn kinds(raw: Raw<'_>, request: &ExecutionRequest<'_, '_>) -> Result<Quote> {
 fn frontiers(raw: Raw<'_>, request: &ExecutionRequest<'_, '_>) -> Result<Quote> {
     let mut quote = Quote::default();
     record(raw, &["entities", "relations"], request, |_, rows| {
+        quote.add(frontier_rows(rows, request)?)
+    })?;
+    Ok(quote)
+}
+/// One slot-ordered frontier list, as a summary arena or a head page holds it.
+fn frontier_rows(rows: Raw<'_>, request: &ExecutionRequest<'_, '_>) -> Result<Quote> {
+    let mut quote = Quote::default();
+    {
         let count = sequence(rows, request, |row| {
             record(row, &["slot", "frontier"], request, |i, value| {
                 if i == 1 {
@@ -281,8 +289,7 @@ fn frontiers(raw: Raw<'_>, request: &ExecutionRequest<'_, '_>) -> Result<Quote> 
                 head_commitment_nodes(count)?,
             )?,
         )?;
-        Ok(())
-    })?;
+    }
     Ok(quote)
 }
 pub(in crate::internal_port::storage::residency) fn history(

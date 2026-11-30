@@ -26,6 +26,7 @@ impl PartitionContentCommitment {
                 partition,
                 symbols,
                 Self::default(),
+                None,
             )
         })
     }
@@ -44,6 +45,7 @@ impl PartitionContentCommitment {
                 partition,
                 symbols,
                 Self::default(),
+                None,
             )
         })
     }
@@ -54,6 +56,7 @@ impl PartitionContentCommitment {
         partition: &PartitionState,
         symbols: &dyn crate::symbols::data::SymbolTextLookup,
         mut seed: Self,
+        physical: Option<&[u64]>,
     ) -> Result<(Self, u64), PartitionContentDigestError> {
         let mut hashed = seed.entities.rebuild(
             lane,
@@ -74,6 +77,7 @@ impl PartitionContentCommitment {
                     work,
                 )
             },
+            physical,
         )?;
         hashed += seed.relations.rebuild(
             lane,
@@ -82,6 +86,7 @@ impl PartitionContentCommitment {
             &partition.relation_arena,
             symbols,
             |extra, _, work| admission::hash_controlled(b"relation-extra", extra, work),
+            physical,
         )?;
         hashed += seed
             .adjacency
@@ -122,7 +127,7 @@ impl PartitionContentCommitment {
         crate::storage::residency::resident_history::run_fixture_reconstruction(
             lane,
             |lane, work| {
-                Self::capture_seeded(lane, work, None, partition, symbols, Self::default())
+                Self::capture_seeded(lane, work, None, partition, symbols, Self::default(), None)
             },
         )
     }

@@ -10,6 +10,7 @@ use crate::storage::substrate::{StorageAllocation as Arc, StorageAllocationVisit
 use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
 
+pub mod aligned;
 pub mod append_frontier;
 pub mod carrier;
 pub mod construction;

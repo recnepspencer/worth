@@ -1,4 +1,7 @@
-//! Valid member hashes do not authenticate derived kind caches or owned history.
+//! Valid member hashes do not authenticate derived kind caches, owned history,
+//! current metadata, frontier coverage or head page content summaries:
+//! corrupted heads refuse with sticky typed causes, summaries compose to the
+//! leaf's canonical content digest, and a forged summary no longer composes.
 use super::*;
 use worth_relational_storage::internal_port::storage::residency::region_image::*;
 
@@ -42,6 +45,7 @@ fn historical_projection_is_reconstructed_from_owned_record_history() {
             fixture.cold.partition_id,
             fixture.cold.schema_carrier_digest,
             head,
+            &Default::default(),
         )
         .unwrap();
         let head_member = paged.summary;
@@ -129,4 +133,112 @@ fn carried_directory_is_checked_against_admitted_member_rows() {
     Arc::make_mut(&mut cold.directory).entities.digest[0] ^= 1;
     let cell = RelationalRegionResidency::cold(cold).unwrap();
     assert_integrity_refusal(head_demand(&cell, 1 << 24).unwrap_err());
+}
+
+fn composed(
+    fixture: &RegionFixture,
+    roster: &worth_relational_storage::internal_port::storage::data::region_head_pages::RegionHeadPageRoster,
+) -> [u8; 32] {
+    worth_relational_storage::internal_port::storage::overlay::partition_content::page_content::roster_digest(
+        fixture.cold.partition_id,
+        roster,
+    )
+    .unwrap()
+}
+
+#[test]
+fn head_page_summaries_compose_to_the_whole_region_content_digest() {
+    let fixture = region_with_history();
+    assert!(fixture.cold.head_pages.pages.len() > 1, "the fixture spans several head pages");
+    assert_eq!(composed(&fixture, &fixture.cold.head_pages), fixture.expected_digest);
+}
+
+#[test]
+fn a_forged_head_page_summary_no_longer_composes_to_the_leaf() {
+    let fixture = region_with_history();
+    let mut roster = (*fixture.cold.head_pages).clone();
+    let page = roster
+        .pages
+        .iter_mut()
+        .find(|page| page.content.records.is_some())
+        .unwrap();
+    page.content.records.as_mut().unwrap().digest[0] ^= 1;
+    assert_ne!(composed(&fixture, &roster), fixture.expected_digest);
+    let mut roster = (*fixture.cold.head_pages).clone();
+    roster.pages[0].content.live ^= 1;
+    assert_ne!(composed(&fixture, &roster), fixture.expected_digest);
+    let mut roster = (*fixture.cold.head_pages).clone();
+    roster.pages.pop();
+    assert_ne!(composed(&fixture, &roster), fixture.expected_digest);
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Tamper {
+    MissingCurrent,
+    ChangedCurrent,
+    ExtraFrontier,
+}
+
+#[test]
+fn malformed_current_metadata_and_frontier_coverage_are_sticky_typed_refusals() {
+    for tamper in [
+        Tamper::MissingCurrent,
+        Tamper::ChangedCurrent,
+        Tamper::ExtraFrontier,
+    ] {
+        let fixture = region_with_history();
+        let mut head = super::head_metadata_tests::decode_head(&fixture);
+        match tamper {
+            Tamper::MissingCurrent => head.partition.entity_arena.metadata_history[0].clear(),
+            Tamper::ChangedCurrent => {
+                head.partition.entity_arena.metadata_history[0][0].generation ^= 1
+            }
+            Tamper::ExtraFrontier => {
+                // A frontier for a slot with no row, inside a page that holds
+                // rows, so the paged head still encodes and readmission must
+                // refuse the coverage mismatch itself.
+                let mut wire = serde_json::to_value(&head.history_frontiers).unwrap();
+                let entries = wire["entities"].as_array_mut().unwrap();
+                let slots: Vec<u64> = entries.iter().map(|entry| entry[0].as_u64().unwrap()).collect();
+                let first = slots[0] - slots[0] % 32;
+                let free = (first..first + 32).find(|slot| !slots.contains(slot)).unwrap();
+                let mut extra = entries[0].clone();
+                extra[0] = serde_json::Value::from(free);
+                let at = slots.iter().position(|slot| *slot > free).unwrap_or(slots.len());
+                entries.insert(at, extra);
+                head.history_frontiers = serde_json::from_value(wire).unwrap();
+            }
+        }
+        let (cell, source) = super::head_metadata_tests::cell_with_head(fixture, head);
+        let first = head_demand(&cell, 1 << 24).unwrap_err();
+        assert_eq!(first.cause, Cause::Damaged, "{tamper:?}");
+        assert!(matches!(first.subject, RelationalStorageSubject::Region(_)));
+        let reads = source.reads.load(Ordering::SeqCst);
+        assert_eq!(
+            full_demand(&cell, 1 << 24).unwrap_err(),
+            first,
+            "{tamper:?}"
+        );
+        assert_eq!(source.reads.load(Ordering::SeqCst), reads);
+        assert_eq!(cell.leases.load(Ordering::SeqCst), 0);
+    }
+}
+
+#[test]
+fn the_head_historical_projection_is_authenticated_without_a_history_read() {
+    let fixture = region_with_history();
+    let mut head = super::head_metadata_tests::decode_head(&fixture);
+    head.history_kind_projection[0].kind = KindId(999);
+    let (cell, source) = super::head_metadata_tests::cell_with_head(fixture, head);
+    let failure = head_demand(&cell, 1 << 24).unwrap_err();
+    assert_eq!(failure.cause, Cause::IntegrityMismatch);
+    assert!(matches!(
+        failure.subject,
+        RelationalStorageSubject::Region(_)
+    ));
+    let reads = source.reads.load(Ordering::SeqCst);
+    assert_eq!(full_demand(&cell, 1 << 24).unwrap_err(), failure);
+    assert_eq!(source.reads.load(Ordering::SeqCst), reads);
+    assert_eq!(source.history_reads.load(Ordering::SeqCst), 0);
+    assert_eq!(cell.leases.load(Ordering::SeqCst), 0);
 }

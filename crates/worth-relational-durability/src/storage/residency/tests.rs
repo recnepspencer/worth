@@ -17,6 +17,8 @@ use worth_relational_storage::internal_port::storage::residency::views::Relation
 
 #[path = "chunk_placement_tests.rs"]
 pub mod chunk_placement_tests;
+#[path = "chunked_courts.rs"]
+pub mod chunked_courts;
 #[path = "head_history_kind_tests.rs"]
 pub mod head_history_kind_tests;
 #[path = "head_metadata_tests.rs"]

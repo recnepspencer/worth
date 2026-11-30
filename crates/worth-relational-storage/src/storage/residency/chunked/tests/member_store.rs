@@ -32,15 +32,6 @@ impl MemberStore {
     pub(super) fn bytes(&self, locator: RelationalDurableMemberLocator) -> Arc<Vec<u8>> {
         Arc::clone(&self.members.lock().unwrap()[&locator])
     }
-
-    pub(super) fn put_raw(&self, bytes: Vec<u8>) -> RelationalDurableMemberLocator {
-        let locator = RelationalDurableMemberLocator {
-            sha256: Sha256::digest(&bytes).into(),
-            length: bytes.len() as u64,
-        };
-        self.replace(locator, bytes);
-        locator
-    }
 }
 
 impl ChunkMemberSink for &MemberStore {

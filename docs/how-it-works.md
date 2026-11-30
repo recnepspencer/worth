@@ -373,10 +373,12 @@ Canonical commit payloads reference schema by digest and include projection mate
 on transitions. Self-contained checkpoint and artifact exports retain the vocabulary
 needed for cold readmission. Branch-root image version 5 and canonical artifact
 version 7 refuse prior encodings before admitting their different commitments.
-Native checkpoints are `CHK26` frames whose region members are `REG9` images;
+Native checkpoints are `CHK27` frames whose region members are `REG10` images;
 the paged and chunked manifest grammar described below arrived with the
-Milestone 4 `CHK24`/`REG8` cutover, and `CHK26`/`REG9` (M4.8b) pages each
-region's current rows. An earlier frame such as `CHK25`, `CHK24` or `REG8` is
+Milestone 4 `CHK24`/`REG8` cutover, `CHK26`/`REG9` (M4.8b) paged each
+region's current rows, and `CHK27`/`REG10` moved every per-slot head fact into
+those pages and gave each page a content summary. An earlier frame such as
+`CHK26`, `CHK25`, `REG9` or `REG8` is
 refused before any body byte is read,
 with the typed `RecoveryFailureClass::UnsupportedCheckpointVersion` or
 `RelationalStorageUnavailableCause::UnsupportedRegionImageVersion`; there is no
@@ -424,19 +426,31 @@ scans and outgoing-adjacency traversals from its chunks through the working
 set, skipping chunks whose summary proves the kind or edge absent. Chunks commit
 to current heads and adjacency; record history stays in the region's layered
 history members.
-A region's current rows are paged (`REG9`). The head member is a summary:
-kind projections, history frontiers, the bare partition shape and its own page
-roster. Rows, their adjacency entries and their live and reclaimable bits sit
-in head page members, one per aligned 32-slot range of a slot domain, and the
-leaf records the roster (`RegionHeadPageRoster`) so custody pins every page and
-manifest admission checks alignment and order without a read. A whole Head
-readmission reads the summary and every page, preflights each before Serde
-allocates, merges them into the producer's exact image and refuses a summary
-whose roster differs from the leaf's. A point read of a cold region whose whole
-Head exceeds its fill ledger or its pool ceiling reads only the page holding
-the slot and decodes and charges only that row (`RegionRecordLease::Slot`); a
-slot no page covers is absent without a read. Editing a record still warms its
-whole region (Store M4.8b slice 2 remains).
+A region's current rows are paged (`REG10`). Rows, their adjacency entries,
+their live and reclaimable bits, their history frontiers, their adjacency kind
+memberships and their slices of the kind projections sit in head page members,
+one per aligned 32-slot range of a slot domain, so the head summary member
+carries only its own page roster and stays the size of that roster (the
+768-face WORTH CAD group's summary was 78 KB under `REG9`). The leaf records
+the roster (`RegionHeadPageRoster`) so custody pins every page. Each roster
+entry also carries the page's content summary (`RegionPageContent`): the roots
+of the page's subtrees in the region's canonical Patricia content commitment
+(records and, for an entity page, adjacency and reverse adjacency) and its
+halves of the live and reclaimable bitset words. Because the commitment's
+shape depends only on its keys, the summaries compose back to the leaf's
+content digest bit-for-bit without reading a page, and manifest admission
+refuses a leaf whose roster does not (as well as misaligned, unordered or
+out-of-page summaries). A page alone recomputes its own summary from its rows,
+hashed at the producer's physical rows, which is the reseal step a local edit
+needs. A whole Head readmission reads the summary and every page, preflights
+each before Serde allocates, merges rows and per-slot facts into the
+producer's exact image and refuses a summary whose roster differs from the
+leaf's. A point read of a cold region whose whole Head exceeds its fill ledger
+or its pool ceiling reads only the page holding the slot and decodes and
+charges only that row (`RegionRecordLease::Slot`); a slot no page covers is
+absent without a read. Editing a record still warms its whole region: the
+sparse edit pipeline (preparation over slot custody, publication of a layered
+region, page-scoped checkpoint resealing) remains (Store M4.8b slice 2).
 
 Transaction reads carry the effective record forward over appended staged mutations.
 Their immutable staged-history handle provides `iter()`, `len()` and `is_empty()`;

@@ -103,9 +103,11 @@ fn merged_head(
         )
         .unwrap()
     });
+    let mut pages = pages.collect::<Vec<_>>();
+    worth_relational_storage::internal_port::storage::data::region_head_pages::slot_facts::merge_facts(&mut head, &mut pages).unwrap();
     worth_relational_storage::internal_port::storage::data::region_head_pages::split::merge_head_pages(
         &mut head.partition,
-        pages.collect::<Vec<_>>(),
+        pages,
     )
     .unwrap();
     head

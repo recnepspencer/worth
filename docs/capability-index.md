@@ -193,10 +193,13 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
   Resource request exposes no parent/child selection or hierarchy
   cancellation port, though Bridge's resource owner supports hierarchy.
 - **Edits inside an oversized placement group.** Point reads of a placement
-  group larger than the head budget decode only the record they name, but
-  editing a record still loads the whole group and refuses with retryable
-  `MemoryExhausted` when it does not fit. Store M4.8b slice 2 owns slot-scoped
-  edits; see [Use an Application Home](application-home.md).
+  group larger than the head budget decode only the record they name, and each
+  head page now carries a content summary that composes to the region
+  commitment without a read, but editing a record still loads the whole group
+  and refuses with retryable `MemoryExhausted` when it does not fit. Store
+  M4.8b slice 2 owns slot-scoped edits (sparse preparation, layered-region
+  publication, page-scoped checkpoint resealing); see
+  [Use an Application Home](application-home.md).
 
 ### Compose World with an admitted application Home
 

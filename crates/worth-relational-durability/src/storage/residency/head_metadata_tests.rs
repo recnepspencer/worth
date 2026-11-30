@@ -1,5 +1,6 @@
 //! Current metadata is authenticated and sufficient for an append, not history;
-//! `REG9` head pages serve one slot exactly and the summary pins its pages.
+//! `REG10` head pages serve one slot exactly, the summary pins its pages, and
+//! each page alone recomputes its roster content summary.
 use worth_relational_storage::internal_port::storage::substrate::record_arena::arena::slot_lifecycle::metadata::RecordArenaFixturePort as _;
 use super::*;
 use worth_relational_storage::internal_port::storage::residency::chunked::slot_range::SlotDomain;
@@ -160,70 +161,6 @@ fn a_head_append_matches_a_separately_recomputed_full_history_root() {
     })
 }
 
-#[derive(Clone, Copy, Debug)]
-enum Tamper {
-    MissingCurrent,
-    ChangedCurrent,
-    ExtraFrontier,
-}
-
-#[test]
-fn malformed_current_metadata_and_frontier_coverage_are_sticky_typed_refusals() {
-    for tamper in [
-        Tamper::MissingCurrent,
-        Tamper::ChangedCurrent,
-        Tamper::ExtraFrontier,
-    ] {
-        let fixture = region_with_history();
-        let mut head = decode_head(&fixture);
-        match tamper {
-            Tamper::MissingCurrent => head.partition.entity_arena.metadata_history[0].clear(),
-            Tamper::ChangedCurrent => {
-                head.partition.entity_arena.metadata_history[0][0].generation ^= 1
-            }
-            Tamper::ExtraFrontier => {
-                let mut wire = serde_json::to_value(&head.history_frontiers).unwrap();
-                let entries = wire["entities"].as_array_mut().unwrap();
-                let mut extra = entries[0].clone();
-                extra[0] = serde_json::Value::from(u64::MAX - 1);
-                entries.push(extra);
-                head.history_frontiers = serde_json::from_value(wire).unwrap();
-            }
-        }
-        let (cell, source) = cell_with_head(fixture, head);
-        let first = head_demand(&cell, 1 << 24).unwrap_err();
-        assert_eq!(first.cause, Cause::Damaged, "{tamper:?}");
-        assert!(matches!(first.subject, RelationalStorageSubject::Region(_)));
-        let reads = source.reads.load(Ordering::SeqCst);
-        assert_eq!(
-            full_demand(&cell, 1 << 24).unwrap_err(),
-            first,
-            "{tamper:?}"
-        );
-        assert_eq!(source.reads.load(Ordering::SeqCst), reads);
-        assert_eq!(cell.leases.load(Ordering::SeqCst), 0);
-    }
-}
-
-#[test]
-fn the_head_historical_projection_is_authenticated_without_a_history_read() {
-    let fixture = region_with_history();
-    let mut head = decode_head(&fixture);
-    head.history_kind_projection[0].kind = KindId(999);
-    let (cell, source) = cell_with_head(fixture, head);
-    let failure = head_demand(&cell, 1 << 24).unwrap_err();
-    assert_eq!(failure.cause, Cause::IntegrityMismatch);
-    assert!(matches!(
-        failure.subject,
-        RelationalStorageSubject::Region(_)
-    ));
-    let reads = source.reads.load(Ordering::SeqCst);
-    assert_eq!(full_demand(&cell, 1 << 24).unwrap_err(), failure);
-    assert_eq!(source.reads.load(Ordering::SeqCst), reads);
-    assert_eq!(source.history_reads.load(Ordering::SeqCst), 0);
-    assert_eq!(cell.leases.load(Ordering::SeqCst), 0);
-}
-
 pub(super) fn decode_head(fixture: &RegionFixture) -> RegionHeadImage {
     worth_relational_branch::internal_port::branch::root::capture::with_reconstruction_fixture_for_test(|fixture_lane| {
         let bytes = fixture.source.members.get(&fixture.cold.head).unwrap();
@@ -249,16 +186,18 @@ pub(super) fn decode_head(fixture: &RegionFixture) -> RegionHeadImage {
             )
             .unwrap()
         });
+        let mut pages = pages.collect::<Vec<_>>();
+        worth_relational_storage::internal_port::storage::data::region_head_pages::slot_facts::merge_facts(&mut head, &mut pages).unwrap();
         worth_relational_storage::internal_port::storage::data::region_head_pages::split::merge_head_pages(
             &mut head.partition,
-            pages.collect::<Vec<_>>(),
+            pages,
         )
         .unwrap();
         head
     })
 }
 
-fn cell_with_head(
+pub(super) fn cell_with_head(
     fixture: RegionFixture,
     head: RegionHeadImage,
 ) -> (Arc<RelationalRegionResidency>, Arc<CountedSource>) {
@@ -270,6 +209,7 @@ fn cell_with_head(
             cold.partition_id,
             cold.schema_carrier_digest,
             head,
+            &Default::default(),
         )
         .unwrap();
         let locator = paged.summary.0;
@@ -396,4 +336,49 @@ fn a_summary_whose_roster_differs_from_the_leaf_is_refused() {
     let failure = head_demand(&cell, 1 << 24).unwrap_err();
     assert_eq!(failure.cause, Cause::IntegrityMismatch);
     assert_eq!(cell.leases.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn each_head_page_alone_recomputes_its_roster_summary() {
+    let fixture = region_with_history();
+    let host = worth_harness::facade::execution_fixture::serial_request();
+    let execution = worth_execution::ExecutionRequest::serial(&host);
+    let symbols = fixture.cold.symbols.interner_snapshot();
+    let catalog = crate::durability::checkpoints::aspect_state_images::CheckpointAspectContractCatalog::from_contracts(
+        fixture.cold.schema.retained_aspect_contracts(),
+    )
+    .unwrap();
+    worth_relational_branch::internal_port::branch::root::capture::with_reconstruction_fixture_for_test(|lane| {
+        for reference in &fixture.cold.head_pages.pages {
+            let page = worth_relational_storage::internal_port::storage::residency::head_page_members::decode_head_page(
+                lane,
+                &mut |_, _| Ok(()),
+                &fixture.source.members[&reference.locator],
+                reference,
+                fixture.cold.partition_id,
+                fixture.cold.schema_carrier_digest,
+            )
+            .unwrap();
+            let partition = crate::durability::checkpoints::images::partition_from_image_for_request(
+                lane,
+                page.partition.clone(),
+                fixture.cold.schema.aspect_plans(),
+                &catalog,
+                &execution,
+            )
+            .unwrap();
+            let recomputed = PartitionContentCommitment::page_content_of(
+                lane,
+                &execution,
+                &partition,
+                page.domain,
+                page.first_slot,
+                &page.physical,
+                &page.facts.frontiers,
+                &symbols,
+            )
+            .unwrap();
+            assert_eq!(recomputed, reference.content, "page {:?}@{}", page.domain, page.first_slot);
+        }
+    });
 }

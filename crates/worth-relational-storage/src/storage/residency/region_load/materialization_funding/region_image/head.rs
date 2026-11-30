@@ -1,4 +1,4 @@
-//! `REG9` head preflight: the summary member and each head page member.
+//! `REG10` head preflight: the summary member and each head page member.
 use super::*;
 
 pub fn head(raw: Raw<'_>, contract: u64, request: &ExecutionRequest<'_, '_>) -> Result<Quote> {
@@ -50,8 +50,8 @@ pub fn paged_head<'b>(
     Ok(quote)
 }
 
-/// One head page: its physical row column and its partial partition image.
-/// A merged head pays the sum of its pages' quotes.
+/// One head page: its physical row column, its partial partition image and
+/// its slots' facts. A merged head pays the sum of its pages' quotes.
 pub fn head_page(raw: Raw<'_>, contract: u64, request: &ExecutionRequest<'_, '_>) -> Result<Quote> {
     work(request, raw.0.len() as u64)?;
     let mut quote = Quote::bytes(
@@ -60,15 +60,40 @@ pub fn head_page(raw: Raw<'_>, contract: u64, request: &ExecutionRequest<'_, '_>
     );
     record(
         raw,
-        &["domain", "first_slot", "physical", "partition"],
+        &["domain", "first_slot", "physical", "partition", "facts"],
         request,
         |i, value| {
             match i {
                 2 => quote.add(scalars::<u64>(value, request)?)?,
                 3 => quote.add(partition(value, contract, request)?)?,
+                4 => quote.add(facts(value, request)?)?,
                 _ => {}
             }
             Ok(())
+        },
+    )?;
+    Ok(quote)
+}
+
+/// A page's frontiers, adjacency kinds and kind-projection fragments.
+fn facts(raw: Raw<'_>, request: &ExecutionRequest<'_, '_>) -> Result<Quote> {
+    let mut quote = Quote::default();
+    record(
+        raw,
+        &[
+            "frontiers",
+            "adjacency_kinds",
+            "reverse_adjacency_kinds",
+            "kind_projection",
+            "history_kind_projection",
+        ],
+        request,
+        |i, value| {
+            quote.add(match i {
+                0 => frontier_rows(value, request)?,
+                1 | 2 => kinds(value, request)?,
+                _ => projection(value, request)?,
+            })
         },
     )?;
     Ok(quote)

@@ -133,14 +133,14 @@ impl RecordContentIndex {
     }
 
     pub(super) fn digest(&self) -> [u8; 32] {
-        hash_value(
-            b"record-arena",
-            &(
-                self.records.digest(),
-                self.live_words.digest(),
-                self.reclaimable_words.digest(),
-            ),
-        ).expect(/* Proof: this hash serializes only a fixed tuple of three [u8; 32] arrays into the infallible Sha256Writer. No input-sized collection or custom serializer occurs in this concrete tuple's Serialize implementation. */ "fixed native digest tuple is serializable")
+        arena_digest(
+            self.records.digest(),
+            self.live_words.digest(),
+            self.reclaimable_words.digest(),
+        )
+    }
+    pub(super) fn records_index(&self) -> &DigestIndex {
+        &self.records
     }
     pub(super) fn allocation_bytes(&self) -> u64 {
         self.records.allocation_bytes()
@@ -160,6 +160,12 @@ impl RecordContentIndex {
                 }
             });
     }
+}
+
+/// One record arena's commitment from its record, live-word and
+/// reclaimable-word index roots.
+pub(super) fn arena_digest(records: [u8; 32], live: [u8; 32], reclaimable: [u8; 32]) -> [u8; 32] {
+    hash_value(b"record-arena", &(records, live, reclaimable)).expect(/* Proof: this hash serializes only a fixed tuple of three [u8; 32] arrays into the infallible Sha256Writer. No input-sized collection or custom serializer occurs in this concrete tuple's Serialize implementation. */ "fixed native digest tuple is serializable")
 }
 
 fn record_digest<K: RecordKind>(

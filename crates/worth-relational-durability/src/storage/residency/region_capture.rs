@@ -139,6 +139,7 @@ pub(crate) fn capture_region_members(
                     partition.partition_id,
                     schema_carrier_digest,
                     head,
+                    commitment,
                 )?,
                 history,
             })

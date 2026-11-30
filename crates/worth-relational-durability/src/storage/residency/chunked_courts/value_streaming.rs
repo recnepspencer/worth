@@ -2,7 +2,7 @@
 //! ledger; saturation refuses with `MemoryExhausted`, corruption is sticky.
 use sha2::{Digest, Sha256};
 
-use super::super::value_reader::{open_value_reader, ValueLocator, ValueReadError};
+use worth_relational_storage::internal_port::storage::residency::chunked::value_reader::{open_value_reader, ValueLocator, ValueReadError};
 use super::member_store::{accountant, MemberStore};
 
 const WINDOW: u32 = 4096;

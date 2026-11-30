@@ -3,12 +3,12 @@
 //! the directory, at `1x` and `10x` entry counts alike (`G7`).
 use std::sync::Arc;
 
-use super::super::page_cache::ResidentPageCache;
-use super::super::paged_directory::{
+use worth_relational_storage::internal_port::storage::residency::chunked::page_cache::ResidentPageCache;
+use worth_relational_storage::internal_port::storage::residency::chunked::paged_directory::{
     DirectoryBuildError, PagedDirectory, PagedDirectoryBuilder, PagedDirectoryRoot,
 };
 use super::member_store::{accountant, MemberStore};
-use crate::storage::residency::working_set::ResidencyPoolKind;
+use worth_relational_storage::internal_port::storage::residency::working_set::ResidencyPoolKind;
 
 const PAGE_ENTRIES: usize = 16;
 const BUDGET: u64 = 8 * 1024;
@@ -94,10 +94,10 @@ fn builder_refuses_unordered_keys_and_an_empty_directory_has_no_root() {
 #[test]
 fn cursor_refuses_mismatched_child_bounds_and_non_uniform_depth_and_oversized_pages_preserve_cache()
 {
-    use super::super::member_frame::{encode_member, ChunkMemberKind};
-    use super::super::paged_directory::page::DirectoryChild;
-    use super::super::paged_directory::DirectoryPage;
-    use crate::storage::data::RelationalStorageUnavailableCause as Cause;
+    use worth_relational_storage::internal_port::storage::residency::chunked::member_frame::{encode_member, ChunkMemberKind};
+    use worth_relational_storage::internal_port::storage::residency::chunked::paged_directory::page::DirectoryChild;
+    use worth_relational_storage::internal_port::storage::residency::chunked::paged_directory::DirectoryPage;
+    use worth_relational_storage::internal_port::storage::data::RelationalStorageUnavailableCause as Cause;
 
     let store = MemberStore::default();
     let put_page = |page: DirectoryPage<u64, u64>| {

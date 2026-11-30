@@ -118,7 +118,7 @@ pub(super) fn read_native_with_members(
     let mut directory = rmp_serde::from_slice::<Wire>(
         checkpoint
             .bytes()
-            .strip_prefix(b"WORTH-REL-CHK26\n")
+            .strip_prefix(b"WORTH-REL-CHK27\n")
             .unwrap(),
     )
     .unwrap()

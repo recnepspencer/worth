@@ -10,8 +10,8 @@ use crate::storage::data::partition_checkpoint_image::{
 use crate::storage::data::RelationalStorageUnavailableCause as Cause;
 use crate::storage::overlay::PartitionHistoryFrontiers;
 
-pub const MAGIC: &[u8] = b"WORTH-REL-REG9\n";
-pub const VERSION: u16 = 9;
+pub const MAGIC: &[u8] = b"WORTH-REL-REG10\n";
+pub const VERSION: u16 = 10;
 const FAMILY: &[u8] = b"WORTH-REL-REG";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -288,8 +288,8 @@ mod version_tests {
             .unwrap()
         };
         for (frame, found) in [
-            (&b"WORTH-REL-REG8\n"[..], 8),
-            (&b"WORTH-REL-REG10\n"[..], 10),
+            (&b"WORTH-REL-REG9\n"[..], 9),
+            (&b"WORTH-REL-REG11\n"[..], 11),
         ] {
             let bytes = [frame, &[0; 40]].concat();
             let expected = Cause::UnsupportedRegionImageVersion {
@@ -304,15 +304,15 @@ mod version_tests {
             b"WORTH-REL-REG0\n",
             b"WORTH-REL-REG09\n",
             b"WORTH-REL-REG+9\n",
-            b"WORTH-REL-REG+8\n",
-            b"WORTH-REL-REG08\n",
-            b"WORTH-REL-CHK26\n",
+            b"WORTH-REL-REG+10\n",
+            b"WORTH-REL-REG010\n",
+            b"WORTH-REL-CHK27\n",
             b"",
         ] {
             let bytes = [frame, &[0; 40]].concat();
             assert_eq!(obsolete_frame(&bytes), Cause::Damaged);
             assert_eq!(decode_err(&bytes), Cause::Damaged);
         }
-        assert_eq!(MAGIC, b"WORTH-REL-REG9\n");
+        assert_eq!(MAGIC, b"WORTH-REL-REG10\n");
     }
 }

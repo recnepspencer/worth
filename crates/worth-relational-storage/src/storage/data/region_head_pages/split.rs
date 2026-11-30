@@ -262,6 +262,7 @@ impl PageParts {
                 adjacency: self.adjacency,
                 reverse_adjacency: self.reverse_adjacency,
             },
+            facts: Default::default(),
         }
     }
 }

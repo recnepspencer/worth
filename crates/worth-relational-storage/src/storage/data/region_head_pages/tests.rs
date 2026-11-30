@@ -164,6 +164,7 @@ fn a_page_admits_only_rows_and_bits_inside_its_range() {
             sha256: [0; 32],
             length: 1,
         },
+        content: Default::default(),
     };
     for page in &pages {
         page.admit_for(&reference(page)).unwrap();
@@ -220,6 +221,7 @@ fn the_roster_locates_aligned_ascending_pages_only() {
             sha256: [first_slot as u8; 32],
             length: 1,
         },
+        content: Default::default(),
     };
     let roster = RegionHeadPageRoster {
         pages: vec![
@@ -245,4 +247,20 @@ fn the_roster_locates_aligned_ascending_pages_only() {
         pages: vec![page(SlotDomain::Entity, 64), page(SlotDomain::Entity, 0)],
     };
     assert!(descending.validate().is_err());
+    // A page summary must name a subtree inside its own page, and only an
+    // entity page carries adjacency subtrees.
+    let subtree = |key| super::AlignedSubtree {
+        key,
+        bit: 128,
+        digest: [7; 32],
+    };
+    let mut escaped = page(SlotDomain::Entity, 64);
+    escaped.content.records = Some(subtree(3));
+    assert!(RegionHeadPageRoster { pages: vec![escaped] }.validate().is_err());
+    let mut inside = page(SlotDomain::Entity, 64);
+    inside.content.records = Some(subtree(70));
+    assert!(RegionHeadPageRoster { pages: vec![inside] }.validate().is_ok());
+    let mut adjacent = page(SlotDomain::Relation, 0);
+    adjacent.content.adjacency = Some(subtree(1));
+    assert!(RegionHeadPageRoster { pages: vec![adjacent] }.validate().is_err());
 }

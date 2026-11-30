@@ -690,17 +690,49 @@ slot-scoped:
   observing the whole model still refuses with retryable `MemoryExhausted`
   (`DenialClass::Exhausted`, `Retry(AfterBackoff)`) and releases every borrow.
 
+M4.8b slice 2a lays the sparse-commitment foundation and fixes slice 1's
+space regression:
+
+- `CHK27`/`REG10` page facts. Every per-slot head fact (history frontiers,
+  adjacency kind memberships, kind-projection fragments) moves into the head
+  page holding its slot, so the summary member carries only its roster: the
+  768-face group's summary was 78,495 bytes under `REG9`. Whole Head
+  readmission merges the facts back exactly; a page admits only facts of its
+  own range. `CHK26` and `REG9` frames are refused with their typed versions.
+- Page content summaries. Each roster entry (`RegionPageContent`) carries the
+  roots of the page's subtrees in the canonical Patricia content commitment
+  (`AlignedSubtree`; records, and adjacency and reverse adjacency for entity
+  pages) and its bitset half-words. They compose to the leaf's content digest
+  bit-for-bit with no page read, manifest admission refuses a leaf whose
+  roster does not, and a page alone recomputes its summary from its own rows
+  at the producer's physical rows (`PartitionContentCommitment::page_content_of`),
+  the reseal step a local edit needs.
+- Sealed-page repacking relocates live records onto fresh pages of the tail
+  segment instead of after the tail page's own records. Appending them there
+  spilled into a second page whose first stayed at most half live once the
+  next append superseded the tail, so slice 1's extra small head members made
+  every repack recreate a sparse generation and segment files grew 16 KiB per
+  checkpoint (with the fix, `REG9` passed `consumer_acceptance::sealed_branch_space`
+  unchanged). Its steady-footprint window still fails under `REG10` by about
+  12 KB: the Home's retained growth is about 36 KB per checkpoint (canonical
+  commit records of about 5.6 KB each in segments, by design, and about
+  19 KB of checkpoint-value growth in arenas, identical before slice 1)
+  against the court's 32 KiB per-checkpoint slack, so the windowed peaks pass
+  or fail with repack phase. `REG10` adds no live bytes there (its end-state
+  footprint is within 1.5 KB of `REG9`'s). This stays open with slice 2.
+
 One gap keeps part of the completion requirements below open (M4.8b slice 2):
 
 - Editing one record still makes its whole region resident: a face edit in the
-  768-face group warms about 6.4 MB (one summary and 24 head pages) and is
-  refused with `MemoryExhausted` under a 128 KiB head budget. Closing it needs
-  slot-scoped preparation and validation over a sparse base, sparse
-  commitment, kind-index and record-directory maintenance (the canonical
-  Patricia content index already carries opaque subtrees, so aligned page
-  subtree summaries keep a sparse commitment bit-identical), mirror publication
-  of a layered head-delta region, and a checkpoint that reseals only the
-  touched pages and chunk.
+  768-face group reads the summary and all 24 head pages and is refused with
+  `MemoryExhausted` under a 128 KiB head budget. Closing it needs slot-scoped
+  preparation and validation through a sparse lease kind (a page-local image
+  must never stand in for the cell's Head lease, whose symbol admission is
+  keyed per cell), publication of a layered region (the touched pages, summary
+  and history member re-encoded in memory over the cold base, served by an
+  overlay source), and checkpoint capture that emits only those members new
+  and carries every untouched page. The page content summaries above supply
+  the sparse commitment.
 
 Semantic Git Phase 2A leaves four naming costs for follow-on work. The
 `naming_fork_scaling` court measured allocation calls and requested bytes

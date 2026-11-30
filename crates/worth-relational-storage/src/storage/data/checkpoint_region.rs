@@ -18,7 +18,7 @@ pub struct RelationalCheckpointRegion {
     pub unavailable_records: usize,
     /// The head summary member; current rows live in `head_pages`.
     pub head: RelationalDurableMemberLocator,
-    /// The leaf's `REG9` head page roster; its pages join checkpoint custody.
+    /// The leaf's `REG10` head page roster; its pages join checkpoint custody.
     pub head_pages: std::sync::Arc<crate::storage::data::region_head_pages::RegionHeadPageRoster>,
     pub history: RelationalDurableMemberLocator,
     /// The leaf's `REG8` chunk placement; its roster joins checkpoint custody.

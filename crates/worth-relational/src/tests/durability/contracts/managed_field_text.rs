@@ -197,7 +197,7 @@ fn native_field_text_checkpoint_readmission_denial_keeps_bytes_and_target_root_i
     // Physical hashing now enters a funded SDK native scope before member
     // copying or managed text. Freeze that first framework admission invoice.
     // The owned monotonic deadline adds 8 bytes to the kernel framework layout,
-    // and `REG9` head page members join the checkpoint's member set.
+    // and `REG10` head page members join the checkpoint's member set.
     const FIRST_SCOPE_BYTES: u64 = 472;
     assert_eq!(
         error,

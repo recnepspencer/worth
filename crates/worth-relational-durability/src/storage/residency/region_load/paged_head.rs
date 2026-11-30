@@ -1,7 +1,8 @@
-//! Whole Head readmission of a `REG9` head: the summary member and every
+//! Whole Head readmission of a `REG10` head: the summary member and every
 //! page the leaf roster names, each read under the member limit, preflighted
-//! before Serde allocates, then merged into the producer's partition image.
+//! before Serde allocates, then merged into the producer's head image.
 use super::*;
+use worth_relational_storage::internal_port::storage::data::region_head_pages::slot_facts::merge_facts;
 use worth_relational_storage::internal_port::storage::data::region_head_pages::split::merge_head_pages;
 use worth_relational_storage::internal_port::storage::data::region_head_pages::RegionHeadPage;
 
@@ -84,6 +85,7 @@ pub(super) fn read(
             .map_err(|cause| unavailable(cold, cause))?;
         decoded.push(page);
     }
+    merge_facts(&mut head, &mut decoded).map_err(|cause| unavailable(cold, cause))?;
     merge_head_pages(&mut head.partition, decoded).map_err(|cause| unavailable(cold, cause))?;
     drop(reads);
     Ok(ReadPagedHead { head, memory })

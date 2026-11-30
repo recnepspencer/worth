@@ -4,6 +4,7 @@ pub mod reconstruction;
 pub mod request_admission;
 use crate::storage::substrate::maintenance::{ReconstructionLane, ReconstructionWork};
 pub mod head_commitment;
+pub mod page_content;
 #[cfg(test)]
 #[path = "partition_content/tests.rs"]
 mod incremental_tests;
@@ -84,16 +85,15 @@ impl PartitionContentCommitment {
     }
 
     pub fn digest(&self, partition_id: crate::identity::data::PartitionId) -> [u8; 32] {
-        hash_value(
-            b"partition-content-v2",
-            &(
-                partition_id,
+        partition_digest(
+            partition_id,
+            [
                 self.entities.digest(),
                 self.relations.digest(),
                 self.adjacency.digest(),
                 self.reverse_adjacency.digest(),
-            ),
-        ).expect(/* Proof: this concrete tuple contains a native PartitionId(u32) and four fixed [u8; 32] arrays. Their bounded derived Serialize implementations write only native integers to the infallible Sha256Writer; no input-sized collection or custom serializer participates. */ "fixed native region digest tuple is serializable")
+            ],
+        )
     }
 
     pub fn allocation_bytes(&self) -> u64 {
@@ -120,6 +120,16 @@ impl PartitionState {
         PartitionContentCommitment::capture_oracle(self, symbols)
             .map(|(commitment, _)| commitment.digest(self.partition_id))
     }
+}
+
+/// The region commitment from its entity-arena, relation-arena, adjacency
+/// and reverse-adjacency roots.
+fn partition_digest(partition_id: crate::identity::data::PartitionId, roots: [[u8; 32]; 4]) -> [u8; 32] {
+    let [entities, relations, adjacency, reverse] = roots;
+    hash_value(
+        b"partition-content-v2",
+        &(partition_id, entities, relations, adjacency, reverse),
+    ).expect(/* Proof: this concrete tuple contains a native PartitionId(u32) and four fixed [u8; 32] arrays. Their bounded derived Serialize implementations write only native integers to the infallible Sha256Writer; no input-sized collection or custom serializer participates. */ "fixed native region digest tuple is serializable")
 }
 
 fn entity_extra(
@@ -230,7 +240,7 @@ mod tests {
 
         let records = vec![
             (Some(1_u64), vec!["alpha".to_owned(), "beta".to_owned()]),
-            (None, vec!["unicode-λ".to_owned()]),
+            (None, vec!["unicode-Î»".to_owned()]),
         ];
         let revisions = std::collections::BTreeMap::from([
             ("field-a", (3_u64, false)),
