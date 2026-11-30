@@ -11,13 +11,16 @@ use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::product::{
     WorthQueryExpectedProductBranch, WorthQueryProductBranch, WorthQueryProductBranchCloseReceipt,
     WorthQueryProductBranchCreationRecovery, WorthQueryProductBranchReadIdentity,
+    WorthQueryWorkspaceBranchName,
 };
 
 use super::WorthQueryApplicationHome;
 
 mod creation;
 mod denials;
+mod detached;
 use creation::{continue_expected_recovery, fork_expected_from_active_with_scope};
+pub(crate) use detached::DetachedPreviewFork;
 mod mode;
 pub use denials::{
     WorthQueryPreviewAdoptDenial, WorthQueryPreviewAdoptFailure, WorthQueryPreviewDiscardDenial,
@@ -144,7 +147,7 @@ impl<'home, Schema: ApplicationSchema> WorthQueryPreviewFork<'home, Schema> {
     }
 }
 
-fn fresh_preview_scope(clock: &WorthQueryAdmissionClock) -> WorthQueryRequestScope {
+pub(crate) fn fresh_preview_scope(clock: &WorthQueryAdmissionClock) -> WorthQueryRequestScope {
     WorthQueryRequestScope::new(
         None,
         WorthQueryCancellationSource::new().token(),
@@ -156,7 +159,9 @@ fn preview_creation_scope(clock: &WorthQueryAdmissionClock) -> WorthQueryRequest
     with_default_preview_deadline(fresh_preview_scope(clock))
 }
 
-pub(crate) fn with_default_preview_deadline(scope: WorthQueryRequestScope) -> WorthQueryRequestScope {
+pub(crate) fn with_default_preview_deadline(
+    scope: WorthQueryRequestScope,
+) -> WorthQueryRequestScope {
     const DEFAULT_PREVIEW_CREATION_LIMIT: Duration = Duration::from_secs(15);
     if scope.deadline().is_some() {
         return scope;
@@ -199,6 +204,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         Ok(WorthQueryPreviewFork::new(label, mode, expected))
     }
 
+    /// Fork a gesture from `branch`'s exact current head.
     pub(crate) fn fork_workspace_gesture(
         &self,
         label: String,
@@ -207,7 +213,15 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         lease: &worth_execution::ExecutionResourceLease,
     ) -> Result<WorthQueryPreviewFork<'_, Schema>, WorthQueryPreviewForkDenial> {
         let mode = PreviewMode::RelationalOnly;
-        let expected = creation::fork_expected_from_branch(self, branch, scope, lease, None, mode)?;
+        let expected = creation::fork_expected_from_branch(
+            self,
+            branch,
+            scope,
+            lease,
+            None,
+            mode,
+            Some(WorthQueryWorkspaceBranchName::gesture()),
+        )?;
         Ok(WorthQueryPreviewFork::new(label, mode, expected))
     }
 
@@ -259,6 +273,20 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         &'home self,
         preview: WorthQueryPreviewFork<'home, Schema>,
     ) -> Result<WorthQueryProductBranch, WorthQueryPreviewAdoptFailure<'home, Schema>> {
+        self.adopt_preview_with_head(preview)
+            .map(|(previous, _)| previous)
+    }
+
+    pub(crate) fn adopt_preview_with_head<'home>(
+        &'home self,
+        preview: WorthQueryPreviewFork<'home, Schema>,
+    ) -> Result<
+        (
+            WorthQueryProductBranch,
+            worth_runtime_world::facade::CompositeCommitIdentity,
+        ),
+        WorthQueryPreviewAdoptFailure<'home, Schema>,
+    > {
         if preview.mode == PreviewMode::ReadOverlay {
             return Err(WorthQueryPreviewAdoptFailure {
                 preview,
@@ -269,10 +297,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         let result = self
             .graph_runtime()
             .with_application_completion(&scope, |phase| {
-                let _root_change = self
-                    .root_change
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let _root_change = self.lock_root_change();
                 preview.expected.adopt_product_root(&phase)
             });
         result

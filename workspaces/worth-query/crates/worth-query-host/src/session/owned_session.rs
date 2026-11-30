@@ -1,19 +1,20 @@
-//! Owned `'static` sessions: a session that holds its Home's runtime instead of
-//! borrowing the Home, so a desktop or GUI value can store the Home, its
-//! session and its owned live subscriptions side by side. Closing the Home
-//! releases the session, after which every call refuses `HomeClosed`.
+//! Owned `'static` sessions: a session that holds its Home's shared interior
+//! instead of borrowing the Home, so a desktop or GUI value can store the Home,
+//! its session, its gestures and its owned live subscriptions side by side.
+//! Each call lends the full Home (workspace, previews, branch comparison).
+//! Closing the Home releases the session, after which every call refuses
+//! `HomeClosed`.
 use std::sync::{Arc, Mutex, OnceLock};
 
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
 use worth_query_declaration::facade::{
     application_program::ApplicationProgramDefinition, application_schema::ApplicationSchema,
 };
-use worth_query_execution::facade::{
-    application_installation::WorthQueryProgramApplicationRuntime, product::WorthQueryCommitPulse,
-};
+use worth_query_execution::facade::product::WorthQueryCommitPulse;
 
 use super::{SessionHome, SessionSettings, WorthQueryHostSession};
 use crate::application_home::owned_holds::{OwnedRuntimeHold, OwnedRuntimeHolds};
+use crate::application_home::{HomeInner, WorthQueryApplicationHome};
 use crate::background::call_worker::CallWorker;
 use crate::background::commit_watch::{
     CommitWatchRegistry, WorthQueryCommitWatchDenial, WorthQueryCommitWatchGuard,
@@ -21,6 +22,8 @@ use crate::background::commit_watch::{
 };
 
 mod background_calls;
+mod workspace;
+pub use workspace::OwnedSessionWorkspace;
 
 /// A call of an owned session refused, or its Home closed first.
 #[derive(Debug)]
@@ -32,9 +35,10 @@ pub enum WorthQueryOwnedSessionDenial<Denial> {
 
 /// A session with no Home borrow, from [`WorthQueryHostSession::into_owned`].
 ///
-/// Clones share one hold on the Home's runtime. [`Self::with_session`] lends
-/// the borrowed API. Use [`Self::try_with_session`] for a fallible operation.
-/// A renewing session keeps renewing.
+/// Clones share one hold on the Home. [`Self::with_session`] lends the
+/// borrowed API. Use [`Self::try_with_session`] for a fallible operation.
+/// A renewing session keeps renewing. Each unpinned call selects the
+/// current serving branch.
 pub struct WorthQueryOwnedSession<Schema: ApplicationSchema, Program> {
     custody: Arc<OwnedRuntime<Schema, Program>>,
     holds: Arc<OwnedRuntimeHolds>,
@@ -43,39 +47,48 @@ pub struct WorthQueryOwnedSession<Schema: ApplicationSchema, Program> {
     settings: SessionSettings<Schema>,
 }
 
-/// The runtime clone an owned session holds, `None` once its Home closed,
+/// The Home interior an owned session holds, `None` once its Home closed,
 /// and the call worker its clones share, started by the first `spawn_*`.
-struct OwnedRuntime<Schema, Program> {
-    runtime: Mutex<Option<WorthQueryProgramApplicationRuntime<Schema, Program>>>,
+pub(crate) struct OwnedRuntime<Schema, Program> {
+    home: Mutex<Option<Arc<HomeInner<Schema, Program>>>>,
     calls: OnceLock<CallWorker>,
+}
+
+impl<Schema, Program> OwnedRuntime<Schema, Program> {
+    /// The Home to lend for one call, or `None` once it closed.
+    pub(crate) fn attached(&self) -> Option<WorthQueryApplicationHome<Schema, Program>> {
+        self.home
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+            .map(WorthQueryApplicationHome::lend)
+    }
 }
 
 impl<Schema: 'static, Program: 'static> OwnedRuntimeHold for OwnedRuntime<Schema, Program> {
     fn release(&self) {
         drop(
-            self.runtime
+            self.home
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .take(),
         );
     }
 
     fn park_query_alias(&self) -> bool {
-        self.runtime
+        self.home
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
             .is_some()
     }
 
-    fn restore_query_alias(&self, query: &dyn std::any::Any) {
-        if let Some(query) =
-            query.downcast_ref::<WorthQueryProgramApplicationRuntime<Schema, Program>>()
-        {
+    fn restore_query_alias(&self, home: &dyn std::any::Any) {
+        if let Some(home) = home.downcast_ref::<Arc<HomeInner<Schema, Program>>>() {
             *self
-                .runtime
+                .home
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(query.clone());
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::clone(home));
         }
     }
 }
@@ -98,11 +111,11 @@ where
     Program: ApplicationProgramDefinition<Schema> + 'static,
 {
     /// The same session (principal, renewal, branch, policy and limits) as an
-    /// owned `'static` value that holds the Home's runtime until either it is
-    /// dropped or the Home closes.
+    /// owned `'static` value that holds the Home until either it is dropped or
+    /// the Home closes.
     pub fn into_owned(self) -> WorthQueryOwnedSession<Schema, Program> {
         let custody = Arc::new(OwnedRuntime {
-            runtime: Mutex::new(Some(self.home.runtime().clone())),
+            home: Mutex::new(Some(self.home.home().share())),
             calls: OnceLock::new(),
         });
         let hold: Arc<dyn OwnedRuntimeHold + Send + Sync> = custody.clone();
@@ -149,31 +162,41 @@ where
 
     /// Whether the Home is still open for this session.
     pub fn is_attached(&self) -> bool {
-        self.attached_runtime().is_some()
+        self.custody.attached().is_some()
     }
 
-    fn attached_runtime(&self) -> Option<WorthQueryProgramApplicationRuntime<Schema, Program>> {
-        self.custody
-            .runtime
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+    pub(crate) fn custody(&self) -> &Arc<OwnedRuntime<Schema, Program>> {
+        &self.custody
+    }
+
+    /// This session's settings for one call on `home`.
+    pub(super) fn call_settings(
+        &self,
+        home: &WorthQueryApplicationHome<Schema, Program>,
+    ) -> SessionSettings<Schema> {
+        let mut settings = self.settings.clone();
+        if settings.follows_workspace {
+            settings.branch = home.active_branch();
+        }
+        settings
     }
 
     /// Lends this session as a borrowed [`WorthQueryHostSession`] for one call.
     ///
-    /// The call holds its own runtime clone, so a Home retired from inside
+    /// The call borrows the Home itself, so its workspace, previews and branch
+    /// comparison behave as on a borrowed session. A Home retired from inside
     /// `body` refuses until `body` returns rather than blocking.
     pub fn with_session<R>(
         &self,
         body: impl FnOnce(&WorthQueryHostSession<'_, Schema, Program>) -> R,
     ) -> Result<R, WorthQueryOwnedSessionDenial<std::convert::Infallible>> {
-        let runtime = self
-            .attached_runtime()
+        let home = self
+            .custody
+            .attached()
             .ok_or(WorthQueryOwnedSessionDenial::HomeClosed)?;
         let session = WorthQueryHostSession {
-            home: SessionHome::of_runtime(&runtime, &self.holds, &self.commit_watch),
-            settings: self.settings.clone(),
+            home: SessionHome::of_home(&home),
+            settings: self.call_settings(&home),
         };
         Ok(body(&session))
     }

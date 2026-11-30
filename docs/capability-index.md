@@ -24,7 +24,7 @@ retains the owner and offers `retry(policy)`. See [Use an Application Home](appl
 
 | Handle | Tasks and entry points | Guide |
 | --- | --- | --- |
-| `home.storage()` | Open `blobs()`, inspect retained storage and MVCC counters, run `scrub(..)` or `reclaim_within_budget(..)`, and use `frontier_pins()` to retain history. | [Checkpoints and storage](application-home.md#checkpoints), [reclaiming space](application-home.md#release-history-and-reclaim-space) |
+| `home.storage()` | Open `blobs()`, inspect retained storage and MVCC counters, run `scrub(..)` or `reclaim_within_budget(..)`, and use `frontier_pins()` to retain history on Memory and Directory Homes. | [Checkpoints and storage](application-home.md#checkpoints), [reclaiming space](application-home.md#release-history-and-reclaim-space) |
 | `home.branches()` | Observe installed branches, trace ancestry, fork retained history, and adopt or discard a preview. Use `open_exact_history(..)` from a retained basis and `prepare_exact_history_page(..)` to page its history. Archive or close branches through the same handle. | [Branches and previews](../workspaces/worth-query/docs/foundations/branches-and-previews.md), [exact history](application-home.md#read-retained-history-with-a-resumable-cursor) |
 | `home.inbound()` | Receive signed callbacks in the installed route. The staged entry uses `authenticate(..)`, `correlate()`, `accept()`, then `execute(..)`. Observe terminal custody and use `cleanup_completed(..)` for bounded maintenance. | [Inbound settlement](build-an-application.md#keep-the-original-external-operation-through-settlement-and-cleanup), [Bank callback example](../workspaces/worth-query-bank-world/crates/bank-domain/src/schema/estate/verify_death_notice.rs) |
 | `home.streams()` | Page the canonical performed-publication journal with `performed_publication_page(..)`. The Home also supports [shared scope access](application-home.md#shared-scope-access) through its remote host API. | [Read APIs](api.md#32-worth-query-host-install-and-run) |
@@ -34,7 +34,8 @@ retains the owner and offers `retry(policy)`. See [Use an Application Home](appl
 | Handle | Tasks and entry points | Guide |
 | --- | --- | --- |
 | `session.batch()` | Apply a typed `edit_envelope(..)` or use `runtime_stages(..)` when several declared mutations need one advancement. Resolve an original retry with `resolve_idempotency(..)`. | [Execute through the program](build-an-application.md#53-execute-through-the-program), [required outputs](build-an-application.md#54-mutations-with-required-outputs) |
-| `session.workspace()` | Use `begin_gesture(..)` to edit through a Session on an isolated branch. Cancel the gesture or pass its completed preview to `home.branches().adopt_preview(..)`. Use `gesture.run_refreshing::<Family, _>(edited, edit)` to run an edit and refresh every feature downstream of it before adoption. | [History gestures](history-gesture-groups.md), [retained preview custody](build-an-application.md#56-retain-preview-custody-across-refusal), [downstream refresh](build-an-application.md#refresh-the-features-downstream-of-an-edit) |
+| `session.workspace()` | Use `begin_gesture(..)` to edit on an isolated branch and `unsettled_gestures()` to list unsettled forks. Use `gesture.run_refreshing::<Family, _>(edited, edit)` to refresh downstream features before adoption. Cancel a borrowed gesture or pass its completed preview to `home.branches().adopt_preview(..)`. Use `owned.begin_gesture(..)` for a gesture that can outlive the call. Owned adoption requires a current parent head and attempts to close the superseded branch. | [History gestures](history-gesture-groups.md), [retained preview custody](build-an-application.md#56-retain-preview-custody-across-refusal), [downstream refresh](build-an-application.md#refresh-the-features-downstream-of-an-edit) |
+| `session.into_owned()` | Keep a desktop session alongside its Home and lend the full Session API with `with_session(..)` for workspace, preview, subscription and governed preview comparison calls. | [Application Home](application-home.md) |
 | `session.graph()` | Follow a disclosed self-relation with `walk(..)`, `closure(..)` or `reaches(..)`. Use the admitted walk's bound and disclosure contract. | [Invariant walks](../workspaces/worth-query/docs/foundations/invariant-walks.md) |
 | `session.live()` | Subscribe for effect deltas or whole-result updates, and watch an ordered managed index. Use `watch_governed(..)` for freshly admitted disclosure on refresh. | [Ordinary application front door](../workspaces/worth-query/docs/foundations/ordinary-application-front-door.md), [provider indexes](build-an-application.md#construct-committed-provider-indexes) |
 | `session.workflows()` | Use `with_request(..)` for the installed workflow's publish, discover, start, advance, proposal, approval and observation operations. Guarded mutations require an admitted workflow transition. | [Author and run workflows](build-an-application.md#6-author-publish-and-run-workflows), [workflow contracts](../workspaces/worth-query/docs/foundations/workflows.md) |
@@ -122,11 +123,9 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
   checkpoint against the selected stream on reopen. The M15 Bridge protocol
   history does not supply that Query composition at this revision.
 - **Workspace and preview diagnostics.** Exact product ancestry follows the
-  retained World parent links. Personal workspace DAG inventory and history
-  operations need the branch-native workspace owner. Bridge's last action,
-  route and evaluation reports are operator Home observations. A Session
-  diagnostic would need branch-scoped disclosure and an installed exact
-  preview comparison port for the retained snapshots. Use the governed
+  retained World parent links. Workspace undo, redo, checkout and named
+  history are deferred to Semantic Git Phase 3. Bridge's last action, route
+  and evaluation reports are operator Home observations. Use the governed
   `compare_preview_to_main` lineage read for application-visible comparisons.
 - **Correction history references.** Decl owns `HistoryRefValue` and the
   execution history owner generates its opaque references using World
@@ -150,11 +149,6 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
   Resource close targets one retained occurrence. The installed Query
   Resource request exposes no parent/child selection or hierarchy
   cancellation port, though Bridge's resource owner supports hierarchy.
-- **Memory frontier pins.** `home.storage().frontier_pins()` already delegates
-  Directory pins to Store. Its Memory path needs the retention port installed
-  when Query Execution constructs its owned World. Host borrows operational
-  ports after installation. The owning Memory composition must install
-  retention before consumers can switch from legacy physical-root pins.
 
 ### Compose World with an admitted application Home
 

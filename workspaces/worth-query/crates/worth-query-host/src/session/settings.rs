@@ -12,6 +12,8 @@ pub(super) struct SessionSettings<Schema> {
     pub(super) principal: WorthQueryAuthenticatedExternalPrincipal<Schema>,
     pub(super) renewal: Option<std::sync::Arc<super::renewal::RenewingPrincipal<Schema>>>,
     pub(super) branch: WorthQueryProductBranch,
+    /// Owned calls refresh the serving branch on entry unless explicitly pinned.
+    pub(super) follows_workspace: bool,
     pub(super) clock: WorthQueryAdmissionClock,
     pub(super) policy: ExecutionRequestPolicy,
     pub(super) deadline: Option<Instant>,
@@ -33,6 +35,7 @@ impl<Schema> Clone for SessionSettings<Schema> {
             principal: self.principal.clone(),
             renewal: self.renewal.clone(),
             branch: self.branch,
+            follows_workspace: self.follows_workspace,
             clock: self.clock.clone(),
             policy: self.policy,
             deadline: self.deadline,

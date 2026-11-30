@@ -19,13 +19,16 @@ mod basis {
         WorthQueryProductBranchAdmissionDenial, WorthQueryProductBranchAdmissionRefusalKind,
         WorthQueryProductBranchCreateError, WorthQueryProductBranchCreationContinuation,
         WorthQueryProductBranchCreationRecovery, WorthQueryProductBranchCreationRecoveryCause,
-        WorthQueryProductBranchCreationRecoveryFailure, WorthQueryProductBranchCreationRecoveryInspection,
-        WorthQueryProductBranchCreationRecoveryNextAction, WorthQueryProductBranchCreationRecoveryRelease,
+        WorthQueryProductBranchCreationRecoveryFailure,
+        WorthQueryProductBranchCreationRecoveryInspection,
+        WorthQueryProductBranchCreationRecoveryNextAction,
+        WorthQueryProductBranchCreationRecoveryRelease,
         WorthQueryProductBranchCreationRecoveryReleaseFailure, WorthQueryProductBranchFork,
         WorthQueryProductBranchLease, WorthQueryProductBranchOwnerCleanupWork,
         WorthQueryProductBranchReadIdentity, WorthQueryProductBranchReadPosition,
-        WorthQueryProductBranchRecoveryDenial, WorthQueryProductBranches, WorthQueryProductObservationLease,
-        WorthQuerySourceProgramResolver,
+        WorthQueryProductBranchRecoveryDenial, WorthQueryProductBranches,
+        WorthQueryProductObservationLease, WorthQuerySourceProgramResolver,
+        WorthQueryWorkspaceBranchName,
     };
 
     #[cfg(test)]

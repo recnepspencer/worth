@@ -10,6 +10,12 @@ where
     I: Copy + Ord + Send + Sync + 'static,
     T: Copy + Ord + Send + Sync + 'static,
 {
+    for served in &recovered.served_roots {
+        let occurrence =
+            crate::identity::readmission::readmit_incarnation(root.owner_identity(), *served)
+                .ok_or(Denial::ForeignOwner)?;
+        root.state.branches.mark_served_root(occurrence);
+    }
     if let Some(selected) = recovered.selected_root {
         let occurrence =
             crate::identity::readmission::readmit_incarnation(root.owner_identity(), selected)

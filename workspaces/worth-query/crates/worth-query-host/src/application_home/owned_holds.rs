@@ -183,12 +183,17 @@ pub(super) struct ParkedQueryAliases {
 }
 
 impl ParkedQueryAliases {
-    pub(super) fn restore(self, query: &dyn Any) {
+    /// Owned sessions resume on the shared Home; thread-local subscriptions
+    /// resume on its Query runtime.
+    pub(super) fn restore<Schema: 'static, Program: 'static>(
+        self,
+        home: &Arc<super::runtime::HomeInner<Schema, Program>>,
+    ) {
         for owner in self.shared {
-            owner.restore_query_alias(query);
+            owner.restore_query_alias(home);
         }
         for owner in self.local {
-            owner.restore_query_alias(query);
+            owner.restore_query_alias(&home.query);
         }
     }
 }

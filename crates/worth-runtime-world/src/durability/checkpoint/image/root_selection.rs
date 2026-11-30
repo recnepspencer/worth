@@ -9,6 +9,7 @@ impl WorldCheckpointImage {
         incarnation: HomeIncarnation,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<(), Denial> {
+        self.served_roots.clear();
         if self.root_adoptions.is_empty() {
             return Ok(());
         }
@@ -37,9 +38,13 @@ impl WorldCheckpointImage {
             if expected.incarnation != current || selected.incarnation == current {
                 return Err(Denial::BranchLineage);
             }
-            let destination = self.branches.get(&selected.incarnation).ok_or(Denial::BranchLineage)?;
+            let destination = self
+                .branches
+                .get(&selected.incarnation)
+                .ok_or(Denial::BranchLineage)?;
             match &destination.record().record {
-                WorldRecord::BranchCreated(created) if created.intent.source.commit == expected.commit => {}
+                WorldRecord::BranchCreated(created)
+                    if created.intent.source.commit == expected.commit => {}
                 _ => return Err(Denial::BranchLineage),
             }
             for head in [expected, selected] {
@@ -56,6 +61,10 @@ impl WorldCheckpointImage {
                 }
             }
             current = selected.incarnation;
+            self.served_roots.try_reserve(1).map_err(|_| {
+                Denial::Medium(crate::durability::WorldDurableMediumDenial::NameAllocation)
+            })?;
+            self.served_roots.push(current);
         }
         if self.retired_branches.contains_key(&current) {
             return Err(Denial::BranchLineage);

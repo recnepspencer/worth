@@ -19,7 +19,9 @@ impl WorthQueryProductRuntime {
             worth_relational::facade::durability::RecoveredRelationalRuntimeAuthority,
         >,
     ) -> Result<Self, WorthQueryProductRuntimeInstallationDenial> {
-        let (budgets, clock, _invalidation_resources, execution) = super::resources::into_world_installation_resources(resources);
+        let frontier_retention = resources.memory_frontier_retention();
+        let (budgets, clock, _invalidation_resources, execution) =
+            super::resources::into_world_installation_resources(resources);
         let super::WorthQueryProductRelationalInstallation {
             services: relational_services,
             basis: relational_basis,
@@ -58,7 +60,8 @@ impl WorthQueryProductRuntime {
         let owner_cleanup = WorthQueryProductBranchOwnerCleanupRegistry::new(cleanup_capacity);
         let activations = WorthQueryProductActivationRegistry::new(budgets.live_product_branches())
             .map_err(|denial| {
-                installation_denial("Product activation registry initialization refused".into()).with_activation(denial)
+                installation_denial("Product activation registry initialization refused".into())
+                    .with_activation(denial)
             })?;
         let activation = activations.reserve().map_err(|denial| {
             installation_denial("Root activation admission refused".into()).with_activation(denial)
@@ -74,7 +77,7 @@ impl WorthQueryProductRuntime {
         if let Some(authority) = execution.authority {
             builder = builder.with_execution_authority(authority);
         }
-        let owner = builder
+        let mut owner = builder
             .build()
             .map_err(|denial| installation_denial(format!("World installation: {denial:?}")))?;
         let branch = ProductBranchCreationIntent::named("primary")
@@ -112,6 +115,11 @@ impl WorthQueryProductRuntime {
             )));
         };
         let observation = performed.product_branch().clone();
+        if let Some(retention) = frontier_retention {
+            owner.install_frontier_retention(retention).map_err(|_| {
+                installation_denial("Memory frontier retention was already installed".to_owned())
+            })?;
+        }
         let recovered_root_authority = performed
             .into_recovered_root_authority()
             .map(std::sync::Arc::new);

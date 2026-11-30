@@ -190,8 +190,11 @@ fn memory_preview_reports_structural_sharing_and_governed_entity_divergence() {
         .unwrap()
         .0
         .entity;
-    let changes = lineage()
-        .compare_preview_to_main::<TaskLineage, _>(&main, &preview)
+    let owned = main.clone().into_owned();
+    let changes = owned
+        .try_with_session(|session| {
+            lineage().compare_preview_to_main::<TaskLineage, _>(session, &preview)
+        })
         .unwrap();
     assert_ne!(changes.main_commit, changes.preview_commit);
     assert_eq!(changes.changes.len(), 3);

@@ -96,7 +96,10 @@ pub(in crate::application_home) fn finish_service<
             ));
         }
     };
-    let home = WorthQueryApplicationHome {
+    if matches!(open_disposition, WorthQueryHomeOpenDisposition::Opened) {
+        super::gesture_recovery::retire_unsettled_gestures(phase, query.runtime());
+    }
+    let home = WorthQueryApplicationHome::from_inner(super::super::runtime::HomeInner {
         query,
         directory: Some(super::super::runtime::ErasedDirectoryHome::new(dir_home)),
         checkpoint_limits,
@@ -108,7 +111,7 @@ pub(in crate::application_home) fn finish_service<
         durable_historical_bases: std::sync::OnceLock::new(),
         memory_historical_bases: std::sync::OnceLock::new(),
         retained_branch_custody: std::sync::Mutex::new(retained_branch_custody),
-    };
+    });
     observation.arrive_for_test(
         ApplicationHomeOpeningStage::ServiceHandoff,
         ApplicationHomeOpeningEdge::After,

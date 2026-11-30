@@ -14,4 +14,5 @@ pub use product_branch::{
     WorthQueryProductBranchReadIdentity, WorthQueryProductBranchReadPosition,
     WorthQueryProductBranchRecoveryDenial, WorthQueryProductBranches,
     WorthQueryProductObservationLease, WorthQuerySourceProgramResolver,
+    WorthQueryWorkspaceBranchName,
 };
