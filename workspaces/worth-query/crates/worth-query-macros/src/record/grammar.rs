@@ -13,7 +13,6 @@ const STRUCT_KEYS: &[&str] = &[
     "name",
     "fragment",
     "entity",
-    "columns_only",
     "legacy_aliases",
 ];
 const FIELD_KEYS: &[&str] = &[
@@ -101,7 +100,6 @@ impl RecordDeclaration {
         let mut aspect_name = Once::<LitStr>::new("name");
         let mut fragment = Once::<Type>::new("fragment");
         let mut entity = Once::<Type>::new("entity");
-        let mut columns_only = Once::<bool>::new("columns_only");
         let mut legacy_aliases = Once::<bool>::new("legacy_aliases");
         visit_keys(&input.attrs, |key, meta| match key {
             "bindings" => bindings.set(meta, value(meta)?),
@@ -109,7 +107,6 @@ impl RecordDeclaration {
             "name" => aspect_name.set(meta, value(meta)?),
             "fragment" => fragment.set(meta, value(meta)?),
             "entity" => entity.set(meta, value(meta)?),
-            "columns_only" => columns_only.set(meta, flag(meta)?),
             "legacy_aliases" => legacy_aliases.set(meta, flag(meta)?),
             _ => Err(unknown_key(meta, DERIVE, STRUCT_KEYS)),
         })?;
@@ -128,9 +125,7 @@ impl RecordDeclaration {
         let aspect_name = aspect_name
             .optional()
             .unwrap_or_else(|| LitStr::new(&aspect.to_string(), aspect.span()));
-        columns_only.refuse_unless(selections.is_some(), "a record without column selections")?;
         legacy_aliases.refuse_unless(selections.is_some(), "a record without column selections")?;
-        legacy_aliases.refuse_unless(!columns_only.is_set(), "a `columns_only` record")?;
         legacy_aliases.refuse_unless(input.generics.params.is_empty(), "a generic record")?;
         let legacy_aliases = legacy_aliases.is_set();
         let (skipped, fields): (Vec<_>, Vec<_>) = fields

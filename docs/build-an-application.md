@@ -1015,6 +1015,12 @@ clauses can be omitted. Declare every actual access, including related members;
 the macro does not inspect handler bodies. Effect/aftermath policy and mutation
 binding installation remain explicit at their existing owners.
 
+Use `reads_records`, `writes_records`, and `removes` with declared aspect
+markers, and `reads_one_of` and `writes_one_of` with declared group markers.
+In a fragment view, `View<Reading>::observe` records the entity observation.
+`View<Writing>::delete`, `unlink`, and `remove_aspect` stage the corresponding
+effects under the operation's installed access.
+
 Edit the access clause when adding a field or relation. The generated Rust
 capabilities and schema registration follow that declaration; native admission
 checks the handler's actual reads and effects against it.
@@ -1827,11 +1833,15 @@ also names `::worth_query_host`.
   `required_pair(initial = P, preserve = Q)` (published as the alias
   `{Feature}RequiredPair`) and `readiness = Row::COL.field`, the output field
   whose committed change delivers those producers' publications.
+  The derive implements `WorthQueryFeatureReadiness` for that field and the
+  pair uses `WorthQueryProducerReadiness` for each producer.
   `WorthQueryProducer` accepts `ownership` and `predecessor_reads`.
   `WorthQueryDerivedRelation` accepts `from_projected` / `to_projected` in
   place of `from` / `to` and a recipe that returns a `Result`; `WorthQuery`
-  follows it with `root_path(derived(Relation))`. Identities may be any const
-  `&str` expression.
+  follows it with `root_path(derived(Relation))`. Const `&str` expressions are
+  supported for `id` or `identity` on `WorthQueryDerivedRelation`,
+  `WorthQueryFeature`, `WorthQueryProducer`, `WorthQueryReading`, and
+  `WorthQuery`, and for `member = ..` on derives that accept that form.
 - `WorthBinaryValue` (`#[worth_binary(namespace = "...", version = 1)]` or
   `#[worth_query(identity = "...")]`) on a fixed-width struct declares a
   versioned, metered `BinaryValueDelegate`, `ApplicationScalarValueBinding`,

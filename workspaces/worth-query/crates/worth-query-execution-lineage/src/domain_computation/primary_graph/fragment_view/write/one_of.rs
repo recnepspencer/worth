@@ -1,8 +1,8 @@
 //! A whole one-of value is one atomic case transition of its own group.
 use super::super::{CandidateEntity, FragmentDenial, View, Writing};
 use worth_query_declaration::facade::application_schema::fragment::{
-    Aspect, BindingSet, Entity, Fragment, GroupDefinition, In, OneOfCaseVisitor, Record,
-    WorthQueryOneOfValue,
+    Aspect, BindingSet, DeclaredOneOf, Entity, Fragment, GroupDefinition, In, OneOfCaseVisitor,
+    Record, WorthQueryOneOfValue,
 };
 
 impl<F: Fragment> View<'_, F, Writing<'_>> {
@@ -28,7 +28,7 @@ impl<F: Fragment> View<'_, F, Writing<'_>> {
                 .group::<E, V::Group>()
                 .ok_or(FragmentDenial::MemberNotInstalled {
                     entity: E::NAME,
-                    member: std::any::type_name::<V::Group>(),
+                    member: V::Group::NAME,
                 })?;
         value.visit_case(CaseWrite {
             view: self,

@@ -102,6 +102,7 @@ impl<'row, Schema, Query> WorthQueryApplicationProjectionRow<'row, Schema, Query
             .map(|column| column.case())
             .ok_or_else(|| denied(Kind::FieldContractMismatch, selector.output_name()))?;
         if !siblings.is_empty() {
+            siblings.sort_unstable();
             siblings.dedup();
             let mut present = vec![case.to_owned()];
             for sibling in siblings {
@@ -192,10 +193,10 @@ fn denied(kind: Kind, subject: &str) -> FragmentDenial {
     FragmentDenial::Projection(projection_denial(kind, subject))
 }
 
-fn corrupt<G: OneOf>(entity: &'static str, present: Vec<String>) -> FragmentDenial {
+fn corrupt<G: DeclaredOneOf>(entity: &'static str, present: Vec<String>) -> FragmentDenial {
     FragmentDenial::CorruptOneOf {
         entity,
-        group: std::any::type_name::<G>(),
+        group: G::NAME,
         present,
     }
 }

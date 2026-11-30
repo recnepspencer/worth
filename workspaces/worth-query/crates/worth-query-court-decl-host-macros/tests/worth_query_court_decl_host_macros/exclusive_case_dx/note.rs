@@ -37,7 +37,7 @@ pub struct NoteTargets {
         read_fields: [DimensionRow::COL.id, NoteRow::COL.id];
         read_relations: [DimensionNotes];
         reads_records: [RemarkFacts];
-        removes: [RemarkFacts];
+        removes: [RemarkFacts,];
         unlinks: [DimensionNotes];
         deletes: [Note];
     )

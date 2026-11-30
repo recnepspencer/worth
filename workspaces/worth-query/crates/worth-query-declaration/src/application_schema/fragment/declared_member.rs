@@ -18,6 +18,9 @@ pub trait DeclaredAspect: Aspect {
 /// on the group marker, so `reads_one_of` and `writes_one_of` access clauses
 /// and one-of query projections can name the group alone.
 pub trait DeclaredOneOf: OneOf {
+    /// The declared group identifier used in denials.
+    const NAME: &'static str;
+
     type Fragment: Fragment;
     type Entity: Entity;
 }

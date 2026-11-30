@@ -128,6 +128,8 @@ fn value_impl(
     let arms = cases.iter().map(|case| case.visit(header, module));
     quote! {
         impl #parameters #frag::DeclaredOneOf for #group #arguments #constraints {
+            const NAME: &'static str = stringify!(#group);
+
             type Fragment = #fragment_type;
             type Entity = #entity;
         }

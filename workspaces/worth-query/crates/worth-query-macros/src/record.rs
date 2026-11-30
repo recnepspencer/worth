@@ -6,7 +6,7 @@
 //! `fragment = F, entity = E` to also declare nominal selectors under
 //! `Row::COL`. A selecting record that still needs one `FieldSelection` alias
 //! per column, with `Row::select_*` and constant selectors, states
-//! `legacy_aliases`; `columns_only` names the default and adds nothing.
+//! `legacy_aliases`.
 //! Field keys: `column = ".."` (default the field name in PascalCase),
 //! `equality`, `read_only` and `unique`. `Option<T>` fields are optional
 //! columns of `T`. A unit struct is a record without columns.

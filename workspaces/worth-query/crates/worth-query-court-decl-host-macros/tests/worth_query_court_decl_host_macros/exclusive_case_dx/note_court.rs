@@ -1,6 +1,12 @@
 //! A fragment member is not an authority: each removal also needs the access
 //! its operation installed.
-use worth_query_host::facade::primary_graph::WorthQueryApplicationAttemptDenialKind as Refusal;
+use worth_foundational::facade::AspectValue;
+use worth_query_host::facade::{
+    application_entry::WorthQueryApplicationRequestQueryDenial,
+    primary_graph::{
+        WorthQueryApplicationAttemptDenialKind as Refusal, WorthQueryKeyedEntityRefusal,
+    },
+};
 
 use super::note::{NoteStep, RetireNote, RetireNoteUncovered};
 use super::program::LENGTH;
@@ -67,5 +73,16 @@ fn each_removal_commits_under_its_installed_access() {
     assert_eq!(note().unwrap(), [bare], "unlinking keeps the note");
 
     retire(NoteStep::Delete);
-    assert!(note().map_or(true, |rows| rows.is_empty()));
+    let denial = note().expect_err("the deleted note's key no longer resolves");
+    let WorthQueryApplicationRequestQueryDenial::ScopeResolution(denial) = denial else {
+        panic!("expected a scope resolution denial, got {denial:?}");
+    };
+    assert_eq!(
+        denial.keyed_entity(),
+        Some(&WorthQueryKeyedEntityRefusal::not_found(
+            "Note",
+            "Id",
+            Some(AspectValue::UInt64(LENGTH)),
+        ))
+    );
 }

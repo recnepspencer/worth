@@ -36,7 +36,7 @@ impl Scalar<WorthQueryPrincipalMappingStatus> for BoardCodecs {
 #[worth_query(entity, aspects(TaskFacts), reference(TaskSchema, Tasks))]
 pub struct Task;
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = BoardCodecs, aspect = TaskFacts, fragment = Tasks, entity = Task, columns_only)]
+#[worth_query(bindings = BoardCodecs, aspect = TaskFacts, fragment = Tasks, entity = Task)]
 pub struct TaskRow {
     #[worth_query(equality, unique, read_only)]
     pub key: u64,
@@ -58,7 +58,7 @@ pub struct Login;
 #[worth_query(to = Owner, from = Login, reference(TaskSchema, Tasks))]
 pub struct LoginOwner;
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = BoardCodecs, aspect = LoginFacts, fragment = Tasks, entity = Login, columns_only)]
+#[worth_query(bindings = BoardCodecs, aspect = LoginFacts, fragment = Tasks, entity = Login)]
 pub struct LoginRow {
     #[worth_query(equality)]
     pub external_id: WorthQueryExternalPrincipalIdentity,
@@ -78,7 +78,7 @@ worth_query_principal_binding! {
         identity: LoginRow::COL.external_id,
         status: LoginRow::COL.status,
         target: LoginOwner,
-        principal: OwnerKey = OwnerRow::COL.owner_key,
+        principal: OwnerRow::COL.owner_key,
     }
     context pub BoardContext {
         idempotency: u64 = worth_query_identity!(BOARD, idempotency),

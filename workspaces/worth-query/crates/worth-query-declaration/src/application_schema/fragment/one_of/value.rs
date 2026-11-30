@@ -1,6 +1,5 @@
 //! A one-of value presents its active case as that case's own record row.
-use super::super::{Aspect, Entity, Fragment, Record};
-use super::OneOf;
+use super::super::{Aspect, DeclaredOneOf, Entity, Fragment, Record};
 
 /// An exclusive enum that belongs to one fragment entity.
 ///
@@ -8,7 +7,7 @@ use super::OneOf;
 /// `View::write_one_of` uses it to write the active case and clear its
 /// siblings; the group comes from the value, so a caller names no marker.
 pub trait WorthQueryOneOfValue<F: Fragment, E: Entity>: Sized + 'static {
-    type Group: OneOf<Row = Self>;
+    type Group: DeclaredOneOf<Row = Self, Fragment = F, Entity = E>;
 
     /// Presents the active case exactly once.
     fn visit_case<V: OneOfCaseVisitor<F>>(&self, visitor: V) -> V::Output;
