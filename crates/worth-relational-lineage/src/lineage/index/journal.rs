@@ -279,6 +279,8 @@ impl IngestionJournal {
 
 #[cfg(test)]
 mod tests {
+    mod hidden_bindings;
+
     use super::*;
     use crate::contracts::history::data::coordinates::BranchId;
     use crate::contracts::lineage::data::name_resolution::PersistentNameTarget;
@@ -305,7 +307,7 @@ mod tests {
     }
 
     #[test]
-    fn fork_shared_avl_descendant_is_detected_and_restores_original_arc() {
+    fn fork_journal_restores_shared_and_partly_hidden_rows() {
         let mut base = PersistentNameBranchIndex::new(BranchId("main".into()), None);
         for b in 1u8..=7 {
             base.names.insert(make_key(b), make_entry(b, u64::from(b)));
@@ -344,6 +346,7 @@ mod tests {
             forked.names.get(&target).unwrap().unwrap().current(),
             NameState::Live(_)
         ));
+        hidden_bindings::assert_same_holder_rollback();
     }
 
     #[test]

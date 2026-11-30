@@ -110,6 +110,10 @@ impl LineageState {
         } = prepared;
         let base_moved = cold_base_moves != self.cold_base_moves;
         let new_source = self.cold_naming.as_ref().filter(|_| base_moved).cloned();
+        let new_root = new_source
+            .as_ref()
+            .and_then(|_| self.consolidated_fork_root(&source))
+            .cloned();
         self.record_fork_ancestry_metadata(target.clone(), source.clone(), fork_commit_id);
         self.bump_branch_generation(&target);
         match group_state {
@@ -118,7 +122,7 @@ impl LineageState {
                 // beneath the undo log the fork inherited.
                 if base_moved {
                     if let Some(source) = &new_source {
-                        groups.rebind_source(source, None);
+                        groups.rebind_source(source, new_root.as_ref());
                     }
                     groups.restart_undo_log();
                 }
@@ -131,7 +135,7 @@ impl LineageState {
         match name_index {
             Some(mut index) => {
                 if let Some(source) = &new_source {
-                    index.rebind_source(source, None);
+                    index.rebind_source(source, new_root.as_ref());
                 }
                 self.name_indexes
                     .by_branch
@@ -139,6 +143,24 @@ impl LineageState {
             }
             None => self.fork_name_index(&target, &source, fork_commit_id),
         }
+    }
+
+    /// ACK has already resolved the source branch's route in the new directory.
+    fn consolidated_fork_root(&self, source: &BranchId) -> Option<&BranchId> {
+        let index_base = match self.name_indexes.by_branch.get(source) {
+            Some(BranchNameIndex::Current(index)) => index.base(),
+            _ => None,
+        };
+        index_base
+            .or_else(|| {
+                self.group_states
+                    .by_branch
+                    .get(source)?
+                    .as_ref()
+                    .ok()?
+                    .base()
+            })
+            .map(NamingBaseLink::checkpointed_root)
     }
 
     /// Registers `target` forked from `source` at `fork_commit_id`.
@@ -162,7 +184,6 @@ impl LineageState {
 #[cfg(test)]
 mod tests {
     mod checkpoint_routes;
-    mod hidden_bindings;
 
     use std::collections::BTreeSet;
 
@@ -192,17 +213,11 @@ mod tests {
     fn historical_fork_preserves_ancestry_through_retention_and_checkpoint_ack() {
         let mut state = LineageState::empty();
         let (main, child) = (BranchId("main".into()), BranchId("hist-child".into()));
-        let (e1, l1, l2) = (
-            EntityId::new(PartitionId::main(), 1, 1),
-            LineageId(1),
-            LineageId(2),
-        );
-        state.record_node(assemble_lineage_node(l1, e1));
-        state.record_node(assemble_lineage_node(
-            l2,
-            EntityId::new(PartitionId::main(), 2, 1),
-        ));
-        let ev = |id, c, kind, src, tgt| unnamed_event(id, &main, CommitId(c), kind, src, tgt);
+        let entity = |id| EntityId::new(PartitionId::main(), id, 1);
+        let (l1, l2) = (LineageId(1), LineageId(2));
+        for lineage in [l1, l2] {
+            state.record_node(assemble_lineage_node(lineage, entity(lineage.0)));
+        }
         let scheme = AggregateGroupScheme::new(
             AggregateGroupSchemeId::new("test.s").unwrap(),
             AggregateContinuityRule::Anchor,
@@ -214,7 +229,7 @@ mod tests {
             members
                 .insert(
                     name,
-                    NativeMemberKey::Entity(e1),
+                    NativeMemberKey::Entity(entity(u64::from(g))),
                     AggregateMemberRole::Anchor,
                 )
                 .unwrap();
@@ -224,23 +239,22 @@ mod tests {
                 sources: Vec::new(),
                 change: AggregateGroupChange::Born(members),
             };
-            let ret: BTreeSet<_> = retired
+            let retired: BTreeSet<_> = retired
                 .map(|r| AggregateIdentity::from_bytes([r; 32]))
                 .into_iter()
                 .collect();
-            let mut lin = BTreeSet::from([GEv::Born { group: gid }]);
-            if let Some(r) = retired {
-                lin.insert(GEv::Retired {
-                    group: AggregateIdentity::from_bytes([r; 32]),
-                });
-            }
+            let lineage = retired
+                .iter()
+                .map(|&group| GEv::Retired { group })
+                .chain([GEv::Born { group: gid }])
+                .collect();
             CommittedGroupTransition {
                 kind: GroupTransitionKind::Partition,
                 scheme: scheme.clone(),
                 transition: AggregateGroupTransition {
                     assignments: vec![assign],
-                    retired: ret,
-                    lineage: lin,
+                    retired,
+                    lineage,
                 },
             }
         };
@@ -249,7 +263,7 @@ mod tests {
             (2, LineageEventKind::Create, vec![], vec![l2], 2, Some(1)),
             (3, LineageEventKind::Retire, vec![l1], vec![], 3, Some(2)),
         ] {
-            let batch = [ev(c, c, kind, src, tgt)];
+            let batch = [unnamed_event(c, &main, CommitId(c), kind, src, tgt)];
             state
                 .install_recovered_event_batch(&batch, CommitId(c))
                 .unwrap();
@@ -264,12 +278,13 @@ mod tests {
             .unwrap();
         assert!(prepared.name_index.is_some() && prepared.group_state.is_some());
         state.full_history = None;
-        state.cold_naming = None;
         state.published_group_lineage.clear();
         state.install_prepared_fork_ancestry(prepared);
         let basis = state.authoritative_branch_naming_basis(&child);
         assert_eq!(
-            basis.live_lineages.get(&PersistentNameHolder::Entity(e1)),
+            basis
+                .live_lineages
+                .get(&PersistentNameHolder::Entity(entity(1))),
             Some(&l1)
         );
         let Some(BranchNameIndex::Current(idx)) = state.name_indexes.by_branch.get(&child) else {
@@ -305,7 +320,6 @@ mod tests {
         let at = state.group_state_at(&child, CommitId(3)).unwrap();
         assert_eq!(at.latest_commit(), Some(CommitId(2)));
         assert!(at.earliest_commit().unwrap() <= at.latest_commit().unwrap());
-        checkpoint_routes::prepared_fork_reads_replacement_checkpoint(&ev, &mk_grp);
-        hidden_bindings::check_rewritten_bindings();
+        checkpoint_routes::prepared_fork_reads_replacement_checkpoint(&mk_grp);
     }
 }

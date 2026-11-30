@@ -71,6 +71,10 @@ impl NamingBaseLink {
         }
     }
 
+    pub(crate) fn checkpointed_root(&self) -> &BranchId {
+        &self.checkpointed_root
+    }
+
     /// Rebinds this link onto `source` and optionally updates its
     /// `checkpointed_root` (used on detached runtime forks and on checkpoint
     /// acknowledgement for uncheckpointed/dirty descendants).
