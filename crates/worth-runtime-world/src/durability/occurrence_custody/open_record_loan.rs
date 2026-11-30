@@ -48,6 +48,7 @@ impl Drop for OpenRecordLoan<'_> {
                 | WorldRecord::BranchCreated(_)
                 | WorldRecord::CreationReleased { .. }
                 | WorldRecord::BranchClosed { .. }
+                | WorldRecord::ReferencePolicy(_)
                 | WorldRecord::RootAdopted { .. }
                 | WorldRecord::HistoryRetired { .. } => {
                     unreachable!("only an actual occurrence can be loaned")

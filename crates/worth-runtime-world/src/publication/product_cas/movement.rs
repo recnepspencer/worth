@@ -44,6 +44,9 @@ pub(super) fn attempt_product_movement(
                 (false, Some(crate::publication::ProductMovementCutoffDenial::Deadline)) => {
                     ProductUnpublishedCause::DeadlineAfterEffect
                 }
+                (false, None) if loss.protection_denial().is_some() => {
+                    ProductUnpublishedCause::BranchProtectionRefused
+                }
                 (false, None) => ProductUnpublishedCause::ProductPublicationLost,
             };
             RuntimeWorldPublicationOutcome::ProductUnpublished(ready.custody.retain(

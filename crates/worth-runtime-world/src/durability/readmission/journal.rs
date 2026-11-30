@@ -130,6 +130,14 @@ impl WorldCheckpointImage {
                     execution,
                 )?;
             }
+            WorldRecord::ReferencePolicy(_) => {
+                insert(
+                    &mut self.reference_policies,
+                    &position,
+                    &(record.clone(), digest),
+                    execution,
+                )?;
+            }
             WorldRecord::BranchClosed { .. } => {
                 self.collect_branch_retirement(record.clone(), position, digest, execution)?
             }

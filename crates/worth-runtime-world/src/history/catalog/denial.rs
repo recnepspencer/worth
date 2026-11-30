@@ -1,3 +1,4 @@
+use crate::history::dag::MergeParentsDenial;
 use crate::identity::{CompositeCommitIdentity, RuntimeWorldOwnerIdentity};
 
 /// The owner, retention, continuation or publication condition that stopped a
@@ -40,6 +41,7 @@ pub enum CompositeHistoryCatalogDenial {
     ReservationCommitMismatch,
     ReservationParentMismatch,
     ReservationChargeMismatch,
+    Merge(MergeParentsDenial),
 }
 
 use worth_execution::report::Disposition::*;
@@ -157,4 +159,5 @@ crate::denial_report::world_denial_report!(CompositeHistoryCatalogDenial, "histo
         "The history reservation does not match its charge.",
         (Defect, Escalate)
     ),
+    Self::Merge(cause) => ("merge", "The two commits cannot be merged.", (from cause)),
 });

@@ -24,9 +24,13 @@ pub(super) struct HistoryMetadataCharge {
 
 impl HistoryMetadataCharge {
     pub(super) fn for_parent(
-        _parent: &CompositeCommitParent,
+        parent: &CompositeCommitParent,
     ) -> Result<Self, HistoryMetadataArithmeticOverflow> {
-        let commit_record = size_of::<CompositeRuntimeWorldCommit>();
+        let merge_parents = match parent {
+            CompositeCommitParent::Root | CompositeCommitParent::Ordinary(_) => 0,
+            CompositeCommitParent::Merge(_) => 2 * size_of::<CompositeCommitIdentity>(),
+        };
+        let commit_record = size_of::<CompositeRuntimeWorldCommit>() + merge_parents;
         let arc_history = size_of::<Arc<CompositeRuntimeWorldCommit>>();
         let lookup_index_key = size_of::<CompositeCommitIdentity>();
         let lookup_index_value = size_of::<Arc<OnceLock<CompositeHistoryCatalogEntry>>>();
@@ -127,6 +131,7 @@ impl HistoryReservationCharge {
         let parent_identity = match parent {
             CompositeCommitParent::Root => 0,
             CompositeCommitParent::Ordinary(_) => size_of::<CompositeCommitIdentity>(),
+            CompositeCommitParent::Merge(_) => 2 * size_of::<CompositeCommitIdentity>(),
         };
         let held_identities = checked_sum([size_of::<CompositeCommitIdentity>(), parent_identity])?;
         let reservation_handles = checked_sum([
@@ -158,7 +163,7 @@ impl HistoryReservationCharge {
 /// or reacquiring any capacity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::history) struct HistoryReservationMetadata {
-    pub(super) parent: CompositeCommitParent,
+    pub(super) ancestry: crate::history::CompositeCommitAncestry,
     pub(super) commit_charge: HistoryMetadataCharge,
     pub(super) reservation_charge: HistoryReservationCharge,
 }

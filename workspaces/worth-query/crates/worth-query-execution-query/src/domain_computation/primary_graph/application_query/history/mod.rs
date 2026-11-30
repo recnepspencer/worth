@@ -32,6 +32,7 @@ pub use page::{
     WorthQueryApplicationHistoryEntry, WorthQueryApplicationHistoryPage,
     WorthQueryApplicationHistoryPageLimits,
 };
+pub use reference::occurrence_reference;
 
 pub type SubjectRead<Schema, History> =
     <History as ApplicationHistoryQueryBinding<Schema>>::SubjectRead;

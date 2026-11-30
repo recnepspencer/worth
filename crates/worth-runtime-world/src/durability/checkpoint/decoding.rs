@@ -53,6 +53,7 @@ impl WorldCheckpointImage {
         }
         image.resolve_collected_history(request)?;
         image.resolve_root_adoptions(capture_incarnation, request)?;
+        image.resolve_reference_policies(capture_incarnation)?;
         image.validate_open_identities(request)?;
         image.validate_image_coordinates(&coverage, request)?;
         if [
@@ -156,7 +157,8 @@ fn read_rows(
             WorldRecord::Branch { .. }
             | WorldRecord::BranchCreated(_)
             | WorldRecord::BranchClosed { .. }
-            | WorldRecord::RootAdopted { .. } => branch,
+            | WorldRecord::RootAdopted { .. }
+            | WorldRecord::ReferencePolicy(_) => branch,
             WorldRecord::OpenAttempt(_)
             | WorldRecord::CreationIntent(_)
             | WorldRecord::PlannedSignalLeg(_)

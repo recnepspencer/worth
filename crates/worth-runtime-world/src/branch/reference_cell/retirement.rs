@@ -1,5 +1,7 @@
 use crate::identity::CompositeCommitIdentity;
+use worth_proof::{ReferenceMoveDecision, ReferenceMoveKind};
 
+use super::policy::ReferencePolicy;
 use super::{
     CompositeHistoryCatalog, ProductBranchHeadProtection, ProductBranchObservation,
     ProductBranchReferenceCell, ProductBranchReferenceCellDenial, ProductBranchReferenceImage,
@@ -151,6 +153,19 @@ impl ProductBranchReferenceCell {
     /// before product-head custody moves out of the active image.
     pub(crate) fn retire(
         &self,
+        decision: Option<&ReferenceMoveDecision>,
+    ) -> Result<ProductBranchReferenceRetirement, ProductBranchReferenceCellDenial> {
+        self.retire_judged(|policy, current| {
+            policy.admit(current, ReferenceMoveKind::Retire, decision)
+        })
+    }
+
+    pub(super) fn retire_judged(
+        &self,
+        judge: impl FnOnce(
+            &ReferencePolicy,
+            &ProductBranchReferenceImage,
+        ) -> Result<(), ProductBranchReferenceCellDenial>,
     ) -> Result<ProductBranchReferenceRetirement, ProductBranchReferenceCellDenial> {
         let mut current = self.state.write();
         if current.checkouts != 0 {
@@ -158,6 +173,9 @@ impl ProductBranchReferenceCell {
         }
         if let Some(denial) = current.movement.denial() {
             return Err(denial);
+        }
+        if current.protection.is_some() {
+            judge(&self.policy, &current)?;
         }
         let retired_head = current.snapshot.selected_commit().clone();
         let mut released_protection = current.protection.take();
@@ -171,9 +189,11 @@ impl ProductBranchReferenceCell {
     }
 
     /// Block all future movements on this cell and return its exact current
-    /// head snapshot for durable `BranchRetired` publication.
+    /// head snapshot for durable `BranchRetired` publication. The rules are
+    /// judged here, where the head can no longer move before it is durable.
     pub(crate) fn begin_durable_retirement(
         &self,
+        decision: Option<&ReferenceMoveDecision>,
     ) -> Result<
         (WorldProductRetirementPermit, ProductBranchReferenceSnapshot),
         ProductBranchReferenceCellDenial,
@@ -188,6 +208,8 @@ impl ProductBranchReferenceCell {
         if let Some(denial) = current.movement.denial() {
             return Err(denial);
         }
+        self.policy
+            .admit(&current, ReferenceMoveKind::Retire, decision)?;
         let snapshot = current.snapshot.clone();
         current.movement = ProductMovementPhase::RetirementInFlight;
         Ok((

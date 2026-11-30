@@ -46,6 +46,7 @@ impl AllocationOracle {
         let held_parent_identity = match commit.parent() {
             CompositeCommitParent::Root => 0,
             CompositeCommitParent::Ordinary(_) => size_of::<CompositeCommitIdentity>(),
+            CompositeCommitParent::Merge(_) => 2 * size_of::<CompositeCommitIdentity>(),
         };
         sum([
             size_of::<CompositeCommitIdentity>(),

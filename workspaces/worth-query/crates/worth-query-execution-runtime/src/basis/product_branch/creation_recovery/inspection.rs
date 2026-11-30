@@ -113,6 +113,9 @@ fn map_cause(cause: ProductUnpublishedCause) -> WorthQueryProductBranchCreationR
         Cause::DeadlineAfterEffect => {
             WorthQueryProductBranchCreationRecoveryCause::DeadlineAfterEffect
         }
+        Cause::BranchProtectionRefused => {
+            unreachable!("a creation moves no protected reference")
+        }
         Cause::StaleProductHead => WorthQueryProductBranchCreationRecoveryCause::StaleProductHead,
         Cause::OwnerLost => WorthQueryProductBranchCreationRecoveryCause::OwnerLost,
         Cause::CorrespondenceRebindRequired => {

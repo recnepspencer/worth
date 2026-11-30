@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{HomeIdentity, HomeIncarnation, HomeIncarnationDomain};
 use worth_runtime_world::facade::{
-    LeaseState, NestedDropPolicy, PinId, PinScope, PinSpec, RetentionPortDenial,
+    HomeRootManifest, LeaseState, NestedDropPolicy, PinId, PinScope, PinSpec, RetentionPortDenial,
     RuntimeWorldRetentionPort,
 };
 use worth_store::physical_runtime::ServingPhysicalRuntime;
@@ -67,8 +67,14 @@ impl HomeForkRetention {
         })
     }
 
-    /// Pins a crash left between a fork's pin and its record of it.
-    fn pins_in_scope(&self, scope: PinScope) -> Result<Vec<PinId>, Denial> {
+    /// The sealed frontier a pin of this Home keeps.
+    pub fn frontier(&self, pin: PinId) -> Result<HomeRootManifest, Denial> {
+        Ok(self.port().pinned_manifest(pin)?)
+    }
+
+    /// The pins a crash may have left without a record of them. A Memory
+    /// Home's pins end with it, so it reports none.
+    pub fn pins_in_scope(&self, scope: PinScope) -> Result<Vec<PinId>, Denial> {
         Ok(match self {
             Self::Directory(owner) => owner.pins_in_scope(scope)?,
             Self::Memory(_) => Vec::new(),

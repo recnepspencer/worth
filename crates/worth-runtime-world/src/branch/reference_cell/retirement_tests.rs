@@ -1,9 +1,7 @@
 //! Deterministic observation-fencing tests for in-flight and recovery-required retirement (B2).
 use std::sync::Arc;
 
-use super::super::{
-    ProductBranchReferenceCell, ProductBranchReferenceObservationFailure,
-};
+use super::super::{ProductBranchReferenceCell, ProductBranchReferenceObservationFailure};
 use crate::branch::reference_test_fixture as fixture;
 
 #[test]
@@ -20,7 +18,7 @@ fn retiring_cell_rejects_fresh_live_observation_during_in_flight_and_recovery_re
 
     // Enter RetirementInFlight (pending Branches append).
     let (permit, retiring_snapshot) = cell
-        .begin_durable_retirement()
+        .begin_durable_retirement(None)
         .expect("enter RetirementInFlight");
     assert_eq!(retiring_snapshot.selected_commit(), prior.selected_commit());
     assert!(cell.is_retired_or_retiring());
@@ -50,7 +48,7 @@ fn retiring_cell_rejects_fresh_live_observation_during_in_flight_and_recovery_re
 
     // Dropping an armed permit (indeterminate append) enters RetirementRecoveryRequired.
     let (indeterminate_permit, _) = cell
-        .begin_durable_retirement()
+        .begin_durable_retirement(None)
         .expect("re-enter RetirementInFlight");
     drop(indeterminate_permit);
     assert!(cell.is_retired_or_retiring());

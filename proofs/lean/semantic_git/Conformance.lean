@@ -4,7 +4,7 @@ import SemanticGit
 /-!
 # Executable Rust ↔ model conformance
 
-Reads two NDJSON traces of real Rust. Every line must equal the proved
+Reads NDJSON traces of real Rust. Every line must equal the proved
 functions' results.
 
 * `receipt_parents`: the court of worth-court-relational-certification, with
@@ -15,6 +15,11 @@ functions' results.
   `WORTH_SEMANTIC_GIT_TRACE_DIR=<dir>`. Each line is one index: the frontiers
   published as `[epoch, sequence, observed]`, the pruned sequences, and each
   question with Rust's answer. Every disposition must appear.
+* `fork_isolation`: the `environment_isolation` court, in the same directory.
+* `merge_base`: the `commit_dag` court of worth-court-runtime-world, in the same
+  directory. Each line is one history, the commits it no longer retains, and
+  each pair of commits with Rust's merge bases and fast-forward relation. Every
+  answer of both must appear, with a criss-cross.
 
 A checker, not a model: it carries no `proof-mirror:` pin.
 -/
@@ -158,9 +163,83 @@ def checkForks (path : String) : IO (Except String Nat) := do
   if names.all answers.contains then return .ok answers.length
   return .error "fork isolation trace omits an answer"
 
+def parentId (j : Json) : Except String (Option Nat) :=
+  if j.isNull then pure none else some <$> j.getNat?
+
+def commitRow (j : Json) : Except String (Nat × SemanticGit.CommitDag.Commit) := do
+  match (← j.getArr?).toList with
+  | [commit, generation, mainline, source] =>
+    pure (← commit.getNat?, ⟨← generation.getNat?, ← parentId mainline, ← parentId source⟩)
+  | _ => throw s!"not a commit: {j.compress}"
+
+def sorted (commits : List Nat) : List Nat := commits.mergeSort
+
+def basesAnswer : Except SemanticGit.MergeBaseExact.Denial (List Nat) → String × List Nat
+  | .ok bases => ("bases", sorted bases)
+  | .error (.historyUnavailable missing) => ("history_unavailable", [missing])
+  | .error .emptyIntersection => ("empty_intersection", [])
+  | .error .walkBudgetExhausted => ("walk_budget_exhausted", [])
+
+def forwardAnswer :
+    Except SemanticGit.ParentOrder.Refusal SemanticGit.ParentOrder.Forward → String
+  | .ok .same => "same"
+  | .ok .fastForward => "fast_forward"
+  | .ok .notFirstParent => "not_first_parent"
+  | .error (.historyUnavailable _) => "forward_unavailable"
+  | .error .walkBudgetExhausted => "forward_exhausted"
+
+/-- One history: what its questions were answered with. -/
+def checkHistory (line : String) : Except String (List String) := do
+  let j ← Json.parse line
+  let rows ← (← (← j.getObjVal? "commits").getArr?).toList.mapM commitRow
+  let missing ← ids j "missing"
+  for (commit, row) in rows do
+    let generationOf := fun p => (rows.find? (·.1 = p)).map (·.2.generation)
+    let expected := match row.mainline with
+      | none => some 0
+      | some mainline => do
+        SemanticGit.ParentOrder.successor (← generationOf mainline)
+          (row.source.bind generationOf)
+    if expected ≠ some row.generation then
+      throw s!"commit {commit}: Rust generation {row.generation}, model {repr expected}"
+  let history : SemanticGit.CommitDag.History := fun c => (rows.find? (·.1 = c)).map (·.2)
+  let read := SemanticGit.CommitDag.read history (fun c => !missing.contains c)
+  let answers ← (← (← j.getObjVal? "asked").getArr?).toList.mapM fun question => do
+    match (← question.getArr?).toList with
+    | [target, source, budget, answer, forward] =>
+      let (target, source) := (← target.getNat?, ← source.getNat?)
+      let answered ← match (← answer.getArr?).toList with
+        | [name, commits] => do
+          pure (← name.getStr?, ← (← commits.getArr?).toList.mapM Json.getNat?)
+        | _ => throw s!"not an answer: {answer.compress}"
+      let model := basesAnswer (SemanticGit.MergeBaseExact.maximalCommonAncestors read
+        target source (← budget.getNat?))
+      if answered ≠ model then
+        throw s!"bases of {target} {source} in {line}: model {model}"
+      let forward ← forward.getStr?
+      let modelForward := forwardAnswer
+        (SemanticGit.ParentOrder.check read target source (rows.length + 1))
+      if forward ≠ modelForward then
+        throw s!"fast-forward of {target} {source} in {line}: model {modelForward}"
+      pure [forward, if answered.2.length > 1 then "criss_cross" else answered.1]
+    | _ => throw s!"not a question: {question.compress}"
+  pure answers.flatten
+
+def checkHistories (path : String) : IO (Except String Nat) := do
+  let lines := (← IO.FS.lines path).toList.filter (· ≠ "")
+  let mut answers : List String := []
+  for line in lines do
+    match checkHistory line with
+    | .ok answered => answers := answered ++ answers
+    | .error why => return .error why
+  let names := ["bases", "criss_cross", "history_unavailable", "empty_intersection",
+    "walk_budget_exhausted", "same", "fast_forward", "not_first_parent", "forward_unavailable"]
+  if names.all answers.contains then return .ok (answers.length / 2)
+  return .error "merge base trace omits an answer"
+
 def main (args : List String) : IO UInt32 := do
-  let [path, asOfPath, forkPath] := args
-    | IO.eprintln "usage: conformance <receipt_parents.ndjson> <as_of_time.ndjson> <fork_isolation.ndjson>"
+  let [path, asOfPath, forkPath, basePath] := args
+    | IO.eprintln "usage: conformance <receipt_parents.ndjson> <as_of_time.ndjson> <fork_isolation.ndjson> <merge_base.ndjson>"
       return 2
   let lines := (← IO.FS.lines path).toList.filter (· ≠ "")
   let mut calls : List (String × List Nat) := []
@@ -173,8 +252,9 @@ def main (args : List String) : IO UInt32 := do
     && calls.contains ("from_world_parents", [1, 2])
   if !covered then
     IO.eprintln "REFUTED: trace omits a door"; return 1
-  match ← checkAsOf asOfPath, ← checkForks forkPath with
-  | .error why, _ | _, .error why => IO.eprintln s!"REFUTED: {why}"; return 1
-  | .ok answered, .ok isolated =>
-    IO.println s!"conformance OK: {lines.length} calls, {answered} as-of answers, {isolated} isolation answers"
+  match ← checkAsOf asOfPath, ← checkForks forkPath, ← checkHistories basePath with
+  | .error why, _, _ | _, .error why, _ | _, _, .error why =>
+    IO.eprintln s!"REFUTED: {why}"; return 1
+  | .ok answered, .ok isolated, .ok bases =>
+    IO.println s!"conformance OK: {lines.length} calls, {answered} as-of answers, {isolated} isolation answers, {bases} merge base answers"
     return 0

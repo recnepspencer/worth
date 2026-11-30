@@ -10,7 +10,9 @@ use worth_runtime_world::facade::{CompositeCommitIdentity, RuntimeWorldHistoryCu
 
 use super::WorthQueryApplicationHistoryDenial as Denial;
 
-pub(super) fn occurrence_reference(
+/// The value a commit is disclosed as. It names the commit without revealing
+/// its coordinates and confers no permission.
+pub fn occurrence_reference(
     history: &RuntimeWorldHistoryCustodyPort,
     request: &ExecutionRequest<'_, '_>,
     commit: &CompositeCommitIdentity,

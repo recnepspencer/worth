@@ -1,5 +1,7 @@
 //! Dense meaning tables retain every original open and historical occurrence.
 use super::WorldCheckpointCoverage;
+mod merge_parents;
+mod reference_policy;
 mod root_selection;
 use crate::durability::readmission::CollectedWorldHistoryStep;
 use crate::durability::readmission::{
@@ -85,6 +87,7 @@ impl WorldImageHead {
             | WorldRecord::CreationReleased { .. }
             | WorldRecord::BranchClosed { .. }
             | WorldRecord::RootAdopted { .. }
+            | WorldRecord::ReferencePolicy(_)
             | WorldRecord::HistoryRetired { .. } => unreachable!("branch origin"),
         };
         Self {
@@ -144,8 +147,32 @@ impl WorldImageHead {
         branch == &expected.branch
             && incarnation == expected.incarnation
             && commit == expected.commit
+            && self.commit_generation() == expected.commit_generation
             && self.generation == expected.generation
     }
+    /// The recorded topological generation of the selected commit.
+    pub(crate) fn commit_generation(&self) -> u64 {
+        match &self.record.record {
+            WorldRecord::Branch { head, .. } => head.commit_generation,
+            WorldRecord::BranchCreated(created) => created.intent.destination.commit_generation,
+            WorldRecord::OpenAttempt(open) => open.commit_generation,
+            _ => unreachable!("only a branch origin or occurrence owns a head"),
+        }
+    }
+
+    /// The recorded first parent of the selected commit, when it has one.
+    pub(crate) fn mainline(&self) -> Option<DurableCompositeCommitIdentity> {
+        match &self.record.record {
+            WorldRecord::OpenAttempt(open) => Some(open.expected.commit),
+            WorldRecord::BranchCreated(created)
+                if created.intent.destination.commit != created.intent.source.commit =>
+            {
+                Some(created.intent.source.commit)
+            }
+            _ => None,
+        }
+    }
+
     pub(crate) fn represents_open(
         &self,
         expected: &crate::durability::WorldOpenAttemptRecord,
@@ -181,6 +208,7 @@ fn branch_fields(
         | WorldRecord::CreationIntent(_)
         | WorldRecord::CreationReleased { .. }
         | WorldRecord::RootAdopted { .. }
+        | WorldRecord::ReferencePolicy(_)
         | WorldRecord::HistoryRetired { .. } => {
             unreachable!("only a branch origin or occurrence owns a head")
         }
@@ -194,6 +222,16 @@ pub(crate) struct WorldCheckpointImage {
     pub(crate) frontiers: WorldIdentityFrontiers,
     pub(crate) branches: ExecutionOrderedMap<DurableProductBranchIncarnation, WorldBranchImageKey>,
     pub(crate) root_adoptions: ExecutionOrderedMap<u64, (Arc<DecodedWorldRecord>, [u8; 32])>,
+    /// Protection changes and tags, in journal order.
+    pub(crate) reference_policies: ExecutionOrderedMap<u64, (Arc<DecodedWorldRecord>, [u8; 32])>,
+    /// The references admitted, each after everything it depends on.
+    pub(crate) admitted_order: ExecutionOrderedMap<
+        u64,
+        (
+            DurableProductBranchIncarnation,
+            DurableProductReferenceGeneration,
+        ),
+    >,
     pub(crate) selected_root: Option<DurableProductBranchIncarnation>,
     /// Every branch the admitted root history selected, in journal order.
     pub(crate) served_roots: Vec<DurableProductBranchIncarnation>,
@@ -259,6 +297,8 @@ impl WorldCheckpointImage {
             branches: Default::default(),
             retired_branches: Default::default(),
             root_adoptions: Default::default(),
+            reference_policies: Default::default(),
+            admitted_order: Default::default(),
             selected_root: None,
             served_roots: Vec::new(),
             history_retirements: Default::default(),

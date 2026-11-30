@@ -8,19 +8,29 @@ mod currentness_scope;
 mod custody;
 mod history;
 mod inventory;
+mod movement;
 pub use inventory::{
     InstalledProductBranchMetadata, InstalledProductBranches, ObservedProductBranches,
     ProductBranchInventoryDenial,
 };
+pub use movement::ProductBranchMergeDenial;
 mod name;
 pub(crate) mod observation;
 mod reference_cell;
-pub use reference_cell::{ProductBranchCheckout, ProductBranchCheckoutDenial};
 pub(crate) use reference_cell::{
     ActualWorldCreationRelease, ProductBranchReferenceCellDenial, WorldCreationCellRetirement,
     WorldCreationPermitDenial, WorldProductCreationPermit, WorldProductMovementPermit,
     WorldProductRetirementPermit,
 };
+pub use reference_cell::{
+    BranchProtection, BranchProtectionDenial, BranchProtectionState, ProductBranchCheckout,
+    ProductBranchCheckoutDenial,
+};
+pub(crate) use reference_cell::{
+    ReferencePolicyState, ReferenceRevisions, WorldProductPolicyPermit,
+};
+mod reference_denial;
+pub use reference_denial::RuntimeWorldReferenceDenial;
 mod reference_description;
 #[cfg(test)]
 pub(crate) use reference_cell::publication_unwind;
@@ -29,6 +39,8 @@ mod reference_snapshot;
 pub(crate) mod reference_test_fixture;
 pub(crate) mod registry;
 mod retirement;
+mod tag;
+pub use tag::{FrontierTag, HomeFrontierId, TagName, TAG_REFERENCE_PREFIX};
 
 pub use bootstrap::{
     NoEffectRuntimeWorldBootstrap, PerformedRuntimeWorldBootstrap,

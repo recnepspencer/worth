@@ -1,11 +1,13 @@
-//! Birth incarnations and reference generations form the structural dependency order.
+//! Birth incarnations and reference generations order history that never merges.
+//! A merge also waits for the branch it merged, which can be born later.
 use super::{WorldCheckpointImage, WorldReadmissionDenial as Denial};
 use crate::durability::artifact::WorldRecordedRelationalCreationPlan as Native;
 use crate::durability::checkpoint::{WorldBranchImageKey, WorldImageHead};
+use std::collections::{BTreeMap, BTreeSet};
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{
-    DurableCompositePublicationAttemptIdentity, DurableProductBranchIncarnation,
-    DurableProductReferenceGeneration,
+    DurableCompositeCommitIdentity, DurableCompositePublicationAttemptIdentity,
+    DurableProductBranchIncarnation, DurableProductReferenceGeneration,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -13,6 +15,89 @@ pub(crate) enum CollectedWorldHistoryStep {
     BranchCreated(DurableCompositePublicationAttemptIdentity),
     Occurrence(u64),
     BranchRetired(DurableProductBranchIncarnation),
+}
+
+type StepKey = (
+    DurableProductBranchIncarnation,
+    DurableProductReferenceGeneration,
+    u8,
+);
+
+/// What a collected step must follow, beyond its own branch's earlier steps.
+struct StepDependencies {
+    minted_by: BTreeMap<DurableCompositeCommitIdentity, StepKey>,
+    closed_names: BTreeMap<String, Vec<StepKey>>,
+}
+
+impl StepDependencies {
+    fn of(image: &WorldCheckpointImage) -> Result<Self, Denial> {
+        let mut minted_by = BTreeMap::new();
+        let mut closed_names: BTreeMap<String, Vec<StepKey>> = BTreeMap::new();
+        for (key, step) in &image.collected_steps {
+            match step {
+                CollectedWorldHistoryStep::BranchCreated(attempt) => {
+                    let intent = &image.created[attempt].created().intent;
+                    if intent.destination.commit != intent.source.commit {
+                        minted_by.insert(intent.destination.commit, *key);
+                    }
+                }
+                CollectedWorldHistoryStep::Occurrence(position) => {
+                    let attempt = image.collected_occurrences[position].attempt;
+                    let open = image
+                        .opens
+                        .get(&attempt)
+                        .ok_or(Denial::MissingOpenAttempt)?;
+                    minted_by.insert(open.commit, *key);
+                }
+                CollectedWorldHistoryStep::BranchRetired(incarnation) => {
+                    let name = image.retired_branches[incarnation].head().branch.name();
+                    closed_names.entry(name.to_owned()).or_default().push(*key);
+                }
+            }
+        }
+        Ok(Self {
+            minted_by,
+            closed_names,
+        })
+    }
+
+    fn first_unmet(
+        &self,
+        image: &WorldCheckpointImage,
+        key: StepKey,
+        admitted: &BTreeSet<StepKey>,
+    ) -> Option<StepKey> {
+        let unmet =
+            |key: &StepKey| image.collected_steps.contains_key(key) && !admitted.contains(key);
+        let (incarnation, generation, _) = key;
+        match &image.collected_steps[&key] {
+            CollectedWorldHistoryStep::BranchRetired(_) => {
+                Some((incarnation, generation, 0)).filter(&unmet)
+            }
+            CollectedWorldHistoryStep::Occurrence(position) => {
+                let attempt = image.collected_occurrences[position].attempt;
+                let open = image.opens.get(&attempt)?;
+                let previous = (open.expected.incarnation, open.expected.generation, 0);
+                let merged = open
+                    .merge
+                    .and_then(|source| self.minted_by.get(&source.commit).copied());
+                [Some(previous), merged].into_iter().flatten().find(&unmet)
+            }
+            CollectedWorldHistoryStep::BranchCreated(attempt) => {
+                let intent = &image.created[attempt].created().intent;
+                let source = (intent.source.incarnation, intent.source.generation, 0);
+                // A name is free again only once its earlier branch has closed.
+                let closed = self.closed_names.get(intent.destination.branch.name());
+                closed
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .filter(|closure| closure.0 < incarnation)
+                    .chain([source])
+                    .find(&unmet)
+            }
+        }
+    }
 }
 
 impl WorldCheckpointImage {
@@ -58,47 +143,72 @@ impl WorldCheckpointImage {
         &mut self,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<(), Denial> {
-        // Creation always reserves a strictly later birth than its source;
-        // an occurrence advances exactly one generation within that birth.
-        // Sorting these existing identities is therefore a topological order,
-        // not an assumption about out-of-order composite commit identities.
+        let dependencies = StepDependencies::of(self)?;
+        let mut admitted = BTreeSet::new();
+        let mut waiting = Vec::new();
         for index in 0..self.collected_steps.len() {
-            let step = *self
+            let first = *self
                 .collected_steps
                 .entry_at(index)
                 .expect("retained step")
-                .1;
-            request.consult().map_err(|cause| {
-                Denial::Medium(crate::durability::WorldDurableMediumDenial::Request(cause))
-            })?;
-            match step {
-                CollectedWorldHistoryStep::BranchCreated(attempt) => {
-                    self.admit_collected_creation(attempt, request)?
+                .0;
+            waiting.push(first);
+            while let Some(key) = waiting.last().copied() {
+                request.consult().map_err(|cause| {
+                    Denial::Medium(crate::durability::WorldDurableMediumDenial::Request(cause))
+                })?;
+                if admitted.contains(&key) {
+                    waiting.pop();
+                    continue;
                 }
-                CollectedWorldHistoryStep::Occurrence(position) => {
-                    let row = self
-                        .collected_occurrences
-                        .get(&position)
-                        .expect("collected occurrence")
-                        .clone();
-                    self.admit_occurrence(
-                        row.attempt,
-                        row.owners,
-                        row.stamp,
-                        row.position,
-                        row.digest,
-                        request,
-                    )?;
-                }
-                CollectedWorldHistoryStep::BranchRetired(incarnation) => {
-                    self.admit_collected_branch_retirement(incarnation, request)?;
+                match dependencies.first_unmet(self, key, &admitted) {
+                    // A recorded step never depends on itself.
+                    Some(unmet) if waiting.contains(&unmet) => return Err(Denial::BranchLineage),
+                    Some(unmet) => waiting.push(unmet),
+                    None => {
+                        let step = *self.collected_steps.get(&key).expect("collected step");
+                        self.admit_collected_step(step, request)?;
+                        admitted.insert(key);
+                        waiting.pop();
+                    }
                 }
             }
         }
         self.collected_steps = Default::default();
         self.collected_occurrences = Default::default();
         self.resolve_collected_history_retirements(request)?;
+        self.resolve_merge_parents(request)?;
         Ok(())
+    }
+
+    fn admit_collected_step(
+        &mut self,
+        step: CollectedWorldHistoryStep,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<(), Denial> {
+        match step {
+            CollectedWorldHistoryStep::BranchCreated(attempt) => {
+                self.admit_collected_creation(attempt, request)
+            }
+            CollectedWorldHistoryStep::Occurrence(position) => {
+                let row = self
+                    .collected_occurrences
+                    .get(&position)
+                    .expect("collected occurrence")
+                    .clone();
+                self.admit_occurrence(
+                    row.attempt,
+                    row.owners,
+                    row.stamp,
+                    row.position,
+                    row.digest,
+                    request,
+                )
+            }
+            CollectedWorldHistoryStep::BranchRetired(incarnation) => {
+                self.admit_collected_branch_retirement(incarnation, request)
+            }
+        }
     }
 
     fn admit_collected_creation(

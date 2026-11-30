@@ -33,7 +33,8 @@ pub struct WorthQueryProductBranchFork<'runtime> {
 
 enum ForkName {
     Workspace(super::WorthQueryWorkspaceBranchName),
-    Environment(String),
+    Declared(String),
+    Reusable(String),
 }
 
 pub trait WorthQuerySourceProgramResolver {
@@ -129,9 +130,16 @@ impl<'runtime> WorthQueryProductBranchFork<'runtime> {
         self
     }
 
-    /// Name the fork as the branch declared by its environment.
-    pub fn with_environment_name(mut self, name: String) -> Self {
-        self.name = Some(ForkName::Environment(name));
+    /// Name the fork as the branch its owner declared.
+    pub fn with_declared_name(mut self, name: String) -> Self {
+        self.name = Some(ForkName::Declared(name));
+        self
+    }
+
+    /// Name the fork with a name that becomes free again when it ends. Its
+    /// component branches are named apart, because theirs never do.
+    pub fn with_reusable_name(mut self, name: String) -> Self {
+        self.name = Some(ForkName::Reusable(name));
         self
     }
 
@@ -189,8 +197,12 @@ impl<'runtime> WorthQueryProductBranchFork<'runtime> {
             // and the fixed component suffixes fit both native name grammars/bounds.
             let product_name = match &name {
                 Some(ForkName::Workspace(name)) => name.with_ordinal(ordinal),
-                Some(ForkName::Environment(name)) => name.clone(),
+                Some(ForkName::Declared(name) | ForkName::Reusable(name)) => name.clone(),
                 None => format!("query-product-{ordinal}"),
+            };
+            let component_name = match &name {
+                Some(ForkName::Reusable(_)) => format!("query-product-{ordinal}"),
+                _ => product_name.clone(),
             };
             let relational = match relational {
                 WorthQueryProductBranchComponentPosture::ReuseExact => {
@@ -199,7 +211,7 @@ impl<'runtime> WorthQueryProductBranchFork<'runtime> {
                 WorthQueryProductBranchComponentPosture::Fork => {
                     RelationalBranchCreationPlan::ForkExact {
                         target: worth_relational::facade::history::BranchId(format!(
-                            "{product_name}{RELATIONAL_SUFFIX}"
+                            "{component_name}{RELATIONAL_SUFFIX}"
                         )),
                     }
                 }
@@ -210,7 +222,7 @@ impl<'runtime> WorthQueryProductBranchFork<'runtime> {
                 }
                 WorthQueryProductBranchComponentPosture::Fork => SignalBranchCreationPlan::ForkExact {
                     target: worth_signal::facade::branch::validate_signal_branch_name(format!(
-                        "{product_name}-signal"
+                        "{component_name}-signal"
                     ))
                     .expect("generated Query product branch names are valid Signal names"),
                 },

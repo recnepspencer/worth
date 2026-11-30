@@ -18,14 +18,22 @@ mod checkout;
 mod close;
 pub use checkout::{ProductBranchCheckout, ProductBranchCheckoutDenial};
 mod durable_creation;
+mod loss;
+pub(crate) use loss::ProductBranchReferenceLoss;
+#[cfg(test)]
+pub(crate) use loss::ProductBranchReferencePublishFailure;
 mod durable_movement;
 pub(crate) use durable_creation::{
     ActualWorldCreationRelease, WorldCreationCellRetirement, WorldCreationPermitDenial,
     WorldProductCreationPermit,
 };
+mod policy;
 mod protection;
+mod protection_gate;
 use durable_movement::ProductMovementPhase;
 pub(crate) use durable_movement::WorldProductMovementPermit;
+pub(crate) use policy::{ReferencePolicyState, ReferenceRevisions, WorldProductPolicyPermit};
+pub use protection_gate::{BranchProtection, BranchProtectionDenial, BranchProtectionState};
 mod publication;
 #[cfg(test)]
 pub(crate) mod publication_unwind;
@@ -74,6 +82,7 @@ impl ReferenceCellState {
 pub(crate) struct ProductBranchReferenceCell {
     state: ReferenceCellState,
     initial_generation: ProductBranchReferenceGeneration,
+    policy: policy::ReferencePolicy,
 }
 
 /// Why a reference movement could not replace the selected product head.
@@ -96,55 +105,7 @@ pub(crate) enum ProductBranchReferenceCellDenial {
     SuccessorProtectionMismatch,
     GenerationExhausted,
     Cutoff(crate::publication::ProductMovementCutoffDenial),
-}
-
-#[derive(Debug)]
-#[cfg(test)]
-pub(crate) struct ProductBranchReferencePublishFailure {
-    denial: ProductBranchReferenceCellDenial,
-    observed_head: ProductBranchReferenceSnapshot,
-    successor_protection: ProductBranchHeadProtection,
-}
-
-#[derive(Debug)]
-pub(crate) struct ProductBranchReferenceLoss {
-    denial: ProductBranchReferenceCellDenial,
-    observed_head: ProductBranchReferenceSnapshot,
-}
-
-impl ProductBranchReferenceLoss {
-    pub(crate) fn cutoff_denial(&self) -> Option<crate::publication::ProductMovementCutoffDenial> {
-        match self.denial {
-            ProductBranchReferenceCellDenial::Cutoff(denial) => Some(denial),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn observed_head(&self) -> &ProductBranchReferenceSnapshot {
-        &self.observed_head
-    }
-
-    pub(crate) fn is_retired(&self) -> bool {
-        matches!(self.denial, ProductBranchReferenceCellDenial::Retired)
-    }
-}
-
-#[cfg(test)]
-impl ProductBranchReferencePublishFailure {
-    #[cfg(test)]
-    pub(crate) fn denial(&self) -> &ProductBranchReferenceCellDenial {
-        &self.denial
-    }
-
-    #[cfg(test)]
-    pub(crate) fn observed_head(&self) -> &ProductBranchReferenceSnapshot {
-        &self.observed_head
-    }
-
-    #[cfg(test)]
-    pub(crate) fn into_successor_protection(self) -> ProductBranchHeadProtection {
-        self.successor_protection
-    }
+    Protection(BranchProtectionDenial),
 }
 
 pub(crate) enum ProductBranchReferenceObservationFailure {
@@ -197,6 +158,7 @@ impl ProductBranchReferenceCell {
         match protection.validate() {
             Ok(()) => Ok(Self {
                 initial_generation,
+                policy: Default::default(),
                 state: ReferenceCellState::new(ProductBranchReferenceImage {
                     movement: ProductMovementPhase::Idle,
                     snapshot: initial,

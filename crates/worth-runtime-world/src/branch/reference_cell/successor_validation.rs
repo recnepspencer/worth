@@ -48,11 +48,7 @@ pub(super) fn validate_successor_snapshot(
             },
         );
     }
-    if !matches!(
-        successor_snapshot.commit().parent(),
-        crate::history::CompositeCommitParent::Ordinary(parent)
-            if parent.commit() == current.selected_commit()
-    ) {
+    if successor_snapshot.commit().parent().mainline() != Some(current.selected_commit()) {
         return Err(ProductBranchReferenceCellDenial::FastForwardRequired);
     }
     Ok(())

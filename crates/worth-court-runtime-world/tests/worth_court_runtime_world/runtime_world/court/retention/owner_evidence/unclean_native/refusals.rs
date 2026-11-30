@@ -37,6 +37,8 @@ fn refusal(change: impl FnOnce(&mut Vec<u8>, u64) -> bool) -> WorldReadmissionDe
 struct Open {
     head_generation: usize,
     head_commit: usize,
+    head_commit_generation: usize,
+    commit_generation: usize,
 }
 impl Open {
     fn locate(bytes: &[u8]) -> Self {
@@ -47,6 +49,9 @@ impl Open {
         Self {
             head_generation: head_incarnation + 8,
             head_commit: head_incarnation + 16,
+            head_commit_generation: head_incarnation + 24,
+            // After the programme revision and the component intent.
+            commit_generation: head_incarnation + 32 + 32 + 1,
         }
     }
 }
@@ -72,6 +77,10 @@ fn a_native_effect_admitted_against_another_recorded_predecessor_refuses_at_nati
         assert_eq!(read(bytes, open.head_generation), 1);
         write(bytes, open.head_generation, 0);
         write(bytes, open.head_commit, earlier);
+        assert_eq!(read(bytes, open.head_commit_generation), 1);
+        write(bytes, open.head_commit_generation, 0);
+        assert_eq!(read(bytes, open.commit_generation), 2);
+        write(bytes, open.commit_generation, 1);
         true
     });
     let WorldReadmissionDenial::NativeCustody { cause, .. } = denial else {

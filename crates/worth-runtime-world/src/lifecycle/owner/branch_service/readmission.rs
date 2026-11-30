@@ -156,7 +156,8 @@ where
                     }
                     crate::history::ReadmittedWorldCommitDenial::Construction(
                         crate::history::CompositeCommitConstructionDenial::OwnerMismatch
-                        | crate::history::CompositeCommitConstructionDenial::BasisMismatch,
+                        | crate::history::CompositeCommitConstructionDenial::BasisMismatch
+                        | crate::history::CompositeCommitConstructionDenial::ParentMismatch,
                     ) => Denial::CreationEvidenceMismatch,
                 })?
             };

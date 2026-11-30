@@ -10,6 +10,7 @@ use super::denial::CompositeHistoryCatalogDenial;
 mod close_retirement;
 mod frontier;
 mod installed_children;
+mod merge_dependents;
 mod record;
 pub(in crate::history) use record::HistoryReachabilityRecord;
 

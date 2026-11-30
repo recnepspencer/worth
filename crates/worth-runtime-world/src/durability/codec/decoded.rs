@@ -29,7 +29,9 @@ pub(in crate::durability) fn admit(
     let tag = read.fixed::<1>()?[0];
     let strings = match tag {
         1 => 0,
-        2 | 5 | 6 | 9 | 10 | BRANCH_RETIRED_TAG | BRANCH_ARCHIVED_TAG => read.branch_name_bytes()?,
+        2 | 5 | 6 | 9 | 10 | 15 | BRANCH_RETIRED_TAG | BRANCH_ARCHIVED_TAG => {
+            read.branch_name_bytes()?
+        }
         12 => {
             read.owner()?;
             read.number()?;
@@ -46,7 +48,7 @@ pub(in crate::durability) fn admit(
         7 | 8 => super::creation_name_extent::read(&mut read)?,
         13 => {
             let expected = read.branch_name_bytes()?;
-            read.take(3 * std::mem::size_of::<u64>())?;
+            read.take(4 * std::mem::size_of::<u64>())?;
             expected
                 .checked_add(read.branch_name_bytes()?)
                 .ok_or(Denial::SizeLimit)?

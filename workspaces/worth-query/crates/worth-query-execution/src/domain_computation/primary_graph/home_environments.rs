@@ -1,7 +1,7 @@
 //! Host's entrance to the environments its Home's branches belong to.
 use crate::basis::{
     WorthQueryProductBranch, WorthQueryProductBranchCreateError,
-    WorthQueryProductBranchCreationContinuation,
+    WorthQueryProductBranchCreationContinuation, WorthQueryProductBranchCreationRecovery,
 };
 use crate::domain_computation::execution_runtime::product_world::EnvironmentGovernance;
 use crate::domain_computation::primary_graph::{
@@ -82,20 +82,41 @@ pub fn create_environment_branch<S: ApplicationSchema>(
     source: WorthQueryProductBranch,
     name: &str,
 ) -> Result<ProductBranchIncarnation, WorthQueryEnvironmentBranchDenial> {
+    create_copied_branch(application, phase, execution, source, |fork| {
+        fork.with_declared_name(name.to_owned())
+    })
+}
+
+/// Create the branch `named` names, with its own copy of `source`'s records.
+pub(super) fn create_copied_branch<S: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    phase: &WorthQueryAdvancementPhase<'_>,
+    execution: &ExecutionRequest<'_, '_>,
+    source: WorthQueryProductBranch,
+    named: impl FnOnce(
+        crate::basis::WorthQueryProductBranchFork<'_>,
+    ) -> crate::basis::WorthQueryProductBranchFork<'_>,
+) -> Result<ProductBranchIncarnation, WorthQueryEnvironmentBranchDenial> {
     use WorthQueryEnvironmentBranchDenial as Denial;
     use WorthQueryProductBranchCreateError as Failure;
-    let created = application
-        .branches()
-        .fork(source)
-        .with_environment_name(name.to_owned())
+    let created = named(application.branches().fork(source))
         .components(|owners| owners.fork_relational().reuse_exact_signal_basis())
         .create(phase);
-    let mut recovery = match created {
-        Ok(branch) => return Ok(branch.occurrence()),
-        Err(Failure::ProductUnpublished(recovery)) => recovery,
-        Err(Failure::NoEffect(_) | Failure::ReleasedOriginal(_)) => return Err(Denial::NoEffect),
-        Err(cause) => return Err(Denial::Fork(Box::new(cause))),
-    };
+    match created {
+        Ok(branch) => Ok(branch.occurrence()),
+        Err(Failure::ProductUnpublished(recovery)) => drive_creation(phase, execution, recovery),
+        Err(Failure::NoEffect(_) | Failure::ReleasedOriginal(_)) => Err(Denial::NoEffect),
+        Err(cause) => Err(Denial::Fork(Box::new(cause))),
+    }
+}
+
+/// Drive one begun creation to the end its owners decide.
+pub(super) fn drive_creation(
+    phase: &WorthQueryAdvancementPhase<'_>,
+    execution: &ExecutionRequest<'_, '_>,
+    mut recovery: WorthQueryProductBranchCreationRecovery,
+) -> Result<ProductBranchIncarnation, WorthQueryEnvironmentBranchDenial> {
+    use WorthQueryEnvironmentBranchDenial as Denial;
     loop {
         use WorthQueryProductBranchCreationContinuation as Continued;
         match recovery.continue_in_advancement(phase) {

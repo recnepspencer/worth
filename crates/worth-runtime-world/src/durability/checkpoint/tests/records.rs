@@ -98,6 +98,7 @@ pub(super) fn origin(
         incarnation: DurableProductBranchIncarnation::from_recorded(owner, 1),
         generation: DurableProductReferenceGeneration::from_recorded(0),
         commit: DurableCompositeCommitIdentity::from_recorded(owner, 1),
+        commit_generation: 0,
     };
     let record = WorldRecord::Branch {
         head: head.clone(),
@@ -122,6 +123,9 @@ pub(super) fn open(head: &DurableWorldHead, commit: u64) -> WorldOpenAttemptReco
         custody: DurableProductUnpublishedOwnerEffectsIdentity::from_recorded(owner, 1),
         expected: head.clone(),
         program_revision: [3; 32],
+        commit_generation: 1,
+        merge: None,
+        movement: None,
     }
 }
 pub(super) fn published(

@@ -11,7 +11,7 @@ use crate::identity::{
 };
 use crate::publication::CompositeOwnerExecutionResults;
 
-use super::OrdinaryParent;
+use super::{CompositeCommitAncestry, MergeParents, OrdinaryParent};
 
 #[path = "commit/component_evidence.rs"]
 mod component_evidence;
@@ -26,13 +26,33 @@ pub enum CompositeComponentChangePosture {
     Published,
 }
 
-/// Root bootstrap or one ordinary publication attempt is the complete
-/// occurrence provenance of a composite commit. Variants are only materialized
-/// by the coherent commit constructors below.
+/// The parents of a composite commit: none, the one it succeeds, or the two a
+/// merge joins. Variants are only materialized by the coherent commit
+/// constructors below.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompositeCommitParent {
     Root,
     Ordinary(OrdinaryParent),
+    Merge(MergeParents),
+}
+
+impl CompositeCommitParent {
+    /// The first parent, which the moved reference selected before.
+    pub fn mainline(&self) -> Option<&CompositeCommitIdentity> {
+        match self {
+            Self::Root => None,
+            Self::Ordinary(parent) => Some(parent.commit()),
+            Self::Merge(parents) => Some(parents.mainline()),
+        }
+    }
+
+    /// The second parent of a merge.
+    pub fn merged_source(&self) -> Option<&CompositeCommitIdentity> {
+        match self {
+            Self::Root | Self::Ordinary(_) => None,
+            Self::Merge(parents) => Some(parents.source()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +76,7 @@ impl CompositeCallerCorrelation {
 pub(crate) enum CompositeCommitConstructionDenial {
     OwnerMismatch,
     BasisMismatch,
+    ParentMismatch,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -109,32 +130,12 @@ pub(crate) struct CompositeComponentEvidence {
 }
 
 #[derive(Debug)]
-enum CompositeCommitLineage {
-    Root {
-        parent: CompositeCommitParent,
-        provenance: CompositeCommitProvenance,
-    },
-    Ordinary {
-        parent: CompositeCommitParent,
-        provenance: CompositeCommitProvenance,
-    },
+struct CompositeCommitLineage {
+    ancestry: CompositeCommitAncestry,
+    provenance: CompositeCommitProvenance,
 }
 
-impl CompositeCommitLineage {
-    fn parent(&self) -> &CompositeCommitParent {
-        match self {
-            Self::Root { parent, .. } | Self::Ordinary { parent, .. } => parent,
-        }
-    }
-
-    fn provenance(&self) -> &CompositeCommitProvenance {
-        match self {
-            Self::Root { provenance, .. } | Self::Ordinary { provenance, .. } => provenance,
-        }
-    }
-}
-
-/// One immutable single-parent composite commit. Its lineage and component
+/// One immutable composite commit. Its lineage and component
 /// evidence are created as coherent variants, and correspondence is always
 /// projected from the admitted basis rather than stored a second time.
 #[derive(Debug)]
@@ -160,8 +161,8 @@ impl CompositeRuntimeWorldCommit {
         Ok(Self {
             identity,
             basis: Some(basis),
-            lineage: CompositeCommitLineage::Root {
-                parent: CompositeCommitParent::Root,
+            lineage: CompositeCommitLineage {
+                ancestry: CompositeCommitAncestry::root(),
                 provenance: CompositeCommitProvenance::Bootstrap(bootstrap),
             },
             component_evidence,
@@ -170,6 +171,7 @@ impl CompositeRuntimeWorldCommit {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn from_ordinary_publication(
         identity: CompositeCommitIdentity,
         predecessor: &CompositeRuntimeWorldCommit,
@@ -178,8 +180,32 @@ impl CompositeRuntimeWorldCommit {
         owner_results: &CompositeOwnerExecutionResults,
         caller_correlation: Option<CompositeCallerCorrelation>,
     ) -> Result<Self, CompositeCommitConstructionDenial> {
-        Self::from_ordinary_components(
+        let ancestry = predecessor.ordinary_successor();
+        Self::from_publication(
             identity,
+            ancestry,
+            predecessor,
+            basis,
+            publication,
+            owner_results,
+            caller_correlation,
+        )
+    }
+
+    /// The commit one publication records, with the ancestry its history
+    /// reserved. A merge succeeds its mainline's components.
+    pub(crate) fn from_publication(
+        identity: CompositeCommitIdentity,
+        ancestry: CompositeCommitAncestry,
+        predecessor: &CompositeRuntimeWorldCommit,
+        basis: AdmittedCompositeRuntimeWorldBasis,
+        publication: CompositePublicationAttemptIdentity,
+        owner_results: &CompositeOwnerExecutionResults,
+        caller_correlation: Option<CompositeCallerCorrelation>,
+    ) -> Result<Self, CompositeCommitConstructionDenial> {
+        Self::from_components(
+            identity,
+            ancestry,
             predecessor,
             basis,
             publication,
@@ -191,8 +217,9 @@ impl CompositeRuntimeWorldCommit {
         )
     }
 
-    fn from_ordinary_components(
+    fn from_components(
         identity: CompositeCommitIdentity,
+        ancestry: CompositeCommitAncestry,
         predecessor: &CompositeRuntimeWorldCommit,
         basis: AdmittedCompositeRuntimeWorldBasis,
         publication: CompositePublicationAttemptIdentity,
@@ -214,14 +241,15 @@ impl CompositeRuntimeWorldCommit {
             identity.owner_identity(),
             predecessor.basis().owner_identity(),
         )?;
+        if ancestry.parent().mainline() != Some(predecessor.identity()) {
+            return Err(CompositeCommitConstructionDenial::ParentMismatch);
+        }
         let component_evidence = components(predecessor.basis(), &basis)?;
         Ok(Self {
             identity,
             basis: Some(basis),
-            lineage: CompositeCommitLineage::Ordinary {
-                parent: CompositeCommitParent::Ordinary(OrdinaryParent::new(
-                    predecessor.identity().clone(),
-                )),
+            lineage: CompositeCommitLineage {
+                ancestry,
                 provenance: CompositeCommitProvenance::Publication(publication),
             },
             component_evidence,
@@ -230,22 +258,30 @@ impl CompositeRuntimeWorldCommit {
         })
     }
 
-    fn from_horizon_ordinary(
+    fn from_horizon(
         identity: CompositeCommitIdentity,
-        original_parent: CompositeCommitIdentity,
+        ancestry: CompositeCommitAncestry,
         basis: AdmittedCompositeRuntimeWorldBasis,
         publication: CompositePublicationAttemptIdentity,
         memory: Option<worth_execution::ExecutionMemoryReservation>,
         component_evidence: CompositeComponentEvidence,
     ) -> Result<Self, CompositeCommitConstructionDenial> {
         require_owner(identity.owner_identity(), basis.owner_identity())?;
-        require_owner(identity.owner_identity(), original_parent.owner_identity())?;
+        for parent in [
+            ancestry.parent().mainline(),
+            ancestry.parent().merged_source(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            require_owner(identity.owner_identity(), parent.owner_identity())?;
+        }
         require_owner(identity.owner_identity(), publication.owner_identity())?;
         Ok(Self {
             identity,
             basis: Some(basis),
-            lineage: CompositeCommitLineage::Ordinary {
-                parent: CompositeCommitParent::Ordinary(OrdinaryParent::new(original_parent)),
+            lineage: CompositeCommitLineage {
+                ancestry,
                 provenance: CompositeCommitProvenance::Publication(publication),
             },
             component_evidence,
@@ -259,7 +295,23 @@ impl CompositeRuntimeWorldCommit {
     }
 
     pub fn parent(&self) -> &CompositeCommitParent {
-        self.lineage.parent()
+        self.lineage.ancestry.parent()
+    }
+
+    /// The topological generation: 0 for a root, otherwise one more than the
+    /// newest parent's. Recorded with the commit and never recomputed.
+    pub fn generation(&self) -> u64 {
+        self.lineage.ancestry.generation()
+    }
+
+    pub(crate) fn ancestry(&self) -> &CompositeCommitAncestry {
+        &self.lineage.ancestry
+    }
+
+    #[cfg(test)]
+    pub(crate) fn ordinary_successor(&self) -> CompositeCommitAncestry {
+        CompositeCommitAncestry::ordinary(self.identity.clone(), self.generation())
+            .expect("a test commit has a next generation")
     }
 
     pub fn basis(&self) -> &AdmittedCompositeRuntimeWorldBasis {
@@ -283,7 +335,7 @@ impl CompositeRuntimeWorldCommit {
     }
 
     pub fn provenance(&self) -> &CompositeCommitProvenance {
-        self.lineage.provenance()
+        &self.lineage.provenance
     }
 
     pub fn caller_correlation(&self) -> Option<CompositeCallerCorrelation> {

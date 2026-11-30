@@ -66,9 +66,14 @@ where
             }
             CompositeBasisBackingDenial::CapacityOverflow => Denial::RecoveryCapacity,
         })?;
+        let ancestry =
+            crate::history::CompositeCommitAncestry::recorded(owner, &open.expected, open.merge)
+                .filter(|ancestry| ancestry.generation() == open.commit_generation)
+                .ok_or(Denial::BranchLineage)?;
         let commit = CompositeRuntimeWorldCommit::from_readmitted_publication(
             request,
             commit,
+            ancestry,
             before.snapshot().commit(),
             basis,
             attempt.clone(),
@@ -82,7 +87,8 @@ where
             ReadmittedWorldCommitDenial::Native(cause) => Denial::NativeSuccessor(cause),
             ReadmittedWorldCommitDenial::Construction(
                 crate::history::CompositeCommitConstructionDenial::OwnerMismatch
-                | crate::history::CompositeCommitConstructionDenial::BasisMismatch,
+                | crate::history::CompositeCommitConstructionDenial::BasisMismatch
+                | crate::history::CompositeCommitConstructionDenial::ParentMismatch,
             ) => Denial::OccurrenceEvidenceMismatch,
         })?;
         let after = ProductBranchReferenceSnapshot::owner_issued(

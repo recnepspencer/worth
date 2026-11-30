@@ -97,8 +97,14 @@ impl CompositeRuntimeWorldCommit {
         let memory = request
             .reserve_retained_memory(bytes)
             .map_err(Denial::Request)?;
-        let commit = Self::from_ordinary_components(
+        let ancestry = CompositeCommitAncestry::ordinary(
+            predecessor.identity().clone(),
+            predecessor.generation(),
+        )
+        .ok_or(Denial::CapacityOverflow)?;
+        let commit = Self::from_components(
             identity,
+            ancestry,
             predecessor,
             basis,
             attempt,

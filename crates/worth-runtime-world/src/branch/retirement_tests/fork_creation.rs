@@ -299,7 +299,9 @@ pub(super) fn assert_new_branch_observation(
         CompositeCommitParent::Ordinary(parent) => {
             assert_eq!(parent.commit(), source.selected_commit())
         }
-        CompositeCommitParent::Root => panic!("a fork destination must have an ordinary parent"),
+        CompositeCommitParent::Root | CompositeCommitParent::Merge(_) => {
+            panic!("a fork destination must have an ordinary parent")
+        }
     }
     assert_eq!(owner.state.history.len(), history_before + 1);
     assert_eq!(owner.state.branches.branch_count(), 2);

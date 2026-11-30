@@ -27,8 +27,9 @@ pub enum ForkAbility {
     LiveOutboundOverride,
 }
 
-type Verdict = Result<WorthQueryAbilityEligibility, WorthQueryAbilityEligibilityDenial>;
-type Ask<Schema> = Box<
+pub(in crate::application_home) type Verdict =
+    Result<WorthQueryAbilityEligibility, WorthQueryAbilityEligibilityDenial>;
+pub(in crate::application_home) type Ask<Schema> = Box<
     dyn Fn(
             &WorthQueryApplicationRequest<'_, '_, '_, Schema>,
             &WorthQueryAdvancementPhase<'_>,
@@ -114,7 +115,7 @@ impl<Schema: ApplicationSchema> ForkAuthorization<Schema> {
     }
 }
 
-fn ask<Schema, Context, Ability, Field>(
+pub(in crate::application_home) fn ask<Schema, Context, Ability, Field>(
     question: WorthQueryEligibilityQuestion<Schema, Context, Ability, Field>,
 ) -> Ask<Schema>
 where

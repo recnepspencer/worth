@@ -63,6 +63,19 @@ impl ProductBranchReferenceCell {
                 observed_head: current.snapshot.clone(),
             });
         }
+        // A durable movement was judged when its permit barred this cell.
+        if permit.is_none()
+            && let Err(denial) = self.policy.admit(
+                &current,
+                expected.publication_kind(),
+                expected.move_decision(),
+            )
+        {
+            return Err(ProductBranchReferenceLoss {
+                denial,
+                observed_head: current.snapshot.clone(),
+            });
+        }
         if permit.is_none()
             && let Some(record) = publication.as_ref()
             && let Err(denial) = record.check_cutoff()
@@ -147,6 +160,7 @@ impl ProductBranchReferenceCell {
                 checkouts,
             },
         );
+        self.policy.advanced(&current);
         if let Some(publication) = publication {
             publication.mark_committed();
         }

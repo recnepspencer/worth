@@ -20,6 +20,8 @@ pub fn publication(
         | NoEffectCause::CapacityExhausted
         | NoEffectCause::OwnerUnavailable
         | NoEffectCause::RelationalDeferred(_)
+        | NoEffectCause::BranchProtection(_)
+        | NoEffectCause::MergeParents(_)
         | NoEffectCause::PreEffectFailure) => Ok(ordinary),
     }
 }

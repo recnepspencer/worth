@@ -127,6 +127,50 @@
     {
       "name": "SemanticGit.ForkIsolation.containment_is_reachable",
       "type": "¬SemanticGit.ForkIsolation.Sends (Option.some { posture := SemanticGit.ForkIsolation.Posture.sandboxed, outbound := SemanticGit.ForkIsolation.Outbound.captured }) ∧ SemanticGit.ForkIsolation.Sends (Option.some { posture := SemanticGit.ForkIsolation.Posture.sandboxed, outbound := SemanticGit.ForkIsolation.Outbound.liveOutboundOverride }) ∧ SemanticGit.ForkIsolation.Sends Option.none ∧ SemanticGit.ForkIsolation.admitsUnder { posture := SemanticGit.ForkIsolation.Posture.live, outbound := SemanticGit.ForkIsolation.Outbound.liveOutboundOverride } (Option.some { posture := SemanticGit.ForkIsolation.Posture.sandboxed, outbound := SemanticGit.ForkIsolation.Outbound.captured }) = Bool.false"
+    },
+    {
+      "name": "SemanticGit.MergeBaseExact.merge_base_exact",
+      "type": "∀ {h : SemanticGit.CommitDag.History}, SemanticGit.CommitDag.Topological h → ∀ (retained : Nat → Bool) (t s budget : Nat), SemanticGit.MergeBaseExact.Outcome h retained t s (SemanticGit.MergeBaseExact.maximalCommonAncestors (SemanticGit.CommitDag.read h retained) t s budget)"
+    },
+    {
+      "name": "SemanticGit.MergeBaseExact.walk_exact",
+      "type": "∀ {h : SemanticGit.CommitDag.History}, SemanticGit.CommitDag.Topological h → ∀ {retained : Nat → Bool} {t s budget : Nat} {bases : List Nat}, SemanticGit.MergeBaseExact.maximalCommonAncestors (SemanticGit.CommitDag.read h retained) t s budget = Except.ok bases → ∀ (c : Nat), c ∈ bases ↔ SemanticGit.CommitDag.MaximalCommon h t s c"
+    },
+    {
+      "name": "SemanticGit.MergeBaseExact.walk_unavailable",
+      "type": "∀ {h : SemanticGit.CommitDag.History}, SemanticGit.CommitDag.Topological h → ∀ {retained : Nat → Bool} {t s budget missing : Nat}, SemanticGit.MergeBaseExact.maximalCommonAncestors (SemanticGit.CommitDag.read h retained) t s budget = Except.error (SemanticGit.MergeBaseExact.Denial.historyUnavailable missing) → SemanticGit.CommitDag.read h retained missing = none ∧ (SemanticGit.CommitDag.Reaches h t missing ∨ SemanticGit.CommitDag.Reaches h s missing)"
+    },
+    {
+      "name": "SemanticGit.MergeBaseExact.walk_empty",
+      "type": "∀ {h : SemanticGit.CommitDag.History}, SemanticGit.CommitDag.Topological h → ∀ {retained : Nat → Bool} {t s budget : Nat}, SemanticGit.MergeBaseExact.maximalCommonAncestors (SemanticGit.CommitDag.read h retained) t s budget = Except.error SemanticGit.MergeBaseExact.Denial.emptyIntersection → ∀ (c : Nat), ¬SemanticGit.CommitDag.Common h t s c"
+    },
+    {
+      "name": "SemanticGit.MergeBaseExact.criss_cross_has_two",
+      "type": "SemanticGit.MergeBaseExact.maximalCommonAncestors (SemanticGit.CommitDag.read SemanticGit.MergeBaseExact.crissCross fun (x : Nat) => true) 4 5 9 = Except.ok [2, 3] ∧ SemanticGit.MergeBaseExact.maximalCommonAncestors (SemanticGit.CommitDag.read SemanticGit.MergeBaseExact.crissCross fun (x : Nat) => true) 4 5 1 = Except.error SemanticGit.MergeBaseExact.Denial.walkBudgetExhausted ∧ SemanticGit.MergeBaseExact.maximalCommonAncestors (SemanticGit.CommitDag.read SemanticGit.MergeBaseExact.crissCross fun (c : Nat) => c != 3) 4 5 9 = Except.error (SemanticGit.MergeBaseExact.Denial.historyUnavailable 3) ∧ SemanticGit.MergeBaseExact.maximalCommonAncestors (SemanticGit.CommitDag.read (fun (c : Nat) => if c < 2 then some { generation := 0, mainline := none, source := none } else none) fun (x : Nat) => true) 0 1 9 = Except.error SemanticGit.MergeBaseExact.Denial.emptyIntersection"
+    },
+    {
+      "name": "SemanticGit.ParentOrder.admitted_iff",
+      "type": "∀ (claim : SemanticGit.ParentOrder.Claim) (parents : Nat × Nat), SemanticGit.ParentOrder.admitMerge claim = Except.ok parents ↔ parents = (claim.selected, claim.source) ∧ claim.mainline = claim.selected ∧ claim.source ≠ claim.selected ∧ claim.sameOwner = true ∧ claim.sourceRetained = true"
+    },
+    {
+      "name": "SemanticGit.ParentOrder.successor_above",
+      "type": "∀ {mainline : Nat} {source : Option Nat} {generation : Nat}, SemanticGit.ParentOrder.successor mainline source = some generation → mainline < generation ∧ ∀ (s : Nat), source = some s → s < generation"
+    },
+    {
+      "name": "SemanticGit.ParentOrder.extended_topological",
+      "type": "∀ {h : SemanticGit.CommitDag.History}, SemanticGit.CommitDag.Topological h → SemanticGit.ParentOrder.Closed h → ∀ {c mainline : Nat} {source : Option Nat} {generation : Nat}, h c = none → (h mainline).isSome = true → (∀ (s : Nat), source = some s → (h s).isSome = true) → SemanticGit.ParentOrder.successor (SemanticGit.CommitDag.gen h mainline) (Option.map (SemanticGit.CommitDag.gen h) source) = some generation → SemanticGit.CommitDag.Topological (SemanticGit.ParentOrder.extend h c { generation := generation, mainline := some mainline, source := source }) ∧ SemanticGit.ParentOrder.Closed (SemanticGit.ParentOrder.extend h c { generation := generation, mainline := some mainline, source := source })"
+    },
+    {
+      "name": "SemanticGit.ParentOrder.history_acyclic",
+      "type": "∀ {h : SemanticGit.CommitDag.History}, SemanticGit.CommitDag.Topological h → ∀ {a b : Nat}, SemanticGit.CommitDag.Reaches h a b → SemanticGit.CommitDag.Reaches h b a → a = b"
+    },
+    {
+      "name": "SemanticGit.ParentOrder.forward_exact",
+      "type": "∀ {h : SemanticGit.CommitDag.History}, SemanticGit.CommitDag.Topological h → ∀ {retained : Nat → Bool} {target source budget : Nat} {answer : SemanticGit.ParentOrder.Forward}, SemanticGit.ParentOrder.check (SemanticGit.CommitDag.read h retained) target source budget = Except.ok answer → SemanticGit.ParentOrder.Means h target source answer"
+    },
+    {
+      "name": "SemanticGit.ParentOrder.second_parent_refused",
+      "type": "SemanticGit.CommitDag.Reaches SemanticGit.ParentOrder.merged 4 3 ∧ SemanticGit.ParentOrder.check (SemanticGit.CommitDag.read SemanticGit.ParentOrder.merged fun (x : Nat) => true) 3 4 9 = Except.ok SemanticGit.ParentOrder.Forward.notFirstParent ∧ SemanticGit.ParentOrder.check (SemanticGit.CommitDag.read SemanticGit.ParentOrder.merged fun (x : Nat) => true) 2 4 9 = Except.ok SemanticGit.ParentOrder.Forward.fastForward ∧ SemanticGit.ParentOrder.check (SemanticGit.CommitDag.read SemanticGit.ParentOrder.merged fun (x : Nat) => true) 1 5 9 = Except.ok SemanticGit.ParentOrder.Forward.fastForward ∧ SemanticGit.ParentOrder.check (SemanticGit.CommitDag.read SemanticGit.ParentOrder.merged fun (x : Nat) => true) 4 4 0 = Except.ok SemanticGit.ParentOrder.Forward.same ∧ SemanticGit.ParentOrder.check (SemanticGit.CommitDag.read SemanticGit.ParentOrder.merged fun (c : Nat) => c != 2) 1 4 9 = Except.error (SemanticGit.ParentOrder.Refusal.historyUnavailable 2) ∧ SemanticGit.ParentOrder.check (SemanticGit.CommitDag.read SemanticGit.ParentOrder.merged fun (x : Nat) => true) 1 5 1 = Except.error SemanticGit.ParentOrder.Refusal.walkBudgetExhausted"
     }
   ]
 }

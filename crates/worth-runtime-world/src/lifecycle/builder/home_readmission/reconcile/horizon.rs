@@ -346,7 +346,12 @@ impl HorizonContext {
                 branch_previous: self.branch_heads.get(&key.0).map(|o| o.snapshot()),
                 spliced_parent,
                 commit_spec: ReadmittedHorizonCommitSpec::Publication {
-                    original_parent: open.expected.commit,
+                    ancestry: crate::history::CompositeCommitAncestry::recorded(
+                        root.owner_identity(),
+                        &open.expected,
+                        open.merge,
+                    )
+                    .ok_or(Denial::BranchLineage)?,
                     attempt: open.association.attempt(),
                     native_commit,
                     signal_change: signal_changed.then_some(&admitted_signal),

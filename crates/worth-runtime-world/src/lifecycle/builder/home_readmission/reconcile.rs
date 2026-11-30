@@ -14,6 +14,9 @@ use worth_relational::facade::durability::RecoveredRelationalRuntimeAuthority;
 mod branch_closure;
 mod creation;
 use branch_closure::reconcile_branch_closure;
+mod recovered_references;
+mod reference_policy;
+use recovered_references::{find, insert};
 mod root_selection;
 use root_selection::install_adopted_root;
 mod horizon;
@@ -70,7 +73,11 @@ where
         let mut points = Points::default();
         let mut descriptors = Descriptors::default();
         let mut horizon = horizon::HorizonContext::default();
-        for (key, reference) in &recovered.references {
+        for key in recovered.admitted_order.values() {
+            let reference = recovered
+                .references
+                .get(key)
+                .ok_or(Denial::MissingPredecessor)?;
             execution.consult().map_err(|cause| {
                 Denial::Medium(crate::durability::WorldDurableMediumDenial::Request(cause))
             })?;
@@ -281,6 +288,7 @@ where
                 | WorldRecord::CreationReleased { .. }
                 | WorldRecord::BranchClosed { .. }
                 | WorldRecord::RootAdopted { .. }
+                | WorldRecord::ReferencePolicy(_)
                 | WorldRecord::HistoryRetired { .. } => return Err(Denial::BranchLineage),
             };
             horizon
@@ -298,6 +306,7 @@ where
             }
         }
         install_adopted_root(root, recovered)?;
+        reference_policy::install(root, recovered, execution)?;
         unpublished::install(
             root,
             binding,
@@ -367,32 +376,4 @@ where
         Ok(())
     })();
     result.map_err(|cause| custody.refuse(cause))
-}
-
-fn find<'a>(
-    map: &'a Observations,
-    head: &crate::durability::DurableWorldHead,
-) -> Result<&'a crate::branch::ProductBranchObservation, Denial> {
-    let observed = map
-        .get(&(head.incarnation, head.generation))
-        .ok_or(Denial::MissingPredecessor)?;
-    if observed.owner_identity().durable() != Some(head.branch.owner())
-        || observed.branch_identity().name().as_str() != head.branch.name()
-        || observed.selected_commit().ordinal() != head.commit.ordinal()
-    {
-        return Err(Denial::BranchLineage);
-    }
-    Ok(observed)
-}
-
-fn insert<K: Ord + Clone, V: Clone>(
-    map: &mut ExecutionOrderedMap<K, V>,
-    key: &K,
-    value: &V,
-    request: &worth_execution::ExecutionRequest<'_, '_>,
-) -> Result<(), Denial> {
-    map.insert_cloned_native_for_request(key, value, *request)
-        .map_err(|cause| {
-            Denial::Medium(crate::durability::WorldDurableMediumDenial::Ordered(cause))
-        })
 }

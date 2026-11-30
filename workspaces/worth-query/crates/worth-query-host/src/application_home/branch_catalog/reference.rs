@@ -1,0 +1,102 @@
+//! Resolving names, tags and disclosed history to a product revision.
+
+use worth_query_declaration::facade::application_query::HistoryRefValue;
+use worth_query_execution::facade::{
+    application_home_integration::{
+        disclose_head, disclose_tagged, home_product_branch, resolve_history_reference,
+    },
+    product::WorthQueryProductBranch,
+};
+use worth_runtime_world::facade::{FrontierTag, TagName};
+
+use super::decision::operate;
+use super::{tagged_branch, BranchAbility, BranchDenial, BranchName, ProductRevision};
+use crate::application_home::environment_fork::SessionBranches;
+use crate::program::InstallableProgram;
+
+/// What to resolve.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RefSpec {
+    Branch(BranchName),
+    Tag(TagName),
+    /// A commit disclosed from the session's branch.
+    History(HistoryRefValue),
+}
+
+/// One exact product revision. It grants no read of it.
+#[derive(Clone, Debug)]
+pub struct ResolvedRef {
+    branch: WorthQueryProductBranch,
+    revision: ProductRevision,
+    commit_generation: u64,
+    disclosed: HistoryRefValue,
+    tag: Option<FrontierTag>,
+}
+
+impl ResolvedRef {
+    pub const fn branch(&self) -> WorthQueryProductBranch {
+        self.branch
+    }
+
+    /// The branch's revision; a tag's is the one it was bound at.
+    pub const fn revision(&self) -> ProductRevision {
+        self.revision
+    }
+
+    pub const fn commit_generation(&self) -> u64 {
+        self.commit_generation
+    }
+
+    pub const fn disclosed(&self) -> HistoryRefValue {
+        self.disclosed
+    }
+
+    pub const fn tag(&self) -> Option<&FrontierTag> {
+        self.tag.as_ref()
+    }
+}
+
+impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
+    pub fn resolve_ref(&self, spec: &RefSpec) -> Result<ResolvedRef, BranchDenial> {
+        operate(self.session, |operation| {
+            operation.require(BranchAbility::ReadBranches)?;
+            let (graph, execution) = (operation.graph, operation.execution);
+            let observed = match spec {
+                RefSpec::Branch(name) => {
+                    let occurrence = operation
+                        .installed(name.as_str())?
+                        .ok_or(BranchDenial::NotFound)?;
+                    operation.observe(home_product_branch(occurrence))?
+                }
+                RefSpec::Tag(name) => operation.observe(tagged_branch(graph, execution, name)?)?,
+                RefSpec::History(reference) => {
+                    resolve_history_reference(graph, execution, self.session.branch(), *reference)?
+                }
+            };
+            let tag = operation
+                .branch_port()
+                .frontier_tag(observed.lifecycle_incarnation())?;
+            let branch = home_product_branch(observed.lifecycle_incarnation());
+            // A tag's own commit only forks the one it was cut from.
+            let (revision, commit_generation, disclosed) = match &tag {
+                Some(tag) => (
+                    tag.product_revision(),
+                    observed.commit_generation().saturating_sub(1),
+                    disclose_tagged(graph, execution, &observed)?,
+                ),
+                None => (
+                    observed.reference_generation().get(),
+                    observed.commit_generation(),
+                    disclose_head(graph, execution, &observed)?,
+                ),
+            };
+            Ok(ResolvedRef {
+                branch,
+                revision: ProductRevision(revision),
+                commit_generation,
+                disclosed,
+                tag,
+            })
+        })
+    }
+}

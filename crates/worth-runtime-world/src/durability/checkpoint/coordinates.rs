@@ -24,7 +24,7 @@ impl WorldCheckpointImage {
                 request,
             )?;
         }
-        for (position, (_, digest)) in &self.root_adoptions {
+        for (position, (_, digest)) in self.root_adoptions.iter().chain(&self.reference_policies) {
             insert(&mut branches, *position, *digest, request)?;
         }
         validate(&branches, &coverage.branches, request)?;
@@ -50,12 +50,7 @@ impl WorldCheckpointImage {
             insert(&mut custody, planned.position(), *planned.digest(), request)?;
         }
         for retired in self.history_retirements.values() {
-            insert(
-                &mut custody,
-                retired.position(),
-                *retired.digest(),
-                request,
-            )?;
+            insert(&mut custody, retired.position(), *retired.digest(), request)?;
         }
         validate(&custody, &coverage.custody, request)?;
         if self.occurrences.len() as u64 != coverage.occurrences.position {

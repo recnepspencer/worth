@@ -1,12 +1,12 @@
 //! Two-phase durable history retirement and reopen disposal.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use crate::identity::CompositeCommitIdentity;
 
 use super::super::support::{effective_parent, lock_state, remove_installed, validate_owner};
-use super::super::{lock_index, CompositeHistoryCatalog, CompositeHistoryCatalogDenial};
 use super::super::CompositeHistoryCatalogState;
+use super::super::{lock_index, CompositeHistoryCatalog, CompositeHistoryCatalogDenial};
 use super::interior::EligibleInterior;
 use super::{installed, installed_ancestry, RetiredBranchNeed, RetiredHistoryEntries};
 
@@ -76,6 +76,7 @@ impl PendingDurableHistoryRetirement {
                         assert!(
                             reachability.direct_protections() == 0
                                 && reachability.descendant_dependencies() == 0
+                                && !reachability.is_merged()
                                 && !reachability.held_by_product_head(),
                             "acknowledged durable interior retirement violated retiring fence for {commit:?}: {reachability:?}"
                         );
@@ -95,6 +96,7 @@ impl PendingDurableHistoryRetirement {
                     assert!(
                         reachability.direct_protections() == 0
                             && reachability.descendant_dependencies() == 0
+                            && !reachability.is_merged()
                             && !reachability.held_by_product_head(),
                         "acknowledged durable retired-branch retirement violated retiring fence for {commit:?}: {reachability:?}"
                     );
@@ -232,30 +234,21 @@ impl CompositeHistoryCatalog {
     ) -> Result<PendingDurableHistoryRetirement, CompositeHistoryCatalogDenial> {
         let mut state = lock_state(&self.state);
         validate_owner(&state, from.owner_identity())?;
-        let mut commits = Vec::new();
-        let mut held = None;
-        let mut simulated_removed = HashSet::new();
-        let mut next = Some(from.clone());
-        while let Some(commit) = next.take() {
-            if state.retiring.contains(&commit) {
-                held = Some(commit);
-                break;
+        let mut release = SimulatedRelease::default();
+        let held = release.walk(&state, from);
+        // What a removed merge had merged is released after it. A source still
+        // held waits for a later walk.
+        let mut sources: Vec<_> = state.unmerged_sources.iter().cloned().collect();
+        let mut waiting = HashSet::new();
+        while let Some(source) = sources.pop().or_else(|| release.unmerged.pop()) {
+            if release.walk(&state, &source).is_some() {
+                waiting.insert(source);
             }
-            let Some(entry) = installed(&state, &commit) else {
-                break;
-            };
-            match simulated_retired_branch_need(&state, &commit, &simulated_removed) {
-                RetiredBranchNeed::Owned => break,
-                RetiredBranchNeed::Held => {
-                    held = Some(commit);
-                    break;
-                }
-                RetiredBranchNeed::Unneeded => {}
-            }
-            next = effective_parent(&state, entry.commit()).map(|(parent, _)| parent);
-            simulated_removed.insert(commit.clone());
-            commits.push(commit);
         }
+        state
+            .unmerged_sources
+            .retain(|source| waiting.contains(source) || release.removed.contains(source));
+        let commits = release.commits;
         for commit in &commits {
             state.retiring.insert(commit.clone());
         }
@@ -271,35 +264,84 @@ impl CompositeHistoryCatalog {
     }
 }
 
-fn simulated_retired_branch_need(
-    state: &CompositeHistoryCatalogState,
-    commit: &CompositeCommitIdentity,
-    simulated_removed: &HashSet<CompositeCommitIdentity>,
-) -> RetiredBranchNeed {
-    let reachability = lock_index(&state.reachability)
-        .lookup(commit)
-        .expect("an installed commit has a reachability row");
-    if reachability.held_by_product_head() {
-        return RetiredBranchNeed::Owned;
+/// A release walk that has not yet changed the catalog.
+#[derive(Default)]
+struct SimulatedRelease {
+    commits: Vec<CompositeCommitIdentity>,
+    removed: HashSet<CompositeCommitIdentity>,
+    /// Second parents of the merges removed, to walk next.
+    unmerged: Vec<CompositeCommitIdentity>,
+    removed_merges: HashMap<CompositeCommitIdentity, usize>,
+}
+
+impl SimulatedRelease {
+    fn walk(
+        &mut self,
+        state: &CompositeHistoryCatalogState,
+        from: &CompositeCommitIdentity,
+    ) -> Option<CompositeCommitIdentity> {
+        let mut next = Some(from.clone());
+        while let Some(commit) = next.take() {
+            if self.removed.contains(&commit) {
+                return None;
+            }
+            if state.retiring.contains(&commit) {
+                return Some(commit);
+            }
+            let entry = installed(state, &commit)?;
+            match self.need(state, &commit) {
+                RetiredBranchNeed::Owned => return None,
+                RetiredBranchNeed::Held => return Some(commit),
+                RetiredBranchNeed::Unneeded => {}
+            }
+            next = effective_parent(state, entry.commit()).map(|(parent, _)| parent);
+            if let Some(source) = entry.commit().parent().merged_source() {
+                *self.removed_merges.entry(source.clone()).or_default() += 1;
+                self.unmerged.push(source.clone());
+            }
+            self.removed.insert(commit.clone());
+            self.commits.push(commit);
+        }
+        None
     }
-    let sole_child_removed = reachability.descendant_dependencies() == 1
-        && !reachability.has_forming_child()
-        && reachability
-            .sole_installed_child()
-            .is_some_and(|child| simulated_removed.contains(child));
-    if reachability.descendant_dependencies() > 0 && !sole_child_removed {
-        return if reachability.has_forming_child() {
+
+    fn need(
+        &self,
+        state: &CompositeHistoryCatalogState,
+        commit: &CompositeCommitIdentity,
+    ) -> RetiredBranchNeed {
+        let reachability = lock_index(&state.reachability)
+            .lookup(commit)
+            .expect("an installed commit has a reachability row");
+        if reachability.held_by_product_head() {
+            return RetiredBranchNeed::Owned;
+        }
+        let sole_child_removed = reachability.descendant_dependencies() == 1
+            && !reachability.has_forming_child()
+            && reachability
+                .sole_installed_child()
+                .is_some_and(|child| self.removed.contains(child));
+        if reachability.descendant_dependencies() > 0 && !sole_child_removed {
+            return if reachability.has_forming_child() {
+                RetiredBranchNeed::Held
+            } else {
+                RetiredBranchNeed::Owned
+            };
+        }
+        let removed_merges = self.removed_merges.get(commit).copied().unwrap_or(0);
+        if reachability.installed_merges() > removed_merges {
+            return RetiredBranchNeed::Owned;
+        }
+        let awaits_delivery = installed(state, commit)
+            .and_then(|entry| entry.publication.as_ref())
+            .is_some_and(|publication| publication.awaits_delivery());
+        if awaits_delivery
+            || reachability.direct_protections() > 0
+            || reachability.has_forming_merge()
+        {
             RetiredBranchNeed::Held
         } else {
-            RetiredBranchNeed::Owned
-        };
-    }
-    let awaits_delivery = installed(state, commit)
-        .and_then(|entry| entry.publication.as_ref())
-        .is_some_and(|publication| publication.awaits_delivery());
-    if awaits_delivery || reachability.direct_protections() > 0 {
-        RetiredBranchNeed::Held
-    } else {
-        RetiredBranchNeed::Unneeded
+            RetiredBranchNeed::Unneeded
+        }
     }
 }

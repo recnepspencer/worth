@@ -98,23 +98,25 @@ pub fn compare(
                 ordinal: r.commit,
             },
         )?;
-        match (h.parent, r.parent) {
-            (None, None) => (),
-            (Some(hp), Some(rp)) => map.admit(
-                Id::WorldCommit {
-                    owner: h.owner,
-                    ordinal: hp,
-                },
-                Id::WorldCommit {
-                    owner: r.owner,
-                    ordinal: rp,
-                },
-            )?,
-            (None, Some(_)) | (Some(_), None) => {
-                return Err(HostDivergence::Meaning {
-                    part: ProjectionPart::OccurrenceParent,
-                    index,
-                })
+        for parents in [(h.parent, r.parent), (h.merged_source, r.merged_source)] {
+            match parents {
+                (None, None) => (),
+                (Some(hp), Some(rp)) => map.admit(
+                    Id::WorldCommit {
+                        owner: h.owner,
+                        ordinal: hp,
+                    },
+                    Id::WorldCommit {
+                        owner: r.owner,
+                        ordinal: rp,
+                    },
+                )?,
+                (None, Some(_)) | (Some(_), None) => {
+                    return Err(HostDivergence::Meaning {
+                        part: ProjectionPart::OccurrenceParent,
+                        index,
+                    })
+                }
             }
         }
         match (&h.provenance, &r.provenance) {

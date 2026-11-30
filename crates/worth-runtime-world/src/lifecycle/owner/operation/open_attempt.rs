@@ -4,7 +4,8 @@ use super::reservation_steps::{
 };
 use super::*;
 use crate::durability::{
-    WorldArtifactInput, WorldDurableArtifact, WorldHeadInput, WorldOpenAttemptInput,
+    WorldArtifactInput, WorldDurableArtifact, WorldHeadInput, WorldMergeSource,
+    WorldOpenAttemptInput,
 };
 use crate::publication::{
     WorldOpenAttemptOutcome, WorldOpenAttemptRefusal, WorldPendingOpenAttempt,
@@ -176,6 +177,15 @@ where
         })?;
         let subject = WorldDurableArtifact::from_input(
             WorldArtifactInput::OpenAttempt(WorldOpenAttemptInput {
+                commit_generation: resources.reserved_commit_capacity.ancestry().generation(),
+                merge: expected.merge_source().map(|source| WorldMergeSource {
+                    commit: DurableCompositeCommitIdentity::from_recorded(
+                        owner,
+                        source.selected_commit().ordinal(),
+                    ),
+                    commit_generation: source.snapshot().commit().generation(),
+                }),
+                movement: expected.move_decision().copied(),
                 attempt: DurableCompositePublicationAttemptIdentity::from_recorded(
                     owner,
                     identities.attempt_identity.ordinal(),

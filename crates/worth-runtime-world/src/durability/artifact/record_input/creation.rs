@@ -113,6 +113,7 @@ fn head(record: &DurableWorldHead) -> WorldHeadInput<'_> {
         incarnation: record.incarnation,
         generation: record.generation,
         commit: record.commit,
+        commit_generation: record.commit_generation,
     }
 }
 

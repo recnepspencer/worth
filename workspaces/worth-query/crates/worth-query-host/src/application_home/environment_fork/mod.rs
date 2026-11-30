@@ -49,7 +49,7 @@
 //! }
 //! ```
 
-mod authorization;
+pub(in crate::application_home) mod authorization;
 mod captured;
 mod clock;
 mod creation;

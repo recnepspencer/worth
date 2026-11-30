@@ -23,12 +23,14 @@ mod identity_issuance;
 #[cfg(test)]
 mod install_control;
 mod memory_creation;
+mod merge_base;
 mod observation;
 mod original_publication;
 mod port;
 mod readmission;
 mod recovered_creation;
 mod recovered_signal_fork;
+mod reference_policy;
 pub(crate) use durable_creation::WorldDurableCreationCustody;
 mod native_creation_source;
 mod native_fork_denial;
@@ -237,6 +239,7 @@ fn map_registry_denial(
         | ProductBranchRegistryDenial::ReservationMissing
         | ProductBranchRegistryDenial::IdentityMismatch
         | ProductBranchRegistryDenial::BranchAlreadyInstalled
+        | ProductBranchRegistryDenial::Protection(_)
         | ProductBranchRegistryDenial::LifecycleAlreadyInstalled => {
             RuntimeWorldBranchAdmissionDenial::OwnerUnavailable
         }

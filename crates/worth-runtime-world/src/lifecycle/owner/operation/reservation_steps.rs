@@ -156,8 +156,16 @@ fn reserve_history(
                 commit_identity.clone(),
                 attempt.clone(),
                 expected.snapshot().clone(),
+                expected
+                    .merge_source()
+                    .map(crate::branch::ProductBranchObservation::selected_commit),
             )
-            .map_err(|_| NoEffectCause::CapacityExhausted);
+            .map_err(|cause| match cause {
+                crate::history::CompositeHistoryCatalogDenial::Merge(denial) => {
+                    NoEffectCause::MergeParents(denial)
+                }
+                _ => NoEffectCause::CapacityExhausted,
+            });
     }
     let parent =
         CompositeCommitParent::Ordinary(OrdinaryParent::new(expected.selected_commit().clone()));

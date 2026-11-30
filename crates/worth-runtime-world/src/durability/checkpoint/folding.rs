@@ -70,6 +70,7 @@ impl WorldCheckpointImage {
         }
         image.resolve_collected_history(request)?;
         image.resolve_root_adoptions(image.binding.incarnation(), request)?;
+        image.resolve_reference_policies(image.binding.incarnation())?;
         image.validate_open_identities(request)?;
         Ok((image, selected_coverage))
     }

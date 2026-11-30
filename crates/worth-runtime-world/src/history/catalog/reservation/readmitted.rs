@@ -26,16 +26,10 @@ impl ReservedCompositeCommitCapacity {
         {
             return Err(CompositeHistoryCatalogDenial::ReservationCommitMismatch);
         }
-        match commit.parent() {
-            crate::history::CompositeCommitParent::Ordinary(parent)
-                if parent.commit() == record.before.selected_commit() =>
-            {
-                Ok(())
-            }
-            crate::history::CompositeCommitParent::Ordinary(_)
-            | crate::history::CompositeCommitParent::Root => {
-                Err(CompositeHistoryCatalogDenial::ReservationParentMismatch)
-            }
+        if commit.parent().mainline() == Some(record.before.selected_commit()) {
+            Ok(())
+        } else {
+            Err(CompositeHistoryCatalogDenial::ReservationParentMismatch)
         }
     }
 

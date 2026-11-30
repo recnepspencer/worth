@@ -1,0 +1,149 @@
+//! One branch operation under its principal, and the decisions it makes.
+
+use worth_execution::{ExecutionAllocationPolicy, ExecutionRequest};
+use worth_foundational::Sha256Digest;
+use worth_proof::{
+    AdmittedReferenceMove, ReferenceMoveAbilities, ReferenceMoveDecision, ReferenceMoveKind,
+};
+use worth_query_execution::facade::{
+    application_contribution::WorthQueryAdvancementPhase,
+    application_home_integration::{
+        decide_reference_move, home_branch_observation, home_world_ports, reference_move_scope,
+        WorthQueryBranchCatalogDenial,
+    },
+    primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
+    product::WorthQueryProductBranch,
+};
+use worth_runtime_world::facade::{ProductBranchObservation, RuntimeWorldBranchPort};
+
+use super::{BranchAbility, BranchAuthorization, BranchDenial};
+use crate::program::InstallableProgram;
+use crate::session::WorthQueryHostSession;
+
+/// A branch operation in progress: its session, request and phase.
+pub(super) struct BranchOperation<'a, 'home, P: InstallableProgram> {
+    pub(super) session: &'a WorthQueryHostSession<'home, P::Schema, P>,
+    pub(super) graph: &'a WorthQueryPrimaryGraphApplicationRuntime<P::Schema>,
+    pub(super) phase: &'a WorthQueryAdvancementPhase<'a>,
+    pub(super) execution: &'a ExecutionRequest<'a, 'a>,
+    scope: &'a worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
+    authorization: BranchAuthorization<P::Schema>,
+}
+
+/// Run `body` as the session's principal, refusing before it an expired
+/// authentication, a principal confined to a fork, and a fork's own session.
+pub(super) fn operate<P: InstallableProgram, T>(
+    session: &WorthQueryHostSession<'_, P::Schema, P>,
+    body: impl FnOnce(&BranchOperation<'_, '_, P>) -> Result<T, BranchDenial>,
+) -> Result<T, BranchDenial> {
+    let principal = session.call_principal();
+    if principal.confinement().is_some() {
+        return Err(BranchDenial::ForkConfined);
+    }
+    if principal.is_expired() {
+        return Err(BranchDenial::AuthenticationExpired);
+    }
+    drop(principal);
+    let authorization = P::branch_authorization().ok_or(BranchDenial::AbilityNotDeclared(
+        BranchAbility::ReadBranches,
+    ))?;
+    let scope = session.fresh_scope();
+    let lease = session.open_lease(&scope)?;
+    let graph = session.home.graph_runtime();
+    if session.home.environments().governs(graph, session.branch()) {
+        return Err(BranchDenial::ForkConfined);
+    }
+    graph.with_funded_application_completion(
+        &scope,
+        ExecutionAllocationPolicy::Execution(&lease),
+        |phase| {
+            let execution = phase.checked_execution_request_for(graph.product_runtime())?;
+            body(&BranchOperation {
+                session,
+                graph,
+                phase: &phase,
+                execution: &execution,
+                scope: &scope,
+                authorization,
+            })
+        },
+    )?
+}
+
+impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
+    /// Abilities are asked of the serving branch. A principal who may write to
+    /// some other branch could grant itself anything there.
+    pub(super) fn require(&self, ability: BranchAbility) -> Result<(), BranchDenial> {
+        let principal = self.session.call_principal();
+        let request = self
+            .session
+            .request_as(&principal, self.scope)
+            .on_branch(self.graph.current_world());
+        self.authorization.require(ability, &request, self.phase)
+    }
+
+    pub(super) fn branch_port(&self) -> RuntimeWorldBranchPort {
+        home_world_ports(self.graph).branch_port()
+    }
+
+    pub(super) fn observe(
+        &self,
+        branch: WorthQueryProductBranch,
+    ) -> Result<ProductBranchObservation, BranchDenial> {
+        home_branch_observation(self.graph, branch).map_err(|cause| {
+            BranchDenial::Catalog(WorthQueryBranchCatalogDenial::Observation(cause))
+        })
+    }
+
+    /// Decide a move of `target` by the abilities the principal holds on the
+    /// serving branch, as that branch is now. World refuses the decision once
+    /// either reference, or the target's protection, has changed.
+    pub(super) fn decide(
+        &self,
+        target: &ProductBranchObservation,
+        kind: ReferenceMoveKind,
+        draft: &[u8],
+    ) -> Result<AdmittedReferenceMove, BranchDenial> {
+        let authority = self.observe(self.graph.current_world())?;
+        let scope = reference_move_scope(self.graph, target, &authority, kind)?;
+        let abilities = ReferenceMoveAbilities {
+            merge: self.holds(BranchAbility::Merge)?,
+            // No review packet exists yet to bind a draft to.
+            bound_review: false,
+            administer: self.holds(BranchAbility::AdministerBranchProtection)?,
+        };
+        Ok(decide_reference_move(
+            self.graph,
+            ReferenceMoveDecision {
+                scope,
+                draft_digest: digest([draft]),
+                principal: self.principal_digest(),
+                abilities,
+            },
+        ))
+    }
+
+    fn holds(&self, ability: BranchAbility) -> Result<bool, BranchDenial> {
+        match self.require(ability) {
+            Ok(()) => Ok(true),
+            Err(BranchDenial::AbilityNotDeclared(_) | BranchDenial::AbilityDenied(_)) => Ok(false),
+            Err(cause) => Err(cause),
+        }
+    }
+
+    fn principal_digest(&self) -> [u8; 32] {
+        let principal = self.session.call_principal();
+        let identity = principal.identity();
+        digest([identity.issuer().as_bytes(), identity.subject().as_bytes()])
+    }
+}
+
+/// Each part's length precedes it, so no two lists of parts share a digest.
+fn digest<const N: usize>(parts: [&[u8]; N]) -> [u8; 32] {
+    let mut digest = Sha256Digest::default();
+    for part in parts {
+        digest.update(&(part.len() as u64).to_le_bytes());
+        digest.update(part);
+    }
+    digest.finish()
+}

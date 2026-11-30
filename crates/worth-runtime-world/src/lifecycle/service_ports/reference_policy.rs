@@ -1,0 +1,128 @@
+//! The public door to branch protection, tags and merge bases.
+use super::branch::RuntimeWorldBranchPort;
+use crate::branch::{
+    BranchProtection, BranchProtectionState, FrontierTag, ProductBranchObservation,
+    RuntimeWorldReferenceDenial as Denial,
+};
+use crate::history::{CompositeMergeBaseDenial, RetainedFastForward, RetainedMergeBases};
+use crate::identity::ProductBranchIncarnation;
+use crate::lifecycle::RuntimeWorldServiceDenial;
+use crate::retention::frontier_pin::{HomeRootManifest, PinId};
+use std::num::NonZeroUsize;
+use worth_execution::ExecutionRequest;
+use worth_proof::{
+    AdmittedReferenceMove, InstalledReferenceMoveAuthority, ReferenceMoveKind, ReferenceMoveScope,
+};
+
+impl RuntimeWorldBranchPort {
+    /// Install, once, the authorization owner whose decisions may move this
+    /// World's protected references. Returns whether it was installed.
+    pub fn install_reference_move_authority(
+        &self,
+        authority: InstalledReferenceMoveAuthority,
+    ) -> bool {
+        self.service()
+            .is_ok_and(|owner| owner.install_reference_move_authority(authority))
+    }
+
+    /// The exact state a decision about moving `target` must be made for, with
+    /// `authority` the reference its abilities are decided on.
+    pub fn reference_move_scope(
+        &self,
+        target: &ProductBranchObservation,
+        authority: &ProductBranchObservation,
+        kind: ReferenceMoveKind,
+    ) -> Result<ReferenceMoveScope, Denial> {
+        self.service()
+            .map_err(|_| Denial::OwnerUnavailable)?
+            .reference_move_scope(target, authority, kind)
+    }
+
+    /// Bind a decision to the head it was made for. Publishing, adopting or
+    /// retiring from the returned head presents the decision; World judges it
+    /// against the reference's state at that instant.
+    pub fn admit_reference_move(
+        &self,
+        target: ProductBranchObservation,
+        admitted: &AdmittedReferenceMove,
+    ) -> Result<ProductBranchObservation, Denial> {
+        self.service()
+            .map_err(|_| Denial::OwnerUnavailable)?
+            .admit_reference_move(target, admitted)
+    }
+
+    pub fn branch_protection(
+        &self,
+        occurrence: ProductBranchIncarnation,
+    ) -> Result<BranchProtectionState, Denial> {
+        self.service()
+            .map_err(|_| Denial::OwnerUnavailable)?
+            .branch_protection(occurrence)
+    }
+
+    /// Replace the rules of a branch. `target` carries the admitted decision of
+    /// a principal that may administer them; both are recorded, and every
+    /// decision made under the earlier rules is void.
+    pub fn set_branch_protection(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        target: &ProductBranchObservation,
+        rules: BranchProtection,
+    ) -> Result<BranchProtectionState, Denial> {
+        self.service()
+            .map_err(|_| Denial::OwnerUnavailable)?
+            .set_branch_protection(request, target, rules)
+    }
+
+    /// What a reference is tagged with, if it is a tag.
+    pub fn frontier_tag(
+        &self,
+        occurrence: ProductBranchIncarnation,
+    ) -> Result<Option<FrontierTag>, Denial> {
+        self.service()
+            .map_err(|_| Denial::OwnerUnavailable)?
+            .frontier_tag(occurrence)
+    }
+
+    /// Make `sealed`, which forks `tagged` and has not moved since, an immutable
+    /// tag of it for the frontier `pin` keeps.
+    pub fn tag_reference(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        sealed: &ProductBranchObservation,
+        tagged: &ProductBranchObservation,
+        pin: PinId,
+        manifest: &HomeRootManifest,
+    ) -> Result<FrontierTag, Denial> {
+        self.service()
+            .map_err(|_| Denial::OwnerUnavailable)?
+            .tag_reference(request, sealed, tagged, pin, manifest)
+    }
+
+    /// Every maximal common ancestor of two heads. Reads only history newer
+    /// than the oldest answer, and at most `budget` commits of it.
+    pub fn merge_bases(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        target: &ProductBranchObservation,
+        source: &ProductBranchObservation,
+        budget: NonZeroUsize,
+    ) -> Result<RetainedMergeBases, RuntimeWorldServiceDenial<CompositeMergeBaseDenial>> {
+        self.service()?
+            .merge_bases(request, target, source, budget)
+            .map_err(RuntimeWorldServiceDenial::Denied)
+    }
+
+    /// Whether `target` may advance to `source` without a commit of its own.
+    pub fn fast_forward_relation(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        target: &ProductBranchObservation,
+        source: &ProductBranchObservation,
+        budget: Option<NonZeroUsize>,
+    ) -> Result<RetainedFastForward, RuntimeWorldServiceDenial<CompositeMergeBaseDenial>> {
+        self.service()?
+            .fast_forward_relation(request, target, source, budget)
+            .map_err(RuntimeWorldServiceDenial::Denied)
+    }
+}

@@ -51,6 +51,7 @@ pub trait ProductRuntimeBranchLifecycleInternalPort {
         branch: WorthQueryProductBranch,
         scope: WorthQueryProductBranchCloseScope,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
+        admitted: Option<&worth_proof::AdmittedReferenceMove>,
     ) -> Result<WorthQueryPendingProductBranchClose, WorthQueryProductBranchCloseDenial>;
 
     fn open_exact_product_history(
@@ -178,8 +179,9 @@ impl ProductRuntimeBranchLifecycleInternalPort for WorthQueryProductRuntime {
         branch: WorthQueryProductBranch,
         scope: WorthQueryProductBranchCloseScope,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
+        admitted: Option<&worth_proof::AdmittedReferenceMove>,
     ) -> Result<WorthQueryPendingProductBranchClose, WorthQueryProductBranchCloseDenial> {
-        Self::begin_product_branch_close_with_request(self, branch, scope, execution)
+        Self::begin_product_branch_close_with_request(self, branch, scope, execution, admitted)
     }
 
     fn open_exact_product_history(

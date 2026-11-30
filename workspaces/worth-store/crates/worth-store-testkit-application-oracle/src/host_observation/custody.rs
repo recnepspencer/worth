@@ -36,6 +36,7 @@ pub enum CustodyCause {
     RetentionAdmissionDenied,
     ProductPublicationLost,
     RelationalDurabilityUnresolved,
+    BranchProtectionRefused,
 }
 impl CustodyCause {
     pub fn observe(cause: worth_runtime_world::facade::ProductUnpublishedCause) -> Self {
@@ -60,6 +61,7 @@ impl CustodyCause {
             C::RetentionAdmissionDenied => Self::RetentionAdmissionDenied,
             C::ProductPublicationLost => Self::ProductPublicationLost,
             C::RelationalDurabilityUnresolved => Self::RelationalDurabilityUnresolved,
+            C::BranchProtectionRefused => Self::BranchProtectionRefused,
         }
     }
 }

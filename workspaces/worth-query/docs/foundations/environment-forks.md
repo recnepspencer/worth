@@ -14,6 +14,10 @@ let sandbox = session.branches().fork_environment(
 let inside = sandbox.session(&principal, &scope)?;
 ```
 
+`.origin(ForkOrigin::AtTag(tag))` starts the fork from what an immutable tag
+binds, however far the Home has moved since. See
+[Named branches, tags and protection](branches-and-previews.md#named-branches-tags-and-protection).
+
 Creating a fork writes a fixed number of catalog records, pins one root and
 creates two branches. The branches share their original data until the fork
 writes it.

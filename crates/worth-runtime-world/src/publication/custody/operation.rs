@@ -53,9 +53,14 @@ impl ActiveAttemptCustody {
             assert!(commit.matches_owner_results(expected.basis(), results));
             return Arc::clone(commit);
         }
+        let super::ActiveHistoryCustody::Reserved(capacity) = &resources.history_custody else {
+            panic!("a commit is prepared before its reserved history is installed")
+        };
+        let ancestry = capacity.ancestry().clone();
         let commit = Arc::new(
-            CompositeRuntimeWorldCommit::from_ordinary_publication(
+            CompositeRuntimeWorldCommit::from_publication(
                 resources.commit_identity.clone(),
+                ancestry,
                 expected.snapshot().commit(),
                 successor,
                 attempt,

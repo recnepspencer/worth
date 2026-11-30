@@ -100,6 +100,8 @@ where
     pub(super) frontiers: Arc<FrontierLedger>,
     pub(super) frontier_retention:
         std::sync::OnceLock<Arc<dyn crate::retention::frontier_pin::RuntimeWorldRetentionPort>>,
+    /// Whose decisions may move this World's protected references.
+    pub(super) move_authority: std::sync::OnceLock<worth_proof::InstalledReferenceMoveAuthority>,
     pub(super) branches: ProductBranchRegistry,
     pub(super) custody: crate::branch::OwnerCreatedComponentCustodyRegistry,
     pub(super) recovery: RecoveryCatalog,
@@ -184,6 +186,7 @@ where
                 retention,
                 frontiers,
                 frontier_retention: std::sync::OnceLock::new(),
+                move_authority: std::sync::OnceLock::new(),
                 branches,
                 custody,
                 recovery,

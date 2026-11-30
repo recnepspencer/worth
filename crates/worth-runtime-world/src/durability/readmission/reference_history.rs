@@ -15,6 +15,8 @@ impl WorldCheckpointImage {
             return Err(Denial::DuplicateIdentity);
         }
         super::journal::insert(&mut self.references, &key, head, request)?;
+        let position = self.admitted_order.len() as u64;
+        super::journal::insert(&mut self.admitted_order, &position, &key, request)?;
         let commit_key = (commit, incarnation);
         if !self.commit_references.contains_key(&commit_key) {
             super::journal::insert(&mut self.commit_references, &commit_key, head, request)?;

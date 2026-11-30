@@ -19,10 +19,12 @@ use worth_runtime_bridge::facade::BridgePreviewSessionHandle;
 
 mod adoption;
 mod continuation;
+mod fast_forward;
 pub use adoption::{
     WorthQueryExpectedProductBranchAdoptionDenial, WorthQueryExpectedProductBranchAdoptionFailure,
 };
 pub use continuation::WorthQueryExpectedProductBranchCreationContinuation;
+pub use fast_forward::{fast_forward_product_root, WorthQueryRootFastForwardDenial};
 
 #[must_use = "configure and create the expected-source fork, or drop its admission"]
 pub struct WorthQueryExpectedProductBranchFork<'runtime, Schema> {
@@ -218,7 +220,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
         let closed = if self.cleanup_pending {
             entry.resume_close(phase)
         } else {
-            entry.close_releasing(phase, || {
+            entry.close_releasing(phase, None, || {
                 if let Some(bridge) = preview {
                     bridge.release_retained_source();
                 }

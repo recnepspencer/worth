@@ -1,14 +1,17 @@
 //! Retirement of the unprotected history behind a live commit.
 //!
-//! History is single-rooted and never merges, so every commit has one parent.
-//! Retirement walks the kept commit's ancestry and removes each commit that
-//! nothing needs. A commit is needed while it holds a direct protection, a
-//! second child or reservation, or performed facts whose delivery is still
-//! unconsumed. A retired base hands the root to its kept child. A retired
-//! interior commit is spliced out: its kept child now depends on the retired
-//! commit's parent and records how many generations the edge spans. A fork
-//! point and every protected commit stay, so a long-lived sibling or an old
-//! held read keeps only itself, never the history between it and the head.
+//! History is single-rooted. Retirement walks the kept commit's first-parent
+//! ancestry and removes each commit that nothing needs. A commit is needed while
+//! it holds a direct protection, a second child or reservation, or performed
+//! facts whose delivery is still unconsumed. A merge and its second parent are
+//! both needed: between them they hold an edge no splice can carry. Every commit
+//! with two children or two parents therefore stays, so a merge base found over
+//! what is retained is the merge base of the whole history. A retired base hands
+//! the root to its kept child. A retired interior commit is spliced out: its kept
+//! child now depends on the retired commit's parent and records how many
+//! generations the edge spans. A fork point and every protected commit stay, so a
+//! long-lived sibling or an old held read keeps only itself, never the history
+//! between it and the head.
 
 use std::sync::{Arc, OnceLock};
 
@@ -141,20 +144,15 @@ impl CompositeHistoryCatalog {
         let mut state = lock_state(&self.state);
         validate_owner(&state, from.owner_identity())?;
         let mut released = Vec::new();
-        let mut next = Some(from.clone());
-        while let Some(commit) = next.take() {
-            let Some(entry) = installed(&state, &commit) else {
-                break;
-            };
-            match retired_branch_need(&state, &commit) {
-                RetiredBranchNeed::Owned => break,
-                RetiredBranchNeed::Held => return Ok((released, Some(commit))),
-                RetiredBranchNeed::Unneeded => {}
-            }
-            next = effective_parent(&state, entry.commit()).map(|(parent, _)| parent);
-            released.push(remove_installed(&mut state, &commit));
+        let held = release_from(&mut state, from, &mut released);
+        // What a removed merge had merged is released the same way. A source
+        // still held waits for a later walk.
+        let mut waiting = Vec::new();
+        while let Some(source) = state.unmerged_sources.pop_first() {
+            waiting.extend(release_from(&mut state, &source, &mut released));
         }
-        Ok((released, None))
+        state.unmerged_sources.extend(waiting);
+        Ok((released, held))
     }
 
     /// The commits of `candidates` still installed, in their given order.
@@ -169,6 +167,27 @@ impl CompositeHistoryCatalog {
             .cloned()
             .collect()
     }
+}
+
+/// Remove `from` and what only it needed, toward the root. Returns the commit
+/// something that owns no ancestry still holds.
+fn release_from(
+    state: &mut CompositeHistoryCatalogState,
+    from: &CompositeCommitIdentity,
+    released: &mut RetiredHistoryEntries,
+) -> Option<CompositeCommitIdentity> {
+    let mut next = Some(from.clone());
+    while let Some(commit) = next.take() {
+        let entry = installed(state, &commit)?;
+        match retired_branch_need(state, &commit) {
+            RetiredBranchNeed::Owned => return None,
+            RetiredBranchNeed::Held => return Some(commit),
+            RetiredBranchNeed::Unneeded => {}
+        }
+        next = effective_parent(state, entry.commit()).map(|(parent, _)| parent);
+        released.push(remove_installed(state, &commit));
+    }
+    None
 }
 
 enum RetiredBranchNeed {
@@ -199,6 +218,12 @@ fn retired_branch_need(
         } else {
             RetiredBranchNeed::Owned
         };
+    }
+    if reachability.installed_merges() > 0 {
+        return RetiredBranchNeed::Owned;
+    }
+    if reachability.has_forming_merge() {
+        return RetiredBranchNeed::Held;
     }
     let awaits_delivery = installed(state, commit)
         .and_then(|entry| entry.publication.as_ref())

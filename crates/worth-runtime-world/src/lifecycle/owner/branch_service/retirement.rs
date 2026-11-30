@@ -116,12 +116,15 @@ where
             .branches
             .branch_cell_by_lifecycle(observed.lifecycle_incarnation())
             .ok_or(RuntimeWorldBranchRetirementDenial::AlreadyRetired)?;
-        let (permit, snapshot) =
-            cell.begin_durable_retirement()
-                .map_err(|denial| match denial {
-                    CellDenial::Retired => RuntimeWorldBranchRetirementDenial::AlreadyRetired,
-                    _ => RuntimeWorldBranchRetirementDenial::OwnerUnavailable,
-                })?;
+        let (permit, snapshot) = cell
+            .begin_durable_retirement(observed.move_decision())
+            .map_err(|denial| match denial {
+                CellDenial::Protection(denial) => {
+                    RuntimeWorldBranchRetirementDenial::Protection(denial)
+                }
+                CellDenial::Retired => RuntimeWorldBranchRetirementDenial::AlreadyRetired,
+                _ => RuntimeWorldBranchRetirementDenial::OwnerUnavailable,
+            })?;
         if snapshot.branch() != observed.branch_identity()
             || snapshot.lifecycle() != observed.lifecycle_incarnation()
         {
@@ -140,6 +143,7 @@ where
                 head,
                 retiring_incarnation: binding.binding().incarnation(),
                 closure: crate::durability::WorldBranchClosure::Retired,
+                movement: super::reference_policy::recorded_decision(observed),
             },
             execution,
         ) {
@@ -195,6 +199,9 @@ fn map_retirement_denial(
         }
         ProductBranchRegistryDenial::CapacityExhausted => {
             RuntimeWorldBranchRetirementDenial::CapacityExhausted
+        }
+        ProductBranchRegistryDenial::Protection(denial) => {
+            RuntimeWorldBranchRetirementDenial::Protection(denial)
         }
         ProductBranchRegistryDenial::ForeignOwner
         | ProductBranchRegistryDenial::AlreadyInstalled

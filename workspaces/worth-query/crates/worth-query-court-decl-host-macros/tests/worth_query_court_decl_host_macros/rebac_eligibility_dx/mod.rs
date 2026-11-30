@@ -5,10 +5,13 @@
 //! users with a structurally unique identity; ability-gated pages re-admit
 //! the reader on every page.
 mod access;
+mod branch_catalog_court;
+mod branch_protection_court;
 mod eligibility_court;
 mod fork_ceiling_court;
 mod fork_lease_court;
 mod forked_home;
+mod frontier_tag_court;
 mod paging_court;
 pub(super) mod program;
 mod registry_court;

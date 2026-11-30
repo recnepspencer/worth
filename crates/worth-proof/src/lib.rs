@@ -193,3 +193,9 @@ mod bridge_program_installation;
 pub use bridge_program_installation::{
     BridgeProgramInstallationBinding, BridgeProgramInstallationDenial, InstalledBridgeProgramOwner,
 };
+
+mod reference_move;
+pub use reference_move::{
+    AdmittedReferenceMove, InstalledReferenceMoveAuthority, InstalledReferenceMoveOwner,
+    ReferenceMoveAbilities, ReferenceMoveDecision, ReferenceMoveKind, ReferenceMoveScope,
+};

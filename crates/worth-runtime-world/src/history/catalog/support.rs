@@ -9,6 +9,7 @@ use super::denial::CompositeHistoryCatalogDenial;
 use super::entry::CompositeHistoryCatalogEntry;
 use super::reachability::lock_index;
 use super::{CompositeCommitParent, CompositeHistoryCatalogState, CompositeRuntimeWorldCommit};
+use crate::history::CompositeCommitAncestry;
 
 pub(super) fn lock_state(
     state: &Arc<Mutex<CompositeHistoryCatalogState>>,
@@ -38,26 +39,63 @@ pub(super) fn validate_parent_for_reservation(
     parent: &CompositeCommitParent,
 ) -> Result<(), CompositeHistoryCatalogDenial> {
     lock_counters(&state.counters).record_parent_validation();
-    let CompositeCommitParent::Ordinary(parent) = parent else {
-        return Ok(());
-    };
-    if parent.commit().owner_identity() != state.owner {
-        return Err(CompositeHistoryCatalogDenial::ForeignParent {
-            expected: state.owner,
-            actual: parent.commit().owner_identity(),
-        });
-    }
-    if state.retiring.contains(parent.commit())
-        || state
-            .entries
-            .get(parent.commit())
-            .is_none_or(|slot| slot.get().is_none())
+    for parent in [parent.mainline(), parent.merged_source()]
+        .into_iter()
+        .flatten()
     {
-        return Err(CompositeHistoryCatalogDenial::MissingParent(
-            parent.commit().clone(),
-        ));
+        if parent.owner_identity() != state.owner {
+            return Err(CompositeHistoryCatalogDenial::ForeignParent {
+                expected: state.owner,
+                actual: parent.owner_identity(),
+            });
+        }
+        if !is_retained(state, parent) {
+            return Err(CompositeHistoryCatalogDenial::MissingParent(parent.clone()));
+        }
     }
     Ok(())
+}
+
+/// Installed, and not already fenced for retirement.
+pub(super) fn is_retained(
+    state: &CompositeHistoryCatalogState,
+    commit: &CompositeCommitIdentity,
+) -> bool {
+    !state.retiring.contains(commit)
+        && state
+            .entries
+            .get(commit)
+            .is_some_and(|slot| slot.get().is_some())
+}
+
+/// The parents of a commit about to be reserved and the generation they give
+/// it. Both are already validated and stay installed under the same lock.
+pub(super) fn ancestry_of(
+    state: &CompositeHistoryCatalogState,
+    parent: CompositeCommitParent,
+) -> Result<CompositeCommitAncestry, CompositeHistoryCatalogDenial> {
+    let generation_of = |commit: &CompositeCommitIdentity| {
+        state
+            .entries
+            .get(commit)
+            .and_then(|slot| slot.get())
+            .expect("a validated parent is installed")
+            .commit()
+            .generation()
+    };
+    match parent {
+        CompositeCommitParent::Root => Some(CompositeCommitAncestry::root()),
+        CompositeCommitParent::Ordinary(parent) => CompositeCommitAncestry::ordinary(
+            parent.commit().clone(),
+            generation_of(parent.commit()),
+        ),
+        CompositeCommitParent::Merge(parents) => {
+            let mainline = generation_of(parents.mainline());
+            let source = generation_of(parents.source());
+            CompositeCommitAncestry::merge(parents, mainline, source)
+        }
+    }
+    .ok_or(CompositeHistoryCatalogDenial::ArithmeticOverflow)
 }
 
 pub(super) fn release_reservation(
@@ -77,19 +115,15 @@ pub(super) fn release_reservation(
     lock_index(&state.reachability).release_reservation(identity);
     state.metadata.release_reservation(&reservation);
     lock_counters(&state.counters).record_metadata_release();
-    if let CompositeCommitParent::Ordinary(parent) = &reservation.parent {
-        let mut reachability = lock_index(&state.reachability);
-        reachability.abandon_forming_child(parent.commit());
+    let parent = reservation.ancestry.parent();
+    if let Some(mainline) = parent.mainline() {
+        lock_index(&state.reachability).abandon_forming_child(mainline);
     }
-    if matches!(reservation.parent, CompositeCommitParent::Root) {
+    if let Some(source) = parent.merged_source() {
+        lock_index(&state.reachability).abandon_forming_merge(source);
+    }
+    if matches!(parent, CompositeCommitParent::Root) {
         state.root_reserved = false;
-    }
-}
-
-fn ordinary_parent_identity(parent: &CompositeCommitParent) -> Option<CompositeCommitIdentity> {
-    match parent {
-        CompositeCommitParent::Root => None,
-        CompositeCommitParent::Ordinary(parent) => Some(parent.commit().clone()),
     }
 }
 
@@ -165,7 +199,16 @@ pub(super) fn detach_installed(
     let installed = entry.get().expect("prevalidated installed slot");
     let parent = effective_parent(state, installed.commit());
     state.spliced.remove(identity);
+    state.unmerged_sources.remove(identity);
     lock_index(&state.reachability).remove_installed(identity);
+    if let Some(source) = installed.commit().parent().merged_source().cloned()
+        && state.entries.contains_key(&source)
+    {
+        // A removed merge no longer keeps what it merged. The next release
+        // walk continues from there, as it does from the mainline.
+        lock_index(&state.reachability).release_merge(&source);
+        state.unmerged_sources.insert(source);
+    }
     state
         .metadata
         .release_installed(installed.metadata_charge());
@@ -184,6 +227,6 @@ pub(super) fn effective_parent(
 ) -> Option<(CompositeCommitIdentity, usize)> {
     match state.spliced.get(commit.identity()) {
         Some(spliced) => Some((spliced.parent.clone(), spliced.generations)),
-        None => ordinary_parent_identity(commit.parent()).map(|parent| (parent, 1)),
+        None => commit.parent().mainline().map(|parent| (parent.clone(), 1)),
     }
 }

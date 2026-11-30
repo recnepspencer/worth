@@ -121,6 +121,10 @@ pub mod publication;
 pub mod forks {
     pub use crate::application_home::environment_fork::*;
 }
+/// Named branches, immutable tags and branch protection.
+pub mod branches {
+    pub use crate::application_home::branch_catalog::*;
+}
 /// Physical storage and retained frontier capabilities for a Home.
 pub mod storage {
     pub use crate::application_home::storage::*;

@@ -1,4 +1,5 @@
 //! The Host owns concrete Home custody and its installed Query service together.
+pub(crate) mod branch_catalog;
 mod branches;
 pub use branches::HomeBranches;
 mod capability_calendar;

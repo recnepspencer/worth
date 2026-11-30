@@ -6,9 +6,9 @@ pub(super) fn read(input: &mut Read<'_>) -> Result<usize, Frame> {
     let mut names = input.branch_name_bytes()?;
     input.take(24)?; // attempt, source incarnation and custody
     names = add(names, input.branch_name_bytes()?)?;
-    input.take(24)?; // source incarnation, generation and commit
+    input.take(32)?; // source incarnation, generation, commit and its generation
     names = add(names, input.branch_name_bytes()?)?;
-    input.take(24 + 32)?; // destination fields and programme revision
+    input.take(32 + 32)?; // destination fields and programme revision
     match input.fixed::<1>()? {
         [0] => {}
         [1] => {

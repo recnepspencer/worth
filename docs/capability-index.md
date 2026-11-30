@@ -35,7 +35,7 @@ retains the owner and offers `retry(policy)`. See [Use an Application Home](appl
 | Handle | Tasks and entry points | Guide |
 | --- | --- | --- |
 | `session.batch()` | Apply a typed `edit_envelope(..)` or use `runtime_stages(..)` when several declared mutations need one advancement. Resolve an original retry with `resolve_idempotency(..)`. | [Execute through the program](build-an-application.md#53-execute-through-the-program), [required outputs](build-an-application.md#54-mutations-with-required-outputs) |
-| `session.branches()` | Fork the whole Home with `fork_environment(ForkSpec::sandbox(..))` or `ForkSpec::live(..)`, reopen a fork with `open_fork(..)` or `open_dry_run(..)`, and end leases with `maintain_forks()`. A sandbox has `captured_outbound(..)`, its own `clock()` and `into_dry_run(..)`. | [Environment forks](../workspaces/worth-query/docs/foundations/environment-forks.md) |
+| `session.branches()` | Fork the whole Home with `fork_environment(ForkSpec::sandbox(..))` or `ForkSpec::live(..)`, reopen a fork with `open_fork(..)` or `open_dry_run(..)`, and end leases with `maintain_forks()`. A sandbox has `captured_outbound(..)`, its own `clock()` and `into_dry_run(..)`. Cut a named branch with `create_branch(..)`, page them with `list_branches(..)`, and end one with `delete_branch(..)`. Bind a Home frontier to an immutable name with `tag_frontier(..)`, and read a branch, tag or disclosed commit with `resolve_ref(..)`. Protect a branch with `set_protection(..)` and advance the serving one with `fast_forward(..)`. | [Environment forks](../workspaces/worth-query/docs/foundations/environment-forks.md), [named branches and tags](../workspaces/worth-query/docs/foundations/branches-and-previews.md#named-branches-tags-and-protection) |
 | `session.workspace()` | Use `begin_gesture(..)` to edit on an isolated branch and `unsettled_gestures()` to list unsettled forks. Use `gesture.run_refreshing::<Family, _>(edited, edit)` to refresh downstream features before adoption. Cancel a borrowed gesture or pass its completed preview to `home.branches().adopt_preview(..)`. Use `owned.begin_gesture(..)` for a gesture that can outlive the call. Owned adoption requires a current parent head and attempts to close the superseded branch. Use `owned_gesture.subscribe_preview(query)` for a live view of the fork. It detaches when the gesture adopts, cancels or drops, and then refuses with `PreviewClosed`. | [History gestures](history-gesture-groups.md), [retained preview custody](build-an-application.md#56-retain-preview-custody-across-refusal), [downstream refresh](build-an-application.md#refresh-the-features-downstream-of-an-edit) |
 | `session.into_owned()` | Keep a desktop session alongside its Home and lend the full Session API with `with_session(..)` for workspace, preview, subscription and governed preview comparison calls. | [Application Home](application-home.md) |
 | `session.graph()` | Follow a disclosed self-relation with `walk(..)`, `closure(..)` or `reaches(..)`. Use the admitted walk's bound and disclosure contract. | [Invariant walks](../workspaces/worth-query/docs/foundations/invariant-walks.md) |
@@ -119,8 +119,8 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
 
 ### Environment fork limits
 
-- A fork starts from the live head of its Session's branch. Starting from a
-  tag or a recorded time is not available yet.
+- A fork starts from the live head of its Session's branch, or from a tag with
+  `ForkOrigin::AtTag`. Starting from a recorded time is not available yet.
 - A fork shares its Home's Signal basis. The Home owns conditional definitions,
   Signal clock advancement and scheduled wake delivery.
 - A sandbox dry run rehearses same-schema adoption of a rostered successor, with
@@ -131,6 +131,18 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
   ceiling refuses ability checks scoped to it.
 - A Memory Home's forks last as long as the Home does.
 - Promoting a fork into a Home is a later phase. A fork is discarded or kept.
+
+### Branch merge limits
+
+- World records a merge publication from an observation with
+  `ProductBranchObservation::merging(..)`, and answers merge bases with
+  `merge_bases(..)`. A Session operation that reconciles two branches' data is a
+  later phase. `fast_forward(..)` is the only Session operation that brings one
+  branch's commits to another.
+- Nothing issues a review packet yet, so a branch that requires one through
+  `require_bound_review_packet()` takes no merge.
+- A tag and a protected branch's rules are recorded with the Home. On a Memory
+  Home they last as long as the Home does.
 
 ### Open capability gaps
 

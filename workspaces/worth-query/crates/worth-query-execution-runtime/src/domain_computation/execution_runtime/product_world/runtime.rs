@@ -12,6 +12,8 @@ use super::{
 #[derive(Debug)]
 pub struct WorthQueryProductRootIdentity {
     pub(super) environments: std::sync::OnceLock<Arc<dyn super::EnvironmentGovernance>>,
+    /// Decides, for this runtime's World, who may move a protected reference.
+    pub(super) reference_moves: std::sync::OnceLock<worth_proof::InstalledReferenceMoveOwner>,
 }
 
 #[derive(Clone)]
@@ -122,6 +124,7 @@ impl WorthQueryProductRuntime {
                 default_occurrence,
                 root_identity: Arc::new(WorthQueryProductRootIdentity {
                     environments: std::sync::OnceLock::new(),
+                    reference_moves: std::sync::OnceLock::new(),
                 }),
                 commit_pulse: super::commit_pulse::WorthQueryCommitPulse::new(),
                 recovered_root_authority,
