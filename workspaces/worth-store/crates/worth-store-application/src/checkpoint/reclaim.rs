@@ -8,30 +8,74 @@
 //! caller's request is cancelled or past its deadline. Whatever stays protected
 //! or unretired stays charged for the next checkpoint. Foreground commits
 //! never run it.
+//!
+//! Each round first repacks a bounded number of sparse sealed segment
+//! generations (live records move to fresh pages, the vacated pages leave
+//! membership) and drains sparse arenas by a bounded number of extent copies;
+//! the vacated generations, source ranges and any emptied arena become
+//! displaced artifacts, and the round's reclaim passes retire them. The second
+//! round admits an arena the first emptied, so its file leaves within one
+//! checkpoint.
 use worth_execution::ExecutionRequest;
 use worth_store::physical_runtime::{
-    PhysicalReclaimBudget, PhysicalReclaimPassEnd, ServingPhysicalRuntime,
+    PhysicalArenaEvacuationPassEnd, PhysicalReclaimBudget, PhysicalReclaimPassEnd,
+    ServingPhysicalRuntime,
 };
 
 /// Artifacts and bytes one reclaim pass may retire.
 const PASS_ARTIFACTS: u64 = 64;
 const PASS_BYTES: u64 = 64 * 1024 * 1024;
-/// Passes one checkpoint may run.
+/// Reclaim passes one round may run.
 const PASSES: usize = 4;
+/// Extents one round may copy out of a sparse arena.
+const EVACUATION_MOVES: u64 = 64;
+/// Sealed generations one round may repack.
+const REPACK_GENERATIONS: u64 = 16;
+/// Repack-evacuate-reclaim rounds one checkpoint may run.
+const ROUNDS: usize = 2;
 
 pub(crate) fn after_checkpoint(
     serving: &ServingPhysicalRuntime,
     execution: &ExecutionRequest<'_, '_>,
 ) {
+    for _ in 0..ROUNDS {
+        let repack = serving.repack_sealed_pages_within_request(
+            execution,
+            crate::open::physical_admission::placement(),
+            REPACK_GENERATIONS,
+        );
+        let Ok(repack) = repack else {
+            return;
+        };
+        let repacked = repack.repacked_generations > 0;
+        let evacuation = serving.evacuate_arenas_within_request(
+            execution,
+            crate::open::physical_admission::placement(),
+            EVACUATION_MOVES,
+        );
+        if !reclaim(serving, execution) {
+            return;
+        }
+        let evacuated = matches!(evacuation, Ok(pass) if pass.moved_extents > 0
+            || pass.end == PhysicalArenaEvacuationPassEnd::AwaitingRetirement);
+        if !repacked && !evacuated {
+            return;
+        }
+    }
+}
+
+/// Runs bounded reclaim passes; `false` once the request stopped.
+fn reclaim(serving: &ServingPhysicalRuntime, execution: &ExecutionRequest<'_, '_>) -> bool {
     for _ in 0..PASSES {
         let Ok(pass) = serving.reclaim_within_request(
             execution,
             PhysicalReclaimBudget::new(PASS_ARTIFACTS, PASS_BYTES),
         ) else {
-            break;
+            return false;
         };
         if !matches!(pass.end, PhysicalReclaimPassEnd::BudgetExhausted) {
             break;
         }
     }
+    true
 }

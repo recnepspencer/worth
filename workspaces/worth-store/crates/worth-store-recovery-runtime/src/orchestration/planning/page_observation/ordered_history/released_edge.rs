@@ -132,13 +132,7 @@ pub(super) fn admit(
         control_live,
     ])?;
     let dropped_limit = WalkFailure::left(maximum, dropped_held)?;
-    let derived = match member.materialization().operation() {
-        worth_store_physical_format::PersistedPhysicalRecoveryOperation::DerivedDirectory {
-            retirement: Some(retirement),
-            ..
-        } => retirement.dropped_records(),
-        _ => &[],
-    };
+    let derived = member.materialization().operation().retired_records();
     let dropped = dropped_bounded(manifest.dropped(), derived, budget, dropped_limit, maximum)?;
     let dropped_bytes = u64::try_from(dropped.capacity())
         .proven()?

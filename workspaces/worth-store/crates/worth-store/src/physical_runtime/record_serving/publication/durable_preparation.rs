@@ -23,6 +23,6 @@ pub use prepared::{
 pub(in crate::physical_runtime) use prepared::{
     PlannedPhysicalMutationParts, PreparedDerivedDirectoryBasis, PreparedPhysicalMutationContext,
     PreparedReleaseHeadBasis, PreparedReleasedDirectoryRebinding, PreparedReleasedDropBasis,
-    PreparedReuseDeclarationBasis,
+    PreparedReuseDeclarationBasis, SealedGeneration,
 };
 pub(in crate::physical_runtime::record_serving) use scope::record_append_scope_identity;

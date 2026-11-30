@@ -17,23 +17,33 @@ impl RootProtectionRegistry {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             match window {
-                ReachWindow::Root {
-                    generation,
+                ReachWindow::Roots {
+                    first,
+                    last,
                     inline_tail,
                 } => {
                     state.index_probes = state.index_probes.saturating_add(2);
-                    let (visited, protected) = state.roots.contains(&generation);
-                    let (tail_visited, tail) = state.inline_tails.consult(&inline_tail);
-                    let tail = tail.is_some_and(|roots| *roots > 0);
+                    let (visited, protected) =
+                        state.roots.find_key(|root| (first..=last).contains(root));
+                    let (tail_visited, tail) = match inline_tail {
+                        Some(inline_tail) => {
+                            let (visited, tail) = state.inline_tails.consult(&inline_tail);
+                            (
+                                visited,
+                                tail.is_some_and(|roots| *roots > 0).then_some(inline_tail),
+                            )
+                        }
+                        None => (0, None),
+                    };
                     state.examined_entries = state
                         .examined_entries
                         .saturating_add(visited)
                         .saturating_add(tail_visited);
-                    if protected {
-                        reach.protect_root(generation);
+                    if let Some(root) = protected {
+                        reach.protect_root(root);
                     }
-                    if tail {
-                        reach.protect_inline_tail(inline_tail.0, inline_tail.1);
+                    if let Some((segment, generation)) = tail {
+                        reach.protect_inline_tail(segment, generation);
                     }
                 }
                 ReachWindow::RootsAtOrBelow(generation) => {

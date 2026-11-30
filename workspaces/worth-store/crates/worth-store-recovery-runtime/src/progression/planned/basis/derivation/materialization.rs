@@ -21,7 +21,8 @@ pub(super) struct ProjectedMaterializationBasis<'plan> {
         CurrentPhysicalRecordPlacement,
     )>,
     pub(super) projected_records: Vec<PersistedRecordIdentity>,
-    pub(super) segment_updates: Vec<((u64, u64), usize, RecordSegmentPageManifestEntry)>,
+    /// `None` removes the page from membership.
+    pub(super) segment_updates: Vec<((u64, u64), usize, Option<RecordSegmentPageManifestEntry>)>,
     pub(super) manifests: Vec<(
         RecordFrameCoordinate,
         usize,
@@ -60,6 +61,7 @@ impl SourceCounts {
         self.updates = self
             .updates
             .checked_add(materialization.segment_updates().len())
+            .and_then(|updates| updates.checked_add(materialization.segment_removals().len()))
             .ok_or(ExecutionBasisDenial::Invalid)?;
         self.manifests = self
             .manifests
@@ -114,19 +116,11 @@ pub(super) fn collect<'plan>(
                 .push((frame_identity(frame.subject()), basis.frames.len(), frame));
         }
         for placement in materialization.placements() {
-            if (match materialization.operation() {
-                worth_store_physical_format::PersistedPhysicalRecoveryOperation::DerivedDirectory {
-                    retirement,
-                    ..
-                } => retirement.as_ref(),
-                _ => None,
-            })
-                .is_none_or(|retirement| {
-                    retirement
-                        .dropped_records()
-                        .binary_search(&placement.record())
-                        .is_err()
-                })
+            if materialization
+                .operation()
+                .retired_records()
+                .binary_search(&placement.record())
+                .is_err()
             {
                 basis.projected_records.push(placement.record());
             }
@@ -138,7 +132,14 @@ pub(super) fn collect<'plan>(
             basis.segment_updates.push((
                 (update.page_cell().segment_id().get(), update.page().get()),
                 basis.segment_updates.len(),
-                *update,
+                Some(*update),
+            ));
+        }
+        for removal in materialization.segment_removals() {
+            basis.segment_updates.push((
+                (removal.segment().get(), removal.page().get()),
+                basis.segment_updates.len(),
+                None,
             ));
         }
         for manifest in materialization.manifests() {

@@ -68,10 +68,24 @@ impl RecordPublicationDirector {
             .unwrap_or_else(|e| e.into_inner());
         if pending.is_none() {
             let owner = self.arena_allocation_owner(&allocation, placement, &free)?;
-            let arena = owner
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .sparse_candidate(free.next_arena(), placement.arena_evacuation());
+            let (arena, newest) = {
+                let allocator = owner.lock().unwrap_or_else(|e| e.into_inner());
+                (
+                    allocator.sparse_candidate(free.next_arena(), placement.arena_evacuation()),
+                    allocator.newest_arena_live(free.next_arena()),
+                )
+            };
+            // An arena a durable pin still reads would only be duplicated.
+            let arena = arena
+                .or_else(|| self.compactable_newest_arena(newest))
+                .filter(|arena| {
+                    !self.root_owner.pinned_since_birth(
+                        crate::physical_runtime::durability::RetiredArtifact::Arena {
+                            arena: arena.get(),
+                            generation: 1,
+                        },
+                    )
+                });
             let Some(arena) = arena else {
                 return Ok(ArenaEvacuationSelection::Idle);
             };
@@ -99,15 +113,9 @@ impl RecordPublicationDirector {
             if self.current_extent_source(&root, selected.record())? == selected {
                 return Ok(ArenaEvacuationSelection::Extent { source: selected });
             }
-            if !owner
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .contains_released(selected.arena_range())
-            {
-                return Ok(ArenaEvacuationSelection::ReleasePending {
-                    arena: progress.arena,
-                });
-            }
+            // The moved source is a displaced extent its retirement releases
+            // once no reader reaches its roots; the next source need not wait
+            // for that. Emptiness still requires every range released.
             progress.selected = None;
             progress.after = None;
             progress.best = None;
@@ -268,4 +276,42 @@ impl RecordPublicationDirector {
 
 fn pressure() -> RecordAppendError {
     RecordAppendError::Denied(RecordAppendDenial::PhysicalPressure)
+}
+
+/// Bytes of a newest arena's file that must be reclaimable before draining it
+/// pays for copying its live extents.
+const MINIMUM_NEWEST_ARENA_WASTE: u64 = 256 * 1024;
+/// The share (percent) of the newest arena's file that must be reclaimable:
+/// compaction then returns at least a quarter of the file for copying at most
+/// three quarters of it once.
+const NEWEST_ARENA_WASTE_PERCENT: u64 = 25;
+
+impl RecordPublicationDirector {
+    /// The newest arena, when enough of its file (holes and the free tail
+    /// past its last allocation alike) is reclaimable. Its file length is
+    /// its allocation high-water mark; the allocator alone cannot see it.
+    fn compactable_newest_arena(
+        &self,
+        newest: Option<(ExtentArenaId, u64)>,
+    ) -> Option<ExtentArenaId> {
+        let (arena, live) = newest?;
+        let runtime = self.runtime.upgrade()?;
+        let artifacts = crate::physical_runtime::record_serving::residency::serving_artifacts::ServingRecordArtifacts::serving(
+            runtime.executor.record_serving_media(),
+            self.residency.clone(),
+        );
+        let file = artifacts
+            .retained_bytes(
+                crate::physical_runtime::durability::RetiredArtifact::Arena {
+                    arena: arena.get(),
+                    generation: 1,
+                },
+            )
+            .ok()??;
+        let waste = file.saturating_sub(live);
+        (live > 0
+            && waste >= MINIMUM_NEWEST_ARENA_WASTE
+            && u128::from(waste) * 100 >= u128::from(file) * u128::from(NEWEST_ARENA_WASTE_PERCENT))
+        .then_some(arena)
+    }
 }

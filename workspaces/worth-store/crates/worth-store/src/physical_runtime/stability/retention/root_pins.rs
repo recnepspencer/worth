@@ -143,6 +143,12 @@ impl RootPinTable {
         !state.restored || query(&state.core)
     }
 
+    /// Whether a durable pin (or its overlay chain) holds a root in
+    /// `first..=last`; unrestored pins hold every root.
+    pub(in crate::physical_runtime) fn protects_root_between(&self, first: u64, last: u64) -> bool {
+        self.protects(|core| core.protected_root_between(first, last).is_some())
+    }
+
     pub(in crate::physical_runtime) fn protects_root_at_or_below(&self, generation: u64) -> bool {
         self.protects(|core| core.protects_root_at_or_below(generation))
     }
@@ -160,16 +166,18 @@ impl RootPinTable {
             return;
         }
         match window {
-            ReachWindow::Root {
-                generation,
+            ReachWindow::Roots {
+                first,
+                last,
                 inline_tail,
             } => {
-                if state.core.protects_root(generation) {
-                    reach.protect_root(generation);
+                if let Some(root) = state.core.protected_root_between(first, last) {
+                    reach.protect_root(root);
                 }
-                if state
-                    .core
-                    .any_live(|root| root.inline_tail == Some(inline_tail))
+                if let Some(inline_tail) = inline_tail
+                    && state
+                        .core
+                        .any_live(|root| root.inline_tail == Some(inline_tail))
                 {
                     reach.protect_inline_tail(inline_tail.0, inline_tail.1);
                 }

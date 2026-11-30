@@ -9,8 +9,8 @@ use super::{
 };
 use crate::process::application::historical_cursors::drain_cursor;
 use std::sync::{Arc, Barrier};
-use worth_execution::ExecutionRequest;
 use worth_execution::report::{DenialClass, Disposition, Reportable, RetryHint};
+use worth_execution::ExecutionRequest;
 use worth_relational::facade::config::ResidencyBudget;
 use worth_relational::facade::history::BranchId;
 use worth_relational::facade::identity::{EntityId, KindId};
@@ -67,8 +67,8 @@ fn open_ledger(runtime: &RelationalRuntime, execution: &ExecutionRequest<'_, '_>
 }
 
 #[test]
-fn bank_world_ledger_beyond_memory_saturates_with_typed_memory_exhausted_and_prepares_branches_concurrently()
- {
+fn bank_world_ledger_beyond_memory_saturates_with_typed_memory_exhausted_and_prepares_branches_concurrently(
+) {
     let dir = tempfile::tempdir().unwrap();
     let location = dir.path().join("bank");
     let request = crate::workload::serial_request();
@@ -186,7 +186,7 @@ fn bank_world_ledger_beyond_memory_saturates_with_typed_memory_exhausted_and_pre
 
     let space = retire_and_checkpoint(&home, &location, &[teller_a, teller_b], &execution);
     eprintln!("Bank World segment bytes across teller retirement: {space:?}");
-    space.assert_returned("Bank World teller retirement");
+    space.assert_segments_returned("Bank World teller retirement");
     for (account, value) in accounts.iter().zip(&expected) {
         assert_eq!(&read_account(runtime, &execution, &main, *account), value);
     }

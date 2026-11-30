@@ -62,24 +62,45 @@ pub struct PersistedBlobSemanticRecordBinding {
 
 /// A record append that also advances one root-referenced record anchor to a
 /// record of the same batch, inside the batch's candidate root.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// `released` are the records the replaced value alone reached (its record and
+/// the members the new value does not carry). The candidate root stops routing
+/// them, so recovery treats their older WAL images as historical drops, exactly
+/// as a derived-directory retirement's dropped records.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PersistedRecordAnchorAdvance {
     advance: RecordAnchorAdvance,
     candidate_root_generation: u64,
+    released: Box<[PersistedRecordIdentity]>,
 }
 
 impl PersistedRecordAnchorAdvance {
-    pub fn new(advance: RecordAnchorAdvance, candidate_root_generation: u64) -> Option<Self> {
-        (candidate_root_generation != 0).then_some(Self {
+    /// `None` for generation zero, a duplicate released record, or a released
+    /// record that is the advanced record itself.
+    pub fn new(
+        advance: RecordAnchorAdvance,
+        candidate_root_generation: u64,
+        mut released: Vec<PersistedRecordIdentity>,
+    ) -> Option<Self> {
+        released.sort_unstable();
+        (candidate_root_generation != 0
+            && released.windows(2).all(|pair| pair[0] != pair[1])
+            && released.binary_search(&advance.record()).is_err())
+        .then(|| Self {
             advance,
             candidate_root_generation,
+            released: released.into_boxed_slice(),
         })
     }
-    pub const fn advance(self) -> RecordAnchorAdvance {
+    pub const fn advance(&self) -> RecordAnchorAdvance {
         self.advance
     }
-    pub const fn candidate_root_generation(self) -> u64 {
+    pub const fn candidate_root_generation(&self) -> u64 {
         self.candidate_root_generation
+    }
+    /// Sorted, unique records this advance stops routing.
+    pub fn released(&self) -> &[PersistedRecordIdentity] {
+        &self.released
     }
 }
 
@@ -134,6 +155,32 @@ impl PersistedBlobSemanticRecordBinding {
 }
 
 impl PersistedPhysicalRecoveryOperation {
+    /// Sorted, unique records this operation's candidate root stops routing
+    /// although the source root routes them: a derived-directory retirement's
+    /// replaced nodes or an anchor advance's released records. Exhaustive, so a
+    /// new route-removing operation must say so here.
+    pub fn retired_records(&self) -> &[PersistedRecordIdentity] {
+        match self {
+            Self::DerivedDirectory {
+                retirement: Some(retirement),
+                ..
+            } => retirement.dropped_records(),
+            Self::RecordAnchorAdvanced(anchored) => anchored.released(),
+            Self::None
+            | Self::SessionDeclared(_)
+            | Self::GenerationPublished(_)
+            | Self::SessionFrontier(_)
+            | Self::SessionAbandoned(_)
+            | Self::RecordsDropped { .. }
+            | Self::DerivedDirectory {
+                retirement: None, ..
+            }
+            | Self::ChunkReused(_)
+            | Self::DedupeQuarantined(_)
+            | Self::TerminalReleaseHeadRetired(_) => &[],
+        }
+    }
+
     pub const fn is_terminal_release_head_retired(&self) -> bool {
         matches!(self, Self::TerminalReleaseHeadRetired(_))
     }
@@ -175,6 +222,10 @@ impl PersistedPhysicalRecoveryOperation {
             Self::RecordAnchorAdvanced(anchored) => {
                 let record = anchored.advance().record();
                 return records.contains(&record)
+                    && !anchored
+                        .released()
+                        .iter()
+                        .any(|released| records.contains(released))
                     && placements
                         .iter()
                         .any(|placement| placement.record() == record)

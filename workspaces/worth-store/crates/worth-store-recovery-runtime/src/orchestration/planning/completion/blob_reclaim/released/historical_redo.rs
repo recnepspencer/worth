@@ -171,13 +171,7 @@ pub(in crate::orchestration::planning::completion) fn verify_historical(
     else {
         return Err(context.redo_block(basis.planning_counters(), None));
     };
-    if let worth_store_physical_format::PersistedPhysicalRecoveryOperation::DerivedDirectory {
-        retirement: Some(retirement),
-        ..
-    } = projection.materialization().operation()
-    {
-        removed.extend_from_slice(retirement.dropped_records());
-    }
+    removed.extend_from_slice(projection.materialization().operation().retired_records());
     let projected = projection.materialization().placements().to_vec();
     removed.sort_unstable();
     let route_count = source_routes.len() as u64;

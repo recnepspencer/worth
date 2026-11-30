@@ -6,13 +6,7 @@ pub(super) fn root_matches(
     projection: &PersistedPhysicalRecoveryProjection,
 ) -> bool {
     let state = projection.root_state();
-    let dropped = match projection.operation() {
-        Semantic::DerivedDirectory {
-            retirement: Some(retirement),
-            ..
-        } => retirement.dropped_records(),
-        _ => &[],
-    };
+    let dropped = projection.operation().retired_records();
     let removed = |record: PersistedRecordIdentity| dropped.binary_search(&record).is_ok();
     let mut latest = source
         .root

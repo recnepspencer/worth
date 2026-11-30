@@ -12,10 +12,13 @@ pub(super) fn fold_segments(
         .len()
         .checked_add(updates.len())
         .ok_or(CandidateBuildDenial::Invalid)?;
-    let mut events =
-        allowance.reserve::<(SegmentPageKey, usize, RecordSegmentPageManifestEntry)>(count)?;
+    let mut events = allowance.reserve::<(
+        SegmentPageKey,
+        usize,
+        Option<RecordSegmentPageManifestEntry>,
+    )>(count)?;
     for (ordinal, page) in source.segment_pages.values().enumerate() {
-        events.push((SegmentPageKey::from(page.entry), ordinal, page.entry));
+        events.push((SegmentPageKey::from(page.entry), ordinal, Some(page.entry)));
     }
     for (index, update) in updates.iter().enumerate() {
         let ordinal = source
@@ -23,8 +26,22 @@ pub(super) fn fold_segments(
             .len()
             .checked_add(index)
             .ok_or(CandidateBuildDenial::Invalid)?;
-        let entry = update.update();
-        events.push((SegmentPageKey::from(entry), ordinal, entry));
+        let (segment, page) = update.key();
+        let key = SegmentPageKey::new(
+            worth_store_physical_format::PhysicalSegmentId::from_raw(segment)
+                .map_err(|_| CandidateBuildDenial::Invalid)?,
+            worth_store_physical_format::PhysicalPageId::from_raw(page)
+                .map_err(|_| CandidateBuildDenial::Invalid)?,
+        );
+        // A removal names a page the folded membership holds.
+        if update.update().is_none()
+            && !events
+                .iter()
+                .any(|(present, _, entry)| *present == key && entry.is_some())
+        {
+            return Err(CandidateBuildDenial::Invalid);
+        }
+        events.push((key, ordinal, update.update()));
     }
     events.sort_unstable_by_key(|event| (event.0, event.1));
     let mut result = allowance.reserve::<RecordSegmentPageManifestEntry>(events.len())?;
@@ -35,7 +52,9 @@ pub(super) fn fold_segments(
         while next < events.len() && events[next].0 == key {
             next += 1;
         }
-        result.push(events[next - 1].2);
+        if let Some(entry) = events[next - 1].2 {
+            result.push(entry);
+        }
         index = next;
     }
     release(events, allowance)?;

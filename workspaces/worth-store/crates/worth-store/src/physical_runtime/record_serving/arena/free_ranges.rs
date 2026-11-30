@@ -101,15 +101,8 @@ impl ArenaFreeRanges {
             || self.by_address.contains_key(&(arena, range.end()))
     }
 
-    pub(super) fn contains(&self, range: ExtentArenaRange) -> bool {
-        self.by_address
-            .range(..=(range.arena(), range.offset()))
-            .next_back()
-            .is_some_and(|(&(arena, offset), &length)| {
-                arena == range.arena() && offset <= range.offset() && offset + length >= range.end()
-            })
-    }
-
+    /// The first published arena, other than the newest, whose live bytes
+    /// fall below the policy threshold of its capacity.
     pub(super) fn sparse_candidate(
         &self,
         capacity: u64,
@@ -134,6 +127,22 @@ impl ArenaFreeRanges {
             free = free.saturating_add(length);
         }
         arena.filter(|_| threshold.requires_evacuation(capacity.saturating_sub(free), capacity))
+    }
+
+    /// The newest published arena, which allocations still extend, and the
+    /// bytes of it no free range covers.
+    pub(super) fn newest_live(
+        &self,
+        capacity: u64,
+        published_next: u64,
+    ) -> Option<(ExtentArenaId, u64)> {
+        let newest = ExtentArenaId::new(published_next.checked_sub(1)?)?;
+        let free = self
+            .by_address
+            .range((newest, 0)..)
+            .take_while(|((arena, _), _)| *arena == newest)
+            .fold(0_u64, |free, (_, length)| free.saturating_add(*length));
+        Some((newest, capacity.saturating_sub(free)))
     }
 
     pub(super) fn containing(&self, range: ExtentArenaRange) -> Option<ExtentArenaRange> {

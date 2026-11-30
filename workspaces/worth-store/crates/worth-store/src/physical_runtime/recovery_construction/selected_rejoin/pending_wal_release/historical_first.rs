@@ -186,6 +186,7 @@ fn verify_delta(
     let expected = batch.chain().first_transition();
     if projection.placements() != expected.projected()
         || !projection.segment_updates().is_empty()
+        || !projection.segment_removals().is_empty()
         || !projection.root_state().inline_allocations().is_empty()
         || projection.root_state().last_inline_record().is_some()
         || projection.root_state().last_inline_segment().is_some()
@@ -193,13 +194,7 @@ fn verify_delta(
         return Err(Denial::RoutingFrame);
     }
     let mut dropped = batch.manifest().dropped().to_vec();
-    if let worth_store_physical_format::PersistedPhysicalRecoveryOperation::DerivedDirectory {
-        retirement: Some(retirement),
-        ..
-    } = projection.operation()
-    {
-        dropped.extend_from_slice(retirement.dropped_records());
-    }
+    dropped.extend_from_slice(projection.operation().retired_records());
     dropped.sort_unstable();
     if dropped.windows(2).any(|pair| pair[0] == pair[1]) {
         return Err(Denial::RoutingFrame);

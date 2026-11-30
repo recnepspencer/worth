@@ -110,10 +110,14 @@ pub(super) fn plan_identity(
         hash_base_placement(&mut digest, action.placement());
     }
     for action in staging.base.segment_updates() {
-        let update = action.update();
         digest.update(action.ordinal().to_le_bytes());
-        digest.update(update.page_cell().segment_id().get().to_le_bytes());
-        digest.update(update.page().get().to_le_bytes());
+        digest.update(action.key().0.to_le_bytes());
+        digest.update(action.key().1.to_le_bytes());
+        let Some(update) = action.update() else {
+            digest.update([0]);
+            continue;
+        };
+        digest.update([1]);
         digest.update(update.page_generation().to_le_bytes());
         digest.update(update.data_generation().to_le_bytes());
         digest.update(update.data_page_count().to_le_bytes());

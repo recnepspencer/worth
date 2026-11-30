@@ -33,9 +33,10 @@ fn reaches(registry: &RootProtectionRegistry, window: ReachWindow) -> bool {
 fn protects_root(registry: &RootProtectionRegistry, generation: u64) -> bool {
     reaches(
         registry,
-        ReachWindow::Root {
-            generation,
-            inline_tail: (u64::MAX, u64::MAX),
+        ReachWindow::Roots {
+            first: generation,
+            last: generation,
+            inline_tail: None,
         },
     )
 }
@@ -102,9 +103,10 @@ fn an_unrestored_pin_table_protects_every_root_and_admits_no_pin() {
     assert!(protects_root_at_or_below(&registry, 0));
     assert!(reaches(
         &registry,
-        ReachWindow::Root {
-            generation: u64::MAX,
-            inline_tail: (1, 1),
+        ReachWindow::Roots {
+            first: u64::MAX,
+            last: u64::MAX,
+            inline_tail: Some((1, 1)),
         }
     ));
     assert_eq!(

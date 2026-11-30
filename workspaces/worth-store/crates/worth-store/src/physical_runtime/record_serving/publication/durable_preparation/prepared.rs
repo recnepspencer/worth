@@ -28,6 +28,8 @@ use crate::physical_runtime::{
 
 use super::CanonicalPayloadMaterializationObservation;
 mod extent_copy;
+mod sealed_repack;
+pub(in crate::physical_runtime) use sealed_repack::SealedGeneration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhysicalMutationAdmissionDisposition {
@@ -41,6 +43,7 @@ pub(in crate::physical_runtime) enum PreparedRewriteAnchor {
     Inline(DurableInlineRecordPlacement),
     Extent(DurableExtentRecordPlacement),
     ExtentCopy(DurableExtentRecordPlacement),
+    SealedRepack(sealed_repack::SealedGeneration),
 }
 
 pub struct PreparedPhysicalMutation {

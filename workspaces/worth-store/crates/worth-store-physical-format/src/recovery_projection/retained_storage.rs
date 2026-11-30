@@ -19,21 +19,16 @@ impl PersistedPhysicalRecoveryProjection {
         bytes = bytes.checked_add(boxed_bytes::<RecordSegmentPageManifestEntry>(
             self.segment_updates.len(),
         )?)?;
+        bytes = bytes.checked_add(boxed_bytes::<SegmentPageKey>(self.segment_removals.len())?)?;
         bytes = bytes.checked_add(boxed_bytes::<PersistedPhysicalRecoveryManifest>(
             self.manifests.len(),
         )?)?;
         bytes = self.manifests.iter().try_fold(bytes, |sum, manifest| {
             sum.checked_add(u64::try_from(manifest.bytes.len()).ok()?)
         })?;
-        if let PersistedPhysicalRecoveryOperation::DerivedDirectory {
-            retirement: Some(retirement),
-            ..
-        } = &self.operation
-        {
-            bytes = bytes.checked_add(boxed_bytes::<PersistedRecordIdentity>(
-                retirement.dropped_records.len(),
-            )?)?;
-        }
+        bytes = bytes.checked_add(boxed_bytes::<PersistedRecordIdentity>(
+            self.operation.retired_records().len(),
+        )?)?;
         if let Some(claim) = self.operation.release_head_tree_claim() {
             bytes = bytes.checked_add(claim.owned_heap_bytes()?)?;
         }
@@ -69,6 +64,7 @@ mod tests {
             operation: PersistedPhysicalRecoveryOperation::None,
             placements: Box::new([]),
             segment_updates: Box::new([]),
+            segment_removals: Box::new([]),
             manifests: vec![PersistedPhysicalRecoveryManifest {
                 coordinate,
                 bytes: vec![1, 2, 3, 4].into_boxed_slice(),

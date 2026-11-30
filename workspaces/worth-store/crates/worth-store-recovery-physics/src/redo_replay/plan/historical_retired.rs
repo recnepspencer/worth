@@ -11,8 +11,7 @@
 //! one classification is then a lookup.
 
 use worth_store_physical_format::{
-    CurrentPhysicalRecordPlacement, PersistedPhysicalRecoveryOperation, PersistedRecordIdentity,
-    RecordFrameCoordinate,
+    CurrentPhysicalRecordPlacement, PersistedRecordIdentity, RecordFrameCoordinate,
 };
 
 use super::historical_drop::{
@@ -119,15 +118,8 @@ impl<'a> HistoricalRetirements<'a> {
                 continue;
             };
             written[member].bind(position);
-            let PersistedPhysicalRecoveryOperation::DerivedDirectory {
-                retirement: Some(retirement),
-                ..
-            } = members[member].projection.operation()
-            else {
-                continue;
-            };
             if edge.ordinary {
-                for record in retirement.dropped_records() {
+                for record in members[member].projection.operation().retired_records() {
                     retiring.entry(*record).or_default().bind(position);
                 }
             }

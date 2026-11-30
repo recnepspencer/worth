@@ -180,6 +180,32 @@ impl<T> RootPinCore<T> {
     }
 
     /// Whether any non-expired pin's attachment satisfies `matches`.
+    /// A non-expired pin root in `first..=last`. The verified kernel's
+    /// at-or-below answer bounds it: with no attachment at or below `last`
+    /// naming a root, the kernel's protection is never weakened.
+    pub(crate) fn protected_root_between(&self, first: u64, last: u64) -> Option<u64> {
+        if !self.kernel.is_root_protected_at_or_below(last) {
+            return None;
+        }
+        let mut attached_below = false;
+        for pin in self.attachments.keys() {
+            let Some(root) = self
+                .kernel
+                .record(*pin)
+                .filter(|record| record.state != PinLifecycleState::Expired)
+                .map(|record| record.root_id)
+                .filter(|root| *root <= last)
+            else {
+                continue;
+            };
+            attached_below = true;
+            if root >= first {
+                return Some(root);
+            }
+        }
+        (!attached_below).then_some(last)
+    }
+
     pub(crate) fn any_live(&self, matches: impl Fn(&T) -> bool) -> bool {
         self.attachments.iter().any(|(pin, entry)| {
             self.kernel

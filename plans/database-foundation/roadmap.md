@@ -553,8 +553,8 @@ saturation). Directory-Home `frontier_retention()` and the bounded
 builds, and the release-graph fences cover both. The Daymark court runs under a
 96 KiB head budget.
 
-M4.8a narrowed Gap 1 (branch retirement and history pruning return disk
-space). It is not closed:
+M4.8a slice 1 narrowed Gap 1 (branch retirement and history pruning return
+disk space):
 
 - Every tail-page copy (an ordinary inline append, like a rewrite) supersedes
   its predecessor segment generation. Before M4.8a nothing charged it, so
@@ -575,28 +575,52 @@ space). It is not closed:
   sibling and a retained audit basis, then a crash and reopen) shrink strictly.
   The Semantic Git draft retirements do not (no change to one page of growth).
 
-Residual work that keeps Gap 1 open:
+M4.8a slice 2 closed Gap 1:
 
-- No record a retired branch or pruned basis alone reached leaves the Home
-  yet. Relational's checkpoint already lists every member a live branch, pin,
-  lease or retained basis reaches, so an anchored value's replacement knows
-  exactly which records it released (the old value's record and its dropped
-  members). M4.8a built that release (the door computed the set, the anchor
-  advance dropped the routes, the WAL carried them and recovery replayed them)
-  and reverted it: recovery refuses a Home whose WAL still holds redo targets
-  for records the selected root no longer routes (`InvalidTarget` for inline
-  pages, `AbsentExtentBelowFrontier` for extents, reproduced by the
-  `historical_cursors` and `store_m4_dst` reopen courts). Dropping routes needs
-  recovery to treat those targets as historical drops, as blob reclaim and
-  derived-directory retirement already do.
-- Even with releases, inline bytes leave only with their page: a sealed page
-  stays until a rewrite supersedes it, so sparse sealed pages need repacking
-  (relocating live records and a durable segment-membership removal).
-  Measured in `space_return`, segments grow about 32 to 48 KiB per checkpoint.
-- An extent's reach window is every root at or below its source root, so any
-  pin older than a release protects it; the arena file never shrinks until
-  arena evacuation runs, which nothing schedules. Measured in `space_return`
-  under a long-lived pin, the arena grows about 200 KiB per checkpoint.
+- Anchored release. An anchored value's replacement drops the routes of the
+  records only the replaced value reached (its record and every uncarried
+  member) in the anchor advance's own root step, and charges released extents
+  displaced. Relational's checkpoint already lists every member a live or
+  archived branch, pin, lease, reader or retained basis reaches, so nothing
+  still reachable is released; a membership the door cannot read releases
+  nothing. The WAL member carries the released set
+  (`PersistedRecordAnchorAdvance::released`, projection domain v17) and
+  recovery treats it exactly as a derived-directory retirement: the ordered
+  root history verifies the route delta and the released records' older WAL
+  images are historical drops, while unrecorded missing targets still refuse.
+  A releasing replacement first completes a Store checkpoint, so the walk
+  always has a basis (the `historical_cursors` and `store_m4_dst` reopen
+  courts pass).
+- Sealed-page repacking. A sealed segment generation at most half live is
+  repacked in one root step: live records move to fresh tail pages with their
+  identities, and its pages leave segment membership
+  (`segment_removals`, verified by the ordinary root-step check and folded by
+  recovery's candidate rebuild). A Store checkpoint precedes it, so the
+  vacated pages' WAL images are never redo targets.
+- Arena compaction. Home maintenance drains sparse arenas (the newest once a
+  quarter of its file is reclaimable) by WAL-owned extent copies and retires
+  the emptied arena file, charged at its occupied bytes; an arena a durable
+  pin still reads is left alone.
+- Exact reach windows. Every displaced artifact is protected by the roots
+  from its birth through its last reader (plus inline-tail holders for a
+  segment generation), so a long-lived pin holds nothing written after it. A
+  vacated sealed generation is charged at the repack's source root, the last
+  root that names it, never at an earlier tail step; reopen rediscovers every
+  unnamed generation file by bisecting the retained roots for that same last
+  root.
+- `consumer_acceptance::sealed_branch_space` seals a scratch branch with a
+  checkpoint, retires it and runs ordinary checkpoints: segments and arenas
+  together drop below their size before retirement (2,233,020 to 2,056,943
+  bytes), the footprint stays bounded across twelve checkpoints without pins,
+  a crash and reopen keep every survivor, and a retained basis on the retired
+  branch keeps every row. Daymark, Bank World, Semantic Git and `space_return`
+  (live sibling, `Expiring` pin, nested grandchild lease, retained audit
+  basis, crash and reopen) shrink their segment files.
+
+Space returns over a few checkpoints: a checkpoint's own selected read root
+reads what it released or moved, so each stage completes when the next
+checkpoint retires that root. A retired branch's commits stay in the
+canonical commit journal (retained history).
 
 One more gap keeps part of the completion requirements below open (M4.8b):
 

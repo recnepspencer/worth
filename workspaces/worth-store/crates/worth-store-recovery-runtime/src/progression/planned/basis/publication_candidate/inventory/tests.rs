@@ -76,11 +76,19 @@ fn repeated_segment_update_keeps_last_ordinal_and_exhausted_inline_is_removed() 
     let updates = [
         RecoverySegmentRoutingAction {
             ordinal: 1,
-            update: segment_entry(2),
+            key: (
+                segment_entry(2).page_cell().segment_id().get(),
+                segment_entry(2).page().get(),
+            ),
+            update: Some(segment_entry(2)),
         },
         RecoverySegmentRoutingAction {
             ordinal: 2,
-            update: segment_entry(3),
+            key: (
+                segment_entry(3).page_cell().segment_id().get(),
+                segment_entry(3).page().get(),
+            ),
+            update: Some(segment_entry(3)),
         },
     ];
     let segments = fold_segments(&source, &updates, &mut allowance()).unwrap();
@@ -96,6 +104,33 @@ fn repeated_segment_update_keeps_last_ordinal_and_exhausted_inline_is_removed() 
     assert!(fold_free(&source, &[state], &mut allowance())
         .unwrap()
         .is_empty());
+}
+
+#[test]
+fn segment_removal_drops_a_held_page_and_refuses_an_absent_one() {
+    let source = source(Vec::new(), 1);
+    let key = (1, 1);
+    let actions = [
+        RecoverySegmentRoutingAction {
+            ordinal: 1,
+            key,
+            update: Some(segment_entry(2)),
+        },
+        RecoverySegmentRoutingAction {
+            ordinal: 2,
+            key,
+            update: None,
+        },
+    ];
+    assert!(fold_segments(&source, &actions, &mut allowance())
+        .unwrap()
+        .is_empty());
+    let absent = [RecoverySegmentRoutingAction {
+        ordinal: 1,
+        key,
+        update: None,
+    }];
+    assert!(fold_segments(&source, &absent, &mut allowance()).is_err());
 }
 
 fn arena_entry(offset: u64, length: u64, generation: u64) -> RecordFreeSpaceManifestEntry {

@@ -75,7 +75,8 @@ impl WireBody {
     }
 
     /// The whole record-less projection: no record, frame, placement, segment
-    /// update or manifest, then operation tag 9 with the declaration binding.
+    /// update, segment removal or manifest, then operation tag 9 with the
+    /// declaration binding.
     pub(super) fn projection_bytes(&self) -> Vec<u8> {
         self.projection_bytes_with_body(|_| {})
     }
@@ -88,7 +89,7 @@ impl WireBody {
         put_field(&mut bytes, &root_state().encode());
         bytes.extend_from_slice(&0_u64.to_le_bytes());
         bytes.push(0);
-        for _ in 0..4 {
+        for _ in 0..5 {
             bytes.extend_from_slice(&0_u64.to_le_bytes());
         }
         let mut binding = vec![9];

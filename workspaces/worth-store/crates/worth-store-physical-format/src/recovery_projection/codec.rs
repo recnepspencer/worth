@@ -1,5 +1,6 @@
 use super::*;
 
+mod anchor_advance;
 mod cursor;
 use cursor::*;
 mod domain;
@@ -26,7 +27,9 @@ use release_head_retirement::{decode_terminal_head_retirement, encode_terminal_h
 #[path = "codec/release_head_retirement_tests.rs"]
 mod release_head_retirement_tests;
 mod segment_update;
-use segment_update::{read_segment_update, write_segment_update};
+use segment_update::{
+    read_segment_removal, read_segment_update, write_segment_removal, write_segment_update,
+};
 mod sequence;
 use sequence::{read_bounded_sequence, read_sequence, write_sequence};
 #[cfg(test)]
@@ -58,6 +61,7 @@ impl PersistedPhysicalRecoveryProjection {
         }
         write_sequence(&mut target, &self.placements, write_placement);
         write_sequence(&mut target, &self.segment_updates, write_segment_update);
+        write_sequence(&mut target, &self.segment_removals, write_segment_removal);
         write_sequence(&mut target, &self.manifests, write_manifest);
         write_operation(&mut target, &self.operation);
         target
@@ -164,6 +168,13 @@ impl PersistedPhysicalRecoveryProjection {
             storage,
             |bytes, _| read_segment_update(bytes).map_err(Into::into),
         )?;
+        let segment_removals = read_bounded_sequence(
+            &mut cursor,
+            limits.segment_updates,
+            &mut remaining_entries,
+            storage,
+            |bytes, _| read_segment_removal(bytes).map_err(Into::into),
+        )?;
         let manifests = read_bounded_sequence(
             &mut cursor,
             limits.manifests,
@@ -191,7 +202,9 @@ impl PersistedPhysicalRecoveryProjection {
                     manifests,
                     operation,
                     storage,
-                )
+                )?
+                .with_segment_removals(segment_removals)
+                .ok_or_else(|| PhysicalRecoveryProjectionDenial::Malformed.into())
             }
             PersistedPhysicalRecoveryPayload::SourceCopy(recipe) => {
                 if operation != PersistedPhysicalRecoveryOperation::None {
@@ -206,6 +219,7 @@ impl PersistedPhysicalRecoveryProjection {
                 (record_identities.as_slice() == expected.record_identities()
                     && placements.as_slice() == expected.placements()
                     && segment_updates.is_empty()
+                    && segment_removals.is_empty()
                     && manifests.is_empty())
                 .then_some(expected)
                 .ok_or_else(|| PhysicalRecoveryProjectionDenial::Malformed.into())

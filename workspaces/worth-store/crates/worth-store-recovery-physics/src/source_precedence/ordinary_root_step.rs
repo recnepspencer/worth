@@ -256,14 +256,9 @@ fn scratch_charge(
         result.free_entries.len(),
         projection.placements().len(),
         projection.segment_updates().len(),
+        projection.segment_removals().len(),
         projection.root_state().inline_allocations().len(),
-        match projection.operation() {
-            Semantic::DerivedDirectory {
-                retirement: Some(retirement),
-                ..
-            } => retirement.dropped_records().len(),
-            _ => 0,
-        },
+        projection.operation().retired_records().len(),
     ];
     RootHistoryAllowance::entries(limit)
         .admit_each(counts)

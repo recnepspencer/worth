@@ -46,6 +46,7 @@ pub(crate) fn collect(census: &mut crate::inline_type_sizes::Census) {
         owner.field::<DurableFreeSpaceManifestHeader>("free_space");
         owner.field::<certificate_capacity::CheckpointCustodyState>("checkpoint_custody");
         owner.field::<release_capacity::ReleaseLedgerState>("release_ledger");
+        owner.field::<artifact_births::ArtifactBirths>("artifact_births");
     }
     {
         let mut owner = census.owner::<CompletedPhysicalRootPublication>("workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner.rs", "CompletedPhysicalRootPublication", 128 * 1024);

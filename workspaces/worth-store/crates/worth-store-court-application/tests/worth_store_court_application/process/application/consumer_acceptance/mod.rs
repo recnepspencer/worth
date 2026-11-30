@@ -4,6 +4,7 @@
 mod bank_world_server;
 mod cad_brep_kernel;
 mod daymark_desktop;
+mod sealed_branch_space;
 mod semantic_git_seam;
 mod space_return;
 
@@ -152,9 +153,9 @@ pub(super) fn member_reads(home: &WorldHome) -> u64 {
     home.home.relational().cold_storage_reads().member_reads
 }
 
-/// Bytes of the Home's physical record segment files.
-pub(super) fn segment_bytes(root: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(root.join("families/records/segments")) else {
+/// Bytes of the files in one physical record family directory.
+fn family_bytes(root: &Path, family: &str) -> u64 {
+    let Ok(entries) = std::fs::read_dir(root.join("families/records").join(family)) else {
         return 0;
     };
     entries
@@ -164,30 +165,69 @@ pub(super) fn segment_bytes(root: &Path) -> u64 {
         .sum()
 }
 
-/// Segment bytes before and after one measured step.
+/// The Home's physical record footprint: segment files plus arena files.
+pub(super) fn footprint(root: &Path) -> Footprint {
+    Footprint {
+        segments: family_bytes(root, "segments"),
+        arenas: family_bytes(root, "arenas"),
+    }
+}
+
+/// Bytes of the record segment and arena families.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Footprint {
+    pub segments: u64,
+    pub arenas: u64,
+}
+
+impl Footprint {
+    pub(super) const fn total(self) -> u64 {
+        self.segments + self.arenas
+    }
+}
+
+/// The footprint before and after one measured step.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct SpaceReturn {
-    pub before: u64,
-    pub after: u64,
+    pub before: Footprint,
+    pub after: Footprint,
 }
 
 impl SpaceReturn {
+    /// Segment and arena files together shrank.
     pub(super) fn assert_returned(self, what: &str) {
         assert!(
-            self.after < self.before,
+            self.after.total() < self.before.total(),
+            "{what} returns record space to the Home directory: {self:?}"
+        );
+    }
+
+    /// Segment files shrank. A court that retires an unsealed branch under
+    /// long-lived pins measures from before the Home's first checkpoint
+    /// value, which then stays live in the arena family.
+    pub(super) fn assert_segments_returned(self, what: &str) {
+        assert!(
+            self.after.segments < self.before.segments,
             "{what} returns segment space to the Home directory: {self:?}"
         );
     }
 }
 
-/// An ordinary Home checkpoint: its scheduled maintenance reclaims superseded
-/// segment generations and displaced extents that no live reader, pin, lease
-/// or branch still reaches.
+/// An ordinary Home checkpoint: its scheduled maintenance repacks sparse
+/// sealed pages, drains sparse arenas and reclaims whatever no live reader,
+/// pin, lease or branch still reaches.
 pub(super) fn checkpoint(home: &WorldHome, execution: &ExecutionRequest<'_, '_>) {
     home.home.checkpoint(execution).expect("Home checkpoint");
 }
 
-/// Measure segment bytes, retire `branches`, then run ordinary Home
+/// Ordinary checkpoints one retirement measurement runs. Each step of space
+/// return waits for the read root the previous checkpoint selected to retire:
+/// the first checkpoint releases the retired branch's members, the second
+/// retires them (repacking the pages and draining the arena they emptied),
+/// and the third retires the vacated generations and the drained arena.
+const RETIREMENT_CHECKPOINTS: usize = 5;
+
+/// Measure the footprint, retire `branches`, then run ordinary Home
 /// checkpoints. "Before" is taken before retirement and before any maintenance.
 pub(super) fn retire_and_checkpoint(
     home: &WorldHome,
@@ -195,15 +235,17 @@ pub(super) fn retire_and_checkpoint(
     branches: &[BranchId],
     execution: &ExecutionRequest<'_, '_>,
 ) -> SpaceReturn {
-    let before = segment_bytes(location);
+    let before = footprint(location);
     let runtime = home.home.relational().runtime();
     for branch in branches {
         retire_branch(runtime, execution, branch);
     }
-    checkpoint(home, execution);
+    for _ in 0..RETIREMENT_CHECKPOINTS {
+        checkpoint(home, execution);
+    }
     SpaceReturn {
         before,
-        after: segment_bytes(location),
+        after: footprint(location),
     }
 }
 

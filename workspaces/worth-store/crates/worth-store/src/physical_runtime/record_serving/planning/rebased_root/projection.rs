@@ -102,7 +102,12 @@ pub(super) fn project_successor_root(
         discovery: free_space_discovery,
     } = free_space;
     let free_space_bytes = free_space_header.encode(context.format.declaration());
-    let segment = project_segment_membership(context, &prepared.segment_updates, generation)?;
+    let segment = project_segment_membership(
+        context,
+        &prepared.segment_updates,
+        &prepared.segment_removals,
+        generation,
+    )?;
     let (last_inline_record, last_inline_segment) = successor_inline_tail(
         context.current_root,
         prepared.last_inline_record,
@@ -231,6 +236,7 @@ fn project_free_space(
 fn project_segment_membership(
     context: &RootRebaseContext<'_>,
     updates: &BTreeMap<SegmentPageKey, RecordSegmentPageManifestEntry>,
+    removals: &std::collections::BTreeSet<SegmentPageKey>,
     generation: u64,
 ) -> Result<SegmentMembershipPublicationPlan, RecordAppendError> {
     plan_segment_membership_updates(
@@ -244,6 +250,7 @@ fn project_segment_membership(
             successor_capacity: context.placement.manifest_capacity().get(),
         },
         updates,
+        removals,
     )
     .map_err(manifest_lookup_failure)
 }

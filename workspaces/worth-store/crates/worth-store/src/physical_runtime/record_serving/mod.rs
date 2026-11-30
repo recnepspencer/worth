@@ -101,6 +101,10 @@ pub(in crate::physical_runtime) use lifecycle::serving_health::ServingHealth;
 #[cfg(feature = "certification-test-authority")]
 pub use lifecycle::serving_runtime::CertificationRetirementPause;
 pub use lifecycle::serving_runtime::ServingPhysicalRuntime;
+pub use lifecycle::serving_runtime::{
+    PhysicalArenaEvacuationPass, PhysicalArenaEvacuationPassEnd, PhysicalSealedPageRepackPass,
+    PhysicalSealedPageRepackPassEnd,
+};
 pub use lifecycle::serving_shutdown::{
     RecordServingOwnerDisposition, RecordServingTerminalObservation, RecordServingTerminalPosture,
     ServingShutdownOutcome,
@@ -159,7 +163,7 @@ pub use publication::{
     PhysicalExtentCopyPhase, PhysicalExtentCopyProgress, PhysicalExtentCopyResolutionProgress,
 };
 pub(in crate::physical_runtime) use publication::{
-    RootCandidateWriteFailureKind, RootCandidateWriteFailurePosture,
+    RootCandidateWriteFailureKind, RootCandidateWriteFailurePosture, SealedGeneration,
 };
 pub(in crate::physical_runtime) use read_work_port::{
     CanonicalRecordReadFailure, CanonicalRecordReadPort,

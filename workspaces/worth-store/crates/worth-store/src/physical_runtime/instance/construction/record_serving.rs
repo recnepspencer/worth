@@ -120,6 +120,8 @@ impl PhysicalRecordServingAssembly {
             Arc::clone(&work.record_work),
             durability.wal.clone(),
         ));
+        // Reclaim windows start at the root that created each segment generation.
+        let birth_roots = self.state.prior_roots.clone();
         // Durable pins restore against the prior roots open already loaded.
         read_protection
             .pins()
@@ -161,6 +163,8 @@ impl PhysicalRecordServingAssembly {
                 lifecycle: self.lifecycle,
             },
         );
+        publication.seed_artifact_births(&birth_roots);
+        drop(birth_roots);
         let checkpoint = PhysicalCheckpointRuntimeOwner::new(
             PhysicalCheckpointCaptureFoundation {
                 publication: Arc::clone(&publication),

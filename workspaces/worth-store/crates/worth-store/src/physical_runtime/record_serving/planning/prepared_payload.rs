@@ -45,6 +45,8 @@ pub(in crate::physical_runtime::record_serving) struct PreparedRecordPayloadPlan
         BTreeMap<PersistedRecordIdentity, CurrentPhysicalRecordPlacement>,
     pub(in crate::physical_runtime::record_serving) segment_updates:
         BTreeMap<SegmentPageKey, RecordSegmentPageManifestEntry>,
+    pub(in crate::physical_runtime::record_serving) segment_removals:
+        std::collections::BTreeSet<worth_store_physical_format::SegmentPageKey>,
     pub(in crate::physical_runtime::record_serving) inline_allocations:
         Vec<InlineSegmentAllocation>,
     pub(in crate::physical_runtime::record_serving) last_inline_record:
@@ -141,6 +143,7 @@ pub(in crate::physical_runtime::record_serving) fn prepare_payload_plan(
         payload_manifests,
         placements,
         segment_updates,
+        segment_removals: Default::default(),
         inline_allocations,
         last_inline_record,
         last_inline_segment,

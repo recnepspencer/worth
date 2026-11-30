@@ -61,6 +61,8 @@ impl RecordPublicationDirector {
             _ => {
                 if let Some(source) = prepared.extent_rewrite_source() {
                     self.build_extent_record_rewrite(&prepared, source)
+                } else if let Some(target) = prepared.sealed_page_repack() {
+                    self.build_sealed_page_repack(&prepared, target)
                 } else if prepared.selected_segment_rewrite() {
                     self.build_selected_segment_rewrite(&prepared)
                 } else {
@@ -69,7 +71,10 @@ impl RecordPublicationDirector {
             }
         };
         match planned {
-            Ok((data, root)) => Ok(prepared.attach_plans(data, root)),
+            Ok((data, root)) => {
+                self.note_extent_births(&root);
+                Ok(prepared.attach_plans(data, root))
+            }
             Err(error) => {
                 let denial = data_planning_denial(error);
                 if let Some(runtime) = self.runtime.upgrade() {
@@ -298,7 +303,14 @@ impl RecordPublicationDirector {
             }
         }
         if let Some(anchor) = anchor {
-            anchor.bind(&current_root, &mut root)?;
+            let released = anchor.bind(&current_root, &mut root)?;
+            self.note_released_extents(
+                &reader,
+                &allocation,
+                current_root.generation(),
+                prepared.mutation_identity(),
+                &released,
+            )?;
         }
         for (artifact, growth_bytes) in data.retained_growth() {
             self.root_owner

@@ -96,9 +96,7 @@ impl OrderedJournal<'_> {
         loop {
             match self.admit_owned(&mut publication, &mut interruption) {
                 Ok(start) => return start,
-                Err(OrderedJournalOperationFailure::Busy)
-                    if clock.now() < deadline =>
-                {
+                Err(OrderedJournalOperationFailure::Busy) if clock.now() < deadline => {
                     let until = if interruption.is_some() {
                         deadline.min(clock.now() + std::time::Duration::from_millis(20))
                     } else {
@@ -158,7 +156,9 @@ impl OrderedJournal<'_> {
         let _reservation = AdmissionReservation {
             owner: owner.clone(),
         };
-        let mut publication = publication.take().ok_or(OrderedJournalOperationFailure::Stopped)?;
+        let mut publication = publication
+            .take()
+            .ok_or(OrderedJournalOperationFailure::Stopped)?;
         let interruption = interruption.take();
         if publication.payload.is_empty() {
             return Err(Failure::EmptyPayload.into());
@@ -231,6 +231,7 @@ impl OrderedJournal<'_> {
             idempotency: material(self.name, publication.position, digest),
             placement: publication.placement,
             deadline: publication.deadline,
+            released: Arc::from(Vec::new()),
         };
         let shared = Arc::new(JournalPublicationShared {
             source,

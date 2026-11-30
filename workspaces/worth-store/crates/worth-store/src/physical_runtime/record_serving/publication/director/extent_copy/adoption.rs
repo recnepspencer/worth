@@ -73,6 +73,7 @@ impl RecordPublicationDirector {
             placements,
             retired_inline_witnesses: BTreeMap::new(),
             segment_updates: BTreeMap::new(),
+            segment_removals: Default::default(),
             inline_allocations: Vec::new(),
             last_inline_record: None,
             last_inline_segment: None,

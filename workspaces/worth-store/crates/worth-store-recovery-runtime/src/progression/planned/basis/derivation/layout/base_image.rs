@@ -89,6 +89,7 @@ pub(super) fn assemble(
             .enumerate()
             .map(|(ordinal, row)| RecoverySegmentRoutingAction {
                 ordinal: ordinal as u64,
+                key: row.0,
                 update: row.2,
             }),
     );

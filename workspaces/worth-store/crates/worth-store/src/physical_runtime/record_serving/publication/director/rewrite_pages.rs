@@ -25,14 +25,14 @@ use crate::physical_runtime::{
     CertifiedPriorPageBasis, PhysicalDataFrameIdentity, PreparedPhysicalMutation,
 };
 
-struct SelectedPage {
+pub(super) struct SelectedPage {
     index: u32,
-    source: Vec<u8>,
-    source_generation: u64,
+    pub(super) source: Vec<u8>,
+    pub(super) source_generation: u64,
     restamped: Vec<u8>,
     prior: CertifiedPriorPageBasis,
     page: worth_store_physical_format::PageGenerationCell,
-    records: Vec<crate::physical_runtime::record_serving::work_semantics::integrity_admission::AdmittedCleanInlinePageRecord>,
+    pub(super) records: Vec<crate::physical_runtime::record_serving::work_semantics::integrity_admission::AdmittedCleanInlinePageRecord>,
 }
 
 impl RecordPublicationDirector {
@@ -278,6 +278,7 @@ impl RecordPublicationDirector {
             placements,
             retired_inline_witnesses: BTreeMap::new(),
             segment_updates,
+            segment_removals: Default::default(),
             inline_allocations: vec![working.allocation()],
             last_inline_record: Some(tail),
             last_inline_segment: Some(segment.segment),
@@ -302,7 +303,7 @@ impl RecordPublicationDirector {
     }
 }
 
-fn load_selected_page(
+pub(super) fn load_selected_page(
     allocation: &worth_store_buffer_pool::OperationAllocationGrant,
     artifacts: &ServingRecordArtifacts<'_>,
     director: &RecordPublicationDirector,

@@ -26,6 +26,10 @@ pub(in crate::physical_runtime) struct AnchoredRecordAppend {
     pub(in crate::physical_runtime) idempotency: [u8; 32],
     pub(in crate::physical_runtime) placement: AdmittedRecordPlacementPolicy,
     pub(in crate::physical_runtime) deadline: PhysicalMutationDeadline,
+    /// Records the replaced value alone reached, dropped from the successor
+    /// root's routes (sorted, unique). The ordered journals release nothing.
+    pub(in crate::physical_runtime) released:
+        std::sync::Arc<[worth_store_physical_format::PersistedRecordIdentity]>,
 }
 
 impl AnchoredRecordAppend {
@@ -40,6 +44,7 @@ impl AnchoredRecordAppend {
                     name: self.anchor,
                     expected_generation: self.expected_generation,
                     record_index: 0,
+                    released: self.released,
                 })
             })
             .map_err(DurableRecordAppendFailure::Batch)?;

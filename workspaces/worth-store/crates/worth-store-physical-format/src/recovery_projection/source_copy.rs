@@ -103,6 +103,7 @@ impl PersistedPhysicalRecoveryProjection {
             operation: PersistedPhysicalRecoveryOperation::None,
             placements: placements.into_boxed_slice(),
             segment_updates: Box::new([]),
+            segment_removals: Box::new([]),
             manifests: Box::new([]),
         })
     }

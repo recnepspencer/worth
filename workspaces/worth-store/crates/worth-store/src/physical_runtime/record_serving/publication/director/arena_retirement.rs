@@ -48,13 +48,27 @@ impl RecordPublicationDirector {
         {
             return Err(PhysicalRetirementDenial::Retained);
         }
+        let artifact = RetiredArtifact::Arena {
+            arena: arena.get(),
+            generation: source_root,
+        };
+        // Charge what the file occupies (its allocation high-water mark), not
+        // the arena's addressable capacity: retention admits real bytes.
+        let runtime = self
+            .runtime
+            .upgrade()
+            .ok_or(PhysicalRetirementDenial::Waiting)?;
+        let occupied = crate::physical_runtime::record_serving::residency::serving_artifacts::ServingRecordArtifacts::serving(
+            runtime.executor.record_serving_media(),
+            self.residency.clone(),
+        )
+        .retained_bytes(artifact)
+        .map_err(|_| PhysicalRetirementDenial::Waiting)?
+        .unwrap_or(0);
         let displaced = DisplacedArtifact {
             source_root,
-            artifact: RetiredArtifact::Arena {
-                arena: arena.get(),
-                generation: source_root,
-            },
-            bytes: free.arena_capacity(),
+            artifact,
+            bytes: occupied.min(free.arena_capacity()),
         };
         if !self
             .root_owner
