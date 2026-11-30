@@ -324,3 +324,50 @@ fn product_ref_dst_preserves_preview_custody_in_both_media() {
         std::fs::write(path.join("product-ref-memory.ndjson"), memory.as_bytes()).unwrap();
     }
 }
+
+#[test]
+fn clean_directory_retirement_reopens_for_a_first_gesture_and_adoption() {
+    let driver = DualMediumDriver {
+        clock: WorthQueryAdmissionClock::system(),
+        path: temp_home_path("clean-retire-first-gesture"),
+    };
+    let home = driver.open(Some(&driver.path));
+    let main = driver.session(&home);
+    main.run(SetTaskState {
+        task: 1,
+        state: "DONE".to_owned(),
+    })
+    .unwrap();
+    let retired_head = selected(&main);
+    drop(main);
+    home.retire(DEFAULT_HOST_EXECUTION_POLICY).unwrap();
+
+    let home = driver.open(Some(&driver.path));
+    assert_eq!(
+        home.open_disposition(),
+        WorthQueryHomeOpenDisposition::Opened
+    );
+    let main = driver.session(&home);
+    let gesture = main
+        .workspace()
+        .begin_gesture("After Retirement")
+        .expect("the first Directory gesture after clean retirement should open");
+    assert_eq!(gesture.source().selected_commit().ordinal(), retired_head);
+    assert_eq!(state(&main, 1), "DONE");
+    let preview = gesture.select_workspace_target();
+    preview
+        .run(SetTaskState {
+            task: 3,
+            state: "LATER".to_owned(),
+        })
+        .unwrap();
+    let candidate = selected(&preview);
+    assert!(candidate > retired_head);
+    assert_eq!(state(&main, 3), "OPEN");
+    home.branches().adopt_preview(gesture.complete()).unwrap();
+    assert_eq!(selected(&driver.session(&home)), candidate);
+    assert_eq!(state(&driver.session(&home), 3), "LATER");
+    drop(main);
+    home.retire(DEFAULT_HOST_EXECUTION_POLICY).unwrap();
+    std::fs::remove_dir_all(&driver.path).unwrap();
+}

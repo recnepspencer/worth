@@ -47,7 +47,7 @@ let coordinates = WorthQueryCorrectionSourceCoordinates::new(
         commit_id: CommitId(23),
         version_id: VersionId(29),
         branch_id: BranchId("product:fork".into()),
-        parents: vec![CommitId(17)],
+        parents: Some(CommitId(17)).into(),
     },
     WorthQueryCorrectionSourceMember::Primary,
 );

@@ -35,9 +35,11 @@ impl IndexDefinitionReadBinding {
         root: &Arc<RelationalBranchRoot>,
     ) -> Result<Option<PreparedForkIndexSelection>, DerivedIndexMaintenanceDenial> {
         let indexes = self.indexing_subsystem();
-        if root.commit_id().is_none()
-            || indexes.with_definitions(|definitions| definitions.is_empty())
-        {
+        // A checkpoint-admitted root carries the receipt without the original envelope.
+        let Some(receipt) = root.commit_receipt() else {
+            return Ok(None);
+        };
+        if indexes.with_definitions(|definitions| definitions.is_empty()) {
             return Ok(None);
         }
         let (prepared, _) = request_payment::run(
@@ -48,16 +50,15 @@ impl IndexDefinitionReadBinding {
                 maximum_derived_rows: None,
             },
             |work| {
-                let envelope = root.canonical_envelope().ok_or(Denial::CommitMismatch)?;
                 let schema = root.schema_authority().schema_version();
                 let basis = indexes.prepare_basis_selection(
                     target,
-                    envelope.commit.commit_id,
-                    envelope.commit.version_id,
+                    receipt.commit_id,
+                    receipt.version_id,
                     schema,
                     source,
-                    envelope.commit.commit_id,
-                    envelope.commit.version_id,
+                    receipt.commit_id,
+                    receipt.version_id,
                     &mut |units, bytes| work.prepare(units, bytes),
                 );
                 let basis = match basis {
