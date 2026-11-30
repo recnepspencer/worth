@@ -117,11 +117,15 @@ where
                 Boundary::Upper => [self.own(node)?, far, None],
             };
             let part = self.merge(split, parts)?;
-            let parts = match boundary {
-                Boundary::Lower => [None, part, folded],
-                Boundary::Upper => [None, folded, part],
+            folded = if folded.is_none() {
+                part
+            } else {
+                let parts = match boundary {
+                    Boundary::Lower => [None, part, folded],
+                    Boundary::Upper => [None, folded, part],
+                };
+                self.merge(split, parts)?
             };
-            folded = self.merge(split, parts)?;
             next = children[1 - kept];
         }
         Ok(folded)

@@ -82,7 +82,7 @@ fn session_decision_and_invariant_return_the_same_root_and_range_folds() {
             folds,
             "session {first}..={last}"
         );
-        fold_range_at_commit(first, last);
+        let _range = fold_range_at_commit(first, last);
         session.run(survey(first, last)).unwrap();
         assert_eq!(take_decision(), Some(folds), "decision {first}..={last}");
         // The survey edits no edge: both sides of its commit are this Source.
@@ -135,7 +135,7 @@ fn a_fold_of_a_scope_that_does_not_exist_is_refused() {
 fn an_invariant_folds_the_candidate_beside_the_committed_tree() {
     let studio = Studio3D::new((1..=40).map(row).collect());
     let session = studio.session();
-    fold_range_at_commit(5, 9);
+    let _range = fold_range_at_commit(5, 9);
     session
         .run(CurveEdge {
             id: 8,

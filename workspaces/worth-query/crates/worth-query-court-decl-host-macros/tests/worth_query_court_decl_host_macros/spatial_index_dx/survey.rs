@@ -35,9 +35,19 @@ fn observe<R>(body: impl FnOnce(&mut Observed) -> R) -> R {
     OBSERVED.with(|observed| body(&mut observed.borrow_mut()))
 }
 
-/// Ask this thread's invariant to fold `first..=last` at each commit.
-pub fn fold_range_at_commit(first: u64, last: u64) {
+/// Ask this thread's invariant to fold `first..=last` while the guard lives.
+pub fn fold_range_at_commit(first: u64, last: u64) -> CommitFoldRange {
     observe(|observed| observed.range = Some((first, last)));
+    CommitFoldRange
+}
+
+#[must_use]
+pub struct CommitFoldRange;
+
+impl Drop for CommitFoldRange {
+    fn drop(&mut self) {
+        observe(|observed| observed.range = None);
+    }
 }
 
 pub fn take_decision() -> Option<Folds> {

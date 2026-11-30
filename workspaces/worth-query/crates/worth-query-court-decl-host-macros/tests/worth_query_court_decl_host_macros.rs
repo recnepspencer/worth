@@ -35,8 +35,6 @@ mod macros;
 mod multi_operation_dx;
 #[path = "worth_query_court_decl_host_macros/owned_children_dx/mod.rs"]
 mod owned_children_dx;
-#[path = "worth_query_court_decl_host_macros/spatial_index_dx/mod.rs"]
-mod spatial_index_dx;
 #[path = "worth_query_court_decl_host_macros/rebac_dx/mod.rs"]
 mod rebac_dx;
 #[path = "worth_query_court_decl_host_macros/rebac_eligibility_dx/mod.rs"]
@@ -49,6 +47,8 @@ mod session_reading;
 mod session_schedule;
 #[path = "worth_query_court_decl_host_macros/sparse_index_dx/mod.rs"]
 mod sparse_index_dx;
+#[path = "worth_query_court_decl_host_macros/spatial_index_dx/mod.rs"]
+mod spatial_index_dx;
 #[path = "worth_query_court_decl_host_macros/standing_grant_dx/mod.rs"]
 mod standing_grant_dx;
 #[path = "worth_query_court_decl_host_macros/time.rs"]

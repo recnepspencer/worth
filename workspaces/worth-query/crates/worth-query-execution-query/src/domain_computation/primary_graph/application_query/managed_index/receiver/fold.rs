@@ -11,7 +11,6 @@ use crate::domain_computation::primary_graph::application_query::{
     output_source_observation::SourceQueryReaderAccess, ApplicationQueryNativeAccess,
 };
 use std::ops::RangeBounds;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 
 impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
     /// Folds every row of the maintained Source of `I` in the Parent's scope.
@@ -96,14 +95,6 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
             .ok_or(ReceiverCause::Refused(Refusal::MissingProvider))?;
         if !adapter.installed().admits_association(&context.association) {
             return Err(ReceiverCause::Refused(Refusal::ForeignAssociation));
-        }
-        let graph = self
-            .runtime
-            .primary_graph()
-            .ok_or(ReceiverCause::Refused(Refusal::ForeignContext))?;
-        // Only Native maintenance keeps a checked root current with its Source.
-        if graph.layout_ref().managed_source(I::NAME).is_none() {
-            return Err(ReceiverCause::Refused(Refusal::UnsupportedMode));
         }
         let shared = context
             .selected

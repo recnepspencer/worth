@@ -1,5 +1,6 @@
 //! proof-mirror: crates/worth-relational-indexes/src/stock_domains/spatial_box.rs:11-67 sha256:c51e0958f8742faa57639388aff4daeb000cd03d22a85e823cd8f52d74839d70
-//! proof-mirror: crates/worth-relational-indexes/src/stock_domains/axis_envelope.rs:158-219 sha256:cc357715e5aedce45df2f22fd5b7e50f1f1cf25fa37e3e6af0e46031252aae17
+//! proof-mirror: crates/worth-relational-indexes/src/stock_domains/axis_envelope.rs:158-217 sha256:c5071f9c960b9862985987a43b6bc99a2192b5da5ba1b5dd9b6bea887dcd22b0
+//! proof-mirror: crates/worth-relational-indexes/src/stock_domains/axis_envelope.rs:76-152 sha256:29e9d75b1112db74aa123ce859739aa382987000adcf14dfe5e8bbc3e751d84e
 //! proof-mirror: crates/worth-relational-indexes/src/stock_domains/axis_envelope.rs:22-49 sha256:ae46731f4131640128a50b6208f5eeda351a49af5515e972ba67d893830c5771
 
 //! `SpatialBox3D` is a commutative monoid whose fold never hides a row.
