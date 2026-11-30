@@ -83,7 +83,7 @@ fn read_binding(
         BoundaryProtocolVersion::try_new(u32::from_le_bytes(read.fixed().map_err(frame)?))
             .map_err(|_| frame(Frame::Malformed))?;
     BoundaryProtocolCompatibilityWindow::inclusive(
-        crate::durability::artifact::WORLD_ARTIFACT_PREVIOUS_VERSION,
+        crate::durability::WORLD_ARTIFACT_VERSION,
         crate::durability::WORLD_ARTIFACT_VERSION,
     )
     .admit(row_version)
@@ -250,7 +250,7 @@ fn read_occurrences(
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<(), Denial> {
     let mut previous_position = 0u64;
-    for _ in 0..count(read, 105)? {
+    for _ in 0..count(read, 122)? {
         super::framing::charge(request, 1).map_err(Denial::Medium)?;
         let (position, digest) = location(read)?;
         if previous_position.checked_add(1) != Some(position) {
@@ -259,12 +259,11 @@ fn read_occurrences(
         let attempt = attempt(read, image)?;
         let owners = crate::durability::codec::owner_evidence::read(read, request)
             .map_err(Denial::Medium)?;
-        let publishing = HomeIncarnation::from_recorded(read.number().map_err(frame)?)
-            .ok_or_else(|| frame(Frame::Malformed))?;
-        if publishing > capture_incarnation {
+        let stamp = crate::durability::artifact::WorldOccurrenceStamp::read(read).map_err(frame)?;
+        if stamp.incarnation > capture_incarnation {
             return Err(Denial::FutureIncarnation);
         }
-        image.collect_occurrence(attempt, owners, publishing, position, digest, request)?;
+        image.collect_occurrence(attempt, owners, stamp, position, digest, request)?;
         previous_position = position;
     }
     Ok(())

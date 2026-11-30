@@ -4,6 +4,7 @@ use crate::durability::{
     WorldRecord, WorldRecoveredJournalState,
 };
 use crate::lifecycle::owner::RuntimeWorldOwnerRoot;
+use crate::retention::frontier_index::{PublishedFrontierRoot, PublishedFrontiers};
 use std::sync::Arc;
 use worth_execution::ExecutionOrderedMap;
 use worth_foundational::facade::{
@@ -331,7 +332,15 @@ where
         creation::retire_admissions(&mut custody, native, execution)?;
         let mut recovered_locations =
             worth_execution::ExecutionOrderedMap::<u64, (u64, [u8; 32])>::default();
-        for (_, occurrence) in recovered.occurrences.iter() {
+        let mut recovered_frontiers = PublishedFrontiers::default();
+        for (position, occurrence) in recovered.occurrences.iter() {
+            let root = PublishedFrontierRoot::new(
+                occurrence.open().commit.ordinal(),
+                Some(*occurrence.location().digest()),
+            );
+            recovered_frontiers
+                .record(*position, occurrence.stamp().observed, root)
+                .map_err(|_| Denial::JournalSourceMismatch)?;
             let attempt = occurrence.open().association.attempt().ordinal();
             let cell = WorldDurableMediumBinding::prepare_occurrence_location(attempt, execution)
                 .map_err(Denial::Medium)?;
@@ -353,6 +362,7 @@ where
             binding.retain_checkpoint_origin(origin);
         }
         binding.install_recovered_occurrence_locations(recovered_locations);
+        binding.frontiers().install_recovered(recovered_frontiers);
         binding.mark_checkpoint_origin_installed();
         Ok(())
     })();

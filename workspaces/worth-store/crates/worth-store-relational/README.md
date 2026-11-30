@@ -113,10 +113,11 @@ Schema 12 roots carry 32 anchors in a 3,760-byte payload. Schema 11 refuses with
 `UnsupportedRootSchema` before recovery effects. The offline observer reads
 schema 12 independently of the serving reader.
 
-Descriptor format 2 under `home` records the Store-issued stable namespace
-identity as the home identity, and a checked `u64` incarnation. It uses magic
-`WSRHOME1`, version `u16`, identity `[u8;16]`, incarnation `u64`, then runtime
-and profile as length-prefixed UTF-8 (`u32` lengths), and a `u16` binding count.
+Descriptor format 3 under `home` records the Store-issued stable namespace
+identity as the home identity, a checked `u64` incarnation, and the incarnation
+domain minted when the Home was created. It uses magic `WSRHOME1`, version
+`u16`, identity `[u8;16]`, incarnation `u64`, domain `[u8;32]`, then runtime and
+profile as length-prefixed UTF-8 (`u32` lengths), and a `u16` binding count.
 Tagged binding entries are `(u16 tag, u32 length, payload)`. The Home emits
 two: the application binding (tag 1) and the 16-byte build identity (tag 2).
 Unknown tags refuse. Integers are little-endian. Descriptor integrity is protected by the
@@ -127,7 +128,8 @@ service. Exhaustion refuses. `home_identity()` is unchanged across reopens;
 `incarnation()` is the durably selected serving incarnation. An interrupted
 open may have selected its advance even if it never served. Recovery decides
 that fate and the next open advances from it once. Incarnation is a lifecycle
-counter, not a commit identity; durable data remains valid across opens.
+counter, not a commit identity; durable data remains valid across opens. The
+domain is not a counter: every open keeps it, and no other Home has it.
 Prior-incarnation authority values refuse with `StaleIncarnation` at their
 receivers.
 

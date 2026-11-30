@@ -11,6 +11,7 @@ use crate::identity::{
     RuntimeWorldIdentityExhaustion, RuntimeWorldIdentityIssuer, RuntimeWorldOwnerIdentity,
 };
 use crate::recovery::RecoveryCatalog;
+use crate::retention::frontier_index::FrontierLedger;
 use crate::retention::RuntimeWorldRetentionOwner;
 
 use super::clock::RuntimeWorldClock;
@@ -96,6 +97,7 @@ where
     pub(super) clock: RuntimeWorldClock,
     pub(super) history: CompositeHistoryCatalog,
     pub(super) retention: RuntimeWorldRetentionOwner<D, I, T>,
+    pub(super) frontiers: Arc<FrontierLedger>,
     pub(super) frontier_retention:
         std::sync::OnceLock<Arc<dyn crate::retention::frontier_pin::RuntimeWorldRetentionPort>>,
     pub(super) branches: ProductBranchRegistry,
@@ -142,6 +144,11 @@ where
                 budgets.history_metadata_bytes(),
             ),
         );
+        let frontiers = match &durable {
+            Some(binding) => Arc::clone(binding.frontiers()),
+            None => history.record_frontiers(),
+        };
+        frontiers.install_clock(clock.clone());
         let retention = RuntimeWorldRetentionOwner::new(
             owner_identity,
             relational.basis_port(),
@@ -175,6 +182,7 @@ where
                 clock,
                 history,
                 retention,
+                frontiers,
                 frontier_retention: std::sync::OnceLock::new(),
                 branches,
                 custody,

@@ -9,9 +9,10 @@ use crate::contracts::lineage::data::graph::LineageNode;
 use crate::contracts::lineage::data::naming::{PersistentNameHolder, PersistentNameIdentity};
 use worth_relational_storage::internal_port::storage::substrate::owned_state::RuntimeOwnedState;
 
+mod branch_tables;
 pub mod cold_naming;
-pub mod event_page;
 mod cold_page;
+pub mod event_page;
 pub mod event_residency;
 pub mod group_history;
 pub mod group_states;
@@ -163,7 +164,7 @@ impl LineageSubsystem {
         self.state
             .read()
             .nodes
-            .last_key_value()
+            .last()
             .map(|(lineage_id, _)| lineage_id.0)
     }
 

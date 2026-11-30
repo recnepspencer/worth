@@ -1,11 +1,13 @@
 use super::WorldRelationalReleaseEvidence;
 use std::sync::Arc;
 mod creation;
+mod occurrence_stamp;
 mod owner_evidence;
 pub(crate) use creation::{
     WorldBranchCreatedRecord, WorldCreatedBranchOwnerEvidence, WorldCreationIntentRecord,
     WorldRecordedRelationalCreationPlan, WorldRelationalForkEvidence,
 };
+pub(crate) use occurrence_stamp::WorldOccurrenceStamp;
 pub(crate) use owner_evidence::{WorldOccurrenceOwnerEvidence, WorldSignalEvidence};
 
 mod record_input;
@@ -24,9 +26,7 @@ use worth_foundational::facade::{
     DurableProductReferenceGeneration, DurableProductUnpublishedOwnerEffectsIdentity,
     DurableWorldOwnerIdentity, HomeIncarnation, WorldDurableJournal,
 };
-pub const WORLD_ARTIFACT_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(7);
-pub(super) const WORLD_ARTIFACT_PREVIOUS_VERSION: BoundaryProtocolVersion =
-    BoundaryProtocolVersion::new(6);
+pub const WORLD_ARTIFACT_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(8);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct DurableWorldHead {
@@ -118,7 +118,7 @@ pub(crate) enum WorldRecord {
     Occurrence {
         open: WorldOpenAttemptRecord,
         owners: WorldOccurrenceOwnerEvidence,
-        publishing_incarnation: HomeIncarnation,
+        stamp: WorldOccurrenceStamp,
     },
     Released {
         association: CompositeAttemptAssociation,

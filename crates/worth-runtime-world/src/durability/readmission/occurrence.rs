@@ -1,5 +1,6 @@
 //! A single owner-admitted occurrence correlates meaning and its source location.
 use super::AdmittedWorldOpenAttempt;
+use crate::durability::artifact::WorldOccurrenceStamp;
 use crate::durability::{WorldOpenAttemptRecord, WorldRelationalEvidence};
 use worth_foundational::facade::{
     DurableCompositeCommitIdentity, DurableCompositePublicationAttemptIdentity,
@@ -36,7 +37,7 @@ impl AdmittedWorldOccurrenceLocation {
 pub(crate) struct AdmittedWorldOccurrence {
     open: AdmittedWorldOpenAttempt,
     owners: super::super::artifact::WorldOccurrenceOwnerEvidence,
-    publishing_incarnation: HomeIncarnation,
+    stamp: WorldOccurrenceStamp,
     location: AdmittedWorldOccurrenceLocation,
 }
 impl AdmittedWorldOccurrence {
@@ -45,7 +46,7 @@ impl AdmittedWorldOccurrence {
     pub(super) fn from_validated_source(
         open: AdmittedWorldOpenAttempt,
         owners: super::super::artifact::WorldOccurrenceOwnerEvidence,
-        publishing_incarnation: HomeIncarnation,
+        stamp: WorldOccurrenceStamp,
         position: u64,
         digest: [u8; 32],
     ) -> Self {
@@ -59,7 +60,7 @@ impl AdmittedWorldOccurrence {
         Self {
             open,
             owners,
-            publishing_incarnation,
+            stamp,
             location,
         }
     }
@@ -70,7 +71,7 @@ impl AdmittedWorldOccurrence {
         let crate::durability::WorldRecord::Occurrence {
             open: actual,
             owners,
-            publishing_incarnation,
+            stamp,
         } = committed.subject().record()
         else {
             return Err(super::WorldReadmissionDenial::OccurrenceEvidenceMismatch);
@@ -81,7 +82,7 @@ impl AdmittedWorldOccurrence {
         Ok(Self::from_validated_source(
             open.clone(),
             owners.clone(),
-            *publishing_incarnation,
+            *stamp,
             committed.position(),
             *committed.digest().bytes(),
         ))
@@ -96,7 +97,10 @@ impl AdmittedWorldOccurrence {
         &self.owners
     }
     pub(crate) fn publishing_incarnation(&self) -> HomeIncarnation {
-        self.publishing_incarnation
+        self.stamp.incarnation
+    }
+    pub(crate) fn stamp(&self) -> WorldOccurrenceStamp {
+        self.stamp
     }
     pub(crate) fn location(&self) -> &AdmittedWorldOccurrenceLocation {
         &self.location

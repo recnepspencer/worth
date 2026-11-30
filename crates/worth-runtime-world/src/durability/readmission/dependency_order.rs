@@ -84,7 +84,7 @@ impl WorldCheckpointImage {
                     self.admit_occurrence(
                         row.attempt,
                         row.owners,
-                        row.publishing_incarnation,
+                        row.stamp,
                         row.position,
                         row.digest,
                         request,

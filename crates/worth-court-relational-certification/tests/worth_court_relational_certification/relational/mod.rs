@@ -7,6 +7,7 @@ mod cold_index_refresh;
 mod commit_touch_feed;
 mod commit_touch_span;
 pub(crate) mod durable_publication;
+mod historical_fork_names;
 mod incoming_relation_aggregates;
 #[path = "leased_preparation/mod.rs"]
 pub(crate) mod leased_preparation;

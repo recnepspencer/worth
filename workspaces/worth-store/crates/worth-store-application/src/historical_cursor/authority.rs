@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
 use worth_execution::ExecutionRequest;
+use worth_foundational::facade::{HomeIncarnationDomain, HomeSeparatedIdentity};
 use worth_relational::facade::identity::{EntityId, PartitionId};
 use worth_runtime_world::facade::{
     CanonicalCursorKey, HistoricalReadDenial, RetainedBasisTokenFields,
@@ -36,6 +37,8 @@ const POS_ENC_KEY_DOMAIN: &[u8] = b"worth.store.query-cursor-pos.enc.v1";
 const POS_MAC_KEY_DOMAIN: &[u8] = b"worth.store.query-cursor-pos.mac.v1";
 const POS_TAG_DOMAIN: &[u8] = b"worth.store.query-cursor-pos.aead.v1";
 const POS_NONCE_DOMAIN: &[u8] = b"worth.store.query-cursor-pos.nonce.v1";
+
+const HOME_DOMAIN_KEY_DOMAIN: &[u8] = b"worth.store.historical-cursor.home-domain.v1";
 
 static POS_NONCE_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -59,6 +62,13 @@ impl HistoricalCursorAuthority {
     /// Crate-private constructor bound directly to a Home's persisted MAC key.
     pub(super) const fn from_home_key(mac_key: [u8; 32]) -> Self {
         Self { mac_key }
+    }
+
+    /// This Home's authority over a key its forks copy: each Home and fork seals
+    /// under its own domain, so one never admits the other's tokens.
+    pub(super) fn in_domain(mac_key: [u8; 32], domain: HomeIncarnationDomain) -> Self {
+        let custody = domain.separate(HomeSeparatedIdentity::Custody, b"historical-cursor");
+        Self::from_home_key(hmac_sha256(&mac_key, HOME_DOMAIN_KEY_DOMAIN, &custody))
     }
 
     /// Encrypts and authenticates a fixed-size `(ordinal, root)` query cursor

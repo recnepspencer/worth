@@ -56,8 +56,28 @@ fn sample_token(authority: &HistoricalCursorAuthority) -> RetainedBasisToken {
 
 #[test]
 fn token_wire_codec_round_trips_and_enforces_home_mac_and_size_bounds() {
-    let auth = HistoricalCursorAuthority::from_home_key([0x42; 32]);
-    let foreign_auth = HistoricalCursorAuthority::from_home_key([0x99; 32]);
+    use worth_foundational::facade::{
+        DurableCompositeCommitIdentity, DurableWorldOwnerIdentity, HomeIncarnationDomain,
+        WorldOwnerSlotIdentity,
+    };
+
+    let key = [0x42; 32];
+    let home = HomeIncarnationDomain::from_entropy([1; 32]).unwrap();
+    let foreign_home = HomeIncarnationDomain::from_entropy([2; 32]).unwrap();
+    let auth = HistoricalCursorAuthority::in_domain(key, home);
+    let foreign_auth = HistoricalCursorAuthority::in_domain(key, foreign_home);
+    let foreign_key = HistoricalCursorAuthority::in_domain([0x99; 32], home);
+    let occurrence = DurableCompositeCommitIdentity::from_recorded(
+        DurableWorldOwnerIdentity::from_recorded(
+            HomeIdentity::from_observed_bytes([0x11; 16]).unwrap(),
+            WorldOwnerSlotIdentity::from_recorded(0),
+        ),
+        19,
+    );
+    assert_ne!(
+        crate::world_section::blind_occurrence(&key, home, occurrence),
+        crate::world_section::blind_occurrence(&key, foreign_home, occurrence)
+    );
     let token = sample_token(&auth);
     let wire = token.encode_wire();
     assert!(wire.starts_with(RETAINED_BASIS_TOKEN_PREFIX));
@@ -67,8 +87,12 @@ fn token_wire_codec_round_trips_and_enforces_home_mac_and_size_bounds() {
     assert!(auth.verify_token(&decoded));
     assert!(
         !foreign_auth.verify_token(&decoded),
-        "token minted by one Home must fail MAC verification on another Home"
+        "token minted by one Home must fail verification in a different domain with the same key"
     );
+    assert!(!foreign_key.verify_token(&decoded));
+    let foreign_token = sample_token(&foreign_auth);
+    assert!(foreign_auth.verify_token(&foreign_token));
+    assert!(!auth.verify_token(&foreign_token));
 
     assert_eq!(
         RetainedBasisToken::decode_wire(&format!("whc2_{}", &wire[5..])),

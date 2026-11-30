@@ -11,7 +11,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, RwLock};
 
 use worth_execution::ExecutionRequest;
-use worth_foundational::facade::{HomeIdentity, HomeIncarnation};
+use worth_foundational::facade::{HomeIdentity, HomeIncarnation, HomeIncarnationDomain};
 use worth_relational::facade::config::ResidencyBudget;
 use worth_relational::facade::history::CommitId;
 use worth_runtime_world::facade::{
@@ -70,6 +70,7 @@ impl DurableHistoricalBasisStore {
         serving: Arc<ServingPhysicalRuntime>,
         home_identity: HomeIdentity,
         home_incarnation: HomeIncarnation,
+        domain: HomeIncarnationDomain,
         budget: ResidencyBudget,
     ) -> Result<Self, HistoricalReadDenial> {
         let records = serving.anchored_records().map_err(|_| corrupt())?;
@@ -89,7 +90,7 @@ impl DurableHistoricalBasisStore {
             }
         };
 
-        let authority = HistoricalCursorAuthority::from_home_key(catalog.mac_key);
+        let authority = HistoricalCursorAuthority::in_domain(catalog.mac_key, domain);
         let retained_branches = RetainedBranchIndex::from_catalog(&catalog);
         let mut durable_state = DurableCatalogState {
             anchor_generation,

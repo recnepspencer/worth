@@ -8,6 +8,7 @@ use journey::*;
 mod authored_retirement;
 mod durable_cancellation;
 mod mixed_definition;
+mod publication_time;
 mod recovered_owners;
 mod transport;
 mod unclean_native;
@@ -49,7 +50,7 @@ fn occurrence_owner_set_must_match_its_original_open_intent() {
         bytes[offset] = 1;
         bytes.truncate(offset + 1);
         bytes.extend_from_slice(&[1u8; 48]);
-        bytes.extend_from_slice(&1u64.to_le_bytes());
+        bytes.extend_from_slice(&publishing_stamp());
         let length = bytes.len() - 52;
         bytes[12..20].copy_from_slice(&(length as u64).to_le_bytes());
         rehash(bytes)
@@ -93,7 +94,7 @@ fn signal_occurrence_description_refuses_a_foreign_home_before_graph_admission()
                 - foreign.len(),
             0,
         );
-        bytes.extend_from_slice(&1u64.to_le_bytes());
+        bytes.extend_from_slice(&publishing_stamp());
         let length = bytes.len() - 52;
         bytes[12..20].copy_from_slice(&(length as u64).to_le_bytes());
         rehash(bytes);

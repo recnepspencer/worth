@@ -1,15 +1,15 @@
-//! The landed WSRHOME1 version-2 envelope, with its application binding tag.
+//! The WSRHOME1 version-3 envelope, with its application binding tag.
 use super::{ApplicationHomeDescriptorDenial as Denial, HomeDescriptor};
 #[cfg(test)]
 mod tests;
 
 const MAGIC: &[u8; 8] = b"WSRHOME1";
-const VERSION: u16 = 2;
+const VERSION: u16 = 3;
 const APPLICATION_BINDING: u16 = 1;
 const BUILD_BINDING: u16 = 2;
 
 pub(super) fn size(runtime: &str, profile: &str, binding: usize) -> Option<usize> {
-    72_usize
+    104_usize
         .checked_add(runtime.len())?
         .checked_add(profile.len())?
         .checked_add(binding)
@@ -26,6 +26,7 @@ pub(super) fn emit(
     bytes.extend_from_slice(&VERSION.to_le_bytes());
     bytes.extend_from_slice(&descriptor.identity.bytes());
     bytes.extend_from_slice(&descriptor.incarnation.get().to_le_bytes());
+    bytes.extend_from_slice(&descriptor.domain.bytes());
     text(runtime, bytes);
     text(profile, bytes);
     bytes.extend_from_slice(&2_u16.to_le_bytes());
@@ -44,10 +45,10 @@ fn text(text: &str, bytes: &mut Vec<u8>) {
 
 #[derive(Debug)]
 pub(super) enum DescriptorBindingAdmission<'record> {
-    Exact(worth_foundational::facade::HomeIncarnation),
+    Exact(RecordedHomeIncarnation),
     TransitionRequired {
         recorded: &'record [u8],
-        incarnation: worth_foundational::facade::HomeIncarnation,
+        incarnation: RecordedHomeIncarnation,
     },
 }
 
@@ -68,8 +69,15 @@ pub(super) fn admit_record<'record>(
     Ok(DescriptorBindingAdmission::Exact(recorded.incarnation))
 }
 
-pub(super) struct RecordedHomeDescriptor<'record> {
+/// The last recorded reopening, and the domain every reopening keeps.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct RecordedHomeIncarnation {
     pub(super) incarnation: worth_foundational::facade::HomeIncarnation,
+    pub(super) domain: worth_foundational::facade::HomeIncarnationDomain,
+}
+
+pub(super) struct RecordedHomeDescriptor<'record> {
+    pub(super) incarnation: RecordedHomeIncarnation,
     pub(super) binding: &'record [u8],
 }
 
@@ -94,6 +102,9 @@ pub(super) fn read_record<'record>(
         u64::from_le_bytes(*incarnation),
     )
     .ok_or(Denial::Malformed)?;
+    let (domain, rest) = rest.split_first_chunk::<32>().ok_or(Denial::Malformed)?;
+    let domain = worth_foundational::facade::HomeIncarnationDomain::from_entropy(*domain)
+        .ok_or(Denial::Malformed)?;
     let (found_runtime, rest) = take_text(rest)?;
     let (found_profile, rest) = take_text(rest)?;
     let (count, mut rest) = rest.split_first_chunk::<2>().ok_or(Denial::Malformed)?;
@@ -125,7 +136,10 @@ pub(super) fn read_record<'record>(
         return Err(Denial::BindingMismatch);
     }
     Ok(RecordedHomeDescriptor {
-        incarnation,
+        incarnation: RecordedHomeIncarnation {
+            incarnation,
+            domain,
+        },
         binding: application,
     })
 }

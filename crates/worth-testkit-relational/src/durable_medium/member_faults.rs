@@ -1,6 +1,6 @@
 //! Fault the actual held selected-read port without replacing its snapshot or issuer.
 use super::{OwnedNativeReadSnapshot, TestDurableMedium};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use worth_execution::{ExecutionImmutableBytes, ExecutionRequest, ExecutionRequestArrayBuilder};
 use worth_relational::facade::durability::{
     RelationalDurableMemberLocator as Locator, RelationalDurableOwnedReadRefusal as Refusal,
@@ -16,6 +16,7 @@ enum MemberFault {
 pub(super) struct MemberFaultState {
     faults: BTreeMap<Locator, MemberFault>,
     last: Option<Locator>,
+    read: BTreeSet<Locator>,
 }
 impl TestDurableMedium {
     pub fn refuse_member_read_for_test(&self, member: Locator, cause: Cause) {
@@ -39,6 +40,13 @@ impl TestDurableMedium {
     pub fn last_member_fault_for_test(&self) -> Option<Locator> {
         self.member_faults.lock().unwrap().last
     }
+    /// Every member asked of this medium so far, by either read path.
+    pub fn members_read(&self) -> BTreeSet<Locator> {
+        self.member_faults.lock().unwrap().read.clone()
+    }
+    pub(super) fn record_member_read(&self, member: Locator) {
+        self.member_faults.lock().unwrap().read.insert(member);
+    }
     pub(super) fn read_original_member(
         &self,
         request: &ExecutionRequest<'_, '_>,
@@ -46,6 +54,7 @@ impl TestDurableMedium {
         member: Locator,
         limit: u64,
     ) -> Result<ExecutionImmutableBytes, Refusal> {
+        self.record_member_read(member);
         request
             .check_live()
             .map_err(|cause| Refusal::Request(cause.into()))?;

@@ -58,7 +58,10 @@ fn occurrence_name_loans_restore_the_same_prepaid_open_when_filling_unwinds() {
                     digest: [5; 32],
                 },
             ),
-            HomeIncarnation::initial(),
+            super::super::artifact::WorldOccurrenceStamp {
+                incarnation: HomeIncarnation::initial(),
+                observed: None,
+            },
         );
         assert!(matches!(loan.record(), WorldRecord::Occurrence { .. }));
         panic!("exercise actual loan unwinding without a Native or journal effect");

@@ -11,7 +11,7 @@ pub(in crate::durability) mod occurrence_backing;
 pub(in crate::durability) mod owner_evidence;
 pub(in crate::durability) mod owner_value;
 mod planned_leg;
-use super::artifact::{WORLD_ARTIFACT_PREVIOUS_VERSION, WORLD_ARTIFACT_VERSION};
+use super::artifact::WORLD_ARTIFACT_VERSION;
 use super::{WorldDurableFrameDenial as Denial, WorldDurableMediumDenial, WorldRecord};
 use fields::*;
 pub(super) use fields::{association as write_association, Read};
@@ -28,12 +28,7 @@ const BRANCH_ARCHIVED_TAG: u8 = 14;
 const fn spec(magic: &[u8; 8]) -> FramedEnvelopeSpec {
     FramedEnvelopeSpec {
         magic: *magic,
-        supported_versions: const {
-            &[
-                WORLD_ARTIFACT_PREVIOUS_VERSION.get(),
-                WORLD_ARTIFACT_VERSION.get(),
-            ]
-        },
+        supported_versions: const { &[WORLD_ARTIFACT_VERSION.get()] },
         max_payload_bytes: (MAXIMUM - FRAMED_ENVELOPE_HEADER_BYTES) as u64,
     }
 }
@@ -159,12 +154,11 @@ fn decode_record(
         4 => {
             let open = read.open()?;
             let owners = owner_evidence::read(&mut read, execution)?;
-            let publishing_incarnation =
-                HomeIncarnation::from_recorded(read.number()?).ok_or(Denial::Malformed)?;
+            let stamp = super::artifact::WorldOccurrenceStamp::read(&mut read)?;
             WorldRecord::Occurrence {
                 open,
                 owners,
-                publishing_incarnation,
+                stamp,
             }
         }
         5 | 6 => {
@@ -287,12 +281,12 @@ pub(in crate::durability) fn write_record(
         WorldRecord::Occurrence {
             open: value,
             owners,
-            publishing_incarnation,
+            stamp,
         } => {
             out(&[4])?;
             open(out, value)?;
             owner_evidence::write(out, owners)?;
-            number(out, publishing_incarnation.get())
+            stamp.write(out)
         }
         WorldRecord::Released {
             association: value,

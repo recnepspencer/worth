@@ -19,6 +19,7 @@ use crate::contracts::lineage::data::naming::{
 };
 use crate::contracts::storage::data::storage_unavailable::RelationalStorageUnavailableCause as Cause;
 use crate::lineage::naming_pages::codec::{read_serde, write_serde, NamingCodec, Reader, Writer};
+use crate::lineage::tiered::commitless_rows;
 
 /// The `GROUP_LIVE` header row's format: name parts and role counts only.
 const GROUP_HEADER_FORMAT: u8 = 3;
@@ -67,6 +68,9 @@ fn read_role(input: &mut Reader<'_>) -> Result<Role, Cause> {
         _ => Err(Cause::Damaged),
     }
 }
+
+// A scheme's tables hold its current groups only: no row carries commits.
+commitless_rows!(AggregateGroupHeader, NativeMemberKey, GroupOwnerRow);
 
 impl NamingCodec for MemberName {
     fn write(&self, out: &mut Writer) {

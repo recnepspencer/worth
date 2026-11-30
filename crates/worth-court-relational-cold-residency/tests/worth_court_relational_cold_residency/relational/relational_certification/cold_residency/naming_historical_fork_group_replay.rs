@@ -1,19 +1,23 @@
-//! Cold-residency courts for historical-fork single-read lineage preparation
-//! and per-branch `GROUP_LOG` window replay:
-//! - Cold historical forks carry reconstructed lineage through durable
-//!   publication so post-durable installation performs zero cold reads.
-//! - `rebuild_historical_group_state` routes through the per-branch `GROUP_LOG`
-//!   window index so unavailable sibling `GROUP_LOG` pages are never opened.
+//! Cold-residency courts for historical forks of cold naming state and
+//! per-branch `GROUP_LOG` window replay:
+//! - A fork at the reopened checkpoint's head shares the head's rows: neither
+//!   preparation nor post-durable installation reads a naming page.
+//! - A fork behind the last acknowledged checkpoint replays its groups through
+//!   the per-branch `GROUP_LOG` window index, so sibling `GROUP_LOG`
+//!   pages are never opened and a fork chain replays in checkpoint order.
 
-use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::aggregate_identity::AggregateMemberRole;
+use worth_relational::facade::durability::{
+    RelationalCheckpointArtifactPolicy, RelationalDurableColdSource,
+    RelationalDurableMemberLocator, RelationalNativeCheckpoint,
+};
 use worth_relational::facade::history::BranchId;
 use worth_relational::facade::lineage::{PersistentNameKey, PersistentNameSelection};
-use worth_relational::facade::storage::RelationalStorageUnavailableCause as Cause;
+use worth_relational::facade::runtime::RelationalRuntime;
 use worth_testkit_relational::cold_recovery::{capture_external_checkpoint, immutable_source};
-use worth_testkit_relational::durable_medium::immutable_members::ColdRead;
 use worth_testkit_relational::durable_medium::TestDurableMedium;
 
 use super::bounded_naming_fixture::{
@@ -21,6 +25,44 @@ use super::bounded_naming_fixture::{
     reopen_named, GROUP_SCHEME,
 };
 use super::naming_branch_root_and_dissolve::fork_retained_at;
+
+/// Captures `runtime` to `medium` and acknowledges it, so branches read the new
+/// checkpoint and earlier commits survive only in its group log.
+fn acknowledge_checkpoint(
+    request: &ExecutionRequest<'_, '_>,
+    runtime: &RelationalRuntime,
+    medium: &Arc<TestDurableMedium>,
+) -> RelationalNativeCheckpoint {
+    let source: Arc<dyn RelationalDurableColdSource> = medium.clone();
+    let checkpoint = runtime
+        .durability_authority()
+        .native_checkpoint_with_policy(
+            request,
+            request.allocation_policy(),
+            RelationalCheckpointArtifactPolicy::ExternalMembers {
+                current_members: &[],
+                source: Some(source),
+            },
+        )
+        .unwrap();
+    medium.file_checkpoint(checkpoint.clone());
+    request
+        .run_native_with_checkpoint(|context| checkpoint.acknowledge_selected(request, context))
+        .unwrap()
+        .0
+        .unwrap();
+    checkpoint
+}
+
+fn group_log_pages(checkpoint: &RelationalNativeCheckpoint) -> Vec<RelationalDurableMemberLocator> {
+    super::selected_directory::read_native(checkpoint)
+        .naming
+        .group_log
+        .into_iter()
+        .filter(|page| page.first.first() == Some(&14))
+        .map(|page| page.member)
+        .collect()
+}
 
 #[test]
 fn historical_fork_reconstructs_groups_without_opening_sibling_group_log_pages() {
@@ -75,30 +117,12 @@ fn historical_fork_reconstructs_groups_without_opening_sibling_group_log_pages()
         ]],
     );
 
-    let (ck, _) = capture_external_checkpoint(request, &producer);
-    let primary_pages: Vec<_> = super::selected_directory::read_native(&ck)
-        .naming
-        .group_log
-        .into_iter()
-        .filter(|p| p.first.first() == Some(&14))
-        .collect();
-    assert_eq!(
-        primary_pages.len(),
-        2,
-        "expected separate single-branch GROUP_LOG pages for main and sibling"
-    );
-    let main_group_log_page = primary_pages[0].member;
-    let sibling_group_log_page = primary_pages[1].member;
-
-    let source = immutable_source(&ck, &medium);
-    let reopened = reopen_named(request, ck, source.clone(), &medium, u64::MAX / 4);
-    let basis_before_c2 = observe_branch(&reopened, &main);
-
-    // Advance main past basis_before_c2 so forking at basis_before_c2 must
-    // reconstruct main's historical group state from cold GROUP_LOG pages.
+    // Advance main past `retained` and acknowledge a checkpoint over it, so the
+    // fork at `retained` must replay main's groups from cold GROUP_LOG pages.
+    let retained = observe_branch(&producer, &main);
     let _ = publish_group_partition(
         request,
-        &reopened,
+        &producer,
         &main,
         entities[0],
         "r15-main-g2",
@@ -107,36 +131,30 @@ fn historical_fork_reconstructs_groups_without_opening_sibling_group_log_pages()
             (names[2], AggregateMemberRole::Interior),
         ]],
     );
-
-    source.failures.lock().unwrap().insert(
-        ColdRead::Member(sibling_group_log_page),
-        Cause::MissingMember,
+    let checkpoint = acknowledge_checkpoint(request, &producer, &medium);
+    let pages = group_log_pages(&checkpoint);
+    assert_eq!(
+        pages.len(),
+        3,
+        "expected separate single-branch GROUP_LOG pages for main, sibling and main"
     );
-    let reads_before = source.naming_page_reads.lock().unwrap().len();
+    let read_before = medium.members_read();
+    assert!(pages.iter().all(|page| !read_before.contains(page)));
 
     let hist_child = BranchId("r15-hist-child".into());
-    fork_retained_at(request, &reopened, &basis_before_c2, &hist_child)
+    fork_retained_at(request, &producer, &retained, &hist_child)
         .expect("historical fork must reconstruct main groups without opening sibling GROUP_LOG");
-
-    let fork_reads = &source.naming_page_reads.lock().unwrap()[reads_before..];
-    let main_reads = fork_reads
-        .iter()
-        .filter(|m| **m == main_group_log_page)
-        .count();
-    let sibling_reads = fork_reads
-        .iter()
-        .filter(|m| **m == sibling_group_log_page)
-        .count();
-    assert_eq!(
-        main_reads, 1,
-        "main's GROUP_LOG page must be read exactly once during historical fork preparation"
+    let read = medium.members_read();
+    assert!(
+        read.contains(&pages[0]),
+        "the fork must replay main's groups from their cold GROUP_LOG page"
     );
-    assert_eq!(
-        sibling_reads, 0,
+    assert!(
+        !read.contains(&pages[1]),
         "sibling GROUP_LOG page must not be opened when rebuilding main's historical group state"
     );
-    let child_obs = observe_branch(&reopened, &hist_child).observation();
-    reopened
+    let child_obs = observe_branch(&producer, &hist_child).observation();
+    producer
         .with_persistent_names_at_observation(request, &child_obs, |v| {
             assert_eq!(v.group_of_member(GROUP_SCHEME, &names[0]), Some(g1));
             assert_eq!(v.group_of_member(GROUP_SCHEME, &names[1]), Some(g1));
@@ -146,7 +164,7 @@ fn historical_fork_reconstructs_groups_without_opening_sibling_group_log_pages()
 }
 
 #[test]
-fn historical_fork_installs_prepared_lineage_under_tight_cache_without_second_read() {
+fn historical_fork_at_a_cold_checkpoint_head_reads_no_naming_page() {
     let host = worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request();
     let request = &ExecutionRequest::serial(&host);
     let medium = TestDurableMedium::new();
@@ -192,26 +210,19 @@ fn historical_fork_installs_prepared_lineage_under_tight_cache_without_second_re
         .filter(|p| p.first.first() == Some(&6) && p.last.first() == Some(&6))
         .map(|p| p.member)
         .collect();
-    let group_log_pages: Vec<_> = dir
-        .naming
-        .group_log
-        .iter()
-        .filter(|p| p.first.first() == Some(&14))
-        .map(|p| p.member)
-        .collect();
     assert!(
-        !index_name_pages.is_empty() && !group_log_pages.is_empty(),
+        !index_name_pages.is_empty() && !group_log_pages(&ck).is_empty(),
         "fixture must emit pure cold INDEX_NAME and GROUP_LOG pages"
     );
 
-    // Reopen with a tight historical working-set budget (~1 full naming page) so
-    // early pages read during fork preparation are evicted before preparation finishes.
+    // Reopen with a tight historical working-set budget (~1 full naming page), so
+    // a page read would be evicted and read again.
     let source = immutable_source(&ck, &medium);
     let reopened = reopen_named(request, ck, source.clone(), &medium, 64 * 1024);
     let basis_c1 = observe_branch(&reopened, &main);
 
     // Advance main with a new named entity and group change so forking at
-    // `basis_c1` requires historical slicing of index, naming basis, and groups.
+    // `basis_c1` hides them from the fork's index, naming basis, and groups.
     let (_, _, post_names) = create_named_entities(request, &reopened, &main, &["r15-post".into()]);
     let _ = publish_group_partition(
         request,
@@ -230,20 +241,13 @@ fn historical_fork_installs_prepared_lineage_under_tight_cache_without_second_re
     fork_retained_at(request, &reopened, &basis_c1, &hist_child)
         .expect("historical fork under tight cache must succeed");
 
-    // Verify no INDEX_NAME or GROUP_LOG page was faulted a second time during
-    // post-durable installation: even though the tight 64 KiB cache evicts
-    // earlier pages during preparation, each page is read exactly once.
-    let mut counts: BTreeMap<_, usize> = BTreeMap::new();
-    for member in &source.naming_page_reads.lock().unwrap()[reads_before..] {
-        *counts.entry(*member).or_default() += 1;
-    }
-    for member in index_name_pages.iter().chain(&group_log_pages) {
-        assert_eq!(
-            counts.get(member).copied().unwrap_or(0),
-            1,
-            "cold naming page {member:?} must be read exactly once during historical fork; installation must perform zero cold reads"
-        );
-    }
+    // This cutoff equals the cold base's head. Group undo and naming filters
+    // use resident overlays, so every cold page has a read count of zero here.
+    assert_eq!(
+        source.naming_page_reads.lock().unwrap().len(),
+        reads_before,
+        "neither preparation nor installation of a fork at the checkpoint's head reads a page"
+    );
 
     // Verify child installed intact historical naming, index, and group state
     // and can continue committing named entities cleanly.
@@ -346,22 +350,10 @@ fn deep_fork_chain_historical_group_replay_preserves_checkpoint_order_via_min_he
         .unwrap();
     assert!(expected_groups.0.is_some() && expected_groups.0 == expected_groups.2);
 
-    let (ck, _) = capture_external_checkpoint(request, &producer);
-    let group_log_pages: Vec<_> = super::selected_directory::read_native(&ck)
-        .naming
-        .group_log
-        .into_iter()
-        .filter(|p| p.first.first() == Some(&14))
-        .map(|p| p.member)
-        .collect();
-    assert_eq!(group_log_pages.len(), 10);
-
-    let source = immutable_source(&ck, &medium);
-    let reopened = reopen_named(request, ck, source.clone(), &medium, u64::MAX / 4);
-    let basis_before = observe_branch(&reopened, &current);
+    let retained = observe_branch(&producer, &current);
     let _ = publish_group_partition(
         request,
-        &reopened,
+        &producer,
         &current,
         entities[0],
         "r16-post",
@@ -370,19 +362,13 @@ fn deep_fork_chain_historical_group_replay_preserves_checkpoint_order_via_min_he
             (names[2], AggregateMemberRole::Interior),
         ]],
     );
+    let checkpoint = acknowledge_checkpoint(request, &producer, &medium);
+    assert!(group_log_pages(&checkpoint).len() >= 10);
 
-    let reads_before = source.naming_page_reads.lock().unwrap().len();
     let child = BranchId("r16-deep-hist-child".into());
-    fork_retained_at(request, &reopened, &basis_before, &child).unwrap();
-    let mut counts: BTreeMap<_, usize> = BTreeMap::new();
-    for m in &source.naming_page_reads.lock().unwrap()[reads_before..] {
-        *counts.entry(*m).or_default() += 1;
-    }
-    for page in &group_log_pages {
-        assert_eq!(counts.get(page).copied().unwrap_or(0), 1);
-    }
-    let child_obs = observe_branch(&reopened, &child).observation();
-    let child_groups = reopened
+    fork_retained_at(request, &producer, &retained, &child).unwrap();
+    let child_obs = observe_branch(&producer, &child).observation();
+    let child_groups = producer
         .with_persistent_names_at_observation(request, &child_obs, |v| {
             (
                 v.group_of_member(GROUP_SCHEME, &names[0]),

@@ -28,6 +28,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::budget::RuntimeWorldBudgetLimit;
 use crate::identity::{CompositeCommitIdentity, RuntimeWorldOwnerIdentity};
+use crate::retention::frontier_index::FrontierLedger;
 
 #[cfg(test)]
 use super::reclamation::{
@@ -124,6 +125,16 @@ pub(super) struct CompositeHistoryCatalogState {
 }
 
 impl CompositeHistoryCatalog {
+    /// The publication index this catalog's own commits append to. A durable
+    /// World's medium appends instead, in journal order.
+    pub(crate) fn record_frontiers(&self) -> Arc<FrontierLedger> {
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.publication_revision.record_frontiers()
+    }
+
     pub(crate) fn new(
         owner: RuntimeWorldOwnerIdentity,
         contract: RuntimeWorldHistoryCatalogContract,

@@ -141,6 +141,7 @@ mod naming_fork_delta_retired_chronology;
 mod naming_fork_delta_retired_provenance;
 mod naming_fork_delta_retired_rep_selection;
 mod naming_group_scheme_isolation;
+mod naming_hidden_bindings;
 mod naming_historical_fork_group_replay;
 mod naming_historical_fork_integrity;
 mod working_set_eviction;

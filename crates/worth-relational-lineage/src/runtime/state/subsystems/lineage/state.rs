@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::contracts::history::data::coordinates::{BranchId, CommitId};
@@ -6,7 +6,7 @@ use crate::contracts::identity::data::primitives::LineageId;
 use crate::contracts::identity::data::record_ids::{EntityId, RelationId};
 use crate::contracts::lineage::data::events::LineageEventRecord;
 use crate::contracts::lineage::data::graph::LineageNode;
-use crate::lineage::tiered::ColdNamingSource;
+use crate::lineage::tiered::{ColdNamingSource, CowMap};
 
 use super::name_indexes::BranchNameIndexes;
 use super::recovery_token::FullLineageRecoveryToken;
@@ -20,23 +20,24 @@ crate::lineage::clone_fences::assert_not_clone!(super::group_states::BranchGroup
 #[derive(Debug)]
 pub struct LineageState {
     pub(super) state_id: super::recovery_token::LineageStateId,
-    pub nodes: BTreeMap<crate::contracts::identity::data::primitives::LineageId, LineageNode>,
-    pub(super) relation_lineages: BTreeMap<RelationId, LineageId>,
-    pub(super) relation_lineage_holders: BTreeMap<LineageId, RelationId>,
-    pub(super) branch_forks: BTreeMap<BranchId, (BranchId, CommitId)>,
-    pub(super) fork_children: BTreeMap<BranchId, BTreeMap<CommitId, BTreeSet<BranchId>>>,
+    pub(super) nodes: CowMap<LineageId, LineageNode>,
+    pub(super) relation_lineages: CowMap<RelationId, LineageId>,
+    pub(super) relation_lineage_holders: CowMap<LineageId, RelationId>,
+    pub(super) branch_forks: CowMap<BranchId, (BranchId, CommitId)>,
+    pub(super) fork_children: CowMap<BranchId, CowMap<CommitId, BTreeSet<BranchId>>>,
     pub(super) name_indexes: BranchNameIndexes,
     pub(super) naming_rebuilt_event_frontier: Option<u64>,
-    pub(super) published_events: Vec<PublishedLineageEvent>,
-    pub(super) published_event_positions: BTreeMap<u64, usize>,
-    pub(super) event_commits_by_branch: BTreeMap<BranchId, BTreeSet<CommitId>>,
-    pub(super) published_group_lineage: Vec<super::group_states::PublishedGroupLineage>,
+    pub(super) published_events: im::Vector<PublishedLineageEvent>,
+    pub(super) published_event_positions: CowMap<u64, usize>,
+    pub(super) published_group_lineage: im::Vector<super::group_states::PublishedGroupLineage>,
     pub(super) group_states: super::group_states::BranchGroupStates,
     pub(super) cold_naming: Option<Arc<dyn ColdNamingSource>>,
-    pub(super) branch_generations: BTreeMap<BranchId, u64>,
+    /// Moves whenever a checkpoint becomes the branches' cold base.
+    pub(super) cold_base_moves: u64,
+    pub(super) branch_generations: CowMap<BranchId, u64>,
     pub(super) next_generation: u64,
     pub(super) full_history: Option<FullLineageRecoveryToken>,
-    resolution_indexes: LineageResolutionIndexes,
+    pub(super) resolution_indexes: LineageResolutionIndexes,
     pub(crate) identity_allocator: super::LineageIdentityAllocator,
 }
 
@@ -55,20 +56,20 @@ impl LineageState {
         let state_id = super::recovery_token::next_state_id();
         Self {
             state_id,
-            nodes: BTreeMap::new(),
-            relation_lineages: BTreeMap::new(),
-            relation_lineage_holders: BTreeMap::new(),
-            branch_forks: BTreeMap::new(),
-            fork_children: BTreeMap::new(),
+            nodes: CowMap::new(),
+            relation_lineages: CowMap::new(),
+            relation_lineage_holders: CowMap::new(),
+            branch_forks: CowMap::new(),
+            fork_children: CowMap::new(),
             name_indexes: BranchNameIndexes::default(),
             naming_rebuilt_event_frontier: None,
-            published_events: Vec::new(),
-            published_event_positions: BTreeMap::new(),
-            event_commits_by_branch: BTreeMap::new(),
-            published_group_lineage: Vec::new(),
+            published_events: im::Vector::new(),
+            published_event_positions: CowMap::new(),
+            published_group_lineage: im::Vector::new(),
             group_states: Default::default(),
             cold_naming: None,
-            branch_generations: BTreeMap::new(),
+            cold_base_moves: 0,
+            branch_generations: CowMap::new(),
             next_generation: 1,
             full_history: Some(FullLineageRecoveryToken::fresh(state_id)),
             resolution_indexes: LineageResolutionIndexes::default(),
@@ -94,22 +95,20 @@ impl LineageState {
         let event_position = self.published_events.len();
         assert!(
             /* Proof: Live installation takes ValidatedLineageEventBatch after validate_reserved_lineage_events checks the exact batch from the unique owner allocator. install_recovered_event_batch rejects existing and non-increasing ids first; admit_readmitted_events skips ids already installed under the same exclusive state borrow. */
-            self.published_event_positions
-                .insert(event.event_id(), event_position)
-                .is_none(),
+            !self
+                .published_event_positions
+                .contains_key(&event.event_id()),
             "validated lineage event id must remain unique until installation"
         );
+        self.published_event_positions
+            .insert(event.event_id(), event_position);
         if let Some(relation_id) = event.relation_id()
             && let Some(&lineage_id) = event.targets().first()
         {
             self.record_relation_lineage(relation_id, lineage_id);
         }
         self.resolution_indexes.append_event(event_position, &event);
-        self.event_commits_by_branch
-            .entry(event.branch_id().clone())
-            .or_default()
-            .insert(publication_commit_id);
-        self.published_events.push(PublishedLineageEvent {
+        self.published_events.push_back(PublishedLineageEvent {
             event,
             publication_commit_id,
         });
@@ -178,8 +177,7 @@ impl LineageState {
     ) -> impl Iterator<Item = &LineageEventRecord> + use<'_> {
         self.resolution_indexes
             .branch_event_positions(branch_id)
-            .iter()
-            .map(|position| self.published_events[*position].event.as_ref())
+            .map(|position| self.published_events[position].event.as_ref())
     }
 
     pub(crate) fn branch_event_positions_for_sources(
@@ -189,6 +187,14 @@ impl LineageState {
     ) -> BTreeSet<usize> {
         self.resolution_indexes
             .branch_event_positions_for_sources(branch_id, lineage_ids)
+    }
+
+    /// Replaces every published node with a restored checkpoint's.
+    pub fn replace_nodes(&mut self, nodes: impl IntoIterator<Item = LineageNode>) {
+        self.nodes = nodes
+            .into_iter()
+            .map(|node| (node.lineage_id(), node))
+            .collect();
     }
 
     pub(crate) fn record_node(&mut self, node: LineageNode) {
@@ -282,13 +288,6 @@ impl LineageState {
             .enumerate()
             .map(|(position, published)| (published.event.event_id(), position))
             .collect();
-        self.event_commits_by_branch.clear();
-        for published in &self.published_events {
-            self.event_commits_by_branch
-                .entry(published.event.branch_id().clone())
-                .or_default()
-                .insert(published.publication_commit_id);
-        }
         let nodes = self.nodes.values();
         let events = self.published_events.iter().map(|p| p.event.as_ref());
         self.resolution_indexes.rebuild(lane, nodes, events);
@@ -322,7 +321,6 @@ impl LineageState {
         &mut self,
     ) -> impl Iterator<Item = (LineageEventRecord, CommitId)> + use<> {
         self.published_event_positions.clear();
-        self.event_commits_by_branch.clear();
         self.name_indexes.clear();
         std::mem::take(&mut self.published_events)
             .into_iter()

@@ -11,11 +11,11 @@ pub(crate) use checkpoint::WorldCheckpointImage;
 #[cfg(test)]
 pub(crate) use checkpoint::WorldCheckpointOrigin;
 pub use checkpoint::{
-    PreparedWorldCheckpoint, WorldCheckpointJournalRecord, WorldCheckpointOriginRetirement,
-    WorldCheckpointOriginRetirementDenial, WorldCheckpointPort, WorldCheckpointReadSource,
-    WorldCheckpointReadView, WorldCheckpointSelection, WorldCheckpointSubject,
-    WorldOriginalObservation, WorldOriginalObservationDenial, WorldOriginalStateObservation,
-    WorldCheckpointBranchStatus, WorldProgramActivationHistory,
+    PreparedWorldCheckpoint, WorldCheckpointBranchStatus, WorldCheckpointJournalRecord,
+    WorldCheckpointOriginRetirement, WorldCheckpointOriginRetirementDenial, WorldCheckpointPort,
+    WorldCheckpointReadSource, WorldCheckpointReadView, WorldCheckpointSelection,
+    WorldCheckpointSubject, WorldOriginalObservation, WorldOriginalObservationDenial,
+    WorldOriginalStateObservation, WorldProgramActivationHistory,
 };
 pub(crate) use codec::{decode as decode_record, DecodedWorldRecord};
 mod prepared_home_source;
@@ -70,4 +70,6 @@ pub(crate) use readmission::WorldRecoveredJournalState;
 pub(crate) use release_evidence::WorldRelationalReleaseEvidence;
 pub use root_readmission::RefusedWorldRootReadmission;
 
-pub(crate) use artifact::{WorldOccurrenceOwnerEvidence, WorldSignalEvidence};
+pub(crate) use artifact::{
+    WorldOccurrenceOwnerEvidence, WorldOccurrenceStamp, WorldSignalEvidence,
+};

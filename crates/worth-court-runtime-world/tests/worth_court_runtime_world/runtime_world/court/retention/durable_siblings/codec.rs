@@ -205,7 +205,7 @@ fn creation_artifact_refuses_the_retired_wire_version() {
     let child = create(&f, &request, &parent, "child", false, false);
     let denial = refusal(&f, &request, |rows| {
         let row = rows.iter_mut().find(|row| tag(&row.2) == 7).unwrap();
-        row.2[8..12].copy_from_slice(&5u32.to_le_bytes());
+        row.2[8..12].copy_from_slice(&7u32.to_le_bytes());
     });
     assert!(matches!(
         denial,
@@ -213,34 +213,6 @@ fn creation_artifact_refuses_the_retired_wire_version() {
             WorldDurableFrameDenial::UnsupportedVersion(_)
         ))
     ));
-    drop((child, parent));
-    f.finish(&request);
-}
-
-#[test]
-fn v6_creation_rows_readmit_alongside_v7_rows() {
-    let funding = crate::test_execution_policy::serial_request();
-    let request = ExecutionRequest::serial(&funding);
-    let mut f = Fixture::journal(&request);
-    let parent = root(&mut f, &request);
-    let child = create(&f, &request, &parent, "v6-child", false, false);
-    let catalog = PreparedWorldHomeData::from_home_source(
-        f.recorder.binding().clone(),
-        f.recorder.untrusted_snapshot(|rows| {
-            let mut creation_rows = 0;
-            for (_, _, bytes) in rows.iter_mut().filter(|row| matches!(tag(&row.2), 7 | 8)) {
-                assert_eq!(&bytes[8..12], &7u32.to_le_bytes());
-                bytes[8..12].copy_from_slice(&6u32.to_le_bytes());
-                creation_rows += 1;
-            }
-            assert_eq!(creation_rows, 2, "the v6 intent and selection must be read");
-        }),
-        &request,
-    )
-    .unwrap()
-    .native_selection()
-    .unwrap();
-    assert_eq!(catalog.heads().len(), 2, "both product branches survived");
     drop((child, parent));
     f.finish(&request);
 }

@@ -64,12 +64,16 @@ impl PersistentNameBranchIndex {
                 Some(bound) if *bound == holder => {}
                 Some(_) => return Err(PersistentNameIndexDenial::ConflictingHolder { lineage }),
                 None => {
-                    journal.save_lineage_holder(lineage, &self.lineage_holders);
-                    self.lineage_holders.insert(lineage, holder);
-                    journal.save_holder_lineages(holder, &self.holder_lineages);
-                    self.holder_lineages
-                        .get_or_insert_with(holder, HolderEpochs::default)?
-                        .insert_epoch(batch.commit, lineage);
+                    journal
+                        .lineage_holders
+                        .bind(lineage, holder, &mut self.lineage_holders);
+                    if let Some(epochs) = self.holder_for_write(holder, journal)? {
+                        epochs.insert_epoch(batch.commit, lineage);
+                    } else {
+                        let mut epochs = HolderEpochs::default();
+                        epochs.insert_epoch(batch.commit, lineage);
+                        self.holder_lineages.insert(holder, epochs);
+                    }
                     journal.record_added_holder_epoch(holder, (batch.commit, lineage));
                 }
             }
@@ -296,8 +300,7 @@ impl PersistentNameBranchIndex {
             if !event.targets().contains(source)
                 && let Some(&holder) = self.lineage_holders.get(source)?.as_deref()
             {
-                journal.save_holder_lineages(holder, &self.holder_lineages);
-                if let Some(epochs) = self.holder_lineages.get_mut(&holder)?
+                if let Some(epochs) = self.holder_for_write(holder, journal)?
                     && let Some(epoch_key) = epochs.find_latest_key(*source)
                     && let Some(prior_ended) = epochs.set_ended_at(&epoch_key, Some(commit))
                 {
@@ -346,8 +349,9 @@ impl PersistentNameBranchIndex {
         if self.lineage_names.contains_key(&lineage)? {
             return Err(invalid(key, "a lineage cannot be bound to a second name"));
         }
-        journal.save_lineage_name(lineage, &self.lineage_names);
-        self.lineage_names.insert(lineage, key);
+        journal
+            .lineage_names
+            .bind(lineage, key, &mut self.lineage_names);
         Ok(())
     }
 }

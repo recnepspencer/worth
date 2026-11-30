@@ -1,7 +1,9 @@
 use super::{WorldDurableArtifact, WorldDurableFrameDenial};
 use std::fmt::Debug;
 use worth_execution::{ExecutionRequest, WorkCeilingDenial};
-use worth_foundational::facade::{DurableWorldOwnerIdentity, HomeIncarnation};
+use worth_foundational::facade::{
+    DurableWorldOwnerIdentity, HomeIncarnation, HomeIncarnationDomain,
+};
 mod completion;
 pub use completion::WorldPublicationCompletion;
 
@@ -9,6 +11,7 @@ pub use completion::WorldPublicationCompletion;
 pub struct WorldDurableHomeBinding {
     owner: DurableWorldOwnerIdentity,
     incarnation: HomeIncarnation,
+    domain: Option<HomeIncarnationDomain>,
     program_revision: [u8; 32],
     transition: Option<worth_proof::HomeProgramTransitionAuthority>,
     program_source: Option<worth_proof::InstalledBranchProgramSourceAuthority>,
@@ -26,6 +29,7 @@ impl WorldDurableHomeBinding {
         Self {
             owner,
             incarnation,
+            domain: None,
             program_revision,
             transition: None,
             program_source: None,
@@ -48,6 +52,16 @@ impl WorldDurableHomeBinding {
     }
     pub const fn owner(&self) -> DurableWorldOwnerIdentity {
         self.owner
+    }
+    /// The durable domain the Home recorded when it was created.
+    pub fn with_incarnation_domain(mut self, domain: HomeIncarnationDomain) -> Self {
+        self.domain = Some(domain);
+        self
+    }
+    /// What separates this Home's identities from its forks'. Absent when the
+    /// adapter recorded none.
+    pub const fn incarnation_domain(&self) -> Option<HomeIncarnationDomain> {
+        self.domain
     }
     pub const fn incarnation(&self) -> HomeIncarnation {
         self.incarnation

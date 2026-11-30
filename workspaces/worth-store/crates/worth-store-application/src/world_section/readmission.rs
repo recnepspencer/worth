@@ -287,6 +287,10 @@ where
     pub fn incarnation(&self) -> worth_foundational::facade::HomeIncarnation {
         self.home.incarnation()
     }
+    /// The durable domain minted when this Home was created.
+    pub fn incarnation_domain(&self) -> worth_foundational::facade::HomeIncarnationDomain {
+        self.home.incarnation_domain()
+    }
     /// Durable whole-Home frontier retention port over this Home's Store pin table.
     pub fn frontier_retention(&self) -> crate::home_retention::DurableHomeRetention {
         self.home.frontier_retention()

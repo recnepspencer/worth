@@ -158,6 +158,29 @@ impl World {
             .1
     }
 
+    /// Forks `side` off `source`, which its branch may have moved past.
+    pub fn fork_at(&self, side: &str, source: &AdmittedRelationalBranchBasis) {
+        let execution = ExecutionRequest::serial(&self.host);
+        let services = self.runtime.owner_component_services();
+        let retained = services
+            .fork_port()
+            .admit_retained_fork_source(source)
+            .unwrap();
+        services
+            .fork_port()
+            .fork_retained_branch(&execution, BranchId(side.into()), retained)
+            .unwrap();
+    }
+
+    /// The head of branch `name`.
+    pub fn branch(&self, name: &str) -> AdmittedRelationalBranchBasis {
+        let identity = self
+            .runtime
+            .branch_identity(&BranchId(name.into()))
+            .unwrap();
+        self.runtime.observe_branch(&identity).unwrap().1
+    }
+
     /// Commits `intents` under `plan` on `basis`; returns the bytes of the
     /// canonical group lineage frame the commit published.
     pub fn commit(

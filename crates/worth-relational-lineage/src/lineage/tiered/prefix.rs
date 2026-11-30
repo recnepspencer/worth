@@ -1,7 +1,7 @@
 //! Ordered seeks over resident naming rows and their cold prefix pages.
 use worth_relational_contracts::internal_port::storage::data::storage_unavailable::RelationalStorageUnavailableCause as Cause;
 
-use super::{NamingBaseLink, NamingReadScope, RowRef, TieredMap};
+use super::{CommitKeyedRow, NamingBaseLink, NamingReadScope, RowRef, TieredMap};
 use crate::lineage::naming_pages::codec::NamingCodec;
 
 impl NamingBaseLink {
@@ -27,7 +27,7 @@ impl NamingBaseLink {
 impl<K, V> TieredMap<K, V>
 where
     K: NamingCodec + Ord + Clone,
-    V: NamingCodec,
+    V: NamingCodec + CommitKeyedRow,
 {
     /// Visits every live row whose row key starts with `prefix`, ascending,
     /// seeking the delta from `lower` (the least key whose row key carries
@@ -52,10 +52,13 @@ where
         scope: &NamingReadScope<'_>,
         mut visit: impl FnMut(K, RowRef<'_, V>) -> Result<bool, Cause>,
     ) -> Result<(), Cause> {
+        let mut visit = |key: K, row: RowRef<'_, V>| match self.visible(row) {
+            Some(row) => visit(key, row),
+            None => Ok(true),
+        };
         let maximum_key = crate::lineage::naming_pages::logical_key_limit(Some(self.table()));
         let mut pending = self
-            .delta
-            .iter_from(lower)
+            .resident_slots_from(lower)
             .map(|(key, value)| {
                 scope.admit_fault(1, 2 * maximum_key as u64)?;
                 Ok((self.row_key(key), key, value))

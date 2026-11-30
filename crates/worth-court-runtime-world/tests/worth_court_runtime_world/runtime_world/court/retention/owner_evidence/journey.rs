@@ -125,8 +125,8 @@ impl Journey {
         let mut payload = self.open[52..].to_vec();
         payload[0] = 4;
         payload.extend_from_slice(&owners);
-        payload.extend_from_slice(&1u64.to_le_bytes());
-        self.expected = frame(b"WWRLDART", 7, &payload);
+        payload.extend_from_slice(&publishing_stamp());
+        self.expected = frame(b"WWRLDART", 8, &payload);
         drop(subjects);
         drop(performed.consume());
         drop(root);
@@ -249,6 +249,14 @@ pub(in super::super) fn frame(magic: &[u8; 8], version: u32, payload: &[u8]) -> 
     bytes.extend_from_slice(&Sha256::digest(payload));
     bytes.extend_from_slice(payload);
     bytes
+}
+/// The first Home incarnation, and the court clock's reading at its start.
+pub(in super::super) fn publishing_stamp() -> [u8; 25] {
+    let mut stamp = [0; 25];
+    stamp[..8].copy_from_slice(&1u64.to_le_bytes());
+    stamp[8] = 1;
+    stamp[17..].copy_from_slice(&super::super::artifact_source::CLOCK_SOURCE.to_le_bytes());
+    stamp
 }
 pub(in super::super) fn rehash(bytes: &mut [u8]) {
     let hash = Sha256::digest(&bytes[52..]);

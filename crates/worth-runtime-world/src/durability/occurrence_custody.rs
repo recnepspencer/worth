@@ -87,17 +87,17 @@ impl WorldOccurrenceCustody {
     pub(crate) fn finalize(
         &mut self,
         relational: WorldRelationalEvidence,
-        publishing_incarnation: worth_foundational::facade::HomeIncarnation,
+        stamp: super::artifact::WorldOccurrenceStamp,
     ) -> Result<&WorldDurableArtifact, WorldDurableMediumDenial> {
         self.finalize_owners(
             super::artifact::WorldOccurrenceOwnerEvidence::RelationalOnly(relational),
-            publishing_incarnation,
+            stamp,
         )
     }
     pub(crate) fn finalize_owners(
         &mut self,
         owners: super::artifact::WorldOccurrenceOwnerEvidence,
-        publishing_incarnation: worth_foundational::facade::HomeIncarnation,
+        stamp: super::artifact::WorldOccurrenceStamp,
     ) -> Result<&WorldDurableArtifact, WorldDurableMediumDenial> {
         if self.subject.is_none() {
             if self
@@ -110,7 +110,7 @@ impl WorldOccurrenceCustody {
                 return Err(super::WorldDurableFrameDenial::IdentityMismatch.into());
             }
             self.destination.backing()?;
-            let record = OpenRecordLoan::take(&mut self.open, owners, publishing_incarnation);
+            let record = OpenRecordLoan::take(&mut self.open, owners, stamp);
             let backing = self.destination.backing()?;
             super::codec::occurrence_backing::fill(backing, record.record())?;
             backing

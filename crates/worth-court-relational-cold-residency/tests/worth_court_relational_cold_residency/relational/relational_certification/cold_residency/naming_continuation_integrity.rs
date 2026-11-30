@@ -9,8 +9,9 @@
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::aggregate_identity::AggregateMemberRole;
 use worth_relational::facade::durability::{
-    RecoveryFailureClass, RecoveryVerificationMode, RelationalDurableCheckpointSource,
-    RelationalDurableRecoverySource, RelationalNativeCheckpoint, RelationalRecoveryStop,
+    RecoveryFailureClass, RecoveryVerificationMode, RelationalCheckpointArtifactPolicy,
+    RelationalDurableCheckpointSource, RelationalDurableRecoverySource, RelationalNativeCheckpoint,
+    RelationalRecoveryStop,
 };
 use worth_relational::facade::history::BranchId;
 use worth_testkit_relational::cold_recovery::capture_external_checkpoint;
@@ -367,21 +368,33 @@ fn tampered_chk24_forging_both_continuation_digest_and_chunk_roster_fails_closed
             (names[0], AggregateMemberRole::Interior),
         ]],
     );
-    // Stage 2 (first fault of forged primary GROUP_LOG page): admit() detects digest mismatch.
+    // A fork at the checkpoint's head takes its groups from the head, so it
+    // never opens the group log the forgery sits in.
     let reads_before_fault = naming_page_reads(&source);
     let child = BranchId("r8-forged-child".into());
-    let err = fork_retained_at(request, &reopened, &retained, &child)
+    fork_retained_at(request, &reopened, &retained, &child).unwrap();
+    assert_eq!(naming_page_reads(&source), reads_before_fault);
+    // Stage 2: the next checkpoint faults the page, and admit() refuses it.
+    let current_members: Vec<_> = source.members.keys().copied().collect();
+    let err = reopened
+        .durability_authority()
+        .native_checkpoint_with_policy(
+            request,
+            request.allocation_policy(),
+            RelationalCheckpointArtifactPolicy::ExternalMembers {
+                current_members: &current_members,
+                source: Some(source.clone()),
+            },
+        )
+        .map(|_| ())
         .expect_err("forged continuation_digest must fail closed on first GROUP_LOG fault");
+    let err = format!("{err:?}");
     assert!(
-        err.contains("RetentionOwnerUnavailable"),
-        "expected fail-closed preflight refusal on first fault, got: {err}"
+        err.contains("ColdStorageUnavailable") && err.contains("IntegrityMismatch"),
+        "expected fail-closed capture refusal on first fault, got: {err}"
     );
     assert!(
         naming_page_reads(&source) > reads_before_fault,
-        "Stage 2 must fault and reject the forged primary GROUP_LOG page via admit()"
-    );
-    assert!(
-        reopened.branch_identity(&child).is_err(),
-        "failed Stage 2 fault must leave no forked branch or corrupt group state"
+        "Stage 2 must fault the forged primary GROUP_LOG page"
     );
 }

@@ -6,7 +6,7 @@
 use worth_relational_contracts::internal_port::storage::data::storage_unavailable::RelationalStorageUnavailableCause as Cause;
 
 use super::cow_map::CowDiff;
-use super::{NamingBaseLink, RowRef, TieredMap};
+use super::{CommitKeyedRow, NamingBaseLink, RowRef, TieredMap};
 use crate::lineage::naming_pages::builder::PageChange;
 use crate::lineage::naming_pages::codec::NamingCodec;
 use crate::lineage::naming_pages::store::ColdNamingStore;
@@ -26,17 +26,42 @@ impl NamingBaseLink {
 impl<K, V> TieredMap<K, V>
 where
     K: NamingCodec + Ord + Clone,
-    V: NamingCodec,
+    V: NamingCodec + CommitKeyedRow,
 {
-    fn scan_merged_with(
+    /// The recorded row of `key`, hidden commits included, reading the base
+    /// from `store` when pinned.
+    pub(crate) fn recorded_in(
+        &self,
+        key: &K,
+        store: Option<&ColdNamingStore>,
+    ) -> Result<Option<RowRef<'_, V>>, Cause> {
+        if let Some(slot) = self.resident_slot(key) {
+            return Ok(slot.as_ref().map(RowRef::Borrowed));
+        }
+        let Some(base) = self.base() else {
+            return Ok(None);
+        };
+        let row_key = self.row_key(key);
+        let bytes = match store {
+            Some(store) => match base.root_in(store) {
+                Some(root) => store.get_root(root, &row_key)?,
+                None => None,
+            },
+            None => base.get(&row_key)?,
+        };
+        let row = bytes.map(|bytes| V::from_bytes(&bytes)).transpose()?;
+        Ok(row.map(RowRef::Owned))
+    }
+
+    /// Every recorded row, hidden commits included.
+    pub(crate) fn scan_recorded(
         &self,
         prefix: &[u8],
         pinned_store: Option<&ColdNamingStore>,
         mut visit: impl FnMut(K, RowRef<'_, V>) -> Result<bool, Cause>,
     ) -> Result<(), Cause> {
         let mut delta = self
-            .delta
-            .iter()
+            .resident_slots()
             .map(|(key, value)| (self.row_key(key), key, value))
             .filter(|(row, _, _)| row.starts_with(prefix))
             .collect::<Vec<_>>();
@@ -105,7 +130,19 @@ where
         prefix: &[u8],
         visit: impl FnMut(K, RowRef<'_, V>) -> Result<bool, Cause>,
     ) -> Result<(), Cause> {
-        self.scan_merged_with(prefix, None, visit)
+        self.scan_merged_in(prefix, None, visit)
+    }
+
+    fn scan_merged_in(
+        &self,
+        prefix: &[u8],
+        store: Option<&ColdNamingStore>,
+        mut visit: impl FnMut(K, RowRef<'_, V>) -> Result<bool, Cause>,
+    ) -> Result<(), Cause> {
+        self.scan_recorded(prefix, store, |key, row| match self.visible(row) {
+            Some(row) => visit(key, row),
+            None => Ok(true),
+        })
     }
 
     /// Every live row of the table, ascending by row key, duplicating borrowed
@@ -139,11 +176,28 @@ where
         store: Option<&ColdNamingStore>,
     ) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>, Cause> {
         let mut rows = Vec::new();
-        self.scan_merged_with(prefix, store, |key, value| {
+        self.scan_merged_in(prefix, store, |key, value| {
             rows.push((self.row_key(&key), Some(value.to_bytes())));
             Ok(true)
         })?;
         Ok(rows)
+    }
+
+    /// Whether both tables hold the same resident rows over the same root of
+    /// `store`.
+    pub(crate) fn reads_same_rows(&self, other: &Self, store: Option<&ColdNamingStore>) -> bool {
+        let root = |table: &Self| {
+            let base = table.base()?;
+            Some(
+                store
+                    .and_then(|store| base.resolved_branch_in(store))
+                    .cloned(),
+            )
+        };
+        self.delta.is_same_tree(&other.delta)
+            && self.restored.is_empty()
+            && other.restored.is_empty()
+            && root(self) == root(other)
     }
 
     /// Number of resident delta entries (`O(1)`).
@@ -303,7 +357,7 @@ where
 impl<K, V> TieredMap<K, V>
 where
     K: NamingCodec + Ord + Clone,
-    V: NamingCodec + Clone,
+    V: NamingCodec + CommitKeyedRow + Clone,
 {
     /// Every live row of the table, ascending by row key.
     pub fn collect_merged(&self) -> Result<Vec<(K, V)>, Cause> {

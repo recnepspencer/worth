@@ -392,6 +392,8 @@ impl<'a, K, V> Iterator for CowMapIter<'a, K, V> {
 #[path = "cow_map_diff.rs"]
 mod diff;
 pub(crate) use diff::CowDiff;
+#[path = "cow_map_order.rs"]
+mod order;
 
 #[cfg(test)]
 #[path = "cow_map_fork_conformance_trace.rs"]

@@ -49,7 +49,7 @@ impl ActiveAttemptCustody {
             occurrence.bind_origin(commit.identity().ordinal(), basis, pins);
         }
         let subject = occurrence
-            .finalize_owners(evidence, binding.binding().incarnation())?
+            .finalize_owners(evidence, binding.occurrence_stamp())?
             .clone();
         Ok((binding, subject))
     }

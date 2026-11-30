@@ -27,19 +27,37 @@ use crate::publication::{
     CompositeLateCancellationPosture, CompositeOwnerExecutionResults,
     CompositePublicationCostCounters,
 };
+use crate::retention::frontier_index::{FrontierLedger, PublishedFrontierRoot};
+use worth_foundational::time::AttestedTime;
 
 pub(crate) use delivery::PublicationDeliveryClaim;
 
 #[derive(Debug, Default)]
-pub(crate) struct PublicationRevision(AtomicU64);
+pub(crate) struct PublicationRevision {
+    revision: AtomicU64,
+    /// Present when this catalog's own commits are the published frontiers.
+    frontiers: OnceLock<Arc<FrontierLedger>>,
+}
 
 impl PublicationRevision {
     pub(crate) fn current(&self) -> u64 {
-        self.0.load(Ordering::Acquire)
+        self.revision.load(Ordering::Acquire)
+    }
+    pub(crate) fn record_frontiers(&self) -> Arc<FrontierLedger> {
+        Arc::clone(self.frontiers.get_or_init(Arc::default))
+    }
+    fn observe(&self) -> Option<AttestedTime> {
+        self.frontiers.get()?.observe()
+    }
+    fn record_frontier(&self, commit: &CompositeCommitIdentity, observed: Option<AttestedTime>) {
+        if let Some(frontiers) = self.frontiers.get() {
+            let root = PublishedFrontierRoot::new(commit.ordinal(), None);
+            frontiers.record_next(observed, root);
+        }
     }
     pub(crate) fn advance(&self) {
         let _ = {
-            let update_counter = &self.0;
+            let update_counter = &self.revision;
             let mut value = update_counter.load(Ordering::Acquire);
             loop {
                 let Some(updated_value) = value.checked_add(1) else {
@@ -92,6 +110,7 @@ pub(crate) struct PreparedPublicationRecord {
     component_results: CompositeOwnerExecutionResults,
     late_cancellation: CompositeLateCancellationPosture,
     cost_counters: CompositePublicationCostCounters,
+    observed: Option<AttestedTime>,
 }
 
 impl CanonicalPublicationEnvelope {
@@ -135,6 +154,7 @@ impl CanonicalPublicationEnvelope {
             component_results: component_results.evidence_image(),
             late_cancellation,
             cost_counters,
+            observed: self.revision.observe(),
         }
     }
 
@@ -210,6 +230,7 @@ pub(crate) struct StagedPublicationRecord {
     envelope: Arc<CanonicalPublicationEnvelope>,
     facts: PerformedPublicationFacts,
     cutoff: Option<crate::publication::ProductMovementCutoff>,
+    observed: Option<AttestedTime>,
 }
 impl PreparedPublicationRecord {
     pub(crate) fn with_cutoff(
@@ -253,6 +274,7 @@ impl PreparedPublicationRecord {
             envelope: self.envelope,
             facts,
             cutoff: self.cutoff,
+            observed: self.observed,
         }
     }
 }
@@ -277,6 +299,9 @@ impl StagedPublicationRecord {
             .facts
             .set(self.facts)
             .expect("one reserved entry records one movement");
+        self.envelope
+            .revision
+            .record_frontier(&self.envelope.commit_identity, self.observed);
         self.envelope.committed.store(true, Ordering::Release);
         self.envelope.revision.advance();
     }

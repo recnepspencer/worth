@@ -132,7 +132,8 @@ pub fn admit_home(
                     ),
                     descriptor.incarnation,
                     *descriptor.binding.selected().revision().bytes(),
-                );
+                )
+                .with_incarnation_domain(descriptor.domain);
             if let Some(lineage) = prepared_descriptor
                 .world_program_lineage(execution)
                 .map_err(ApplicationHomeOpenRefusal::Transition)?

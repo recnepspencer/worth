@@ -1,5 +1,6 @@
 mod claim_counts;
 pub(crate) mod component_obligation;
+pub(crate) mod frontier_index;
 pub(crate) mod frontier_pin;
 pub(crate) mod historical_cursor;
 mod obligation_transfer;

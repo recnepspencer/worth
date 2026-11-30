@@ -137,7 +137,7 @@ impl WorldCheckpointImage {
             )?;
             number(out, occurrence.open().association.attempt().ordinal())?;
             codec::owner_evidence::write(out, occurrence.owners())?;
-            number(out, occurrence.publishing_incarnation().get())?;
+            occurrence.stamp().write(out)?;
         }
         self.write_graph(out)
     }

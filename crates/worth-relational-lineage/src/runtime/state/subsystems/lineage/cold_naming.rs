@@ -66,6 +66,7 @@ fn consolidate_locked(
     captured_generations: &BTreeMap<BranchId, u64>,
 ) {
     state.cold_naming = Some(source.clone());
+    state.cold_base_moves += 1;
     let mut cleaned = std::collections::BTreeSet::new();
     for root in &naming.branches {
         let captured = captured_generations.get(&root.branch).copied().unwrap_or(0);
@@ -82,6 +83,12 @@ fn consolidate_locked(
             state.name_indexes.by_branch.get_mut(&root.branch)
         {
             index.rebind_clean(link.clone());
+            if let Some(header) = root.index {
+                index.adopt_checkpointed_span(
+                    header.earliest_commit.map(CommitId),
+                    header.head.map(CommitId),
+                );
+            }
         }
         if let Some(Ok(groups)) = state.group_states.by_branch.get_mut(&root.branch) {
             groups.rebind_clean(link);
@@ -92,7 +99,9 @@ fn consolidate_locked(
     // ancestor present in `naming` so `NamingBaseLink` stays O(1) and
     // never resolves against an ancestor that mutated after the fork.
     let remaining: Vec<BranchId> = state
-        .name_indexes.by_branch.keys()
+        .name_indexes
+        .by_branch
+        .keys()
         .chain(state.group_states.by_branch.keys())
         .filter(|b| !cleaned.contains(*b))
         .cloned()
@@ -177,7 +186,6 @@ impl LineageSubsystem {
         let mut state = self.state.write();
         state.full_history = None;
         state.naming_rebuilt_event_frontier = Some(u64::MAX);
-        state.event_commits_by_branch.clear();
         state.published_group_lineage.clear();
         state.name_indexes.clear();
         state.group_states.by_branch.clear();
@@ -217,12 +225,13 @@ impl LineageSubsystem {
             }
         }
         for edge in &naming.retired_forks {
-            state
-                .branch_forks
-                .entry(edge.branch.clone())
-                .or_insert((edge.parent.clone(), CommitId(edge.fork_commit)));
+            if !state.branch_forks.contains_key(&edge.branch) {
+                let origin = (edge.parent.clone(), CommitId(edge.fork_commit));
+                state.branch_forks.insert(edge.branch.clone(), origin);
+            }
         }
         state.cold_naming = Some(source);
+        state.cold_base_moves += 1;
     }
 
     /// Atomically forks this subsystem together with a custody-pinned handle to
@@ -269,6 +278,9 @@ impl LineageSubsystem {
         {
             index.advance_retention_floor(floor)?;
             state.bump_branch_generation(branch);
+        }
+        if let Some(Ok(groups)) = state.group_states.by_branch.get_mut(branch) {
+            groups.forget_undo_before(floor);
         }
         Ok(())
     }

@@ -141,6 +141,10 @@ impl ReadmittedApplicationHome {
     pub fn incarnation(&self) -> worth_foundational::facade::HomeIncarnation {
         self.context.descriptor.incarnation
     }
+    /// The durable domain minted when this Home was created.
+    pub fn incarnation_domain(&self) -> worth_foundational::facade::HomeIncarnationDomain {
+        self.context.descriptor.domain
+    }
     pub fn binding(&self) -> &worth_foundational::facade::ApplicationHomeBinding {
         &self.context.descriptor.binding
     }
@@ -176,6 +180,7 @@ impl ReadmittedApplicationHome {
             Arc::clone(&self.context.serving),
             self.context.descriptor.identity,
             self.context.descriptor.incarnation,
+            self.context.descriptor.domain,
             budget,
         )?;
         *slot = Some(store.clone());

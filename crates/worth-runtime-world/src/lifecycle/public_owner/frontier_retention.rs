@@ -1,8 +1,11 @@
 use super::RuntimeWorldOwner;
+use crate::retention::frontier_index::{FrontierAtTimeDenial, PublishedFrontier};
 use crate::retention::frontier_pin::{
     RetentionPortDenial, RuntimeWorldFrontierRetention, RuntimeWorldRetentionPort,
 };
 use std::sync::Arc;
+use worth_execution::ExecutionRequest;
+use worth_foundational::time::AttestedTime;
 
 impl<D, I, E, Ctx, T> RuntimeWorldOwner<D, I, E, Ctx, T>
 where
@@ -33,5 +36,29 @@ where
             .frontier_retention
             .get()
             .map(|retention| RuntimeWorldFrontierRetention::new(retention.as_ref()))
+    }
+
+    /// The whole-Home frontier published last at or before `at`.
+    ///
+    /// Every frontier this Home ever published is considered. The one found must
+    /// still be retained: the Home's newest, or one a live pin holds. Otherwise
+    /// the answer is refused; an older retained frontier never replaces it.
+    /// The answer pins nothing.
+    pub fn frontier_at_time(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        at: AttestedTime,
+    ) -> Result<PublishedFrontier, FrontierAtTimeDenial> {
+        let pinned = match self.retention_port() {
+            Some(retention) => retention
+                .pinned_world_positions(request)
+                .map_err(FrontierAtTimeDenial::Retention)?,
+            None => Default::default(),
+        };
+        self.root
+            .state
+            .frontiers
+            .resolve_at_time(at, |sequence| pinned.contains(&sequence))
+            .map_err(FrontierAtTimeDenial::AsOf)
     }
 }

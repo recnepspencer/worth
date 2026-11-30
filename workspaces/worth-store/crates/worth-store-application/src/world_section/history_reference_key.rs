@@ -4,7 +4,9 @@ use std::sync::{Mutex, OnceLock};
 
 use hmac::{Hmac, Mac};
 use worth_execution::ExecutionRequest;
-use worth_foundational::facade::DurableCompositeCommitIdentity;
+use worth_foundational::facade::{
+    DurableCompositeCommitIdentity, HomeIncarnationDomain, HomeSeparatedIdentity,
+};
 use worth_runtime_world::facade::WorldDurableMediumDenial as Denial;
 use worth_store::physical_runtime::{
     AnchoredRecordName, AnchoredRecordPublication, PhysicalMutationDeadline,
@@ -51,14 +53,29 @@ pub(super) fn blind(
     if commit.owner() != medium.binding.owner() {
         return Err(Denial::Unavailable);
     }
+    // A fork copies its origin's key with the rest of the store; the domain is
+    // what keeps one Home's references from naming the other's occurrences.
+    let domain = medium
+        .binding
+        .incarnation_domain()
+        .ok_or(Denial::Unavailable)?;
     request.consult().map_err(Denial::Request)?;
     let key = medium.history_reference_key.get_or_load(medium, request)?;
+    Ok(blind_occurrence(key, domain, commit))
+}
+
+pub(crate) fn blind_occurrence(
+    key: &[u8; 32],
+    domain: HomeIncarnationDomain,
+    commit: DurableCompositeCommitIdentity,
+) -> [u8; 32] {
     let mut mac = Hmac::<sha2::Sha256>::new_from_slice(key).expect("HMAC admits every 32-byte key");
-    mac.update(b"worth-query:history-reference:v1:durable-occurrence");
+    mac.update(b"worth-query:history-reference:v2:durable-occurrence");
+    mac.update(&domain.separate(HomeSeparatedIdentity::HistoryReference, b""));
     mac.update(&commit.owner().home().bytes());
     mac.update(&commit.owner().slot().get().to_le_bytes());
     mac.update(&commit.ordinal().to_le_bytes());
-    Ok(mac.finalize().into_bytes().into())
+    mac.finalize().into_bytes().into()
 }
 
 fn load_or_publish(

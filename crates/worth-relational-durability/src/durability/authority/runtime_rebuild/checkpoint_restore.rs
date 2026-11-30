@@ -3,7 +3,6 @@ use crate::durability::data::DurableCheckpoint;
 use contracts::durability::data::recovery_errors::DurabilityError;
 use contracts::durability::data::recovery_stop::RelationalRecoveryStop;
 use contracts::lineage::data::events::LineageEventRecordFieldsPort as _;
-use contracts::lineage::data::graph::LineageNodeFieldsPort as _;
 use contracts::symbols::data::string_interner::StringInternerOwnerPort as _;
 use worth_relational_branch::internal_port::runtime::state::subsystems::history::HistorySubsystem;
 use worth_relational_contracts::internal_port as contracts;
@@ -198,13 +197,7 @@ fn prepare_lineage(
     mut lineage: LineageState,
     checkpoint: &DurableCheckpoint,
 ) -> Result<LineageState, DurabilityError> {
-    lineage.nodes = checkpoint
-        .lineage
-        .nodes()
-        .iter()
-        .cloned()
-        .map(|node| ((*node.owner_lineage_id()), node))
-        .collect();
+    lineage.replace_nodes(checkpoint.lineage.nodes().iter().cloned());
     for cell in &checkpoint.branch_cells {
         if let (Some(source_branch), Some(provenance)) =
             (&cell.fork_source_branch_id, &cell.fork_provenance)

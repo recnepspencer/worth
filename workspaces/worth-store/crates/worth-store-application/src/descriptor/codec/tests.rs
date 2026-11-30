@@ -17,12 +17,13 @@ fn binding(schema: u8, revision: u8) -> ApplicationHomeBinding {
 }
 
 #[test]
-fn changed_program_or_schema_requires_a_transition_preserving_the_recorded_binding() {
+fn descriptor_wire_requires_v3_nonzero_domain_and_preserves_the_recorded_binding() {
     let recorded = binding(2, 3);
     let descriptor = HomeDescriptor {
         _binding_memory: None,
         identity: worth_foundational::facade::HomeIdentity::from_observed_bytes([1; 16]).unwrap(),
         incarnation: worth_foundational::facade::HomeIncarnation::initial(),
+        domain: worth_foundational::facade::HomeIncarnationDomain::from_entropy([9; 32]).unwrap(),
         binding: recorded.clone(),
         build: worth_foundational::facade::ApplicationBuildIdentity::parse(
             "11111111-1111-4111-8111-111111111111",
@@ -40,8 +41,21 @@ fn changed_program_or_schema_requires_a_transition_preserving_the_recorded_bindi
         &mut bytes,
     );
     assert!(
-        matches!(admit_record(&bytes, [1; 16], "runtime", "profile", &binding_bytes).unwrap(), DescriptorBindingAdmission::Exact(incarnation) if incarnation == descriptor.incarnation)
+        matches!(admit_record(&bytes, [1; 16], "runtime", "profile", &binding_bytes).unwrap(), DescriptorBindingAdmission::Exact(recorded) if recorded.incarnation == descriptor.incarnation && recorded.domain == descriptor.domain)
     );
+    let mut v2 = bytes.clone();
+    v2[8..10].copy_from_slice(&2_u16.to_le_bytes());
+    v2.drain(34..66);
+    assert!(matches!(
+        read_record(&v2, [1; 16], "runtime", "profile"),
+        Err(Denial::UnsupportedVersion { observed: 2 })
+    ));
+    let mut zero_domain = bytes.clone();
+    zero_domain[34..66].fill(0);
+    assert!(matches!(
+        read_record(&zero_domain, [1; 16], "runtime", "profile"),
+        Err(Denial::Malformed)
+    ));
     for requested in [binding(4, 3), binding(2, 5)] {
         let mut requested_bytes = Vec::new();
         crate::descriptor::binding::emit(&requested, &mut requested_bytes);
@@ -67,6 +81,7 @@ fn changed_program_or_schema_requires_a_transition_preserving_the_recorded_bindi
     assert_eq!(
         read_record(&bytes, [1; 16], "runtime", "profile")
             .unwrap()
+            .incarnation
             .incarnation,
         descriptor.incarnation
     );

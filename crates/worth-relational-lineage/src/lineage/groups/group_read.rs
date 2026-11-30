@@ -17,7 +17,8 @@ use crate::contracts::storage::data::storage_unavailable::RelationalStorageUnava
 use crate::lineage::naming_pages::tables::scoped_prefix;
 use crate::lineage::tiered::NamingReadScope;
 
-use super::branch_state::{BranchGroupState, GroupStateDenial, SchemeGroups};
+use super::branch_state::{BranchGroupState, SchemeGroups};
+use super::denial::GroupStateDenial;
 use super::group_rows::{GroupMemberKey, GroupOwnerRow, ROLES};
 use super::CommittedGroupTransition;
 

@@ -11,10 +11,9 @@ use crate::contracts::lineage::data::events::{
 use crate::contracts::lineage::data::graph::LineageNode;
 use crate::contracts::lineage::data::naming::{PersistentNameHolder, PersistentNameIdentity};
 
-use super::naming_basis::{
-    AuthoritativeLineageBasis, NamingBasisUnavailable,
-};
+use super::naming_basis::{AuthoritativeLineageBasis, NamingBasisUnavailable};
 use super::LineageState;
+use crate::lineage::tiered::CowMap;
 
 impl LineageState {
     pub fn record_relation_lineage(&mut self, relation_id: RelationId, lineage_id: LineageId) {
@@ -60,9 +59,10 @@ impl LineageState {
         source: BranchId,
         fork_commit_id: CommitId,
     ) {
-        if let Some((old_source, old_cutoff)) = self
-            .branch_forks
-            .insert(target.clone(), (source.clone(), fork_commit_id))
+        let replaced = self.branch_forks.get(&target).cloned();
+        self.branch_forks
+            .insert(target.clone(), (source.clone(), fork_commit_id));
+        if let Some((old_source, old_cutoff)) = replaced
             && let Some(by_cutoff) = self.fork_children.get_mut(&old_source)
         {
             if let Some(children) = by_cutoff.get_mut(&old_cutoff) {
@@ -76,10 +76,8 @@ impl LineageState {
             }
         }
         self.fork_children
-            .entry(source)
-            .or_default()
-            .entry(fork_commit_id)
-            .or_default()
+            .get_or_default(&source)
+            .get_or_default(&fork_commit_id)
             .insert(target);
     }
 
@@ -90,7 +88,10 @@ impl LineageState {
     ) -> Result<Option<(PersistentNameHolder, PersistentNameIdentity)>, NamingBasisUnavailable>
     {
         let scope = crate::lineage::tiered::NamingReadScope::new();
-        let index = self.name_indexes.read(branch_id).map_err(NamingBasisUnavailable::from)?;
+        let index = self
+            .name_indexes
+            .read(branch_id)
+            .map_err(NamingBasisUnavailable::from)?;
         let answer = index.and_then(|index| index.holder_and_name_in(lineage_id, &scope));
         scope.settle().map_err(NamingBasisUnavailable::Storage)?;
         Ok(answer)
@@ -101,10 +102,14 @@ impl LineageState {
         &self,
         branch_id: &BranchId,
     ) -> AuthoritativeLineageBasis {
-        self.name_indexes.read(branch_id)
+        self.name_indexes
+            .read(branch_id)
             .unwrap_or_else(|denial| panic!("audit of an unavailable naming basis: {denial:?}"))
-            .map(|index| index.audit_commit_basis()
-                 .unwrap_or_else(|cause| panic!("audit of a damaged naming page: {cause:?}")))
+            .map(|index| {
+                index
+                    .audit_commit_basis()
+                    .unwrap_or_else(|cause| panic!("audit of a damaged naming page: {cause:?}"))
+            })
             .unwrap_or_default()
     }
 
@@ -115,8 +120,17 @@ impl LineageState {
         branch_id: &BranchId,
     ) -> Result<BTreeMap<PersistentNameIdentity, PersistentNameHolder>, NamingBasisUnavailable>
     {
-        self.name_indexes.read(branch_id).map_err(NamingBasisUnavailable::from)?
-            .map_or_else(|| Ok(BTreeMap::new()), |index| index.live_holders().map_err(NamingBasisUnavailable::Storage))
+        self.name_indexes
+            .read(branch_id)
+            .map_err(NamingBasisUnavailable::from)?
+            .map_or_else(
+                || Ok(BTreeMap::new()),
+                |index| {
+                    index
+                        .live_holders()
+                        .map_err(NamingBasisUnavailable::Storage)
+                },
+            )
     }
 }
 
@@ -124,8 +138,8 @@ impl LineageState {
 /// unnamed, so historical fork slicing preserves unnamed lineage bindings).
 pub(super) fn named_holders(
     events: &[LineageEventRecord],
-    nodes: &BTreeMap<LineageId, LineageNode>,
-    relation_holders: &BTreeMap<LineageId, RelationId>,
+    nodes: &CowMap<LineageId, LineageNode>,
+    relation_holders: &CowMap<LineageId, RelationId>,
 ) -> (Vec<(LineageId, EntityId)>, Vec<(LineageId, RelationId)>) {
     let mut entities = Vec::new();
     let mut relations = Vec::new();

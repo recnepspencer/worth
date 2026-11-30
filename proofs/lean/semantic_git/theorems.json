@@ -47,6 +47,54 @@
     {
       "name": "SemanticGit.ReceiptParents.shared_commit_reachable",
       "type": "∃ (select : Bool → Nat) (parents : SemanticGit.ReceiptParents.MergeParents Bool), select parents.mainline = select parents.source ∧ (SemanticGit.ReceiptParents.project select parents).toList = [select parents.mainline]"
+    },
+    {
+      "name": "SemanticGit.AsOf.publish_in_order",
+      "type": "∀ {entries : List SemanticGit.AsOf.Entry}, SemanticGit.AsOf.InOrder entries → ∀ {sequence : Nat}, (∀ (e : SemanticGit.AsOf.Entry), e ∈ entries → e.sequence < sequence) → ∀ (observed : Nat), SemanticGit.AsOf.InOrder (SemanticGit.AsOf.publish entries sequence observed)"
+    },
+    {
+      "name": "SemanticGit.AsOf.observed_le_latched",
+      "type": "∀ (entries : List SemanticGit.AsOf.Entry) (observed : Nat), observed ≤ SemanticGit.AsOf.latched entries observed"
+    },
+    {
+      "name": "SemanticGit.AsOf.asOf_none_iff",
+      "type": "∀ (entries : List SemanticGit.AsOf.Entry) (time : Nat), SemanticGit.AsOf.asOf entries time = Option.none ↔ ∀ (e : SemanticGit.AsOf.Entry), e ∈ entries → time < e.time"
+    },
+    {
+      "name": "SemanticGit.AsOf.asOf_some_iff",
+      "type": "∀ (entries : List SemanticGit.AsOf.Entry) (time : Nat) (e : SemanticGit.AsOf.Entry), SemanticGit.AsOf.asOf entries time = Option.some e ↔ ∃ before after, entries = before ++ e :: after ∧ e.time ≤ time ∧ ∀ (later : SemanticGit.AsOf.Entry), later ∈ after → time < later.time"
+    },
+    {
+      "name": "SemanticGit.AsOf.asOf_prefix_closed",
+      "type": "∀ {entries : List SemanticGit.AsOf.Entry}, SemanticGit.AsOf.InOrder entries → ∀ {time : Nat} {e : SemanticGit.AsOf.Entry}, SemanticGit.AsOf.asOf entries time = Option.some e → ∀ {other : SemanticGit.AsOf.Entry}, other ∈ entries → other.time ≤ time → other.sequence ≤ e.sequence"
+    },
+    {
+      "name": "SemanticGit.AsOf.asOf_monotone",
+      "type": "∀ {entries : List SemanticGit.AsOf.Entry}, SemanticGit.AsOf.InOrder entries → ∀ {earlier later : Nat}, earlier ≤ later → ∀ {e f : SemanticGit.AsOf.Entry}, SemanticGit.AsOf.asOf entries earlier = Option.some e → SemanticGit.AsOf.asOf entries later = Option.some f → e.sequence ≤ f.sequence"
+    },
+    {
+      "name": "SemanticGit.AsOf.asOf_append_later",
+      "type": "∀ {entries : List SemanticGit.AsOf.Entry} {time : Nat} {next : SemanticGit.AsOf.Entry}, time < next.time → SemanticGit.AsOf.asOf (entries ++ [next]) time = SemanticGit.AsOf.asOf entries time"
+    },
+    {
+      "name": "SemanticGit.AsOf.resolve_refuses_pruned",
+      "type": "∀ {entries : List SemanticGit.AsOf.Entry} {time : Nat} {e : SemanticGit.AsOf.Entry}, SemanticGit.AsOf.asOf entries time = Option.some e → ∀ (retained : Nat → Bool), retained e.sequence = Bool.false → SemanticGit.AsOf.resolve (Option.some entries) time retained = SemanticGit.AsOf.Disposition.historyUnavailable e.sequence"
+    },
+    {
+      "name": "SemanticGit.AsOf.resolve_ignores_other_retention",
+      "type": "∀ (published : Option (List SemanticGit.AsOf.Entry)) (time : Nat) (r s : Nat → Bool), (∀ (entries : List SemanticGit.AsOf.Entry) (e : SemanticGit.AsOf.Entry), published = Option.some entries → SemanticGit.AsOf.asOf entries time = Option.some e → r e.sequence = s e.sequence) → SemanticGit.AsOf.resolve published time r = SemanticGit.AsOf.resolve published time s"
+    },
+    {
+      "name": "SemanticGit.AsOf.resolve_frontier_is_asOf",
+      "type": "∀ {published : Option (List SemanticGit.AsOf.Entry)} {time : Nat} {retained : Nat → Bool} {sequence : Nat}, SemanticGit.AsOf.resolve published time retained = SemanticGit.AsOf.Disposition.frontier sequence → ∃ entries e, published = Option.some entries ∧ SemanticGit.AsOf.asOf entries time = Option.some e ∧ e.sequence = sequence ∧ retained sequence = Bool.true"
+    },
+    {
+      "name": "SemanticGit.AsOf.resolve_total",
+      "type": "∀ (published : Option (List SemanticGit.AsOf.Entry)) (time : Nat) (retained : Nat → Bool), published = Option.none ∧ SemanticGit.AsOf.resolve published time retained = SemanticGit.AsOf.Disposition.incomparableEpoch ∨ (∃ entries, published = Option.some entries ∧ (∀ (e : SemanticGit.AsOf.Entry), e ∈ entries → time < e.time) ∧ SemanticGit.AsOf.resolve published time retained = SemanticGit.AsOf.Disposition.noFrontierBeforeTime) ∨ ∃ entries e, published = Option.some entries ∧ SemanticGit.AsOf.asOf entries time = Option.some e ∧ (SemanticGit.AsOf.resolve published time retained = SemanticGit.AsOf.Disposition.frontier e.sequence ∨ SemanticGit.AsOf.resolve published time retained = SemanticGit.AsOf.Disposition.historyUnavailable e.sequence)"
+    },
+    {
+      "name": "SemanticGit.AsOf.pruned_with_survivor_reachable",
+      "type": "∃ (entries : List SemanticGit.AsOf.Entry) (time : Nat) (retained : Nat → Bool), SemanticGit.AsOf.InOrder entries ∧ retained 1 = true ∧ SemanticGit.AsOf.resolve (Option.some entries) time retained = SemanticGit.AsOf.Disposition.historyUnavailable 2"
     }
   ]
 }

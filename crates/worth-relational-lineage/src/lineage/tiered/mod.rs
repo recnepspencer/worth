@@ -5,175 +5,32 @@
 //! table shares the persistent root in `O(1)` with zero cloning, point lookups
 //! and misses are strictly `O(log N)` regardless of fork/write depth, and
 //! mutations copy only the `O(log N)` nodes along the touched path.
-use std::fmt;
 use std::sync::Arc;
 
 use worth_relational_contracts::internal_port::history::data::coordinates::BranchId;
 use worth_relational_contracts::internal_port::storage::data::storage_unavailable::RelationalStorageUnavailableCause as Cause;
 
 use crate::lineage::naming_pages::codec::NamingCodec;
-use crate::lineage::naming_pages::store::ColdNamingStore;
 use crate::lineage::naming_pages::tables::row_key;
-use crate::lineage::naming_pages::BranchNamingRoot;
 
+mod base_link;
 mod cow_map;
+mod hidden_commits;
 mod merged;
 mod pinned_store;
 mod prefix;
 mod read_scope;
+mod restored;
 mod row_ref;
 
-use cow_map::CowMap;
+pub use base_link::{ColdNamingSource, NamingBaseLink};
+pub(crate) use cow_map::CowMap;
+pub(crate) use hidden_commits::commitless_rows;
+pub use hidden_commits::{CommitKeyedRow, HiddenCommits, RowView};
 pub use pinned_store::PinnedNamingStore;
 pub use read_scope::NamingReadScope;
+pub(crate) use restored::Overwritten;
 pub use row_ref::RowRef;
-
-/// Where cold naming faults obtain the currently selected checkpoint's store.
-///
-/// Implementations must NOT retain a strong reference to a checkpoint
-/// directory or durable source past close; they resolve it on demand from the
-/// runtime's current selection and return it custody-pinned.
-pub trait ColdNamingSource: fmt::Debug + Send + Sync {
-    fn store(&self) -> Option<PinnedNamingStore>;
-}
-
-/// The route from a runtime branch to its cold base in the selected checkpoint.
-///
-/// Stores strictly `O(1)` metadata: this branch's own name and the already
-/// checkpointed root branch it inherits from (`checkpointed_root`). Uncheckpointed
-/// fork chains of arbitrary depth never accumulate an ancestor chain, so point
-/// lookups and misses probe at most 2 entries (`O(1)` in fork depth).
-#[derive(Debug, Clone)]
-pub struct NamingBaseLink {
-    source: Arc<dyn ColdNamingSource>,
-    branch: BranchId,
-    checkpointed_root: BranchId,
-}
-
-impl PartialEq for NamingBaseLink {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.source, &other.source)
-            && self.branch == other.branch
-            && self.checkpointed_root == other.checkpointed_root
-    }
-}
-
-impl Eq for NamingBaseLink {}
-
-impl NamingBaseLink {
-    pub fn new(source: Arc<dyn ColdNamingSource>, branch: BranchId) -> Self {
-        Self {
-            source,
-            checkpointed_root: branch.clone(),
-            branch,
-        }
-    }
-
-    /// A route for a fork of this branch, collapsing any uncheckpointed
-    /// ancestor directly to the already-checkpointed root (`O(1)` in fork depth).
-    pub fn forked(&self, child: BranchId) -> Self {
-        let checkpointed_root = if self.branch != self.checkpointed_root
-            && self
-                .source
-                .store()
-                .is_some_and(|store| store.state().root(&self.branch).is_some())
-        {
-            self.branch.clone()
-        } else {
-            self.checkpointed_root.clone()
-        };
-        Self {
-            source: self.source.clone(),
-            branch: child,
-            checkpointed_root,
-        }
-    }
-
-    /// Rebinds this link onto `source` and optionally updates its
-    /// `checkpointed_root` (used on detached runtime forks and on checkpoint
-    /// acknowledgement for uncheckpointed/dirty descendants).
-    pub fn rebind_source(
-        &self,
-        source: Arc<dyn ColdNamingSource>,
-        checkpointed_root: Option<&BranchId>,
-    ) -> Self {
-        Self {
-            source,
-            branch: self.branch.clone(),
-            checkpointed_root: checkpointed_root
-                .cloned()
-                .unwrap_or_else(|| self.checkpointed_root.clone()),
-        }
-    }
-
-    /// Resolves this branch's root in `store`, falling back directly to the
-    /// resolved `checkpointed_root` (`O(1)` probes regardless of fork depth).
-    pub fn root_in<'a>(&self, store: &'a ColdNamingStore) -> Option<&'a BranchNamingRoot> {
-        let state = store.state();
-        if self.branch == self.checkpointed_root {
-            state.root(&self.checkpointed_root)
-        } else {
-            state
-                .root(&self.branch)
-                .or_else(|| state.root(&self.checkpointed_root))
-        }
-    }
-
-    /// The selected store (custody-pinned) and the first root along the fork chain.
-    ///
-    /// Complexity: O(chain * log branches).
-    pub fn resolve(&self) -> Result<(PinnedNamingStore, Option<BranchNamingRoot>), Cause> {
-        let store = self.source.store().ok_or(Cause::SourceUnavailable)?;
-        let root = self.root_in(&store).cloned();
-        Ok((store, root))
-    }
-
-    /// The base value of row `key`, faulting at most one page (plus chunks).
-    pub fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, Cause> {
-        let store = self.source.store().ok_or(Cause::SourceUnavailable)?;
-        match self.root_in(&store) {
-            Some(root) => store.get_root(root, key),
-            None => Ok(None),
-        }
-    }
-
-    fn get_in(&self, key: &[u8], scope: &NamingReadScope<'_>) -> Result<Option<Vec<u8>>, Cause> {
-        let store = self.source.store().ok_or(Cause::SourceUnavailable)?;
-        match self.root_in(&store) {
-            Some(root) => {
-                store.get_root_with(root, key, |work, bytes| scope.admit_fault(work, bytes))
-            }
-            None => Ok(None),
-        }
-    }
-
-    /// Visits the base rows starting with `prefix`, ascending.
-    pub fn scan(
-        &self,
-        prefix: &[u8],
-        visit: impl FnMut(&[u8], &[u8]) -> Result<bool, Cause>,
-    ) -> Result<(), Cause> {
-        let store = self.source.store().ok_or(Cause::SourceUnavailable)?;
-        self.scan_in(&store, prefix, visit)
-    }
-
-    /// Visits the base rows starting with `prefix` inside a specific pinned `store`.
-    pub fn scan_in(
-        &self,
-        store: &ColdNamingStore,
-        prefix: &[u8],
-        visit: impl FnMut(&[u8], &[u8]) -> Result<bool, Cause>,
-    ) -> Result<(), Cause> {
-        match self.root_in(store) {
-            Some(root) => store.scan_root(root, prefix, visit),
-            None => Ok(()),
-        }
-    }
-
-    pub fn source(&self) -> &Arc<dyn ColdNamingSource> {
-        &self.source
-    }
-}
 
 /// One naming table: an optional cold base and a structural copy-on-write
 /// persistent delta (`CowMap`) in which `None` is a removal over the base.
@@ -185,11 +42,22 @@ pub struct TieredMap<K, V> {
     table: u8,
     base: Option<NamingBaseLink>,
     delta: CowMap<K, Option<V>>,
+    /// Ancestor commits a historical fork does not read; `None` hides nothing.
+    hidden: Option<Arc<HiddenCommits>>,
+    /// The slots writes replace, while a transition records them.
+    overwritten: Option<Vec<Overwritten<K, V>>>,
+    /// Rows a fork behind the head put back, read over the shared delta until
+    /// a write settles them into it.
+    restored: CowMap<K, Option<V>>,
 }
 
 impl<K: Ord + PartialEq, V: PartialEq> PartialEq for TieredMap<K, V> {
     fn eq(&self, other: &Self) -> bool {
-        self.table == other.table && self.base == other.base && self.delta == other.delta
+        self.table == other.table
+            && self.base == other.base
+            && self.hidden == other.hidden
+            && self.delta == other.delta
+            && self.restored == other.restored
     }
 }
 
@@ -198,7 +66,7 @@ impl<K: Ord + Eq, V: Eq> Eq for TieredMap<K, V> {}
 impl<K, V> TieredMap<K, V>
 where
     K: NamingCodec + Ord + Clone,
-    V: NamingCodec,
+    V: NamingCodec + CommitKeyedRow,
 {
     pub fn resident(table: u8) -> Self {
         Self::over(table, None)
@@ -209,6 +77,9 @@ where
             table,
             base,
             delta: CowMap::new(),
+            hidden: None,
+            overwritten: None,
+            restored: CowMap::new(),
         }
     }
 
@@ -218,12 +89,24 @@ where
             table: self.table,
             base,
             delta: self.delta.clone(),
+            hidden: self.hidden.clone(),
+            overwritten: None,
+            restored: self.restored.clone(),
         }
     }
 
     pub fn rebind_clean(&mut self, base: NamingBaseLink) {
         self.base = Some(base);
         self.delta.clear();
+        self.restored.clear();
+        self.hidden = None;
+    }
+
+    /// Reads the same cold rows, if any, through another branch's `base`.
+    pub(crate) fn move_base(&mut self, base: Option<&NamingBaseLink>) {
+        if self.base.is_some() {
+            self.base = base.cloned();
+        }
     }
 
     pub fn rebind_source(
@@ -252,7 +135,14 @@ where
         self.table
     }
 
-    fn base_value(&self, key: &K) -> Result<Option<V>, Cause> {
+    pub(super) fn base_value(&self, key: &K) -> Result<Option<V>, Cause> {
+        Ok(self
+            .recorded_base_value(key)?
+            .and_then(|row| self.visible(RowRef::Owned(row)))
+            .and_then(RowRef::owned))
+    }
+
+    fn recorded_base_value(&self, key: &K) -> Result<Option<V>, Cause> {
         let Some(base) = &self.base else {
             return Ok(None);
         };
@@ -285,21 +175,25 @@ where
         scope: &NamingReadScope<'_>,
     ) -> Result<Option<RowRef<'_, V>>, Cause> {
         scope.admit_fault(1, 0)?;
-        if let Some(slot) = self.delta.get(key) {
-            return Ok(slot.as_ref().map(RowRef::Borrowed));
+        if let Some(slot) = self.resident_slot(key) {
+            return Ok(slot
+                .as_ref()
+                .and_then(|row| self.visible(RowRef::Borrowed(row))));
         }
         let Some(base) = &self.base else {
             return Ok(None);
         };
-        base.get_in(&self.row_key(key), scope)?
-            .map(|bytes| V::from_bytes(&bytes).map(RowRef::Owned))
-            .transpose()
+        let row = base.get_in(&self.row_key(key), scope)?;
+        let row = row.map(|bytes| V::from_bytes(&bytes)).transpose()?;
+        Ok(row.and_then(|row| self.visible(RowRef::Owned(row))))
     }
 
     /// The value of `key` for a writer, faulting the base on a delta miss.
     pub fn get(&self, key: &K) -> Result<Option<RowRef<'_, V>>, Cause> {
-        match self.delta.get(key) {
-            Some(slot) => Ok(slot.as_ref().map(RowRef::Borrowed)),
+        match self.resident_slot(key) {
+            Some(slot) => Ok(slot
+                .as_ref()
+                .and_then(|row| self.visible(RowRef::Borrowed(row)))),
             None => Ok(self.base_value(key)?.map(RowRef::Owned)),
         }
     }
@@ -314,11 +208,45 @@ where
         key: &K,
         duplicate: impl FnOnce(&V) -> V,
     ) -> Result<Option<&mut V>, Cause> {
-        if !self.delta.contains_key(key) {
-            let Some(value) = self.base_value(key)? else {
-                return Ok(None);
+        self.get_mut_projected_with(key, duplicate, |_, _| {})
+    }
+
+    /// Gives the owner the recorded row before a write discards hidden commits.
+    pub(crate) fn get_mut_projected_with(
+        &mut self,
+        key: &K,
+        duplicate: impl FnOnce(&V) -> V,
+        mut discard_hidden: impl FnMut(&V, &HiddenCommits),
+    ) -> Result<Option<&mut V>, Cause> {
+        self.settle_restored();
+        let mut project = |row: &V| {
+            let Some(hidden) = &self.hidden else {
+                return RowView::Whole;
             };
-            self.delta.insert(key.clone(), Some(value));
+            let visible = row.view(hidden);
+            if !matches!(visible, RowView::Whole) {
+                discard_hidden(row, hidden);
+            }
+            visible
+        };
+        match self.delta.get(key) {
+            None => {
+                let Some(row) = self.recorded_base_value(key)? else {
+                    return Ok(None);
+                };
+                let visible = match project(&row) {
+                    RowView::Whole => row,
+                    RowView::Part(visible) => visible,
+                    RowView::Absent => return Ok(None),
+                };
+                self.delta.insert(key.clone(), Some(visible));
+            }
+            Some(Some(row)) => match project(row) {
+                RowView::Whole => {}
+                RowView::Part(visible) => self.delta.insert(key.clone(), Some(visible)),
+                RowView::Absent => return Ok(None),
+            },
+            Some(None) => return Ok(None),
         }
         Ok(self
             .delta
@@ -327,10 +255,14 @@ where
     }
 
     pub fn insert(&mut self, key: K, value: V) {
+        self.settle_restored();
+        self.note_overwritten(&key);
         self.delta.insert(key, Some(value));
     }
 
     pub fn remove_blind(&mut self, key: &K) {
+        self.settle_restored();
+        self.note_overwritten(key);
         if self.base.is_some() {
             self.delta.insert(key.clone(), None);
         } else {
@@ -338,8 +270,15 @@ where
         }
     }
 
+    /// The resident slot of `key` and whether undoing a write must restore it
+    /// whole: another map shares it, or a write first drops its hidden commits.
     pub fn delta_arc_and_shared(&self, key: &K) -> Option<(&Arc<Option<V>>, bool)> {
-        self.delta.get_arc_and_shared(key)
+        let (slot, shared) = self.delta.get_arc_and_shared(key)?;
+        let partly_hidden = slot
+            .as_ref()
+            .as_ref()
+            .is_some_and(|row| self.partly_hidden(row));
+        Some((slot, shared || partly_hidden))
     }
 
     pub fn remove_delta(&mut self, key: &K) {
@@ -354,7 +293,7 @@ where
 impl<K, V> TieredMap<K, V>
 where
     K: NamingCodec + Ord + Clone,
-    V: NamingCodec + Clone,
+    V: NamingCodec + CommitKeyedRow + Clone,
 {
     pub fn get_mut(&mut self, key: &K) -> Result<Option<&mut V>, Cause> {
         self.get_mut_with(key, Clone::clone)
@@ -378,7 +317,7 @@ where
     }
 
     pub fn slot(&self, key: &K) -> Option<Option<V>> {
-        self.delta.get(key).cloned()
+        self.resident_slot(key).cloned()
     }
 
     pub fn restore_slot(&mut self, key: K, slot: Option<Option<V>>) {

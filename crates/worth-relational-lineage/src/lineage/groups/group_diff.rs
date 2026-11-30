@@ -9,7 +9,7 @@ use crate::lineage::naming_pages::codec::NamingCodec;
 use crate::lineage::naming_pages::store::ColdNamingStore;
 use crate::lineage::naming_pages::tables::{self, scoped_prefix};
 use crate::lineage::naming_pages::BranchNamingRoot;
-use crate::lineage::tiered::{NamingBaseLink, TieredMap};
+use crate::lineage::tiered::{CommitKeyedRow, NamingBaseLink, TieredMap};
 
 use super::branch_state::{BranchGroupState, SchemeGroups};
 
@@ -21,7 +21,7 @@ fn rebase_table<K, V>(
 ) -> Result<(), Cause>
 where
     K: NamingCodec + Ord + Clone,
-    V: NamingCodec + Clone + PartialEq,
+    V: NamingCodec + CommitKeyedRow + Clone + PartialEq,
 {
     let mut desired: BTreeMap<K, V> = BTreeMap::new();
     rebuilt.scan_merged(prefix, |k, v| {

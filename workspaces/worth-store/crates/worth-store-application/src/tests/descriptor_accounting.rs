@@ -47,7 +47,7 @@ fn assert_no_descriptor_or_native_commit(path: &std::path::Path) {
 /// encoder and its size function: the program binding frame plus descriptor.
 fn quoted_work(bytes: &[u8]) -> u64 {
     assert_eq!(&bytes[..8], b"WSRHOME1");
-    let mut at = 34; // magic, version, namespace identity, incarnation
+    let mut at = 66; // magic, version, namespace identity, incarnation, incarnation domain
     for _ in 0..2 {
         let length = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
         at += 4 + length;
