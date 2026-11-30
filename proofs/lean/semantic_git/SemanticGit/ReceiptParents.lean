@@ -9,6 +9,7 @@ proof-mirror: crates/worth-relational-contracts/src/history/data/receipt_parents
 proof-mirror: crates/worth-relational-contracts/src/history/data/receipt_parents/kernel/mod.rs:238-250 sha256:3d9a722e47d7547c114c98fd474206c4cb9fc739fd7cc43e94a4efd53ed5a353
 proof-mirror: crates/worth-relational-contracts/src/history/data/receipt_parents/kernel/mod.rs:269-303 sha256:8629883c5bbe308fabec3294b51d5320271018098d5c732a4106795cfa41846d
 proof-mirror: crates/worth-relational-contracts/src/history/data/receipt_parents.rs:139-145 sha256:1a82118dee3a58c4932305f1ffd97cd76e0ca7ca71355b1c647d4d76d7986fac
+proof-mirror: crates/worth-relational-contracts/src/history/data/coordinates.rs:6-6 sha256:e52d6a3ca3ee1591dd292773c98e6279bd7124b7ab51a679fa5a29c6ada3ed31
 
 `Parents` mirrors the Rust `ParentShape` and the functions below mirror the
 checked doors of `ReceiptParents`, over abstract commit ids. World owns its

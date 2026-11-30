@@ -1,7 +1,9 @@
 //! Real Native/Signal/Bridge owners with external no-effect or stored-journal custody.
 use std::sync::Arc;
+use worth_execution::time::{ControlledTime, TimeSampler};
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::*;
+use worth_foundational::time::ClockSourceIdentity;
 use worth_relational::facade::{durability::*, runtime::RelationalRuntime};
 use worth_runtime_bridge::facade::*;
 use worth_runtime_world::facade::*;
@@ -24,7 +26,10 @@ impl InvalidationSink for UnboundDelivery {
         ))
     }
 }
+/// The wall source every court Home's clock attests under.
+pub(super) const CLOCK_SOURCE: u64 = 5;
 pub(super) struct Fixture {
+    pub(super) clock: Arc<ControlledTime>,
     pub(super) world: RuntimeWorldOwner<(), (), (), (), ()>,
     pub(super) native: Arc<RelationalRuntime>,
     owners: SignalOwners,
@@ -151,6 +156,7 @@ impl Fixture {
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<Self, WorldReadmissionDenial> {
         let Self {
+            clock: _,
             native_medium,
             recorder,
             world,
@@ -208,6 +214,10 @@ impl Fixture {
         budgets: RuntimeWorldBudgets,
         authority: Option<Arc<worth_execution::ExecutionAuthority>>,
     ) -> Result<Self, WorldReadmissionDenial> {
+        let clock = Arc::new(ControlledTime::with_source_identity(
+            0,
+            ClockSourceIdentity::new(CLOCK_SOURCE),
+        ));
         let native = Arc::new(native);
         let source =
             RuntimeBridgeRelationalSource::for_graph_role(native.clone(), "artifact-court")
@@ -264,11 +274,9 @@ impl Fixture {
         let builder = RuntimeWorldOwner::builder()
             .with_authored_signal(attachment)
             .with_budgets(budgets)
-            .with_clock(RuntimeWorldClock::new(std::sync::Arc::new(
-                worth_execution::time::TimeSampler::new(std::sync::Arc::new(
-                    worth_execution::time::ControlledTime::at_unix_secs(0),
-                )),
-            )))
+            .with_clock(RuntimeWorldClock::new(Arc::new(TimeSampler::new(
+                clock.clone(),
+            ))))
             .with_execution_policy(ExecutionRequestPolicy::for_workers(
                 ExecutionPosture::Serial,
                 DeterminismContract::CanonicalBitwise,
@@ -308,6 +316,7 @@ impl Fixture {
             }
         };
         Ok(Self {
+            clock,
             world,
             native,
             owners,

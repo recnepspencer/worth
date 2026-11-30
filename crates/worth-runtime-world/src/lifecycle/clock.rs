@@ -55,6 +55,11 @@ impl RuntimeWorldClock {
         Self { sampler }
     }
 
+    /// The wall reading to attest now, when the clock has one.
+    pub(crate) fn wall(&self) -> Option<worth_foundational::time::AttestedTime> {
+        self.sampler.wall().ok()
+    }
+
     pub fn now(&self) -> RuntimeWorldInstant {
         RuntimeWorldInstant::from_monotonic(self.sampler.monotonic())
     }

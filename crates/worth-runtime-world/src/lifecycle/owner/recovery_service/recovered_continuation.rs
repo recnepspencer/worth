@@ -223,7 +223,13 @@ where
             origin_pins,
         );
         let occurrence = original_occurrence
-            .finalize_owners(evidence, effects.claim_incarnation())
+            .finalize_owners(
+                evidence,
+                crate::durability::WorldOccurrenceStamp {
+                    incarnation: effects.claim_incarnation(),
+                    observed: self.state.frontiers.observe(),
+                },
+            )
             .map_err(Denial::Durable)?
             .clone();
         let origin = original_occurrence.take_origin();

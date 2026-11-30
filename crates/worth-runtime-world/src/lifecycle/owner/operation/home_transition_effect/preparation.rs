@@ -79,7 +79,7 @@ where
                     position: actual.position().0,
                     digest: *actual.artifact_digest(),
                 },
-                record.binding.binding().incarnation(),
+                record.binding.occurrence_stamp(),
             )
             .map_err(Denial::Medium)?;
         let cell = self

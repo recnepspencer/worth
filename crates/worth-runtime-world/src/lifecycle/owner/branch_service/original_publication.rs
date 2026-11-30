@@ -148,7 +148,7 @@ where
         let crate::durability::WorldRecord::Occurrence {
             open,
             owners,
-            publishing_incarnation,
+            stamp,
         } = &decoded.record
         else {
             return Err(Denial::NativeMismatch);
@@ -166,7 +166,7 @@ where
         Ok(Some((
             open.clone(),
             owners.clone(),
-            *publishing_incarnation,
+            stamp.incarnation,
             position,
             expected_digest,
         )))

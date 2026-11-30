@@ -75,6 +75,7 @@ pub use composite_attempt_association::{
 };
 mod home_identity;
 mod home_incarnation;
+mod home_incarnation_domain;
 mod owner_family;
 mod query_output_settlement;
 mod retention_class;
@@ -105,6 +106,7 @@ pub use home_binding::{
 };
 pub use home_identity::{HomeIdentity, HomeIdentityDenial};
 pub use home_incarnation::{HomeIncarnation, HomeIncarnationExhausted};
+pub use home_incarnation_domain::{HomeIncarnationDomain, HomeSeparatedIdentity};
 pub use owner_family::{DurableOwnerFamily, UnsupportedDurableOwnerTag};
 pub use retention_class::{DurableArtifactRetention, RetentionClass};
 mod correction_material_pin;

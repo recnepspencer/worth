@@ -145,7 +145,10 @@ pub(super) fn published(
                 digest: [9; 32],
             },
         ),
-        publishing_incarnation: HomeIncarnation::initial(),
+        stamp: crate::durability::artifact::WorldOccurrenceStamp {
+            incarnation: HomeIncarnation::initial(),
+            observed: None,
+        },
     };
     admit(&mut image, &occurrence, 1, request).unwrap();
     image.resolve_collected_history(request).unwrap();

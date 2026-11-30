@@ -8,7 +8,7 @@ impl<'a> OpenRecordLoan<'a> {
     pub(super) fn take(
         destination: &'a mut Option<WorldOpenAttemptRecord>,
         owners: super::super::artifact::WorldOccurrenceOwnerEvidence,
-        publishing_incarnation: worth_foundational::facade::HomeIncarnation,
+        stamp: super::super::artifact::WorldOccurrenceStamp,
     ) -> Self {
         let open = destination
             .take()
@@ -18,7 +18,7 @@ impl<'a> OpenRecordLoan<'a> {
             record: Some(WorldRecord::Occurrence {
                 open,
                 owners,
-                publishing_incarnation,
+                stamp,
             }),
         }
     }

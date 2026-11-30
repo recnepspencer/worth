@@ -183,7 +183,7 @@ impl WorldCheckpointImage {
             WorldRecord::Occurrence {
                 open,
                 owners,
-                publishing_incarnation,
+                stamp,
             } => {
                 self.require_open(&open.association, open.custody)?;
                 if self
@@ -197,7 +197,7 @@ impl WorldCheckpointImage {
                 self.collect_occurrence(
                     open.association.attempt(),
                     owners.clone(),
-                    *publishing_incarnation,
+                    *stamp,
                     position,
                     digest,
                     execution,

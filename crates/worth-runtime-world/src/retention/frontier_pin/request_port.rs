@@ -71,6 +71,31 @@ impl<'home> RuntimeWorldFrontierRetention<'home> {
         self.physical.live_pins_after(after, maximum)
     }
 
+    /// Where the World's occurrence journal stood at each live pin.
+    pub(crate) fn pinned_world_positions(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<std::collections::BTreeSet<u64>, RetentionPortDenial> {
+        const PAGE: std::num::NonZeroUsize = std::num::NonZeroUsize::new(64).unwrap();
+        let mut positions = std::collections::BTreeSet::new();
+        let mut after = None;
+        loop {
+            let page = self.live_pins_after(request, after, PAGE)?;
+            for &pin in page.pins() {
+                match self.pinned_manifest(request, pin) {
+                    Ok(manifest) => positions.insert(manifest.world_root().position()),
+                    // The pin drained since its page was read.
+                    Err(RetentionPortDenial::PinNotFound) => false,
+                    Err(denial) => return Err(denial),
+                };
+            }
+            match page.next_after() {
+                Some(next) => after = Some(next),
+                None => return Ok(positions),
+            }
+        }
+    }
+
     pub fn settle_drained(
         &self,
         request: &ExecutionRequest<'_, '_>,

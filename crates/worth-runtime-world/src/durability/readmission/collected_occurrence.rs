@@ -1,12 +1,12 @@
 //! Original occurrence fields remain unadmitted until their source graph closes.
-use crate::durability::artifact::WorldOccurrenceOwnerEvidence;
-use worth_foundational::facade::{DurableCompositePublicationAttemptIdentity, HomeIncarnation};
+use crate::durability::artifact::{WorldOccurrenceOwnerEvidence, WorldOccurrenceStamp};
+use worth_foundational::facade::DurableCompositePublicationAttemptIdentity;
 
 #[derive(Clone, Debug)]
 pub(crate) struct CollectedWorldOccurrence {
     pub(crate) attempt: DurableCompositePublicationAttemptIdentity,
     pub(crate) owners: WorldOccurrenceOwnerEvidence,
-    pub(crate) publishing_incarnation: HomeIncarnation,
+    pub(crate) stamp: WorldOccurrenceStamp,
     pub(crate) position: u64,
     pub(crate) digest: [u8; 32],
 }
@@ -16,7 +16,7 @@ impl super::WorldCheckpointImage {
         &mut self,
         attempt: DurableCompositePublicationAttemptIdentity,
         owners: WorldOccurrenceOwnerEvidence,
-        publishing_incarnation: HomeIncarnation,
+        stamp: WorldOccurrenceStamp,
         position: u64,
         digest: [u8; 32],
         request: &worth_execution::ExecutionRequest<'_, '_>,
@@ -31,7 +31,7 @@ impl super::WorldCheckpointImage {
         {
             return Err(Denial::ForeignOwner);
         }
-        if publishing_incarnation > self.binding.incarnation() {
+        if stamp.incarnation > self.binding.incarnation() {
             return Err(Denial::FutureIncarnation);
         }
         if self.occurrences.contains_key(&position)
@@ -54,7 +54,7 @@ impl super::WorldCheckpointImage {
         let row = CollectedWorldOccurrence {
             attempt,
             owners,
-            publishing_incarnation,
+            stamp,
             position,
             digest,
         };

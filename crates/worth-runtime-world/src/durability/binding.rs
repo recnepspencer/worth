@@ -2,6 +2,7 @@ use super::{
     RuntimeWorldDurableMedium, WorldDurableArtifact, WorldDurableHomeBinding,
     WorldDurableMediumDenial, WorldPublicationObservation,
 };
+use crate::retention::frontier_index::FrontierLedger;
 use std::sync::{Arc, Mutex};
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::DurablePublicationFate;
@@ -9,6 +10,7 @@ use worth_foundational::facade::WorldDurableJournal;
 use worth_proof::AuthorityMarker;
 mod capture_reservation;
 mod committed;
+mod publication_frontier;
 mod settlement;
 pub(crate) use settlement::WorldDurableSettlementStop;
 mod refused;
@@ -85,6 +87,7 @@ pub(crate) struct WorldDurableMediumBinding {
     pub(in crate::durability) checkpoint_origin:
         Mutex<super::checkpoint::WorldCheckpointOriginState>,
     occurrence_locations: Mutex<worth_execution::ExecutionOrderedMap<u64, (u64, [u8; 32])>>,
+    frontiers: Arc<FrontierLedger>,
     _funding: Option<worth_execution::ExecutionMemoryReservation>,
 }
 impl WorldDurableMediumBinding {
@@ -105,6 +108,7 @@ impl WorldDurableMediumBinding {
             checkpoint_acknowledgement: Mutex::new(Default::default()),
             checkpoint_origin: Mutex::new(Default::default()),
             occurrence_locations: Mutex::new(worth_execution::ExecutionOrderedMap::default()),
+            frontiers: Arc::default(),
             _funding: funding,
         }))
     }
@@ -118,6 +122,19 @@ impl WorldDurableMediumBinding {
         self.current_home_binding
             .get()
             .unwrap_or_else(|| self.medium.binding())
+    }
+
+    /// This Home's publication index, appended as each occurrence commits.
+    pub(crate) fn frontiers(&self) -> &Arc<FrontierLedger> {
+        &self.frontiers
+    }
+
+    /// The stamp of an occurrence this Home publishes now.
+    pub(crate) fn occurrence_stamp(&self) -> super::artifact::WorldOccurrenceStamp {
+        super::artifact::WorldOccurrenceStamp {
+            incarnation: self.binding().incarnation(),
+            observed: self.frontiers.observe(),
+        }
     }
 
     pub(crate) fn blind_history_occurrence(
@@ -310,6 +327,7 @@ impl WorldDurableMediumBinding {
                                             .subject
                                             .take()
                                             .expect("registered original publication");
+                                        self.record_frontier(&original, position, &digest);
                                         Ok(WorldCommittedPublication::new(
                                             original, position, digest,
                                         ))

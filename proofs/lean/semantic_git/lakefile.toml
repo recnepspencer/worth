@@ -5,9 +5,11 @@ defaultTargets = ["SemanticGit"]
 [[lean_lib]]
 name = "SemanticGit"
 
-# Rust <-> model conformance: `lake exe conformance <trace.ndjson>` checks the
-# trace the `receipt_parents` court of worth-court-relational-certification
-# emits (`WORTH_RECEIPT_PARENTS_TRACE=<path>`) against the proved functions.
+# Rust <-> model conformance: `lake exe conformance <receipt_parents.ndjson>
+# <as_of_time.ndjson>` checks, against the proved functions, the traces of the
+# `receipt_parents` court of worth-court-relational-certification
+# (`WORTH_RECEIPT_PARENTS_TRACE=<path>`) and the `frontier_index` court of
+# worth-court-runtime-world (`WORTH_SEMANTIC_GIT_TRACE_DIR=<dir>`).
 [[lean_exe]]
 name = "conformance"
 root = "Conformance"

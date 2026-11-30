@@ -4,12 +4,13 @@
 //! owner modules so callers cannot reach around the composition boundary.
 pub use crate::durability::{
     PreparedWorldCheckpoint, PreparedWorldHomeData, PreparedWorldHomeSource,
-    RefusedWorldRootReadmission, RuntimeWorldDurableMedium, WorldCheckpointJournalRecord,
-    WorldCheckpointOriginRetirement, WorldCheckpointOriginRetirementDenial, WorldCheckpointPort,
-    WorldCheckpointReadSource, WorldCheckpointReadView, WorldCheckpointSelection,
-    WorldCheckpointSubject, WorldDurableArtifact, WorldDurableFrameDenial, WorldDurableHomeBinding,
+    RefusedWorldRootReadmission, RuntimeWorldDurableMedium, WorldCheckpointBranchStatus,
+    WorldCheckpointJournalRecord, WorldCheckpointOriginRetirement,
+    WorldCheckpointOriginRetirementDenial, WorldCheckpointPort, WorldCheckpointReadSource,
+    WorldCheckpointReadView, WorldCheckpointSelection, WorldCheckpointSubject,
+    WorldDurableArtifact, WorldDurableFrameDenial, WorldDurableHomeBinding,
     WorldDurableMediumDenial, WorldHomeProgramLineage, WorldOriginalObservation,
-    WorldCheckpointBranchStatus, WorldOriginalObservationDenial, WorldOriginalStateObservation, WorldProgramActivationHistory,
+    WorldOriginalObservationDenial, WorldOriginalStateObservation, WorldProgramActivationHistory,
     WorldPublicationCompletion, WorldPublicationObservation, WorldPublicationTaskPosture,
     WorldReadmissionDenial,
 };
@@ -143,6 +144,10 @@ pub use crate::inspection::{
     RuntimeWorldRetentionInspectionDenial, RuntimeWorldRetentionKey, RuntimeWorldRetentionSnapshot,
 };
 
+pub use crate::retention::frontier_index::{
+    AsOfTimeDenial, FrontierAtTimeDenial, FrontierOutOfSequence, HomeFrontierIndex,
+    PublishedFrontier, PublishedFrontierRoot,
+};
 pub use crate::retention::frontier_pin::{
     FrontierPinCustody, FrontierPinPage, HomeFrontierComponents, HomeRootManifest, LeaseState,
     LeaseTransition, NestedDropPolicy, PhysicalRootPointer, PinId, PinScope, PinSpec,
