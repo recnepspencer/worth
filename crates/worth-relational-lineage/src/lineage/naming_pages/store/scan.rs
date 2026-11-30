@@ -21,41 +21,26 @@ impl ColdNamingStore {
         prefix: &[u8],
         visit: impl FnMut(&[u8], &[u8]) -> Result<bool, Cause>,
     ) -> Result<(), Cause> {
-        self.scan_with(pages, prefix, &|_, _| Ok(()), visit)
+        self.scan_with(pages, prefix, prefix, &|_, _| Ok(()), visit)
     }
+
+    /// Visits the rows at or above `from`, which starts with `prefix`.
 
     pub(in super::super) fn scan_with(
         &self,
         pages: &[NamingPageRef],
         prefix: &[u8],
+        from: &[u8],
         admit: &impl Fn(u64, u64) -> Result<(), Cause>,
         visit: impl FnMut(&[u8], &[u8]) -> Result<bool, Cause>,
     ) -> Result<(), Cause> {
-        let start = pages.partition_point(|page| page.last.as_slice() < prefix);
-        self.scan_filtered_with(pages, start, prefix, admit, |_| Ok(true), visit)
+        let start = pages.partition_point(|page| page.last.as_slice() < from);
+        self.scan_filtered_with(pages, start, prefix, admit, |key| Ok(key >= from), visit)
     }
 
     /// Visits matching rows of `pages` starting at `start_page` with `prefix`,
     /// applying `key_matches` BEFORE reassembling any continuation chunks so
     /// filtered-out keys never fault `VALUE_CHUNK` pages.
-    pub fn scan_filtered(
-        &self,
-        pages: &[NamingPageRef],
-        start_page: usize,
-        prefix: &[u8],
-        key_matches: impl FnMut(&[u8]) -> Result<bool, Cause>,
-        visit: impl FnMut(&[u8], &[u8]) -> Result<bool, Cause>,
-    ) -> Result<(), Cause> {
-        self.scan_filtered_with(
-            pages,
-            start_page,
-            prefix,
-            &|_, _| Ok(()),
-            key_matches,
-            visit,
-        )
-    }
-
     fn scan_filtered_with(
         &self,
         pages: &[NamingPageRef],
@@ -86,17 +71,6 @@ impl ColdNamingStore {
     /// Scans one primary page, applying `key_matches` before reassembling any
     /// chunked row. Returns `Ok(true)` to continue scanning, `Ok(false)` when
     /// `visit` stopped early or the `prefix` run ended.
-    pub(in super::super) fn scan_page_filtered(
-        &self,
-        pages: &[NamingPageRef],
-        reference: &NamingPageRef,
-        prefix: &[u8],
-        key_matches: impl FnMut(&[u8]) -> Result<bool, Cause>,
-        visit: impl FnMut(&[u8], &[u8]) -> Result<bool, Cause>,
-    ) -> Result<bool, Cause> {
-        self.scan_page_filtered_with(pages, reference, prefix, &|_, _| Ok(()), key_matches, visit)
-    }
-
     fn scan_page_filtered_with(
         &self,
         pages: &[NamingPageRef],

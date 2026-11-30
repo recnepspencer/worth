@@ -14,16 +14,20 @@ mod group_diff;
 mod group_install;
 pub mod group_read;
 mod group_rows;
+mod group_table;
+mod group_table_capture;
 mod group_verify;
+mod historical_fork;
 #[cfg(test)]
 mod kept_delta_conformance_trace;
 #[cfg(test)]
 mod kept_delta_installation;
+mod scheme_groups;
 mod state_at;
-mod undo_log;
 
-pub use branch_state::{BranchGroupState, SchemeGroups};
+pub use branch_state::BranchGroupState;
 pub use committed::{CommittedGroupTransition, GroupTransitionKind};
 pub use denial::GroupStateDenial;
 pub use group_read::{GroupStateRead, SchemeGroupsRead};
+pub use scheme_groups::SchemeGroups;
 pub use state_at::GroupStateAt;

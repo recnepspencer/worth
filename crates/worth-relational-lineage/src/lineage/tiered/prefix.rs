@@ -8,6 +8,7 @@ impl NamingBaseLink {
     fn scan_funded(
         &self,
         prefix: &[u8],
+        from: &[u8],
         scope: &NamingReadScope<'_>,
         visit: impl FnMut(&[u8], &[u8]) -> Result<bool, Cause>,
     ) -> Result<(), Cause> {
@@ -16,6 +17,7 @@ impl NamingBaseLink {
             Some(root) => store.scan_root_with(
                 root,
                 prefix,
+                from,
                 |work, bytes| scope.admit_fault(work, bytes),
                 visit,
             ),
@@ -30,21 +32,12 @@ where
     V: NamingCodec + CommitKeyedRow,
 {
     /// Visits every live row whose row key starts with `prefix`, ascending,
-    /// seeking the delta from `lower` (the least key whose row key carries
-    /// `prefix`) rather than walking it; `visit` returns `false` to stop.
+    /// seeking the delta and the base from `lower`, a key whose row key carries
+    /// `prefix`, rather than walking them; `visit` returns `false` to stop.
     /// Keys sharing `prefix` must order exactly as their row keys do.
     ///
     /// Complexity: O(log N + visited rows), faulting only the base pages the
     /// visited range spans.
-    pub fn scan_prefix_from(
-        &self,
-        lower: &K,
-        prefix: &[u8],
-        visit: impl FnMut(K, RowRef<'_, V>) -> Result<bool, Cause>,
-    ) -> Result<(), Cause> {
-        self.scan_prefix_funded(lower, prefix, &NamingReadScope::new(), visit)
-    }
-
     pub(crate) fn scan_prefix_funded(
         &self,
         lower: &K,
@@ -58,7 +51,8 @@ where
         };
         let maximum_key = crate::lineage::naming_pages::logical_key_limit(Some(self.table()));
         let mut pending = self
-            .resident_slots_from(lower)
+            .delta
+            .iter_from(lower)
             .map(|(key, value)| {
                 scope.admit_fault(1, 2 * maximum_key as u64)?;
                 Ok((self.row_key(key), key, value))
@@ -70,7 +64,7 @@ where
             .peekable();
         let mut stopped = false;
         if let Some(base) = self.base() {
-            base.scan_funded(prefix, scope, |row, bytes| {
+            base.scan_funded(prefix, &self.row_key(lower), scope, |row, bytes| {
                 while let Some(entry) = pending.peek() {
                     let (key_bytes, key, value) = entry.as_ref().map_err(|cause| *cause)?;
                     if key_bytes.as_slice() > row {

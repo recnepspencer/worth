@@ -93,12 +93,10 @@ impl FrozenBranch {
         visited: &mut usize,
     ) -> Option<usize> {
         let mut total = 0usize;
-        if let Some(BranchNameIndex::Current(a)) = &self.index {
+        if let Some(Ok(a)) = &self.groups {
             let rem = budget.saturating_sub(total);
-            let part = match &base.index {
-                Some(BranchNameIndex::Current(b)) => {
-                    a.count_diff_against_bounded(b, has_cold_base, rem, visited)?
-                }
+            let part = match &base.groups {
+                Some(Ok(b)) => a.count_diff_against_bounded(b, has_cold_base, rem, visited)?,
                 _ if a.base().is_none() => {
                     let len = a.delta_len();
                     if len > rem {
@@ -113,10 +111,12 @@ impl FrozenBranch {
                 return None;
             }
         }
-        if let Some(Ok(a)) = &self.groups {
+        if let Some(BranchNameIndex::Current(a)) = &self.index {
             let rem = budget.saturating_sub(total);
-            let part = match &base.groups {
-                Some(Ok(b)) => a.count_diff_against_bounded(b, has_cold_base, rem, visited)?,
+            let part = match &base.index {
+                Some(BranchNameIndex::Current(b)) => {
+                    a.count_diff_against_bounded(b, has_cold_base, rem, visited)?
+                }
                 _ if a.base().is_none() => {
                     let len = a.delta_len();
                     if len > rem {

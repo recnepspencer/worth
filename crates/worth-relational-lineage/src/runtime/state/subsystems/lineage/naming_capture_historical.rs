@@ -17,8 +17,8 @@ use crate::runtime::state::subsystems::lineage::branch_tables::BranchTable;
 use crate::runtime::state::subsystems::lineage::name_indexes::BranchNameIndex;
 
 impl FrozenLineageNaming {
-    /// This capture with every historical fork's index written out, or `None`
-    /// when no branch hides ancestor commits.
+    /// This capture with every historical fork's index and groups written out,
+    /// or `None` when no branch hides ancestor commits.
     ///
     /// Complexity: O(branches + rows the hidden commits wrote), plus O(names)
     /// for each fork behind the last checkpoint.
@@ -28,7 +28,12 @@ impl FrozenLineageNaming {
             .iter()
             .filter_map(|(id, frozen)| Some((id, frozen.historical_index()?)))
             .collect();
-        if forks.is_empty() {
+        if forks.is_empty()
+            && !self
+                .captured_branches
+                .values()
+                .any(|(_, hidden)| hidden.is_some())
+        {
             return Ok(None);
         }
         forks.sort_by_key(|(_, index)| {
@@ -43,12 +48,12 @@ impl FrozenLineageNaming {
         let branches = self
             .branches
             .iter()
-            .map(|(id, frozen)| (id.clone(), frozen.with_index(written.remove(id))))
-            .collect();
+            .map(|(id, frozen)| Ok((id.clone(), frozen.written_out(written.remove(id), store)?)))
+            .collect::<Result<_, Cause>>()?;
         Ok(Some(Self {
             branches,
             branch_forks: self.branch_forks.clone(),
-            branch_generations: self.branch_generations.clone(),
+            captured_branches: self.captured_branches.clone(),
             group_log: self.group_log.clone(),
             cold: self.cold.clone(),
         }))
@@ -86,14 +91,22 @@ impl FrozenBranch {
         }
     }
 
-    /// This branch with `written` as its index, when one was written out.
-    fn with_index(&self, written: Option<PersistentNameBranchIndex>) -> Self {
-        Self {
+    /// This branch with its groups written out, and `written` as its index when
+    /// one was.
+    fn written_out(
+        &self,
+        written: Option<PersistentNameBranchIndex>,
+        store: Option<&ColdNamingStore>,
+    ) -> Result<Self, Cause> {
+        Ok(Self {
             index: match written {
                 Some(written) => Some(BranchNameIndex::Current(written)),
                 None => self.index.as_ref().map(BranchTable::separate),
             },
-            groups: self.groups.as_ref().map(BranchTable::separate),
-        }
+            groups: match &self.groups {
+                Some(Ok(groups)) => Some(Ok(groups.settled_in(store)?)),
+                other => other.as_ref().map(BranchTable::separate),
+            },
+        })
     }
 }

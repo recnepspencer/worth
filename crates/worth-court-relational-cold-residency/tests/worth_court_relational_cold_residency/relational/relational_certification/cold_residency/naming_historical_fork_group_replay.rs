@@ -1,10 +1,9 @@
-//! Cold-residency courts for historical forks of cold naming state and
-//! per-branch `GROUP_LOG` window replay:
+//! Cold-residency courts for historical forks of cold naming state:
 //! - A fork at the reopened checkpoint's head shares the head's rows: neither
 //!   preparation nor post-durable installation reads a naming page.
-//! - A fork behind the last acknowledged checkpoint replays its groups through
-//!   the per-branch `GROUP_LOG` window index, so sibling `GROUP_LOG`
-//!   pages are never opened and a fork chain replays in checkpoint order.
+//! - A fork behind the last acknowledged checkpoint shares its group state too:
+//!   it reads no page, and neither it nor its first regroup ever opens a
+//!   `GROUP_LOG` page, its own branch's, a sibling's or a fork ancestor's.
 
 use std::sync::Arc;
 
@@ -15,7 +14,9 @@ use worth_relational::facade::durability::{
     RelationalDurableMemberLocator, RelationalNativeCheckpoint,
 };
 use worth_relational::facade::history::BranchId;
-use worth_relational::facade::lineage::{PersistentNameKey, PersistentNameSelection};
+use worth_relational::facade::lineage::{
+    PersistentNameIdentity, PersistentNameKey, PersistentNameSelection,
+};
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_testkit_relational::cold_recovery::{capture_external_checkpoint, immutable_source};
 use worth_testkit_relational::durable_medium::TestDurableMedium;
@@ -64,8 +65,23 @@ fn group_log_pages(checkpoint: &RelationalNativeCheckpoint) -> Vec<RelationalDur
         .collect()
 }
 
+/// The groups holding the first three of `names` at `branch`'s head.
+fn groups_on(
+    request: &ExecutionRequest<'_, '_>,
+    runtime: &RelationalRuntime,
+    branch: &BranchId,
+    names: &[PersistentNameIdentity],
+) -> [Option<PersistentNameKey>; 3] {
+    let observed = observe_branch(runtime, branch).observation();
+    runtime
+        .with_persistent_names_at_observation(request, &observed, |view| {
+            [0, 1, 2].map(|at| view.group_of_member(GROUP_SCHEME, &names[at]))
+        })
+        .unwrap()
+}
+
 #[test]
-fn historical_fork_reconstructs_groups_without_opening_sibling_group_log_pages() {
+fn historical_fork_behind_a_checkpoint_shares_group_state_without_opening_group_log_pages() {
     let host = worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request();
     let request = &ExecutionRequest::serial(&host);
     let medium = TestDurableMedium::new();
@@ -117,8 +133,8 @@ fn historical_fork_reconstructs_groups_without_opening_sibling_group_log_pages()
         ]],
     );
 
-    // Advance main past `retained` and acknowledge a checkpoint over it, so the
-    // fork at `retained` must replay main's groups from cold GROUP_LOG pages.
+    // Advance main past `retained` and acknowledge a checkpoint over it, so
+    // main's groups at `retained` survive only in the checkpoint's pages.
     let retained = observe_branch(&producer, &main);
     let _ = publish_group_partition(
         request,
@@ -143,24 +159,49 @@ fn historical_fork_reconstructs_groups_without_opening_sibling_group_log_pages()
 
     let hist_child = BranchId("r15-hist-child".into());
     fork_retained_at(request, &producer, &retained, &hist_child)
-        .expect("historical fork must reconstruct main groups without opening sibling GROUP_LOG");
-    let read = medium.members_read();
-    assert!(
-        read.contains(&pages[0]),
-        "the fork must replay main's groups from their cold GROUP_LOG page"
+        .expect("historical fork must share main's group state");
+    assert_eq!(
+        medium.members_read(),
+        read_before,
+        "a fork behind a checkpoint must read no checkpoint member"
     );
-    assert!(
-        !read.contains(&pages[1]),
-        "sibling GROUP_LOG page must not be opened when rebuilding main's historical group state"
+    let on_child = || groups_on(request, &producer, &hist_child, &names);
+    assert_eq!(on_child(), [Some(g1), Some(g1), None]);
+
+    // The fork's group state, not only its name index, is main's at `retained`:
+    // a member joining g1 keeps it, and main's own later group stays main's.
+    let _ = publish_group_partition(
+        request,
+        &producer,
+        &hist_child,
+        entities[0],
+        "r15-child-g1",
+        vec![vec![
+            (names[0], AggregateMemberRole::Anchor),
+            (names[1], AggregateMemberRole::Interior),
+            (names[2], AggregateMemberRole::Interior),
+        ]],
     );
-    let child_obs = observe_branch(&producer, &hist_child).observation();
-    producer
-        .with_persistent_names_at_observation(request, &child_obs, |v| {
-            assert_eq!(v.group_of_member(GROUP_SCHEME, &names[0]), Some(g1));
-            assert_eq!(v.group_of_member(GROUP_SCHEME, &names[1]), Some(g1));
-            assert_eq!(v.group_of_member(GROUP_SCHEME, &names[2]), None);
-        })
-        .unwrap();
+    assert_eq!(on_child(), [Some(g1); 3]);
+    let on_main = groups_on(request, &producer, &main, &names);
+    assert!(on_main[1].is_some() && on_main[1] == on_main[2] && on_main[0] != on_main[1]);
+
+    let opened = medium.members_read();
+    assert!(
+        pages.iter().all(|page| !opened.contains(page)),
+        "neither a historical fork nor its first regroup opens a GROUP_LOG page"
+    );
+
+    // A second checkpoint writes the fork's groups out; a reopened runtime
+    // reads the same ones.
+    let sealed = acknowledge_checkpoint(request, &producer, &medium);
+    let source = immutable_source(&sealed, &medium);
+    let reopened = reopen_named(request, sealed, source, &medium, u64::MAX / 4);
+    let reread = |branch| groups_on(request, &reopened, branch, &names);
+    assert_eq!(
+        (reread(&hist_child), reread(&main)),
+        ([Some(g1); 3], on_main)
+    );
 }
 
 #[test]
@@ -288,7 +329,7 @@ fn historical_fork_at_a_cold_checkpoint_head_reads_no_naming_page() {
 }
 
 #[test]
-fn deep_fork_chain_historical_group_replay_preserves_checkpoint_order_via_min_heap() {
+fn fork_behind_a_checkpoint_of_a_deep_fork_chain_keeps_the_chains_groups() {
     let host = worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request();
     let request = &ExecutionRequest::serial(&host);
     let medium = TestDurableMedium::new();
@@ -335,20 +376,8 @@ fn deep_fork_chain_historical_group_replay_preserves_checkpoint_order_via_min_he
             current = next;
         }
     }
-    let expected_groups = producer
-        .with_persistent_names_at_observation(
-            request,
-            &observe_branch(&producer, &current).observation(),
-            |v| {
-                (
-                    v.group_of_member(GROUP_SCHEME, &names[0]),
-                    v.group_of_member(GROUP_SCHEME, &names[1]),
-                    v.group_of_member(GROUP_SCHEME, &names[2]),
-                )
-            },
-        )
-        .unwrap();
-    assert!(expected_groups.0.is_some() && expected_groups.0 == expected_groups.2);
+    let expected = groups_on(request, &producer, &current, &names);
+    assert!(expected[0].is_some() && expected[0] == expected[2]);
 
     let retained = observe_branch(&producer, &current);
     let _ = publish_group_partition(
@@ -367,15 +396,5 @@ fn deep_fork_chain_historical_group_replay_preserves_checkpoint_order_via_min_he
 
     let child = BranchId("r16-deep-hist-child".into());
     fork_retained_at(request, &producer, &retained, &child).unwrap();
-    let child_obs = observe_branch(&producer, &child).observation();
-    let child_groups = producer
-        .with_persistent_names_at_observation(request, &child_obs, |v| {
-            (
-                v.group_of_member(GROUP_SCHEME, &names[0]),
-                v.group_of_member(GROUP_SCHEME, &names[1]),
-                v.group_of_member(GROUP_SCHEME, &names[2]),
-            )
-        })
-        .unwrap();
-    assert_eq!(child_groups, expected_groups);
+    assert_eq!(groups_on(request, &producer, &child, &names), expected);
 }

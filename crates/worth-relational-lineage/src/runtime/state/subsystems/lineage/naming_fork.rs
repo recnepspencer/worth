@@ -1,12 +1,7 @@
-//! Prepared cold-safe fork ancestry staging and installation.
-//!
-//! Historical forks stage their index and group state before durable fork
-//! publication, whether the source is cold or still holds full resident history
-//! (so a concurrent checkpoint ACK clearing `full_history` mid-fork can never
-//! force post-durable cold reads).
+//! Historical fork preparation and cold-safe installation.
 
 use crate::contracts::history::data::coordinates::{BranchId, CommitId};
-use crate::lineage::groups::{BranchGroupState, GroupStateDenial};
+use crate::lineage::groups::BranchGroupState;
 use crate::lineage::index::PersistentNameBranchIndex;
 use crate::lineage::tiered::NamingBaseLink;
 
@@ -14,7 +9,6 @@ use super::name_indexes::BranchNameIndex;
 use super::naming_basis::NamingBasisUnavailable;
 use super::LineageState;
 
-/// Historical lineage state staged before durable fork publication.
 #[derive(Debug)]
 pub struct PreparedForkLineage {
     target: BranchId,
@@ -25,18 +19,8 @@ pub struct PreparedForkLineage {
     name_index: Option<PersistentNameBranchIndex>,
 }
 
-fn map_group_denial(denial: GroupStateDenial) -> NamingBasisUnavailable {
-    match denial {
-        GroupStateDenial::StorageUnavailable(cause) => NamingBasisUnavailable::Storage(cause),
-        _ => NamingBasisUnavailable::Unrecoverable,
-    }
-}
-
 impl LineageState {
-    /// Prepares a fork from `source` at `fork_commit_id` before durable
-    /// publication, staging every historical component (`head/latest > cutoff`)
-    /// regardless of `full_history` so cutover performs zero cold reads even if
-    /// a concurrent checkpoint ACK clears `full_history` during durable I/O.
+    /// Stages historical components before durable fork publication.
     pub(crate) fn prepare_fork_ancestry(
         &self,
         target: BranchId,
@@ -70,31 +54,9 @@ impl LineageState {
         if let Some(Ok(groups)) = self.group_states.by_branch.get(&prepared.source)
             && groups.latest_commit().is_some_and(|at| at > fork_commit_id)
         {
-            let link = groups
-                .base()
-                .map(|base| base.forked(prepared.target.clone()));
-            let fork = self
-                .fork_groups_at(groups, &prepared.source, fork_commit_id, link)
-                .map_err(map_group_denial)?;
-            prepared.group_state = Some(fork);
+            prepared.group_state = Some(groups.forked_to(&prepared.target, fork_commit_id));
         }
         Ok(prepared)
-    }
-
-    /// `source`'s `groups` forked over `link` as of `fork_commit`. Only a commit
-    /// older than the last checkpoint replays group lineage.
-    pub(super) fn fork_groups_at(
-        &self,
-        groups: &BranchGroupState,
-        source: &BranchId,
-        fork_commit: CommitId,
-        link: Option<NamingBaseLink>,
-    ) -> Result<BranchGroupState, GroupStateDenial> {
-        if let Some(fork) = groups.fork_at(fork_commit, link.clone())? {
-            return Ok(fork);
-        }
-        let replayed = self.rebuild_historical_group_state(source, fork_commit)?;
-        Ok(replayed.rebase_over(groups, link)?)
     }
 
     /// Installs a fork prepared by [`Self::prepare_fork_ancestry`] after durable
@@ -117,20 +79,17 @@ impl LineageState {
         self.record_fork_ancestry_metadata(target.clone(), source.clone(), fork_commit_id);
         self.bump_branch_generation(&target);
         match group_state {
-            Some(mut groups) => {
-                // A checkpoint acknowledged since preparation moved the base
-                // beneath the undo log the fork inherited.
-                if base_moved {
-                    if let Some(source) = &new_source {
-                        groups.rebind_source(source, new_root.as_ref());
-                    }
-                    groups.restart_undo_log();
+            Some(mut groups)
+                if !base_moved || self.group_states.by_branch.get(&source).is_none() =>
+            {
+                if let Some(source) = &new_source {
+                    groups.rebind_source(source, new_root.as_ref());
                 }
                 self.group_states
                     .by_branch
                     .insert(target.clone(), Ok(groups));
             }
-            None => self.fork_group_state(&target, &source, fork_commit_id),
+            _ => self.fork_group_state(&target, &source, fork_commit_id),
         }
         match name_index {
             Some(mut index) => {
@@ -163,7 +122,6 @@ impl LineageState {
             .map(NamingBaseLink::checkpointed_root)
     }
 
-    /// Registers `target` forked from `source` at `fork_commit_id`.
     pub(crate) fn register_fork_ancestry(
         &mut self,
         target: BranchId,
@@ -313,13 +271,13 @@ mod tests {
             .unwrap()
             .as_mut()
             .unwrap();
-        groups.forget_undo_before(CommitId(3));
-        let fork = groups.fork_at(CommitId(3), None).unwrap().unwrap();
+        let fork = groups.fork_at(CommitId(3), None);
         assert_eq!(fork.latest_commit(), Some(CommitId(2)));
         assert!(fork.earliest_commit().unwrap() <= fork.latest_commit().unwrap());
         let at = state.group_state_at(&child, CommitId(3)).unwrap();
         assert_eq!(at.latest_commit(), Some(CommitId(2)));
         assert!(at.earliest_commit().unwrap() <= at.latest_commit().unwrap());
         checkpoint_routes::prepared_fork_reads_replacement_checkpoint(&mk_grp);
+        checkpoint_routes::checkpointed_fork_can_fork_at_earlier_ancestor(&mk_grp);
     }
 }
