@@ -12,7 +12,7 @@ use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_relational::facade::identity::{EntityId, KindId};
 use worth_relational::facade::runtime::RelationalRuntime;
-use worth_relational::facade::snapshots::SnapshotHandle;
+use worth_relational::facade::snapshots::{RelationalSnapshotAdmissionDenial, SnapshotHandle};
 use worth_runtime_world::facade::ProductBranchObservation;
 
 use crate::domain_computation::authorization::capability_registry::WorthQueryInstalledCapabilityPlan;
@@ -62,6 +62,27 @@ pub fn refused(subject: &str) -> Denial {
     Denial::new(Kind::Refused(Refusal::ForkCeiling), subject)
 }
 
+/// Evidence the ceiling needs could not be established, so it refuses.
+fn unestablished(cause: &dyn std::fmt::Display, subject: &str) -> Denial {
+    refused(&format!("{subject}: {cause}"))
+}
+
+/// A basis that cannot be held is no verdict on the authority.
+fn unheld(cause: RelationalSnapshotAdmissionDenial, subject: &str) -> Denial {
+    let kind = match cause {
+        RelationalSnapshotAdmissionDenial::ActiveSnapshotCapacityExhausted {
+            maximum_active_snapshots,
+        } => Refusal::ActiveSnapshotCapacityExhausted {
+            maximum_active_snapshots,
+        },
+        RelationalSnapshotAdmissionDenial::SnapshotIdentityExhausted => {
+            Refusal::SnapshotIdentityExhausted
+        }
+        cause => return unestablished(&cause, subject),
+    };
+    Denial::new(Kind::Refused(kind), subject)
+}
+
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// The ceiling over the branch `snapshot` reads. `None` is production.
     pub fn fork_ceiling<'a>(
@@ -77,7 +98,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let hold = |observation: ProductBranchObservation| -> Result<CeilingBasis<'a>, Denial> {
             let snapshot =
                 open_exact_basis_snapshot(relational, observation.basis().relational_basis())
-                    .map_err(|_| refused(subject))?;
+                    .map_err(|cause| unheld(cause, subject))?;
             Ok(CeilingBasis {
                 relational,
                 snapshot,
@@ -88,10 +109,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let origin = environment.origin().ok_or_else(|| refused(subject))?;
         let origin = observations
             .observe_product_branch_occurrence(origin)
-            .map_err(|_| refused(subject))?;
+            .map_err(|cause| unestablished(&cause, subject))?;
         let production = observations
             .observe_root_product_branch()
-            .map_err(|_| refused(subject))?;
+            .map_err(|cause| unestablished(&cause, subject))?;
         Ok(Some(ForkCeiling {
             environment,
             origin: hold(origin)?,
@@ -183,7 +204,7 @@ impl ForkCeiling<'_> {
             .iter()
             .map(|forker| {
                 production
-                    .principal_of_kind(runtime.runtime.execution(), forker, kind)
+                    .principal_of_kind(runtime, forker, kind)
                     .map_err(|cause| {
                         Denial::new(super::denial::principal_currentness(cause), subject)
                     })?

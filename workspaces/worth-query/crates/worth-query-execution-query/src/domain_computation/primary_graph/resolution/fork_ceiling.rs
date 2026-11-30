@@ -5,9 +5,14 @@ use super::*;
 use crate::domain_computation::primary_graph::index_currency::{
     ensure_selected_field_indexes_admitted, SelectedFieldIndexAdmissionStop,
 };
-use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
+use crate::domain_computation::primary_graph::{
+    WorthQueryPrimaryGraphApplicationRuntime,
+    WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal,
+};
 use worth_foundational::facade::ForkPrincipalPolicy;
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity;
+use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
 use worth_relational::facade::identity::{EntityId, KindId};
 use worth_relational::facade::indexes::BoundedEntityFieldLookupDenialKind;
@@ -22,20 +27,18 @@ pub struct IdentityBasis<'a> {
 
 impl IdentityBasis<'_> {
     /// The enabled principal `identity` names among principals of `kind`.
-    pub fn principal_of_kind(
+    pub fn principal_of_kind<Schema: ApplicationSchema>(
         &self,
-        runtime: &WorthQueryExecutionRuntime,
+        application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         identity: &WorthQueryExternalPrincipalIdentity,
         kind: KindId,
     ) -> Result<Option<EntityId>, WorthQueryPrincipalResolutionDenial> {
-        let Some(graph) = runtime.primary_graph() else {
-            return Ok(None);
-        };
+        let graph = application.runtime.primary_provider.graph_ref();
         for (binding, layout) in graph.layout_ref().principal_bindings() {
             if layout.principal_kind != kind {
                 continue;
             }
-            if let Some(entity) = self.principal(runtime, identity, binding, layout)? {
+            if let Some(entity) = self.principal(application, identity, binding, layout)? {
                 return Ok(Some(entity));
             }
         }
@@ -44,18 +47,15 @@ impl IdentityBasis<'_> {
 
     /// The enabled principal `identity` names through `binding`. An identity
     /// that names none is `None`; only an interrupted read is a denial.
-    pub fn principal(
+    pub fn principal<Schema: ApplicationSchema>(
         &self,
-        runtime: &WorthQueryExecutionRuntime,
+        application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         identity: &WorthQueryExternalPrincipalIdentity,
         binding: &str,
         layout: &WorthQueryPrimaryPrincipalBindingLayout,
     ) -> Result<Option<EntityId>, WorthQueryPrincipalResolutionDenial> {
         let Ok(expected_identity) = WorthQueryExternalPrincipalIdentityBinding::encode(identity)
         else {
-            return Ok(None);
-        };
-        let Some(graph) = runtime.primary_graph() else {
             return Ok(None);
         };
         let Some(view) = self
@@ -76,8 +76,8 @@ impl IdentityBasis<'_> {
             layout,
             expected_identity: &expected_identity,
             mode: WorthQueryPrincipalResolutionMode::Ordinary,
-            runtime_authority: runtime.authority_identity(),
-            binding_identity: graph.binding_identity().clone(),
+            runtime_authority: application.runtime.execution().authority_identity(),
+            binding_identity: application.installed_schema().binding_identity(),
         };
         let resolved = match self.resolve(&view, &resolution) {
             Err(Stop::Index(BoundedEntityFieldLookupDenialKind::ExactGenerationUnavailable)) => {
@@ -207,13 +207,14 @@ impl<Schema: ApplicationSchema>
             return Ok(());
         };
         let production = ceiling.production_identities(execution);
-        let runtime = application.runtime.execution();
-        if production.principal(runtime, external.identity(), binding, layout)? != Some(resolved) {
+        if production.principal(application, external.identity(), binding, layout)?
+            != Some(resolved)
+        {
             return Err(refused());
         }
         for forker in ceiling.environment().forkers() {
             production
-                .principal_of_kind(runtime, forker, layout.principal_kind)?
+                .principal_of_kind(application, forker, layout.principal_kind)?
                 .ok_or_else(refused)?;
         }
         Ok(())
