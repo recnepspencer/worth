@@ -29,11 +29,4 @@ impl SeedPersistentName {
             references,
         }
     }
-
-    pub(super) fn retained_bytes(&self) -> usize {
-        self.role
-            .capacity()
-            .saturating_add(self.discriminator.capacity())
-            .saturating_add(self.references.capacity().saturating_mul(32))
-    }
 }

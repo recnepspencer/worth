@@ -5,7 +5,9 @@ use worth_query_declaration::facade::application_schema::ApplicationFieldBinding
 use worth_foundational::facade::{AspectFieldLocator, AspectValue};
 use worth_query_declaration::facade::application_naming::ApplicationNameDiscriminator;
 mod seed_name;
+mod seed_one_of;
 pub(super) use seed_name::SeedPersistentName;
+use seed_one_of::SeedCase;
 use worth_query_installation::facade::{
     ApplicationEntityRef, ApplicationRelationRef, ApplicationScalarValueBinding, ApplicationSchema,
     ApplicationValueEncodeDenial,
@@ -26,50 +28,16 @@ type EncodedSeedField = Result<
 /// One entity to seed into the primary graph at bootstrap: its kind, key, and
 /// field values.
 ///
-/// Build with `new` and `field`, then pass it to `bind_entity`.
+/// Build with `new`, `field` and `one_of`, then pass it to `bind_entity`.
 pub struct WorthQueryApplicationEntitySeed<Schema, Entity> {
     entity: &'static str,
     key: WorthQueryApplicationEntityKey<Schema, Entity>,
     fields: Vec<EncodedSeedField>,
+    cases: Vec<SeedCase>,
     name: Option<SeedPersistentName>,
 }
 
 impl<Schema, Entity> WorthQueryApplicationEntitySeed<Schema, Entity> {
-    pub(super) fn migration_cost(&self) -> (usize, usize) {
-        let bytes = std::mem::size_of::<Self>()
-            .saturating_add(self.key.owned_allocation_capacity_bytes())
-            .saturating_add(
-                self.name
-                    .as_ref()
-                    .map_or(0, SeedPersistentName::retained_bytes),
-            )
-            .saturating_add(
-                self.fields
-                    .capacity()
-                    .saturating_mul(std::mem::size_of::<EncodedSeedField>()),
-            );
-        let bytes = self.fields.iter().fold(bytes, |bytes, field| {
-            bytes.saturating_add(field.as_ref().map_or_else(
-                |(locus, cause)| {
-                    locus
-                        .entity()
-                        .len()
-                        .saturating_add(locus.aspect().len())
-                        .saturating_add(locus.field().len())
-                        .saturating_add(cause.retained_heap_bytes())
-                },
-                |(aspect, field, value)| {
-                    aspect.capacity().saturating_add(
-                        field
-                            .capacity()
-                            .saturating_add(value.owned_allocation_capacity_bytes()),
-                    )
-                },
-            ))
-        });
-        (1_usize.saturating_add(self.fields.len()), bytes)
-    }
-
     pub fn new(
         entity: ApplicationEntityRef<Schema, Entity>,
         key: WorthQueryApplicationEntityKey<Schema, Entity>,
@@ -78,6 +46,7 @@ impl<Schema, Entity> WorthQueryApplicationEntitySeed<Schema, Entity> {
             entity: entity.name(),
             key,
             fields: Vec::new(),
+            cases: Vec::new(),
             name: None,
         }
     }
@@ -165,21 +134,6 @@ pub struct WorthQueryApplicationRelationSeed<Schema, Relation, From, To> {
 }
 
 impl<Schema, Relation, From, To> WorthQueryApplicationRelationSeed<Schema, Relation, From, To> {
-    pub(super) fn migration_cost(&self) -> (usize, usize) {
-        (
-            1,
-            std::mem::size_of::<Self>()
-                .saturating_add(self.key.capacity())
-                .saturating_add(self.from.owned_allocation_capacity_bytes())
-                .saturating_add(self.to.owned_allocation_capacity_bytes())
-                .saturating_add(
-                    self.name
-                        .as_ref()
-                        .map_or(0, SeedPersistentName::retained_bytes),
-                ),
-        )
-    }
-
     pub fn new(
         relation: ApplicationRelationRef<Schema, Relation, From, To>,
         key: impl Into<String>,
@@ -279,6 +233,9 @@ impl TypedBootstrapRows {
                 fields.insert(presence.clone(), AspectValue::Bool(true));
             }
         }
+        for case in seed.cases {
+            case.bind(layout, seed.entity, &mut fields)?;
+        }
         super::bootstrap::unique_seed_values::admit_values(
             layout,
             recovered,
@@ -320,7 +277,12 @@ impl TypedBootstrapRows {
                 "typed relation endpoints must be seeded in the current batch",
             ));
         }
-        require_declared_name(graph_layout, Subject::Relation, layout.kind, seed.name.is_some())?;
+        require_declared_name(
+            graph_layout,
+            Subject::Relation,
+            layout.kind,
+            seed.name.is_some(),
+        )?;
         let relation_identity = (layout.kind, seed.key.clone());
         if !self.relation_keys.insert(relation_identity) {
             return Err(invalid_seed("duplicate application relation key"));

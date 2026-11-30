@@ -32,6 +32,16 @@ impl RecordRefusal {
         }
     }
 
+    /// The same refusal of a row that is stored at `prefix`.
+    pub(crate) fn within(mut self, prefix: &str) -> Self {
+        self.path = if self.path.is_empty() {
+            prefix.to_owned()
+        } else {
+            format!("{prefix}.{}", self.path)
+        };
+        self
+    }
+
     pub fn path(&self) -> &str {
         &self.path
     }

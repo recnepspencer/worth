@@ -7,6 +7,7 @@ mod program;
 mod read_content_court;
 mod read_only_content_court;
 mod schema;
+mod seed_court;
 mod sketch;
 mod solve_case_court;
 

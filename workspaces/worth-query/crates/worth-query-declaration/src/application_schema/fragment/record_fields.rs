@@ -71,20 +71,21 @@ where
 }
 
 fn path(prefix: &str, name: &str) -> Result<String, RecordRefusal> {
+    let path = if prefix.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{prefix}.{name}")
+    };
     if name == super::record_presence::COLUMN
         || !worth_foundational::is_valid_simple_identifier(name)
         || name.contains(['[', ']'])
     {
         return Err(RecordRefusal::new(
-            &format!("{prefix}.{name}"),
+            &path,
             RecordRefusalKind::InvalidFieldName,
         ));
     }
-    Ok(if prefix.is_empty() {
-        name.to_owned()
-    } else {
-        format!("{prefix}.{name}")
-    })
+    Ok(path)
 }
 
 macro_rules! columns {

@@ -153,7 +153,8 @@ field write grants no parent removal. Repeated case writes replace only that
 transition's own pending clears; separately authored clears remain conflicts.
 
 Principal-binding requirements accept `from_record` handles and check write,
-equality and binding postures. Bootstrap entity seeds accept `record_field`.
+equality and binding postures. Bootstrap entity seeds accept `record_field`
+and whole `one_of` values.
 Selected products resolve those handles with `resolve_record_entity`, preserving
 the original phase, product and request. For completed candidate programs,
 `application.fragment_candidate(&mut candidate, Fixture)` lends a write view

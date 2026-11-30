@@ -38,6 +38,31 @@ fn a_capture_reads_cases_content_and_owned_children_on_either_store() {
 }
 
 #[test]
+fn a_capture_and_a_later_predecessor_read_a_seeded_unit_case() {
+    for store in [Store::Memory, Store::Directory] {
+        let sketches = Sketches::open(store, "seeded-unit").reopen();
+        let sketch = program::SEEDED;
+        for drawn in ["b", "c"] {
+            assert_committed(sketches.edit(|edit| {
+                edit.push_stage::<OutlineTree, _>(Draw {
+                    sketch,
+                    keys: vec![drawn.to_owned()],
+                });
+            }));
+        }
+        let mut rows = sketches.session().query(ReadOutline { sketch }).unwrap();
+        let outline = rows.pop().expect("the outline exists");
+        let first = "3/a#1=unsolved, 3/b#1=unsolved";
+        assert_eq!(outline.predecessor, first, "{store:?}");
+        assert_eq!(
+            outline.captured,
+            format!("{first}, 3/c#1=unsolved"),
+            "{store:?}"
+        );
+    }
+}
+
+#[test]
 fn an_outline_reruns_for_what_its_capture_read_and_nothing_else() {
     for store in [Store::Memory, Store::Directory] {
         let sketches = Sketches::open(store, "dependency");
