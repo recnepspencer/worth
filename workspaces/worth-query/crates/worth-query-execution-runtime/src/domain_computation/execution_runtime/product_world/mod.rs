@@ -10,10 +10,12 @@ pub mod commit_pulse;
 mod conditional_recovery;
 mod creation;
 mod creation_release;
+mod environment;
 pub use creation::{
     WorthQueryProductBranchCreationDenial, WorthQueryProductBranchCreationNoEffect,
     WorthQueryProductBranchCreationOutcome, WorthQueryProductBranchCreationRelease,
 };
+pub use environment::{EnvironmentGovernance, GovernedEnvironment};
 mod history;
 mod home_attachment;
 mod installation_denial;

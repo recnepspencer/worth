@@ -95,6 +95,34 @@
     {
       "name": "SemanticGit.AsOf.pruned_with_survivor_reachable",
       "type": "∃ (entries : List SemanticGit.AsOf.Entry) (time : Nat) (retained : Nat → Bool), SemanticGit.AsOf.InOrder entries ∧ retained 1 = true ∧ SemanticGit.AsOf.resolve (Option.some entries) time retained = SemanticGit.AsOf.Disposition.historyUnavailable 2"
+    },
+    {
+      "name": "SemanticGit.ForkIsolation.dispatch_iff",
+      "type": "∀ {Environment : Type} [inst : DecidableEq Environment] (acting owner : Environment) (isolation : Option SemanticGit.ForkIsolation.Isolation), SemanticGit.ForkIsolation.decide acting owner isolation = SemanticGit.ForkIsolation.Decision.dispatch ↔ acting = owner ∧ SemanticGit.ForkIsolation.Sends isolation"
+    },
+    {
+      "name": "SemanticGit.ForkIsolation.inherited_is_quarantined",
+      "type": "∀ {Environment : Type} [inst : DecidableEq Environment] {acting owner : Environment}, acting ≠ owner → ∀ (isolation : Option SemanticGit.ForkIsolation.Isolation), SemanticGit.ForkIsolation.decide acting owner isolation = SemanticGit.ForkIsolation.Decision.quarantine"
+    },
+    {
+      "name": "SemanticGit.ForkIsolation.contained_run_contacts_nothing",
+      "type": "∀ {Environment : Type} [inst : DecidableEq Environment] {isolations : Environment → Option SemanticGit.ForkIsolation.Isolation} {owner : Environment}, ¬SemanticGit.ForkIsolation.Sends (isolations owner) → ∀ (home : SemanticGit.ForkIsolation.Home Environment) (events : List (SemanticGit.ForkIsolation.Event Environment)), SemanticGit.ForkIsolation.contactsOf owner (SemanticGit.ForkIsolation.run isolations home events) = SemanticGit.ForkIsolation.contactsOf owner home"
+    },
+    {
+      "name": "SemanticGit.ForkIsolation.contacts_ignore_other_environments",
+      "type": "∀ {Environment : Type} [inst : DecidableEq Environment] (isolations : Environment → Option SemanticGit.ForkIsolation.Isolation) (owner : Environment) (home : SemanticGit.ForkIsolation.Home Environment) (events : List (SemanticGit.ForkIsolation.Event Environment)), SemanticGit.ForkIsolation.contactsOf owner (SemanticGit.ForkIsolation.run isolations home events) = SemanticGit.ForkIsolation.contactsOf owner (SemanticGit.ForkIsolation.run isolations home (List.filter (SemanticGit.ForkIsolation.ownedBy owner) events)) ∧ SemanticGit.ForkIsolation.committedOf owner (SemanticGit.ForkIsolation.run isolations home events) = SemanticGit.ForkIsolation.committedOf owner (SemanticGit.ForkIsolation.run isolations home (List.filter (SemanticGit.ForkIsolation.ownedBy owner) events))"
+    },
+    {
+      "name": "SemanticGit.ForkIsolation.captured_effects_are_kept",
+      "type": "∀ {Environment : Type} [inst : DecidableEq Environment] (isolations : Environment → Option SemanticGit.ForkIsolation.Isolation) (home : SemanticGit.ForkIsolation.Home Environment) (events : List (SemanticGit.ForkIsolation.Event Environment)) {effect : Environment × Nat}, effect ∈ home.committed → effect ∈ (SemanticGit.ForkIsolation.run isolations home events).committed"
+    },
+    {
+      "name": "SemanticGit.ForkIsolation.contained_descendants",
+      "type": "∀ {ancestor descendant : SemanticGit.ForkIsolation.Isolation}, SemanticGit.ForkIsolation.Descends ancestor descendant → (ancestor.posture = SemanticGit.ForkIsolation.Posture.sandboxed → descendant.posture = SemanticGit.ForkIsolation.Posture.sandboxed) ∧ (¬SemanticGit.ForkIsolation.Sends (Option.some ancestor) → ¬SemanticGit.ForkIsolation.Sends (Option.some descendant))"
+    },
+    {
+      "name": "SemanticGit.ForkIsolation.containment_is_reachable",
+      "type": "¬SemanticGit.ForkIsolation.Sends (Option.some { posture := SemanticGit.ForkIsolation.Posture.sandboxed, outbound := SemanticGit.ForkIsolation.Outbound.captured }) ∧ SemanticGit.ForkIsolation.Sends (Option.some { posture := SemanticGit.ForkIsolation.Posture.sandboxed, outbound := SemanticGit.ForkIsolation.Outbound.liveOutboundOverride }) ∧ SemanticGit.ForkIsolation.Sends Option.none ∧ SemanticGit.ForkIsolation.admitsUnder { posture := SemanticGit.ForkIsolation.Posture.live, outbound := SemanticGit.ForkIsolation.Outbound.liveOutboundOverride } (Option.some { posture := SemanticGit.ForkIsolation.Posture.sandboxed, outbound := SemanticGit.ForkIsolation.Outbound.captured }) = Bool.false"
     }
   ]
 }

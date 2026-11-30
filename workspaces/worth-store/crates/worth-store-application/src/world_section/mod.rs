@@ -6,6 +6,7 @@ mod attachment;
 pub(crate) mod checkpoint;
 mod close;
 mod definition;
+mod forks;
 mod history_reference_key;
 #[cfg(test)]
 pub(crate) use history_reference_key::blind_occurrence;

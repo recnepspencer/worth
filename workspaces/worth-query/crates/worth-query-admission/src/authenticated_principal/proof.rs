@@ -1,6 +1,8 @@
 use std::marker::PhantomData;
 use std::time::{Instant, SystemTime};
 
+use worth_foundational::facade::HomeIncarnationDomain;
+
 use worth_query_declaration::facade::application_schema::ApplicationSchemaBindingIdentity;
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity;
 
@@ -55,6 +57,7 @@ pub struct WorthQueryAuthenticatedExternalPrincipal<Schema> {
     adapter_identity: WorthQueryAuthenticationAdapterIdentity,
     binding_identity: ApplicationSchemaBindingIdentity,
     attributes: Vec<WorthQueryPrincipalAttribute>,
+    confinement: Option<HomeIncarnationDomain>,
     _schema: PhantomData<fn() -> Schema>,
 }
 
@@ -73,6 +76,7 @@ impl<Schema> Clone for WorthQueryAuthenticatedExternalPrincipal<Schema> {
             adapter_identity: self.adapter_identity.clone(),
             binding_identity: self.binding_identity.clone(),
             attributes: self.attributes.clone(),
+            confinement: self.confinement,
             _schema: PhantomData,
         }
     }
@@ -103,8 +107,27 @@ impl<Schema> WorthQueryAuthenticatedExternalPrincipal<Schema> {
             adapter_identity,
             binding_identity,
             attributes,
+            confinement: None,
             _schema: PhantomData,
         }
+    }
+
+    /// The same authentication acting as `identity` in one environment only.
+    pub(super) fn confined_to(
+        &self,
+        identity: WorthQueryExternalPrincipalIdentity,
+        environment: HomeIncarnationDomain,
+    ) -> Self {
+        Self {
+            identity,
+            confinement: Some(environment),
+            ..self.clone()
+        }
+    }
+
+    /// The one environment this principal may act in. `None` is unconfined.
+    pub const fn confinement(&self) -> Option<HomeIncarnationDomain> {
+        self.confinement
     }
 
     pub fn identity(&self) -> &WorthQueryExternalPrincipalIdentity {

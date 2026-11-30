@@ -45,6 +45,7 @@ impl<'runtime, Schema: ApplicationSchema>
             binding,
         )?;
         admit_resolution_request(scope, binding, external.is_expired())?;
+        self.require_principal_environment(external, binding)?;
         let runtime = self.application().runtime.execution();
         if let Some(validated) = validated {
             if !runtime
@@ -124,7 +125,7 @@ impl<'runtime, Schema: ApplicationSchema>
                 }
                 other => other,
             };
-            result.map_err(|stop| match stop {
+            let evidence = result.map_err(|stop| match stop {
 
                 crate::domain_computation::primary_graph::resolution::admitted::AdmittedPrincipalResolutionStop::Index(kind) => {
                     entity_lookup_resolution_denial(kind, binding)
@@ -132,7 +133,9 @@ impl<'runtime, Schema: ApplicationSchema>
                 crate::domain_computation::primary_graph::resolution::admitted::AdmittedPrincipalResolutionStop::Semantic(kind) => {
                     resolution_denial(kind, binding)
                 }
-            })
+            })?;
+            self.require_principal_ceiling(execution, relational, external, (binding, layout), evidence.principal_entity_id)?;
+            Ok(evidence)
         })?;
         validate_principal_clock(
             &self.application().runtime,

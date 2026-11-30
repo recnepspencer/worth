@@ -74,6 +74,9 @@ pub struct WorthQueryApplicationHome<Schema, Program> {
     pub(crate) owned: std::sync::Arc<super::owned_holds::OwnedRuntimeHolds>,
     /// Commit callbacks of this Home and their notifier.
     pub(crate) commit_watch: std::sync::Arc<crate::background::commit_watch::CommitWatchRegistry>,
+    /// The forks of this Home, which govern its branches.
+    pub(crate) environments:
+        std::sync::Arc<crate::application_home::environment_fork::EnvironmentForks>,
     /// Shared Home-owned durable retained-basis cursor store (Directory Homes).
     pub(super) durable_historical_bases:
         OnceLock<worth_store_application::DurableHistoricalBasisStore>,
@@ -91,7 +94,9 @@ where
     /// Reopening retains the readmitted installation; no initializer is replayed.
     pub fn retain_invariant_projection_authority(
         &self,
-    ) -> worth_query_execution::facade::primary_graph::WorthQueryApplicationProjectionAuthority<Schema>{
+    ) -> worth_query_execution::facade::primary_graph::WorthQueryApplicationProjectionAuthority<
+        Schema,
+    > {
         worth_query_execution::facade::application_home_integration::retain_home_invariant_projection(
             &self.query,
         )

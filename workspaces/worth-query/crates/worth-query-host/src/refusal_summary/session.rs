@@ -150,7 +150,7 @@ impl WorthQueryUserFacingRefusal for SessionScheduleDenial {
             Self::Execution(cause) => cause.user_summary(),
             Self::CatchUp(cause) => cause.user_summary(),
             Self::AuthenticationExpired => SESSION_EXPIRED,
-            Self::ForeignPrincipal => PERMISSION,
+            Self::ForeignPrincipal | Self::ForkBranch => PERMISSION,
             Self::TemporalBindingNotInstalled => MISSING_ITEM,
             Self::Branch(_) | Self::Clock(_) => BUSY,
         }

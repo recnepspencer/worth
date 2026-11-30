@@ -18,6 +18,7 @@ pub struct WorthQueryProductRootIdentity {
 pub(crate) struct WorthQueryProductRuntimeFields {
     pub(super) branch_program_source_owner:
         Option<Arc<worth_proof::InstalledBranchProgramSourceOwner>>,
+    pub(super) environments: Arc<std::sync::OnceLock<Arc<dyn super::EnvironmentGovernance>>>,
     pub(super) named_read_probe: Arc<super::read_consult::NamedReadProbe>,
     pub(super) adoption_preparation: Arc<super::adoption_preparation::AdoptionPreparationControl>,
     pub(crate) owner: super::world_ports::WorthQueryProductWorldPorts,
@@ -111,6 +112,7 @@ impl WorthQueryProductRuntime {
             inner: Arc::new(WorthQueryProductRuntimeFields {
                 branch_program_source_owner: None,
                 owner,
+                environments: Arc::default(),
                 adoption_preparation: Arc::default(),
                 named_read_probe: Arc::default(),
                 activations: Arc::new(activations),

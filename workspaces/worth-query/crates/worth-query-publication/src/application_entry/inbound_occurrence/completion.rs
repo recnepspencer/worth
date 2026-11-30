@@ -210,6 +210,8 @@ fn callback_authority_rejected(
             Principal::Refused(
                 PrincipalRefusal::UnknownPrincipal
                     | PrincipalRefusal::DisabledPrincipal
+                    | PrincipalRefusal::OutsideForkCeiling
+                    | PrincipalRefusal::ConfinedPrincipal
                     | PrincipalRefusal::ForeignRuntime
             )
         ),

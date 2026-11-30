@@ -15,8 +15,8 @@ where
         ApplicationProgramOutputsShape<Schema> + WorthQueryApplicationProgramRoots<Schema>,
     Program::Contributions: WorthQueryApplicationContributionTuple<Schema>,
 {
-    use WorthQueryApplicationHomeOpenRefused as Refused;
     use OpenFailure as Phase;
+    use WorthQueryApplicationHomeOpenRefused as Refused;
     let query = match request.authorization_time_source {
         Some(source) => in_memory_rostered_program_with_authorization_time_source_in_advancement(
             phase,
@@ -42,6 +42,9 @@ where
     };
     query
         .map(|query| WorthQueryApplicationHome {
+            environments: crate::application_home::environment_fork::EnvironmentForks::of_memory(
+                &query,
+            ),
             query,
             directory: None,
             checkpoint_limits: request.checkpoint_limits,

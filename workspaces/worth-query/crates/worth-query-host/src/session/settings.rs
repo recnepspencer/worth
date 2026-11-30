@@ -27,6 +27,30 @@ pub(super) struct SessionSettings<Schema> {
     pub(super) work_ledger: Option<std::sync::Arc<worth_execution::WorkLedgerSink>>,
 }
 
+impl<Schema> SessionSettings<Schema> {
+    pub(super) fn new(
+        principal: WorthQueryAuthenticatedExternalPrincipal<Schema>,
+        branch: WorthQueryProductBranch,
+        policy: ExecutionRequestPolicy,
+    ) -> Self {
+        Self {
+            clock: principal.clock().clone(),
+            principal,
+            renewal: None,
+            branch,
+            policy,
+            deadline: None,
+            cancellation: None,
+            live_buffer_capacity: super::DEFAULT_LIVE_BUFFER_CAPACITY,
+            live_maximum_results: None,
+            live_delivery: None,
+            live_wake: None,
+            query_result_limit: None,
+            work_ledger: None,
+        }
+    }
+}
+
 impl<Schema> Clone for SessionSettings<Schema> {
     fn clone(&self) -> Self {
         Self {

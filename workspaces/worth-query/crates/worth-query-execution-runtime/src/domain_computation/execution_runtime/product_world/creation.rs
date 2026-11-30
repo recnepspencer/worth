@@ -29,6 +29,8 @@ pub enum WorthQueryProductBranchCreationDenial {
     ProgramSupportUnavailable,
     World(RuntimeWorldServiceDenial<RuntimeWorldBranchAdmissionDenial>),
     RetainedSource(worth_runtime_world::facade::RuntimeWorldRetainedBranchAdmissionDenial),
+    /// The source belongs to a fork, which only a fork declared under it extends.
+    GovernedSource,
 }
 
 impl WorthQueryProductRuntime {
@@ -47,6 +49,12 @@ impl WorthQueryProductRuntime {
             return Err(WorthQueryProductBranchCreationDenial::World(
                 RuntimeWorldServiceDenial::Denied(RuntimeWorldBranchAdmissionDenial::ForeignOwner),
             ));
+        }
+        if !self.admits_derivation(
+            source.observation().branch_identity().name().as_str(),
+            intent.name().as_str(),
+        ) {
+            return Err(WorthQueryProductBranchCreationDenial::GovernedSource);
         }
         let mut reservation = Some(
             self.fields()
@@ -121,6 +129,12 @@ impl WorthQueryProductRuntime {
         output_lineage: std::sync::Arc<dyn crate::ports::ForkLineagePort>,
     ) -> Result<WorthQueryProductBranchCreationOutcome, WorthQueryProductBranchCreationDenial> {
         use WorthQueryProductBranchCreationDenial as Denial;
+        if !self.admits_derivation(
+            source.branch_identity().name().as_str(),
+            intent.name().as_str(),
+        ) {
+            return Err(Denial::GovernedSource);
+        }
         let world = &self.fields().owner;
         let branch = world.branch_port();
         let admitted = branch
@@ -247,6 +261,11 @@ worth_query_admission::query_denial_report!(WorthQueryProductBranchCreationDenia
             Unavailable,
             "Product branch creation: program support unavailable.",
         ),
+        Self::GovernedSource => description!(
+            "query.runtime.product_branch_creation.governed_source",
+            Authorization,
+            "The source branch belongs to a fork.",
+        ),
         Self::RetainedSource(cause) => description!(
             "query.runtime.product_branch_creation.retained_source",
             from cause,
@@ -270,7 +289,8 @@ impl std::error::Error for WorthQueryProductBranchCreationDenial {
             Self::ProgramSource(..) => None,
             Self::CoordinationCapacityExhausted
             | Self::CoordinationUnavailable
-            | Self::ProgramSupportUnavailable => None,
+            | Self::ProgramSupportUnavailable
+            | Self::GovernedSource => None,
         }
     }
 }

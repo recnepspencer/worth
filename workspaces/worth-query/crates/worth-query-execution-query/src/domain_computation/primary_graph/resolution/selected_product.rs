@@ -96,6 +96,7 @@ where
             installed_binding.binding(),
         )?;
         admit_resolution_request(scope, installed_binding.binding(), external.is_expired())?;
+        self.require_principal_environment(external, installed_binding.binding())?;
         let runtime = self.application().runtime.execution();
         runtime
             .installed_packages()
@@ -134,7 +135,7 @@ where
                 .map_err(|denial| {
                     principal_index_currency_denial(denial, installed_binding.binding())
                 })?;
-            resolve_at_snapshot(
+            let evidence = resolve_at_snapshot(
                 relational,
                 execution,
                 self.application_basis().snapshot_handle(),
@@ -147,7 +148,15 @@ where
                     binding_identity: graph.binding_identity().clone(),
                 },
                 installed_binding,
-            )
+            )?;
+            self.require_principal_ceiling(
+                execution,
+                relational,
+                external,
+                (installed_binding.binding(), &layout),
+                evidence.principal_entity_id,
+            )?;
+            Ok(evidence)
         })?;
         validate_principal_clock(
             &self.application().runtime,

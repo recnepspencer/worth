@@ -34,6 +34,7 @@ retains the owner and offers `retry(policy)`. See [Use an Application Home](appl
 | Handle | Tasks and entry points | Guide |
 | --- | --- | --- |
 | `session.batch()` | Apply a typed `edit_envelope(..)` or use `runtime_stages(..)` when several declared mutations need one advancement. Resolve an original retry with `resolve_idempotency(..)`. | [Execute through the program](build-an-application.md#53-execute-through-the-program), [required outputs](build-an-application.md#54-mutations-with-required-outputs) |
+| `session.branches()` | Fork the whole Home with `fork_environment(ForkSpec::sandbox(..))` or `ForkSpec::live(..)`, reopen a fork with `open_fork(..)` or `open_dry_run(..)`, and end leases with `maintain_forks()`. A sandbox has `captured_outbound(..)`, its own `clock()` and `into_dry_run(..)`. | [Environment forks](../workspaces/worth-query/docs/foundations/environment-forks.md) |
 | `session.workspace()` | Use `begin_gesture(..)` to edit through a Session on an isolated branch. Cancel the gesture or pass its completed preview to `home.branches().adopt_preview(..)`. Use `gesture.run_refreshing::<Family, _>(edited, edit)` to run an edit and refresh every feature downstream of it before adoption. | [History gestures](history-gesture-groups.md), [retained preview custody](build-an-application.md#56-retain-preview-custody-across-refusal), [downstream refresh](build-an-application.md#refresh-the-features-downstream-of-an-edit) |
 | `session.graph()` | Follow a disclosed self-relation with `walk(..)`, `closure(..)` or `reaches(..)`. Use the admitted walk's bound and disclosure contract. | [Invariant walks](../workspaces/worth-query/docs/foundations/invariant-walks.md) |
 | `session.live()` | Subscribe for effect deltas or whole-result updates, and watch an ordered managed index. Use `watch_governed(..)` for freshly admitted disclosure on refresh. | [Ordinary application front door](../workspaces/worth-query/docs/foundations/ordinary-application-front-door.md), [provider indexes](build-an-application.md#construct-committed-provider-indexes) |
@@ -108,6 +109,17 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
   maintenance have their own authority and support posture. See
   [Advanced native entrances](api.md#advanced-native-entrances) before
   composing a platform runtime.
+
+### Environment fork limits
+
+- A fork starts from the live head of its Session's branch. Starting from a
+  tag or a recorded time is not available yet.
+- A fork shares its Home's Signal basis. It is a copy of the Home's records
+  and workflows; advance Home-wide clocks on the Home.
+- A resource created inside a fork has no grant in the live Home, so the fork
+  ceiling refuses ability checks scoped to it.
+- A Memory Home's forks last as long as the Home does.
+- Promoting a fork into a Home is a later phase. A fork is discarded or kept.
 
 ### Open capability gaps
 

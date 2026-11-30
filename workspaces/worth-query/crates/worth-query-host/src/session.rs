@@ -54,6 +54,7 @@ mod compute;
 pub(crate) mod connectivity;
 mod domain_refusal;
 mod eligibility;
+mod environment;
 pub use compute::{SessionCompute, WorthQueryDryRunReceipt};
 mod execution;
 pub(crate) mod feature_refresh;
@@ -196,27 +197,15 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         &'home self,
         principal: impl Borrow<WorthQueryAuthenticatedExternalPrincipal<Schema>>,
     ) -> WorthQueryHostSession<'home, Schema, Program> {
-        let principal = principal.borrow().clone();
-        let clock = principal.clock().clone();
         let policy =
             lease::default_session_policy(self.graph_runtime().installed_execution_policy());
         WorthQueryHostSession {
             home: SessionHome::of_home(self),
-            settings: SessionSettings {
-                principal,
-                renewal: None,
-                branch: self.active_branch(),
-                clock,
+            settings: SessionSettings::new(
+                principal.borrow().clone(),
+                self.active_branch(),
                 policy,
-                deadline: None,
-                cancellation: None,
-                live_buffer_capacity: DEFAULT_LIVE_BUFFER_CAPACITY,
-                live_maximum_results: None,
-                live_delivery: None,
-                live_wake: None,
-                query_result_limit: None,
-                work_ledger: None,
-            },
+            ),
         }
     }
 }

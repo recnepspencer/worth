@@ -6,8 +6,8 @@ use worth_query_host::facade::runtime::time::ControlledTime;
 use worth_query_decl::facade::application_program::*;
 use worth_query_decl::facade::application_schema::fragment::Registration;
 use worth_query_decl::facade::application_schema::{
-    ApplicationSchemaDeclarationBuilder, ApplicationSchemaDeclarationDenial, CanonicalDate,
-    CanonicalTimestamp,
+    ApplicationAbilityRef, ApplicationSchemaDeclarationBuilder, ApplicationSchemaDeclarationDenial,
+    CanonicalDate, CanonicalTimestamp,
 };
 use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::{
@@ -18,6 +18,8 @@ use worth_query_host::facade::{
     },
     application_installation::ApplicationBuildIdentity,
     domain::WorthQueryInstalledApplicationSchema,
+    eligibility::WorthQueryEligibilityQuestion,
+    forks::ForkAuthorization,
     primary_graph::*,
     worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
 };
@@ -111,6 +113,25 @@ pub type DatedHome = WorthQueryApplicationHome<DatedSchema, DatedProgram>;
 
 fn identity() -> WorthQueryExternalPrincipalIdentity {
     WorthQueryExternalPrincipalIdentity::new(DatedIssuer, "owner").unwrap()
+}
+
+/// The owner forks its own Home.
+impl worth_query_host::InstallableProgram for DatedProgram {
+    type Schema = DatedSchema;
+
+    fn fork_authorization() -> Option<ForkAuthorization<DatedSchema>> {
+        Some(ForkAuthorization::forking(
+            WorthQueryEligibilityQuestion::new(
+                Desktop,
+                ApplicationAbilityRef::<DatedSchema, FixtureOwnerAuthorization, Owner>::from_schema_identifiers(
+                    "RunFixtureOperations",
+                    Owner::reference().name(),
+                ),
+                OwnerFacts::owner_id(),
+                1,
+            ),
+        ))
+    }
 }
 
 fn seed(

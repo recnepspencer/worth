@@ -11,6 +11,7 @@ pub mod decision_facts {
 mod delegation_progression;
 mod elevation_progression;
 pub mod eligibility;
+pub mod fork_ceiling;
 mod graph_work_session;
 pub mod operation_progression;
 

@@ -15,6 +15,7 @@ use super::request_resolution::resolve_capability_request;
 use super::{ObservedCapabilityAdmission, ObservedSeal, WorthQueryResolvedCapabilityRequest};
 use crate::domain_computation::authorization::capability_observation::WorthQueryObservedCapabilityDecision;
 use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationSource;
+use crate::domain_computation::authorization::fork_ceiling::CapabilityCeilingQuestion;
 use crate::domain_computation::authorization::retained_capability_request::WorthQueryRetainedCapabilityRequest;
 use crate::domain_computation::authorization::{
     WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
@@ -170,9 +171,12 @@ where
                 &snapshot,
                 WorthQueryPrincipalResolutionMode::Ordinary,
             )
-            .map_err(|cause| WorthQueryOperationAuthorizationDenial::capability_resolution_rejected(
-                prepared.capability().contract().name(), cause,
-            ))?;
+            .map_err(|cause| {
+                WorthQueryOperationAuthorizationDenial::capability_resolution_rejected(
+                    prepared.capability().contract().name(),
+                    cause,
+                )
+            })?;
         let resolved = resolve_capability_request(
             execution,
             &truth,
@@ -245,6 +249,17 @@ where
                 .approved()
                 .map(WorthQueryApprovedElevation::support_decision),
         )?;
+        prepared.runtime().require_capability_ceiling(
+            execution,
+            &CapabilityCeilingQuestion {
+                session: prepared.graph_work().identity(),
+                relational,
+                snapshot: &snapshot,
+                installed: prepared.installed(),
+                request: &revalidation,
+                sample: prepared.sample(),
+            },
+        )?;
         Ok(RelationalCapabilityObservation {
             resolved,
             revalidation,
@@ -274,9 +289,12 @@ where
     let expected = WorthQueryExternalPrincipalIdentityBinding::encode(
         prepared.principal().external_identity(),
     )
-    .map_err(|cause| WorthQueryOperationAuthorizationDenial::principal_encoding_rejected(
-        prepared.principal().binding(), cause,
-    ))?;
+    .map_err(|cause| {
+        WorthQueryOperationAuthorizationDenial::principal_encoding_rejected(
+            prepared.principal().binding(),
+            cause,
+        )
+    })?;
     validate_freshness_at_snapshot(
         execution,
         relational,

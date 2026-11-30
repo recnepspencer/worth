@@ -23,6 +23,7 @@ pub(super) fn readmit<Schema: ApplicationSchemaComposition, Program: 'static>(
     phase: &WorthQueryBootstrapAdvancementPhase<'_>,
     query: ReadmittedHomeQueryService<Schema, Program>,
     home: DirectoryHome,
+    environments: &std::sync::Arc<crate::application_home::environment_fork::EnvironmentForks>,
 ) -> Result<
     CustodyReadmitted<AdmittedHomeCustody<Schema, Program>>,
     WorthQueryApplicationHomeOpenRefused<Schema, Program>,
@@ -33,6 +34,22 @@ pub(super) fn readmit<Schema: ApplicationSchemaComposition, Program: 'static>(
     let dispatch = super::super::dispatch_journal::HomeQueryDispatchMedium::over(
         home.query_dispatch_journal_operation(),
     );
+    // Before any recovered effect is read, every branch a fork owns is governed.
+    if let Err(cause) = environments.readmit(&request) {
+        return Err(WorthQueryApplicationHomeOpenRefused::from_phase(
+            OpenFailure::CustodyReadmission {
+                query: super::super::UnadmittedHomeQueryService::retain(
+                    query,
+                    obligations,
+                    material,
+                    dispatch,
+                ),
+                home,
+                cause: HomeCustodyReadmissionDenial::Forks(cause),
+            },
+        ));
+    }
+    query.install_environments(std::sync::Arc::clone(environments) as _);
     let query = match query.readmit_custody(
         &request,
         std::sync::Arc::clone(&obligations),

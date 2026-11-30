@@ -1,14 +1,17 @@
 //! The QMS program: the registry and access join the contribution as members,
 //! and the seeded site holds one operator per verdict an approver can reach.
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::{
     admission::authenticated_principal::*, application_installation::ApplicationBuildIdentity,
-    domain::WorthQueryInstalledApplicationSchema, primary_graph::*,
+    domain::WorthQueryInstalledApplicationSchema, eligibility::WorthQueryEligibilityQuestion,
+    forks::ForkAuthorization, primary_graph::*, runtime::time::ControlledTime,
     worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
 };
+use worth_query_host::InstallableProgram;
 
 use super::roles::*;
 use super::schema::*;
@@ -190,13 +193,50 @@ fn runtime() -> QmsRuntime {
 
 /// Opens (or reopens) the Directory Home at `path`, seeding a fresh one.
 pub fn open(path: &Path, clock: &WorthQueryAdmissionClock) -> QmsHome {
-    WorthQueryApplicationHome::open_directory(
-        path,
-        WorthQueryHomeConfig::new(build(), (runtime(),))
-            .with_clock(clock.clone())
-            .with_initial_state(|_, graph, installed| seed(graph, installed)),
-    )
+    WorthQueryApplicationHome::open_directory(path, config(clock))
+        .unwrap_or_else(|denial| panic!("QMS Home opens: {denial}"))
+}
+
+/// Opens the Home at `path`, or in memory, on a trusted clock the court moves.
+pub fn open_at(
+    path: Option<&Path>,
+    clock: &WorthQueryAdmissionClock,
+    trusted: &Arc<ControlledTime>,
+) -> QmsHome {
+    let config = config(clock).with_authorization_time_source(
+        WorthQueryRuntimeClock::from(Arc::clone(trusted)).with_admission_clock(clock.clone()),
+    );
+    match path {
+        None => WorthQueryApplicationHome::open_memory(config),
+        Some(path) => WorthQueryApplicationHome::open_directory(path, config),
+    }
     .unwrap_or_else(|denial| panic!("QMS Home opens: {denial}"))
+}
+
+fn config(
+    clock: &WorthQueryAdmissionClock,
+) -> WorthQueryHomeConfig<'static, QmsSchema, QmsProgram> {
+    WorthQueryHomeConfig::new(build(), (runtime(),))
+        .with_clock(clock.clone())
+        .with_initial_state(|_, graph, installed| seed(graph, installed))
+}
+
+/// The site's administrators fork it, and may impersonate inside their forks.
+/// Nobody may send a fork's effects.
+impl InstallableProgram for QmsProgram {
+    type Schema = QmsSchema;
+
+    fn fork_authorization() -> Option<ForkAuthorization<QmsSchema>> {
+        let manages = || {
+            WorthQueryEligibilityQuestion::new(
+                Qms,
+                ManageOperators::reference(),
+                SiteFacts::site_id(),
+                SITE.to_owned(),
+            )
+        };
+        Some(ForkAuthorization::forking(manages()).impersonating(manages()))
+    }
 }
 
 /// Authenticates `subject` as a local process; the graph decides whether it

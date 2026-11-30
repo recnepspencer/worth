@@ -13,6 +13,7 @@ use worth_query_execution::facade::{
 };
 
 use super::{SessionHome, SessionSettings, WorthQueryHostSession};
+use crate::application_home::environment_fork::EnvironmentForks;
 use crate::application_home::owned_holds::{OwnedRuntimeHold, OwnedRuntimeHolds};
 use crate::background::call_worker::CallWorker;
 use crate::background::commit_watch::{
@@ -39,6 +40,7 @@ pub struct WorthQueryOwnedSession<Schema: ApplicationSchema, Program> {
     custody: Arc<OwnedRuntime<Schema, Program>>,
     holds: Arc<OwnedRuntimeHolds>,
     commit_watch: Arc<CommitWatchRegistry>,
+    environments: Arc<EnvironmentForks>,
     pulse: WorthQueryCommitPulse,
     settings: SessionSettings<Schema>,
 }
@@ -86,6 +88,7 @@ impl<Schema: ApplicationSchema, Program> Clone for WorthQueryOwnedSession<Schema
             custody: Arc::clone(&self.custody),
             holds: Arc::clone(&self.holds),
             commit_watch: Arc::clone(&self.commit_watch),
+            environments: Arc::clone(&self.environments),
             pulse: self.pulse.clone(),
             settings: self.settings.clone(),
         }
@@ -111,6 +114,7 @@ where
             custody,
             holds: Arc::clone(self.home.holds()),
             commit_watch: Arc::clone(self.home.commit_watch()),
+            environments: Arc::clone(self.home.environments()),
             pulse: self.home.graph_runtime().commit_pulse(),
             settings: self.settings,
         }
@@ -172,7 +176,12 @@ where
             .attached_runtime()
             .ok_or(WorthQueryOwnedSessionDenial::HomeClosed)?;
         let session = WorthQueryHostSession {
-            home: SessionHome::of_runtime(&runtime, &self.holds, &self.commit_watch),
+            home: SessionHome::of_runtime(
+                &runtime,
+                &self.holds,
+                &self.commit_watch,
+                &self.environments,
+            ),
             settings: self.settings.clone(),
         };
         Ok(body(&session))

@@ -40,6 +40,10 @@ pub enum WorthQueryPrincipalResolutionRefusalKind {
     UnknownPrincipal,
     /// The principal is disabled.
     DisabledPrincipal,
+    /// The fork's ceiling no longer admits this principal.
+    OutsideForkCeiling,
+    /// The principal acts only inside another environment.
+    ConfinedPrincipal,
     /// More than one principal has this identity.
     AmbiguousPrincipal,
     /// The principal's target entity is missing.
@@ -289,7 +293,7 @@ worth_query_admission::query_denial_report!(
 worth_query_admission::query_denial_report!(
     WorthQueryPrincipalResolutionRefusalKind, "query.principal_resolution.refused", "Principal resolution refused the supplied identity.",
     match {
-        Self::ForeignPhase | Self::ForeignRuntime | Self::DisabledPrincipal => (Authorization),
+        Self::ForeignPhase | Self::ForeignRuntime | Self::DisabledPrincipal | Self::OutsideForkCeiling | Self::ConfinedPrincipal => (Authorization),
         Self::ExpiredAuthentication => (Authorization, Retry(RetryHint::WithFreshAuthority)),
         Self::StaleInstalledSchema | Self::StalePrincipalProof => (Conflict, Retry(RetryHint::AfterBasisAdvance)),
         Self::PrimaryGraphNotInstalled | Self::BindingNotInstalled | Self::BranchMaterializationSuspended | Self::IdentityIndexUnavailable => (Unavailable),

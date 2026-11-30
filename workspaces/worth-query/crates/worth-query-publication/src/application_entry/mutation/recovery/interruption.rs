@@ -43,6 +43,8 @@ pub(in crate::application_entry::mutation) fn request_stop(denial: &Request) -> 
             | Principal::Refused(PrincipalRefusal::CorruptIdentityIndex)
             | Principal::Refused(PrincipalRefusal::UnknownPrincipal)
             | Principal::Refused(PrincipalRefusal::DisabledPrincipal)
+            | Principal::Refused(PrincipalRefusal::OutsideForkCeiling)
+            | Principal::Refused(PrincipalRefusal::ConfinedPrincipal)
             | Principal::Refused(PrincipalRefusal::AmbiguousPrincipal)
             | Principal::Refused(PrincipalRefusal::MissingPrincipalTarget)
             | Principal::Refused(PrincipalRefusal::AmbiguousPrincipalTarget)

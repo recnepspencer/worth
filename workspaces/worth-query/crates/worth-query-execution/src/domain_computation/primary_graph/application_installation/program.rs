@@ -13,7 +13,8 @@ mod original_outputs;
 mod output_roots;
 mod output_source;
 pub use output_source::{
-    WorthQueryBoundProgramRecoverySource, WorthQueryRecoveredProgramOutputSource, WorthQueryUnpublishedProgramOutputSource,
+    WorthQueryBoundProgramRecoverySource, WorthQueryRecoveredProgramOutputSource,
+    WorthQueryUnpublishedProgramOutputSource,
 };
 mod correction_retention;
 mod home_retirement;
@@ -24,6 +25,7 @@ pub use home_retirement::{
     WorthQueryRetiringHomeQuery,
 };
 mod roster_authoring;
+mod rostered_view;
 mod signing;
 mod specialized_action;
 pub(crate) mod speculation;

@@ -77,14 +77,13 @@ pub(crate) mod invariant_projection {
     };
     mod retention_runtime;
 }
+pub(crate) mod home_environments;
+pub(crate) mod home_world_management;
 mod original_operation;
 pub(crate) mod product_activation;
-pub(crate) mod home_world_management;
 pub(crate) mod product_operation;
 mod record_reservations;
-pub use record_reservations::{
-    WorthQueryRecordReservationObservationDenial,
-};
+pub use record_reservations::WorthQueryRecordReservationObservationDenial;
 mod typed_bootstrap;
 
 pub use application_output_demand::{

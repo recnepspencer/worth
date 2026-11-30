@@ -6,6 +6,7 @@
 //! them have passed, so a refused asker learns nothing about which scopes
 //! exist. One trusted time sample serves every verdict of one question.
 
+use crate::domain_computation::authorization::fork_ceiling::CapabilityCeilingQuestion;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequestProjection;
 use worth_query_declaration::facade::application_schema::{
     ApplicationBindingContext, ApplicationSchema,
@@ -138,7 +139,12 @@ where
                             &snapshot,
                             WorthQueryPrincipalResolutionMode::Ordinary,
                         )
-                        .map_err(|cause| WorthQueryOperationAuthorizationDenial::capability_resolution_rejected(self.name(), cause))?;
+                        .map_err(|cause| {
+                            WorthQueryOperationAuthorizationDenial::capability_resolution_rejected(
+                                self.name(),
+                                cause,
+                            )
+                        })?;
                     resolve(&truth)
                 },
             )
@@ -258,7 +264,19 @@ impl<Schema: ApplicationSchema> CapabilityVerdictSite<'_, Schema> {
                 }
                 .observe_active_capability(self.execution, None, None)
                 // The decision is read for its outcome and dropped here.
-                .map(drop)
+                .and_then(|_observed| {
+                    self.runtime.require_capability_ceiling(
+                        self.execution,
+                        &CapabilityCeilingQuestion {
+                            session: self.session,
+                            relational,
+                            snapshot: &snapshot,
+                            installed: self.installed,
+                            request,
+                            sample: self.sample,
+                        },
+                    )
+                })
             },
         );
         match observed {

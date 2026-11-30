@@ -1,9 +1,9 @@
 //! Target signatures for Semantic Git.
 //!
 //! `docs/dx-reference/semantic_git_agent.rs` compiles against this crate until
-//! the Query host ships these capabilities. `Home` and `Session` stand for the
-//! shipped host types of those names; `session.branches()` and the methods
-//! behind it do not exist there yet.
+//! the Query host ships every capability it uses. `Home` and `Session` stand for
+//! the shipped host types of those names. `worth_query_host::facade::forks`
+//! ships the forks and dry runs; review, merge and promotion do not exist yet.
 //!
 //! Nothing here runs. Every handle a Home would issue is uninhabited, so a
 //! signature is a complete claim and no method body can be reached. Only the
@@ -33,8 +33,9 @@ pub use conflict::{
 };
 pub use denial::{MergeDenial, NameDenial};
 pub use fork::{
-    BranchLease, DryRunOnly, DryRunOutcome, Fork, ForkOrigin, ForkPrincipalPolicy, ForkSpec, Live,
-    LiveForkPrincipalPolicy, MigrationDryRunReport, OutboundPosture, Promotable, Sandboxed,
+    BranchLease, DryRunOnly, DryRunOutcome, Fork, ForkOrigin, ForkPrincipalPolicy, ForkSession,
+    ForkSpec, Live, LiveForkPrincipalPolicy, MigrationDryRunReport, OutboundPosture, Promotable,
+    Sandboxed,
 };
 pub use home::{
     AuthContext, CorrectiveEdit, Edit, Home, InstallableProgram, MigrationPlan, Principal,

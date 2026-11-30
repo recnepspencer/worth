@@ -18,6 +18,7 @@ use super::{
     WorthQueryApplicationCommitAuthorization, WorthQueryCapabilityCommitBasis,
     WorthQueryCommitAuthorizationBasis, WorthQueryOperationAuthorizationDenial,
 };
+use crate::domain_computation::authorization::fork_ceiling::CapabilityCeilingQuestion;
 use crate::domain_computation::primary_graph::{
     WorthQueryAdmittedApplicationOperation, WorthQueryApplicationBranchCommitCoordination,
     WorthQueryPrimaryGraphApplicationRuntime,
@@ -316,7 +317,19 @@ where
                         Some(capability.grant()),
                         Some(capability.decision()),
                     )
-                    .map(drop)
+                    .and_then(|_observed| {
+                        self.require_capability_ceiling(
+                            execution,
+                            &CapabilityCeilingQuestion {
+                                session: capability.decision().session_identity(),
+                                relational: runtime,
+                                snapshot,
+                                installed,
+                                request: capability.request(),
+                                sample: &sample,
+                            },
+                        )
+                    })
                 };
 
                 result.and_then(|()| {

@@ -1,5 +1,6 @@
 //! Exact readmission of retained conventional and capability authorization.
 
+use crate::domain_computation::authorization::fork_ceiling::CapabilityCeilingQuestion;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
@@ -257,7 +258,17 @@ where
             execution,
             Some(capability.grant()),
             Some(capability.decision()),
+        )?;
+        self.require_capability_ceiling(
+            execution,
+            &CapabilityCeilingQuestion {
+                session: capability.decision().session_identity(),
+                relational: runtime,
+                snapshot,
+                installed,
+                request: capability.request(),
+                sample,
+            },
         )
-        .map(drop)
     }
 }

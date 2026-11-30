@@ -1,4 +1,5 @@
 //! Current capability re-admission at privileged transitions.
+use crate::domain_computation::authorization::fork_ceiling::CapabilityCeilingQuestion;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -238,6 +239,20 @@ where
                             Some(authorization.grant()),
                             Some(authorization.decision()),
                         )
+                    })
+                    .and_then(|observed| {
+                        self.require_capability_ceiling(
+                            execution,
+                            &CapabilityCeilingQuestion {
+                                session: refresh.session,
+                                relational: runtime,
+                                snapshot,
+                                installed: refresh.installed,
+                                request: authorization.request(),
+                                sample: &refresh.sample,
+                            },
+                        )
+                        .map(|()| observed)
                     })
             })?;
         Ok(observed)

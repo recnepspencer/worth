@@ -44,6 +44,9 @@ pub struct OperationAdmission<'a, Schema, Scope, Input> {
     pub preconditions: WorthQueryBoundMutationPreconditions,
     pub request: &'a WorthQueryRequestScope,
     pub clock: &'a WorthQueryRuntimeClock,
+    /// A fork's own clock reading, which its operations are admitted at.
+    /// Credentials stay judged on `clock`.
+    pub environment_time: Option<worth_foundational::facade::CanonicalTimestamp>,
     pub identity: WorthQueryOperationAdmissionIdentity,
     pub resource_label: std::sync::Arc<str>,
     pub capability_input: Option<(ApplicationSharedInput<Input>, Option<[u8; 32]>, WorthQueryCanonicalWorkEvidence)>,
@@ -212,6 +215,7 @@ impl<Schema: 'static, Operation, Input, Scope>
         let contracts = installed.retain_compiled_contracts_for_admission();
         let (authorization_basis, admitted_at) =
             admission.authorization_basis(installed, &contracts, lease)?;
+        let admitted_at = admission.environment_time.map_or(admitted_at, Ok);
         let OperationAdmission {
             scope,
             graph_work,

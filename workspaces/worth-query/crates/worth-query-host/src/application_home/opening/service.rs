@@ -37,7 +37,9 @@ pub(in crate::application_home) fn finish_service<
         ApplicationHomeOpeningStage::Custody,
         ApplicationHomeOpeningEdge::Before,
     );
-    let custody = super::custody::readmit(phase, query, home)?.consume(
+    let environments =
+        crate::application_home::environment_fork::EnvironmentForks::new(home.forks());
+    let custody = super::custody::readmit(phase, query, home, &environments)?.consume(
         |super::custody::AdmittedHomeCustody { query, home }| {
             CustodyReadmitted::from_owner(HomeServiceCustody { query, home })
         },
@@ -105,6 +107,7 @@ pub(in crate::application_home) fn finish_service<
         root_change: std::sync::Mutex::default(),
         owned: std::sync::Arc::default(),
         commit_watch: std::sync::Arc::default(),
+        environments,
         durable_historical_bases: std::sync::OnceLock::new(),
         memory_historical_bases: std::sync::OnceLock::new(),
         retained_branch_custody: std::sync::Mutex::new(retained_branch_custody),

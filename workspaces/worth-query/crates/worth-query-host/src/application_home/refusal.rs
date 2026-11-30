@@ -28,9 +28,7 @@ impl<Schema: ApplicationSchemaComposition, Program>
     WorthQueryApplicationHomeOpenRefused<Schema, Program>
 {
     #[inline(never)]
-    pub(in crate::application_home) fn from_phase(
-        phase: OpenFailure<Schema, Program>,
-    ) -> Self {
+    pub(in crate::application_home) fn from_phase(phase: OpenFailure<Schema, Program>) -> Self {
         Self {
             phase: Box::new(phase),
             funding: None,
@@ -39,7 +37,9 @@ impl<Schema: ApplicationSchemaComposition, Program>
 
     /// Inspect the refusal without extracting the unfinished Home or its authority.
     pub fn phase(&self) -> HomeOpenPhase<'_, Schema, Program> {
-        HomeOpenPhase { failure: &self.phase }
+        HomeOpenPhase {
+            failure: &self.phase,
+        }
     }
 
     pub(super) fn opening_failure(&self) -> &OpenFailure<Schema, Program> {
@@ -51,8 +51,7 @@ impl<Schema: ApplicationSchemaComposition, Program>
     }
 }
 
-impl<Schema: ApplicationSchemaComposition, Program>
-    From<OpenFailure<Schema, Program>>
+impl<Schema: ApplicationSchemaComposition, Program> From<OpenFailure<Schema, Program>>
     for WorthQueryApplicationHomeOpenRefused<Schema, Program>
 {
     fn from(phase: OpenFailure<Schema, Program>) -> Self {
@@ -229,6 +228,9 @@ pub enum HomeCustodyReadmissionDenial {
     Query(QueryHomeCustodyReadmissionDenial),
     /// The Home refused Query's decoded dispatch prefix as its actual journal head.
     DispatchJournal(ApplicationHomeDispatchJournalDenial),
+    /// The Home's recorded forks could not be read, so none of their branches
+    /// could be governed.
+    Forks(worth_store_application::HomeForkDenial),
 }
 
 impl<Schema: ApplicationSchemaComposition, Program> std::fmt::Debug
@@ -245,9 +247,7 @@ impl<Schema: ApplicationSchemaComposition, Program> std::fmt::Debug
     for OpenFailure<Schema, Program>
 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("OpenFailure")
-            .field(&self.detail())
-            .finish()
+        f.debug_tuple("OpenFailure").field(&self.detail()).finish()
     }
 }
 
@@ -259,9 +259,7 @@ impl<Schema: ApplicationSchemaComposition, Program>
     }
 }
 
-impl<Schema: ApplicationSchemaComposition, Program>
-    OpenFailure<Schema, Program>
-{
+impl<Schema: ApplicationSchemaComposition, Program> OpenFailure<Schema, Program> {
     pub fn detail(&self) -> String {
         self.report_cause()
             .map_or("The Home could not open.", |cause| {
@@ -343,6 +341,7 @@ worth_query_admission::query_denial_report!(
     match {
         Self::Query(cause) => (from cause),
         Self::DispatchJournal(_) => (Unavailable),
+        Self::Forks(cause) => (from cause),
     }
 );
 

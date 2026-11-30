@@ -8,6 +8,7 @@ const ENCODED_BYTES: usize = MAGIC.len() + 8 + 32 + 8;
 pub(super) struct RecordedFrontierPin {
     pub(super) incarnation: HomeIncarnation,
     pub(super) program_digest: [u8; 32],
+    pub(super) scope: PinScope,
 }
 
 pub(super) fn encode(
@@ -33,5 +34,6 @@ pub(super) fn decode(bytes: &[u8]) -> Option<RecordedFrontierPin> {
             fields[..8].try_into().ok()?,
         ))?,
         program_digest: fields[8..40].try_into().ok()?,
+        scope: PinScope::new(u64::from_le_bytes(fields[40..].try_into().ok()?)),
     })
 }
