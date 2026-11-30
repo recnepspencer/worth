@@ -18,6 +18,7 @@ pub struct InstalledProductBranchMetadata {
     pub(crate) branch: ProductBranchIdentity,
     pub(crate) incarnation: ProductBranchIncarnation,
     pub(crate) head_commit: CompositeCommitIdentity,
+    pub(crate) served_as_root: bool,
     pub(crate) archived: bool,
 }
 
@@ -36,6 +37,12 @@ impl InstalledProductBranchMetadata {
 
     pub const fn selected_commit(&self) -> &CompositeCommitIdentity {
         &self.head_commit
+    }
+
+    /// Whether an adoption has ever selected this branch as
+    /// the serving root, durably across reopen.
+    pub const fn served_as_root(&self) -> bool {
+        self.served_as_root
     }
 
     pub const fn is_archived(&self) -> bool {

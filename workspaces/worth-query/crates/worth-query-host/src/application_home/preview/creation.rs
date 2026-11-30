@@ -10,10 +10,12 @@ use worth_query_admission::facade::authenticated_principal::WorthQueryRequestTim
 use worth_query_execution::facade::application_contribution::{
     WorthQueryAdvancementDenial, WorthQueryManagedComputationResourceDenial,
 };
-use worth_query_execution::facade::product::WorthQueryProductBranch;
 use worth_query_execution::facade::product::{
     WorthQueryExpectedProductBranchCreationContinuation, WorthQueryProductBranchCreateError,
     WorthQueryProductBranchRecoveryDenial,
+};
+use worth_query_execution::facade::product::{
+    WorthQueryProductBranch, WorthQueryWorkspaceBranchName,
 };
 
 const FORK_CONTINUATION_RETRY_DELAY: Duration = Duration::from_millis(10);
@@ -154,6 +156,7 @@ pub(super) fn fork_expected_from_active_with_scope<'home, Schema: ApplicationSch
         &lease,
         reserved_ordinal,
         mode,
+        None,
     )
 }
 
@@ -164,6 +167,7 @@ pub(super) fn fork_expected_from_branch<'home, Schema: ApplicationSchema, Progra
     lease: &worth_execution::ExecutionResourceLease,
     reserved_ordinal: Option<u64>,
     mode: PreviewMode,
+    name: Option<WorthQueryWorkspaceBranchName>,
 ) -> Result<WorthQueryExpectedProductBranch<'home, Schema>, WorthQueryPreviewForkDenial> {
     let graph = home.graph_runtime();
     let initial = graph
@@ -181,6 +185,9 @@ pub(super) fn fork_expected_from_branch<'home, Schema: ApplicationSchema, Progra
                     .map_err(WorthQueryPreviewForkDenial::Selection)?;
                 if let Some(ordinal) = reserved_ordinal {
                     fork = fork.with_reserved_ordinal(ordinal);
+                }
+                if let Some(name) = name {
+                    fork = fork.with_workspace_name(name);
                 }
                 fork.components(|_| mode.components())
                     .create(&phase)

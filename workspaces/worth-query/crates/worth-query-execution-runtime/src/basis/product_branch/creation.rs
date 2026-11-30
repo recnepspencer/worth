@@ -24,6 +24,7 @@ pub struct WorthQueryProductBranchFork<'runtime> {
     source: ForkSource,
     intent: Option<WorthQueryProductBranchForkIntent>,
     reserved_ordinal: Option<u64>,
+    workspace_name: Option<super::WorthQueryWorkspaceBranchName>,
     output_lineage: Option<std::sync::Arc<dyn crate::ports::ForkLineagePort>>,
     commit_coordination: Option<&'runtime dyn crate::ports::BranchCommitCoordinationPort>,
     source_program_resolver: Option<&'runtime dyn WorthQuerySourceProgramResolver>,
@@ -70,6 +71,7 @@ impl<'runtime> WorthQueryProductBranches<'runtime> {
             source: ForkSource::Current(source),
             intent: None,
             reserved_ordinal: None,
+            workspace_name: None,
             output_lineage: None,
             commit_coordination: None,
             source_program_resolver: None,
@@ -114,6 +116,13 @@ impl<'runtime> WorthQueryProductBranchFork<'runtime> {
         self
     }
 
+    /// Name the fork as a workspace gesture, so a
+    /// reopened Home recognizes it from its durable World name.
+    pub fn with_workspace_name(mut self, name: super::WorthQueryWorkspaceBranchName) -> Self {
+        self.workspace_name = Some(name);
+        self
+    }
+
     pub fn create(
         self,
         phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
@@ -142,6 +151,7 @@ impl<'runtime> WorthQueryProductBranchFork<'runtime> {
             source,
             intent,
             reserved_ordinal,
+            workspace_name,
             output_lineage,
             commit_coordination,
             source_program_resolver,
@@ -165,7 +175,10 @@ impl<'runtime> WorthQueryProductBranchFork<'runtime> {
             };
             // ordinal is u64: this fixed ASCII prefix, at most 20 decimal digits,
             // and the fixed component suffixes fit both native name grammars/bounds.
-            let product_name = format!("query-product-{ordinal}");
+            let product_name = match &workspace_name {
+                Some(name) => name.with_ordinal(ordinal),
+                None => format!("query-product-{ordinal}"),
+            };
             let relational = match relational {
                 WorthQueryProductBranchComponentPosture::ReuseExact => {
                     RelationalBranchCreationPlan::ReuseExact

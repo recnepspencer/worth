@@ -17,13 +17,13 @@ pub(super) struct ServingHomeState {
 
 impl ServingHomeState {
     pub(super) fn take<Schema, Program>(
-        home: WorthQueryApplicationHome<Schema, Program>,
+        home: HomeInner<Schema, Program>,
     ) -> (
         WorthQueryProgramApplicationRuntime<Schema, Program>,
         Option<ErasedDirectoryHome>,
         Self,
     ) {
-        let WorthQueryApplicationHome {
+        let HomeInner {
             query,
             directory,
             checkpoint_limits,
@@ -69,7 +69,7 @@ impl ServingHomeState {
             memory_historical_bases,
             retained_branch_custody,
         } = self;
-        WorthQueryApplicationHome {
+        WorthQueryApplicationHome::from_inner(HomeInner {
             query,
             directory,
             checkpoint_limits,
@@ -81,7 +81,7 @@ impl ServingHomeState {
             durable_historical_bases,
             memory_historical_bases,
             retained_branch_custody,
-        }
+        })
     }
 
     pub(super) fn release_holds(&mut self) {

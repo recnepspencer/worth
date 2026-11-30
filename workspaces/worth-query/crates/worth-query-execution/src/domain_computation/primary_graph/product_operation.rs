@@ -12,11 +12,10 @@ pub(crate) mod context;
 pub(crate) mod correction_source;
 pub use correction_source::{
     WorthQueryCorrectionActionInputSelection, WorthQueryCorrectionCommandKey,
-    WorthQueryCorrectionDerivationDenial,
-    WorthQueryCorrectionInputSelection, WorthQueryCorrectionIntent,
-    WorthQueryCorrectionOutputProjectionDenial, WorthQueryCorrectionRestoredSupportDenial,
-    WorthQueryCorrectionSelectionDenial, WorthQueryPreparedCorrectionSource,
-    WorthQuerySelectedCorrectionSource,
+    WorthQueryCorrectionDerivationDenial, WorthQueryCorrectionInputSelection,
+    WorthQueryCorrectionIntent, WorthQueryCorrectionOutputProjectionDenial,
+    WorthQueryCorrectionRestoredSupportDenial, WorthQueryCorrectionSelectionDenial,
+    WorthQueryPreparedCorrectionSource, WorthQuerySelectedCorrectionSource,
 };
 pub(crate) mod generated_materialization;
 mod history;
@@ -26,9 +25,10 @@ mod relational_change_delivery;
 mod transaction;
 
 pub use branches::{
-    WorthQueryApplicationProductBranches, WorthQueryExpectedProductBasisSelectionDenial,
-    WorthQueryExpectedProductBranch, WorthQueryExpectedProductBranchAdoptionDenial,
-    WorthQueryExpectedProductBranchAdoptionFailure, WorthQueryExpectedProductBranchCloseFailure,
+    WorthQueryApplicationProductBranches, WorthQueryDetachedExpectedProductBranch,
+    WorthQueryExpectedProductBasisSelectionDenial, WorthQueryExpectedProductBranch,
+    WorthQueryExpectedProductBranchAdoptionDenial, WorthQueryExpectedProductBranchAdoptionFailure,
+    WorthQueryExpectedProductBranchCloseFailure,
     WorthQueryExpectedProductBranchCreationContinuation, WorthQueryExpectedProductBranchFork,
     WorthQueryProductBranchInventory, WorthQueryProductBranchInventoryDenial,
 };

@@ -1,6 +1,6 @@
 //! One non-cloneable Home wrapper owns the concrete lifecycle and Query service.
 use std::ops::Deref;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use worth_query_execution::facade::{
     application_installation::WorthQueryProgramApplicationRuntime,
     primary_graph::WorthQueryPrimaryGraphApplicationRuntime, product::WorthQueryProductBranch,
@@ -62,7 +62,15 @@ pub enum WorthQueryHomeOpenDisposition {
     Opened,
 }
 
+/// One Home. Owned sessions and gestures share its interior, so closing the
+/// Home refuses while any of them still borrows it for a call.
 pub struct WorthQueryApplicationHome<Schema, Program> {
+    pub(super) inner: Arc<HomeInner<Schema, Program>>,
+}
+
+/// The Home's custody, shared with the owned handles it issued. Closing
+/// requires the only reference; owned sessions park theirs while it runs.
+pub struct HomeInner<Schema, Program> {
     pub(super) query: WorthQueryProgramApplicationRuntime<Schema, Program>,
     pub(super) directory: Option<ErasedDirectoryHome>,
     pub(super) checkpoint_limits: worth_store_application::ApplicationHomeCheckpointLimits,
@@ -83,6 +91,33 @@ pub struct WorthQueryApplicationHome<Schema, Program> {
     /// Active ReaderLoan refcounts and deferred retirement for retained Query branches.
     pub(super) retained_branch_custody: Mutex<super::historical_cursor::RetainedBranchCustody>,
 }
+
+impl<Schema, Program> Deref for WorthQueryApplicationHome<Schema, Program> {
+    type Target = HomeInner<Schema, Program>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
+}
+
+impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
+    pub(super) fn from_inner(inner: HomeInner<Schema, Program>) -> Self {
+        Self {
+            inner: Arc::new(inner),
+        }
+    }
+
+    /// A reference an owned handle keeps until its Home closes.
+    pub(crate) fn share(&self) -> Arc<HomeInner<Schema, Program>> {
+        Arc::clone(&self.inner)
+    }
+
+    /// Lend a shared interior as a Home for one owned-handle call. The lent
+    /// value only borrows custody: closing still needs the only reference.
+    pub(crate) fn lend(inner: Arc<HomeInner<Schema, Program>>) -> Self {
+        Self { inner }
+    }
+}
 impl<Schema, Program> WorthQueryApplicationHome<Schema, Program>
 where
     Schema: worth_query_declaration::facade::application_schema::ApplicationSchemaComposition,
@@ -91,7 +126,9 @@ where
     /// Reopening retains the readmitted installation; no initializer is replayed.
     pub fn retain_invariant_projection_authority(
         &self,
-    ) -> worth_query_execution::facade::primary_graph::WorthQueryApplicationProjectionAuthority<Schema>{
+    ) -> worth_query_execution::facade::primary_graph::WorthQueryApplicationProjectionAuthority<
+        Schema,
+    > {
         worth_query_execution::facade::application_home_integration::retain_home_invariant_projection(
             &self.query,
         )
@@ -115,7 +152,7 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
         self.directory.is_some()
     }
     /// Reports whether this opening created a new Home or reopened an existing one.
-    pub const fn open_disposition(&self) -> WorthQueryHomeOpenDisposition {
+    pub fn open_disposition(&self) -> WorthQueryHomeOpenDisposition {
         self.open_disposition
     }
     /// The branch currently targeted by `home.session(...)` and `home.fork_preview(...)`.
@@ -124,6 +161,13 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
         Schema: worth_query_declaration::facade::application_schema::ApplicationSchema,
     {
         self.graph_runtime().current_world()
+    }
+
+    /// Serializes a root movement with Home writeback and branch lifecycle.
+    pub(crate) fn lock_root_change(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.root_change
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     pub(crate) fn with_active_branch<R>(

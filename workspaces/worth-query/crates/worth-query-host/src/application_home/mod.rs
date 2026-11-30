@@ -47,22 +47,23 @@ pub use historical_cursor::{
     HistoricalCursorStream, MemoryHistoricalBasisStore, ReaderLoan, ReaderLoanGuard,
     RetainedBasisToken, RetainedRevisionReceipt,
 };
-pub(crate) use preview::with_default_preview_deadline;
+pub(crate) use preview::{fresh_preview_scope, with_default_preview_deadline, DetachedPreviewFork};
 pub use preview::{
     PreviewMode, WorthQueryPreviewAdoptDenial, WorthQueryPreviewAdoptFailure,
     WorthQueryPreviewDiscardDenial, WorthQueryPreviewDiscardFailure, WorthQueryPreviewFork,
     WorthQueryPreviewForkDenial,
 };
 pub use refusal::{
-    HomeCustodyReadmissionDenial, UnadmittedHomeQueryCustodyRefused, UnadmittedHomeQueryService,
-    HomeOpenPhase, WorthQueryApplicationHomeOpenRefused,
-    HomeCustodyRetry,
+    HomeCustodyReadmissionDenial, HomeCustodyRetry, HomeOpenPhase,
+    UnadmittedHomeQueryCustodyRefused, UnadmittedHomeQueryService,
+    WorthQueryApplicationHomeOpenRefused,
 };
 pub use request::{WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest};
 pub use retirement::{
     WorthQueryDirectoryOpenRetired, WorthQueryHomeRetirement, WorthQueryHomeRetirementDenialCause,
     WorthQueryHomeRetirementStop,
 };
+pub(crate) use runtime::HomeInner;
 pub use runtime::{WorthQueryApplicationHome, WorthQueryHomeOpenDisposition};
 pub use transition::{
     NoHomeProgramTransition, WorthQueryApplicationHomeTransitionRequired,

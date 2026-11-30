@@ -9,7 +9,11 @@ use worth_query_execution::facade::primary_graph::WorthQueryApplicationProjectio
 use worth_query_publication::facade::application_entry::WorthQueryApplicationLiveOpenRequestDenial;
 use worth_runtime_bridge::facade::BridgePreviewSessionHandle;
 
-use crate::application_home::{PreviewMode, WorthQueryPreviewFork, WorthQueryPreviewForkDenial};
+use crate::application_home::{
+    PreviewMode, WorthQueryPreviewDiscardFailure, WorthQueryPreviewFork,
+    WorthQueryPreviewForkDenial,
+};
+use worth_query_execution::facade::product::WorthQueryProductBranchCloseReceipt;
 
 use super::{
     QueryBinding, QueryMarker, QueryRow, WorthQueryHostSession, WorthQueryTypedLiveCloseDenial,
@@ -80,15 +84,28 @@ where
 }
 
 impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Schema, Program> {
-    /// Open a preview of the current main head using this session's stop scope.
+    /// Open a preview of the current main head using this session's stop
+    /// scope. An untimed session waits up to 15 seconds for busy publication.
     pub fn fork_preview(
         &self,
         label: impl Into<String>,
         mode: PreviewMode,
     ) -> Result<WorthQueryPreviewFork<'home, Schema>, WorthQueryPreviewForkDenial> {
-        self.home()
-            .ok_or(WorthQueryPreviewForkDenial::ForeignHome)?
-            .fork_preview_with_scope(label, mode, &self.fresh_scope())
+        self.home().fork_preview_with_scope(
+            label,
+            mode,
+            &crate::application_home::with_default_preview_deadline(self.fresh_scope()),
+        )
+    }
+
+    /// Discard a preview of this session's Home; an owned session's call can
+    /// settle the previews it opened.
+    pub fn discard_preview(
+        &self,
+        preview: WorthQueryPreviewFork<'home, Schema>,
+    ) -> Result<WorthQueryProductBranchCloseReceipt, WorthQueryPreviewDiscardFailure<'home, Schema>>
+    {
+        preview.discard(self.home())
     }
 
     pub fn preview_handle<'preview>(

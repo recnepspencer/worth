@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use worth_execution::ExecutionAuthority;
 use worth_foundational::ExecutionRequestPolicy;
-use worth_runtime_world::facade::RuntimeWorldBudgets;
+use worth_runtime_world::facade::{RuntimeWorldBudgets, RuntimeWorldRetentionPort};
 
 /// Exhaustive live resources for one Query-owned Product World.
 ///
@@ -15,6 +15,8 @@ pub struct WorthQueryProductWorldResources {
     clock: worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
     invalidation: super::super::WorthQueryInvalidationResources,
     execution: WorthQueryProductExecution,
+    /// The volatile pin owner a Memory Home installs before its World is shared.
+    memory_frontier_retention: Option<Arc<dyn RuntimeWorldRetentionPort>>,
 }
 
 /// How the World's requests run, handed to its builder unchanged: within
@@ -56,7 +58,22 @@ impl WorthQueryProductWorldResources {
                 authority: None,
                 policy,
             },
+            memory_frontier_retention: None,
         }
+    }
+
+    /// Installs the frontier pin owner of a Memory World before it is shared,
+    /// so Memory and Directory Homes expose the same pin custody.
+    pub fn with_memory_frontier_retention(
+        mut self,
+        retention: Arc<dyn RuntimeWorldRetentionPort>,
+    ) -> Self {
+        self.memory_frontier_retention = Some(retention);
+        self
+    }
+
+    pub(crate) fn memory_frontier_retention(&self) -> Option<Arc<dyn RuntimeWorldRetentionPort>> {
+        self.memory_frontier_retention.clone()
     }
 
     pub fn execution_funding(&self) -> (ExecutionRequestPolicy, Option<Arc<ExecutionAuthority>>) {
@@ -103,7 +120,12 @@ pub fn into_world_installation_resources(
     super::super::WorthQueryInvalidationResources,
     WorthQueryProductExecution,
 ) {
-    (resources.budgets, resources.clock, resources.invalidation, resources.execution)
+    (
+        resources.budgets,
+        resources.clock,
+        resources.invalidation,
+        resources.execution,
+    )
 }
 
 pub fn product_world_resources_for_test(

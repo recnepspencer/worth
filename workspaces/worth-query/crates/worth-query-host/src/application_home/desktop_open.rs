@@ -160,12 +160,11 @@ where
             Some(calendar) => super::capability_calendar::with_calendar(Some(source), calendar),
             None => source,
         });
-        let home = with_bootstrap_advancement(config.execution_policy, |phase| {
+        with_bootstrap_advancement(config.execution_policy, |phase| {
             request.open_in_advancement(&phase)
         })
         .map_err(Denial::Advancement)?
-        .map_err(Denial::Home)?;
-        Ok(home)
+        .map_err(Denial::Home)
     }
 }
 

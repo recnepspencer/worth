@@ -154,7 +154,7 @@ where
         <Intent::Binding as ApplicationMutationBinding<Schema>>::ScopeBinding:
             ApplicationMutationScopeResolution<Schema, <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity>,
 {
-        let home = self.home()?;
+        let home = self.home();
         let session = self.clone();
         Some(QueryTruthWritebackAuthority {
             home,

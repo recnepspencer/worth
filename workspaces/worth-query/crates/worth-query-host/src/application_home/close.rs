@@ -7,7 +7,7 @@ use worth_query_execution::facade::{
     application_installation::{
         WorthQueryPreparedHomeQuery, WorthQueryRetiredHomeQuery, WorthQueryRetiringHomeQuery,
     },
-    primary_graph::WorthQueryHomeRetirementDenial,
+    primary_graph::{WorthQueryHomeRetirementDenial, WorthQueryHomeRetirementOwner},
 };
 use worth_store_application::*;
 mod maintenance;
@@ -167,10 +167,25 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Sche
                 },
             ));
         }
-        // Owned sessions and local subscriptions park only their Query aliases.
-        // On refusal both resume with the original serving custody.
+        // Owned sessions and local subscriptions park only their aliases. On
+        // refusal both resume with the original serving custody. A call still
+        // lent by an owned session, or a live gesture, keeps the Home shared.
         let aliases = self.owned.park_query_aliases();
-        let (query, directory, mut state) = ServingHomeState::take(self);
+        let inner = match Arc::try_unwrap(self.inner) {
+            Ok(inner) => inner,
+            Err(inner) => {
+                aliases.restore(&inner);
+                return Err(WorthQueryApplicationHomeCloseRefused::from_custody(
+                    CloseCustody::QueryAdmission {
+                        home: Self::lend(inner),
+                        cause: Arc::new(WorthQueryHomeRetirementDenial::Busy(
+                            WorthQueryHomeRetirementOwner::ProgramRuntime,
+                        )),
+                    },
+                ));
+            }
+        };
+        let (query, directory, mut state) = ServingHomeState::take(inner);
         let admission = if directory.is_some() {
             query.prepare_home_retirement(request)
         } else {
@@ -179,10 +194,11 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Sche
         let query = match admission {
             Ok(query) => query,
             Err((query, cause)) => {
-                aliases.restore(&query);
+                let home = state.resume(query, directory);
+                aliases.restore(&home.inner);
                 return Err(WorthQueryApplicationHomeCloseRefused::from_custody(
                     CloseCustody::QueryAdmission {
-                        home: state.resume(query, directory),
+                        home,
                         cause: cause.into(),
                     },
                 ));
@@ -196,11 +212,11 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Sche
                 .map_err(ApplicationHomeCloseDenial::World),
         };
         if let Err(cause) = sealed {
-            let query = query.resume();
-            aliases.restore(&query);
+            let home = state.resume(query.resume(), directory.map(ErasedDirectoryHome::new));
+            aliases.restore(&home.inner);
             return Err(WorthQueryApplicationHomeCloseRefused::from_custody(
                 CloseCustody::WorldAdmission {
-                    home: state.resume(query, directory.map(ErasedDirectoryHome::new)),
+                    home,
                     cause: cause.into(),
                 },
             ));
