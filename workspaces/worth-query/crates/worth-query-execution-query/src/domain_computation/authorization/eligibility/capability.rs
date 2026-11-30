@@ -12,6 +12,7 @@
 mod observation;
 pub(super) mod prepared;
 mod source;
+pub(in crate::domain_computation::authorization) use source::FactFreeCapabilityObservation;
 
 use std::marker::PhantomData;
 

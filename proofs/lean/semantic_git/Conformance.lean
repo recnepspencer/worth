@@ -102,9 +102,66 @@ def checkAsOf (path : String) : IO (Except String Nat) := do
   if names.all answers.contains then return .ok answers.length
   return .error "as-of trace omits a disposition"
 
+def outbound : String → Except String SemanticGit.ForkIsolation.Outbound
+  | "captured" => pure .captured
+  | "blocked" => pure .blocked
+  | "live_outbound_override" => pure .liveOutboundOverride
+  | other => throw s!"unknown outbound posture {other}"
+
+def posture : String → Except String SemanticGit.ForkIsolation.Posture
+  | "sandboxed" => pure .sandboxed
+  | "live" => pure .live
+  | other => throw s!"unknown posture {other}"
+
+def decisionName : SemanticGit.ForkIsolation.Decision → String
+  | .dispatch => "dispatch"
+  | .capture => "capture"
+  | .block => "block"
+  | .quarantine => "quarantine"
+
+/-- `null` is production. -/
+def isolation (j : Json) : Except String (Option SemanticGit.ForkIsolation.Isolation) := do
+  if j.isNull then return none
+  match (← j.getArr?).toList with
+  | [p, o] => return some ⟨← posture (← p.getStr?), ← outbound (← o.getStr?)⟩
+  | _ => throw s!"not an isolation: {j.compress}"
+
+/-- One call of a fork's isolation kernel, and the answer it names. -/
+def checkIsolation (line : String) : Except String String := do
+  let j ← Json.parse line
+  match ← (← j.getObjVal? "call").getStr? with
+  | "decide" =>
+    let acting ← (← j.getObjVal? "acting").getNat?
+    let owner ← (← j.getObjVal? "owner").getNat?
+    let owning ← isolation (← j.getObjVal? "isolation")
+    let answered ← (← j.getObjVal? "answer").getStr?
+    let model := decisionName (SemanticGit.ForkIsolation.decide acting owner owning)
+    if answered ≠ model then throw s!"{line}: model {model}"
+    return answered
+  | "admits_under" =>
+    let some child ← isolation (← j.getObjVal? "child") | throw "a child is isolated"
+    let parent ← isolation (← j.getObjVal? "parent")
+    let answered ← (← j.getObjVal? "answer").getBool?
+    let model := SemanticGit.ForkIsolation.admitsUnder child parent
+    if answered ≠ model then throw s!"{line}: model {model}"
+    return s!"admits {answered}"
+  | other => throw s!"unknown call {other}"
+
+def checkForks (path : String) : IO (Except String Nat) := do
+  let lines := (← IO.FS.lines path).toList.filter (· ≠ "")
+  let mut answers : List String := []
+  for line in lines do
+    match checkIsolation line with
+    | .ok answer => answers := answer :: answers
+    | .error why => return .error why
+  let names := ["dispatch", "capture", "block", "quarantine", "admits true", "admits false"]
+  if names.all answers.contains then return .ok answers.length
+  return .error "fork isolation trace omits an answer"
+
 def main (args : List String) : IO UInt32 := do
-  let [path, asOfPath] := args
-    | IO.eprintln "usage: conformance <receipt_parents.ndjson> <as_of_time.ndjson>"; return 2
+  let [path, asOfPath, forkPath] := args
+    | IO.eprintln "usage: conformance <receipt_parents.ndjson> <as_of_time.ndjson> <fork_isolation.ndjson>"
+      return 2
   let lines := (← IO.FS.lines path).toList.filter (· ≠ "")
   let mut calls : List (String × List Nat) := []
   for line in lines do
@@ -116,8 +173,8 @@ def main (args : List String) : IO UInt32 := do
     && calls.contains ("from_world_parents", [1, 2])
   if !covered then
     IO.eprintln "REFUTED: trace omits a door"; return 1
-  match ← checkAsOf asOfPath with
-  | .error why => IO.eprintln s!"REFUTED: {why}"; return 1
-  | .ok answered =>
-    IO.println s!"conformance OK: {lines.length} calls, {answered} as-of answers"
+  match ← checkAsOf asOfPath, ← checkForks forkPath with
+  | .error why, _ | _, .error why => IO.eprintln s!"REFUTED: {why}"; return 1
+  | .ok answered, .ok isolated =>
+    IO.println s!"conformance OK: {lines.length} calls, {answered} as-of answers, {isolated} isolation answers"
     return 0

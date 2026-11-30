@@ -6,11 +6,14 @@
 //! `HomeClosed`.
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::application_home::environment_fork::EnvironmentForks;
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
 use worth_query_declaration::facade::{
     application_program::ApplicationProgramDefinition, application_schema::ApplicationSchema,
 };
-use worth_query_execution::facade::product::WorthQueryCommitPulse;
+use worth_query_execution::facade::{
+    application_installation::WorthQueryProgramApplicationRuntime, product::WorthQueryCommitPulse,
+};
 
 use super::{SessionHome, SessionSettings, WorthQueryHostSession};
 use crate::application_home::owned_holds::{OwnedRuntimeHold, OwnedRuntimeHolds};
@@ -43,6 +46,7 @@ pub struct WorthQueryOwnedSession<Schema: ApplicationSchema, Program> {
     custody: Arc<OwnedRuntime<Schema, Program>>,
     holds: Arc<OwnedRuntimeHolds>,
     commit_watch: Arc<CommitWatchRegistry>,
+    environments: Arc<EnvironmentForks>,
     pulse: WorthQueryCommitPulse,
     settings: SessionSettings<Schema>,
 }
@@ -50,25 +54,35 @@ pub struct WorthQueryOwnedSession<Schema: ApplicationSchema, Program> {
 /// The Home interior an owned session holds, `None` once its Home closed,
 /// and the call worker its clones share, started by the first `spawn_*`.
 pub(crate) struct OwnedRuntime<Schema, Program> {
-    home: Mutex<Option<Arc<HomeInner<Schema, Program>>>>,
+    view: Mutex<Option<OwnedSessionView<Schema, Program>>>,
+    fork: bool,
     calls: OnceLock<CallWorker>,
+}
+
+enum OwnedSessionView<Schema, Program> {
+    Home(Arc<HomeInner<Schema, Program>>),
+    Fork(WorthQueryProgramApplicationRuntime<Schema, Program>),
 }
 
 impl<Schema, Program> OwnedRuntime<Schema, Program> {
     /// The Home to lend for one call, or `None` once it closed.
     pub(crate) fn attached(&self) -> Option<WorthQueryApplicationHome<Schema, Program>> {
-        self.home
+        match self
+            .view
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
-            .map(WorthQueryApplicationHome::lend)
+            .as_ref()?
+        {
+            OwnedSessionView::Home(home) => Some(WorthQueryApplicationHome::lend(Arc::clone(home))),
+            OwnedSessionView::Fork(_) => None,
+        }
     }
 }
 
 impl<Schema: 'static, Program: 'static> OwnedRuntimeHold for OwnedRuntime<Schema, Program> {
     fn release(&self) {
         drop(
-            self.home
+            self.view
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .take(),
@@ -76,7 +90,7 @@ impl<Schema: 'static, Program: 'static> OwnedRuntimeHold for OwnedRuntime<Schema
     }
 
     fn park_query_alias(&self) -> bool {
-        self.home
+        self.view
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
@@ -86,9 +100,17 @@ impl<Schema: 'static, Program: 'static> OwnedRuntimeHold for OwnedRuntime<Schema
     fn restore_query_alias(&self, home: &dyn std::any::Any) {
         if let Some(home) = home.downcast_ref::<Arc<HomeInner<Schema, Program>>>() {
             *self
-                .home
+                .view
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::clone(home));
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(if self.fork {
+                OwnedSessionView::Fork(
+                    WorthQueryApplicationHome::lend(Arc::clone(home))
+                        .runtime()
+                        .clone(),
+                )
+            } else {
+                OwnedSessionView::Home(Arc::clone(home))
+            });
         }
     }
 }
@@ -99,6 +121,7 @@ impl<Schema: ApplicationSchema, Program> Clone for WorthQueryOwnedSession<Schema
             custody: Arc::clone(&self.custody),
             holds: Arc::clone(&self.holds),
             commit_watch: Arc::clone(&self.commit_watch),
+            environments: Arc::clone(&self.environments),
             pulse: self.pulse.clone(),
             settings: self.settings.clone(),
         }
@@ -114,8 +137,14 @@ where
     /// owned `'static` value that holds the Home until either it is dropped or
     /// the Home closes.
     pub fn into_owned(self) -> WorthQueryOwnedSession<Schema, Program> {
+        let home = self.home.home();
+        let view = match home {
+            Some(home) => OwnedSessionView::Home(home.share()),
+            None => OwnedSessionView::Fork(self.home.runtime().clone()),
+        };
         let custody = Arc::new(OwnedRuntime {
-            home: Mutex::new(Some(self.home.home().share())),
+            view: Mutex::new(Some(view)),
+            fork: home.is_none(),
             calls: OnceLock::new(),
         });
         let hold: Arc<dyn OwnedRuntimeHold + Send + Sync> = custody.clone();
@@ -124,6 +153,7 @@ where
             custody,
             holds: Arc::clone(self.home.holds()),
             commit_watch: Arc::clone(self.home.commit_watch()),
+            environments: Arc::clone(self.home.environments()),
             pulse: self.home.graph_runtime().commit_pulse(),
             settings: self.settings,
         }
@@ -162,7 +192,11 @@ where
 
     /// Whether the Home is still open for this session.
     pub fn is_attached(&self) -> bool {
-        self.custody.attached().is_some()
+        self.custody
+            .view
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some()
     }
 
     pub(crate) fn custody(&self) -> &Arc<OwnedRuntime<Schema, Program>> {
@@ -190,15 +224,35 @@ where
         &self,
         body: impl FnOnce(&WorthQueryHostSession<'_, Schema, Program>) -> R,
     ) -> Result<R, WorthQueryOwnedSessionDenial<std::convert::Infallible>> {
+        if self.custody.fork {
+            let view = self
+                .custody
+                .view
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(OwnedSessionView::Fork(runtime)) = view.as_ref() else {
+                return Err(WorthQueryOwnedSessionDenial::HomeClosed);
+            };
+            let runtime = runtime.clone();
+            drop(view);
+            return Ok(body(&WorthQueryHostSession {
+                home: SessionHome::of_runtime(
+                    &runtime,
+                    &self.holds,
+                    &self.commit_watch,
+                    &self.environments,
+                ),
+                settings: self.settings.clone(),
+            }));
+        }
         let home = self
             .custody
             .attached()
             .ok_or(WorthQueryOwnedSessionDenial::HomeClosed)?;
-        let session = WorthQueryHostSession {
+        Ok(body(&WorthQueryHostSession {
             home: SessionHome::of_home(&home),
             settings: self.call_settings(&home),
-        };
-        Ok(body(&session))
+        }))
     }
 
     /// Lends the borrowed API and preserves a typed operation refusal alongside

@@ -51,6 +51,9 @@ pub(in crate::domain_computation::primary_graph) struct WorthQueryProgramRuntime
 > {
     pub(in crate::domain_computation::primary_graph) runtime:
         Option<WorthQueryPrimaryGraphApplicationRuntime<Schema>>,
+    /// The installation a rostered view reads through instead of its own.
+    pub(in crate::domain_computation::primary_graph) view_of:
+        Option<std::sync::Arc<dyn super::rostered_view::InstalledRuntimeOwner<Schema>>>,
     pub(in crate::domain_computation::primary_graph) workflow:
         Option<Box<dyn std::any::Any + Send + Sync>>,
     pub(in crate::domain_computation::primary_graph) program:
@@ -66,9 +69,13 @@ impl<Schema, Program> WorthQueryProgramRuntimeBacking<Schema, Program> {
     pub(in crate::domain_computation::primary_graph) fn runtime(
         &self,
     ) -> &WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-        self.runtime
-            .as_ref()
-            .expect("only the live Query owns runtime access")
+        match &self.view_of {
+            Some(owner) => owner.installed_runtime(),
+            None => self
+                .runtime
+                .as_ref()
+                .expect("only the live Query owns runtime access"),
+        }
     }
 
     pub(in crate::domain_computation::primary_graph) fn runtime_mut(
@@ -255,29 +262,33 @@ impl<Schema, Program> WorthQueryProgramApplicationRuntime<Schema, Program> {
                                 .clone(),
                         });
                     }
-                    Err(BranchDenial::Refused(
-                        AdmissionRefusal::ExpectedDescriptionVersionUnsupported { .. }
-                        | AdmissionRefusal::ExpectedDescriptionNameInvalid
-                        | AdmissionRefusal::ForeignPhase
-                        | AdmissionRefusal::ObservationStatePoisoned
-                        | AdmissionRefusal::OwnerUnavailable
-                        | AdmissionRefusal::ForeignOwner
-                        | AdmissionRefusal::StaleIncarnation
-                        | AdmissionRefusal::ObservationRejected
-                        | AdmissionRefusal::ObservationStaleSourceHead
-                        | AdmissionRefusal::ObservationCapacityExhausted
-                        | AdmissionRefusal::CustodyCapacityExhausted
-                        | AdmissionRefusal::ObservationIdentityExhausted
-                        | AdmissionRefusal::ProductActivationUnavailable
-                        | AdmissionRefusal::ProductActivationRefused(_)
-                        | AdmissionRefusal::RelationalBasisUnavailable
-                        | AdmissionRefusal::RelationalSnapshotUnavailable
-                        | AdmissionRefusal::ActiveSnapshotCapacityExhausted { .. }
-                        | AdmissionRefusal::RetentionCapacityExhausted
-                        | AdmissionRefusal::RetentionIdentityExhausted
-                        | AdmissionRefusal::SnapshotIdentityExhausted
-                        | AdmissionRefusal::BridgeSourceUnavailable,
-                    ) | BranchDenial::BridgeBasis(_) | BranchDenial::Activation(_)) => {
+                    Err(
+                        BranchDenial::Refused(
+                            AdmissionRefusal::ExpectedDescriptionVersionUnsupported { .. }
+                            | AdmissionRefusal::ExpectedDescriptionNameInvalid
+                            | AdmissionRefusal::ForeignPhase
+                            | AdmissionRefusal::ObservationStatePoisoned
+                            | AdmissionRefusal::OwnerUnavailable
+                            | AdmissionRefusal::ForeignOwner
+                            | AdmissionRefusal::StaleIncarnation
+                            | AdmissionRefusal::ObservationRejected
+                            | AdmissionRefusal::ObservationStaleSourceHead
+                            | AdmissionRefusal::ObservationCapacityExhausted
+                            | AdmissionRefusal::CustodyCapacityExhausted
+                            | AdmissionRefusal::ObservationIdentityExhausted
+                            | AdmissionRefusal::ProductActivationUnavailable
+                            | AdmissionRefusal::ProductActivationRefused(_)
+                            | AdmissionRefusal::RelationalBasisUnavailable
+                            | AdmissionRefusal::RelationalSnapshotUnavailable
+                            | AdmissionRefusal::ActiveSnapshotCapacityExhausted { .. }
+                            | AdmissionRefusal::RetentionCapacityExhausted
+                            | AdmissionRefusal::RetentionIdentityExhausted
+                            | AdmissionRefusal::SnapshotIdentityExhausted
+                            | AdmissionRefusal::BridgeSourceUnavailable,
+                        )
+                        | BranchDenial::BridgeBasis(_)
+                        | BranchDenial::Activation(_),
+                    ) => {
                         return Err(retirement
                             .inventory_unavailable(retained_program_bytes)
                             .into())

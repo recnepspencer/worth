@@ -60,44 +60,20 @@ pub mod source_seal {
 pub trait WorthQueryCapabilityObservationSource:
     source_seal::SealedCapabilityObservationSource
 {
-    fn observe_active_capability(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        exact_grant: Option<worth_relational::facade::identity::EntityId>,
-        expected: Option<&WorthQueryAuthorizationDecisionFact>,
-    ) -> Result<WorthQueryObservedCapabilityDecision, WorthQueryOperationAuthorizationDenial> {
-        WorthQueryBoundCapabilityObservation::from_source(self).observe_active(
-            execution,
-            exact_grant,
-            expected,
-        )
-    }
-
-    fn observe_upper_bound_capability(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        exact_grant: worth_relational::facade::identity::EntityId,
-        expected: Option<&WorthQueryAuthorizationDecisionFact>,
-    ) -> Result<WorthQueryObservedCapabilityDecision, WorthQueryOperationAuthorizationDenial> {
-        WorthQueryBoundCapabilityObservation::from_source(self).observe_upper_bound(
-            execution,
-            exact_grant,
-            expected,
-        )
-    }
-
-    fn observe_retained_capability(
+    /// Observe one basis. Query applies the environment ceiling to this
+    /// result before it can issue or refresh authority.
+    fn observe_local_capability(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         posture: WorthQueryCapabilityObservationPosture,
-        exact_grant: worth_relational::facade::identity::EntityId,
+        exact_grant: Option<worth_relational::facade::identity::EntityId>,
         expected: Option<&WorthQueryAuthorizationDecisionFact>,
     ) -> Result<WorthQueryObservedCapabilityDecision, WorthQueryOperationAuthorizationDenial> {
-        WorthQueryBoundCapabilityObservation::from_source(self).observe_retained(
+        WorthQueryBoundCapabilityObservation::from_source(self).observe(
             execution,
-            posture,
             exact_grant,
             expected,
+            posture,
         )
     }
 }
@@ -186,44 +162,6 @@ impl<'observation> WorthQueryBoundCapabilityObservation<'observation> {
 }
 
 impl WorthQueryBoundCapabilityObservation<'_> {
-    pub(super) fn observe_active(
-        self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        exact_grant: Option<worth_relational::facade::identity::EntityId>,
-        expected: Option<&WorthQueryAuthorizationDecisionFact>,
-    ) -> Result<WorthQueryObservedCapabilityDecision, WorthQueryOperationAuthorizationDenial> {
-        self.observe(
-            execution,
-            exact_grant,
-            expected,
-            WorthQueryCapabilityObservationPosture::Active,
-        )
-    }
-
-    pub(super) fn observe_upper_bound(
-        self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        exact_grant: worth_relational::facade::identity::EntityId,
-        expected: Option<&WorthQueryAuthorizationDecisionFact>,
-    ) -> Result<WorthQueryObservedCapabilityDecision, WorthQueryOperationAuthorizationDenial> {
-        self.observe(
-            execution,
-            Some(exact_grant),
-            expected,
-            WorthQueryCapabilityObservationPosture::UpperBound,
-        )
-    }
-
-    pub(super) fn observe_retained(
-        self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        posture: WorthQueryCapabilityObservationPosture,
-        exact_grant: worth_relational::facade::identity::EntityId,
-        expected: Option<&WorthQueryAuthorizationDecisionFact>,
-    ) -> Result<WorthQueryObservedCapabilityDecision, WorthQueryOperationAuthorizationDenial> {
-        self.observe(execution, Some(exact_grant), expected, posture)
-    }
-
     fn observe(
         self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

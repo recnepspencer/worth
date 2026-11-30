@@ -139,6 +139,15 @@ pub struct WorthQueryPreviewDiscardFailure<'home, Schema: ApplicationSchema> {
     pub(super) denial: WorthQueryPreviewDiscardDenial,
 }
 
+impl<'home, Schema: ApplicationSchema> WorthQueryPreviewFork<'home, Schema> {
+    pub(crate) fn foreign_discard(self) -> WorthQueryPreviewDiscardFailure<'home, Schema> {
+        WorthQueryPreviewDiscardFailure {
+            preview: self,
+            denial: WorthQueryPreviewDiscardDenial::ForeignHome,
+        }
+    }
+}
+
 impl<'home, Schema: ApplicationSchema> WorthQueryPreviewDiscardFailure<'home, Schema> {
     pub fn preview(&self) -> &WorthQueryPreviewFork<'home, Schema> {
         &self.preview

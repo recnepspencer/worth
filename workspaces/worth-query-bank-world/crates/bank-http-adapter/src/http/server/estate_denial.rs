@@ -93,12 +93,13 @@ fn recovery_denial(kind: WorthQueryRecoveryHandleDenialKind) -> BankHttpDenial {
             => (Denial::Unavailable, Next::ContactOperator),
             worth_query_host::facade::product::WorthQueryDurableStateAdmissionDenial::UndeclaredSupplierCapabilities => (Denial::InternalDenied, Next::ContactOperator),
         },
-        // The installed contract refuses this recovery, or the principal is not
-        // the one it belongs to. No retry, refresh, or new credential changes
+        // The installed contract or the fork it was made in refuses this
+        // recovery, or the principal is not the one it belongs to. No retry, refresh, or new credential changes
         // that.
         Kind::RecoveryNotAdmitted
         | Kind::CompensationNotAdmitted
         | Kind::ReconciliationNotAdmitted
+        | Kind::EnvironmentIsolated(_)
         | Kind::ForeignPrincipal => (Denial::PermissionDenied, Next::None),
         // The recovery already moved on: it was opened, or it ended. Reading
         // the commit again reports its current recovery status.
@@ -228,6 +229,8 @@ fn principal_resolution_denial(kind: WorthQueryPrincipalResolutionDenialKind) ->
         Query::Refused(PrincipalRefusal::ForeignRuntime)
         | Query::Refused(PrincipalRefusal::UnknownPrincipal)
         | Query::Refused(PrincipalRefusal::DisabledPrincipal)
+        | Query::Refused(PrincipalRefusal::OutsideForkCeiling)
+        | Query::Refused(PrincipalRefusal::ConfinedPrincipal)
         | Query::Refused(PrincipalRefusal::AmbiguousPrincipal)
         | Query::Refused(PrincipalRefusal::MissingPrincipalTarget)
         | Query::Refused(PrincipalRefusal::AmbiguousPrincipalTarget)

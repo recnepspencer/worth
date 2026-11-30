@@ -186,6 +186,7 @@ where
         );
     Ok(WorthQueryProgramApplicationRuntime {
         backing: std::sync::Arc::new(super::program_runtime::WorthQueryProgramRuntimeBacking {
+            view_of: None,
             workflow: None,
             runtime: Some(runtime),
             program: installed,

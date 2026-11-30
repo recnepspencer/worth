@@ -85,6 +85,8 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         let owner = self
             .observe_committed_dispatch_outbox_for_correlation(execution, &correlation)
             .map_err(Denial::OwnerReadDenied)?;
+        self.require_dispatched_environment(&owner)
+            .map_err(Denial::EnvironmentIsolated)?;
         let terminal = self
             .runtime
             .primary_provider
@@ -92,7 +94,9 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             .map_err(|_| Denial::TerminalCleanupUnavailable)?
             .ok_or(Denial::TerminalCleanupUnavailable)?;
         if !terminal.matches_effect(&authenticated.operation, &authenticated.claims)
-            || !terminal.matches_completion_operation(authenticated.installed.contract.completion_operation())
+            || !terminal.matches_completion_operation(
+                authenticated.installed.contract.completion_operation(),
+            )
             || !terminal.matches_original_dispatch(
                 owner.record(),
                 owner.commit_reference(),

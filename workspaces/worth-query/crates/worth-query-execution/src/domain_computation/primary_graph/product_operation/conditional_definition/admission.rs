@@ -37,6 +37,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     WorthQueryApplicationConditionalDefinitionAdmissionDenial::ForeignConditionalOperation,
                 )
             }
+            Err(WorthQueryConditionalDefinitionPublicationDenial::SharedForkSignalBasis) => {
+                return Err(WorthQueryApplicationConditionalDefinitionAdmissionDenial::SharedForkSignalBasis);
+            }
             Err(_) => unreachable!("definition preparation does not publish"),
         };
         Ok(WorthQueryAdmittedApplicationConditionalDefinition::new(
@@ -63,6 +66,15 @@ pub(super) fn definition_request<Schema: ApplicationSchema, Node: 'static, Clock
 where
     Provider: WorthQueryAuthoredHostConditionalPredicateProvider<Node>,
 {
+    if application
+        .inner
+        .runtime
+        .product_runtime_ref()
+        .environment_of(product.branch_identity().name().as_str())
+        .is_some()
+    {
+        return Err(WorthQueryConditionalDefinitionPublicationDenial::SharedForkSignalBasis);
+    }
     let bridge_root = application
         .inner
         .runtime

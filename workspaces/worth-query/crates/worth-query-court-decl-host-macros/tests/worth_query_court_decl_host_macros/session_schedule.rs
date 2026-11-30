@@ -324,9 +324,8 @@ worth_query_application_program! {
         }
     }
 }
-impl InstallableProgram for Program {
-    type Schema = Schema;
-}
+#[path = "session_schedule_fork.rs"]
+mod fork;
 
 fn owner() -> LocalPrincipal {
     let identity = WorthQueryExternalPrincipalIdentity::new(LocalIssuer, "owner").unwrap();

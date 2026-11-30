@@ -52,6 +52,8 @@ mod admitted;
 mod admitted_lookup;
 #[path = "resolution/admitted_observations.rs"]
 mod admitted_observations;
+#[path = "resolution/fork_ceiling.rs"]
+pub mod fork_ceiling;
 #[path = "resolution/selected_product.rs"]
 pub mod selected_product;
 pub use selected_product::WorthQueryCandidatePrincipalRefusal;

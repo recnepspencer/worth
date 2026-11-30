@@ -1,4 +1,6 @@
 //! Current capability re-admission at privileged transitions.
+use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationPosture;
+use crate::domain_computation::authorization::fork_ceiling::GovernedCapabilityObservation;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -13,7 +15,6 @@ mod prepared_read;
 use super::capability_decision_fact::CapabilityAuthorizationRefresh;
 use worth_query_installation::facade::ApplicationSchema;
 
-use super::delegation_admission::WorthQueryCapabilityObservationSource;
 use super::retained_capability_request::WorthQueryRetainedCapabilityRequest;
 use super::{
     WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
@@ -233,8 +234,10 @@ where
                             authorization.request(),
                             &refresh.sample,
                         )
-                        .observe_active_capability(
+                        .observe_governed_capability(
                             execution,
+                            self,
+                            WorthQueryCapabilityObservationPosture::Active,
                             Some(authorization.grant()),
                             Some(authorization.decision()),
                         )
@@ -343,10 +346,11 @@ where
                     supporting.request(),
                     &refresh.sample,
                 )
-                .observe_retained_capability(
+                .observe_governed_capability(
                     execution,
+                    self,
                     supporting.posture(),
-                    supporting.grant(),
+                    Some(supporting.grant()),
                     Some(supporting.decision()),
                 )
             })

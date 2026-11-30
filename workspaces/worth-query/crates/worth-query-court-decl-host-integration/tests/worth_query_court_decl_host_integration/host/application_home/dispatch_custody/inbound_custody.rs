@@ -9,6 +9,7 @@ mod fixture;
 use fixture::*;
 mod acknowledgement;
 mod atomic;
+mod fork_quarantine;
 mod index_repair;
 mod reopening;
 mod transport;

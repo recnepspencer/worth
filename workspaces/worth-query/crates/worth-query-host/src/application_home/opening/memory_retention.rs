@@ -14,7 +14,7 @@ use worth_store_application::facade::VolatileHomeRetention;
 /// Memory Home has installed its product root.
 pub(super) struct MemoryFrontierRetention {
     pulse: Arc<OnceLock<WorthQueryCommitPulse>>,
-    retention: Arc<dyn RuntimeWorldRetentionPort>,
+    retention: Arc<VolatileHomeRetention>,
 }
 
 impl MemoryFrontierRetention {
@@ -31,7 +31,11 @@ impl MemoryFrontierRetention {
     }
 
     pub(super) fn port(&self) -> Arc<dyn RuntimeWorldRetentionPort> {
-        Arc::clone(&self.retention)
+        self.retention.clone()
+    }
+
+    pub(super) fn volatile(&self) -> VolatileHomeRetention {
+        self.retention.as_ref().clone()
     }
 
     /// Bind the frontier to the opened Home's committed publications.

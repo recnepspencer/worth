@@ -60,6 +60,8 @@ pub enum WorthQueryExternalDispatchPreparationDenial {
     ),
     OwnerReadDenied(WorthQueryCommittedDispatchOutboxReadDenial),
     AttemptAdmissionDenied(WorthQueryExternalDispatchAttemptDenial),
+    /// The effect stays inside the environment that committed it.
+    EnvironmentIsolated(worth_foundational::facade::OutboundDecision),
     AlreadyCompleted,
     CompletionPublicationPending,
     /// Completion publication is retryable; its execution refusal stays typed.
@@ -116,6 +118,8 @@ pub enum WorthQueryExternalRedispatchDenial {
     OwnerReadDenied(WorthQueryCommittedDispatchOutboxReadDenial),
     /// This runtime could not mint a runtime-affine physical attempt.
     AttemptAdmissionDenied(WorthQueryExternalDispatchAttemptDenial),
+    /// The effect stays inside the environment that committed it.
+    EnvironmentIsolated(worth_foundational::facade::OutboundDecision),
     AlreadyCompleted,
     CompletionPublicationPending,
     /// Completion publication is retryable; its execution refusal stays typed.
@@ -165,6 +169,7 @@ impl From<WorthQueryExternalRedispatchDenial> for WorthQueryRecoveryHandleDenial
             Redispatch::TransportNotInstalled => Kind::TransportNotInstalled,
             Redispatch::OwnerReadDenied(read) => Kind::DispatchOwnerReadDenied(read),
             Redispatch::AttemptAdmissionDenied(attempt) => Kind::AttemptAdmissionDenied(attempt),
+            Redispatch::EnvironmentIsolated(decision) => Kind::EnvironmentIsolated(decision),
             Redispatch::AlreadyCompleted => Kind::AlreadyCompleted,
             Redispatch::CompletionPublicationPending => Kind::CompletionPublicationPending,
             Redispatch::CompletionExecutionDenied { stage, kind } => {
@@ -267,6 +272,7 @@ pub fn redispatch_preparation(
         }
 
         Preparation::AttemptAdmissionDenied(attempt) => Redispatch::AttemptAdmissionDenied(attempt),
+        Preparation::EnvironmentIsolated(decision) => Redispatch::EnvironmentIsolated(decision),
         Preparation::AlreadyCompleted => Redispatch::AlreadyCompleted,
         Preparation::CompletionPublicationPending => Redispatch::CompletionPublicationPending,
         Preparation::CompletionExecutionDenied { stage, kind } => {

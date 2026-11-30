@@ -57,6 +57,7 @@ pub enum ApplicationHomeOwnerAdmissionDenial {
         worth_query_execution::facade::correction_material::QueryCorrectionMaterialDenial,
     ),
     QueryDispatch(crate::query_dispatch::ApplicationHomeDispatchJournalDenial),
+    Forks(crate::home_forks::HomeForkDenial),
     Execution(worth_execution::WorkCeilingDenial),
     NativeRecoveryRequired,
     NativeCodecTransitionPending,
@@ -139,6 +140,12 @@ pub(crate) fn require_no_pending_home_journals(
                     .query_dispatch
                     .require_admitted(request)
                     .map_err(ApplicationHomeOwnerAdmissionDenial::QueryDispatch)?;
+            }
+            HomeJournalAdmission::Forks => {
+                context
+                    .forks
+                    .require_admitted(request)
+                    .map_err(ApplicationHomeOwnerAdmissionDenial::Forks)?;
             }
         }
     }

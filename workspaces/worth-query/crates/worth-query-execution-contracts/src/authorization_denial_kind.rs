@@ -41,6 +41,11 @@ pub enum WorthQueryOperationAuthorizationRefusalKind {
     StalePrincipal,
     /// The request scope no longer resolves as it did.
     StaleScope,
+    /// The fork's ceiling does not reach this far: its origin, live production,
+    /// its forker or an ancestor fork's forker does not hold the authority.
+    ForkCeiling,
+    /// The principal is confined to another environment than this branch's.
+    ConfinedPrincipal,
     /// A declared mutation precondition did not hold.
     MutationPreconditionRejected,
     /// The bounded canonical work for the decision was refused.
@@ -248,7 +253,8 @@ worth_query_admission::query_denial_report!(
         | Self::ElevationRequestRejected | Self::ElevationApprovalRejected
         | Self::ElevationCloseRejected | Self::MandatoryReviewRejected | Self::ElevationDurationExceeded
         | Self::DelegationRejected | Self::DelegationTransitionRequired | Self::DelegationDepthExceeded
-        | Self::DelegationCycle | Self::ScopeMismatch | Self::PermissionDenied => (DenialClass::Authorization, Disposition::Reauthorize),
+        | Self::DelegationCycle | Self::ScopeMismatch | Self::PermissionDenied
+        | Self::ForkCeiling | Self::ConfinedPrincipal => (DenialClass::Authorization, Disposition::Reauthorize),
     };
     DenialDescription::new(denial.code(), class, "Query authorization refused the request.")
         .with_disposition(disposition)

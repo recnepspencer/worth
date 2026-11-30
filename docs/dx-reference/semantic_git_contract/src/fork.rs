@@ -1,4 +1,6 @@
-//! Whole-Home copy-on-write forks and their isolation posture.
+//! Whole-Home copy-on-write forks and their isolation posture, as
+//! `worth_query_host::facade::forks` ships them. `AtTag` and promotion are
+//! still targets.
 
 use crate::{
     AuthContext, InstallableProgram, MergeDenial, MigrationPlan, MigrationPlanDigest, Principal,
@@ -19,7 +21,7 @@ pub struct DryRunOnly;
 /// The frontier a fork starts from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ForkOrigin {
-    Head,
+    LiveHead,
     AtTag(TagName),
 }
 
@@ -29,6 +31,8 @@ pub enum OutboundPosture {
     Captured,
     /// Refuse outbound dispatch.
     Blocked,
+    /// Send what the fork itself commits. Inherited effects stay quarantined.
+    LiveOutboundOverride,
 }
 
 /// Who may act inside a sandbox. The forker's own ceiling always applies.
@@ -68,7 +72,7 @@ impl<Posture> ForkSpec<Posture> {
     fn named(name: &str) -> Self {
         Self {
             _name: name.to_owned(),
-            origin: ForkOrigin::Head,
+            origin: ForkOrigin::LiveHead,
             lease: None,
             posture: PhantomData,
         }
@@ -120,6 +124,19 @@ pub struct Fork<P: InstallableProgram, Posture, Promotion = Promotable> {
     kind: PhantomData<(P, Posture, Promotion)>,
 }
 
+/// A Session in a fork, which holds the fork's root until it is dropped.
+pub struct ForkSession<'fork, P: InstallableProgram> {
+    session: Session<'fork, P>,
+}
+
+impl<'fork, P: InstallableProgram> std::ops::Deref for ForkSession<'fork, P> {
+    type Target = Session<'fork, P>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.session
+    }
+}
+
 /// Outbound payloads a sandbox recorded instead of sending.
 pub struct CapturedOutbound {
     _issued: Infallible,
@@ -134,7 +151,8 @@ pub struct ForkClock {
 pub struct MigrationDryRunReport {
     pub plan_digest: MigrationPlanDigest,
     pub records_checked: u64,
-    pub invariant_violations: u64,
+    pub records_repaired: u64,
+    pub selection_work: u64,
 }
 
 /// A dry run's successor fork, or the unchanged predecessor and the refusal.
@@ -148,7 +166,7 @@ impl<P: InstallableProgram, Posture, Promotion> Fork<P, Posture, Promotion> {
         &self,
         _principal: &Principal,
         _scope: &RequestScope,
-    ) -> Result<Session<'_, P>, MergeDenial> {
+    ) -> Result<ForkSession<'_, P>, MergeDenial> {
         match self.issued {}
     }
 

@@ -1,5 +1,7 @@
 //! World access funded by the caller's session instead of a raw execution request.
 
+use std::sync::Arc;
+
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::application_contribution::WorthQueryAdvancementDenial;
@@ -10,7 +12,7 @@ use crate::session::WorthQueryHostSession;
 /// Why a session-funded Home access stopped.
 #[derive(Debug)]
 pub enum HomeWorldAccessDenial<Denied> {
-    /// The session belongs to another Home.
+    /// The session belongs to another Home, or acts in an environment fork.
     ForeignSession,
     /// The session's policy, deadline or cancellation refused funding.
     Execution(WorthQueryAdvancementDenial),
@@ -26,7 +28,10 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         session: &WorthQueryHostSession<'_, Schema, Program>,
         access: impl FnOnce(&ExecutionRequest<'_, '_>) -> Result<Value, Denied>,
     ) -> Result<Value, HomeWorldAccessDenial<Denied>> {
-        if !std::ptr::eq(session.home(), self) {
+        let own = session
+            .home()
+            .is_some_and(|home| Arc::ptr_eq(&home.owned, &self.owned));
+        if !own {
             return Err(HomeWorldAccessDenial::ForeignSession);
         }
         let lease = session

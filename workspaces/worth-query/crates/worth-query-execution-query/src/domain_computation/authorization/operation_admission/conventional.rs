@@ -261,6 +261,9 @@ fn construct_admitted_operation<
         preparation.operation,
         OperationAdmission {
             scope: preparation.scope,
+            environment_time: preparation
+                .runtime
+                .environment_time(&preparation.graph_work),
             graph_work: preparation.graph_work,
             authorization,
             registry: &preparation.runtime.runtime.authorization,

@@ -17,6 +17,7 @@ use restoration::{decode_fields, required_fields};
 
 pub use worth_query_execution_lineage::facade::primary_graph::provider::committed_dispatch_outbox::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
 pub use worth_query_execution_lineage::facade::primary_graph::provider::committed_dispatch_outbox::*;
+pub mod branch_rows;
 pub mod correlation;
 pub mod original_attempt;
 pub mod original_row;

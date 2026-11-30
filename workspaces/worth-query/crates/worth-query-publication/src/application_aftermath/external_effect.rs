@@ -45,6 +45,7 @@ pub enum WorthQueryPublishedExternalEffectFailure {
     InitialDispatchAttemptAdmissionDenied(
         worth_query_execution::facade::primary_graph::WorthQueryExternalDispatchAttemptDenial,
     ),
+    InitialDispatchEnvironmentIsolated(worth_foundational::facade::OutboundDecision),
     InitialDispatchAlreadyCompleted,
     CompletionPublicationPending,
     /// Completion remains unresolved with the execution refusal intact.
@@ -180,6 +181,9 @@ const fn publish_preparation_failure(
         }
         Execution::AttemptAdmissionDenied(attempt) => {
             WorthQueryPublishedExternalEffectFailure::InitialDispatchAttemptAdmissionDenied(attempt)
+        }
+        Execution::EnvironmentIsolated(decision) => {
+            WorthQueryPublishedExternalEffectFailure::InitialDispatchEnvironmentIsolated(decision)
         }
         Execution::AlreadyCompleted => {
             WorthQueryPublishedExternalEffectFailure::InitialDispatchAlreadyCompleted

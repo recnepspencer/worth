@@ -25,6 +25,7 @@ pub enum WorthQueryProgramAdoptionAuthorizationDenial {
     ProductSelection(crate::basis::WorthQueryProductBranchAdmissionDenial),
     Inspection(crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial),
     CapabilityNotDeclared,
+    DryRunRequired,
     InstalledMeaningChanged,
     PrincipalInstallation(
         worth_query_installation::facade::WorthQueryPrincipalBindingInstallationDenial,
@@ -202,6 +203,20 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         target: &ApplicationProgramRevision,
         effect: AdoptionEffect<'effect>,
     ) -> Result<AdoptionEffectOutcome, AdoptionEffectRefusal<'effect>> {
+        if !matches!(effect, AdoptionEffect::Read)
+            && !self
+                .application()
+                .product_runtime()
+                .admits_environment_program_adoption(
+                    self.product().branch_identity().name().as_str(),
+                    target.as_bytes(),
+                )
+        {
+            return Err(AdoptionEffectRefusal {
+                cause: WorthQueryProgramAdoptionAuthorizationDenial::DryRunRequired,
+                effect,
+            });
+        }
         let source = match effect.source_revision(self) {
             Ok(source) => source,
             Err(cause) => {

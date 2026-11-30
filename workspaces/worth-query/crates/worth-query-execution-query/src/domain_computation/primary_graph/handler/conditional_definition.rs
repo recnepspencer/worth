@@ -62,6 +62,17 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
         let product = context.product.ok_or_else(|| {
             HandlerExecutionDenial::new(AdmissionDenial::MissingProductObservation)
         })?;
+        if context
+            .application
+            .runtime
+            .product_runtime
+            .environment_of(product.branch_identity().name().as_str())
+            .is_some()
+        {
+            return Err(HandlerExecutionDenial::new(
+                AdmissionDenial::SharedForkSignalBasis,
+            ));
+        }
         let handle = context
             .application
             .installed_conditionals

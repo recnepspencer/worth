@@ -16,6 +16,7 @@ use worth_query_host::facade::{
 };
 
 mod authorization;
+mod forking;
 pub mod inbound_action;
 pub mod inbound_source;
 pub mod notify;
@@ -48,8 +49,11 @@ impl ApplicationActionDelivery<DispatchHomeSchema, inbound_action::InboundNotice
     const IDENTITY: &'static str = "worth.query.host.dispatch-home.inbound-notice-completion.v1";
 }
 pub struct AtomicNoticeCompletion;
-impl ApplicationActionDelivery<DispatchHomeSchema, inbound_action::InboundNoticeBinding<inbound_source::AtomicNotice>>
-    for AtomicNoticeCompletion
+impl
+    ApplicationActionDelivery<
+        DispatchHomeSchema,
+        inbound_action::InboundNoticeBinding<inbound_source::AtomicNotice>,
+    > for AtomicNoticeCompletion
 {
     type Mode = ApplicationSourceCompletion;
     const IDENTITY: &'static str = "worth.query.host.dispatch-home.atomic-notice-completion.v1";

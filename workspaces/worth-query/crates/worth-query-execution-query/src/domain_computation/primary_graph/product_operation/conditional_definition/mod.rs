@@ -11,10 +11,13 @@ pub enum WorthQueryApplicationConditionalDefinitionAdmissionDenial {
     /// The operation has no admitted mutation product to bind a successor to.
     MissingProductObservation,
     /// The installed registry has no matching typed conditional binding.
-    ConditionalBindingUnavailable { identity: &'static str },
+    ConditionalBindingUnavailable {
+        identity: &'static str,
+    },
     /// The clock handle's conditional operation is not live in this
     /// application.
     ForeignConditionalOperation,
+    SharedForkSignalBasis,
 }
 
 impl std::fmt::Display for WorthQueryApplicationConditionalDefinitionAdmissionDenial {

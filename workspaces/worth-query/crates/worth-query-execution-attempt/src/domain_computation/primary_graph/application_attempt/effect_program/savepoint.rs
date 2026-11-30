@@ -181,7 +181,7 @@ impl<S, O, I, Scope> Builder<S, O, I, Scope> {
             issue_partition().ok_or(WorthQuerySavepointDenial::MutationPartitionUnavailable)?;
         let control = ValidationRequestControl::new(
             admission.publication_request(),
-            admission.admitted_at().ok(),
+            admission.application_time().ok(),
         );
         let native = lease
             .handle()
@@ -240,7 +240,11 @@ impl<S, O, I, Scope> Builder<S, O, I, Scope> {
         let contracts = |entity: &str, aspect: &worth_foundational::facade::AspectKey| {
             layout.aspect_binding(entity, aspect)
         };
-        let transaction = self.savepoints.transaction.as_deref_mut().expect("authoring transaction");
+        let transaction = self
+            .savepoints
+            .transaction
+            .as_deref_mut()
+            .expect("authoring transaction");
         let suffix_has_emission = self.effects[self.savepoints.staged_effect_count..]
             .iter()
             .any(|effect| matches!(effect, WorthQueryApplicationRealizedEffect::Emit(_)));

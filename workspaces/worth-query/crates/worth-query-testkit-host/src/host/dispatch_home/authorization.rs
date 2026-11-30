@@ -11,7 +11,7 @@ use worth_query_decl::facade::application_schema::{
 };
 
 pub struct DispatchAuthorization;
-struct OperateAccount;
+pub(super) struct OperateAccount;
 struct AccountOwnerPolicy;
 
 impl OperationRequiresAbility<NotifyBalance> for OperateAccount {}
@@ -20,6 +20,13 @@ impl OperationRequiresAbility<InboundNotice> for OperateAccount {}
 impl OperationRequiresAbility<InboundSibling> for OperateAccount {}
 impl OperationRequiresAbility<OtherSourceNotice> for OperateAccount {}
 impl OperationRequiresAbility<AtomicNotice> for OperateAccount {}
+
+pub(super) fn operate_account() -> ApplicationAbilityRef<DispatchHomeSchema, OperateAccount, Account>
+{
+    let account: ApplicationEntityRef<DispatchHomeSchema, Account> =
+        fragment::entity(HomeRecords, Account);
+    ApplicationAbilityRef::from_schema_identifiers("OperateDispatchAccount", account.name())
+}
 
 impl Registration<DispatchHomeSchema> for DispatchAuthorization {
     fn register(
@@ -30,12 +37,10 @@ impl Registration<DispatchHomeSchema> for DispatchAuthorization {
     > {
         let account: ApplicationEntityRef<DispatchHomeSchema, Account> =
             fragment::entity(HomeRecords, Account);
-        let ability = ApplicationAbilityRef::<_, OperateAccount, Account>::from_schema_identifiers(
-            "OperateDispatchAccount",
-            account.name(),
+        let ability = operate_account();
+        let policy = ApplicationPolicyRef::<_, AccountOwnerPolicy>::from_schema_identifier(
+            "DispatchAccountOwner",
         );
-        let policy =
-            ApplicationPolicyRef::<_, AccountOwnerPolicy>::from_schema_identifier("DispatchAccountOwner");
         let principal: ApplicationEntityRef<DispatchHomeSchema, Principal> =
             fragment::entity(HomeRecords, Principal);
         let owner = ApplicationAuthorizationPathBuilder::from_principal(principal)

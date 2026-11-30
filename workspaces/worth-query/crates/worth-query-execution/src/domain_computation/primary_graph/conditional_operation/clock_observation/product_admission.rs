@@ -22,6 +22,18 @@ where
         WorthQueryConditionalClockObservationDenial,
     > {
         let runtime = self.application();
+        if runtime
+            .inner
+            .runtime
+            .product_runtime_ref()
+            .environment_of(self.product().branch_identity().name().as_str())
+            .is_some()
+        {
+            return Err(WorthQueryConditionalClockObservationDenial::new(
+                WorthQueryConditionalClockObservationDenialKind::SharedForkSignalBasis,
+                handle.binding_identity(),
+            ));
+        }
         let operation = runtime
             .conditional_cleanup
             .routes

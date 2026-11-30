@@ -3,6 +3,7 @@ mod adapter_identity;
 mod admission;
 mod candidate;
 mod denial;
+pub(crate) mod impersonation;
 mod local_process;
 mod proof;
 mod request_scope;

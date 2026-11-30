@@ -204,7 +204,9 @@ pub fn denial(
             AuthorizationRefusal::InconsistentDecision,
         )
         | WorthQueryOperationAuthorizationDenialKind::Refused(
-            AuthorizationRefusal::PermissionDenied,
+            AuthorizationRefusal::ForkCeiling
+            | AuthorizationRefusal::ConfinedPrincipal
+            | AuthorizationRefusal::PermissionDenied,
         ) => WorthQueryApplicationAttemptDenialKind::WorkflowApprovalAuthorityDenied,
     };
     WorthQueryApplicationAttemptDenial::authorization_denied(kind, denial)
