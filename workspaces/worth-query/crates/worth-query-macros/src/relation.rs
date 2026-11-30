@@ -2,9 +2,9 @@
 //! integrity constants, and optional `reference()` constructor.
 //!
 //! Keys: `to = Entity` (required), optional `name = ".."` (default the type
-//! name), optional `from = Entity` with `reference(Schema, Fragment)`, and the
-//! native relation integrity keys (`cardinality`, `acyclic`, `self_edges`,
-//! `unique`, `deletion`, `cross_context`, `symmetric`, `orbit`,
+//! name), optional `from = Entity`, which `reference(Schema, Fragment)` needs,
+//! and the native relation integrity keys (`cardinality`, `acyclic`,
+//! `self_edges`, `unique`, `deletion`, `cross_context`, `symmetric`, `orbit`,
 //! `same_partition_endpoints`, `reaches_at_least`).
 //! `owned(key = Row::COL.key, cascade_delete = ..)` makes sources children of
 //! their one target owner, keyed uniquely under it.
@@ -27,7 +27,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         input,
         &name,
         &declaration.to,
-        declaration.reference.as_ref(),
+        declaration.source.as_ref(),
         &declaration.laws,
     ))
 }

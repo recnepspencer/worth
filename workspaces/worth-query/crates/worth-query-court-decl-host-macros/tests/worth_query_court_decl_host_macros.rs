@@ -39,6 +39,8 @@ mod macros;
 mod multi_operation_dx;
 #[path = "worth_query_court_decl_host_macros/owned_children_dx/mod.rs"]
 mod owned_children_dx;
+#[path = "worth_query_court_decl_host_macros/owned_view_dx/mod.rs"]
+mod owned_view_dx;
 #[path = "worth_query_court_decl_host_macros/rebac_dx/mod.rs"]
 mod rebac_dx;
 #[path = "worth_query_court_decl_host_macros/rebac_eligibility_dx/mod.rs"]

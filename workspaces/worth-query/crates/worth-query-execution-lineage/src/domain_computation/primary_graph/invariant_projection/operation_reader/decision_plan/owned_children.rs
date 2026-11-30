@@ -3,14 +3,20 @@
 //! A keyed read seeks one point of the owned-key index. The ordered read
 //! follows the owner's incoming edges, reads every child's key field and sorts
 //! by `(key, child identity)` in memory; it does not scan the index.
+//!
+//! The decision reader's typed doors and a fragment view's read port name their
+//! relation and key, and both run the same read.
 use std::cell::RefCell;
 
-use super::super::super::traversal::{foreign, work_budget_exceeded};
-use super::{decision_traversal_denial, relation_target};
+use super::super::super::{
+    native_read::NativeIdentity,
+    traversal::{foreign, work_budget_exceeded},
+};
+use super::decision_traversal_denial;
 use crate::domain_computation::primary_graph::{
     application_attempt::{
         fact::owned_child::{OwnedChildObservation, OwnedChildPoint},
-        WorthQuerySourceCurrentnessFailure as ReadFailure,
+        WorthQueryApplicationAdjacencyDirection, WorthQuerySourceCurrentnessFailure as ReadFailure,
     },
     schema_layout::WorthQueryOwnedChildrenLayout,
     HandlerExecutionDenial, WorthQueryInvariantEntityIdentity,
@@ -20,12 +26,61 @@ use crate::domain_computation::primary_graph::{
 use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::application_schema::{
     fragment::{Fragment, OwnedRelation, Scalar},
-    ApplicationFieldBindingLocus,
+    ApplicationFieldBindingLocus, RelationDirection,
 };
 use worth_query_installation::facade::{
     ApplicationOperationDecisionReadTarget, ApplicationRelationRef, ApplicationScalarValueBinding,
     ApplicationSchema, OperationReads,
 };
+
+/// The installed names of the owned relation a door reads.
+#[derive(Clone, Copy)]
+pub struct OwnedRelationNames<'a> {
+    pub relation: &'a str,
+    pub child: &'a str,
+    pub owner: &'a str,
+}
+
+impl<'a> OwnedRelationNames<'a> {
+    fn of<Schema, Relation, Child, Owner>(
+        relation: &'a ApplicationRelationRef<Schema, Relation, Child, Owner>,
+    ) -> Self {
+        Self {
+            relation: relation.name(),
+            child: relation.from(),
+            owner: relation.to(),
+        }
+    }
+
+    fn target(self) -> ApplicationOperationDecisionReadTarget {
+        ApplicationOperationDecisionReadTarget::Relation {
+            relation: self.relation.to_owned(),
+            from: self.child.to_owned(),
+            to: self.owner.to_owned(),
+        }
+    }
+}
+
+/// A key encoded by the asking door's binding. The read refuses a binding the
+/// key column is not declared with, and a value that binding cannot encode.
+pub struct OwnedChildKey {
+    value_type: &'static str,
+    value: Option<AspectValue>,
+}
+
+impl OwnedChildKey {
+    pub fn encoded<Binding: ApplicationScalarValueBinding>(key: &Binding::Value) -> Self {
+        Self {
+            value_type: Binding::IDENTITY_NAME,
+            value: Binding::encode(key).ok(),
+        }
+    }
+
+    fn admit(self, layout: &WorthQueryOwnedChildrenLayout) -> Option<AspectValue> {
+        self.value
+            .filter(|_| layout.key_value_type == self.value_type)
+    }
+}
 
 impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
     super::WorthQueryApplicationOperationInvariantProjectionReader<
@@ -36,15 +91,14 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
         MUTABLE,
     >
 {
-    /// Seek one child by its key under `owner`. The exact point, present or
-    /// absent, is the only dependency recorded.
+    /// [`Self::owned_child_by_key`] for a relation its schema's reference names.
     #[allow(clippy::type_complexity)]
     pub fn decision_owned_child_by_key<Relation, Key>(
         &mut self,
         owner: &WorthQueryInvariantEntityIdentity<Schema, Relation::To>,
         key: &Key,
     ) -> Result<
-        Option<WorthQueryInvariantEntityIdentity<Schema, Relation::Child>>,
+        Option<WorthQueryInvariantEntityIdentity<Schema, Relation::From>>,
         HandlerExecutionDenial,
     >
     where
@@ -53,49 +107,92 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
         <Relation::Fragment as Fragment>::Bindings: Scalar<Key>,
     {
         type Binding<F, Key> = <<F as Fragment>::Bindings as Scalar<Key>>::Binding;
-        let relation = Relation::owned_reference();
+        let child = self.owned_child_by_key(
+            OwnedRelationNames::of(&Relation::owned_reference()),
+            owner.native_identity(),
+            OwnedChildKey::encoded::<Binding<Relation::Fragment, Key>>(key),
+        )?;
+        Ok(child.map(WorthQueryInvariantEntityIdentity::into_typed))
+    }
+
+    /// [`Self::owned_children`] for a relation its schema's reference names.
+    pub fn decision_owned_children<Relation>(
+        &mut self,
+        owner: &WorthQueryInvariantEntityIdentity<Schema, Relation::To>,
+    ) -> Result<Vec<WorthQueryInvariantEntityIdentity<Schema, Relation::From>>, Denial>
+    where
+        Relation: OwnedRelation<Schema> + OperationReads<Operation>,
+    {
+        let children = self.owned_children(
+            OwnedRelationNames::of(&Relation::owned_reference()),
+            owner.native_identity(),
+        )?;
+        Ok(children
+            .into_iter()
+            .map(WorthQueryInvariantEntityIdentity::into_typed)
+            .collect())
+    }
+
+    /// Seek one child by its key under `owner`. The exact point, present or
+    /// absent, is the only dependency recorded.
+    pub(crate) fn owned_child_by_key(
+        &mut self,
+        relation: OwnedRelationNames<'_>,
+        owner: NativeIdentity<'_>,
+        key: OwnedChildKey,
+    ) -> Result<Option<WorthQueryInvariantEntityIdentity<(), ()>>, HandlerExecutionDenial> {
         let layout = self
-            .owned_layout(&relation)
+            .owned_layout(relation)
             .map_err(HandlerExecutionDenial::new)?;
-        if layout.key_value_type != Binding::<Relation::Fragment, Key>::IDENTITY_NAME {
-            return Err(refuse(Kind::OwnedKeyRejected, relation.name()));
-        }
-        let key = Binding::<Relation::Fragment, Key>::encode(key)
-            .map_err(|_| refuse(Kind::OwnedKeyRejected, relation.name()))?;
+        let key = key
+            .admit(&layout)
+            .ok_or_else(|| refuse(Kind::OwnedKeyRejected, relation.relation))?;
         let point = self
-            .owned_point(&relation, &layout, owner, key)
+            .owned_point(relation, &layout, owner, key)
             .map_err(HandlerExecutionDenial::new)?;
-        let child = self.read_owned_point(point, relation.name())?;
+        let child = self.read_owned_point(point, relation.relation)?;
         let Some(child) = child else {
             return Ok(None);
         };
         self.reader.realized_scope.record(child);
         let execution = self.reader.execution;
         self.reader
-            .endpoint(execution, child, layout.child_kind, relation.from())
+            .native_read()
+            .endpoint(execution, child, layout.child_kind, relation.child)
             .map(Some)
             .map_err(HandlerExecutionDenial::new)
     }
 
     /// Every live child of `owner` in `(key, child identity)` order. The whole
     /// membership and every key in it are dependencies.
-    #[allow(clippy::type_complexity)]
-    pub fn decision_owned_children<Relation>(
+    pub(crate) fn owned_children(
         &mut self,
-        owner: &WorthQueryInvariantEntityIdentity<Schema, Relation::To>,
-    ) -> Result<Vec<WorthQueryInvariantEntityIdentity<Schema, Relation::Child>>, Denial>
-    where
-        Relation: OwnedRelation<Schema> + OperationReads<Operation>,
-    {
-        let relation = Relation::owned_reference();
-        let layout = self.owned_layout(&relation)?;
-        let key = key_locus(&relation, &layout);
-        self.admit_decision_target(&key_target(&key))
-            .map_err(|denial| decision_traversal_denial(&denial))?;
-        let edges = self.decision_relations_to(Relation::owned_reference(), owner)?;
-        let mut children = Vec::with_capacity(edges.len());
-        for child in edges.into_iter().map(|edge| edge.into_from()) {
-            let value = self.owned_key_value(&child, &key, &layout, relation.name())?;
+        relation: OwnedRelationNames<'_>,
+        owner: NativeIdentity<'_>,
+    ) -> Result<Vec<WorthQueryInvariantEntityIdentity<(), ()>>, Denial> {
+        let layout = self.owned_layout(relation)?;
+        let key = key_locus(relation, &layout);
+        self.admit_owned_reads(relation, &key)?;
+        let members = self.recorded_adjacency(
+            &relation.target(),
+            owner.entity_id,
+            WorthQueryApplicationAdjacencyDirection::Incoming,
+            |reader| {
+                let mut members = Vec::new();
+                reader.native_read().relations(
+                    relation.relation,
+                    relation.child,
+                    relation.owner,
+                    owner,
+                    RelationDirection::Reverse,
+                    &mut |_, child, _| members.push(child),
+                )?;
+                Ok::<_, Denial>(members)
+            },
+        )?;
+        let mut children = Vec::with_capacity(members.len());
+        for child in members {
+            let value = self.owned_key_value(&child, &key, &layout, relation.relation)?;
             children.push((value, child));
         }
         children.sort_by(|(left, a), (right, b)| {
@@ -104,50 +201,55 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
         Ok(children.into_iter().map(|(_, child)| child).collect())
     }
 
-    fn owned_layout<Relation, Child, Owner>(
+    fn owned_layout(
         &self,
-        relation: &ApplicationRelationRef<Schema, Relation, Child, Owner>,
+        relation: OwnedRelationNames<'_>,
     ) -> Result<WorthQueryOwnedChildrenLayout, Denial> {
         self.reader
             .layout
-            .owned_children(relation.name())
+            .owned_children(relation.relation)
             .cloned()
-            .ok_or_else(|| Denial::new(Kind::OwnedKeyNotDeclared, relation.name()))
+            .ok_or_else(|| Denial::new(Kind::OwnedKeyNotDeclared, relation.relation))
     }
 
     /// Both the edge and the key column are this operation's declared reads.
-    fn owned_point<Relation, Child, Owner>(
+    fn admit_owned_reads(
         &self,
-        relation: &ApplicationRelationRef<Schema, Relation, Child, Owner>,
-        layout: &WorthQueryOwnedChildrenLayout,
-        owner: &WorthQueryInvariantEntityIdentity<Schema, Owner>,
-        key: AspectValue,
-    ) -> Result<OwnedChildPoint, Denial> {
-        let locus = key_locus(relation, layout);
-        for target in [relation_target(relation), key_target(&locus)] {
+        relation: OwnedRelationNames<'_>,
+        key: &ApplicationFieldBindingLocus,
+    ) -> Result<(), Denial> {
+        for target in [relation.target(), key_target(key)] {
             self.admit_decision_target(&target)
                 .map_err(|denial| decision_traversal_denial(&denial))?;
         }
+        Ok(())
+    }
+
+    fn owned_point(
+        &self,
+        relation: OwnedRelationNames<'_>,
+        layout: &WorthQueryOwnedChildrenLayout,
+        owner: NativeIdentity<'_>,
+        key: AspectValue,
+    ) -> Result<OwnedChildPoint, Denial> {
+        let locus = key_locus(relation, layout);
+        self.admit_owned_reads(relation, &locus)?;
         let phase = self
             .reader
             .native
             .candidate_identity()
             .map(|identity| identity.qualification());
         if owner.kind != layout.owner_kind
-            || !owner.native_identity().local_to(
-                self.reader.authority_identity,
-                phase,
-                relation.to(),
-            )
+            || !owner.local_to(self.reader.authority_identity, phase, relation.owner)
         {
-            return Err(foreign(relation.name()));
+            return Err(foreign(relation.relation));
         }
         let key_index = self
             .reader
             .layout
             .equality_field(locus.entity(), locus.aspect(), locus.field())
             .and_then(|field| field.equality_index_id)
-            .ok_or_else(|| Denial::new(Kind::OwnedKeyIndexUnavailable, relation.name()))?;
+            .ok_or_else(|| Denial::new(Kind::OwnedKeyIndexUnavailable, relation.relation))?;
         Ok(OwnedChildPoint {
             index: layout.index_id,
             key_index,
@@ -202,9 +304,9 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
         Ok(answer.child())
     }
 
-    fn owned_key_value<Child>(
+    fn owned_key_value(
         &mut self,
-        child: &WorthQueryInvariantEntityIdentity<Schema, Child>,
+        child: &WorthQueryInvariantEntityIdentity<(), ()>,
         key: &ApplicationFieldBindingLocus,
         layout: &WorthQueryOwnedChildrenLayout,
         subject: &str,
@@ -254,12 +356,12 @@ fn key_target(locus: &ApplicationFieldBindingLocus) -> ApplicationOperationDecis
     }
 }
 
-fn key_locus<Schema, Relation, Child, Owner>(
-    relation: &ApplicationRelationRef<Schema, Relation, Child, Owner>,
+fn key_locus(
+    relation: OwnedRelationNames<'_>,
     layout: &WorthQueryOwnedChildrenLayout,
 ) -> ApplicationFieldBindingLocus {
     ApplicationFieldBindingLocus::new(
-        relation.from(),
+        relation.child,
         layout.key_aspect.as_str(),
         layout.key_field.as_str(),
     )
