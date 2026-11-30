@@ -20,6 +20,7 @@ const FIELD_KEYS: &[&str] = &[
     "relation",
     "reverse_from",
     "nested",
+    "one_of",
     "name",
     "group_name",
     "slot",
@@ -78,6 +79,13 @@ pub(super) enum SlotKind {
     },
     /// A traversed relation whose related rows project into a derived child.
     Relation(Traversal),
+    /// The active case of an exclusive group of the root entity.
+    OneOf(OneOfSlot),
+}
+
+pub(super) struct OneOfSlot {
+    pub(super) group: Type,
+    pub(super) optional: bool,
 }
 
 pub(super) struct Traversal {
@@ -161,6 +169,20 @@ struct KindKeys {
     reverse_from: Once<Type>,
     nested: Once<Type>,
     optional_aspect: Once<bool>,
+    one_of: Once<Type>,
+}
+
+impl KindKeys {
+    /// Only `one_of`, when the slot reads one, may choose what it reads.
+    fn refuse_other_sources(&self, role: &str) -> syn::Result<()> {
+        self.selection.refuse_unless(false, role)?;
+        self.relation_payload.refuse_unless(false, role)?;
+        self.column.refuse_unless(false, role)?;
+        self.relation.refuse_unless(false, role)?;
+        self.reverse_from.refuse_unless(false, role)?;
+        self.nested.refuse_unless(false, role)?;
+        self.optional_aspect.refuse_unless(false, role)
+    }
 }
 
 /// A bare `name` key projects the row's persistent name; `name = ".."` names
@@ -177,6 +199,7 @@ fn member(field: &Field, namespace: Option<&DeclaredNamespace>) -> syn::Result<M
         reverse_from: Once::new("reverse_from"),
         nested: Once::new("nested"),
         optional_aspect: Once::new("optional_aspect"),
+        one_of: Once::new("one_of"),
     };
     let mut output = Once::<LitStr>::new("name");
     let mut explicit = Once::<LitStr>::new("slot");
@@ -189,6 +212,7 @@ fn member(field: &Field, namespace: Option<&DeclaredNamespace>) -> syn::Result<M
         "relation" => kind.relation.set(meta, value(meta)?),
         "reverse_from" => kind.reverse_from.set(meta, value(meta)?),
         "nested" => kind.nested.set(meta, value(meta)?),
+        "one_of" => kind.one_of.set(meta, value(meta)?),
         "name" if meta.input.peek(syn::Token![=]) => output.set(meta, value(meta)?),
         "name" => named.set(meta, flag(meta)?),
         "group_name" => grouped.set(meta, flag(meta)?),
@@ -205,13 +229,8 @@ fn member(field: &Field, namespace: Option<&DeclaredNamespace>) -> syn::Result<M
     let group = grouped.is_set();
     if named.is_set() || group {
         let role = "a name slot, which projects the row's own persistent name";
-        kind.selection.refuse_unless(false, role)?;
-        kind.relation_payload.refuse_unless(false, role)?;
-        kind.column.refuse_unless(false, role)?;
-        kind.relation.refuse_unless(false, role)?;
-        kind.reverse_from.refuse_unless(false, role)?;
-        kind.nested.refuse_unless(false, role)?;
-        kind.optional_aspect.refuse_unless(false, role)?;
+        kind.refuse_other_sources(role)?;
+        kind.one_of.refuse_unless(false, role)?;
         output.refuse_unless(false, role)?;
         explicit.refuse_unless(false, role)?;
         selector.refuse_unless(false, role)?;
@@ -238,8 +257,14 @@ fn member(field: &Field, namespace: Option<&DeclaredNamespace>) -> syn::Result<M
     }))
 }
 
-/// Exactly one of `field` and `relation`, with only the keys that one uses.
+/// Exactly one of `field`, `relation` and `one_of`, with only the keys that one uses.
 fn slot_kind(keys: KindKeys, member: &Ident, ty: &Type) -> syn::Result<SlotKind> {
+    if keys.one_of.is_set() {
+        keys.refuse_other_sources("a one-of slot")?;
+    }
+    if let Some(one_of) = super::one_of::parse(keys.one_of, ty) {
+        return Ok(SlotKind::OneOf(one_of));
+    }
     let KindKeys {
         selection,
         relation_payload,
@@ -248,6 +273,7 @@ fn slot_kind(keys: KindKeys, member: &Ident, ty: &Type) -> syn::Result<SlotKind>
         reverse_from,
         nested,
         optional_aspect,
+        one_of: _,
     } = keys;
     if let (Some(span), true) = (relation.span(), selection.is_set()) {
         return Err(syn::Error::new(

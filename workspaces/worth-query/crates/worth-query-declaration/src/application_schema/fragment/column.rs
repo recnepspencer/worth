@@ -18,13 +18,24 @@ pub trait ColumnKey: 'static {
 
 /// Resolves the type of a generated row column after the row is imported or renamed.
 #[doc(hidden)]
-pub trait RecordColumnMember<Name> {
+pub trait RecordColumnMember<const NAME: u128> {
     type Selector;
 }
 
-/// One byte of a Rust field name, followed by its remaining bytes.
+/// The name of a Rust field as a const argument (128-bit FNV-1a). Two fields
+/// of one row that ever shared a name would be conflicting implementations.
 #[doc(hidden)]
-pub struct ColumnMemberByte<const BYTE: u8, Tail>(PhantomData<fn() -> Tail>);
+pub const fn column_member(field: &str) -> u128 {
+    let bytes = field.as_bytes();
+    let raw = bytes.len() > 2 && bytes[0] == b'r' && bytes[1] == b'#';
+    let mut at = if raw { 2 } else { 0 };
+    let mut name = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d_u128;
+    while at < bytes.len() {
+        name = (name ^ bytes[at] as u128).wrapping_mul(0x0100_0000_0000_0000_0000_013b);
+        at += 1;
+    }
+    name
+}
 
 /// A zero-sized, nominal selector suitable for a row's associated constants.
 pub struct Column<Key>(PhantomData<fn() -> Key>);

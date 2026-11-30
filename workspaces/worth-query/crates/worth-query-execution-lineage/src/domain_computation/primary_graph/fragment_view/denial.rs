@@ -41,6 +41,8 @@ pub enum FragmentDenial {
         group: &'static str,
         present: Vec<String>,
     },
+    /// A query result row refused to project the value.
+    Projection(super::super::WorthQueryApplicationProjectionDenial),
 }
 impl std::fmt::Display for FragmentDenial {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -56,6 +58,7 @@ impl std::error::Error for FragmentDenial {
             Self::Read(cause) => Some(cause),
             Self::Write(cause) => Some(cause),
             Self::DecodeControl { cause, .. } => Some(cause),
+            Self::Projection(cause) => Some(cause),
             _ => None,
         }
     }

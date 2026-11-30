@@ -23,7 +23,7 @@ mod derived {
     #[worth_query(entity, aspects(NoteFacts))]
     pub struct Note;
     #[derive(WorthQueryRecord)]
-    #[worth_query(bindings = NativeScalars, aspect = NoteFacts, fragment = Notes, entity = Note)]
+    #[worth_query(bindings = NativeScalars, aspect = NoteFacts, fragment = Notes, entity = Note, legacy_aliases)]
     pub struct NoteFactsValue {
         #[worth_query(equality, read_only)]
         pub note_key: u64,

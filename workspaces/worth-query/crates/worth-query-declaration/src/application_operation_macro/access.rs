@@ -120,6 +120,28 @@ macro_rules! __worth_query_operation_access {
     (@register writes_optional_records $schema:ident $operation:ident [$($Member:expr),* $(,)?]) => {
         $schema$(.operation_write_optional_record($operation, $Member))*
     };
+    (@capabilities reads_records $Operation:tt [$($Member:ty),* $(,)?]) => {};
+    (@register reads_records $schema:ident $operation:ident [$($Member:ty),* $(,)?]) => {
+        $schema$(.operation_read_declared_record::<_, _, $Member, _, _>($operation))*
+    };
+    (@capabilities writes_records $Operation:tt [$($Member:ty),* $(,)?]) => {};
+    (@register writes_records $schema:ident $operation:ident [$($Member:ty),* $(,)?]) => {
+        $schema$(.operation_write_declared_record::<_, _, $Member, _, _>($operation))*
+    };
+    (@capabilities removes $Operation:tt [$($Member:ty),* $(,)?]) => {
+        $crate::__worth_query_operation_access!(@capability $Operation OperationRemovesAspects [$($Member),*]);
+    };
+    (@register removes $schema:ident $operation:ident [$($Member:ty),* $(,)?]) => {
+        $schema$(.operation_remove_declared_aspect::<_, _, $Member, _, _>($operation))*
+    };
+    (@capabilities reads_one_of $Operation:tt [$($Group:ty),* $(,)?]) => {};
+    (@register reads_one_of $schema:ident $operation:ident [$($Group:ty),* $(,)?]) => {
+        $schema$(.operation_read_one_of::<_, _, $Group, _, _>($operation))*
+    };
+    (@capabilities writes_one_of $Operation:tt [$($Group:ty),* $(,)?]) => {};
+    (@register writes_one_of $schema:ident $operation:ident [$($Group:ty),* $(,)?]) => {
+        $schema$(.operation_write_one_of::<_, _, $Group, _, _>($operation))*
+    };
     (@capabilities expects_version $Operation:tt [$($Member:expr),* $(,)?]) => {};
     (@register expects_version $schema:ident $operation:ident [$($Member:expr),* $(,)?]) => {
         $schema$(.operation_expected_version($operation, $Member))*

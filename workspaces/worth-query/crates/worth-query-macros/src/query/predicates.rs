@@ -11,7 +11,7 @@ mod plan_clauses;
 mod resolve;
 pub(super) use plan_clauses::{
     parse_live_mode, parse_order_by, parse_root_path, parse_transitive_path, LiveMode, OrderBySpec,
-    OrderDirection, RootPathSpec,
+    OrderDirection, RootPathSpec, RootPathStep,
 };
 pub(super) use resolve::{resolve_predicates, resolve_related_predicates};
 

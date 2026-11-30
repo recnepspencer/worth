@@ -6,6 +6,7 @@ mod denial;
 mod expression;
 mod expression_validation;
 mod recipe;
+mod recipe_outcome;
 mod reference;
 mod source_closure;
 pub use source_closure::{
@@ -25,4 +26,5 @@ pub use expression::{
     ApplicationDerivedRelationSource, ApplicationDerivedRelationSourceKind,
 };
 pub use recipe::{ApplicationDerivedRelation, ApplicationDerivedRelationOperand};
+pub use recipe_outcome::ApplicationDerivedRelationRecipe;
 pub use reference::ApplicationDerivedRelationRef;

@@ -1,6 +1,6 @@
 //! Runtime projection and retained size use the same derived row fields.
 use super::emit::query_bounds;
-use super::grammar::ProjectionDeclaration;
+use super::grammar::{ProjectionDeclaration, SlotKind};
 use super::hygiene::ProjectionHygiene;
 use crate::{facade_paths::host, grammar::Header};
 use proc_macro2::TokenStream;
@@ -24,15 +24,24 @@ pub(super) fn project(
         .flat_map(|clause| &clause.predicates);
     let (schema_alias, q_ty, row_local) = (&names.schema_type, &names.q_ty, &names.row_local);
     let bounds = query_bounds(names);
-    let members = projection
+    let field_bytes = |member: &syn::Ident| quote!(#graph::primary_graph::KnownProjectedHeapBytes::known_heap_bytes(&self.#member));
+    let heap_bytes = projection
         .slots
         .iter()
-        .map(|s| &s.member)
-        .chain(projection.names.iter().map(|n| &n.member));
+        .map(|slot| match &slot.kind {
+            SlotKind::OneOf(group) => super::one_of::heap_bytes(&slot.member, group),
+            _ => field_bytes(&slot.member),
+        })
+        .chain(
+            projection
+                .names
+                .iter()
+                .map(|name| field_bytes(&name.member)),
+        );
     quote! {
         impl #parameters #graph::primary_graph::KnownProjectedHeapBytes for #row #arguments #constraints {
             fn known_heap_bytes(&self) -> usize {
-                0usize #(.saturating_add(#graph::primary_graph::KnownProjectedHeapBytes::known_heap_bytes(&self.#members)))*
+                0usize #(.saturating_add(#heap_bytes))*
             }
         }
         impl #projection_parameters #graph::primary_graph::WorthQueryApplicationProjection<#schema_alias, #q_ty> for #row #arguments

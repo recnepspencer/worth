@@ -66,7 +66,8 @@ pub struct Contains;
 
 #[derive(WorthQueryRecord)]
 #[worth_query(bindings = Codecs, aspect = ExternalIdentity, fragment = Board,
-    entity = ExternalMapping)]
+    entity = ExternalMapping,
+    legacy_aliases)]
 pub struct ExternalIdentityValue {
     #[worth_query(column = "ExternalIdentityField", equality)]
     pub identity: WorthQueryExternalPrincipalIdentity,
@@ -75,7 +76,7 @@ pub struct ExternalIdentityValue {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = ProjectFacts, fragment = Board, entity = Project)]
+#[worth_query(bindings = Codecs, aspect = ProjectFacts, fragment = Board, entity = Project, legacy_aliases)]
 pub struct ProjectFactsValue {
     #[worth_query(column = "ProjectKey", equality, read_only)]
     pub key: u64,
@@ -83,7 +84,7 @@ pub struct ProjectFactsValue {
 
 /// Columns default to the field name in PascalCase; `TaskKey` keeps its own.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Board, entity = Task)]
+#[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
 pub struct TaskFactsValue {
     #[worth_query(column = "TaskKey", equality, read_only)]
     pub key: u64,

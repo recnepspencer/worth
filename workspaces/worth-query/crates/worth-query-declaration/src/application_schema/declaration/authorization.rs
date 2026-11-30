@@ -26,7 +26,9 @@ impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
         self
     }
 
-    #[doc(hidden)]
+    /// Authorizes the operation by its admitted principal alone. A program
+    /// action installs its own mode; any other operation without a declared
+    /// authorization contract does not install.
     pub fn operation_requires_principal<Operation, Input>(
         mut self,
         operation: ApplicationOperationRef<Schema, Operation, Input>,

@@ -60,14 +60,14 @@ pub struct Lot;
 pub struct MappingOwner;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
+#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner, legacy_aliases)]
 pub struct OwnerRow {
     #[worth_query(equality, read_only)]
     pub owner_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -77,7 +77,7 @@ pub struct MappingRow {
 
 /// `state` is `OK`, `EXPIRED` or `MISLABELED`; `quantity` is the units on hand.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = LotFacts, fragment = Records, entity = Lot)]
+#[worth_query(bindings = Codecs, aspect = LotFacts, fragment = Records, entity = Lot, legacy_aliases)]
 pub struct LotRow {
     #[worth_query(equality, unique, read_only)]
     pub lot_id: u64,

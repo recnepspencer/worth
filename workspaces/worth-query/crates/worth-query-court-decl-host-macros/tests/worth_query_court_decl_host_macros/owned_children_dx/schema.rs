@@ -166,7 +166,13 @@ pub struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = SketchFacts, fragment = Records, entity = Sketch)]
+#[worth_query(
+    bindings = Codecs,
+    aspect = SketchFacts,
+    fragment = Records,
+    entity = Sketch,
+    legacy_aliases
+)]
 pub struct SketchRow {
     #[worth_query(equality, unique, read_only)]
     pub sketch_id: u64,
@@ -174,7 +180,13 @@ pub struct SketchRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = ElementFacts, fragment = Records, entity = Element)]
+#[worth_query(
+    bindings = Codecs,
+    aspect = ElementFacts,
+    fragment = Records,
+    entity = Element,
+    legacy_aliases
+)]
 pub struct ElementRow {
     #[worth_query(equality)]
     pub element_key: String,
@@ -208,10 +220,10 @@ worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBody
 
 worth_query_principal_binding! {
     pub OwnerBinding in SketchSchema, mapping Mapping => Owner {
-        identity: MappingFacts::external_identity(),
-        status: MappingFacts::mapping_status(),
+        identity: MappingRow::COL.external_identity,
+        status: MappingRow::COL.mapping_status,
         target: MappingOwner,
-        principal: OwnerId = OwnerFacts::owner_id(),
+        principal: OwnerRow::COL.owner_id,
     }
     context pub Desk {
         idempotency: u64 = worth_query_identity!(SKETCH, idempotency),

@@ -5,6 +5,14 @@ use super::*;
 mod tests;
 
 impl ApplicationQueryResultSlotKey {
+    /// The stored aspect a field slot reads.
+    pub fn field_aspect(&self) -> Option<&str> {
+        match &self.contract {
+            ApplicationQueryResultSlotContract::Field { aspect, .. } => Some(aspect),
+            _ => None,
+        }
+    }
+
     pub(in crate::application_query) fn matches_field(
         &self,
         query: WorthQueryPortableTypeIdentity,

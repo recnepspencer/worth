@@ -8,10 +8,15 @@ use super::lowering::{lower_aspect, AspectMember, Lowering};
 use super::{Aspect, BindingSet, Record, RecordRefusal, RecordRefusalKind, Shape};
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
+mod case_column;
 mod definition;
 mod join;
+mod value;
+#[doc(hidden)]
+pub use case_column::CaseColumn;
 pub use definition::{CaseDefinition, GroupDefinition};
 pub use join::JoinCases;
+pub use value::{OneOfCaseVisitor, WorthQueryOneOfValue};
 
 pub trait OneOf: 'static {
     type Row: 'static;
@@ -40,6 +45,12 @@ pub trait CaseRows<Set: BindingSet, Enum> {
         work: &mut Set::Work<'_>,
         admission: &mut super::super::ValueDecodeAdmission<'_>,
     ) -> Result<Enum, RecordRefusal>;
+    /// Every case's stored columns, or those of one stored aspect.
+    fn columns(
+        entity: &str,
+        aspect: Option<&str>,
+        output: &mut Vec<CaseColumn>,
+    ) -> Result<(), RecordRefusal>;
 }
 
 #[doc(hidden)]
@@ -106,6 +117,10 @@ macro_rules! cases {
             fn decode(name: &str, values: &BTreeMap<String, ApplicationValue>, prefix: &str, work: &mut Set::Work<'_>, admission: &mut super::super::ValueDecodeAdmission<'_>) -> Result<Enum, RecordRefusal> {
                 $(if name == $case::NAME { return <Set as Record<$case::Row>>::record().decode_admitted(values, prefix, work, admission).map(Enum::from); })+
                 Err(RecordRefusal::new(prefix, RecordRefusalKind::UnknownCase))
+            }
+            fn columns(entity: &str, aspect: Option<&str>, output: &mut Vec<CaseColumn>) -> Result<(), RecordRefusal> {
+                $(CaseColumn::append::<Set, $case>(entity, aspect, output)?;)+
+                Ok(())
             }
         }
         impl<S, Set, Enum, $($case),+> Cases<S, Set, Enum> for ($($case,)+)

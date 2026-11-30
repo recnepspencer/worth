@@ -161,7 +161,7 @@ fn derived_relation_matches_manual_relation_integrity_and_reference() {
         )]
         pub struct Owns;
         #[derive(WorthQueryRecord)]
-        #[worth_query(bindings = NativeScalars, aspect = ParentFacts, fragment = Graph, entity = Parent)]
+        #[worth_query(bindings = NativeScalars, aspect = ParentFacts, fragment = Graph, entity = Parent, legacy_aliases)]
         pub struct ParentRow {
             #[worth_query(column = "ParentKey", equality, read_only)]
             pub key: u64,
@@ -219,7 +219,7 @@ fn derived_relation_matches_manual_relation_integrity_and_reference() {
             }
         }
         #[derive(WorthQueryRecord)]
-        #[worth_query(bindings = NativeScalars, aspect = ParentFacts, fragment = Graph, entity = Parent)]
+        #[worth_query(bindings = NativeScalars, aspect = ParentFacts, fragment = Graph, entity = Parent, legacy_aliases)]
         pub struct ParentRow {
             #[worth_query(column = "ParentKey", equality, read_only)]
             pub key: u64,

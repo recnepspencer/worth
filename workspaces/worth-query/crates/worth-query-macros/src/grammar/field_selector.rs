@@ -75,10 +75,8 @@ pub(crate) fn column_key(row: &Ident, field: &Ident) -> Ident {
 
 pub(crate) fn column_member(field: &Ident) -> TokenStream {
     let frag = crate::facade_paths::fragment();
-    super::member_name(field).bytes().rev().fold(
-        quote!(()),
-        |tail, byte| quote!(#frag::ColumnMemberByte<#byte, #tail>),
-    )
+    let name = super::member_name(field);
+    quote!({ #frag::column_member(#name) })
 }
 
 fn nominal_error(value: &ExprField) -> syn::Error {

@@ -112,14 +112,14 @@ pub struct RoleHolder;
 pub struct GrantSite;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MemberFacts, fragment = Records, entity = Member)]
+#[worth_query(bindings = Codecs, aspect = MemberFacts, fragment = Records, entity = Member, legacy_aliases)]
 pub struct MemberRow {
     #[worth_query(equality, read_only)]
     pub member_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -129,7 +129,7 @@ pub struct MappingRow {
 
 /// `status` is `active` or `inactive`; every grant over the site depends on it.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = SiteFacts, fragment = Records, entity = Site)]
+#[worth_query(bindings = Codecs, aspect = SiteFacts, fragment = Records, entity = Site, legacy_aliases)]
 pub struct SiteRow {
     #[worth_query(equality, unique, read_only)]
     pub site_id: String,
@@ -147,7 +147,7 @@ pub enum GrantPurpose {
 
 /// UTC bounds serve the review role; local calendar days serve approval.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = RoleGrantFacts, fragment = Records, entity = RoleGrant)]
+#[worth_query(bindings = Codecs, aspect = RoleGrantFacts, fragment = Records, entity = RoleGrant, legacy_aliases)]
 pub struct RoleGrantRow {
     #[worth_query(equality, unique)]
     pub grant_id: String,
@@ -167,7 +167,7 @@ pub struct RoleGrantRow {
 
 /// `assignment_status` is `enabled` or `disabled`.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = AssignmentFacts, fragment = Records, entity = Assignment)]
+#[worth_query(bindings = Codecs, aspect = AssignmentFacts, fragment = Records, entity = Assignment, legacy_aliases)]
 pub struct AssignmentRow {
     #[worth_query(equality, unique, read_only)]
     pub assignment_id: String,

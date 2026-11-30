@@ -118,7 +118,8 @@ pub struct WatchesProject;
     bindings = DaymarkCodecs,
     aspect = ExternalIdentity,
     fragment = DaymarkFragment,
-    entity = ExternalMapping
+    entity = ExternalMapping,
+    legacy_aliases
 )]
 pub struct ExternalIdentityValue {
     #[worth_query(column = "ExternalIdentityField", equality)]
@@ -132,7 +133,8 @@ pub struct ExternalIdentityValue {
     bindings = DaymarkCodecs,
     aspect = PrincipalFacts,
     fragment = DaymarkFragment,
-    entity = Principal
+    entity = Principal,
+    legacy_aliases
 )]
 pub struct PrincipalFactsValue {
     #[worth_query(column = "PrincipalIdentity", equality, read_only)]
@@ -144,7 +146,8 @@ pub struct PrincipalFactsValue {
     bindings = DaymarkCodecs,
     aspect = ProjectFacts,
     fragment = DaymarkFragment,
-    entity = Project
+    entity = Project,
+    legacy_aliases
 )]
 pub struct ProjectFactsValue {
     #[worth_query(column = "ProjectKey", equality, unique, read_only)]
@@ -157,7 +160,8 @@ pub struct ProjectFactsValue {
     bindings = DaymarkCodecs,
     aspect = TaskFacts,
     fragment = DaymarkFragment,
-    entity = Task
+    entity = Task,
+    legacy_aliases
 )]
 pub struct TaskFactsValue {
     #[worth_query(column = "TaskKey", equality, unique, read_only)]

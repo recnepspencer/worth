@@ -2,6 +2,7 @@
 //! the public items a hand-written projection declares with full identifier hygiene.
 use super::grammar::{Cardinality, ProjectionDeclaration, Slot, SlotIdentity, SlotKind, Traversal};
 use super::hygiene::ProjectionHygiene;
+use super::one_of;
 use super::project_impl::project;
 use crate::case::snake_case;
 use crate::facade_paths::{declaration, fragment, host};
@@ -35,6 +36,7 @@ pub(super) fn projection(input: &DeriveInput, projection: &ProjectionDeclaration
     let selectors = projection.slots.iter().map(|slot| match &slot.kind {
         SlotKind::Field { .. } => field_selector(input, projection, &module, slot, &names),
         SlotKind::Relation(_) => relation_selector(input, projection, &module, slot, &names),
+        SlotKind::OneOf(group) => one_of::selector(input, &module, slot, group, &names),
     });
     let (builder, shape) = (
         result_shape_builder(input, projection, &names),
@@ -216,6 +218,7 @@ fn result_shape_builder(
                 quote!(.relation_field(Self::#selector::<#q_ty>()))
             }
             SlotKind::Field { .. } => quote!(.field(Self::#selector::<#q_ty>())),
+            SlotKind::OneOf(_) => quote!(.one_of(Self::#selector::<#q_ty>())),
             SlotKind::Relation(Traversal { child, nested, .. }) => quote_spanned! {child.span()=>
                 .relation(
                     Self::#selector::<#q_ty>(),
@@ -308,6 +311,14 @@ fn project_row(
             SlotKind::Field { .. } => {
                 quote_spanned!(span=> #row_local.field(Self::#selector::<#q_ty>())?)
             }
+            SlotKind::OneOf(group) => {
+                let read = one_of::read(group);
+                quote_spanned! {span=>
+                    #row_local
+                        .#read(Self::#selector::<#q_ty>())
+                        .map_err(|denial| denial.into_projection())?
+                }
+            }
             SlotKind::Relation(Traversal {
                 child, cardinality, ..
             }) => {
@@ -369,7 +380,7 @@ fn projects_names(input: &DeriveInput, projection: &ProjectionDeclaration) -> To
     let own_groups = projection.names.iter().any(|name| name.group);
     let nested = projection.slots.iter().filter_map(|slot| match &slot.kind {
         SlotKind::Relation(Traversal { child, .. }) => Some(child),
-        SlotKind::Field { .. } => None,
+        SlotKind::Field { .. } | SlotKind::OneOf(_) => None,
     });
     let nested_groups = nested.clone();
     quote! {

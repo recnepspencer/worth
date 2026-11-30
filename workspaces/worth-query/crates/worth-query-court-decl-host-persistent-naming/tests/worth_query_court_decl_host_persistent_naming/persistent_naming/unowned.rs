@@ -172,7 +172,7 @@ impl WorthQueryNamedKind for Badge {
     type OwnerScope = Unowned;
 }
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Bindings, aspect = BadgeFacts, fragment = Storage, entity = Badge)]
+#[worth_query(bindings = Bindings, aspect = BadgeFacts, fragment = Storage, entity = Badge, legacy_aliases)]
 struct BadgeFactsRow {
     #[worth_query(column = "BadgeKey", equality, unique)]
     badgekey: String,

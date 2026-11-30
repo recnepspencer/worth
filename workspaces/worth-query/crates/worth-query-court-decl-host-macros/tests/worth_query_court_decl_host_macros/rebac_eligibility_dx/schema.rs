@@ -100,21 +100,21 @@ pub struct Administers;
 pub struct Publishes;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = OperatorFacts, fragment = Records, entity = Operator)]
+#[worth_query(bindings = Codecs, aspect = OperatorFacts, fragment = Records, entity = Operator, legacy_aliases)]
 pub struct OperatorRow {
     #[worth_query(equality, unique, read_only)]
     pub operator_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = SiteFacts, fragment = Records, entity = Site)]
+#[worth_query(bindings = Codecs, aspect = SiteFacts, fragment = Records, entity = Site, legacy_aliases)]
 pub struct SiteRow {
     #[worth_query(equality, unique, read_only)]
     pub site_id: String,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = DocumentFacts, fragment = Records, entity = Document)]
+#[worth_query(bindings = Codecs, aspect = DocumentFacts, fragment = Records, entity = Document, legacy_aliases)]
 pub struct DocumentRow {
     #[worth_query(equality, unique, read_only)]
     pub document_id: String,
@@ -123,7 +123,7 @@ pub struct DocumentRow {
 
 /// `role` is `approver`, `author`, `admin` or `reader`; only `active` ones count.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = AssignmentFacts, fragment = Records, entity = Assignment)]
+#[worth_query(bindings = Codecs, aspect = AssignmentFacts, fragment = Records, entity = Assignment, legacy_aliases)]
 pub struct AssignmentRow {
     #[worth_query(equality, unique, read_only)]
     pub assignment_id: String,

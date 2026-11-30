@@ -79,14 +79,14 @@ pub struct MappingOwner;
 pub struct BinMovements;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
+#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner, legacy_aliases)]
 pub struct OwnerRow {
     #[worth_query(equality, read_only)]
     pub owner_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -95,7 +95,7 @@ pub struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = BinFacts, fragment = Records, entity = Bin)]
+#[worth_query(bindings = Codecs, aspect = BinFacts, fragment = Records, entity = Bin, legacy_aliases)]
 pub struct BinRow {
     #[worth_query(equality, unique, read_only)]
     pub bin_id: u64,
@@ -105,7 +105,7 @@ pub struct BinRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = LotFacts, fragment = Records, entity = Lot)]
+#[worth_query(bindings = Codecs, aspect = LotFacts, fragment = Records, entity = Lot, legacy_aliases)]
 pub struct LotRow {
     #[worth_query(equality, unique, read_only)]
     pub lot_id: u64,
@@ -113,7 +113,7 @@ pub struct LotRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MovementFacts, fragment = Records, entity = Movement)]
+#[worth_query(bindings = Codecs, aspect = MovementFacts, fragment = Records, entity = Movement, legacy_aliases)]
 pub struct MovementRow {
     #[worth_query(equality, unique, read_only)]
     pub movement_id: u64,

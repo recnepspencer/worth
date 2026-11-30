@@ -17,6 +17,13 @@ where
     AspectSelection(PhantomData)
 }
 impl<F: Fragment, E: Entity, A: Aspect> AspectSelection<F, E, A> {
+    /// The caller's own bounds prove the membership.
+    pub(super) fn member<EP, AP>() -> Self
+    where
+        A: In<F::Members, (EP, AP), (F, E)>,
+    {
+        Self(PhantomData)
+    }
     pub fn entity(self) -> &'static str {
         E::NAME
     }

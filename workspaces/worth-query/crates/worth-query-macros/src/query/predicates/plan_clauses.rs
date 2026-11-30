@@ -8,8 +8,16 @@ use syn::{Expr, Ident, Token, Type};
 
 pub(in crate::query) struct RootPathHop {
     pub(in crate::query) relation: Type,
-    pub(in crate::query) direction: TraversalDirection,
-    pub(in crate::query) closure: bool,
+    pub(in crate::query) step: RootPathStep,
+}
+
+/// How one hop of a root path follows its relation.
+#[derive(Clone, Copy)]
+pub(in crate::query) enum RootPathStep {
+    OneHop(TraversalDirection),
+    Closure(TraversalDirection),
+    /// A forward hop over a derived relation.
+    Derived,
 }
 
 pub(in crate::query) struct RootPathSpec {
@@ -57,7 +65,7 @@ pub(in crate::query) fn parse_root_path(meta: &ParseNestedMeta<'_>) -> syn::Resu
     let span = meta.path.span();
     let mut hops = Vec::new();
     while !content.is_empty() {
-        let (direction, relation) = if content.peek(Ident) && content.peek2(syn::token::Paren) {
+        let (step, relation) = if content.peek(Ident) && content.peek2(syn::token::Paren) {
             let dir_ident: Ident = content.parse()?;
             let inner;
             syn::parenthesized!(inner in content);
@@ -65,15 +73,19 @@ pub(in crate::query) fn parse_root_path(meta: &ParseNestedMeta<'_>) -> syn::Resu
             if !inner.is_empty() {
                 return Err(inner.error("expected a single relation type inside hop"));
             }
-            (parse_direction_ident(&dir_ident)?, rel)
+            let step = if dir_ident == "derived" {
+                RootPathStep::Derived
+            } else {
+                RootPathStep::OneHop(parse_direction_ident(&dir_ident)?)
+            };
+            (step, rel)
         } else {
-            (TraversalDirection::Forward, content.parse()?)
+            (
+                RootPathStep::OneHop(TraversalDirection::Forward),
+                content.parse()?,
+            )
         };
-        hops.push(RootPathHop {
-            relation,
-            direction,
-            closure: false,
-        });
+        hops.push(RootPathHop { relation, step });
         if content.is_empty() {
             break;
         }
@@ -106,14 +118,12 @@ pub(in crate::query) fn parse_transitive_path(
     if strict {
         hops.push(RootPathHop {
             relation: relation.clone(),
-            direction,
-            closure: false,
+            step: RootPathStep::OneHop(direction),
         });
     }
     hops.push(RootPathHop {
         relation,
-        direction,
-        closure: true,
+        step: RootPathStep::Closure(direction),
     });
     Ok(RootPathSpec {
         hops,

@@ -10,7 +10,7 @@ macro_rules! worth_query_application_query {
         $(parameters $ParameterBinding:path,)?
         result $ResultBinding:ty,
         scope $Scope:ty => $scope_identity:expr,
-        name $name:literal
+        name $name:expr
     ) => {
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]
         $vis struct $Query;
@@ -46,7 +46,7 @@ macro_rules! worth_query_application_query {
         $(parameters $ParameterBinding:path,)?
         result $ResultBinding:ty,
         scope $Scope:ty => $scope_identity:expr,
-        name $name:literal
+        name $name:expr
     ) => {
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]
         $vis struct $Query;

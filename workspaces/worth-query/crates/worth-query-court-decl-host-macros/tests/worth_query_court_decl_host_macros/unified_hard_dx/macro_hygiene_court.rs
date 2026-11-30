@@ -97,7 +97,7 @@ mod hygiene_collision {
     pub struct HygBlockedBy;
 
     #[derive(WorthQueryRecord)]
-    #[worth_query(bindings = HygCodecs, aspect = HygMapFacts, fragment = HygFragment, entity = HygMapping)]
+    #[worth_query(bindings = HygCodecs, aspect = HygMapFacts, fragment = HygFragment, entity = HygMapping, legacy_aliases)]
     pub struct HygMapValue {
         #[worth_query(column = "HygExtId", equality)]
         pub identity: WorthQueryExternalPrincipalIdentity,
@@ -106,21 +106,21 @@ mod hygiene_collision {
     }
 
     #[derive(WorthQueryRecord)]
-    #[worth_query(bindings = HygCodecs, aspect = HygPersonFacts, fragment = HygFragment, entity = HygPerson)]
+    #[worth_query(bindings = HygCodecs, aspect = HygPersonFacts, fragment = HygFragment, entity = HygPerson, legacy_aliases)]
     pub struct HygPersonValue {
         #[worth_query(column = "HygPersonId", equality, read_only)]
         pub person_id: u64,
     }
 
     #[derive(WorthQueryRecord)]
-    #[worth_query(bindings = HygCodecs, aspect = HygProjectFacts, fragment = HygFragment, entity = HygProject)]
+    #[worth_query(bindings = HygCodecs, aspect = HygProjectFacts, fragment = HygFragment, entity = HygProject, legacy_aliases)]
     pub struct HygProjectValue {
         #[worth_query(column = "HygProjectKey", equality, read_only)]
         pub project_key: u64,
     }
 
     #[derive(WorthQueryRecord)]
-    #[worth_query(bindings = HygCodecs, aspect = HygTaskFacts, fragment = HygFragment, entity = HygTask)]
+    #[worth_query(bindings = HygCodecs, aspect = HygTaskFacts, fragment = HygFragment, entity = HygTask, legacy_aliases)]
     pub struct HygTaskValue {
         #[worth_query(column = "HygTaskKey", equality, read_only)]
         pub task_key: u64,

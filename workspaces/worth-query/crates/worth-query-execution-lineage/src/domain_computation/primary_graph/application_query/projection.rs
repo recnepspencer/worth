@@ -24,6 +24,8 @@ pub use denial::{
     WorthQueryApplicationProjectionDenial, WorthQueryApplicationProjectionDenialKind,
 };
 pub use footprint::KnownProjectedHeapBytes;
+pub use one_of::one_of_heap_bytes;
+pub mod one_of;
 pub mod optional_aspect;
 pub mod persistent_name;
 pub mod prerequisite_selection;

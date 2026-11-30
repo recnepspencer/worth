@@ -103,7 +103,8 @@ fn projection_is_row(kind: WorthQueryApplicationProjectionDenialKind) -> bool {
         }
         // Whether names were observed belongs to the read lane, not the row.
         Kind::FieldOmitted | Kind::RelationOmitted | Kind::PersistentNamesUnavailable => false,
-        Kind::FieldNotProjected
+        Kind::CorruptOneOf
+        | Kind::FieldNotProjected
         | Kind::FieldContractMismatch
         | Kind::FieldTypeMismatch
         | Kind::RelationNotProjected

@@ -104,7 +104,8 @@ mod predicate_refusal_fixtures {
         bindings = UnitCodecs,
         aspect = UnitMappingFacts,
         fragment = UnitFragment,
-        entity = UnitMapping
+        entity = UnitMapping,
+        legacy_aliases
     )]
     pub struct UnitMappingValue {
         #[worth_query(column = "ExtId", equality)]
@@ -118,7 +119,8 @@ mod predicate_refusal_fixtures {
         bindings = UnitCodecs,
         aspect = UnitPersonFacts,
         fragment = UnitFragment,
-        entity = UnitPerson
+        entity = UnitPerson,
+        legacy_aliases
     )]
     pub struct UnitPersonValue {
         #[worth_query(column = "PersonId", equality, read_only)]
@@ -130,7 +132,8 @@ mod predicate_refusal_fixtures {
         bindings = UnitCodecs,
         aspect = BeamFacts,
         fragment = UnitFragment,
-        entity = Beam
+        entity = Beam,
+        legacy_aliases
     )]
     pub struct BeamFactsValue {
         #[worth_query(column = "BeamKey", equality, read_only)]

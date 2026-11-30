@@ -2,7 +2,7 @@
 //! one identity namespace, each under its own member segment.
 //!
 //! `member` alone takes the snake_case Rust item name; `member = ".."` names
-//! the segment explicitly. Identities then derive as `root.<member>.<role>`
+//! the segment explicitly, as a literal or a const `&str` path. Identities then derive as `root.<member>.<role>`
 //! through `worth_query_identity_member!`, whose const evaluation refuses a
 //! reserved or malformed segment at compile time.
 use crate::case::snake_case;
@@ -10,10 +10,10 @@ use crate::facade_paths::declaration;
 use proc_macro2::TokenStream;
 use quote::{quote, ToTokens};
 use syn::meta::ParseNestedMeta;
-use syn::{Ident, LitStr, Path, Token};
+use syn::{Expr, ExprLit, Ident, Lit, LitStr, Path, Token};
 
 /// The raw `member` key: `None` derives the segment from the item name.
-pub(crate) type RawMember = Option<LitStr>;
+pub(crate) type RawMember = Option<Expr>;
 
 pub(crate) fn parse_member(meta: &ParseNestedMeta<'_>) -> syn::Result<RawMember> {
     if meta.input.peek(Token![=]) {
@@ -28,15 +28,21 @@ pub(crate) fn parse_member(meta: &ParseNestedMeta<'_>) -> syn::Result<RawMember>
 #[derive(Clone)]
 pub(crate) struct DeclaredNamespace {
     path: Path,
-    member: Option<LitStr>,
+    member: Option<Expr>,
 }
 
 impl DeclaredNamespace {
     pub(crate) fn new(path: Path, member: Option<RawMember>, item: &Ident) -> syn::Result<Self> {
         let member = member.map(|explicit| {
-            explicit.unwrap_or_else(|| LitStr::new(&snake_case(&item.to_string()), item.span()))
+            explicit.unwrap_or_else(|| {
+                let segment = LitStr::new(&snake_case(&item.to_string()), item.span());
+                syn::parse_quote!(#segment)
+            })
         });
-        if let Some(segment) = &member
+        if let Some(Expr::Lit(ExprLit {
+            lit: Lit::Str(segment),
+            ..
+        })) = &member
             && is_reserved(&segment.value())
         {
             return Err(syn::Error::new(

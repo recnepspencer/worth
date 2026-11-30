@@ -6,6 +6,7 @@ mod column;
 mod column_identity;
 mod column_posture;
 mod declaration;
+mod declared_member;
 mod entity_edit;
 mod extension;
 mod field_encode_refusal;
@@ -37,7 +38,7 @@ pub use catalog::{
     AspectDefinition, FragmentCatalog, FragmentDefinition, RecordFieldDefinition,
     RelationDefinition,
 };
-pub use column::{Column, ColumnKey, ColumnMemberByte, OptionalRecordColumn, RecordColumnMember};
+pub use column::{column_member, Column, ColumnKey, OptionalRecordColumn, RecordColumnMember};
 #[doc(hidden)]
 pub use column_identity::ColumnIdentity;
 pub use column_posture::ColumnPosture;
@@ -47,6 +48,7 @@ pub use declaration::{
     declaration_builder, declare, relation_integrity, visit_compensating_action, Aspect, Entity,
     Fragment, NoBindings, Registration, Relation,
 };
+pub use declared_member::{declared_aspect, DeclaredAspect, DeclaredOneOf};
 pub use entity_edit::{EntityEdit, FieldEdit};
 pub use extension::Extend;
 #[doc(hidden)]
@@ -60,10 +62,12 @@ pub use lowering::{AspectMembers, FragmentMembers, RelationMembers};
 pub use lowering::{OptionalWitness, RequiredWitness};
 pub use membership::{In, Position};
 pub use native_scalars::NativeScalars;
-pub use one_of::{CaseDefinition, GroupDefinition};
 #[doc(hidden)]
-pub use one_of::{CaseRows, CaseWitness, GroupWitness, OptionalCaseWitness, OptionalGroupWitness};
-pub use one_of::{Exclusive, JoinCases, OneOf};
+pub use one_of::{
+    CaseColumn, CaseRows, CaseWitness, GroupWitness, OptionalCaseWitness, OptionalGroupWitness,
+};
+pub use one_of::{CaseDefinition, GroupDefinition};
+pub use one_of::{Exclusive, JoinCases, OneOf, OneOfCaseVisitor, WorthQueryOneOfValue};
 #[doc(hidden)]
 pub use optional_record_edit::OptionalRecordEdit;
 pub use owned_relation::OwnedRelation;

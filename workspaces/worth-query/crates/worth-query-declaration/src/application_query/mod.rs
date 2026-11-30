@@ -43,12 +43,14 @@ pub use orbit::{
     ApplicationQueryOrbitMeaning, ApplicationQueryOrbitRef,
     WorthQueryPortableApplicationQueryOrbitParts,
 };
+mod one_of;
 mod optional_aspect_field;
 mod parameters;
 mod reference;
 mod related_predicate;
 mod result_field_presence;
 mod result_field_selector;
+pub use one_of::{ApplicationQueryOneOfRef, OptionalOneOf, RequiredOneOf};
 pub use optional_aspect_field::ApplicationQueryOptionalAspectFieldRef;
 pub use result_field_presence::ApplicationQueryResultFieldPresence;
 mod result_relation_selector;
@@ -59,6 +61,9 @@ mod root_selection;
 mod validation;
 mod where_filter;
 
+pub use crate::application_schema::application_query_authoring::{
+    ApplicationQueryRegistration, RegisteredQueryDefinition,
+};
 pub use authorization_requirement::ApplicationQueryAuthorizationRequirement;
 pub use basis_support::ApplicationQueryBasisSupport;
 pub use binding::{
@@ -100,8 +105,7 @@ pub use history::{
     ApplicationHistoryQueryBinding, ApplicationHistoryQueryDefinition,
     ApplicationHistoryQueryDefinitionBuilder, ApplicationHistoryQueryDefinitionDenial,
     ApplicationHistoryTarget, ErasedApplicationHistoryQueryDefinition, HistoryRefValue,
-    InvalidHistoryRefValue,
-    WorthQueryPortableApplicationHistoryQueryParts,
+    InvalidHistoryRefValue, WorthQueryPortableApplicationHistoryQueryParts,
 };
 pub use inspection::{
     ApplicationQueryInspectionDefinition, ApplicationQueryInspectionDefinitionDenial,
@@ -115,17 +119,14 @@ pub use live_cause::{
     ApplicationQueryLiveInvalidationMode, ApplicationQueryLiveTargetMode,
     WorthQueryPortableApplicationQueryLiveCauseParts,
 };
-pub use crate::application_schema::application_query_authoring::{
-    ApplicationQueryRegistration, RegisteredQueryDefinition,
-};
 pub use marker_identity::ApplicationQueryMarkerIdentity;
 pub use ordering::{
     ApplicationQueryOrderingDirection, ApplicationQueryOrderingTerm,
     WorthQueryPortableApplicationQueryOrderingParts,
 };
 pub use parameters::{
-    ApplicationQueryParameterDefinition, ApplicationQueryParameterRef, ApplicationQueryParameterSet,
-    ApplicationQueryParameters, ApplicationQueryParameterValue,
+    ApplicationQueryParameterDefinition, ApplicationQueryParameterRef,
+    ApplicationQueryParameterSet, ApplicationQueryParameterValue, ApplicationQueryParameters,
 };
 pub use reference::ApplicationQueryReference;
 pub use related_predicate::{

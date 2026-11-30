@@ -1,19 +1,36 @@
 //! WorthQueryDerivedRelation lowers to its existing declaration contract.
+//!
+//! Each endpoint is an entity (`from`, `to`) or a projected domain
+//! (`from_projected`, `to_projected`); `projected` gives both endpoints one
+//! domain. `recipe` is a zero-argument path to the relation's recipe, or to a
+//! `Result` of it when the recipe itself can be refused.
 use crate::facade_paths::declaration;
 use crate::grammar::{unknown_key, value, visit_keys, Header, Once};
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{DeriveInput, Expr, LitStr, Type};
+use syn::{DeriveInput, Expr, Type};
 
 const DERIVE: &str = "WorthQueryDerivedRelation";
-const KEYS: &[&str] = &["schema", "id", "from", "to", "projected", "recipe", "laws"];
+const KEYS: &[&str] = &[
+    "schema",
+    "id",
+    "from",
+    "to",
+    "projected",
+    "from_projected",
+    "to_projected",
+    "recipe",
+    "laws",
+];
 
 pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let mut schema = Once::<Type>::new("schema");
-    let mut id = Once::<LitStr>::new("id");
+    let mut id = Once::<Expr>::new("id");
     let mut from = Once::<Type>::new("from");
     let mut to = Once::<Type>::new("to");
     let mut projected = Once::<Type>::new("projected");
+    let mut from_projected = Once::<Type>::new("from_projected");
+    let mut to_projected = Once::<Type>::new("to_projected");
     let mut recipe = Once::<Expr>::new("recipe");
     let mut laws = Once::<Expr>::new("laws");
     visit_keys(&input.attrs, |key, meta| match key {
@@ -22,6 +39,8 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         "from" => from.set(meta, value(meta)?),
         "to" => to.set(meta, value(meta)?),
         "projected" => projected.set(meta, value(meta)?),
+        "from_projected" => from_projected.set(meta, value(meta)?),
+        "to_projected" => to_projected.set(meta, value(meta)?),
         "recipe" => recipe.set(meta, value(meta)?),
         "laws" => laws.set(meta, value(meta)?),
         _ => Err(unknown_key(meta, DERIVE, KEYS)),
@@ -36,29 +55,63 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let decl = declaration();
     let vis = header.visibility;
     let model = quote!(#decl::application_schema);
-    let (from, to, reference) = if let Some(domain) = projected.optional() {
-        from.refuse_unless(false, "a homogeneous projected relation")?;
-        to.refuse_unless(false, "a homogeneous projected relation")?;
+    let reference = quote!(#model::ApplicationDerivedRelationRef);
+    let domain = |domain: &Type| quote!(<#domain as #model::ApplicationProjectedDomain<#schema>>::reference());
+    let entity = |entity: &Type| {
+        quote! {
+            #model::ApplicationEntityRef::<#schema, #entity>::from_schema_identifier(
+                <#entity as #model::fragment::Entity>::NAME,
+            )
+        }
+    };
+    let (from, to, reference) = if let Some(both) = projected.optional() {
+        for endpoint in [&from, &to, &from_projected, &to_projected] {
+            endpoint.refuse_unless(false, "a homogeneous projected relation")?;
+        }
+        let endpoint = domain(&both);
         (
-            domain.clone(),
-            domain.clone(),
-            quote! {
-                #model::ApplicationDerivedRelationRef::projected(
-                    #id, <#domain as #model::ApplicationProjectedDomain<#schema>>::reference(),
-                )
-            },
+            both.clone(),
+            both,
+            quote!(#reference::projected(#id, #endpoint)),
         )
     } else {
-        let from = from.required(span, DERIVE)?;
-        let to = to.required(span, DERIVE)?;
-        let reference = quote! {
-            #model::ApplicationDerivedRelationRef::from_schema_identifiers(
-                #id,
-                <#from as #model::fragment::Entity>::NAME,
-                <#to as #model::fragment::Entity>::NAME,
-            )
-        };
-        (from, to, reference)
+        from.refuse_unless(
+            !from_projected.is_set(),
+            "a relation from a projected domain",
+        )?;
+        to.refuse_unless(!to_projected.is_set(), "a relation to a projected domain")?;
+        match (from_projected.optional(), to_projected.optional()) {
+            (Some(_), Some(to)) => {
+                return Err(syn::Error::new_spanned(
+                    to,
+                    "a relation within one projected domain declares `projected = ..`",
+                ))
+            }
+            (Some(from), None) => {
+                let to = to.required(span, DERIVE)?;
+                let (from_ref, to_ref) = (domain(&from), entity(&to));
+                let reference = quote!(#reference::from_projected(#id, #from_ref, #to_ref));
+                (from, to, reference)
+            }
+            (None, Some(to)) => {
+                let from = from.required(span, DERIVE)?;
+                let (from_ref, to_ref) = (entity(&from), domain(&to));
+                let reference = quote!(#reference::to_projected(#id, #from_ref, #to_ref));
+                (from, to, reference)
+            }
+            (None, None) => {
+                let from = from.required(span, DERIVE)?;
+                let to = to.required(span, DERIVE)?;
+                let reference = quote! {
+                    #reference::from_schema_identifiers(
+                        #id,
+                        <#from as #model::fragment::Entity>::NAME,
+                        <#to as #model::fragment::Entity>::NAME,
+                    )
+                };
+                (from, to, reference)
+            }
+        }
     };
     let laws = laws.optional().map_or_else(
         || quote!(#model::ApplicationRelationGraphLaws::unbounded()),
@@ -77,8 +130,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
                 #model::ApplicationSchemaDeclarationBuilder<#schema>,
                 #model::ApplicationSchemaDeclarationDenial,
             > {
-                let recipe: #model::ApplicationDerivedRelation<#schema, #from, #to> = (#recipe)();
-                Ok(schema.derived_relation(Self::reference(), recipe, #laws))
+                schema.derived_relation_recipe(Self::reference(), (#recipe)(), #laws)
             }
         }
     })

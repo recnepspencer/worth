@@ -109,6 +109,14 @@ impl<'a> WorthQueryApplicationDisclosedProjectionNode<'a> {
         self.node.field(slot_type)
     }
 
+    /// The projected fields whose slot type starts with `prefix`.
+    pub fn fields_under(
+        &self,
+        prefix: &'a str,
+    ) -> impl Iterator<Item = &'a super::WorthQueryApplicationProjectedField> + 'a {
+        self.node.fields_under(prefix)
+    }
+
     pub fn relation(
         &self,
         slot_type: &str,

@@ -66,7 +66,8 @@ pub use worth_relational::facade::{
 };
 
 pub use crate::domain_computation::primary_graph::{
-    compute_admitted_request_binding_digest, compute_resume_anchor_proof, ExecutionRequest,
+    compute_admitted_request_binding_digest, compute_resume_anchor_proof, one_of_heap_bytes,
+    ExecutionRequest,
     KnownProjectedHeapBytes, VerificationCapacityStop, WholeResultLiveStageForTest,
     WorthQueryAdmittedApplicationCapabilityAccess,
     WorthQueryAdmittedApplicationConditionalDefinition,

@@ -31,6 +31,14 @@ where
             Right::decode(name, values, prefix, work, admission)
         }
     }
+    fn columns(
+        entity: &str,
+        aspect: Option<&str>,
+        output: &mut Vec<super::CaseColumn>,
+    ) -> Result<(), RecordRefusal> {
+        Left::columns(entity, aspect, output)?;
+        Right::columns(entity, aspect, output)
+    }
 }
 impl<S, Set, Enum, Left, Right> Cases<S, Set, Enum> for JoinCases<Left, Right>
 where

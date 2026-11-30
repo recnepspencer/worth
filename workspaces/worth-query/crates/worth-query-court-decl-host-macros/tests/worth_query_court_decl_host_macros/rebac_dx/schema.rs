@@ -140,14 +140,14 @@ pub struct CaseSite;
 pub struct CaseAuthor;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = UserFacts, fragment = Records, entity = User)]
+#[worth_query(bindings = Codecs, aspect = UserFacts, fragment = Records, entity = User, legacy_aliases)]
 pub struct UserRow {
     #[worth_query(equality, read_only)]
     pub user_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -156,7 +156,7 @@ pub struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = SiteFacts, fragment = Records, entity = Site)]
+#[worth_query(bindings = Codecs, aspect = SiteFacts, fragment = Records, entity = Site, legacy_aliases)]
 pub struct SiteRow {
     #[worth_query(equality, unique, read_only)]
     pub site_id: u64,
@@ -164,7 +164,7 @@ pub struct SiteRow {
 
 /// A role held at one site, with a qualification level.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = AssignmentFacts, fragment = Records, entity = Assignment)]
+#[worth_query(bindings = Codecs, aspect = AssignmentFacts, fragment = Records, entity = Assignment, legacy_aliases)]
 pub struct AssignmentRow {
     #[worth_query(equality)]
     pub role: StaffRole,
@@ -175,7 +175,7 @@ pub struct AssignmentRow {
 /// `author_id` records the author's user id as a field, beside the
 /// `CaseAuthor` edge, so a principal-field condition can compare it.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = CaseFacts, fragment = Records, entity = Case)]
+#[worth_query(bindings = Codecs, aspect = CaseFacts, fragment = Records, entity = Case, legacy_aliases)]
 pub struct CaseRow {
     #[worth_query(equality, unique, read_only)]
     pub case_id: u64,

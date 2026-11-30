@@ -83,8 +83,16 @@ impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
     #[doc(hidden)]
     pub fn operation_access_set(self, project: impl FnOnce(Self) -> Self) -> Self {
         let first = self.contribution_member_count();
+        let first_record = self.member_provenance.fragments.access.len();
         let mut schema = project(self);
         schema.retain_first_operation_access_since(first);
+        let records = &mut schema.member_provenance.fragments.access;
+        let start = first_record.min(records.len());
+        for record in records.split_off(start) {
+            if !records[start..].contains(&record) {
+                records.push(record);
+            }
+        }
         schema
     }
 }

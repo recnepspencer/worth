@@ -1,7 +1,9 @@
 //! Early authoring guards over the exact completed facts and pending effects.
 use super::*;
+use crate::domain_computation::primary_graph::fragment_view::FragmentDenial;
 use std::collections::BTreeMap;
 use worth_foundational::facade::AspectKey;
+use worth_query_declaration::facade::application_schema::fragment::AspectDefinition;
 
 use model::WorthQueryApplicationRealizedEffect as Effect;
 
@@ -32,6 +34,31 @@ impl EffectCore<'_> {
             }) {
                 return Err(exclusion_conflict(entity, Some(id), aspect));
             }
+        }
+        Ok(())
+    }
+
+    /// An edit revises the case an entity already holds; it never opens one.
+    pub(super) fn require_edited_case_present(
+        &self,
+        definition: &AspectDefinition,
+        id: EntityId,
+    ) -> Result<(), FragmentDenial> {
+        let aspect = AspectKey::new(definition.name()).ok_or_else(|| {
+            denial(
+                WorthQueryApplicationAttemptDenialKind::UndeclaredEffect,
+                definition.path(),
+            )
+        })?;
+        let exclusive = self
+            .layout
+            .aspect_exclusion_groups(definition.entity(), &aspect)
+            .next()
+            .is_some();
+        if exclusive && self.case_presence(definition.entity(), id, &aspect) == Some(false) {
+            return Err(FragmentDenial::MissingAspect {
+                path: definition.path().to_owned(),
+            });
         }
         Ok(())
     }

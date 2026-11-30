@@ -2,8 +2,9 @@
 pub use crate::domain_computation::primary_graph::{
     WorthQueryApplicationManagedIndexRegistration, WorthQueryDerivedRelationCountOwner,
     WorthQueryFeatureConfiguration, WorthQueryFeatureDefinition,
-    WorthQueryFeaturePairConfiguration, WorthQueryFeatureRoleRuntime, WorthQueryFeatureRuntime,
-    WorthQueryRequiredFeatureContract, WorthQueryRequiredFeaturePair,
+    WorthQueryFeaturePairConfiguration, WorthQueryFeatureReadiness, WorthQueryFeatureRoleRuntime,
+    WorthQueryFeatureRuntime, WorthQueryProducerReadiness, WorthQueryRequiredFeatureContract,
+    WorthQueryRequiredFeaturePair,
 };
 pub use worth_foundational::facade::ProducerPublicationOwnership;
 

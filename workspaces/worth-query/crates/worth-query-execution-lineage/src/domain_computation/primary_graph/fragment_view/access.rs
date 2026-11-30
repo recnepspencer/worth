@@ -60,6 +60,7 @@ pub trait AdmittedReadPort: ReadPort {
         &self,
         target: &ErasedObserved,
     ) -> Result<WorthQueryInvariantMutationTarget<(), ()>, FragmentDenial>;
+    fn observe(&mut self, target: &ErasedObserved, entity: &str) -> Result<(), FragmentDenial>;
 }
 pub trait WritePort {
     fn edit(
@@ -92,5 +93,17 @@ pub trait WritePort {
         from: &ErasedCandidate,
         relation: &RelationDefinition,
         to: &ErasedCandidate,
+    ) -> Result<(), FragmentDenial>;
+    fn unlink(
+        &mut self,
+        from: &ErasedCandidate,
+        relation: &RelationDefinition,
+        to: &ErasedCandidate,
+    ) -> Result<(), FragmentDenial>;
+    fn delete(&mut self, target: &ErasedCandidate, entity: &str) -> Result<(), FragmentDenial>;
+    fn remove_aspect(
+        &mut self,
+        target: &ErasedCandidate,
+        aspect: &AspectDefinition,
     ) -> Result<(), FragmentDenial>;
 }

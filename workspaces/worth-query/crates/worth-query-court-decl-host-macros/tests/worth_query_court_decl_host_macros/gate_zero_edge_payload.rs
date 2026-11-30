@@ -53,7 +53,7 @@ struct Mapping;
 struct MapsTo;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = EdgeBindings, aspect = MappingFacts, fragment = Graph, entity = Mapping)]
+#[worth_query(bindings = EdgeBindings, aspect = MappingFacts, fragment = Graph, entity = Mapping, legacy_aliases)]
 struct MappingRow {
     #[worth_query(equality)]
     external_id: WorthQueryExternalPrincipalIdentity,
@@ -62,7 +62,7 @@ struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = EdgeBindings, aspect = ItemFacts, fragment = Graph, entity = Item)]
+#[worth_query(bindings = EdgeBindings, aspect = ItemFacts, fragment = Graph, entity = Item, legacy_aliases)]
 struct ItemRow {
     #[worth_query(equality, read_only)]
     item_key: u64,

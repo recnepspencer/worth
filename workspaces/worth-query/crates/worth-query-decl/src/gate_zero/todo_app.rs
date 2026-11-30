@@ -13,7 +13,7 @@ pub struct Tasks;
 pub struct Task;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Tasks, entity = Task, columns_only)]
+#[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Tasks, entity = Task)]
 pub struct TaskRow {
     pub title: String,
     pub notes: String,

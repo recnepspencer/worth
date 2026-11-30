@@ -1015,6 +1015,12 @@ clauses can be omitted. Declare every actual access, including related members;
 the macro does not inspect handler bodies. Effect/aftermath policy and mutation
 binding installation remain explicit at their existing owners.
 
+Use `reads_records`, `writes_records`, and `removes` with declared aspect
+markers, and `reads_one_of` and `writes_one_of` with declared group markers.
+In a fragment view, `View<Reading>::observe` records the entity observation.
+`View<Writing>::delete`, `unlink`, and `remove_aspect` stage the corresponding
+effects under the operation's installed access.
+
 Edit the access clause when adding a field or relation. The generated Rust
 capabilities and schema registration follow that declaration; native admission
 checks the handler's actual reads and effects against it.
@@ -1761,12 +1767,21 @@ also names `::worth_query_host`.
   `from = Entity`) without repeating the `relation` role flag.
 - `WorthQueryRecord` on a row declares its `aspect = Marker` and its `Record`
   for `bindings = Codecs`. With `fragment = F, entity = E` it also declares one
-  `FieldSelection` alias per column, named after the column, plus zero-string
-  const selectors on the row (`Row::select_<field>()`, `Row::<FIELD>`) and its
-  aspect (`Aspect::<field>()`, `Aspect::<FIELD>`). Use `Row::COL.<field>`
-  to select a column in an expression. Columns default to the field name in PascalCase; `column = ".."`,
-  `equality`, `read_only` and `unique` are per field, and `Option<T>` is an
-  optional column.
+  selector per column, `Row::COL.<field>`. `legacy_aliases` adds one
+  module-level `FieldSelection` alias per column, named after the column, with
+  zero-string const selectors on the row (`Row::select_<field>()`,
+  `Row::<FIELD>`) and its aspect (`Aspect::<field>()`, `Aspect::<FIELD>`).
+  Columns default to the field name in PascalCase; `column = ".."`, `equality`,
+  `read_only` and `unique` are per field, and `Option<T>` is an optional
+  column. A unit struct, like an empty braced one, is a presence record.
+- `WorthQueryOneOf` with `fragment = F, entity = E` on an enum of inline cases
+  declares a module of the enum's visibility (`{row}_cases`, or `cases_mod`)
+  holding each case's `<Case>Row` and `<Case>Aspect`, and implements
+  `WorthQueryOneOfValue<F, E>`. `view.write_one_of(&target, &value, work)`
+  replaces the active case atomically; `writes_one_of: [Group]` declares that
+  write and the removal of every sibling case. A `WorthQueryEdit` on a case row
+  refuses with `FragmentDenial::MissingAspect` unless the entity holds that
+  case.
 - `WorthQueryProjection` on a result row declares a `<row>_slots` module of
   slot markers, their portable identities (`namespace = NS` gives
   `NS.slot.<name>`; `slot = ".."` keeps an existing one), a selector per
@@ -1778,7 +1793,10 @@ also names `::worth_query_host`.
   `reverse_from = Entity` arrives at the root from `R`'s declaring entity. The
   field type selects the cardinality (`T` one, `Option<T>` at most one,
   `Vec<T>` many), where `T` is itself a derived projection rooted at the
-  related entity; `Binding` identifies its nested shape. Every derived row
+  related entity; `Binding` identifies its nested shape. `one_of = Group`
+  projects the enum itself, or an `Option` of it when no case is present; a
+  required group with no case or several refuses with
+  `FragmentDenial::CorruptOneOf`. Every derived row
   also has `result_shape_builder::<Query, Binding>()` and
   `project_row::<Query>(row)`, so a row can feed a domain result type that
   converts from it. `selector = name` renames a slot's generated selector
@@ -1808,7 +1826,22 @@ also names `::worth_query_host`.
   forwards a `fn(&Input) -> Result<(), &'static str>` as the input binding's
   `validate:`: an invalid input is refused at capture
   (`WorthQueryOperationInputCaptureDenial::Encoding(Validation(..))`) with its
-  key returned, before any effect.
+  key returned, before any effect. An action outside a program states its own
+  authorization mode, and its contribution installs it: a principal-only
+  operation calls `operation_requires_principal`, or it does not install.
+- `WorthQueryFeature` accepts `locality_and_change = (Scope, Shape)`,
+  `required_pair(initial = P, preserve = Q)` (published as the alias
+  `{Feature}RequiredPair`) and `readiness = Row::COL.field`, the output field
+  whose committed change delivers those producers' publications.
+  The derive implements `WorthQueryFeatureReadiness` for that field and the
+  pair uses `WorthQueryProducerReadiness` for each producer.
+  `WorthQueryProducer` accepts `ownership` and `predecessor_reads`.
+  `WorthQueryDerivedRelation` accepts `from_projected` / `to_projected` in
+  place of `from` / `to` and a recipe that returns a `Result`; `WorthQuery`
+  follows it with `root_path(derived(Relation))`. Const `&str` expressions are
+  supported for `id` or `identity` on `WorthQueryDerivedRelation`,
+  `WorthQueryFeature`, `WorthQueryProducer`, `WorthQueryReading`, and
+  `WorthQuery`, and for `member = ..` on derives that accept that form.
 - `WorthBinaryValue` (`#[worth_binary(namespace = "...", version = 1)]` or
   `#[worth_query(identity = "...")]`) on a fixed-width struct declares a
   versioned, metered `BinaryValueDelegate`, `ApplicationScalarValueBinding`,
@@ -1849,21 +1882,21 @@ pub struct TaskFactsValue {
 #[derive(Clone, Debug, WorthQueryProjection)]
 #[worth_query(schema = Schema, root = Task, namespace = ROWS)]
 pub struct TaskRow {
-    #[worth_query(field = TaskKey)]
+    #[worth_query(field = TaskFactsValue::COL.key)]
     pub key: u64,
-    #[worth_query(field = Title, slot = "board.row.title.v1")]
+    #[worth_query(field = TaskFactsValue::COL.title, slot = "board.row.title.v1")]
     pub title: String,
-    #[worth_query(field = Due)]
+    #[worth_query(field = TaskFactsValue::COL.due)]
     pub due: Option<CanonicalDate>,
 }
 #[derive(Clone, Debug, WorthValue, WorthQueryAction)]
 #[worth_query(schema = Schema, context = BoardContext, namespace = RENAME,
     input = RenameInput, operation = RenameTask, binding = RenameBinding, delivery = Renamed,
     result = BodyResultBinding, decision = WorthQueryOperationBodyDecision<Schema, Task>,
-    body, program, access(read_fields: [TaskRow::COL.task_key];), reads(Task),
+    body, program, access(read_fields: [TaskFactsValue::COL.key];), reads(Task),
     validate = titled)]
 pub struct Rename {
-    #[worth_query(scope = TaskKey)]
+    #[worth_query(scope = TaskFactsValue::COL.key)]
     pub task: u64,
     pub title: String,
 }

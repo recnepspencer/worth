@@ -13,8 +13,18 @@ impl EffectCore<'_> {
         name: &str,
         installed: fn(&FragmentCatalog) -> Option<&AspectDefinition>,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
-        self.reserve_effects(1)?;
         self.layout.aspect_selection(name, installed)?;
+        self.remove_installed_aspect(target, entity, name)
+    }
+
+    /// Removes an aspect whose definition the installed catalog already supplied.
+    pub fn remove_installed_aspect(
+        &mut self,
+        target: Target<'_>,
+        entity: &str,
+        name: &str,
+    ) -> Result<(), WorthQueryApplicationAttemptDenial> {
+        self.reserve_effects(1)?;
         self.validate_target(target, entity)?;
         self.admit_program_target(&ApplicationOperationProgramTarget::RemoveAspect {
             entity: entity.into(),
