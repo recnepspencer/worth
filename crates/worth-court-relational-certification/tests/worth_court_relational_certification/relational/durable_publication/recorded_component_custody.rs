@@ -9,7 +9,9 @@
 //! `recorded_original_retirement_preserves_both_leases_across_busy_and_stop`.
 use super::*;
 use std::sync::Arc;
-use worth_relational::facade::durability::RelationalDurableColdSource;
+use worth_relational::facade::durability::{
+    RelationalCheckpointArtifactPolicy, RelationalCheckpointMember, RelationalDurableColdSource,
+};
 use worth_relational::facade::history::BranchId;
 
 #[test]
@@ -23,7 +25,7 @@ fn recorded_component_checkpoint_captures_both_recovered_roots_of_a_closed_branc
     let branch = BranchId("closed".into());
     let identity = source.branch_identity(&branch).unwrap();
 
-    let recorded = ["first-root", "second-root"].map(|key| {
+    let original = ["first-root", "second-root"].map(|key| {
         let outcome = super::checkpoint_root_publications::create_on_branch(
             execution,
             &source,
@@ -32,11 +34,23 @@ fn recorded_component_checkpoint_captures_both_recovered_roots_of_a_closed_branc
         );
         release_test_commit_snapshot(&source, &outcome);
         let (_, basis) = source.observe_branch(&identity).unwrap();
-        source
+        let recorded = source
             .owner_component_services()
             .basis_port()
             .export_recorded_current_component(execution, &basis)
-            .unwrap()
+            .unwrap();
+        (recorded, source.retain_component_basis(&basis).unwrap())
+    });
+    let first = capture(execution, &source);
+    let prior_members = first
+        .members()
+        .iter()
+        .map(RelationalCheckpointMember::locator)
+        .collect::<Vec<_>>();
+    medium.file_checkpoint(first);
+    let recorded = original.map(|(recorded, lease)| {
+        source.release_component_basis(lease).unwrap();
+        recorded
     });
     assert_ne!(recorded[0].target(), recorded[1].target());
     source.delete_branch(execution, &identity).unwrap();
@@ -51,7 +65,17 @@ fn recorded_component_checkpoint_captures_both_recovered_roots_of_a_closed_branc
             .into_basis();
         recovered.retain_component_basis(&basis).unwrap()
     });
-    let next = capture(execution, &recovered);
+    let next = recovered
+        .durability_authority()
+        .native_checkpoint_with_policy(
+            execution,
+            execution.allocation_policy(),
+            RelationalCheckpointArtifactPolicy::ExternalMembers {
+                current_members: &prior_members,
+                source: Some(medium.clone()),
+            },
+        )
+        .unwrap();
     medium.file_checkpoint(next.clone());
     let roster = next
         .inspect_component_roster(execution, medium)
