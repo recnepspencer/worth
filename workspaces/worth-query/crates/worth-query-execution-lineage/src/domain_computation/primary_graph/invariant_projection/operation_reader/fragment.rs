@@ -2,7 +2,8 @@
 
 use super::super::super::content::{ContentFieldSelection, ContentReadDenial};
 use super::super::super::fragment_view::{
-    AdmittedReadPort, ErasedObserved, FragmentDenial, Inspecting, ReadPort, Reading, View,
+    access::retained, AdmittedReadPort, ErasedObserved, FragmentDenial,
+    FragmentInspectionInternalPort, Inspecting, ReadPort, Reading, RefusalRetention, View,
 };
 use super::super::super::HandlerExecutionDenial;
 use super::decision_plan::owned_children::{OwnedChildKey, OwnedRelationNames};
@@ -20,7 +21,7 @@ impl<S: ApplicationSchema, O> Reader<'_, '_, S, O> {
         let definition = catalog
             .fragment(marker)
             .ok_or(FragmentDenial::NotInstalled { fragment: F::NAME })?;
-        Ok(View::reading(definition, self))
+        Ok(View::reading(definition, self, None))
     }
 }
 
@@ -29,12 +30,29 @@ impl<S: ApplicationSchema, O> Reader<'_, '_, S, O, false> {
         &mut self,
         marker: F,
     ) -> Result<View<'_, F, Inspecting<'_>>, FragmentDenial> {
-        let definition = self
-            .reader
-            .value_bindings
-            .fragment(marker)
-            .ok_or(FragmentDenial::NotInstalled { fragment: F::NAME })?;
-        Ok(View::reading(definition, self as &mut dyn ReadPort))
+        self.inspect_fragment(marker, None)
+    }
+}
+
+impl<S: ApplicationSchema, O, const MUTABLE: bool> FragmentInspectionInternalPort
+    for Reader<'_, '_, S, O, MUTABLE>
+{
+    fn inspect_fragment<'a, F: Fragment, Basis>(
+        &'a mut self,
+        marker: F,
+        refusals: Option<&'a dyn RefusalRetention>,
+    ) -> Result<View<'a, F, Inspecting<'a, Basis>>, FragmentDenial> {
+        match self.reader.value_bindings.fragment(marker) {
+            Some(definition) => Ok(View::reading(
+                definition,
+                self as &mut dyn ReadPort,
+                refusals,
+            )),
+            None => Err(retained(
+                refusals,
+                FragmentDenial::NotInstalled { fragment: F::NAME },
+            )),
+        }
     }
 }
 

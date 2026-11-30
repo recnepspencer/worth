@@ -3,7 +3,7 @@
 use super::access::ReadPortLoan;
 
 mod content;
-use super::{FragmentDenial, Inspecting, ObservedEntity, ObservedTarget, Reading, View};
+use super::{FragmentDenial, ObservedEntity, ObservedTarget, ReadPort, Reading, View};
 use std::marker::PhantomData;
 use worth_query_declaration::facade::application_schema::fragment::{
     Aspect, AspectDefinition, BindingSet, Entity, Fragment, FragmentDefinition, In,
@@ -22,13 +22,13 @@ pub trait RecordReadPort {
     ) -> Result<(), FragmentDenial>;
 }
 
-struct ObservedRecordRead<'a, 'port> {
-    access: Inspecting<'port>,
+struct ObservedRecordRead<'a> {
+    port: &'a mut dyn ReadPort,
     target: &'a super::ErasedObserved,
 }
-impl RecordReadPort for ObservedRecordRead<'_, '_> {
+impl RecordReadPort for ObservedRecordRead<'_> {
     fn record(&mut self, aspect: &AspectDefinition) -> Result<Option<RawRecord>, FragmentDenial> {
-        self.access.port.record(self.target, aspect)
+        self.port.record(self.target, aspect)
     }
     fn with_decode_admission(
         &mut self,
@@ -37,7 +37,7 @@ impl RecordReadPort for ObservedRecordRead<'_, '_> {
             &mut worth_query_declaration::facade::application_schema::ValueDecodeAdmission<'_>,
         ) -> Result<(), FragmentDenial>,
     ) -> Result<(), FragmentDenial> {
-        self.access.port.with_decode_admission(path, decode)
+        self.port.with_decode_admission(path, decode)
     }
 }
 
@@ -51,11 +51,11 @@ pub trait Readable<Set: BindingSet, Kind, E: Entity> {
     ) -> Result<Self::Output, FragmentDenial>;
 }
 
-impl<F: Fragment, Port: ReadPortLoan + ?Sized> View<'_, F, Reading<'_, Port>> {
+impl<F: Fragment, Port: ReadPortLoan + ?Sized, Basis> View<'_, F, Reading<'_, Port, Basis>> {
     #[inline(always)]
     pub fn read<E, Marker, EntityWitness, MemberWitness>(
         &mut self,
-        target: &ObservedEntity<E>,
+        target: &ObservedEntity<E, Basis>,
         _: Marker,
         work: &mut <F::Bindings as BindingSet>::Work<'_>,
     ) -> Result<Marker::Output, FragmentDenial>
@@ -65,39 +65,41 @@ impl<F: Fragment, Port: ReadPortLoan + ?Sized> View<'_, F, Reading<'_, Port>> {
         Marker: In<F::Members, (EntityWitness, MemberWitness), (F, E)>
             + Readable<F::Bindings, MemberWitness, E>,
     {
-        let mut record = ObservedRecordRead {
-            access: Inspecting {
-                port: self.access.port.inspect(),
-            },
-            target: &target.erased,
-        };
-        Marker::read(&mut record, self.definition, work)
+        let definition = self.definition;
+        self.access.attempt(|port| {
+            let mut record = ObservedRecordRead {
+                port: port.inspect(),
+                target: &target.erased,
+            };
+            Marker::read(&mut record, definition, work)
+        })
     }
 
     pub fn resolve<E, A, T, EntityWitness, AspectWitness>(
         &mut self,
         field: worth_query_declaration::facade::application_schema::fragment::RecordField<E, A, T>,
         value: T,
-    ) -> Result<ObservedEntity<E>, FragmentDenial>
+    ) -> Result<ObservedEntity<E, Basis>, FragmentDenial>
     where
         E: Entity,
         A: Aspect + In<F::Members, (EntityWitness, AspectWitness), (F, E)>,
         T: 'static,
         F::Bindings: BindingSet,
     {
-        let definition = resolve_definition(
-            self.definition,
-            crate::equality_type_id::EqualityTypeId::of::<E>().into_external(),
-            crate::equality_type_id::EqualityTypeId::of::<A>().into_external(),
-            E::NAME,
-            A::NAME,
-            field.recipe(),
-        )?;
-        let value = encoded_resolution(definition, field.locus(), field.encode(&value))?;
-        Ok(ObservedEntity {
-            erased: self.access.port.resolve(field.locus(), value)?,
-            marker: PhantomData,
-        })
+        let fragment = self.definition;
+        let erased = self.access.attempt(|port| {
+            let definition = resolve_definition(
+                fragment,
+                crate::equality_type_id::EqualityTypeId::of::<E>().into_external(),
+                crate::equality_type_id::EqualityTypeId::of::<A>().into_external(),
+                E::NAME,
+                A::NAME,
+                field.recipe(),
+            )?;
+            let value = encoded_resolution(definition, field.locus(), field.encode(&value))?;
+            port.resolve(field.locus(), value)
+        })?;
+        Ok(ObservedEntity::observed(erased))
     }
 }
 
@@ -107,7 +109,7 @@ impl<F: Fragment> View<'_, F, Reading<'_>> {
         E: Entity,
     {
         Ok(ObservedTarget {
-            erased: self.access.port.target(&target.erased)?,
+            erased: self.access.port().target(&target.erased)?,
             marker: PhantomData,
         })
     }
@@ -127,7 +129,8 @@ impl<F: Fragment> View<'_, F, Reading<'_>> {
                 entity: E::NAME,
                 member: E::NAME,
             })?;
-        self.access.port.observe(&target.erased, name)
+        self.access
+            .attempt(|port| port.observe(&target.erased, name))
     }
 }
 

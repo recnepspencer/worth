@@ -6,15 +6,66 @@ use super::super::invariant_projection::operation_reader::decision_plan::owned_c
 use super::super::WorthQueryInvariantMutationTarget;
 use super::{ErasedCandidate, ErasedObserved, FragmentDenial};
 use std::collections::BTreeMap;
+use std::marker::PhantomData;
 use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::application_schema::fragment::{
     AspectDefinition, GroupDefinition, RecordFieldDefinition, RelationDefinition,
 };
 
-pub struct Reading<'a, Port: ?Sized = dyn AdmittedReadPort + 'a> {
-    pub(crate) port: &'a mut Port,
+/// The state a decision is deciding on. Only an entity observed here can become
+/// a write target.
+pub enum CurrentBasis {}
+/// A retained earlier state: a predecessor's input or an original's basis. An
+/// entity observed here is read at that state and nowhere else.
+pub enum BeforeBasis {}
+
+pub struct Reading<'a, Port: ?Sized = dyn AdmittedReadPort + 'a, Basis = CurrentBasis> {
+    port: &'a mut Port,
+    refusals: Option<&'a dyn RefusalRetention>,
+    basis: PhantomData<fn() -> Basis>,
 }
-pub type Inspecting<'a> = Reading<'a, dyn ReadPort + 'a>;
+pub type Inspecting<'a, Basis = CurrentBasis> = Reading<'a, dyn ReadPort + 'a, Basis>;
+
+/// Keeps every refusal of a view whose owner must not outlive one, even when
+/// the reader discards the error.
+pub trait RefusalRetention {
+    /// Returns the refusal the reader receives.
+    fn retain(&self, refusal: FragmentDenial) -> FragmentDenial;
+}
+
+impl<'a, Port: ?Sized, Basis> Reading<'a, Port, Basis> {
+    pub(crate) fn new(port: &'a mut Port, refusals: Option<&'a dyn RefusalRetention>) -> Self {
+        Self {
+            port,
+            refusals,
+            basis: PhantomData,
+        }
+    }
+
+    pub(crate) fn port(&self) -> &Port {
+        self.port
+    }
+
+    /// The only way a view reads, so no refusal can bypass its retention.
+    #[inline(always)]
+    pub(crate) fn attempt<T>(
+        &mut self,
+        read: impl FnOnce(&mut Port) -> Result<T, FragmentDenial>,
+    ) -> Result<T, FragmentDenial> {
+        read(self.port).map_err(|refusal| retained(self.refusals, refusal))
+    }
+}
+
+/// Keeps a refusal with its retention, when the view has one.
+pub(crate) fn retained(
+    refusals: Option<&dyn RefusalRetention>,
+    refusal: FragmentDenial,
+) -> FragmentDenial {
+    match refusals {
+        Some(refusals) => refusals.retain(refusal),
+        None => refusal,
+    }
+}
 
 #[doc(hidden)]
 pub trait ReadPortLoan: ReadPort {

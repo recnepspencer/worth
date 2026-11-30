@@ -31,7 +31,7 @@ pub mod ports {
         FragmentObservedTargetInternalPort,
     };
     pub use crate::domain_computation::primary_graph::fragment_view::{
-        FragmentReadingViewInternalPort, FragmentWritingViewInternalPort,
+        FragmentInspectionInternalPort, FragmentWritingViewInternalPort,
     };
     pub use crate::domain_computation::primary_graph::invariant_projection::internal_port::{
         ApplicationInvariantProjectionAuthorityInternalPort,

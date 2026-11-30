@@ -98,7 +98,8 @@ pub use conditional_operation::conditional_intent_read_is_active_for_test;
 #[doc(hidden)]
 pub use fragment_view::Readable as FragmentReadable;
 pub use fragment_view::{
-    CandidateEntity, FragmentDenial, ObservedEntity, ObservedTarget, Reading, View, Writing,
+    BeforeBasis, CandidateEntity, CurrentBasis, FragmentDenial, Inspecting, ObservedEntity,
+    ObservedTarget, Reading, View, Writing,
 };
 pub(in crate::domain_computation) use output_lineage::SourceInvalidationOwner;
 pub(in crate::domain_computation) use principal_currentness_capture::capture_principal_currentness_admitted;

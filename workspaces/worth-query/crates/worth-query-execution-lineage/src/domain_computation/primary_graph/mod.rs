@@ -90,8 +90,8 @@ pub mod source_disclosure {
     pub use original::OriginalSourceDisclosure;
 }
 pub mod source_facts;
-mod source_read_memo;
 pub mod source_read_equivalence;
+mod source_read_memo;
 pub mod source_read_verification;
 pub mod structural_walk;
 pub mod workflow;
@@ -215,8 +215,8 @@ pub use entity_resolution_denial::*;
 pub use exact_basis_access::WorthQueryExactBasisSnapshotDenial;
 pub use fact_verification_observation::*;
 pub use fragment_view::{
-    CandidateEntity, FragmentDenial, ObservedEntity, ObservedTarget, Readable as FragmentReadable,
-    Reading, View, Writing,
+    BeforeBasis, CandidateEntity, CurrentBasis, FragmentDenial, Inspecting, ObservedEntity,
+    ObservedTarget, Readable as FragmentReadable, Reading, View, Writing,
 };
 pub use freshness::{
     validate_freshness_fields_at_snapshot, WorthQueryDurablePrincipalCurrentness,

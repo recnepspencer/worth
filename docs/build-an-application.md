@@ -5521,6 +5521,9 @@ and returns the same branded, original-ordinal result token as the static
 builder. Inputs are encoded and admitted at execution in the existing funded
 request; collecting the list does not run handlers. Call `execute_performed`
 once. The static `stage` builder remains available and unchanged in meaning.
+A session authors the same envelope in one call with
+`session.batch().runtime_stages(key, |stages| ..)`, or in the ordered mode below
+with `session.batch().ordered_runtime_stages(key, |stages| ..)`.
 
 For a binding with a declared source expectation, append its genuine issued row
 or result-set witness with `push_stage_with_source::<RequiredRoot, _, _>(intent,
@@ -5535,7 +5538,9 @@ source witness does not add undeclared producer prerequisites.
 
 The default mode retains declared dependency ordering and the bounded pure
 candidate-planning contract below. An application that promises an authored
-sequence explicitly selects `ordered()` **before appending**. This
+sequence explicitly selects `ordered()` **before appending** (or calls
+`ordered_runtime_stages`). Stages whose declared reads and writes overlap then
+run in that sequence, where the default mode refuses `CyclicStages`. This
 binds that mode and the complete original sequence into the whole intent under
 the same key. Mode changes and reordered requests therefore drift before
 handlers. Each position consumes its original nominal C admission once and
@@ -5756,8 +5761,13 @@ The same handler implements
   `derived_member_relations_from` and admitted `content` reads through the
   existing decision-read owners. Their Native cursor/member identity, complete
   structural/aggregate/derived support and original request remain intact.
-  Errors stay with the loan even if the handler catches them. No raw projection
-  reader or writer is exposed. `RecordSelection` already requires a readable
+  `reader.fragment(Fragment)?` opens a read-only fragment `View` over the same
+  loan: whole records, `WorthQueryOneOf` cases, `read_content`, owned children
+  and relations, each under the operation's declared access and each a tracked
+  dependency of the capture. `reader.scope().for_fragment()` is its way in.
+  Errors stay with the loan even if the handler catches them, through the view
+  as through the reader, so a capture that discards a refused read publishes
+  nothing. No raw projection reader or writer is exposed. `RecordSelection` already requires a readable
   binding; the scalar `field` signature imposes no additional codec capability.
 - Finish with `reader.finish(data)`, where the owned data implements
   `ChargedBytes`. The returned `WorthQueryCapturedProducerInputs` carries the
@@ -6120,6 +6130,23 @@ let previous = reader.predecessor_observation(ReadInputs::reference(), |old| {
         .map_err(HandlerExecutionDenial::new)
 });
 ```
+
+To read whole records, `WorthQueryOneOf` cases, content and owned children of
+the predecessor, open a fragment view on the same reader:
+
+```rust,ignore
+let source = old.entity(Source::reference(), &source)
+    .map_err(HandlerExecutionDenial::new)?
+    .for_fragment();
+let mut view = old.fragment(Drawing).map_err(HandlerExecutionDenial::new)?;
+let case = view.read(&source, SolveCases, &mut |_, _| Ok(()))
+    .map_err(HandlerExecutionDenial::new)?;
+```
+
+Entities and children read there are `ObservedEntity<E, BeforeBasis>`. Only a
+predecessor view reads them: passing one to a current view, or to
+`View<Writing>` or `view.target(..)`, does not compile. The view checks the read
+operation's declared access, and a read it does not declare refuses.
 
 The outer result describes observation admission; the closure's result describes
 its read. The restricted reader exposes tracked entity, field and relation

@@ -26,13 +26,11 @@ where
             }
         });
         if let Some(stop) = interruption {
-            self.stopped
-                .borrow_mut()
-                .get_or_insert(InputCaptureStop::Interrupted(stop));
+            self.stopped.keep(InputCaptureStop::Interrupted(stop));
             return Err(stop);
         }
-        match self.stopped.borrow().as_ref() {
-            Some(InputCaptureStop::Interrupted(stop)) => Err(*stop),
+        match self.stopped.first() {
+            Some(InputCaptureStop::Interrupted(stop)) => Err(stop),
             _ => Ok(()),
         }
     }

@@ -22,8 +22,9 @@ pub use crate::domain_computation::primary_graph::application_attempt::WorthQuer
 #[doc(hidden)]
 pub use crate::domain_computation::primary_graph::FragmentReadable;
 pub use crate::domain_computation::primary_graph::{
-    AdmittedContent, CandidateEntity, ContentReadDenial, ContentWriteDenial, FragmentDenial,
-    InspectProjectionReader, ObservedEntity, ObservedTarget, Reading, RelationalContentDenial,
+    AdmittedContent, BeforeBasis, CandidateEntity, ContentReadDenial, ContentWriteDenial,
+    CurrentBasis, FragmentDenial, InspectProjectionReader, Inspecting, ObservedEntity,
+    ObservedTarget, Reading, RelationalContentDenial,
     RelationalContentRejection, View, WorthQueryApplicationProjectionAuthority,
     WorthQueryFeatureLinks, WorthQueryFeatureLinksDenial, WorthQueryFeatureLinksReading,
     WorthQueryFeatureOutputChange, WorthQueryFeatureRefresh, WorthQueryFeatureRefreshSchedule,

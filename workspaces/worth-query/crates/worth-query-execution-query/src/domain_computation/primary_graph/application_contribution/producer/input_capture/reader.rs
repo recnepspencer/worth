@@ -16,8 +16,11 @@ use worth_query_declaration::facade::{
 };
 mod content;
 mod control;
+mod fragment;
 mod reads;
+mod retained_stop;
 mod structure;
+use retained_stop::RetainedStop;
 type Scope<S, B> = <<B as ApplicationMutationBinding<S>>::ScopeBinding as ApplicationMutationScopeBinding<S>>::Scope;
 type Parent<S, E> = <<E as ApplicationConnectionShape<S>>::Binding as WorthQueryApplicationDependentOutputConnection<S>>::RootDemand;
 
@@ -38,7 +41,7 @@ where
     affinity: InputCaptureAffinity,
     parents: Option<Vec<CapturedParent>>,
     storage: Option<super::super::super::request_execution::QueryMemoryReservation>,
-    stopped: std::cell::RefCell<Option<InputCaptureStop>>,
+    stopped: RetainedStop,
     context_use:
         std::cell::Cell<crate::domain_computation::primary_graph::handler::DecisionContextUse>,
     marker: PhantomData<fn() -> C>,
@@ -54,18 +57,33 @@ pub enum InputCaptureStop {
     Work(crate::domain_computation::primary_graph::application_contribution::WorthQueryAdvancementDenial),
     Read(std::sync::Arc<HandlerExecutionDenial>),
 }
+impl InputCaptureStop {
+    fn read(cause: impl std::error::Error + Send + Sync + 'static) -> Self {
+        Self::Read(std::sync::Arc::new(HandlerExecutionDenial::new(cause)))
+    }
+}
 impl std::fmt::Display for InputCaptureStop {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Resource(cause) => write!(f, "producer input preparation: Resource({cause:?})"),
-            Self::Work(cause) => write!(f, "producer input preparation: Work({cause:?})"),
-            _ => write!(f, "producer input preparation: {self:?}"),
-        }
+        let reason = match self {
+            Self::Resource(_) => "the request's resources do not admit this capture",
+            Self::Interrupted(HandlerInterruption::Cancelled) => "the request was cancelled",
+            Self::Interrupted(HandlerInterruption::DeadlineExceeded) => {
+                "the request's deadline passed"
+            }
+            Self::ForeignPort => "this capture does not declare that parent port",
+            Self::Finished => "this capture is already finished",
+            Self::ForeignCapture => "the returned capture was finished by another call",
+            Self::Work(_) => "the request refused this capture's work",
+            Self::Read(_) => "a captured read was refused",
+        };
+        write!(f, "producer input preparation: {reason}")
     }
 }
 impl std::error::Error for InputCaptureStop {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
+            Self::Resource(cause) => Some(cause),
+            Self::Work(cause) => Some(cause),
             Self::Read(cause) => Some(cause.as_ref()),
             _ => None,
         }
@@ -99,7 +117,7 @@ where
             affinity,
             parents: Some(Vec::new()),
             storage: None,
-            stopped: std::cell::RefCell::new(None),
+            stopped: RetainedStop::default(),
             context_use: std::cell::Cell::new(Default::default()),
             marker: PhantomData,
         }
@@ -210,8 +228,8 @@ where
         data: Data,
     ) -> Result<WorthQueryCapturedProducerInputs<S, C, Data>, HandlerExecutionDenial> {
         self.charge(1)?;
-        if let Some(stop) = self.stopped.borrow().as_ref() {
-            return Err(HandlerExecutionDenial::new(stop.clone()));
+        if let Some(stop) = self.stopped.first() {
+            return Err(HandlerExecutionDenial::new(stop));
         }
         let bytes = (std::mem::size_of::<WorthQueryCapturedProducerInputs<S, C, Data>>() as u64)
             .checked_add(data.additional_charged_bytes())
@@ -239,8 +257,7 @@ where
     }
 
     fn stop(&self, cause: InputCaptureStop) -> HandlerExecutionDenial {
-        let first = self.stopped.borrow_mut().get_or_insert(cause).clone();
-        HandlerExecutionDenial::new(first)
+        HandlerExecutionDenial::new(self.stopped.keep(cause))
     }
 
     /// The invocation owner checks the loan after the supplier returns, including
@@ -250,7 +267,7 @@ where
         result: HandlerResult<WorthQueryCapturedProducerInputs<S, C, Data>, Denial>,
     ) -> HandlerResult<WorthQueryCapturedProducerInputs<S, C, Data>, Denial> {
         let _ = self.checkpoint();
-        if let Some(stop) = self.stopped.into_inner() {
+        if let Some(stop) = self.stopped.first() {
             return match stop {
                 InputCaptureStop::Interrupted(HandlerInterruption::Cancelled) => {
                     HandlerResult::Cancelled
@@ -275,10 +292,6 @@ where
         &self,
         result: Result<T, E>,
     ) -> Result<T, HandlerExecutionDenial> {
-        result.map_err(|cause| {
-            self.stop(InputCaptureStop::Read(std::sync::Arc::new(
-                HandlerExecutionDenial::new(cause),
-            )))
-        })
+        result.map_err(|cause| self.stop(InputCaptureStop::read(cause)))
     }
 }
