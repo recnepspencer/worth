@@ -1,16 +1,13 @@
 //! Store content stages under its field's write grant; the returned typed
 //! reference is the value the row, edit or one-of case then writes.
 use super::super::{CandidateEntity, ContentAttachment, FragmentDenial, View, Writing};
-use crate::domain_computation::primary_graph::value_decode::ValueDecodeSession;
-use crate::domain_computation::primary_graph::WorthQueryValueDecodeDenial;
-use std::sync::Arc;
+use crate::domain_computation::primary_graph::content::staging::format_binding;
 use worth_query_declaration::facade::application_schema::fragment::{
     Aspect, Entity, Fragment, In, RecordSelection,
 };
 use worth_query_declaration::facade::application_schema::{
     ApplicationContentBinding, ApplicationContentFieldRef, ApplicationContentReferenceBinding,
 };
-use worth_query_installation::facade::WorthQueryInstalledApplicationValueBinding as Installed;
 
 impl<F: Fragment> View<'_, F, Writing<'_>> {
     /// Stages `value` in the field's installed content format and returns the
@@ -42,6 +39,11 @@ impl<F: Fragment> View<'_, F, Writing<'_>> {
                 entity: E::NAME,
                 member: S::Aspect::NAME,
             })?;
+        if target.erased.created_effect.is_none() && !field.writable() {
+            return Err(FragmentDenial::ReadOnly {
+                path: field.path().to_owned(),
+            });
+        }
         let scope = self
             .access
             .content
@@ -57,13 +59,4 @@ impl<F: Fragment> View<'_, F, Writing<'_>> {
         )?;
         Ok(S::Binding::from_reference(reference))
     }
-}
-
-fn format_binding<C: ApplicationContentBinding>(
-    session: &ValueDecodeSession<'_>,
-    entity: &str,
-    aspect: &str,
-    field: &str,
-) -> Result<Arc<Installed>, WorthQueryValueDecodeDenial> {
-    session.content_binding::<C>(entity, aspect, field)
 }

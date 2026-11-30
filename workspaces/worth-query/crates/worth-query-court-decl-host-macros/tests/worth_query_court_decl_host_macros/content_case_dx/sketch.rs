@@ -64,6 +64,7 @@ pub struct SolveSketch {
     #[worth_query(scope = SketchRow::COL.id)]
     pub sketch: u64,
     pub solve: SolveInput,
+    pub clear_first: bool,
 }
 
 /// The same replacement over an operation that may write and clear every
@@ -200,7 +201,7 @@ impl OperationHandler<SketchSchema, CreateSketchBinding> for SketchHandler {
 }
 
 macro_rules! solve_handler {
-    ($action:ty, $binding:ty) => {
+    ($action:ty, $binding:ty, $clear_first:expr) => {
         impl OperationHandler<SketchSchema, $binding> for SketchHandler {
             fn decide(
                 &self,
@@ -217,13 +218,21 @@ macro_rules! solve_handler {
             ) -> Result<(), Failure> {
                 let mut view = writer.fragment(Records).map_err(execution)?;
                 let sketch = view.target(&decision).map_err(execution)?;
+                if ($clear_first)(input) {
+                    write_solve(&mut view, &sketch, &SolveInput::Unsolved)?;
+                }
                 write_solve(&mut view, &sketch, &input.solve)
             }
         }
     };
 }
-solve_handler!(SolveSketch, SolveSketchBinding);
-solve_handler!(SolveWithoutCertificate, UncertifiedBinding);
+solve_handler!(SolveSketch, SolveSketchBinding, |input: &SolveSketch| input
+    .clear_first);
+solve_handler!(
+    SolveWithoutCertificate,
+    UncertifiedBinding,
+    |_: &SolveWithoutCertificate| false
+);
 
 impl OperationHandler<SketchSchema, InspectSketchBinding> for SketchHandler {
     fn decide(

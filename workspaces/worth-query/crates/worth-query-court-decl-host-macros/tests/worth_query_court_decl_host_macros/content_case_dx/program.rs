@@ -10,6 +10,8 @@ use worth_query_host::facade::{
 };
 use worth_query_host::Home;
 
+use super::read_content_court::*;
+use super::read_only_content_court::*;
 use super::schema::*;
 use super::sketch::*;
 
@@ -30,6 +32,8 @@ worth_query_application_program! {
         action solve(SolveSketchBinding, SketchSolved, SketchHandler) as SolveAction {};
         action uncertified(UncertifiedBinding, SketchUncertified, SketchHandler) as UncertifiedAction {};
         action inspect(InspectSketchBinding, SketchInspected, SketchHandler) as InspectAction {};
+        action inspect_without_outline(InspectWithoutOutlineBinding, SketchInspectedWithoutOutline, SketchHandler) as InspectWithoutOutlineAction {};
+        action edit_solve(EditSolveBinding, SketchSolveEdited, SketchHandler) as EditSolveAction {};
     }
 }
 
@@ -83,7 +87,14 @@ fn config(
     clock: &WorthQueryAdmissionClock,
 ) -> WorthQueryHomeConfig<'static, SketchSchema, SketchProgram> {
     let build = ApplicationBuildIdentity::parse("c0c0c0c0-0e0f-4e0f-8e0f-0e0f0e0f0e0f").unwrap();
-    let runtime = SketchRuntime::new(SketchHandler, SketchHandler, SketchHandler, SketchHandler);
+    let runtime = SketchRuntime::new(
+        SketchHandler,
+        SketchHandler,
+        SketchHandler,
+        SketchHandler,
+        SketchHandler,
+        SketchHandler,
+    );
     WorthQueryHomeConfig::new(build, (runtime,))
         .with_clock(clock.clone())
         .with_initial_state(|_, graph, installed| seed(graph, installed))

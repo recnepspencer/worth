@@ -118,7 +118,9 @@ impl EffectCore<'_> {
         }
         if self
             .field_write_positions
-            .aspect_removed(self.effects, id, aspect)
+            .aspect_removals(self.effects, id, aspect)
+            .next()
+            .is_some()
         {
             return Some(false);
         }

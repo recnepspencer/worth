@@ -151,6 +151,7 @@ pub struct SketchRow {
 #[derive(WorthQueryRecord)]
 #[worth_query(bindings = Codecs, aspect = ProfileFacts, fragment = Records, entity = Sketch)]
 pub struct ProfileRow {
+    #[worth_query(read_only)]
     pub outline: ContentRefId,
 }
 

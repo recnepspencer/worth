@@ -4,6 +4,8 @@
 mod authority_court;
 mod created_content_court;
 mod program;
+mod read_content_court;
+mod read_only_content_court;
 mod schema;
 mod sketch;
 mod solve_case_court;
@@ -111,15 +113,21 @@ impl Sketches {
 }
 
 /// The write the installed operation access refused.
-fn refused_write(denial: &RunDenial) -> &WorthQueryApplicationAttemptDenial {
+fn refused_fragment(denial: &RunDenial) -> &FragmentDenial {
     let WorthQuerySessionRunDenial::Request(Request::Handler(
         MutationHandlerExecutionDenial::Handler(cause),
     )) = denial
     else {
         panic!("a handler refusal: {denial:?}");
     };
-    match std::error::Error::source(cause).and_then(|cause| cause.downcast_ref()) {
-        Some(FragmentDenial::Write(refusal)) => refusal,
+    std::error::Error::source(cause)
+        .and_then(|cause| cause.downcast_ref())
+        .unwrap_or_else(|| panic!("a fragment refusal: {denial:?}"))
+}
+
+fn refused_write(denial: &RunDenial) -> &WorthQueryApplicationAttemptDenial {
+    match refused_fragment(denial) {
+        FragmentDenial::Write(refusal) => refusal,
         _ => panic!("a refused write: {denial:?}"),
     }
 }

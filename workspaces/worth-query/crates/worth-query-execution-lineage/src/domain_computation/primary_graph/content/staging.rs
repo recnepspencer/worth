@@ -2,7 +2,9 @@
 use super::super::WorthQueryValueDecodeDenial as Stop;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{CanonicalDigestId, ContentRefId};
-use worth_query_declaration::facade::application_schema::ApplicationContentBindingRecipe;
+use worth_query_declaration::facade::application_schema::{
+    ApplicationContentBinding, ApplicationContentBindingRecipe,
+};
 use worth_relational::facade::{
     branch::AdmittedRelationalBranchBasis, content::RelationalContentAttachments,
 };
@@ -50,6 +52,15 @@ use worth_query_installation::facade::{
 
 pub type AcquireBinding =
     fn(&ValueDecodeSession<'_>, &str, &str, &str) -> Result<Arc<Installed>, Stop>;
+
+pub fn format_binding<C: ApplicationContentBinding>(
+    session: &ValueDecodeSession<'_>,
+    entity: &str,
+    aspect: &str,
+    field: &str,
+) -> Result<Arc<Installed>, Stop> {
+    session.content_binding::<C>(entity, aspect, field)
+}
 
 pub struct ContentStaging<'borrow, 'run, 'host> {
     pub basis: &'borrow AdmittedRelationalBranchBasis,

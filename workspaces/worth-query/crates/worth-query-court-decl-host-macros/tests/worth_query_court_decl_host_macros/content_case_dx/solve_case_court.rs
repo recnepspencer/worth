@@ -14,8 +14,43 @@ fn constrained(degrees_of_freedom: u64, certificate: &[u8]) -> SolveInput {
 fn solve(sketches: &Sketches, solve: SolveInput) {
     sketches
         .session()
-        .run(SolveSketch { sketch: 3, solve })
+        .run(SolveSketch {
+            sketch: 3,
+            solve,
+            clear_first: false,
+        })
         .unwrap_or_else(|denial| panic!("writes_one_of admits every case: {denial:?}"));
+}
+
+#[test]
+fn attaching_after_a_pending_case_clear_publishes_the_replacement_in_the_same_candidate() {
+    let sketches = Sketches::open(Store::Memory, "same-candidate");
+    sketches.create(3, b"outline", constrained(2, b"certificate-a"));
+    assert_eq!(
+        sketches.content(3).certificate.as_deref(),
+        Some(&b"certificate-a"[..])
+    );
+
+    sketches
+        .session()
+        .run(SolveSketch {
+            sketch: 3,
+            solve: constrained(1, b"certificate-b"),
+            clear_first: true,
+        })
+        .expect("one candidate clears the case and then attaches and writes its replacement");
+
+    assert_eq!(
+        sketches.content(3).certificate.as_deref(),
+        Some(&b"certificate-b"[..])
+    );
+    assert!(matches!(
+        sketches.view(3).solve,
+        Solve::Constrained {
+            degrees_of_freedom: 1,
+            ..
+        }
+    ));
 }
 
 #[test]

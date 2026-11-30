@@ -90,9 +90,10 @@ impl AuthoringUndo {
             }
         }
         builder.field_write_positions.discard_suffix(self.prefix);
-        builder
-            .case_transitions
-            .retain(|_, slots| slots.iter().all(|slot| *slot < self.prefix));
+        builder.case_transitions.retain(|_, groups| {
+            groups.retain(|_, slots| slots.iter().all(|slot| *slot < self.prefix));
+            !groups.is_empty()
+        });
         builder.savepoints.creation_grants.split_off(&self.prefix);
         for (slot, original) in self.original {
             builder.effects[slot] = original;
