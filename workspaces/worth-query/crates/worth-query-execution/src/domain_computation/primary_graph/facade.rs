@@ -83,6 +83,7 @@ pub use super::application_contribution::{
     WorthQueryComputationPartitionMembers, WorthQueryComputationPartitionPlan,
     WorthQueryComputationPartitionStop, WorthQueryComputationPartitionView,
     WorthQueryComputationReadDenial, WorthQueryComputationReader, WorthQueryConditionalFeature,
+    WorthQueryFeatureReadiness, WorthQueryProducerReadiness,
     WorthQueryConfiguredApplicationContributions, WorthQueryDecisionContextDependencies,
     WorthQueryDerivedRelationCountOwner, WorthQueryDeterministicReducer,
     WorthQueryReductionCourtSchedule, WorthQueryFeatureConfiguration,
@@ -144,7 +145,7 @@ pub use super::application_program::{
     WorthQueryRequiredOutputSourcePreparationFailure,
 };
 pub use super::application_query::{
-    compute_admitted_request_binding_digest, compute_resume_anchor_proof,
+    compute_admitted_request_binding_digest, compute_resume_anchor_proof, one_of_heap_bytes,
     query_read_kernel_entries_by_root_on_this_thread_for_test,
     query_read_kernel_entries_on_this_thread_for_test, KnownProjectedHeapBytes,
     WholeResultLiveStageForTest, WorthQueryAdmittedApplicationHistoryCapture,

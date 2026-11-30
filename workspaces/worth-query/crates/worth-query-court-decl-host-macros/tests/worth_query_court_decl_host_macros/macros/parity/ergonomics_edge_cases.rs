@@ -100,7 +100,7 @@ fn uppercase_and_disambiguated_record_fields_compile_without_selector_collision(
     #[worth_query(entity, aspects(MetricFacts))]
     pub struct Metric;
     #[derive(WorthQueryRecord)]
-    #[worth_query(bindings = NativeScalars, aspect = MetricFacts, fragment = UpperFrag, entity = Metric)]
+    #[worth_query(bindings = NativeScalars, aspect = MetricFacts, fragment = UpperFrag, entity = Metric, legacy_aliases)]
     #[allow(non_snake_case)]
     pub struct MetricRow {
         #[worth_query(equality, read_only)]

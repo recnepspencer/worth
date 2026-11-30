@@ -61,14 +61,14 @@ pub struct Counter;
 pub struct MappingOwner;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
+#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner, legacy_aliases)]
 pub struct OwnerRow {
     #[worth_query(equality, read_only)]
     pub owner_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -77,7 +77,7 @@ pub struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = CounterFacts, fragment = Records, entity = Counter)]
+#[worth_query(bindings = Codecs, aspect = CounterFacts, fragment = Records, entity = Counter, legacy_aliases)]
 pub struct CounterRow {
     #[worth_query(column = "CounterCounterId", equality, unique, read_only)]
     pub counter_id: u64,

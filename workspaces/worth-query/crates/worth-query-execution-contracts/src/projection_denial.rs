@@ -22,6 +22,8 @@ pub enum WorthQueryApplicationProjectionDenialKind {
     RelationCardinalityMismatch,
     /// A required relation was withheld by governed disclosure.
     RelationOmitted,
+    /// A one-of slot's record has no case where one is required, or several.
+    CorruptOneOf,
     /// Persistent names were not read for this projection: the read lane does
     /// not project names, or the name index refused at the read's basis.
     PersistentNamesUnavailable,
@@ -79,7 +81,7 @@ worth_query_admission::query_denial_report!(WorthQueryApplicationProjectionDenia
         Self::FieldOmitted | Self::RelationOmitted | Self::DomainProjectionRejected => (worth_execution::report::DenialClass::Authorization, Disposition::Reauthorize),
         Self::PersistentNamesUnavailable => (worth_execution::report::DenialClass::Unavailable, Disposition::Final),
         Self::PersistentNameMissing => (worth_execution::report::DenialClass::NotFound, Disposition::Final),
-        Self::FieldNotProjected | Self::FieldContractMismatch | Self::FieldTypeMismatch | Self::RelationNotProjected | Self::RelationContractMismatch | Self::RelationCardinalityMismatch | Self::PersistentNameKindMismatch => (worth_execution::report::DenialClass::Defect, Disposition::Escalate),
+        Self::CorruptOneOf | Self::FieldNotProjected | Self::FieldContractMismatch | Self::FieldTypeMismatch | Self::RelationNotProjected | Self::RelationContractMismatch | Self::RelationCardinalityMismatch | Self::PersistentNameKindMismatch => (worth_execution::report::DenialClass::Defect, Disposition::Escalate),
     };
     worth_query_admission::integration::denial_report::DenialDescription::new(
         describe!(@code "query.result_projection"), class, "Application query result projection was refused.",

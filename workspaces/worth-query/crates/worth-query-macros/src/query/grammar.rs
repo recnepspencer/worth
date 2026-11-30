@@ -89,8 +89,8 @@ pub(super) struct QueryDeclaration {
     pub(super) parameters_binding: Option<Path>,
     pub(super) parameters_fn: Option<Path>,
     pub(super) bindings: Option<Type>,
-    pub(super) query_name: LitStr,
-    pub(super) scope_name: Option<LitStr>,
+    pub(super) query_name: Expr,
+    pub(super) scope_name: Option<Expr>,
     pub(super) limits: Expr,
     pub(super) validate: Option<Path>,
     pub(super) scope: QueryScope,
@@ -146,8 +146,8 @@ struct StructKeys {
     parameters: Once<Path>,
     parameters_fn: Once<Path>,
     bindings: Once<Type>,
-    name: Once<LitStr>,
-    scope_name: Once<LitStr>,
+    name: Once<Expr>,
+    scope_name: Once<Expr>,
     principal_scope: Once<FieldSelector>,
     scope: Once<FieldSelector>,
     scope_value: Once<Path>,
@@ -220,7 +220,8 @@ impl QueryDeclaration {
             }
         };
         let query_name = keys.name.optional().unwrap_or_else(|| {
-            LitStr::new(&snake_case(&input.ident.to_string()), input.ident.span())
+            let name = LitStr::new(&snake_case(&input.ident.to_string()), input.ident.span());
+            syn::parse_quote!(#name)
         });
         Ok(Self {
             schema,

@@ -108,6 +108,27 @@ impl<S, O, I, Scope> WritePort for Builder<S, O, I, Scope> {
     ) -> Result<(), FragmentDenial> {
         self.native_effects().link_fragment(from, relation, to)
     }
+
+    fn unlink(
+        &mut self,
+        from: &ErasedCandidate,
+        relation: &RelationDefinition,
+        to: &ErasedCandidate,
+    ) -> Result<(), FragmentDenial> {
+        self.native_effects().unlink_fragment(from, relation, to)
+    }
+
+    fn delete(&mut self, target: &ErasedCandidate, entity: &str) -> Result<(), FragmentDenial> {
+        self.native_effects().delete_fragment(target, entity)
+    }
+
+    fn remove_aspect(
+        &mut self,
+        target: &ErasedCandidate,
+        aspect: &AspectDefinition,
+    ) -> Result<(), FragmentDenial> {
+        self.native_effects().remove_aspect_fragment(target, aspect)
+    }
 }
 
 fn erase<S, E>(target: &EffectEntity<S, E>) -> ErasedCandidate {

@@ -21,7 +21,7 @@
 ///         identity: MappingFacts::external_identity(),
 ///         status: MappingFacts::mapping_status(),
 ///         target: MappingOwner,
-///         principal: OwnerId = OwnerFacts::owner_id(),
+///         principal: OwnerRow::COL.owner_id,
 ///     }
 ///     context pub DesktopContext {
 ///         idempotency: u64 = worth_query_identity!(DAYMARK, idempotency),
@@ -30,9 +30,51 @@
 /// }
 /// ```
 ///
-/// `principal` names the identity field's selection type and value.
+/// `principal` is the identity column. A label may precede it, as in
+/// `principal: OwnerId = OwnerRow::COL.owner_id`; the column alone decides the
+/// selection. Any other selection value states its type: `principal: Type = value`.
 #[macro_export]
 macro_rules! worth_query_principal_binding {
+    (
+        $vis:vis $Binding:ident in $Schema:ty, mapping $Mapping:ty => $Principal:ty {
+            identity: $identity:expr,
+            status: $status:expr,
+            target: $Target:ty,
+            principal: $label:ident = $Row:ident :: COL . $column:ident $(,)?
+        }
+        $($context:tt)*
+    ) => {
+        $crate::worth_query_principal_binding! {
+            $vis $Binding in $Schema, mapping $Mapping => $Principal {
+                identity: $identity,
+                status: $status,
+                target: $Target,
+                principal: $Row::COL.$column,
+            }
+            $($context)*
+        }
+    };
+    (
+        $vis:vis $Binding:ident in $Schema:ty, mapping $Mapping:ty => $Principal:ty {
+            identity: $identity:expr,
+            status: $status:expr,
+            target: $Target:ty,
+            principal: $Row:ident :: COL . $column:ident $(,)?
+        }
+        $($context:tt)*
+    ) => {
+        $crate::worth_query_principal_binding! {
+            $vis $Binding in $Schema, mapping $Mapping => $Principal {
+                identity: $identity,
+                status: $status,
+                target: $Target,
+                principal: <$Row as $crate::facade::application_schema::fragment::RecordColumnMember<
+                    { $crate::facade::application_schema::fragment::column_member(stringify!($column)) },
+                >>::Selector = $Row::COL.$column,
+            }
+            $($context)*
+        }
+    };
     (
         $vis:vis $Binding:ident in $Schema:ty, mapping $Mapping:ty => $Principal:ty {
             identity: $identity:expr,

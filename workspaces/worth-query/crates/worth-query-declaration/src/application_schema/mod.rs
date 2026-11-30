@@ -57,10 +57,11 @@ pub use derived_relation::{
     application_derived_relation_physical_sources, application_derived_relation_source_closure,
     ApplicationDerivedRelation, ApplicationDerivedRelationDefinitionDenial,
     ApplicationDerivedRelationExpression, ApplicationDerivedRelationNode,
-    ApplicationDerivedRelationOperand, ApplicationDerivedRelationRef,
-    ApplicationDerivedRelationSource, ApplicationDerivedRelationSourceClosure,
-    ApplicationDerivedRelationSourceKind, ApplicationRuleReadableCollectionAssociation,
-    ErasedApplicationDerivedRelationDefinition, WorthQueryPortableDerivedRelationParts,
+    ApplicationDerivedRelationOperand, ApplicationDerivedRelationRecipe,
+    ApplicationDerivedRelationRef, ApplicationDerivedRelationSource,
+    ApplicationDerivedRelationSourceClosure, ApplicationDerivedRelationSourceKind,
+    ApplicationRuleReadableCollectionAssociation, ErasedApplicationDerivedRelationDefinition,
+    WorthQueryPortableDerivedRelationParts,
 };
 mod effect_authoring;
 mod effect_binding;

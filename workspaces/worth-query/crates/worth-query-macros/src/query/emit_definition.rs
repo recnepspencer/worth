@@ -5,7 +5,7 @@ use super::defaults::{basis_expr, cardinality_expr, disclosure_expr, lanes_expr}
 use super::emit_predicates::{emit_filter_block, emit_related_predicate, partition_predicates};
 use super::grammar::QueryDeclaration;
 use super::hygiene::HygienicNames;
-use super::predicates::{LiveMode, OrderDirection, PredicateRhs, TraversalDirection};
+use super::predicates::{LiveMode, OrderDirection, PredicateRhs, RootPathStep, TraversalDirection};
 use crate::facade_paths::{declaration, fragment};
 use crate::grammar::Header;
 use proc_macro2::TokenStream;
@@ -107,12 +107,14 @@ pub(super) fn definition_builder(
         .map(|path| {
             let hops = path.hops.iter().map(|hop| {
                 let rel = &hop.relation;
-                match (hop.direction, hop.closure) {
-                    (TraversalDirection::Forward, false) => quote!(.forward(<#rel>::reference())),
-                    (TraversalDirection::Reverse, false) => quote!(.reverse(<#rel>::reference())),
-                    (TraversalDirection::Forward, true) => quote!(.forward_closure(<#rel>::reference())),
-                    (TraversalDirection::Reverse, true) => quote!(.reverse_closure(<#rel>::reference())),
-                }
+                let method = match hop.step {
+                    RootPathStep::OneHop(TraversalDirection::Forward) => quote!(forward),
+                    RootPathStep::OneHop(TraversalDirection::Reverse) => quote!(reverse),
+                    RootPathStep::Closure(TraversalDirection::Forward) => quote!(forward_closure),
+                    RootPathStep::Closure(TraversalDirection::Reverse) => quote!(reverse_closure),
+                    RootPathStep::Derived => quote!(forward_derived),
+                };
+                quote!(.#method(<#rel>::reference()))
             });
             quote_spanned! {path.span=>
                 .root_path(

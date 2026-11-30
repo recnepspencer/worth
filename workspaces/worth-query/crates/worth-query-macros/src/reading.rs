@@ -3,7 +3,7 @@ use crate::facade_paths::{declaration, host};
 use crate::grammar::{type_list, unknown_key, value, visit_keys, Header, Once};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use syn::{DeriveInput, LitInt, LitStr, Type};
+use syn::{DeriveInput, Expr, LitInt, Type};
 
 const DERIVE: &str = "WorthQueryReading";
 const KEYS: &[&str] = &[
@@ -19,7 +19,7 @@ const KEYS: &[&str] = &[
 
 pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let mut schema = Once::<Type>::new("schema");
-    let mut identity = Once::<LitStr>::new("identity");
+    let mut identity = Once::<Expr>::new("identity");
     let mut scope = Once::<Type>::new("scope");
     let mut operation = Once::<Type>::new("operation");
     let mut version = Once::<LitInt>::new("version");

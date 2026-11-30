@@ -167,10 +167,11 @@ pub use one_shot::{
     WorthQueryApplicationOneShotResult,
 };
 pub use projection::{
-    KnownProjectedHeapBytes, WorthQueryApplicationDisclosed, WorthQueryApplicationOmission,
-    WorthQueryApplicationProjection, WorthQueryApplicationProjectionDenial,
-    WorthQueryApplicationProjectionDenialKind, WorthQueryApplicationProjectionRow,
-    WorthQueryApplicationProjectionRows, WorthQueryPrerequisiteSelection,
+    one_of_heap_bytes, KnownProjectedHeapBytes, WorthQueryApplicationDisclosed,
+    WorthQueryApplicationOmission, WorthQueryApplicationProjection,
+    WorthQueryApplicationProjectionDenial, WorthQueryApplicationProjectionDenialKind,
+    WorthQueryApplicationProjectionRow, WorthQueryApplicationProjectionRows,
+    WorthQueryPrerequisiteSelection,
 };
 pub use readiness::WorthQueryPrimaryGraphApplicationReadinessSnapshot;
 pub use resource_lifecycle::{

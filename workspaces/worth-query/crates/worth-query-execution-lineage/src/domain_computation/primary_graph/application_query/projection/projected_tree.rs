@@ -110,6 +110,15 @@ impl WorthQueryApplicationProjectionNode {
             .find(|field| field.slot_type.as_ref() == slot_type)
     }
 
+    pub fn fields_under<'a>(
+        &'a self,
+        prefix: &'a str,
+    ) -> impl Iterator<Item = &'a WorthQueryApplicationProjectedField> + 'a {
+        self.fields
+            .iter()
+            .filter(move |field| field.slot_type.starts_with(prefix))
+    }
+
     pub fn relation(&self, slot_type: &str) -> Option<&WorthQueryApplicationProjectedRelation> {
         self.relations
             .iter()

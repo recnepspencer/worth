@@ -122,4 +122,10 @@ impl<S: ApplicationSchema, O> AdmittedReadPort for Reader<'_, '_, S, O> {
         )
         .map_err(|cause| FragmentDenial::Read(HandlerExecutionDenial::new(cause)))
     }
+
+    fn observe(&mut self, target: &ErasedObserved, entity: &str) -> Result<(), FragmentDenial> {
+        self.native_decision()
+            .observe_entity(target.identity.native_identity(), entity)
+            .map_err(|cause| FragmentDenial::Read(HandlerExecutionDenial::new(cause)))
+    }
 }

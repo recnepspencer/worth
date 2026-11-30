@@ -51,6 +51,9 @@ fn collect_used_idents(
             SlotKind::Field { selection, .. } => {
                 collect_stream_idents(selection.to_token_stream(), &mut used);
             }
+            SlotKind::OneOf(one_of) => {
+                collect_stream_idents(one_of.group.to_token_stream(), &mut used);
+            }
             SlotKind::Relation(tr) => {
                 collect_stream_idents(tr.relation.to_token_stream(), &mut used);
                 collect_stream_idents(tr.child.to_token_stream(), &mut used);

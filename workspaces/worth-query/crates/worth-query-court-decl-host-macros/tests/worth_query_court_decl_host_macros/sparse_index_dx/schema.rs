@@ -74,14 +74,14 @@ pub struct MappingOwner;
 pub struct InboxTasks;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
+#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner, legacy_aliases)]
 pub struct OwnerRow {
     #[worth_query(equality, read_only)]
     pub owner_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -90,7 +90,7 @@ pub struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = InboxFacts, fragment = Records, entity = Inbox)]
+#[worth_query(bindings = Codecs, aspect = InboxFacts, fragment = Records, entity = Inbox, legacy_aliases)]
 pub struct InboxRow {
     #[worth_query(equality, unique, read_only)]
     pub inbox_id: String,
@@ -98,7 +98,7 @@ pub struct InboxRow {
 
 /// Title and focus block are plain `Option<T>` fields: no sentinel values.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Records, entity = Task)]
+#[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Records, entity = Task, legacy_aliases)]
 pub struct TaskRow {
     #[worth_query(equality, unique, read_only)]
     pub task_id: u64,

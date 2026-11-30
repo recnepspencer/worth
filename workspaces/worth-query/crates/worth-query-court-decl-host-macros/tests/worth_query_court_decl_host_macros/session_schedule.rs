@@ -81,13 +81,13 @@ struct Rule;
 #[worth_query(to = Rule, from = Rule, reference(Schema, Records))]
 struct Rules;
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = RuleIdentity, fragment = Records, entity = Rule)]
+#[worth_query(bindings = Codecs, aspect = RuleIdentity, fragment = Records, entity = Rule, legacy_aliases)]
 struct RuleIdentityRecord {
     #[worth_query(equality, unique, read_only)]
     id: String,
 }
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = RuleFacts, fragment = Records, entity = Rule)]
+#[worth_query(bindings = Codecs, aspect = RuleFacts, fragment = Records, entity = Rule, legacy_aliases)]
 struct RuleRecord {
     revision: u64,
     due: u64,
@@ -103,7 +103,7 @@ struct Mapping;
 #[worth_query(to = Rule, from = Mapping, reference(Schema, Records))]
 struct MapsTo;
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
 struct MappingRecord {
     #[worth_query(equality)]
     identity: WorthQueryExternalPrincipalIdentity,

@@ -3,7 +3,7 @@ use crate::facade_paths::host;
 use crate::grammar::{unknown_key, value, visit_keys, Header, Once};
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{DeriveInput, Expr, LitStr, Type};
+use syn::{DeriveInput, Expr, Type};
 
 const DERIVE: &str = "WorthQueryProducer";
 const KEYS: &[&str] = &[
@@ -16,18 +16,22 @@ const KEYS: &[&str] = &[
     "applicability",
     "invariants",
     "reuse",
+    "ownership",
+    "predecessor_reads",
 ];
 
 pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let mut schema = Once::<Type>::new("schema");
-    let mut identity = Once::<LitStr>::new("identity");
+    let mut identity = Once::<Expr>::new("identity");
     let mut operation = Once::<Type>::new("operation");
     let mut family = Once::<Type>::new("family");
     let mut provider = Once::<Type>::new("provider");
     let mut role = Once::<Type>::new("role");
     let mut applicability = Once::<Expr>::new("applicability");
     let mut invariants = Once::<Expr>::new("invariants");
-    let mut reuse = Once::<LitStr>::new("reuse");
+    let mut reuse = Once::<Expr>::new("reuse");
+    let mut ownership = Once::<Expr>::new("ownership");
+    let mut predecessor_reads = Once::<Expr>::new("predecessor_reads");
     visit_keys(&input.attrs, |key, meta| match key {
         "schema" => schema.set(meta, value(meta)?),
         "identity" => identity.set(meta, value(meta)?),
@@ -38,6 +42,8 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         "applicability" => applicability.set(meta, value(meta)?),
         "invariants" => invariants.set(meta, value(meta)?),
         "reuse" => reuse.set(meta, value(meta)?),
+        "ownership" => ownership.set(meta, value(meta)?),
+        "predecessor_reads" => predecessor_reads.set(meta, value(meta)?),
         _ => Err(unknown_key(meta, DERIVE, KEYS)),
     })?;
     let header = Header::new(input);
@@ -56,8 +62,21 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         .unwrap_or_else(|| syn::parse_quote!(&[]));
     let reuse = reuse.required(span, DERIVE)?;
     let host = host();
+    let contribution = quote!(#host::application_contribution);
+    let ownership = ownership.optional().map(|ownership| {
+        quote! {
+            const OWNERSHIP: #contribution::ProducerPublicationOwnership = #ownership;
+        }
+    });
+    let predecessor_reads = predecessor_reads.optional().map(|reads| {
+        quote! {
+            const PREDECESSOR_READS: ::core::option::Option<
+                #contribution::WorthQueryProducerObservationReadContract<#schema>,
+            > = ::core::option::Option::Some(#reads);
+        }
+    });
     Ok(quote! {
-        impl #parameters #host::application_contribution::WorthQueryApplicationProducerBinding<#schema>
+        impl #parameters #contribution::WorthQueryApplicationProducerBinding<#schema>
             for #name #arguments #constraints
         {
             type Operation = #operation;
@@ -65,11 +84,13 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
             type Provider = #provider;
             type OutputRole = #role;
             const IDENTITY: &'static str = #identity;
-            const APPLICABILITY: &'static [#host::application_contribution::WorthQueryProducerApplicability] =
+            const APPLICABILITY: &'static [#contribution::WorthQueryProducerApplicability] =
                 #applicability;
-            const REQUIRED_INVARIANTS: &'static [#host::application_contribution::WorthQueryProducerInvariantRequirement] =
+            const REQUIRED_INVARIANTS: &'static [#contribution::WorthQueryProducerInvariantRequirement] =
                 #invariants;
             const REUSE_POLICY: &'static str = #reuse;
+            #ownership
+            #predecessor_reads
         }
     })
 }

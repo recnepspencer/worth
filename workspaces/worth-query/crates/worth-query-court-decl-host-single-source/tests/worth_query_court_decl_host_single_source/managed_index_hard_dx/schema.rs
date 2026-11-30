@@ -73,7 +73,7 @@ pub struct MappingTarget;
 pub struct ContainsAsset;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = ShopCodecs, aspect = ExternalIdentity, fragment = ShopFloor, entity = ExternalMapping)]
+#[worth_query(bindings = ShopCodecs, aspect = ExternalIdentity, fragment = ShopFloor, entity = ExternalMapping, legacy_aliases)]
 pub struct ExternalIdentityRow {
     #[worth_query(equality)]
     pub external_id: WorthQueryExternalPrincipalIdentity,
@@ -81,19 +81,19 @@ pub struct ExternalIdentityRow {
     pub status: WorthQueryPrincipalMappingStatus,
 }
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = ShopCodecs, aspect = PrincipalFacts, fragment = ShopFloor, entity = Principal)]
+#[worth_query(bindings = ShopCodecs, aspect = PrincipalFacts, fragment = ShopFloor, entity = Principal, legacy_aliases)]
 pub struct PrincipalFactsRow {
     #[worth_query(equality, read_only)]
     pub principal_id: u64,
 }
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = ShopCodecs, aspect = FloorFacts, fragment = ShopFloor, entity = Floor)]
+#[worth_query(bindings = ShopCodecs, aspect = FloorFacts, fragment = ShopFloor, entity = Floor, legacy_aliases)]
 pub struct FloorFactsRow {
     #[worth_query(column = "FloorId", equality, read_only)]
     pub floor_id: String,
 }
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = ShopCodecs, aspect = AssetFacts, fragment = ShopFloor, entity = Asset)]
+#[worth_query(bindings = ShopCodecs, aspect = AssetFacts, fragment = ShopFloor, entity = Asset, legacy_aliases)]
 pub struct AssetFactsRow {
     #[worth_query(equality)]
     pub asset_key: u64,

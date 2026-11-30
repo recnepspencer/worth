@@ -92,14 +92,14 @@ pub struct TicketEntries;
 pub struct MappingOwner;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
+#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner, legacy_aliases)]
 pub struct OwnerRow {
     #[worth_query(equality, read_only)]
     pub owner_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -109,7 +109,7 @@ pub struct MappingRow {
 
 /// `noted_at` is written only by the noting handler from `admitted_at()`.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = DeskFacts, fragment = Records, entity = Desk)]
+#[worth_query(bindings = Codecs, aspect = DeskFacts, fragment = Records, entity = Desk, legacy_aliases)]
 pub struct DeskRow {
     #[worth_query(equality, unique, read_only)]
     pub desk_id: u64,
@@ -119,7 +119,7 @@ pub struct DeskRow {
 /// `created_at` is read-only: only the birth body initializes it, from
 /// trusted admission time. No caller input carries it.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = TicketFacts, fragment = Records, entity = Ticket)]
+#[worth_query(bindings = Codecs, aspect = TicketFacts, fragment = Records, entity = Ticket, legacy_aliases)]
 pub struct TicketRow {
     #[worth_query(equality, unique, read_only)]
     pub ticket_id: u64,
@@ -129,7 +129,7 @@ pub struct TicketRow {
 
 /// `opened_at` is initialized by the child site from trusted admission time.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = EntryFacts, fragment = Records, entity = Entry)]
+#[worth_query(bindings = Codecs, aspect = EntryFacts, fragment = Records, entity = Entry, legacy_aliases)]
 pub struct EntryRow {
     #[worth_query(equality, unique, read_only)]
     pub entry_id: u64,

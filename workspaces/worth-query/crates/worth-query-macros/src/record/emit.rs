@@ -1,4 +1,4 @@
-//! The aspect marker, its `Record` shape and its column selection aliases,
+//! The aspect marker, its `Record` shape and its column selectors,
 //! written as the `field(..).and(..).build(..)` chain a hand-written record uses.
 use super::grammar::RecordDeclaration;
 use crate::{facade_paths::fragment, grammar::Header};
@@ -31,6 +31,14 @@ pub(super) fn record(input: &DeriveInput, record: &RecordDeclaration) -> TokenSt
         .collect();
     let shape = super::shape::shape(&row_type, &row_binder, &record.columns);
     let fields = super::shape::constructor_fields(&binders);
+    let declared = record.selections.as_ref().map(|(fragment, entity)| {
+        quote! {
+            impl #parameters #frag::DeclaredAspect for #aspect #arguments #constraints {
+                type Fragment = #fragment;
+                type Entity = #entity;
+            }
+        }
+    });
     let legacy = selections(input, record);
     let columns = super::selectors::columns(&header, record);
     let aspect_marker = if header.generics.params.is_empty() {
@@ -65,17 +73,18 @@ pub(super) fn record(input: &DeriveInput, record: &RecordDeclaration) -> TokenSt
                 })
             }
         }
+        #declared
         #legacy
         #columns
     }
 }
 
-/// One alias per column, plus zero-string typed selectors on both the row
+/// The opted-in aliases: one per column, plus zero-string typed selectors on both the row
 /// (`Row::select_<field>()`, `Row::<FIELD>`) and its aspect marker
 /// (`Aspect::<field>()`, and `Aspect::<FIELD>` when distinct from field names).
 /// An application uses only some of them, so unused items never warn.
 fn selections(input: &DeriveInput, record: &RecordDeclaration) -> TokenStream {
-    if record.columns_only {
+    if !record.legacy_aliases {
         return TokenStream::new();
     }
     let Some((fragment_type, entity)) = &record.selections else {

@@ -15,8 +15,12 @@ mod access_fragment_dx;
 mod admission_time_dx;
 #[path = "worth_query_court_decl_host_macros/body_admission_time_dx/mod.rs"]
 mod body_admission_time_dx;
+#[path = "worth_query_court_decl_host_macros/coupled_feature_dx/mod.rs"]
+mod coupled_feature_dx;
 #[path = "worth_query_court_decl_host_macros/domain_refusal_dx/mod.rs"]
 mod domain_refusal_dx;
+#[path = "worth_query_court_decl_host_macros/exclusive_case_dx/mod.rs"]
+mod exclusive_case_dx;
 #[path = "worth_query_court_decl_host_macros/local_calendar_dx.rs"]
 mod local_calendar_dx;
 #[path = "worth_query_court_decl_host_macros/macros/mod.rs"]

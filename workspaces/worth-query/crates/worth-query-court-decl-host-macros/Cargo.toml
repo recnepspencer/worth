@@ -9,9 +9,12 @@ publish = false
 
 [dev-dependencies]
 worth-dst = { path = "../../../../crates/worth-dst" }
+worth-execution = { path = "../../../../crates/worth-execution" }
 worth-foundational = { path = "../../../../crates/worth-foundational" }
 worth-query-decl = { path = "../worth-query-decl" }
+worth-query-execution = { path = "../worth-query-execution" }
 worth-query-host = { path = "../worth-query-host" }
+worth-relational = { path = "../../../../crates/worth-relational" }
 serde.workspace = true
 
 [lints]

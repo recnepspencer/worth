@@ -14,6 +14,7 @@ const STRUCT_KEYS: &[&str] = &[
     "fragment",
     "entity",
     "columns_only",
+    "legacy_aliases",
 ];
 const FIELD_KEYS: &[&str] = &[
     "column",
@@ -28,10 +29,10 @@ pub(super) struct RecordDeclaration {
     pub(super) bindings: Type,
     pub(super) aspect: Ident,
     pub(super) aspect_name: LitStr,
-    /// `(fragment, entity)` when column selection aliases are declared.
+    /// `(fragment, entity)` when column selectors are declared.
     pub(super) selections: Option<(Type, Type)>,
     pub(super) columns: Vec<Column>,
-    pub(super) columns_only: bool,
+    pub(super) legacy_aliases: bool,
     pub(super) skipped: Vec<Ident>,
 }
 
@@ -66,7 +67,7 @@ impl Column {
                 self.column.span(),
                 format!(
                     "column `{}` is not a Rust type name, so its selection alias cannot be \
-                     declared; omit `fragment`/`entity` and write the alias by hand",
+                     declared; omit `legacy_aliases` and select it with `Row::COL`",
                     self.column.value()
                 ),
             )
@@ -94,13 +95,14 @@ impl Column {
 }
 
 impl RecordDeclaration {
-    pub(super) fn parse(input: &DeriveInput, fields: &FieldsNamed) -> syn::Result<Self> {
+    pub(super) fn parse(input: &DeriveInput, fields: Option<&FieldsNamed>) -> syn::Result<Self> {
         let mut bindings = Once::<Type>::new("bindings");
         let mut aspect = Once::<Ident>::new("aspect");
         let mut aspect_name = Once::<LitStr>::new("name");
         let mut fragment = Once::<Type>::new("fragment");
         let mut entity = Once::<Type>::new("entity");
-        let mut columns_only = Once::new("columns_only");
+        let mut columns_only = Once::<bool>::new("columns_only");
+        let mut legacy_aliases = Once::<bool>::new("legacy_aliases");
         visit_keys(&input.attrs, |key, meta| match key {
             "bindings" => bindings.set(meta, value(meta)?),
             "aspect" => aspect.set(meta, value(meta)?),
@@ -108,6 +110,7 @@ impl RecordDeclaration {
             "fragment" => fragment.set(meta, value(meta)?),
             "entity" => entity.set(meta, value(meta)?),
             "columns_only" => columns_only.set(meta, flag(meta)?),
+            "legacy_aliases" => legacy_aliases.set(meta, flag(meta)?),
             _ => Err(unknown_key(meta, DERIVE, STRUCT_KEYS)),
         })?;
         let selection_span = fragment.span().or(entity.span());
@@ -126,25 +129,27 @@ impl RecordDeclaration {
             .optional()
             .unwrap_or_else(|| LitStr::new(&aspect.to_string(), aspect.span()));
         columns_only.refuse_unless(selections.is_some(), "a record without column selections")?;
-        let columns_only =
-            columns_only.optional().unwrap_or(false) || !input.generics.params.is_empty();
+        legacy_aliases.refuse_unless(selections.is_some(), "a record without column selections")?;
+        legacy_aliases.refuse_unless(!columns_only.is_set(), "a `columns_only` record")?;
+        legacy_aliases.refuse_unless(input.generics.params.is_empty(), "a generic record")?;
+        let legacy_aliases = legacy_aliases.is_set();
         let (skipped, fields): (Vec<_>, Vec<_>) = fields
-            .named
-            .iter()
+            .into_iter()
+            .flat_map(|fields| &fields.named)
             .partition(|field| crate::grammar::is_phantom_data(&field.ty));
         let mut columns = columns(fields)?;
         let skipped = skipped
             .into_iter()
             .map(|field| field.ident.clone().expect("named field"))
             .collect();
-        if selections.is_some() && !columns_only {
+        if legacy_aliases {
             assign_selections(&mut columns)?;
         } else {
             for column in &columns {
                 if let Some(explicit) = &column.explicit_const {
                     return Err(syn::Error::new(
                         explicit.span(),
-                        "`selector_const` requires struct-level `fragment` and `entity`",
+                        "`selector_const` requires struct-level `legacy_aliases`",
                     ));
                 }
             }
@@ -155,7 +160,7 @@ impl RecordDeclaration {
             aspect_name,
             columns,
             selections,
-            columns_only,
+            legacy_aliases,
             skipped,
         })
     }

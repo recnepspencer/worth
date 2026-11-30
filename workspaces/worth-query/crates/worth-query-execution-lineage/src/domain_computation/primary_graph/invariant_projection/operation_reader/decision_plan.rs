@@ -63,24 +63,8 @@ where
         identity: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
         entity: &str,
     ) -> Result<(), WorthQueryInvariantDecisionPlanDenial> {
-        let target = ApplicationOperationDecisionReadTarget::Entity {
-            entity: entity.to_string(),
-        };
-        self.admit_decision_target(&target)?;
-        if !self.reader.identity_is_local(identity, entity) {
-            return Err(WorthQueryInvariantDecisionPlanDenial::new(
-                WorthQueryInvariantDecisionPlanDenialKind::ForeignIdentity,
-                entity,
-            ));
-        }
-        self.decision_facts.record(
-            WorthQueryApplicationFactKey::Entity {
-                entity: entity.to_string(),
-                entity_id: identity.entity_id,
-            },
-            DecisionReadOutcome::Observed,
-        );
-        Ok(())
+        self.native_decision()
+            .observe_entity(identity.native_identity(), entity)
     }
 
     #[inline(always)]

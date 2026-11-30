@@ -16,7 +16,7 @@ pub use super::primary_graph::{
     ExternalEffectClassification, ExternalEffectCorrelationIdentity, ExternalEffectNoEffectCause, ExternalEffectPosture,
     ExternalEffectPostureIdentity, ExternalEffectPostureKind, ExternalEffectProvenNoEffect, ExternalRailTransportFault,
     FragmentDenial, FragmentReadable, HandlerExecutionDenial, HandlerFailure, HandlerInterruption, HandlerResult,
-    HistoricalVisibilityDenial, IndexedSelectionReobserveDenial, KnownProjectedHeapBytes, LineageEventKind,
+    HistoricalVisibilityDenial, IndexedSelectionReobserveDenial, KnownProjectedHeapBytes, LineageEventKind, one_of_heap_bytes,
     LineageEventRecord, ManagedCleanupObligationIdentity, ManagedIndexSourcePreparationDenial,
     MemoryProductBranchReference, MutationHandlerExecutionDenial, NamingScope, NoEffectCause, ObservedEntity,
     ObservedTarget, OperationHandler, OriginalCompletionReceiver, OwnedAsyncObligationIdentity,

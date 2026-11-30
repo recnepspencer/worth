@@ -110,14 +110,14 @@ pub struct GrantResource;
 pub struct GrantParent;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
+#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner, legacy_aliases)]
 pub struct OwnerRow {
     #[worth_query(equality, read_only)]
     pub owner_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -126,7 +126,7 @@ pub struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = CompanyFacts, fragment = Records, entity = Company)]
+#[worth_query(bindings = Codecs, aspect = CompanyFacts, fragment = Records, entity = Company, legacy_aliases)]
 pub struct CompanyRow {
     #[worth_query(equality, unique, read_only)]
     pub company_id: String,
@@ -135,7 +135,7 @@ pub struct CompanyRow {
 /// `created_at` is read-only: only the birth body initializes it, from
 /// trusted admission time. No caller input carries it.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = RequestFacts, fragment = Records, entity = Request)]
+#[worth_query(bindings = Codecs, aspect = RequestFacts, fragment = Records, entity = Request, legacy_aliases)]
 pub struct RequestRow {
     #[worth_query(equality, unique, read_only)]
     pub request_id: u64,
@@ -148,7 +148,7 @@ pub struct RequestRow {
 
 /// The typed dimensions every workflow capability contract reads.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = GrantFacts, fragment = Records, entity = Grant)]
+#[worth_query(bindings = Codecs, aspect = GrantFacts, fragment = Records, entity = Grant, legacy_aliases)]
 pub struct GrantRow {
     #[worth_query(equality, unique)]
     pub grant_id: String,

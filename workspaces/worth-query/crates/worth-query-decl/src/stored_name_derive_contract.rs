@@ -36,7 +36,7 @@
 //! # #[worth_query(relation, to = Principal, from = Mapping, reference(Schema, Board))]
 //! # pub struct Target;
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Board, entity = Mapping)]
+//! # #[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Board, entity = Mapping, legacy_aliases)]
 //! # pub struct MappingRow {
 //! #     #[worth_query(equality)]
 //! #     pub identity: WorthQueryExternalPrincipalIdentity,
@@ -44,13 +44,13 @@
 //! #     pub status: WorthQueryPrincipalMappingStatus,
 //! # }
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = Codecs, aspect = PrincipalFacts, fragment = Board, entity = Principal)]
+//! # #[worth_query(bindings = Codecs, aspect = PrincipalFacts, fragment = Board, entity = Principal, legacy_aliases)]
 //! # pub struct PrincipalRow {
 //! #     #[worth_query(equality, read_only)]
 //! #     pub principal_key: u64,
 //! # }
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Board, entity = Task)]
+//! # #[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
 //! # pub struct TaskRow {
 //! #     #[worth_query(equality, read_only)]
 //! #     pub task_key: u64,
@@ -98,7 +98,7 @@
 //! #[worth_query(entity, aspects(ChamferFacts))]
 //! pub struct Chamfer;
 //! #[derive(WorthQueryRecord)]
-//! #[worth_query(bindings = Codecs, aspect = ChamferFacts, fragment = Board, entity = Chamfer)]
+//! #[worth_query(bindings = Codecs, aspect = ChamferFacts, fragment = Board, entity = Chamfer, legacy_aliases)]
 //! pub struct ChamferRow {
 //!     #[worth_query(equality, read_only)]
 //!     pub chamfer_key: u64,
@@ -145,7 +145,7 @@
 //! #[worth_query(entity, aspects(TaskFacts))]
 //! pub struct Task;
 //! #[derive(WorthQueryRecord)]
-//! #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task)]
+//! #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
 //! pub struct TaskRow {
 //!     #[worth_query(equality, read_only)]
 //!     pub task_key: u64,

@@ -398,3 +398,25 @@ crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
 fixture = "workspaces/worth-query/crates/worth-query-host/src/authority_fences/workflow.rs"
 expected_codes = ["E0271"]
 law = "A workflow builder accepts nodes from its own graph."
+
+[[fences]]
+id = "query.view_delete_requires_fragment_entity"
+milestone = "cad-coevolution"
+phase = "public-writing-view"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/authority_fences/write.rs"
+expected_codes = ["E0277"]
+law = "A writing view deletes only its own fragment's entities."
+
+[[fences]]
+id = "query.view_unlink_requires_fragment_relation"
+milestone = "cad-coevolution"
+phase = "public-writing-view"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/authority_fences/write.rs"
+expected_codes = ["E0277"]
+law = "A writing view unlinks only relations its own fragment declares."

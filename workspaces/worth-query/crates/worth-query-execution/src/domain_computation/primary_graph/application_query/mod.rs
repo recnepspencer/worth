@@ -1,7 +1,7 @@
 pub use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::{
     ApplicationQueryNativeAccess, AppliedQuerySource, AppliedQuerySupport, AppliedSourcePublication,
     BoundStableObservedSourceFacts, CapturedApplicationQueryParameters, ContentScratch, DispatchWitness,
-    FreshQueryPermissionStop, KnownProjectedHeapBytes, ObservedQueryExpressionContext, ObservedQuerySource,
+    one_of_heap_bytes, FreshQueryPermissionStop, KnownProjectedHeapBytes, ObservedQueryExpressionContext, ObservedQuerySource,
     PreparedApplicationQueryPermission, PreparedObservedSourceExpectation, PreparedSelectedReadIndexes,
     ProjectionComparisonDenial, ProjectionContentComparisonFault, ProjectionContentStorageFault,
     SelectedIssuedAccessRoot, SourceQueryObservationStop, SourceQueryReadClosure, SourceQueryReaderAccess,

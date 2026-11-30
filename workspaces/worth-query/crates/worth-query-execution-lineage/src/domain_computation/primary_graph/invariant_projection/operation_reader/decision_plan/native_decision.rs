@@ -68,6 +68,31 @@ impl NativeDecision<'_> {
         self.facts.record(key, outcome);
     }
 
+    /// Records that this decision depends on `identity` continuing to exist.
+    pub fn observe_entity(
+        &mut self,
+        identity: NativeIdentity<'_>,
+        entity: &str,
+    ) -> Result<(), WorthQueryInvariantDecisionPlanDenial> {
+        self.admit_target(&ApplicationOperationDecisionReadTarget::Entity {
+            entity: entity.to_owned(),
+        })?;
+        if !identity.local_to(self.authority, self.phase, entity) {
+            return Err(WorthQueryInvariantDecisionPlanDenial::new(
+                WorthQueryInvariantDecisionPlanDenialKind::ForeignIdentity,
+                entity,
+            ));
+        }
+        self.facts.record(
+            WorthQueryApplicationFactKey::Entity {
+                entity: entity.to_owned(),
+                entity_id: identity.entity_id,
+            },
+            DecisionReadOutcome::Observed,
+        );
+        Ok(())
+    }
+
     pub fn require_field(
         &mut self,
         identity: NativeIdentity<'_>,

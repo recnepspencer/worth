@@ -12,6 +12,7 @@ use crate::application_schema::{
 };
 use std::any::TypeId;
 use std::collections::{BTreeMap, BTreeSet};
+mod declared;
 mod membership;
 use membership::member_key;
 #[cfg(test)]
@@ -155,12 +156,17 @@ pub(in crate::application_schema) fn expand_record_access(
         let mut expansion = BTreeMap::new();
         if let Some((path, record_type)) = request.optional_record {
             let aspect = selected.ok_or_else(|| request.refusal())?;
-            let fields = optional_record_fields(aspect, path, record_type)
-                .map_err(|_| request.refusal())?;
+            let fields =
+                optional_record_fields(aspect, path, record_type).map_err(|_| request.refusal())?;
             columns(&mut expansion, request, fields);
         } else if request.write {
-            let aspect = selected.ok_or_else(|| request.refusal())?;
-            columns(&mut expansion, request, &aspect.fields);
+            // A whole one-of grants every case; one case grants only its own
+            // columns. Both clear the cases a transition leaves behind.
+            let whole_group = group.is_some_and(|group| group.marker() == request.marker);
+            if !whole_group {
+                let aspect = selected.ok_or_else(|| request.refusal())?;
+                columns(&mut expansion, request, &aspect.fields);
+            }
             if let Some(group) = group {
                 for case in group
                     .cases()
@@ -171,6 +177,9 @@ pub(in crate::application_schema) fn expand_record_access(
                         .aspects
                         .get(&(request.entity, case.marker()))
                         .ok_or_else(|| request.refusal())?;
+                    if whole_group {
+                        columns(&mut expansion, request, &sibling.fields);
+                    }
                     insert(
                         &mut expansion,
                         Member::OperationProgram {

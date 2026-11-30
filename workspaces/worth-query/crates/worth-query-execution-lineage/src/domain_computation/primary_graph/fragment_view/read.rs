@@ -109,6 +109,24 @@ impl<F: Fragment> View<'_, F, Reading<'_>> {
             marker: PhantomData,
         })
     }
+
+    /// Makes this decision depend on the entity itself continuing to exist,
+    /// which `View::delete` requires. The operation must declare
+    /// `read_entities`.
+    #[inline(always)]
+    pub fn observe<E, Witness>(&mut self, target: &ObservedEntity<E>) -> Result<(), FragmentDenial>
+    where
+        E: Entity + In<F::Members, Witness, F>,
+    {
+        let name = self
+            .definition
+            .entity::<E>()
+            .ok_or(FragmentDenial::MemberNotInstalled {
+                entity: E::NAME,
+                member: E::NAME,
+            })?;
+        self.access.port.observe(&target.erased, name)
+    }
 }
 
 impl<A, Set, E> Readable<Set, RequiredWitness, E> for A

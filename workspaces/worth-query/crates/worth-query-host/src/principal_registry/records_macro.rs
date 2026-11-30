@@ -68,7 +68,8 @@ macro_rules! __worth_query_principal_registry_records {
             bindings = RegistryBindings,
             aspect = PrincipalAccountFacts,
             fragment = RegistryRecords,
-            entity = PrincipalAccount
+            entity = PrincipalAccount,
+            legacy_aliases
         )]
         pub struct PrincipalAccountRow {
             #[worth_query(equality, unique, read_only)]

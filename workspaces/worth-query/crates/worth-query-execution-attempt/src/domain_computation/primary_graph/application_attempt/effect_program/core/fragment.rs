@@ -123,6 +123,7 @@ impl EffectCore<'_> {
             changes.iter().map(|(field, _)| *field),
             &[],
         )?;
+        self.require_edited_case_present(definition, *id)?;
         let (mode, writes) = self.prepare_edit_writes(*id, changes)?;
         self.retain_field_writes(definition.entity(), *id, mode, writes)?;
         Ok(())
@@ -215,6 +216,44 @@ impl EffectCore<'_> {
             from,
             to,
         )?;
+        Ok(())
+    }
+    pub fn unlink_fragment(
+        &mut self,
+        from: &ErasedCandidate,
+        relation: &RelationDefinition,
+        to: &ErasedCandidate,
+    ) -> Result<(), FragmentDenial> {
+        self.unlink_at_target(
+            &TargetKind::Unlink {
+                relation: relation.name.clone(),
+                from: relation.from.clone(),
+                to: relation.to.clone(),
+            },
+            from.borrowed(),
+            to.borrowed(),
+        )?;
+        Ok(())
+    }
+    pub fn delete_fragment(
+        &mut self,
+        target: &ErasedCandidate,
+        entity: &str,
+    ) -> Result<(), FragmentDenial> {
+        self.delete_at_target(
+            &TargetKind::Delete {
+                entity: entity.to_owned(),
+            },
+            target.borrowed(),
+        )?;
+        Ok(())
+    }
+    pub fn remove_aspect_fragment(
+        &mut self,
+        target: &ErasedCandidate,
+        definition: &AspectDefinition,
+    ) -> Result<(), FragmentDenial> {
+        self.remove_installed_aspect(target.borrowed(), definition.entity(), definition.name())?;
         Ok(())
     }
 }

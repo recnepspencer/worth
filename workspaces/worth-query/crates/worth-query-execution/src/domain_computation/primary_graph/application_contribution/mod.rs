@@ -82,6 +82,7 @@ pub use composition::{
 };
 pub use conditional::{
     RefusedConditionalBatch, WorthQueryApplicationConditionalBinding, WorthQueryConditionalFeature,
+    WorthQueryFeatureReadiness, WorthQueryProducerReadiness,
 };
 pub use contracts::{
     WorthQueryApplicationContractCatalog, WorthQueryApplicationContributionContracts,

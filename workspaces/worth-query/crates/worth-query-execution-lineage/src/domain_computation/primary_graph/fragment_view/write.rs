@@ -7,6 +7,8 @@ use worth_query_declaration::facade::application_schema::fragment::{
     Record, Relation,
 };
 
+mod one_of;
+
 impl<F: Fragment> View<'_, F, Writing<'_>> {
     pub fn target<E>(
         &self,
@@ -58,6 +60,19 @@ impl<F: Fragment> View<'_, F, Writing<'_>> {
         A: Aspect + In<F::Members, (EntityWitness, AspectWitness), (F, E)>,
         F::Bindings: Record<A::Row>,
     {
+        self.write_row::<E, A>(target, value)
+    }
+
+    fn write_row<E, A>(
+        &mut self,
+        target: &CandidateEntity<E>,
+        value: &A::Row,
+    ) -> Result<(), FragmentDenial>
+    where
+        E: Entity,
+        A: Aspect,
+        F::Bindings: Record<A::Row>,
+    {
         let definition = installed_aspect::<E, A>(self.definition)?;
         if target.erased.created_effect.is_none()
             && let Some(field) = definition.fields().iter().find(|field| !field.writable())
@@ -83,7 +98,8 @@ impl<F: Fragment> View<'_, F, Writing<'_>> {
 
     /// Updates an existing row using only the selected columns.
     /// An optional record can be replaced as a unit. Use a whole-row write
-    /// to initialize a new entity or switch an exclusive case.
+    /// to initialize a new entity. Editing an exclusive case the entity does
+    /// not hold refuses with `MissingAspect`; `write_one_of` switches cases.
     pub fn apply_edit<E, A, EntityWitness, AspectWitness>(
         &mut self,
         target: &CandidateEntity<E>,
@@ -143,6 +159,65 @@ impl<F: Fragment> View<'_, F, Writing<'_>> {
                     member: R::NAME,
                 })?;
         self.access.port.link(&from.erased, definition, &to.erased)
+    }
+
+    /// Removes the observed edge between two existing endpoints. The operation
+    /// must declare `unlinks` and have read the relation.
+    #[inline(always)]
+    pub fn unlink<E, R, EntityWitness, RelationWitness>(
+        &mut self,
+        from: &CandidateEntity<E>,
+        _: R,
+        to: &CandidateEntity<R::To>,
+    ) -> Result<(), FragmentDenial>
+    where
+        E: Entity,
+        R: Relation + In<F::Members, (EntityWitness, RelationWitness), (F, E)>,
+    {
+        let definition =
+            self.definition
+                .relation::<E, R>()
+                .ok_or(FragmentDenial::MemberNotInstalled {
+                    entity: E::NAME,
+                    member: R::NAME,
+                })?;
+        self.access
+            .port
+            .unlink(&from.erased, definition, &to.erased)
+    }
+
+    /// Retires an existing entity. The operation must declare `deletes`, and
+    /// its decision must have observed the entity (`View::observe`).
+    #[inline(always)]
+    pub fn delete<E, Witness>(&mut self, target: &CandidateEntity<E>) -> Result<(), FragmentDenial>
+    where
+        E: Entity + In<F::Members, Witness, F>,
+    {
+        let name = self
+            .definition
+            .entity::<E>()
+            .ok_or(FragmentDenial::MemberNotInstalled {
+                entity: E::NAME,
+                member: E::NAME,
+            })?;
+        self.access.port.delete(&target.erased, name)
+    }
+
+    /// Removes an optional aspect as a unit. The operation must declare
+    /// `removes` and have read every column. A required aspect, and the last
+    /// case of a required one-of, refuse.
+    #[inline(always)]
+    pub fn remove_aspect<E, A, EntityWitness, AspectWitness>(
+        &mut self,
+        target: &CandidateEntity<E>,
+        _: A,
+    ) -> Result<(), FragmentDenial>
+    where
+        E: Entity,
+        A: Aspect + In<F::Members, (EntityWitness, AspectWitness), (F, E)>,
+    {
+        let definition = installed_aspect::<E, A>(self.definition)?;
+        self.access.port.remove_aspect(&target.erased, definition)
     }
 }
 

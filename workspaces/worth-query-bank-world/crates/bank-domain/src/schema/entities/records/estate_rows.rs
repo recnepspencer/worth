@@ -35,7 +35,7 @@ impl DeathNoticeRecord {
 #[derive(worth_query_decl::facade::WorthQueryRecord)]
 #[worth_query(
     bindings = BankRecordsBindings, aspect = DeathNoticeRecord,
-    fragment = EstateRecords, entity = DeathNotice, columns_only,
+    fragment = EstateRecords, entity = DeathNotice,
 )]
 pub struct DeathNoticeRecordValue {
     #[worth_query(equality)]
