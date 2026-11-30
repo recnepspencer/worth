@@ -670,6 +670,49 @@ One more gap keeps part of the completion requirements below open (M4.8b):
   record-directory maintenance, mirror publication over a sparse base, and a
   layered head-delta checkpoint format that reseals only touched chunks.
 
+Semantic Git Phase 2A leaves four naming costs for follow-on work. The
+`naming_fork_scaling` court measured allocation calls and requested bytes
+on arm64 macOS (serial requests, debug profile).
+
+- The first regroup reads whole name-index histories. With pages resident,
+  112 → 1,120 pre-fork log records grew the index share from 394 to 1,655
+  calls and 318,930 to 2,406,022 bytes (+1.251 calls and +2,070.53 bytes per
+  record). Repeatedly undoing edits to the same group (20 → 200 ranges)
+  adds 36.233 calls and 2,319.07 bytes per range to the index share.
+  Key `NameEntry` timelines and member tenures by `(row, commit)`, so a
+  commit can seek the visible revision and update its own entries.
+- The first cold touch decodes up to 256 rows or 64 KiB per naming page.
+  With one checkpoint and 10 → 100 post-fork log records, the first commit
+  added 4.167 calls and 2,467.67 bytes per record, and the first regroup
+  added 7.944 calls and 2,246.32 bytes per record. At a fixed 100 records,
+  the regroup added 16.111 calls and 3,828.67 bytes per checkpoint from
+  1 → 10 checkpoints and 0.646 calls and 136.85 bytes from 1 → 100.
+  Use flat binary page frames to eliminate per-row decoding allocations,
+  and shrink the fault granule to reduce bytes per touch.
+- Capturing a fork behind its checkpoint scans the scheme's current and
+  replaced rows to settle hidden writes. Growing from 40 to 400 named rows
+  with one intervening regroup record per named row took 77,150 → 765,907
+  calls and 8,413,922 → 77,584,407 bytes for capture. Subtracting a matched
+  head-fork capture, the historical capture premium grew by 767.928 calls
+  and 120,711.48 bytes per added named row and regroup record. Index replaced
+  rows by commit for capture, settle only rows touched by hidden ranges,
+  and seal those puts and tombstones as bounded deltas over the prior root.
+- A historical group scan seeks through departed members whose replacements
+  share its row prefix. With two live members and 40 → 400 departed
+  members, the first regroup grew from 944 to 4,130 calls and 193,051 to
+  389,605 bytes (+8.850 calls and +545.98 bytes per departed member).
+  Use a commit-indexed replacement stream to merge only departures in
+  hidden ranges with the live prefix, or index member tenures by group and
+  cutoff to enumerate only visible members.
+
+`seal_group_log` still writes and carries `GROUP_LOG` in the CHK24 directory.
+Group reads, forks and replay now use the group tables and the canonical
+commit journal. CHK24 validates the group head against the log watermark,
+and acknowledgement uses it to retire covered resident frames. At the next
+naming-checkpoint format revision, advance retirement from the selected
+coverage and remove the writer, tag, manifest fields and validation together.
+Verify reopen and tail replay through the group tables and canonical journal.
+
 ### Requirements
 
 **Durable branch lifecycle**

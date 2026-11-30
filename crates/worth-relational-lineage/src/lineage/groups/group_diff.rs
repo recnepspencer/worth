@@ -5,7 +5,6 @@ use crate::contracts::storage::data::storage_unavailable::RelationalStorageUnava
 use crate::lineage::naming_pages::builder::PageChange;
 use crate::lineage::naming_pages::store::ColdNamingStore;
 use crate::lineage::naming_pages::BranchNamingRoot;
-use crate::lineage::tiered::CowDiff;
 
 use super::branch_state::BranchGroupState;
 use super::scheme_groups::{each_table, SchemeGroups};
@@ -22,7 +21,7 @@ impl SchemeGroups {
         total
     }
 
-    /// Current rows only: the applied commits count the values they replaced.
+    /// Count current rows and replacements, including cold tombstones.
     fn count_diff_against_bounded(
         &self,
         base: &Self,
@@ -32,7 +31,6 @@ impl SchemeGroups {
     ) -> Option<usize> {
         let mut total = 0usize;
         macro_rules! step {
-            ($table:ident . replaced) => {};
             ($table:ident . $side:ident) => {
                 let rem = budget.saturating_sub(total);
                 total += self.$table.$side.count_diff_against_bounded(
@@ -112,22 +110,7 @@ impl BranchGroupState {
         budget: usize,
         visited: &mut usize,
     ) -> Option<usize> {
-        // Commits only one side applied replaced values only it holds: the
-        // cheapest way to lose, so counted before any row.
         let mut total = 0usize;
-        let applied = &self.history.applied;
-        let (within, stats) =
-            applied.visit_diff_against_with_stats(&base.history.applied, |diff| {
-                total += match diff {
-                    CowDiff::Set(_, replaced, None) | CowDiff::Removed(_, replaced) => *replaced,
-                    CowDiff::Set(..) => 0,
-                };
-                total <= budget
-            });
-        *visited += stats.visited;
-        if !within {
-            return None;
-        }
         for (id, scheme) in &self.schemes {
             let rem = budget.saturating_sub(total);
             match base.schemes.get(id) {

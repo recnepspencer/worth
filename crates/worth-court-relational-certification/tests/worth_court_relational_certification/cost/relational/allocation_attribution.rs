@@ -1,10 +1,12 @@
 //! The one stack-attributing tracker behind the binary's global allocator,
 //! shared by the Layer-3 scaling courts (RULES §4). While a measured run
-//! executes, every allocation on every thread is counted, and attributed to
+//! executes on its serial request thread, every allocation is counted and attributed to
 //! an owner family when any frame of its stack passes through that owner.
 //! No production counter is involved and no owner path can opt out. One
 //! tracker per binary: courts that share a process share this one.
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+use std::cell::Cell;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::{Mutex, Once, PoisonError};
 use tracking_allocator::{AllocationGroupId, AllocationRegistry, AllocationTracker};
 
 /// Persistent naming: the lineage owner (minting, mint order, posture
@@ -34,18 +36,31 @@ const STORAGE_TREE: &[&str] = &["::storage::substrate::"];
 const TEXT_COPIES: &[&str] = &["StoredSymbolText as core::clone::Clone>::clone"];
 const FAMILIES: [&[&str]; 5] = [NAMING, NAME_INDEX, SYMBOLS, STORAGE_TREE, TEXT_COPIES];
 
-static MEASURING: AtomicBool = AtomicBool::new(false);
+thread_local! {
+    static MEASURING: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+struct Measurement;
+
+impl Drop for Measurement {
+    fn drop(&mut self) {
+        MEASURING.set(None);
+    }
+}
 static COUNTS: [AtomicUsize; 2 * (1 + FAMILIES.len())] =
     [const { AtomicUsize::new(0) }; 2 * (1 + FAMILIES.len())];
 
 struct Attribution;
 impl AllocationTracker for Attribution {
     fn allocated(&self, _: usize, bytes: usize, _: usize, _: AllocationGroupId) {
-        if !MEASURING.load(Relaxed) {
+        let Some(attribute) = MEASURING.try_with(Cell::get).ok().flatten() else {
             return;
-        }
+        };
         COUNTS[0].fetch_add(1, Relaxed);
         COUNTS[1].fetch_add(bytes, Relaxed);
+        if !attribute {
+            return;
+        }
         // The capture's own allocations are not re-entered by the tracker.
         let stack = std::backtrace::Backtrace::force_capture().to_string();
         for (family, owners) in FAMILIES.iter().enumerate() {
@@ -89,15 +104,29 @@ pub(crate) fn measure<R>(run: impl FnOnce() -> R) -> Allocations {
 }
 
 pub(crate) fn measure_with<R>(run: impl FnOnce() -> R) -> (Allocations, R) {
-    static INSTALL: std::sync::Once = std::sync::Once::new();
+    measure_allocations(true, run)
+}
+
+/// Whole-operation totals for captures whose allocation volume makes stack
+/// attribution prohibitively expensive.
+pub(crate) fn measure_total<R>(run: impl FnOnce() -> R) -> (Share, R) {
+    let (allocations, result) = measure_allocations(false, run);
+    (allocations.all, result)
+}
+
+fn measure_allocations<R>(attribute: bool, run: impl FnOnce() -> R) -> (Allocations, R) {
+    static TURN: Mutex<()> = Mutex::new(());
+    static INSTALL: Once = Once::new();
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
     INSTALL.call_once(|| {
         AllocationRegistry::set_global_tracker(Attribution).expect("one tracker per binary");
         AllocationRegistry::enable_tracking();
     });
     COUNTS.iter().for_each(|count| count.store(0, Relaxed));
-    MEASURING.store(true, Relaxed);
+    MEASURING.set(Some(attribute));
+    let measurement = Measurement;
     let result = run();
-    MEASURING.store(false, Relaxed);
+    drop(measurement);
     let share = |at: usize| Share {
         count: COUNTS[at].load(Relaxed),
         bytes: COUNTS[at + 1].load(Relaxed),
@@ -114,6 +143,13 @@ pub(crate) fn measure_with<R>(run: impl FnOnce() -> R) -> (Allocations, R) {
 }
 
 impl Allocations {
+    pub(crate) fn naming_outside_index(&self) -> Share {
+        Share {
+            count: self.naming.count - self.name_index.count,
+            bytes: self.naming.bytes - self.name_index.bytes,
+        }
+    }
+
     /// Every allocation outside the storage tree family.
     pub(crate) fn beyond_storage_tree(&self) -> Share {
         Share {

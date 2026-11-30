@@ -74,18 +74,27 @@ impl BranchGroupState {
         self.history.hidden.is_some()
     }
 
-    /// This state with every hidden commit's rows written as the branch sees
-    /// them, reading cold rows from `store`.
-    ///
-    /// Complexity: O(resident replaced rows), or O(replaced rows) once for a
-    /// fork behind the last checkpoint. For checkpoint capture only.
+    /// Writes the visible rows for checkpoint capture, scanning resident tables
+    /// or merged tables if a hidden range crosses the checkpoint.
     pub(crate) fn settled_in(&self, store: Option<&ColdNamingStore>) -> Result<Self, Cause> {
         let mut settled = self.fork(self.base.clone());
         let resident = self.history.hidden_are_resident();
         for groups in settled.schemes.values_mut() {
             groups.settle(store, resident)?;
         }
-        settled.history.hidden = None;
+        if let Some(hidden) = settled.history.hidden.take() {
+            for (after, through) in hidden.ranges() {
+                let first = CommitId(after.0 + 1);
+                for (commit, _) in self
+                    .history
+                    .applied
+                    .iter_from(&first)
+                    .take_while(|(c, _)| **c <= through)
+                {
+                    settled.history.applied.remove(commit);
+                }
+            }
+        }
         Ok(settled)
     }
 }

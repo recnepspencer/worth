@@ -113,13 +113,6 @@ impl SchemeGroups {
         &self.id
     }
 
-    /// Complexity: O(1).
-    pub(super) fn replaced_len(&self) -> usize {
-        let (groups, members) = (&self.live.replaced, &self.members.replaced);
-        let (retired, owners) = (&self.retired.replaced, &self.member_owner.replaced);
-        groups.delta_len() + members.delta_len() + retired.delta_len() + owners.delta_len()
-    }
-
     pub(super) fn key<T>(&self, value: T) -> SchemeKey<T> {
         (self.id.clone(), value)
     }

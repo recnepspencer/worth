@@ -46,9 +46,8 @@ pub struct BranchGroupState {
 /// does not.
 #[derive(Debug, Clone, Default)]
 pub(super) struct GroupHistory {
-    /// The commits applied since `clean_through`, and how many values each
-    /// replaced, none of which any other commit did.
-    pub(super) applied: CowMap<CommitId, usize>,
+    /// The commits applied since `clean_through`.
+    pub(super) applied: CowMap<CommitId, ()>,
     /// The newest commit whose replaced rows the cold base holds.
     pub(super) clean_through: Option<CommitId>,
     /// Ancestor commits a fork behind its source's head does not hold.
@@ -221,7 +220,6 @@ impl BranchGroupState {
         transitions: &[CommittedGroupTransition],
     ) -> Result<(), GroupStateDenial> {
         self.verify(transitions)?;
-        let mut replaced = 0;
         for committed in transitions {
             let (id, rule) = (committed.scheme_id().to_owned(), committed.scheme.rule());
             let begin = || SchemeGroups::over(id.clone(), rule, None, None);
@@ -229,14 +227,12 @@ impl BranchGroupState {
             if groups.born.is_none() {
                 (groups.born, groups.rule) = (Some(commit), rule);
             }
-            let before = groups.replaced_len();
             groups.install(commit, committed)?;
-            replaced += groups.replaced_len() - before;
         }
         if !transitions.is_empty() {
             self.earliest_commit = Some(self.earliest_commit.map_or(commit, |at| at.min(commit)));
             self.latest_commit = Some(self.latest_commit.map_or(commit, |at| at.max(commit)));
-            self.history.applied.insert(commit, replaced);
+            self.history.applied.insert(commit, ());
         }
         Ok(())
     }

@@ -23,7 +23,7 @@ mod read_scope;
 mod row_ref;
 
 pub use base_link::{ColdNamingSource, NamingBaseLink};
-pub(crate) use cow_map::{CowDiff, CowMap};
+pub(crate) use cow_map::CowMap;
 pub(crate) use hidden_commits::commitless_rows;
 pub use hidden_commits::{CommitKeyedRow, HiddenCommits, RowView};
 pub use pinned_store::PinnedNamingStore;
@@ -118,6 +118,11 @@ where
     /// The least resident slot at or above `key`; `None` removes a base row.
     pub(crate) fn resident_at_or_above(&self, key: &K) -> Option<(&K, &Option<V>)> {
         self.delta.at_or_above(key)
+    }
+
+    /// The greatest resident slot at or below `key`; `None` removes a base row.
+    pub(crate) fn resident_at_or_below(&self, key: &K) -> Option<(&K, &Option<V>)> {
+        self.delta.at_or_below(key)
     }
 
     fn recorded_base_value(&self, key: &K) -> Result<Option<V>, Cause> {

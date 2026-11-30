@@ -13,6 +13,7 @@
 //! `applyDelta`, `diff` and `encode`.
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 use crate::contracts::aggregate_identity::group_lineage::AggregateGroupLineageEvent as Event;
 use crate::contracts::aggregate_identity::transition::group::delta::{
@@ -28,7 +29,10 @@ use crate::contracts::history::data::coordinates::CommitId;
 use crate::contracts::projected_member_domain::ProjectedMemberDomainIdentity;
 use crate::contracts::schema::data::{SchemaId, SchemaVersionId};
 use crate::durability::naming::{decode_group_lineage_frame, encode_group_lineage_frame};
-use crate::lineage::tiered::NamingReadScope;
+use crate::lineage::naming_pages::tables::GROUP_LIVE;
+use crate::lineage::tiered::{HiddenCommits, NamingReadScope};
+
+use super::group_table::GroupTable;
 
 use super::kept_delta_installation::{carrier, committed, group, name};
 use super::{BranchGroupState, CommittedGroupTransition};
@@ -181,6 +185,8 @@ fn steps() -> Vec<Step> {
 
 #[test]
 fn kept_delta_transitions_replay_and_trace_against_the_proved_model() {
+    replaced_row_trace();
+    replaced_rows_match_copied_snapshots();
     let mut warm = BranchGroupState::default();
     let mut frames = Vec::new();
     let mut trace = String::new();
@@ -235,5 +241,117 @@ fn kept_delta_transitions_replay_and_trace_against_the_proved_model() {
     }
     if let Ok(path) = std::env::var("WORTH_GROUP_DELTA_TRACE") {
         std::fs::write(path, trace).unwrap();
+    }
+}
+
+fn replaced_row_trace() {
+    let mut table = GroupTable::over(GROUP_LIVE, None);
+    let key = ("trace".into(), 0u64);
+    let mut hidden = HiddenCommits::default();
+    let mut ops = Vec::new();
+    let work = std::cell::Cell::new(0);
+    let admit = |units, _| {
+        work.set(work.get() + units);
+        Ok(())
+    };
+    let read = |table: &GroupTable<u64, u64>| {
+        work.set(0);
+        let value = table
+            .get_funded(&key, &NamingReadScope::admitted(&admit))
+            .unwrap();
+        (value.map(|v| v.value), work.get())
+    };
+    let json = |value: Option<u64>| value.map_or("null".into(), |v| v.to_string());
+    let depth = (0..200).flat_map(|step| {
+        let c = 10 + 2 * step;
+        [(c, 0, 80), (c + 1, 0, 90), (c, c + 1, 80)]
+    });
+    // Two independent births, then a fork before the second branch's update.
+    let nested = [
+        (3, 0, 30),
+        (4, 0, 40),
+        (2, 4, 0),
+        (5, 0, 50),
+        (6, 0, 60),
+        (5, 6, 50),
+        (7, 0, 70),
+        (8, 0, 0),
+    ];
+    for (at, through, value) in nested.into_iter().chain(depth) {
+        let expected = (value != 0).then_some(value);
+        if through == 0 {
+            let prior = table.get(&key).unwrap();
+            table.set(CommitId(at), key.clone(), prior, expected);
+            ops.push(format!(r#"["write",{at},{}]"#, json(expected)));
+        } else {
+            hidden.hide(CommitId(at), CommitId(through));
+            table.hide_commits(Arc::new(hidden.clone()), None);
+            ops.push(format!(r#"["fork",{at},{through}]"#));
+            let mut settled = table.fork(None);
+            settled.settle("trace", None, true).unwrap();
+            let (value, _) = read(&settled);
+            assert_eq!(value, expected);
+            ops.push(format!(r#"["settled_read",{}]"#, json(value)));
+        }
+        let (value, cost) = read(&table);
+        assert_eq!(value, expected, "nested fork row after {at}/{through}");
+        assert!(
+            cost <= 3,
+            "row read charged {cost} seeks after {at}/{through}"
+        );
+        ops.push(format!(r#"["read",{}]"#, json(value)));
+    }
+    if let Ok(dir) = std::env::var("WORTH_PERSISTENT_NAMING_TRACE_DIR") {
+        let path = std::path::Path::new(&dir).join("replaced_rows.ndjson");
+        let trace = format!(r#"{{"kind":"replaced_rows","ops":[{}]}}"#, ops.join(","));
+        std::fs::write(path, trace).unwrap();
+    }
+}
+
+fn replaced_rows_match_copied_snapshots() {
+    let key = ("trace".into(), 0u64);
+    let mut random = 1u64;
+    let mut pick = |n: usize| {
+        random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
+        (random >> 32) as usize % n
+    };
+    for trial in 0..1000 {
+        let empty = GroupTable::over(GROUP_LIVE, None);
+        let mut branches = vec![(empty, HiddenCommits::default(), vec![(0, None)])];
+        for at in 1..=200 {
+            let branch = pick(branches.len());
+            let (table, hidden, history) = &mut branches[branch];
+            let (head, prior) = *history.last().unwrap();
+            let observed = match pick(10) {
+                0 | 1 => {
+                    let cut = pick(history.len());
+                    let (mut fork, mut hidden) = (table.fork(None), hidden.clone());
+                    if history[cut].0 < head {
+                        hidden.hide(CommitId(history[cut].0), CommitId(head));
+                        fork.hide_commits(Arc::new(hidden.clone()), None);
+                    }
+                    let copied = history[..=cut].to_vec();
+                    branches.push((fork, hidden, copied));
+                    branches.len() - 1
+                }
+                action => {
+                    if action == 2 {
+                        table.settle("trace", None, true).unwrap();
+                        *hidden = HiddenCommits::default();
+                    } else if action > 4 || prior.is_some() {
+                        let value = (action > 4).then_some(at);
+                        table.set(CommitId(at), key.clone(), table.get(&key).unwrap(), value);
+                        history.push((at, value));
+                    }
+                    branch
+                }
+            };
+            let (table, _, history) = &branches[observed];
+            assert_eq!(
+                table.get(&key).unwrap().map(|v| v.value),
+                history.last().unwrap().1,
+                "trial {trial}, operation {at}"
+            );
+        }
     }
 }

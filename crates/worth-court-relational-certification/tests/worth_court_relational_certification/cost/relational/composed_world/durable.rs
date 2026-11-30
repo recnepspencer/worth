@@ -5,6 +5,7 @@ use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::durability::{
     RecoveryVerificationMode, RelationalCheckpointArtifactPolicy, RelationalDurableColdSource,
+    RelationalNativeCheckpoint,
 };
 use worth_testkit_relational::durable_medium::TestDurableMedium;
 
@@ -38,14 +39,11 @@ impl World {
         world
     }
 
-    /// Captures this world to its medium and acknowledges the checkpoint, so
-    /// every branch reads the new checkpoint's pages.
-    pub fn acknowledge_checkpoint(&self) {
-        let medium = self.medium.as_ref().expect("a durable world");
-        let source: Arc<dyn RelationalDurableColdSource> = medium.clone();
+    pub fn capture_checkpoint(&self) -> RelationalNativeCheckpoint {
+        let source: Arc<dyn RelationalDurableColdSource> =
+            self.medium.as_ref().expect("a durable world").clone();
         let execution = ExecutionRequest::serial(&self.host);
-        let checkpoint = self
-            .runtime
+        self.runtime
             .durability_authority()
             .native_checkpoint_with_policy(
                 &execution,
@@ -55,7 +53,15 @@ impl World {
                     source: Some(source),
                 },
             )
-            .unwrap();
+            .unwrap()
+    }
+
+    /// Captures this world to its medium and acknowledges the checkpoint, so
+    /// every branch reads the new checkpoint's pages.
+    pub fn acknowledge_checkpoint(&self) {
+        let medium = self.medium.as_ref().expect("a durable world");
+        let execution = ExecutionRequest::serial(&self.host);
+        let checkpoint = self.capture_checkpoint();
         medium.file_checkpoint(checkpoint.clone());
         execution
             .run_native_with_checkpoint(|context| {

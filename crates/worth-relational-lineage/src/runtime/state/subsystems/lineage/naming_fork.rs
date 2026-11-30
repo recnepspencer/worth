@@ -286,5 +286,6 @@ mod tests {
         assert_eq!(at.latest_commit(), Some(CommitId(2)));
         assert!(at.earliest_commit().unwrap() <= at.latest_commit().unwrap());
         checkpoint_routes::prepared_fork_reads_replacement_checkpoint(&mk_grp);
+        checkpoint_routes::checkpointed_fork_can_fork_at_earlier_ancestor(&mk_grp);
     }
 }

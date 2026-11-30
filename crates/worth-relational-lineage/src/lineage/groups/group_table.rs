@@ -4,9 +4,8 @@
 //! Every value carries the commit that wrote it. A head reads current rows only.
 //! A fork behind its source's head shares both sides copy-on-write and hides the
 //! commits after its fork point: a current row no hidden commit wrote stands,
-//! and any other reads as the value the first hidden commit replaced, found by
-//! one ordered seek. Checkpoints page both sides, so neither the fork nor its
-//! reads replay group lineage or walk the commits between.
+//! and any other reads the prior value from the range of its latest write.
+//! Checkpoints page both sides. Forks and reads skip group lineage replay.
 //!
 //! Replaced values share their table's tag under the empty scheme id, which
 //! names no scheme, so they never interleave with a scheme's current rows.
@@ -140,77 +139,54 @@ where
         Ok(first)
     }
 
-    /// The first value of `from`'s row a resident commit at or above it
-    /// replaced, moving `from` to that commit.
-    fn next_resident(
-        &self,
-        from: &mut ReplacedKey<K>,
-        scope: &NamingReadScope<'_>,
-    ) -> Result<Option<&Written<V>>, Cause> {
-        loop {
-            scope.admit_fault(1, 0)?;
-            let Some((key, slot)) = self.replaced.resident_at_or_above(from) else {
-                return Ok(None);
-            };
-            if key.1 .0 != from.1 .0 {
-                return Ok(None);
-            }
-            from.1 .1 = key.1 .1;
-            match slot {
-                Some(value) => return Ok(Some(value)),
-                None => from.1 .1 .0 += 1,
-            }
-        }
-    }
-
-    /// The value of a `row` whose current row does not stand: what the first
-    /// hidden commit since the branch's last own write replaced. The base holds
-    /// nothing a branch replaced after it began hiding commits, so it is sought
-    /// once at most.
+    /// Undo the range containing the last physical write. A birth does not
+    /// record an absent prior; the first replacement then points inside that
+    /// range (or there is no replacement). A visible deletion ends the search.
     ///
-    /// Complexity: O(log N) for each hidden range that wrote the row.
+    /// Complexity: ordered point seeks, independent of the number of older
+    /// hidden ranges, with at most one cold seek.
     fn restored(
         &self,
         row: &SchemeKey<K>,
+        since: Option<CommitId>,
         hidden: &HiddenCommits,
         scope: &NamingReadScope<'_>,
     ) -> Result<Option<Written<V>>, Cause> {
-        let Some(first) = hidden.next_after(CommitId(0)) else {
+        let last = match since {
+            Some(since) => Some(since),
+            None => {
+                scope.admit_fault(1, 0)?;
+                let at = Self::replaced_key(row.clone(), CommitId(u64::MAX));
+                // Without a resident deletion, use the one range that covers
+                // the checkpoint head.
+                self.replaced
+                    .resident_at_or_below(&at)
+                    .and_then(|((_, (key, commit)), _)| (key == row).then_some(*commit))
+                    .or(self.paged_through)
+            }
+        };
+        let Some((after, through)) = last.and_then(|commit| hidden.range_of(commit)) else {
             return Ok(None);
         };
-        let mut at = Self::replaced_key(row.clone(), CommitId(first.0.saturating_add(1)));
-        let mut paged = self.paged_through.is_some_and(|paged| first < paged);
-        let mut restored = None;
-        loop {
-            let value = if std::mem::take(&mut paged) {
-                let prefix = replaced_under(&self.current.row_key(row));
-                let found = self.first_replaced(&at, &prefix, scope)?;
-                found.map(|(found, value)| {
-                    at = found;
-                    RowRef::Owned(value)
+        let at = Self::replaced_key(row.clone(), CommitId(after.0 + 1));
+        let prior = if self.paged_through.is_some_and(|paged| after < paged) {
+            let prefix = replaced_under(&self.current.row_key(row));
+            let found = self.first_replaced(&at, &prefix, scope)?;
+            found
+                .filter(|(key, _)| key.1 .1 <= through)
+                .map(|(_, prior)| prior)
+        } else {
+            // Only the capture copy tombstones replacement keys.
+            scope.admit_fault(1, 0)?;
+            self.replaced
+                .resident_at_or_above(&at)
+                .and_then(|((_, (key, commit)), slot)| {
+                    slot.as_ref()
+                        .filter(|_| key == row && *commit <= through)
+                        .cloned()
                 })
-            } else {
-                self.next_resident(&mut at, scope)?.map(RowRef::Borrowed)
-            };
-            let Some(value) = value else {
-                return Ok(restored.flatten());
-            };
-            let shown = !hidden.hides(value.since);
-            at.1 .1 = match hidden.range_of(at.1 .1) {
-                Some((_, through)) => {
-                    restored.get_or_insert_with(|| shown.then(|| value.into_owned()));
-                    through
-                }
-                None => {
-                    restored = None;
-                    let Some(after) = hidden.next_after(at.1 .1) else {
-                        return Ok(None);
-                    };
-                    after
-                }
-            };
-            at.1 .1 .0 = at.1 .1 .0.saturating_add(1);
-        }
+        };
+        Ok(prior.filter(|prior| !hidden.hides(prior.since)))
     }
 
     /// The value of `row`, owned when it was faulted or restored.
@@ -221,9 +197,9 @@ where
     ) -> Result<Option<RowRef<'_, Written<V>>>, Cause> {
         let current = self.current.get_funded(row, scope)?;
         match self.current.hidden() {
-            Some(hidden) if current.as_ref().is_none_or(|at| hidden.hides(at.since)) => {
-                Ok(self.restored(row, hidden, scope)?.map(RowRef::Owned))
-            }
+            Some(hidden) if current.as_ref().is_none_or(|at| hidden.hides(at.since)) => Ok(self
+                .restored(row, current.as_ref().map(|at| at.since), hidden, scope)?
+                .map(RowRef::Owned)),
             _ => Ok(current),
         }
     }
@@ -307,7 +283,9 @@ where
                     replaced = next_row(at, u64::MAX)?;
                 }
                 let shown = match hidden.hides(row.since) {
-                    true => self.restored(&key, hidden, scope)?.map(RowRef::Owned),
+                    true => self
+                        .restored(&key, Some(row.since), hidden, scope)?
+                        .map(RowRef::Owned),
                     false => Some(row),
                 };
                 if let Some(row) = shown {

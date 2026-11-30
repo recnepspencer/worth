@@ -65,11 +65,6 @@ impl HiddenCommits {
             .map(|(after, through)| (*after, *through))
     }
 
-    /// The commit the first hidden range at or above `commit` starts after.
-    pub(crate) fn next_after(&self, commit: CommitId) -> Option<CommitId> {
-        self.ranges.at_or_above(&commit).map(|(after, _)| *after)
-    }
-
     /// Every hidden range as `(after, through)`, ascending.
     pub(crate) fn ranges(&self) -> impl Iterator<Item = (CommitId, CommitId)> + '_ {
         self.ranges

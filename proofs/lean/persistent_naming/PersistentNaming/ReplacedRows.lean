@@ -1,170 +1,186 @@
 -- Production Rust this model mirrors (`python3 specs/proof_mirror_check.py`):
--- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/group_table.rs:172-214 sha256:8426166f6c2ef207c54cc0a091a8956165532897e2d14d1f5bbecaac004e2ee3
--- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/group_table.rs:217-229 sha256:e1746b108faf0e3766e542eb7126b5aa2fafff538bd6f22fc2a377b1b885bcb9
--- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/group_table.rs:250-268 sha256:c3da395894bb90450502a178a7b56e105b23baf883dc2e62106ab47aa2954418
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/group_table.rs:142-205 sha256:0f35053b0c8321402595a58f7f3b1b1d8998bb3330a9da97e90b90c1a130a8e7
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/group_table.rs:225-244 sha256:7348de4b9d3629acb1773198fe5cb6e0478b12085d0c9d28fb168bd2f9807cba
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/group_table_capture.rs:21-85 sha256:747c47f079450ea3686204b191a22f90408e0d66475198d70a7b01cc5d837107
 
 /-!
-# A group row read behind its branch's head
+# Group rows across historical forks
 
-Models one row of `GroupTable` (`groups/group_table.rs`): its current value with
-the commit that wrote it, and the values later commits replaced, each filed under
-the commit that did (`set`). A fork at `cutoff` hides the commits after it and
-reads the row in one ordered seek (`get_funded`, `restored`): the current value
-stands when no hidden commit wrote it; otherwise the row reads as the value the
-first commit past the cutoff replaced, unless a hidden commit wrote that too.
+A row has a current value and a newest-first replacement log. Each range
+`(after, through]` masks one abandoned suffix. A fork anchors its search at
+the current value's write or the last deletion, then reads the earliest
+replacement within that range. A birth has no replaced prior.
 
-* `read_eq_valueAt`: after any ascending writes, the read at any cutoff is the
-  last write at or before it, however many commits, checkpoints or log records
-  came after.
-* `read_own_write`: a fork reads its own later write back.
-
-Simplifications: one hidden range, so the loop of `restored` over several is its
-first step; commits are naturals; the sides are lists, not ordered maps.
+Lists model ordered seeks and commits are naturals. The model has no cold
+pages: checkpointing removes hidden replacements and materializes the read.
 -/
 namespace PersistentNaming.ReplacedRows
 
 variable {α : Type}
-
-/-- A value and the commit that wrote it. -/
 abbrev Written (α : Type) := Nat × α
+abbrev Range := Nat × Nat
 
-/-- A row: its current value, and the replaced ones newest first. -/
 structure Row (α : Type) where
   current : Option (Written α)
   replaced : List (Nat × Written α)
 
-/-- `GroupTable::set`: files the prior value, if any, and writes the next. -/
-def set (c : Nat) (v : Option α) (r : Row α) : Row α where
-  current := v.map fun x => (c, x)
-  replaced := match r.current with
-    | some prior => (c, prior) :: r.replaced
-    | none => r.replaced
+def Range.hides (r : Range) (c : Nat) : Bool := r.1 < c && c ≤ r.2
 
-/-- A row after `writes`, newest first. -/
-def replay : List (Nat × Option α) → Row α
-  | [] => ⟨none, []⟩
-  | (c, v) :: older => set c v (replay older)
+def hides (ranges : List Range) (c : Nat) : Bool :=
+  ranges.any fun r => r.hides c
 
-/-- The value the first commit after `cutoff` replaced. -/
-def firstReplaced (cutoff : Nat) : List (Nat × Written α) → Option (Written α)
+/-- Fold the new cutoff into any overlapping or superseded suffix. -/
+def hide (ranges : List Range) (cutoff through : Nat) : List Range :=
+  let after := ranges.findSome? fun r =>
+    if r.1 ≤ cutoff && cutoff ≤ r.2 then some r.1 else none
+  let after := after.getD cutoff
+  let through := ranges.foldl (fun bound r => max bound r.2) through
+  if after < through then (after, through) :: ranges.filter (fun r => r.1 < after)
+  else ranges
+
+def shown (ranges : List Range) (v : Option (Written α)) : Option (Written α) :=
+  v.filter fun w => !hides ranges w.1
+
+def firstReplaced (range : Range) : List (Nat × Written α) → Option (Written α)
   | [] => none
   | (c, prior) :: older =>
-    match firstReplaced cutoff older with
-    | some found => some found
-    | none => if cutoff < c then some prior else none
+    (firstReplaced range older).or (if range.hides c then some prior else none)
 
-/-- A value no hidden commit wrote. -/
-def shown (cutoff : Nat) : Option (Written α) → Option α
-  | some (since, x) => if since ≤ cutoff then some x else none
-  | none => none
+def latest (r : Row α) : Option Nat :=
+  (r.current.map Prod.fst).or (r.replaced.head?.map Prod.fst)
 
-/-- `GroupTable::get_funded` on a fork at `cutoff`. -/
-def read (cutoff : Nat) (r : Row α) : Option α :=
-  match shown cutoff r.current with
-  | some x => some x
-  | none => shown cutoff (firstReplaced cutoff r.replaced)
+def read (ranges : List Range) (r : Row α) : Option (Written α) :=
+  (shown ranges r.current).or do
+    let commit ← latest r
+    let range ← ranges.find? fun range => range.hides commit
+    shown ranges (firstReplaced range r.replaced)
 
-/-- The last write at or before `cutoff`, of `writes` newest first. -/
-def valueAt (cutoff : Nat) : List (Nat × Option α) → Option α
-  | [] => none
-  | (c, v) :: older => if c ≤ cutoff then v else valueAt cutoff older
+/-- The caller passes the view's prior, so its own writes never record an
+abandoned branch's value. -/
+def set (c : Nat) (v : Option α) (prior : Option (Written α)) (r : Row α) : Row α :=
+  ⟨v.map fun x => (c, x),
+    match prior with
+    | some p => (c, p) :: r.replaced
+    | none => r.replaced⟩
 
-/-- Commits strictly ascend, so newest first they descend. -/
-def Descending : List (Nat × Option α) → Prop
-  | [] => True
-  | [_] => True
-  | a :: b :: rest => b.1 < a.1 ∧ Descending (b :: rest)
+def write (ranges : List Range) (c : Nat) (v : Option α) (r : Row α) : Row α :=
+  set c v (read ranges r) r
 
-theorem descending_tail {a : Nat × Option α} {l : List (Nat × Option α)}
-    (h : Descending (a :: l)) : Descending l := by
-  cases l with
-  | nil => trivial
-  | cons b rest => exact h.2
+def settle (ranges : List Range) (r : Row α) : Row α :=
+  ⟨read ranges r, r.replaced.filter fun entry => !hides ranges entry.1⟩
 
-theorem replaced_bound : ∀ (l : List (Nat × Option α)) (n : Nat),
-    (∀ w ∈ l, w.1 ≤ n) → ∀ e ∈ (replay l).replaced, e.1 ≤ n
-  | [], _, _, e, he => by simp [replay] at he
-  | (c, v) :: older, n, h, e, he => by
-    have ih := replaced_bound older n fun w hw => h w (List.mem_cons_of_mem _ hw)
-    have hc : c ≤ n := h (c, v) (List.mem_cons_self ..)
-    simp only [replay, set] at he
-    cases hcur : (replay older).current with
-    | none => simp only [hcur] at he; exact ih e he
-    | some p =>
-      simp only [hcur, List.mem_cons] at he
-      rcases he with he | he
-      · subst he; exact hc
-      · exact ih e he
+theorem firstReplaced_outside (range : Range) (entries : List (Nat × Written α))
+    (outside : ∀ e ∈ entries, range.hides e.1 = false) :
+    firstReplaced range entries = none := by
+  induction entries with
+  | nil => rfl
+  | cons e rest ih =>
+    obtain ⟨c, p⟩ := e
+    have hc := outside (c, p) (List.mem_cons_self ..)
+    simp [firstReplaced, hc, ih (fun e he => outside e (List.mem_cons_of_mem _ he))]
 
-theorem descending_bound : ∀ (l : List (Nat × Option α)) (a : Nat × Option α),
-    Descending (a :: l) → ∀ w ∈ a :: l, w.1 ≤ a.1
-  | [], a, _, w, hw => by simp at hw; simp [hw]
-  | b :: rest, a, h, w, hw => by
-    rcases List.mem_cons.mp hw with hw | hw
-    · simp [hw]
-    · exact Nat.le_trans (descending_bound rest b h.2 w hw) (Nat.le_of_lt h.1)
+theorem firstReplaced_stays (range : Range) (entries : List (Nat × Written α))
+    (c : Nat) (prior first : Written α) (h : firstReplaced range entries = some first) :
+    firstReplaced range ((c, prior) :: entries) = some first := by
+  simp [firstReplaced, h]
 
-theorem firstReplaced_none (cutoff : Nat) : ∀ (h : List (Nat × Written α)),
-    (∀ e ∈ h, e.1 ≤ cutoff) → firstReplaced cutoff h = none
-  | [], _ => rfl
-  | (c, p) :: older, h => by
-    have hc : c ≤ cutoff := h (c, p) (List.mem_cons_self ..)
-    have ih := firstReplaced_none cutoff older fun e he => h e (List.mem_cons_of_mem _ he)
-    simp [firstReplaced, ih, Nat.not_lt.mpr hc]
+/-- Once the selected segment has a replacement, appending more writes cannot
+change its earliest entry. Records outside the selected range are irrelevant. -/
+theorem firstReplaced_push (range : Range) (entries : List (Nat × Written α))
+    (c : Nat) (prior : Written α) (hc : range.hides c = true) :
+    firstReplaced range ((c, prior) :: entries) =
+      (firstReplaced range entries).or (some prior) := by
+  simp [firstReplaced, hc]
 
-theorem current_since {l : List (Nat × Option α)} {s : Nat} {x : α}
-    (h : (replay l).current = some (s, x)) : ∃ v older, l = (s, v) :: older := by
-  cases l with
-  | nil => simp [replay] at h
-  | cons w older =>
+/-- Apply a segment before it is hidden. Every write reads the row produced
+by the previous write in that segment. -/
+def installSuffix (writes : List (Nat × Option α)) (r : Row α) : Row α :=
+  writes.foldl (fun row (c, v) => set c v row.current row) r
+
+theorem hidden_of_range (ranges : List Range) (range : Range) (c : Nat)
+    (mem : range ∈ ranges) (inside : range.hides c = true) :
+    hides ranges c = true :=
+  List.any_eq_true.mpr ⟨range, mem, inside⟩
+
+/-- Once a segment has written the row, later in-range writes preserve the
+visible undo result, including when the segment began with an absent row. -/
+theorem suffix_preserves_undo (ranges : List Range) (range : Range) (r : Row α)
+    (writes : List (Nat × Option α)) (mem : range ∈ ranges)
+    (inside : ∀ w ∈ writes, range.hides w.1 = true)
+    (current : shown ranges r.current = none) :
+    shown ranges (firstReplaced range (installSuffix writes r).replaced) =
+      shown ranges (firstReplaced range r.replaced) := by
+  induction writes generalizing r with
+  | nil => rfl
+  | cons w rest ih =>
     obtain ⟨c, v⟩ := w
-    cases v with
-    | none => simp [replay, set] at h
-    | some y => simp [replay, set] at h; exact ⟨some y, older, by rw [h.1]⟩
+    have hc := inside (c, v) (List.mem_cons_self ..)
+    have hcHidden := hidden_of_range ranges range c mem hc
+    simp only [installSuffix, List.foldl_cons]
+    change shown ranges (firstReplaced range
+      (installSuffix rest (set c v r.current r)).replaced) = _
+    rw [ih _ (fun w hw => inside w (List.mem_cons_of_mem _ hw))]
+    · cases h : r.current with
+      | none => simp [set]
+      | some prior =>
+        rw [h] at current
+        simp only [set, firstReplaced_push _ _ _ _ hc]
+        cases firstReplaced range r.replaced <;> simp_all [shown]
+    · cases v <;> simp [set, shown, hcHidden]
 
-/-- A fork at `cutoff` reads the last write at or before it. -/
-theorem read_eq_valueAt (cutoff : Nat) : ∀ (l : List (Nat × Option α)), Descending l →
-    read cutoff (replay l) = valueAt cutoff l
-  | [], _ => rfl
-  | (c, v) :: older, h => by
-    have ih := read_eq_valueAt cutoff older (descending_tail h)
-    have bound := descending_bound older (c, v) h
-    by_cases hc : c ≤ cutoff
-    · have none_past : firstReplaced cutoff (replay ((c, v) :: older)).replaced = none :=
-        firstReplaced_none cutoff _ (replaced_bound _ cutoff fun w hw =>
-          Nat.le_trans (bound w hw) hc)
-      unfold read
-      rw [none_past]
-      cases v <;> simp [replay, set, shown, valueAt, hc]
-    · have hidden : shown cutoff (replay ((c, v) :: older)).current = none := by
-        cases v <;> simp [replay, set, shown, hc]
-      simp only [valueAt, hc, ite_false]
-      rw [← ih]
-      unfold read
-      rw [hidden]
-      cases hcur : (replay older).current with
-      | none => simp [replay, set, hcur, shown]
-      | some p =>
-        obtain ⟨s, x⟩ := p
-        have lt : cutoff < c := Nat.lt_of_not_le hc
-        by_cases hs : s ≤ cutoff
-        · obtain ⟨w, rest, hl⟩ := current_since hcur
-          have older_bound : ∀ w ∈ older, w.1 ≤ s := by
-            intro w hw
-            subst hl
-            exact descending_bound rest _ (descending_tail h) w hw
-          have none_past : firstReplaced cutoff (replay older).replaced = none :=
-            firstReplaced_none cutoff _ (replaced_bound older cutoff fun w hw =>
-              Nat.le_trans (older_bound w hw) hs)
-          simp [replay, set, hcur, firstReplaced, none_past, lt, shown, hs]
-        · cases hf : firstReplaced cutoff (replay older).replaced with
-          | none => simp [replay, set, hcur, firstReplaced, hf, lt, shown, hs]
-          | some f => simp [replay, set, hcur, firstReplaced, hf, shown, hs]
+/-- Hiding a nonempty write segment restores the value at its cutoff. The
+segment can follow any number of earlier hidden ranges. -/
+theorem suffix_restores_cutoff (ranges : List Range) (range : Range) (r : Row α)
+    (first : Nat × Option α) (rest : List (Nat × Option α)) (mem : range ∈ ranges)
+    (inside : ∀ w ∈ first :: rest, range.hides w.1 = true)
+    (visible : shown ranges r.current = r.current)
+    (outside : firstReplaced range r.replaced = none) :
+    shown ranges (firstReplaced range (installSuffix (first :: rest) r).replaced) =
+      r.current := by
+  obtain ⟨c, v⟩ := first
+  have hc := inside (c, v) (List.mem_cons_self ..)
+  have hcHidden := hidden_of_range ranges range c mem hc
+  change shown ranges (firstReplaced range
+    (installSuffix rest (set c v r.current r)).replaced) = _
+  rw [suffix_preserves_undo _ _ _ _ mem (fun w hw => inside w (List.mem_cons_of_mem _ hw))]
+  · cases h : r.current with
+    | none => simp [set, outside, shown]
+    | some prior => simpa [set, h, firstReplaced_push _ _ _ _ hc, outside] using visible
+  · cases v <;> simp [set, shown, hcHidden]
 
-/-- A fork's own write, past every commit it hides, reads back: the current
-value's commit is not a hidden one. -/
-theorem read_own_write (c : Nat) (x : α) (r : Row α) :
-    shown c (set c (some x) r).current = some x := by
-  simp [set, shown]
+/-- A read anchored within the just-hidden segment agrees with the cutoff
+snapshot, even when other hidden ranges precede the selected segment. -/
+theorem read_eq_cutoff (ranges : List Range) (range : Range) (r : Row α) (c : Nat)
+    (first : Nat × Option α) (rest : List (Nat × Option α)) (mem : range ∈ ranges)
+    (inside : ∀ w ∈ first :: rest, range.hides w.1 = true)
+    (visible : shown ranges r.current = r.current)
+    (outside : firstReplaced range r.replaced = none)
+    (current : shown ranges (installSuffix (first :: rest) r).current = none)
+    (anchor : latest (installSuffix (first :: rest) r) = some c)
+    (selected : ranges.find? (fun range => range.hides c) = some range) :
+    read ranges (installSuffix (first :: rest) r) = r.current := by
+  unfold read
+  rw [current]
+  simpa [anchor, selected] using suffix_restores_cutoff ranges range r first rest
+    mem inside visible outside
+
+/-- If the row was born in the selected segment, there is no prior, or the
+earliest recorded prior was itself written in the segment. Older segments
+cannot supply a row to this cutoff. -/
+theorem read_hidden_birth (ranges : List Range) (range : Range) (r : Row α) (c : Nat)
+    (current : shown ranges r.current = none) (anchor : latest r = some c)
+    (selected : ranges.find? (fun range => range.hides c) = some range)
+    (prior : shown ranges (firstReplaced range r.replaced) = none) :
+    read ranges r = none := by
+  simp [read, current, anchor, selected, prior]
+
+theorem read_own_write (ranges : List Range) (c : Nat) (x : α) (r : Row α)
+    (visible : hides ranges c = false) :
+    read ranges (write ranges c (some x) r) = some (c, x) := by
+  simp [read, write, set, shown, visible]
+
+theorem settle_forgets_hidden (ranges : List Range) (r : Row α) (e : Nat × Written α)
+    (he : e ∈ (settle ranges r).replaced) : hides ranges e.1 = false := by
+  simpa [settle] using (List.mem_filter.mp he).2
 
 end PersistentNaming.ReplacedRows

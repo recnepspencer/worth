@@ -9,7 +9,6 @@ use crate::lineage::naming_pages::tables::scoped_prefix;
 use crate::lineage::tiered::RowRef;
 
 use super::group_table::{replaced_prefix, GroupTable, ReplacedKey, Written};
-use super::scheme_groups::SchemeKey;
 
 /// A row key and its value's bytes; `None` removes the row.
 pub(super) type EncodedRow = (Vec<u8>, Option<Vec<u8>>);
@@ -20,11 +19,11 @@ where
     V: NamingCodec + Clone,
 {
     /// Writes the current side as this branch sees it and shows every commit
-    /// again, for a capture. Replaced values stay: none a later
-    /// fork reads changes, and a branch still hiding commits reads them.
+    /// again, for a capture. Discard hidden replacement records and retain
+    /// visible ones for future forks.
     ///
-    /// Complexity: O(resident rows) when `resident` holds every hidden commit's,
-    /// else O(the scheme's rows) once.
+    /// Scans resident rows or the merged scheme when a hidden range crosses
+    /// the checkpoint. Applies one ordered edit per affected row.
     pub(super) fn settle(
         &mut self,
         id: &str,
@@ -34,37 +33,46 @@ where
         let Some(hidden) = self.current.hidden().cloned() else {
             return Ok(());
         };
-        let mut restored: BTreeMap<SchemeKey<K>, Option<Written<V>>> = BTreeMap::new();
+        let mut restored = BTreeMap::new();
+        let mut discard = Vec::new();
         let note = |(_, (row, commit)): ReplacedKey<K>, value: RowRef<'_, Written<V>>| {
-            if !hidden.hides(commit) {
+            if let Some(after) = hidden.hidden_after(commit) {
+                discard.push((String::new(), (row.clone(), commit)));
+                if restored.get(&row).is_none_or(|(range, _)| *range != after) {
+                    let prior = (!hidden.hides(value.since)).then(|| value.into_owned());
+                    restored.insert(row, (after, prior));
+                }
+            } else {
                 restored.remove(&row);
-            } else if !restored.contains_key(&row) {
-                let shown = !hidden.hides(value.since);
-                restored.insert(row, shown.then(|| value.into_owned()));
             }
             Ok(true)
         };
-        let mut born = Vec::new();
-        let bear = |row, value: RowRef<'_, Written<V>>| {
-            if hidden.hides(value.since) {
-                born.push(row);
+        let table = self.current.table();
+        if resident {
+            self.replaced.scan_resident(note)?;
+        } else {
+            self.replaced
+                .scan_recorded(&replaced_prefix(table, id), store, note)?;
+        }
+        let born = |row, value: RowRef<'_, Written<V>>| {
+            if let Some(after) = hidden.hidden_after(value.since) {
+                let (range, prior) = restored.entry(row).or_insert((after, None));
+                if *range < after {
+                    *prior = None;
+                }
             }
             Ok(true)
         };
         if resident {
-            self.replaced.scan_resident(note)?;
-            self.current.scan_resident(bear)?;
+            self.current.scan_resident(born)?;
         } else {
-            let table = self.current.table();
-            self.replaced
-                .scan_recorded(&replaced_prefix(table, id), store, note)?;
             self.current
-                .scan_recorded(&scoped_prefix(table, id), store, bear)?;
+                .scan_recorded(&scoped_prefix(table, id), store, born)?;
         }
-        for row in born {
-            restored.entry(row).or_insert(None);
+        for key in discard {
+            self.replaced.remove_blind(&key);
         }
-        for (row, value) in restored {
+        for (row, (_, value)) in restored {
             let current = self.current.recorded_in(&row, store)?;
             match (current.map(|at| hidden.hides(at.since)), value) {
                 (Some(false), _) => {}

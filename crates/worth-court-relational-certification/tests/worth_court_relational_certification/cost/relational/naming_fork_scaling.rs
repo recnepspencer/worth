@@ -5,24 +5,18 @@
 //! and the checkpoint. Allocations are counted by the binary's global allocator
 //! and attributed to naming by stack (`allocation_attribution`), so no
 //! production counter is involved.
-use std::sync::{Mutex, MutexGuard, PoisonError};
-
 use super::allocation_attribution::{self, ratio, Share};
 use super::composed_world::World;
 use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
 use worth_relational::facade::lineage::PersistentNameIdentity;
 
+mod depth;
+mod residuals;
+
 const BOUND: f64 = 1.1;
 /// A regroup rewrites rows in trees of live groups and members, whose depth
 /// gains a level per doubling: the bound `naming_scaling` gives any regroup.
 const REGROUP_BOUND: f64 = 1.56;
-
-/// The tracker counts every thread's allocations, so courts measuring in one
-/// process take turns.
-fn measuring_alone() -> MutexGuard<'static, ()> {
-    static TURN: Mutex<()> = Mutex::new(());
-    TURN.lock().unwrap_or_else(PoisonError::into_inner)
-}
 
 /// Naming's share of `run`, which must do some naming work.
 fn naming_share<R>(run: impl FnOnce() -> R) -> Share {
@@ -131,44 +125,10 @@ fn costs_over(names: usize, branches: usize) -> Costs {
 
 #[test]
 fn fork_and_commit_naming_work_stays_flat_in_named_records_and_branches() {
-    let _alone = measuring_alone();
     let _warm = costs_over(64, 8);
     let one = costs_over(64, 8);
     costs_over(640, 8).assert_flat_from(&one, "10x named records");
     costs_over(64, 80).assert_flat_from(&one, "10x branches");
-}
-
-/// The last step of a history in which every edit forks behind its branch's
-/// head and commits on the fork: `(fork, commit)`.
-fn last_step_at_depth(depth: usize) -> (Share, Share) {
-    let world = World::new();
-    let names = authored(&world, "background", 64);
-    world.group(&world.main(), &names, 8);
-    let mut current = world.main();
-    for step in 1..depth {
-        let undone = current;
-        edit(&world, undone.clone(), &format!("undone.{step}"));
-        let next = format!("step.{step}");
-        world.fork_at(&next, &undone);
-        edit(&world, world.branch(&next), &format!("kept.{step}"));
-        current = world.branch(&next);
-    }
-    let undone = current;
-    edit(&world, undone.clone(), "undone.last");
-    let fork = naming_share(|| world.fork_at("step.last", &undone));
-    let basis = world.branch("step.last");
-    let commit = naming_share(|| edit(&world, basis, "kept.last"));
-    (fork, commit)
-}
-
-#[test]
-fn fork_and_commit_naming_work_stays_flat_in_forking_history_depth() {
-    let _alone = measuring_alone();
-    let _warm = last_step_at_depth(4);
-    let (fork_20, commit_20) = last_step_at_depth(20);
-    let (fork_200, commit_200) = last_step_at_depth(200);
-    assert_flat(fork_200, fork_20, "history depth 20 -> 200, fork behind");
-    assert_flat(commit_200, commit_20, "history depth 20 -> 200, commit");
 }
 
 /// What one fork behind acknowledged checkpoints, and the first commits on it,
@@ -311,16 +271,12 @@ fn costs_behind(log: GroupLog) -> CheckpointedCosts {
         regroup: regroup.naming,
         resident_commit,
         resident_regroup: resident.naming,
-        resident_group_state: Share {
-            count: resident.naming.count - resident.name_index.count,
-            bytes: resident.naming.bytes - resident.name_index.bytes,
-        },
+        resident_group_state: resident.naming_outside_index(),
     }
 }
 
 /// `small` against each of `larger`, every axis printed before any fails.
 fn assert_flat_behind(small: GroupLog, larger: &[Axis]) {
-    let _alone = measuring_alone();
     let _warm = costs_behind(small);
     let one = costs_behind(small);
     let over: Vec<_> = larger

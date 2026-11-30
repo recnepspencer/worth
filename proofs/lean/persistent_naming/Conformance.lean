@@ -6,7 +6,7 @@ import PersistentNaming
 
 Reads the NDJSON traces the real Rust emits with
 `WORTH_PERSISTENT_NAMING_TRACE_DIR=<dir>`: `mint_order.ndjson`,
-`name_index.ndjson`, `fork_children.ndjson` and `cow_fork.ndjson` from
+`name_index.ndjson`, `fork_children.ndjson`, `cow_fork.ndjson` and `replaced_rows.ndjson` from
 `crates/worth-relational-lineage`, and
 `wire_bound.ndjson` from `workspaces/worth-query`'s
 `worth-query-declaration`. Every line is checked against the proved
@@ -34,6 +34,8 @@ definitions:
   root, as `CowMapFork.fork` copies one handle, and the slots the fork and
   its source read before and after their own writes are those of
   `CowMapFork.get` over `CowMapFork.apply`;
+* `replaced_rows`: `GroupTable` reads and checkpoint settlement agree
+  with the bounded history model across nested forks and own writes;
 * `wire`: an encoded discriminator value's length is `WireBound.encLen`,
   its type's `MAX_ENCODED_BYTES` is `WireBound.bound`, and a whole
   discriminator's length and bound are `discLen` and `fieldsBound`.
@@ -384,6 +386,26 @@ def checkColdChain (j : Json) : Except String Unit := do
   expect (rustScan == modelScan)
     s!"ColdNamingStore::scan_root disagreed with scanActiveChain: Rust={rustScan}, model={modelScan}"
 
+def checkReplacedRows (j : Json) : Except String Unit := do
+  let mut row : ReplacedRows.Row Nat := ⟨none, []⟩
+  let mut ranges : List ReplacedRows.Range := []
+  let ops ← (← j.getObjVal? "ops").getArr?
+  for op in ops do
+    match (← op.getArr?).toList with
+    | [.str "write", commit, value] =>
+      row := ReplacedRows.write ranges (← commit.getNat?) (← optNat value) row
+    | [.str "fork", cutoff, through] =>
+      ranges := ReplacedRows.hide ranges (← cutoff.getNat?) (← through.getNat?)
+    | [.str "read", value] =>
+      let rust ← optNat value
+      let model := (ReplacedRows.read ranges row).map Prod.snd
+      expect (rust == model) s!"replaced row: Rust={rust}, model={model}"
+    | [.str "settled_read", value] =>
+      let rust ← optNat value
+      let model := (ReplacedRows.settle ranges row).current.map Prod.snd
+      expect (rust == model) s!"settled row: Rust={rust}, model={model}"
+    | _ => throw s!"invalid replaced row operation: {op.compress}"
+
 def check (j : Json) : Except String Unit := do
   match ← (← j.getObjVal? "kind").getStr? with
   | "mint_order" => checkMintOrder j
@@ -395,6 +417,7 @@ def check (j : Json) : Except String Unit := do
   | "cow_fork" => checkCowFork j
   | "cow_diff" => checkCowDiff j
   | "cold_chain" => checkColdChain j
+  | "replaced_rows" => checkReplacedRows j
   | "wire" => checkWire j
   | "disc" => checkDisc j
   | other => throw s!"unknown line kind {other}"

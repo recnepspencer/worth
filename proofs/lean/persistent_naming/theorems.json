@@ -212,12 +212,20 @@
       "type": "∀ {α : Type} {layers : List (PersistentNaming.CowMapDeltaSeal.ColdLayer α)}, (∀ l ∈ layers, PersistentNaming.CowMapDeltaSeal.SortedKeys l.rows) → PersistentNaming.CowMapDeltaSeal.SortedKeys (PersistentNaming.CowMapDeltaSeal.scanActiveChain layers) ∧ ∀ (q : Nat), PersistentNaming.CowMapDeltaSeal.listLookup (PersistentNaming.CowMapDeltaSeal.scanActiveChain layers) q = PersistentNaming.CowMapDeltaSeal.resolveActiveChain layers q"
     },
     {
-      "name": "PersistentNaming.ReplacedRows.read_eq_valueAt",
-      "type": "∀ {α : Type} (cutoff : Nat) (l : List (Nat × Option α)), PersistentNaming.ReplacedRows.Descending l → PersistentNaming.ReplacedRows.read cutoff (PersistentNaming.ReplacedRows.replay l) = PersistentNaming.ReplacedRows.valueAt cutoff l"
+      "name": "PersistentNaming.ReplacedRows.read_eq_cutoff",
+      "type": "∀ {α : Type} (ranges : List PersistentNaming.ReplacedRows.Range) (range : PersistentNaming.ReplacedRows.Range) (r : PersistentNaming.ReplacedRows.Row α) (c : Nat) (first : Nat × Option α) (rest : List (Nat × Option α)), range ∈ ranges → (∀ w ∈ first :: rest, range.hides w.1 = true) → PersistentNaming.ReplacedRows.shown ranges r.current = r.current → PersistentNaming.ReplacedRows.firstReplaced range r.replaced = none → PersistentNaming.ReplacedRows.shown ranges (PersistentNaming.ReplacedRows.installSuffix (first :: rest) r).current = none → PersistentNaming.ReplacedRows.latest (PersistentNaming.ReplacedRows.installSuffix (first :: rest) r) = some c → List.find? (fun range => range.hides c) ranges = some range → PersistentNaming.ReplacedRows.read ranges (PersistentNaming.ReplacedRows.installSuffix (first :: rest) r) = r.current"
+    },
+    {
+      "name": "PersistentNaming.ReplacedRows.read_hidden_birth",
+      "type": "∀ {α : Type} (ranges : List PersistentNaming.ReplacedRows.Range) (range : PersistentNaming.ReplacedRows.Range) (r : PersistentNaming.ReplacedRows.Row α) (c : Nat), PersistentNaming.ReplacedRows.shown ranges r.current = none → PersistentNaming.ReplacedRows.latest r = some c → List.find? (fun range => range.hides c) ranges = some range → PersistentNaming.ReplacedRows.shown ranges (PersistentNaming.ReplacedRows.firstReplaced range r.replaced) = none → PersistentNaming.ReplacedRows.read ranges r = none"
     },
     {
       "name": "PersistentNaming.ReplacedRows.read_own_write",
-      "type": "∀ {α : Type} (c : Nat) (x : α) (r : PersistentNaming.ReplacedRows.Row α), PersistentNaming.ReplacedRows.shown c (PersistentNaming.ReplacedRows.set c (some x) r).current = some x"
+      "type": "∀ {α : Type} (ranges : List PersistentNaming.ReplacedRows.Range) (c : Nat) (x : α) (r : PersistentNaming.ReplacedRows.Row α), PersistentNaming.ReplacedRows.hides ranges c = false → PersistentNaming.ReplacedRows.read ranges (PersistentNaming.ReplacedRows.write ranges c (some x) r) = some (c, x)"
+    },
+    {
+      "name": "PersistentNaming.ReplacedRows.settle_forgets_hidden",
+      "type": "∀ {α : Type} (ranges : List PersistentNaming.ReplacedRows.Range) (r : PersistentNaming.ReplacedRows.Row α) (e : Nat × PersistentNaming.ReplacedRows.Written α), e ∈ (PersistentNaming.ReplacedRows.settle ranges r).replaced → PersistentNaming.ReplacedRows.hides ranges e.1 = false"
     }
   ]
 }

@@ -136,3 +136,56 @@ fn assert_shows(lineage: &LineageSubsystem, expected: &[(&BranchId, [bool; 4])])
     }
     scope.settle().unwrap();
 }
+
+/// The main branch retires a group, revives it, and retires it again. The
+/// historical fork seals only the first retirement. Its child forks before
+/// that retirement, so only the first displaced header may be used.
+pub(super) fn checkpointed_fork_can_fork_at_earlier_ancestor(
+    group: &impl Fn(u8, Option<u8>) -> CommittedGroupTransition,
+) {
+    let lineage = LineageSubsystem::new();
+    let main = BranchId("main".into());
+    let first = BranchId("first".into());
+    let child = BranchId("child".into());
+    let mut revive = group(1, None);
+    let assignment = &mut revive.transition.assignments[0];
+    let AggregateGroupChange::Born(members) = assignment.change.clone() else {
+        unreachable!();
+    };
+    assignment.change = AggregateGroupChange::Revived(members);
+    revive.transition.lineage = BTreeSet::from([GEv::Revived {
+        group: assignment.identity,
+    }]);
+    let mut state = lineage.state.write();
+    let deltas = [group(1, None), group(2, Some(1)), revive, group(3, Some(1))];
+    for (at, delta) in (1..).zip(deltas) {
+        state.record_group_lineage(&main, CommitId(at), vec![delta]);
+    }
+    drop(state);
+    let naming = lineage.naming_basis_binding();
+    naming.register_fork_ancestry(first.clone(), main.clone(), CommitId(2));
+    let mut filed = CollectedMembers::default();
+    let one = checkpoint(&lineage, &[main.clone(), first.clone()], &mut filed);
+    naming.register_fork_ancestry(child.clone(), first.clone(), CommitId(1));
+    assert_restored_header(&lineage, &child);
+
+    let two = checkpoint(&lineage, &[main, first, child.clone()], &mut filed);
+    drop(one);
+    let reopened = LineageSubsystem::new();
+    reopened.install_cold_naming(
+        Arc::new(SelectedDirectory(Arc::downgrade(&two))),
+        two.state(),
+    );
+    assert_restored_header(&reopened, &child);
+}
+
+fn assert_restored_header(lineage: &LineageSubsystem, branch: &BranchId) {
+    let state = lineage.state.read();
+    let groups = state.branch_group_state(branch).unwrap().unwrap();
+    let scope = NamingReadScope::new();
+    let groups = groups.read(&scope).scheme("test.s").unwrap();
+    assert!(groups
+        .header(&AggregateIdentity::from_bytes([1; 32]))
+        .is_some());
+    scope.settle().unwrap();
+}
