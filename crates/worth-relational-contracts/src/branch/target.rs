@@ -188,7 +188,7 @@ mod tests {
             commit_id: CommitId(7),
             version_id: VersionId(3),
             branch_id: BranchId("source".to_owned()),
-            parents: vec![CommitId(2)],
+            parents: crate::history::data::receipt_parents::ReceiptParents::single(CommitId(2)),
         }
     }
 

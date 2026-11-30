@@ -4,7 +4,9 @@ use crate::lifecycle::{RuntimeWorldOwnerLifecycleObservation, RuntimeWorldOwnerR
 use worth_execution::time::{RawClockAdapter, TimeSampler};
 use worth_execution::{CancellationToken, SerialMemoryBudget, SerialRequest, WorkCeilingDenial};
 use worth_foundational::time::{BootEpoch, ClockSourceIdentity, TimeUnavailable};
-use worth_relational::facade::history::{BranchId, CommitId, RelationalCommitReceipt};
+use worth_relational::facade::history::{
+    BranchId, CommitId, ReceiptParents, RelationalCommitReceipt,
+};
 
 fn owner() -> (
     crate::branch::reference_test_fixture::RealReferenceFixture,
@@ -85,9 +87,10 @@ fn recovered_receipt_storage_refuses_short_grants_and_stays_funded_until_drop() 
         commit_id: CommitId(7),
         version_id: worth_relational::facade::identity::VersionId(8),
         branch_id: BranchId("original-recovered-branch".into()),
-        parents: vec![CommitId(3), CommitId(5)],
+        parents: ReceiptParents::merge(CommitId(3), CommitId(5)).unwrap(),
     };
-    let needed = original.branch_id.0.len() as u64 + 2 * std::mem::size_of::<CommitId>() as u64;
+    // Both checked parents are inline in the receipt; only the name is heap.
+    let needed = original.branch_id.0.len() as u64;
     // The successful original grant also covers ExecutionRequest's
     // transient scope storage. Only the receipt's exact owned bytes may
     // remain charged after the copy returns.
@@ -131,7 +134,7 @@ fn recovered_receipt_copy_observes_the_original_work_stop_before_allocating() {
         commit_id: CommitId(7),
         version_id: worth_relational::facade::identity::VersionId(8),
         branch_id: BranchId("original-recovered-branch".into()),
-        parents: vec![CommitId(3), CommitId(5)],
+        parents: ReceiptParents::merge(CommitId(3), CommitId(5)).unwrap(),
     };
     assert!(matches!(
         RecoveredCloseReceipt::copy_for_request(&request, &original),

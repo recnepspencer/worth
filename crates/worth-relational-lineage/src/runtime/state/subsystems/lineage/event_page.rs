@@ -238,7 +238,7 @@ pub mod tests {
                 commit_id: CommitId(1),
                 version_id: VersionId(1),
                 branch_id: branch_id.clone(),
-                parents: Vec::new(),
+                parents: worth_relational_contracts::internal_port::history::data::receipt_parents::ReceiptParents::empty(),
             },
             branch_id,
             kind,

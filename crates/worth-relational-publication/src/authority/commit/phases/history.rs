@@ -1,6 +1,7 @@
 use contracts::history::data::commit_receipt::RelationalCommitReceipt;
 use contracts::history::data::coordinates::BranchId;
 use contracts::history::data::coordinates::CommitId;
+use contracts::history::data::receipt_parents::ReceiptParents;
 use contracts::identity::data::primitives::VersionId;
 use contracts::transactions::data::commit_log::CommitHistorySummary;
 use contracts::transactions::data::outcomes::commit_conflict::CommitConflictOwnerPort as _;
@@ -53,11 +54,11 @@ pub(crate) fn resolve_commit_history(
         commit_id,
         version_id,
         branch_id: branch_id.clone(),
-        parents: branch_basis
-            .commit_identity()
-            .map(|identity| identity.commit_id())
-            .into_iter()
-            .collect(),
+        parents: ReceiptParents::from(
+            branch_basis
+                .commit_identity()
+                .map(|identity| identity.commit_id()),
+        ),
     };
     Ok(ResolvedCommitHistory {
         commit_id,

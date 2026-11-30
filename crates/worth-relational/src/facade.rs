@@ -54,8 +54,8 @@ pub mod history {
         CanonicalRetainedEntitySelection, CommitId, CommittedVersionSummary,
         HistoryAspectQueryTarget, HistoryDriftClass, HistoryRetentionClass,
         HistoryShapeClassification, LineageAspectHistory, LineageAspectHistoryQueryResult,
-        LineageAspectResolutionDigest, OrderedParentList, RelationalCommitReceipt,
-        RelationalDescriptiveTouch, RelationalDescriptiveTouchGraph,
+        LineageAspectResolutionDigest, OrderedParentList, ReceiptParents, ReceiptParentsError,
+        RelationalCommitReceipt, RelationalDescriptiveTouch, RelationalDescriptiveTouchGraph,
         RelationalDescriptiveTouchPrecision, RelationalIntroducedSchemaObservation,
         RelationalOriginalInputObservation, RelationalReplayRetentionDenial,
         RelationalTouchAdjacencyDirection, SharedCanonicalCommitEnvelope, VersionGraphPolicy,
@@ -82,8 +82,7 @@ pub mod history {
     pub use crate::history::{
         RelationalCommitArtifactDenial, RelationalCommitCatalogAppendDenial,
         RelationalCommitCatalogEntry, RelationalCommitIdentity, RelationalCommitParentage,
-        RelationalCommitParentageDenial, RelationalCommitRootDescriptor,
-        RelationalRetainedSelectionArtifactDenial,
+        RelationalCommitRootDescriptor, RelationalRetainedSelectionArtifactDenial,
     };
 }
 

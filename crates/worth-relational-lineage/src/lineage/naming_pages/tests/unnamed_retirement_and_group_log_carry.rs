@@ -38,7 +38,7 @@ pub(crate) fn unnamed_event(
             commit_id: commit,
             version_id: VersionId(commit.0),
             branch_id: branch.clone(),
-            parents: Vec::new(),
+            parents: worth_relational_contracts::internal_port::history::data::receipt_parents::ReceiptParents::empty(),
         },
         branch_id: branch.clone(),
         kind,

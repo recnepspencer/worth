@@ -14,7 +14,7 @@ pub use artifact::{RelationalCommitArtifactDenial, RelationalCommitRootDescripto
 pub use catalog::{RelationalCommitCatalog, RelationalCommitCatalogEnvelopeAppendDenial};
 pub use catalog::{RelationalCommitCatalogAppendDenial, RelationalCommitCatalogEntry};
 pub use identity::RelationalCommitIdentity;
-pub use parentage::{RelationalCommitParentage, RelationalCommitParentageDenial};
+pub use parentage::RelationalCommitParentage;
 
 pub mod cold_catalog;
 pub mod envelope_residency;

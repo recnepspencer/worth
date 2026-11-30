@@ -64,7 +64,7 @@ pub use canonical_commit_envelope::{
     CanonicalRetainedEntitySelection, RelationalDescriptiveTouch, RelationalDescriptiveTouchGraph,
     RelationalDescriptiveTouchPrecision, RelationalIntroducedSchemaObservation,
     RelationalOriginalInputObservation, RelationalTouchAdjacencyDirection,
-     SharedCanonicalCommitEnvelope,
+    SharedCanonicalCommitEnvelope,
 };
 pub use canonical_commit_envelope::{
     CanonicalCommitEnvelopeBody, CanonicalCommitEnvelopeDraft, CanonicalEnvelopeReadmissionMemory,
@@ -84,6 +84,9 @@ pub use commit_receipt::{OrderedParentList, RelationalCommitReceipt};
 pub use history_policy::{HistoryDriftClass, HistoryShapeClassification};
 pub use worth_relational_contracts::internal_port::history::data::commit_receipt;
 pub use worth_relational_contracts::internal_port::history::data::history_policy;
+pub use worth_relational_contracts::internal_port::history::data::receipt_parents::{
+    ReceiptParents, ReceiptParentsError,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VersionNode {

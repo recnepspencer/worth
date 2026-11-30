@@ -34,13 +34,13 @@ fn validate_selection(
             selection.source_generation(),
         )
         .is_err()
-        || crate::history::commit::parentage::RelationalCommitParentage::from_ordered(
+        || crate::history::data::ReceiptParents::try_from(
             source
                 .parent_commit_ids()
                 .iter()
                 .copied()
                 .map(crate::history::data::CommitId)
-                .collect(),
+                .collect::<Vec<_>>(),
         )
         .is_err()
     {

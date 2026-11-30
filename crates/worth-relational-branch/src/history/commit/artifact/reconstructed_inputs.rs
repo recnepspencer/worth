@@ -16,12 +16,8 @@ impl RelationalCommitArtifact {
             .0
             .pad_to_align()
             .size();
-        let parents = std::alloc::Layout::array::<CommitId>(self.parentage.as_slice().len())
-            .map_err(|_| Cause::ChargedBytesOverflow)?
-            .size();
         let bytes = control
-            .checked_add(parents)
-            .and_then(|n| n.checked_add(self.identity.authoring_branch().0.len()))
+            .checked_add(self.identity.authoring_branch().0.len())
             .ok_or(Cause::ChargedBytesOverflow)?;
         let allocation_memory = request
             .reserve_retained_memory(bytes as u64)

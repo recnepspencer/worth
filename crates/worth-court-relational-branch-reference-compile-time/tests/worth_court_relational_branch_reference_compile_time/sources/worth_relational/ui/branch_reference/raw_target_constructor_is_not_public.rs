@@ -9,7 +9,7 @@ fn main() {
             commit_id: CommitId(1),
             version_id: VersionId(0),
             branch_id: BranchId("main".to_owned()),
-            parents: Vec::new(),
+            parents: worth_relational::facade::history::ReceiptParents::empty(),
         },
         RelationalBranchRootDescriptor::new([0; 32], [0; 32]),
     );

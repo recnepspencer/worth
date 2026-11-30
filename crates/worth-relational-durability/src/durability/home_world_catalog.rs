@@ -63,13 +63,8 @@ impl RelationalWorldOriginalDescription {
         receipt: Option<&RelationalCommitReceipt>,
     ) -> Result<Self, RelationalWorldCatalogDenial> {
         let bytes = match receipt {
-            Some(receipt) => receipt
-                .parents
-                .len()
-                .checked_mul(size_of::<CommitId>())
-                .and_then(|n| n.checked_add(receipt.branch_id.0.len()))
-                .and_then(|n| u64::try_from(n).ok())
-                .ok_or(RelationalWorldCatalogDenial::CapacityOverflow)?,
+            Some(receipt) => u64::try_from(receipt.branch_id.0.len())
+                .map_err(|_| RelationalWorldCatalogDenial::CapacityOverflow)?,
             None => 0,
         };
         let memory = request

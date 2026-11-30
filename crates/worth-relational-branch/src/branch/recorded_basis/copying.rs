@@ -61,13 +61,8 @@ impl RecordedRelationalComponentReference {
             })
             .ok_or_else(malformed)?;
         if let Some(target) = &target {
-            bytes = target
-                .receipt
-                .parents
-                .len()
-                .checked_mul(std::mem::size_of::<CommitId>())
-                .and_then(|parents| bytes.checked_add(parents))
-                .and_then(|bytes| bytes.checked_add(target.receipt.branch_id.0.len()))
+            bytes = bytes
+                .checked_add(target.receipt.branch_id.0.len())
                 .ok_or_else(malformed)?;
         }
         let funding = reserve(execution, bytes)?;

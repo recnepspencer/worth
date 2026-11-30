@@ -124,7 +124,7 @@ pub(super) fn committed_images(
         commit_id: CommitId(version.0),
         version_id: version,
         branch_id: branch.clone(),
-        parents: Vec::new(),
+        parents: crate::history::data::ReceiptParents::empty(),
     };
     let mut birth =
         envelope_with_patch_at(RecordRef::Relation(id), output_id, receipt(birth_version));

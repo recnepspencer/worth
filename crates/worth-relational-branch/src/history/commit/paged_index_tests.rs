@@ -70,8 +70,7 @@ fn entry(position: u64) -> RelationalCommitIndexEntry {
             branch_id: BranchId(format!("branch-{}", position % 3)),
             parents: (position > 1)
                 .then(|| CommitId(commit_of(position - 1)))
-                .into_iter()
-                .collect(),
+                .into(),
         },
         position: PatchStreamPosition(position),
         root: crate::branch::target::RelationalBranchRootDescriptor::new([3; 32], [4; 32]),

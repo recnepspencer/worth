@@ -52,6 +52,7 @@ mod pinned_relation_aspects;
 mod pinned_walk_custody;
 mod pinned_walk_long_chain;
 mod public_cache_publication;
+mod receipt_parents;
 
 mod snapshot_registry_composition;
 

@@ -148,11 +148,7 @@ mod posture_fixtures {
             commit_id: CommitId(commit),
             version_id: VersionId(version),
             branch_id: BranchId("main".to_owned()),
-            parents: if commit > 1 {
-                vec![CommitId(commit - 1)]
-            } else {
-                Vec::new()
-            },
+            parents: (commit > 1).then(|| CommitId(commit - 1)).into(),
         }
     }
 

@@ -51,7 +51,9 @@ mod tests {
                 branch_id: worth_query_host::facade::primary_graph::BranchId("product:fork".into()),
                 commit_id: worth_query_host::facade::primary_graph::CommitId(23),
                 version_id: worth_query_host::facade::primary_graph::VersionId(29),
-                parents: vec![worth_query_host::facade::primary_graph::CommitId(17)],
+                parents: vec![worth_query_host::facade::primary_graph::CommitId(17)]
+                    .try_into()
+                    .unwrap(),
             },
             WorthQueryCorrectionSourceMember::AuthoredStage {
                 ordinal: 2,

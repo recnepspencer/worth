@@ -30,7 +30,6 @@ impl CanonicalCommitEnvelope {
 
 impl CanonicalCommitEnvelopeBody {
     pub(crate) fn allocation_inventory(&self) -> CanonicalCommitEnvelopeAllocationInventory {
-        let commit_parents = vector_capacity_bytes(&self.commit.parents);
         let merged_intents = vector_capacity_bytes(&self.merged_plan.merged_intents)
             .saturating_add(
                 self.merged_plan
@@ -80,7 +79,6 @@ impl CanonicalCommitEnvelopeBody {
             ))
             .saturating_add(self.authored_index_writes.unpaid_owned_bytes())
             .saturating_add(self.index_definition_delta.unpaid_owned_bytes())
-            .saturating_add(commit_parents)
             .saturating_add(self.branch_context.0.capacity() as u64)
             .saturating_add(optional_canonical_nested_bytes(
                 &self.branch_cell_checkpoint,

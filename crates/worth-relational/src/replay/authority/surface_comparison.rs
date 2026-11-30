@@ -1,4 +1,4 @@
-use crate::history::data::{OrderedParentList, RelationalCommitReceipt};
+use crate::history::data::RelationalCommitReceipt;
 use crate::replay::data::{
     digest_branch_head_summary, digest_branch_head_surface, digest_canonical_patch_summary,
     digest_canonical_patch_surface, digest_diagnostics_summary, digest_diagnostics_surface,
@@ -211,7 +211,7 @@ pub(super) fn surface_basis_for_diagnostics(
 pub(super) fn surface_basis_for_history(
     envelope: &CanonicalCommitEnvelope,
 ) -> ReplaySurfaceComparisonBasis {
-    let history = OrderedParentList::from_authoritative(envelope.commit.parents.clone());
+    let history = envelope.commit.ordered_parents();
     ReplaySurfaceComparisonBasis::new(
         ReplaySurfaceAuthorityKind::History,
         Some(VerifiedReplaySurfaceDigest::from_digest(

@@ -44,7 +44,7 @@ pub fn envelope_with_patch_and_update_for_test(
         commit_id: CommitId(1),
         version_id: VersionId(1),
         branch_id: BranchId("main".to_owned()),
-        parents: Vec::new(),
+        parents: crate::history::data::ReceiptParents::empty(),
     };
     envelope_with_patch_at(patch_target, update_target, receipt)
 }

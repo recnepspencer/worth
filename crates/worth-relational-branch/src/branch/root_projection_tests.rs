@@ -212,10 +212,7 @@ fn selected_images(
             commit_id: CommitId(version.0),
             version_id: version,
             branch_id: branch.clone(),
-            parents: previous
-                .iter()
-                .filter_map(|root| root.commit_id())
-                .collect(),
+            parents: previous.and_then(|root| root.commit_id()).into(),
         };
         let mut envelope =
             crate::history::data::canonical_commit_envelope::tests::envelope_with_patch_at(

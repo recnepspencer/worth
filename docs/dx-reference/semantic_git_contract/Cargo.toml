@@ -1,0 +1,12 @@
+[package]
+name = "semantic-git-contract"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+description = "Target Semantic Git signatures that docs/dx-reference/semantic_git_agent.rs compiles against."
+
+[workspace]
+
+[profile.dev]
+debug = 0

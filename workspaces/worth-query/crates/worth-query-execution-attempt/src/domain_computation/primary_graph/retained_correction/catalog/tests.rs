@@ -61,7 +61,7 @@ fn receipt() -> worth_relational::facade::history::RelationalCommitReceipt {
         commit_id: CommitId(11),
         version_id: VersionId(11),
         branch_id: BranchId("main".into()),
-        parents: vec![CommitId(10)],
+        parents: worth_relational::facade::history::ReceiptParents::single(CommitId(10)),
     }
 }
 fn ready(ledger: &MaterialCatalog) -> MaterialRecord {

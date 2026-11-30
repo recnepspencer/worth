@@ -39,7 +39,7 @@ fn codec_retirement_projection_keeps_meaning_and_omits_runtime_identity_slots() 
             commit_id: CommitId(12),
             version_id: VersionId(13),
             branch_id: BranchId("main".into()),
-            parents: vec![CommitId(11)],
+            parents: worth_relational_contracts::internal_port::history::data::receipt_parents::ReceiptParents::single(CommitId(11)),
         },
         kinds: Arc::new(Vec::new()),
         activation: Arc::new(contracts::schema::data::program_activation::RecoveredCheckpointProgramActivationUpdate {

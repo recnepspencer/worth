@@ -35,7 +35,7 @@ mod tests {
             commit_id: crate::history::data::CommitId(commit),
             version_id: crate::identity::data::VersionId(version),
             branch_id: crate::history::data::BranchId("main".into()),
-            parents: Vec::new(),
+            parents: crate::history::data::ReceiptParents::empty(),
         };
         assert_eq!(
             PreparedCommitSequence::new(&receipt(u64::MAX, 1)).unwrap_err(),

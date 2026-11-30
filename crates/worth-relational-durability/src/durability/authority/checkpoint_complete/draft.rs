@@ -30,16 +30,7 @@ pub(super) fn assemble(
     Denial,
 > {
     let last = canonical.rows.last().map(|row| &row.commit);
-    let bytes =
-        match last {
-            None => 0,
-            Some(receipt) => std::alloc::Layout::array::<
-                contracts::history::data::coordinates::CommitId,
-            >(receipt.parents.len())
-            .ok()
-            .and_then(|parents| parents.size().checked_add(receipt.branch_id.0.len()))
-            .ok_or_else(overflow)?,
-        };
+    let bytes = last.map_or(0, |receipt| receipt.branch_id.0.len());
     let memory = if bytes == 0 {
         None
     } else {

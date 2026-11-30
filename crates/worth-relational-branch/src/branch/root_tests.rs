@@ -149,10 +149,12 @@ fn visibility_commitment_binds_every_visible_tuple_axis() {
     version.body_mut_for_test().commit.version_id.0 += 1;
     mutants.push(("version", version));
     let mut parents = envelope.independent_fixture_image();
-    parents.body_mut_for_test().commit.parents = vec![CommitId(41), CommitId(43)];
+    parents.body_mut_for_test().commit.parents =
+        crate::history::data::ReceiptParents::merge(CommitId(41), CommitId(43)).unwrap();
     mutants.push(("ordered parents", parents));
     let mut parents = envelope.independent_fixture_image();
-    parents.body_mut_for_test().commit.parents = vec![CommitId(43), CommitId(41)];
+    parents.body_mut_for_test().commit.parents =
+        crate::history::data::ReceiptParents::merge(CommitId(43), CommitId(41)).unwrap();
     mutants.push(("parent order", parents));
     let mut branch = envelope.independent_fixture_image();
     branch.body_mut_for_test().branch_context = BranchId("visibility-mutant".to_owned());
