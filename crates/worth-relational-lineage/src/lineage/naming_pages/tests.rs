@@ -217,6 +217,7 @@ fn descriptor_validation_and_tampered_page_fail_closed() {
                 earliest_commit: Some(1),
                 latest_commit: Some(1),
                 schemes: vec![SchemeHeader {
+                    born: 1,
                     id: "s".into(),
                     rule: 1,
                 }],

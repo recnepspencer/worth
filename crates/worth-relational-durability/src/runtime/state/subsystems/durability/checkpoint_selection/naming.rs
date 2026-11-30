@@ -46,7 +46,7 @@ impl RelationalCheckpointManifestPublication {
             guard.consolidate_acknowledged_naming(
                 source,
                 &directory.manifest.naming,
-                &self.naming_generations,
+                &self.captured_naming_branches,
             );
         }
         selected.naming_directory.take()

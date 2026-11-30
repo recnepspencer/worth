@@ -12,3 +12,4 @@ import PersistentNaming.ForkChildren
 import PersistentNaming.ForkChildrenCost
 import PersistentNaming.CowMapForkCost
 import PersistentNaming.CowMapDeltaSeal
+import PersistentNaming.ReplacedRows

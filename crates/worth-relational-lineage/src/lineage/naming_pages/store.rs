@@ -36,7 +36,6 @@ pub struct ColdNamingStore {
     group: Arc<PageEvictionGroup>,
     accountant: OnceLock<Arc<WorkingSetAccountant>>,
     cache: OnceLock<Arc<ResidentPageCache<ResidentNamingPage>>>,
-    pub(super) group_log_windows: super::group_window::GroupLogWindowIndex,
 }
 
 impl std::fmt::Debug for ColdNamingStore {
@@ -56,7 +55,6 @@ impl ColdNamingStore {
         source: Arc<dyn RelationalDurableColdSource>,
     ) -> Self {
         let roster = state.page_members();
-        let group_log_windows = super::group_window::GroupLogWindowIndex::build(&state.group_log);
         Self {
             source: ConfinedMemberSource::new(
                 ColdMemberSource::new(source, NAMING_PAGE_BYTES as u64),
@@ -65,7 +63,6 @@ impl ColdNamingStore {
             group: PageEvictionGroup::new(),
             accountant: OnceLock::new(),
             cache: OnceLock::new(),
-            group_log_windows,
             state,
         }
     }

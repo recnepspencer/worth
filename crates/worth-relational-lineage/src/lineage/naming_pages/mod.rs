@@ -17,7 +17,6 @@ use worth_relational_storage::internal_port::durability::medium::cold_source::Re
 pub mod builder;
 pub mod codec;
 mod codec_im;
-mod group_window;
 pub mod page;
 pub mod store;
 mod store_delta;
@@ -96,6 +95,8 @@ pub struct NameIndexHeader {
 pub struct SchemeHeader {
     pub id: String,
     pub rule: u8,
+    /// The scheme's first commit on the branch.
+    pub born: u64,
 }
 
 /// The group state header of one branch.

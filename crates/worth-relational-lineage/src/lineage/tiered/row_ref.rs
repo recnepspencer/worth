@@ -29,14 +29,6 @@ impl<V> Deref for RowRef<'_, V> {
 }
 
 impl<V> RowRef<'_, V> {
-    /// The value a read already owns.
-    pub(super) fn owned(self) -> Option<V> {
-        match self {
-            Self::Borrowed(_) => None,
-            Self::Owned(value) => Some(value),
-        }
-    }
-
     pub fn into_owned_with(self, duplicate: impl FnOnce(&V) -> V) -> V {
         match self {
             Self::Borrowed(value) => duplicate(value),

@@ -1,12 +1,12 @@
 import CanonicalGroupDelta.TimeM
 
 -- Production Rust this model mirrors (`python3 specs/proof_mirror_check.py`):
--- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/group_install.rs:73-128 sha256:87e636263da972a5c1876df9ffee3839b18f5c5f90adcbe9de0600e738260975
--- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/group_install.rs:132-148 sha256:6fc6bb70d806e6ff8fea22d6cd7d31a93550bfa64eceacff87eb7d90e8501ced
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/group_install.rs:75-136 sha256:dc9c77a9bc5a5b04d7eaf81ef8f9e5e65b595e13f415e0b6c7fb24e836b6bd55
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/group_install.rs:140-159 sha256:b9994ce1e62912e448f437ab925a02b8306ab26f7ba1b7740ca16cd37007a0b0
 -- proof-mirror: crates/worth-relational-contracts/src/aggregate_identity/transition/group/transition_result.rs:42-61 sha256:b6973663b03b62cb2d0b2093215c8b134f46c53fb06fee1a1551059e456fb0d2
 -- proof-mirror: crates/worth-relational-lineage/src/durability/naming/group_frame_encoding.rs:125-161 sha256:76b3e36beb1a37b483fdd5ac3b7f1834bab670221e0d223cb77d744288f7a1af
 -- proof-mirror: crates/worth-relational-lineage/src/durability/naming/group_frame_encoding.rs:163-184 sha256:d962d9cfcc9c6162b1fa9afd27251ee997faad1ea5f977efcc3a6fae57841a28
--- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/branch_state.rs:335-362 sha256:46243d768c9017dec9090b4b33411d7a78b1de6987ace136a3b1d5f29b85668e
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/branch_state.rs:209-230 sha256:e5d945b0b81b2490428d9f5472d10a8626bf74f5b2c74b7dc7b92d18f5da8fcc
 
 /-!
 # Kept-group member deltas: step bound, wire bound and replay equivalence
@@ -21,7 +21,8 @@ role (`Members α`, with keys represented by distinct natural numbers); the grou
 canonical delta lists the members that left and those that joined or changed.
 
 * `applyDelta_steps`: installing a delta takes `|removed| + |upserted| + 1`
-  steps, a count in which no member count `M` appears (`∀ M`).
+  steps, a count in which no member count `M` appears (`∀ M`); a step also files
+  the value it replaced, by the commit, at no further member's cost.
 * `apply_diff`: installing the canonical delta between a group's complete
   prior and next memberships yields exactly the next membership: the delta
   path and the full-replacement path agree.

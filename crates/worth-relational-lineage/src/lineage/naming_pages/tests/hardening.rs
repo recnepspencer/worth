@@ -119,6 +119,7 @@ fn chunked_large_values_above_32kib_roundtrip_and_shrink_cleanly() {
     let limited_scan = store.scan_root_with(
         root,
         &huge_name_key,
+        &huge_name_key,
         |_, bytes| (bytes == 0).then_some(()).ok_or(Cause::MemoryExhausted),
         |_, _| {
             visited = true;
