@@ -54,7 +54,6 @@ impl ProductBranchRegistry {
         let entry = self
             .release_installed_entry(&mut state, branch)
             .expect("the observed incarnation was checked under the registry guard");
-        self.remove_root(entry.lifecycle);
         Ok((
             entry.cell,
             entry.lifecycle,
@@ -94,7 +93,6 @@ impl ProductBranchRegistry {
         let entry = self
             .release_installed_entry(&mut state, branch)
             .expect("the observed incarnation was checked under the registry guard");
-        self.remove_root(entry.lifecycle);
         Ok((
             entry.cell,
             entry.lifecycle,
@@ -126,7 +124,6 @@ impl ProductBranchRegistry {
         let entry = self
             .release_installed_entry(&mut state, &branch)
             .expect("lifecycle index matches installed entry");
-        self.remove_root(entry.lifecycle);
         Ok((entry.cell, retirement))
     }
 

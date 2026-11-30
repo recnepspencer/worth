@@ -95,13 +95,16 @@ pub struct BranchProtectionState {
 }
 
 impl BranchProtectionState {
-    /// Take over the protection of the reference this one replaces. The epoch
-    /// advances past both, so a permit for either is void.
+    /// Take over the protection of the reference this one replaces, and keep its
+    /// own. The epoch advances past both, so a permit for either is void.
     pub(crate) fn receive(&mut self, handed: Self) {
-        if handed.epoch > 0 {
+        let merged_rules = BranchProtection::from_bits(handed.rules.bits() | self.rules.bits())
+            .expect("the union contains only defined protection bits");
+        let epoch = handed.epoch.max(self.epoch);
+        if epoch > 0 {
             *self = Self {
-                rules: handed.rules,
-                epoch: handed.epoch.max(self.epoch).saturating_add(1),
+                rules: merged_rules,
+                epoch: epoch.saturating_add(1),
             };
         }
     }
@@ -137,13 +140,13 @@ pub(crate) struct MovedReference {
 
 /// Admit exactly the moves the reference's rules allow now.
 ///
-/// `authority_revision` is the current revision of a reference, or nothing once
-/// it is gone.
+/// `serving_revision` returns the revision only while the authority reference
+/// is the serving root and the root is not moving.
 pub(crate) fn verify_move_permit(
     reference: MovedReference,
     kind: ReferenceMoveKind,
     decision: Option<&ReferenceMoveDecision>,
-    authority_revision: impl FnOnce(u64) -> Option<u64>,
+    serving_revision: impl FnOnce(u64) -> Option<u64>,
 ) -> Result<(), BranchProtectionDenial> {
     use BranchProtectionDenial as Denial;
     if reference.tagged {
@@ -160,7 +163,7 @@ pub(crate) fn verify_move_permit(
         if scope.protection_epoch != reference.protection.epoch {
             return Err(Denial::StaleProtectionEpoch);
         }
-        if authority_revision(scope.authority_ref) != Some(scope.auth_epoch) {
+        if serving_revision(scope.authority_ref) != Some(scope.auth_epoch) {
             return Err(Denial::StaleAuthority);
         }
     }

@@ -7,7 +7,9 @@ use worth_query_execution::facade::{
     primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
     product::WorthQueryProductBranch,
 };
-use worth_runtime_world::facade::{FrontierTag, PinId, PinScope, TagName};
+use worth_runtime_world::facade::{
+    FrontierTag, PinId, PinScope, RuntimeWorldReferenceDenial, TagName,
+};
 use worth_store_application::HomeForkRetention;
 
 use super::decision::{operate, BranchOperation};
@@ -56,17 +58,35 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
             // Pinned before the reference exists: the branch still has this head
             // when the reference is cut from it, so it had it at the frontier.
             let pin = retention.pin(TAG_PIN_SCOPE, None)?;
-            let tag = operation.seal(name, branch, &tagged, pin, &retention);
-            if tag.is_err() {
-                // What this could not release is settled by the next tagging.
-                let _ = retention.expire(pin);
-            }
+            let tag = settle_tag_pin(
+                operation.seal(name, branch, &tagged, pin, &retention),
+                || {
+                    let _ = retention.expire(pin);
+                },
+            )?;
             Ok(FrontierTagging {
                 name: name.clone(),
-                tag: tag?,
+                tag,
             })
         })
     }
+}
+
+/// Expire the pin only when the tag record was definitely refused. Reopening
+/// needs the pin if an unresolved record made it to disk.
+fn settle_tag_pin(
+    sealed: Result<FrontierTag, BranchDenial>,
+    expire: impl FnOnce(),
+) -> Result<FrontierTag, BranchDenial> {
+    match &sealed {
+        Ok(_)
+        | Err(BranchDenial::Reference(
+            RuntimeWorldReferenceDenial::PendingRequest(_)
+            | RuntimeWorldReferenceDenial::ReopenRequired,
+        )) => {}
+        Err(_) => expire(),
+    }
+    sealed
 }
 
 impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
@@ -150,3 +170,7 @@ pub(crate) fn tagged_branch<S: ApplicationSchema>(
         .ok_or(BranchDenial::NotFound)?;
     Ok(home_product_branch(occurrence))
 }
+
+#[cfg(test)]
+#[path = "../../../unit/tag_pin_custody.rs"]
+mod tag_pin_custody;

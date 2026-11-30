@@ -51,7 +51,10 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     /// Advance the serving branch to `candidate` at `revision`, which must descend
     /// from it by first parents, and return the branch it replaced. No commit is
     /// written.
-    /// A protected serving branch hands its protection to the candidate.
+    ///
+    /// The caller needs the Merge ability on the serving branch, protected or
+    /// not: the candidate's own grants serve from then on. A protected serving
+    /// branch hands its protection to the candidate, which keeps its own.
     pub fn fast_forward(
         &self,
         candidate: WorthQueryProductBranch,
@@ -59,6 +62,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     ) -> Result<WorthQueryProductBranch, BranchDenial> {
         let home = self.session.home().ok_or(BranchDenial::ServingBranch)?;
         operate(self.session, |operation| {
+            operation.require(BranchAbility::Merge)?;
             operation.refuse_fork_branch(candidate)?;
             let _root_change = home.lock_root_change();
             let root = operation.observe(operation.graph.current_world())?;

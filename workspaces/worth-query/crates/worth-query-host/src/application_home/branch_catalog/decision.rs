@@ -8,8 +8,8 @@ use worth_proof::{
 use worth_query_execution::facade::{
     application_contribution::WorthQueryAdvancementPhase,
     application_home_integration::{
-        decide_reference_move, home_branch_observation, home_world_ports, reference_move_scope,
-        WorthQueryBranchCatalogDenial,
+        decide_reference_move, home_branch_observation, home_product_branch, home_world_ports,
+        reference_move_scope, WorthQueryBranchCatalogDenial,
     },
     primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
     product::WorthQueryProductBranch,
@@ -74,11 +74,19 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     /// Abilities are asked of the serving branch. A principal who may write to
     /// some other branch could grant itself anything there.
     pub(super) fn require(&self, ability: BranchAbility) -> Result<(), BranchDenial> {
+        self.require_on(self.graph.current_world(), ability)
+    }
+
+    fn require_on(
+        &self,
+        authority: WorthQueryProductBranch,
+        ability: BranchAbility,
+    ) -> Result<(), BranchDenial> {
         let principal = self.session.call_principal();
         let request = self
             .session
             .request_as(&principal, self.scope)
-            .on_branch(self.graph.current_world());
+            .on_branch(authority);
         self.authorization.require(ability, &request, self.phase)
     }
 
@@ -106,11 +114,26 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     ) -> Result<AdmittedReferenceMove, BranchDenial> {
         let authority = self.observe(self.graph.current_world())?;
         let scope = reference_move_scope(self.graph, target, &authority, kind)?;
+        let authority = home_product_branch(authority.lifecycle_incarnation());
+        // Asked again of the observation the decision is bound to, so a grant
+        // revoked since the operation began authorizes nothing.
+        match kind {
+            ReferenceMoveKind::FastForward => {
+                self.require_on(authority, BranchAbility::Merge)?;
+            }
+            ReferenceMoveKind::Retire => {
+                self.require_on(authority, BranchAbility::DeleteBranch)?;
+            }
+            ReferenceMoveKind::Administer => {
+                self.require_on(authority, BranchAbility::AdministerBranchProtection)?;
+            }
+            ReferenceMoveKind::Write | ReferenceMoveKind::Merge => {}
+        }
         let abilities = ReferenceMoveAbilities {
-            merge: self.holds(BranchAbility::Merge)?,
+            merge: self.holds(authority, BranchAbility::Merge)?,
             // No review packet exists yet to bind a draft to.
             bound_review: false,
-            administer: self.holds(BranchAbility::AdministerBranchProtection)?,
+            administer: self.holds(authority, BranchAbility::AdministerBranchProtection)?,
         };
         Ok(decide_reference_move(
             self.graph,
@@ -123,8 +146,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         ))
     }
 
-    fn holds(&self, ability: BranchAbility) -> Result<bool, BranchDenial> {
-        match self.require(ability) {
+    fn holds(
+        &self,
+        authority: WorthQueryProductBranch,
+        ability: BranchAbility,
+    ) -> Result<bool, BranchDenial> {
+        match self.require_on(authority, ability) {
             Ok(()) => Ok(true),
             Err(BranchDenial::AbilityNotDeclared(_) | BranchDenial::AbilityDenied(_)) => Ok(false),
             Err(cause) => Err(cause),

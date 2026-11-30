@@ -171,3 +171,39 @@ fn a_fork_at_a_tag_starts_from_what_the_tag_binds() {
         ));
     });
 }
+
+#[test]
+fn a_resolved_tag_revision_can_seed_a_named_branch() {
+    on_each_medium("tag-branch", |world| {
+        tagged(&world, "release/v12");
+        assert!(approves(&world.session("alice"), "D1"));
+        let world = world.reopened();
+        let admin = world.session("admin");
+        let branches = admin.branches();
+        let resolved = branches
+            .resolve_ref(&RefSpec::Tag(tag("release/v12")))
+            .unwrap();
+        let tag_head = branches.observe(resolved.branch()).unwrap();
+        assert_ne!(tag_head.revision(), resolved.revision());
+        let name = super::branch_catalog_court::named("release-audit");
+        assert!(matches!(
+            branches.create_branch(resolved.branch(), &name, tag_head.revision()),
+            Err(BranchDenial::Catalog(_))
+        ));
+        let audit = branches
+            .create_branch(resolved.branch(), &name, resolved.revision())
+            .expect("the resolved tag revision seeds the branch");
+        assert!(!approved(
+            &world.session("carol").on_branch(audit.branch()),
+            "D1"
+        ));
+        assert!(approves(
+            &world.session("alice").on_branch(audit.branch()),
+            "D1"
+        ));
+        assert!(!approved(
+            &world.session("carol").on_branch(resolved.branch()),
+            "D1"
+        ));
+    });
+}

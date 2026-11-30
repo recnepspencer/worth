@@ -241,13 +241,12 @@ impl CompositeHistoryCatalog {
         let mut sources: Vec<_> = state.unmerged_sources.iter().cloned().collect();
         let mut waiting = HashSet::new();
         while let Some(source) = sources.pop().or_else(|| release.unmerged.pop()) {
-            if release.walk(&state, &source).is_some() {
-                waiting.insert(source);
-            }
+            waiting.extend(release.walk(&state, &source));
         }
         state
             .unmerged_sources
-            .retain(|source| waiting.contains(source) || release.removed.contains(source));
+            .retain(|source| release.removed.contains(source));
+        state.unmerged_sources.extend(waiting);
         let commits = release.commits;
         for commit in &commits {
             state.retiring.insert(commit.clone());

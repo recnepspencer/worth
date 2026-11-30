@@ -10,25 +10,77 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use worth_proof::{ReferenceMoveDecision, ReferenceMoveKind};
 
-/// The current revision of every installed reference. A leaf lock: whoever
-/// holds it takes no other.
+/// The serving root and the revisions of installed references share a leaf
+/// lock so an authority check sees both at the same instant.
 #[derive(Debug, Default)]
-pub(crate) struct ReferenceRevisions(Mutex<HashMap<u64, u64>>);
+pub(crate) struct ReferenceRevisions(Mutex<ReferenceRevisionState>);
+
+#[derive(Debug, Default)]
+struct ReferenceRevisionState {
+    root: Option<SelectedProductRoot>,
+    /// The root is being replaced, or its replacement's fate is not known.
+    root_moving: bool,
+    installed: HashMap<u64, u64>,
+}
+
+#[derive(Debug)]
+struct SelectedProductRoot {
+    occurrence: ProductBranchIncarnation,
+    adopted: bool,
+}
 
 impl ReferenceRevisions {
     fn set(&self, reference: ProductBranchIncarnation, revision: u64) {
-        self.lock().insert(reference.ordinal(), revision);
+        self.lock().installed.insert(reference.ordinal(), revision);
     }
 
     pub(crate) fn remove(&self, reference: ProductBranchIncarnation) {
-        self.lock().remove(&reference.ordinal());
+        let mut state = self.lock();
+        state.installed.remove(&reference.ordinal());
+        if state
+            .root
+            .as_ref()
+            .is_some_and(|root| root.occurrence == reference)
+        {
+            state.root = None;
+        }
     }
 
-    pub(crate) fn current(&self, reference: u64) -> Option<u64> {
-        self.lock().get(&reference).copied()
+    pub(crate) fn install_root(&self, occurrence: ProductBranchIncarnation, adopted: bool) {
+        let mut state = self.lock();
+        state.root = Some(SelectedProductRoot {
+            occurrence,
+            adopted,
+        });
+        state.root_moving = false;
     }
 
-    fn lock(&self) -> MutexGuard<'_, HashMap<u64, u64>> {
+    /// While the root moves, no decision made on it authorizes another move.
+    pub(crate) fn set_root_moving(&self, moving: bool) {
+        self.lock().root_moving = moving;
+    }
+
+    pub(crate) fn root_occurrence(&self) -> Option<ProductBranchIncarnation> {
+        self.lock().root.as_ref().map(|root| root.occurrence)
+    }
+
+    pub(crate) fn is_adopted_root(&self, occurrence: ProductBranchIncarnation) -> bool {
+        self.lock()
+            .root
+            .as_ref()
+            .is_some_and(|root| root.adopted && root.occurrence == occurrence)
+    }
+
+    fn serving_revision(&self, authority: u64) -> Option<u64> {
+        let state = self.lock();
+        let root = state.root.as_ref()?;
+        if state.root_moving || root.occurrence.ordinal() != authority {
+            return None;
+        }
+        state.installed.get(&authority).copied()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, ReferenceRevisionState> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -96,7 +148,7 @@ impl ReferencePolicy {
             },
             kind,
             decision,
-            |authority| self.revisions.get()?.current(authority),
+            |authority| self.revisions.get()?.serving_revision(authority),
         )
     }
 }

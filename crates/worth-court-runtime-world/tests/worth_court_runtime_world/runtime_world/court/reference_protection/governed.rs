@@ -108,7 +108,12 @@ impl Governed {
         target: &ProductBranchObservation,
         rules: BranchProtection,
     ) -> u64 {
-        let decided = self.decide(target, target, ReferenceMoveKind::Administer, ADMINISTER);
+        let decided = self.decide(
+            target,
+            &self.court.observe(&self.root),
+            ReferenceMoveKind::Administer,
+            ADMINISTER,
+        );
         let target = self.admit(target, &decided).unwrap();
         let state = self
             .court

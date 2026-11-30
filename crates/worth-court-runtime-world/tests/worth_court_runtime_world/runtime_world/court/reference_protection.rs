@@ -85,7 +85,7 @@ fn a_protected_branch_refuses_deletion_archive_and_unpermitted_fast_forward() {
         world.retire(&request, &release),
         Err(BranchProtectionDenial::DeleteForbidden)
     );
-    let decided = world.decide(&release, &release, ReferenceMoveKind::Retire, REVIEWED);
+    let decided = world.decide(&release, &world.root, ReferenceMoveKind::Retire, REVIEWED);
     assert_eq!(
         world.admit(&release, &decided).unwrap_err(),
         BranchProtectionDenial::DeleteForbidden,
@@ -139,29 +139,30 @@ fn a_decision_does_not_survive_the_state_it_was_made_for() {
     let world = Governed::new();
     let root = &world.root;
     let side = world.fork(&request, root, "side");
-    let mut grants = world.fork(&request, root, "grants");
+    let target = world.fork(&request, root, "target");
     let rules = BranchProtection::protected().require_merge_ability();
-    let merging = || root.clone().merging(side.clone()).unwrap();
+    let merging = || target.clone().merging(side.clone()).unwrap();
 
-    assert_eq!(world.protect(&request, root, rules), 1);
-    let mut decided = world.decide(root, &grants, ReferenceMoveKind::Merge, MERGE);
+    assert_eq!(world.protect(&request, &target, rules), 1);
+    let mut decided = world.decide(&target, root, ReferenceMoveKind::Merge, MERGE);
     let mut admitted = world.admit(&merging(), &decided).unwrap();
     // Even re-stating the same rules is a new policy.
-    assert_eq!(world.protect(&request, root, rules), 2);
+    assert_eq!(world.protect(&request, &target, rules), 2);
     assert_eq!(world.publish(&admitted), Err(Denial::StaleProtectionEpoch));
     assert_eq!(
         world.admit(&merging(), &decided).unwrap_err(),
         Denial::StaleProtectionEpoch
     );
 
-    decided = world.decide(root, &grants, ReferenceMoveKind::Merge, MERGE);
+    decided = world.decide(&target, root, ReferenceMoveKind::Merge, MERGE);
     admitted = world.admit(&merging(), &decided).unwrap();
     // A revocation is a commit on the branch the ability was decided on.
-    world.publish(&grants).unwrap();
+    world.publish(root).unwrap();
     assert_eq!(world.publish(&admitted), Err(Denial::StaleAuthority));
 
-    grants = world.court.observe(&grants);
-    decided = world.decide(root, &grants, ReferenceMoveKind::Merge, MERGE);
+    let current_root = world.court.observe(root);
+    let root = &current_root;
+    decided = world.decide(&target, root, ReferenceMoveKind::Merge, MERGE);
     assert_eq!(
         world.admit(&side, &decided).unwrap_err(),
         Denial::PermitMismatch,
@@ -173,14 +174,14 @@ fn a_decision_does_not_survive_the_state_it_was_made_for() {
             .court
             .world
             .branch_port()
-            .reference_move_scope(root, &grants, ReferenceMoveKind::Merge)
+            .reference_move_scope(&target, root, ReferenceMoveKind::Merge)
             .unwrap(),
         draft_digest: [4; 32],
         principal: [6; 32],
         abilities: REVIEWED,
     });
     assert_eq!(
-        world.admit(root, &forged).unwrap_err(),
+        world.admit(&target, &forged).unwrap_err(),
         Denial::UnrecognizedAuthority
     );
     let denied = world.decide(root, root, ReferenceMoveKind::Administer, MERGE);
@@ -192,12 +193,12 @@ fn a_decision_does_not_survive_the_state_it_was_made_for() {
         .publish(&world.admit(&merging(), &decided).unwrap())
         .unwrap();
 
-    for branch in [&side, &grants] {
+    for branch in [&side, &target] {
         world
             .retire(&request, &world.court.observe(branch))
             .unwrap();
     }
-    drop((admitted, side, grants));
+    drop((admitted, side, target, current_root));
     finish(world);
 }
 
@@ -226,4 +227,36 @@ fn protection_set_after_preparation_refuses_the_prepared_move_at_its_instant() {
         ProductUnpublishedCause::BranchProtectionRefused
     );
     assert_eq!(world.court.observe(&world.root), world.root);
+}
+
+#[test]
+fn an_unsealed_tag_reference_cannot_become_the_serving_root() {
+    let funding = crate::test_execution_policy::serial_request();
+    let request = ExecutionRequest::serial(&funding);
+    let world = Governed::new();
+    let root = &world.root;
+    let tag = world.fork(&request, root, "refs/tags/release");
+    let branches = world.court.world.branch_port();
+    assert_eq!(
+        branches.frontier_tag(tag.lifecycle_incarnation()).unwrap(),
+        None
+    );
+    assert!(matches!(
+        branches.adopt_product_root(&request, root, &tag),
+        Err(ProductRootAdoptionDenial::Protection(
+            BranchProtectionDenial::ImmutableTag
+        ))
+    ));
+    assert_eq!(
+        world
+            .court
+            .world
+            .observation_port()
+            .observe_root_product_branch()
+            .unwrap(),
+        *root
+    );
+    world.retire(&request, &tag).unwrap();
+    drop(tag);
+    finish(world);
 }

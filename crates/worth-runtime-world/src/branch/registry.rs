@@ -75,20 +75,13 @@ struct ProductBranchRegistryEntry {
 #[derive(Debug, Clone)]
 pub(crate) struct ProductBranchRegistry {
     state: Arc<Mutex<ProductBranchRegistryState>>,
-    root: Arc<Mutex<Option<SelectedProductRoot>>>,
     /// Every branch an adoption has selected as root. A gesture
     /// fork outside this set was never settled.
     served_roots: served_roots::ServedRoots,
-    /// What every installed reference's revision is now.
+    /// The serving root and the current revision of each installed reference.
     revisions: Arc<super::ReferenceRevisions>,
     pub(crate) root_movement: Arc<Mutex<()>>,
     pub(crate) root_recovery_required: Arc<std::sync::atomic::AtomicBool>,
-}
-
-#[derive(Debug)]
-struct SelectedProductRoot {
-    occurrence: ProductBranchIncarnation,
-    adopted: bool,
 }
 
 impl ProductBranchRegistry {
@@ -105,7 +98,6 @@ impl ProductBranchRegistry {
                 entries: installed_entries::InstalledProductBranches::default(),
                 lifecycles: HashMap::new(),
             })),
-            root: Arc::default(),
             served_roots: Arc::default(),
             revisions: Arc::default(),
             root_movement: Arc::default(),
@@ -158,11 +150,7 @@ impl ProductBranchRegistry {
     }
 
     pub(crate) fn root_occurrence(&self) -> Option<ProductBranchIncarnation> {
-        self.root
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .map(|root| root.occurrence)
+        self.revisions.root_occurrence()
     }
 
     pub(crate) fn root_cell(&self) -> Option<ProductBranchReferenceCell> {
@@ -174,13 +162,11 @@ impl ProductBranchRegistry {
         if adopted {
             self.mark_served_root(occurrence);
         }
-        *self
-            .root
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(SelectedProductRoot {
-            occurrence,
-            adopted,
-        });
+        self.revisions.install_root(occurrence, adopted);
+    }
+
+    pub(crate) fn set_root_moving(&self, moving: bool) {
+        self.revisions.set_root_moving(moving);
     }
 
     pub(crate) fn is_fork_of(
@@ -201,24 +187,7 @@ impl ProductBranchRegistry {
     }
 
     pub(crate) fn is_adopted_root(&self, occurrence: ProductBranchIncarnation) -> bool {
-        self.root
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .is_some_and(|root| root.adopted && root.occurrence == occurrence)
-    }
-
-    fn remove_root(&self, occurrence: ProductBranchIncarnation) {
-        let mut root = self
-            .root
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if root
-            .as_ref()
-            .is_some_and(|root| root.occurrence == occurrence)
-        {
-            *root = None;
-        }
+        self.revisions.is_adopted_root(occurrence)
     }
 
     pub(crate) fn branch_cell(

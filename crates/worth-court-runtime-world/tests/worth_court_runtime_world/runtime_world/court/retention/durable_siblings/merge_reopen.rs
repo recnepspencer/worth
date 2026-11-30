@@ -1,11 +1,11 @@
 //! A merge reopens with both parents, keeps its second one through compaction,
-//! and recovers from a kill under the decision it was made with.
+//! and recovers from a kill.
 use super::*;
 use std::num::NonZeroUsize;
-use worth_proof::{
-    InstalledReferenceMoveOwner, ReferenceMoveAbilities, ReferenceMoveDecision, ReferenceMoveKind,
-};
 use worth_relational::facade::mvcc::RelationalTransactionIntent;
+
+mod held_release;
+mod recorded_decisions;
 
 const WIDE: NonZeroUsize = NonZeroUsize::new(1_000).unwrap();
 
@@ -247,111 +247,4 @@ fn continue_recovered(f: &Fixture, request: &ExecutionRequest<'_, '_>) {
         matches!(outcome, WorldRecoveredContinuationOutcome::Published { .. }),
         "{outcome:?}"
     );
-}
-
-const APPROVER: ReferenceMoveAbilities = ReferenceMoveAbilities {
-    merge: true,
-    bound_review: false,
-    administer: true,
-};
-
-/// A protected merge was decided, recorded and then its approver was revoked.
-/// Reopening replays what was recorded and asks no one; a new move is asked.
-#[test]
-fn recorded_decisions_replay_after_their_authority_is_gone() {
-    use BranchProtectionDenial as Denial;
-    let funding = crate::test_execution_policy::serial_request();
-    let request = ExecutionRequest::serial(&funding);
-    let mut f = Fixture::journal(&request);
-    let main = root(&mut f, &request);
-    let side = sibling(&f, &request, &main, "side");
-    let grants = sibling(&f, &request, &main, "grants");
-    let decides = InstalledReferenceMoveOwner::fresh();
-    let branches = f.world.branch_port();
-    assert!(branches.install_reference_move_authority(decides.authority()));
-    let decide = |target: ProductBranchObservation, authority: &_, kind| {
-        let scope = branches
-            .reference_move_scope(&target, authority, kind)
-            .unwrap();
-        assert_eq!(scope.home_incarnation, 1);
-        let decided = decides.admit_move(ReferenceMoveDecision {
-            scope,
-            draft_digest: [4; 32],
-            principal: [6; 32],
-            abilities: APPROVER,
-        });
-        branches.admit_reference_move(target, &decided).unwrap()
-    };
-    let rules = BranchProtection::protected()
-        .forbid_direct_writes()
-        .forbid_delete();
-    let administered = decide(main.clone(), &grants, ReferenceMoveKind::Administer);
-    let state = branches
-        .set_branch_protection(&request, &administered, rules)
-        .unwrap();
-    assert_eq!(state.epoch, 1);
-    let merging = decide(
-        main.clone().merging(side.clone()).unwrap(),
-        &grants,
-        ReferenceMoveKind::Merge,
-    );
-    performed(publish(&f, &request, merging, "merged"));
-    let merged = described(&f, &request);
-    // The authority is revoked: its branch moves, then ends.
-    let occurrence = main.lifecycle_incarnation();
-    let ended = branches
-        .retire_product_branch_with_request(&grants, &request)
-        .unwrap();
-    drop((ended, administered, main, side, grants));
-
-    let f = f.reopen(&request);
-    assert_eq!(
-        described(&f, &request),
-        merged,
-        "the merge is not judged again"
-    );
-    let branches = f.world.branch_port();
-    let main = head(&f);
-    assert_eq!(main.lifecycle_incarnation().ordinal(), occurrence.ordinal());
-    let replayed = branches
-        .branch_protection(main.lifecycle_incarnation())
-        .unwrap();
-    assert_eq!((replayed.rules, replayed.epoch), (rules, 1));
-    let write = f.world.publication_port().open_publication_without_signal(
-        &request,
-        main.clone(),
-        f.recorder.program_source(&main),
-        RelationalTransactionIntent::ordinary(),
-        &RuntimeWorldCancellationSource::new().token(),
-        None,
-    );
-    let WorldOpenAttemptOutcome::Refused(WorldOpenAttemptRefusal::Reservation(refused)) = write
-    else {
-        panic!("a new write is judged: {write:?}")
-    };
-    assert!(matches!(
-        refused.cause(),
-        NoEffectCause::BranchProtection(Denial::DirectWriteForbidden)
-    ));
-    let fresh = InstalledReferenceMoveOwner::fresh();
-    assert!(branches.install_reference_move_authority(fresh.authority()));
-    let stale = decides.admit_move(ReferenceMoveDecision {
-        scope: branches
-            .reference_move_scope(&main, &main, ReferenceMoveKind::Administer)
-            .unwrap(),
-        draft_digest: [4; 32],
-        principal: [6; 32],
-        abilities: APPROVER,
-    });
-    assert!(
-        matches!(
-            branches.admit_reference_move(main.clone(), &stale),
-            Err(RuntimeWorldReferenceDenial::Protection(
-                Denial::UnrecognizedAuthority
-            ))
-        ),
-        "a decision of an earlier process authorizes nothing"
-    );
-    drop((refused, main));
-    f.finish(&request);
 }

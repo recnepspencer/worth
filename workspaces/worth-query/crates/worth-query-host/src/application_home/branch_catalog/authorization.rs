@@ -19,7 +19,7 @@ pub enum BranchAbility {
     CreateBranch,
     DeleteBranch,
     TagFrontier,
-    /// Merge or fast-forward into a protected branch.
+    /// Fast-forward the serving branch or merge into a branch that requires it.
     Merge,
     AdministerBranchProtection,
 }
@@ -90,7 +90,7 @@ impl<Schema: ApplicationSchema> BranchAuthorization<Schema> {
         tag
     );
     names_ability!(
-        /// Merging or fast-forwarding into a protected branch needs this ability.
+        /// Fast-forwarding the serving branch and merges that require it need this ability.
         merging,
         merge
     );

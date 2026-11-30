@@ -7,6 +7,7 @@ use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_query_execution::facade::application_home_integration::{
     create_named_branch, create_retained_branch, disclose_head, home_product_branch,
     home_world_ports, observe_branch_revision, EnvironmentGovernance as _,
+    WorthQueryBranchCatalogDenial,
 };
 use worth_query_execution::facade::product::WorthQueryProductBranch;
 use worth_runtime_world::facade::{
@@ -86,7 +87,14 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 return Err(BranchDenial::BranchAlreadyExists);
             }
             let head = operation.observe(from)?;
-            let at_head = head.reference_generation().get() == at_revision.get();
+            let at_head = match operation
+                .branch_port()
+                .frontier_tag(head.lifecycle_incarnation())?
+            {
+                Some(tag) if tag.product_revision() == at_revision.get() => true,
+                Some(_) => return Err(WorthQueryBranchCatalogDenial::HistoryUnavailable.into()),
+                None => head.reference_generation().get() == at_revision.get(),
+            };
             let (graph, phase, execution) = (operation.graph, operation.phase, operation.execution);
             let source = if at_head {
                 head

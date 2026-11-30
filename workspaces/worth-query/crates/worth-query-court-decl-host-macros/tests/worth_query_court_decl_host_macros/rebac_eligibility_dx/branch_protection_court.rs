@@ -175,3 +175,107 @@ fn a_protected_root_advances_by_merge_ability_and_stays_advanced_once_it_is_revo
         );
     });
 }
+
+#[test]
+fn fast_forward_requires_merge_on_an_unprotected_root() {
+    on_each_medium("unprotected-forward", |world| {
+        let draft = cut(&world, "draft");
+        let admin = world.session("admin");
+        let root = admin.branch();
+        let unprotected = admin.branches().protection(root).unwrap();
+        assert_eq!(unprotected.rules, BranchProtection::protected());
+        assert!(matches!(
+            world
+                .session("bob")
+                .branches()
+                .fast_forward(draft.branch(), draft.revision()),
+            Err(BranchDenial::AbilityDenied(BranchAbility::Merge))
+        ));
+        let stale = admin.branches().observe(root).unwrap().revision();
+        assert!(
+            matches!(
+                world.session("bob").branches().fast_forward(root, stale),
+                Err(BranchDenial::AbilityDenied(BranchAbility::Merge))
+            ),
+            "the ability is asked before anything about the candidate"
+        );
+        assert_eq!(world.session("admin").branch(), root);
+        assert_eq!(
+            admin
+                .branches()
+                .fast_forward(draft.branch(), draft.revision())
+                .unwrap(),
+            root
+        );
+        assert_eq!(world.session("admin").branch(), draft.branch());
+    });
+}
+
+#[test]
+fn fast_forward_keeps_active_protection_when_the_old_root_has_lifted_its_rules() {
+    on_each_medium("protection-union", |world| {
+        let release = cut(&world, "release");
+        let admin = world.session("admin");
+        let rules = BranchProtection::protected()
+            .forbid_direct_writes()
+            .forbid_delete();
+        admin
+            .branches()
+            .set_protection(release.branch(), rules)
+            .unwrap();
+        let root = admin.branch();
+        admin
+            .branches()
+            .set_protection(root, BranchProtection::protected().forbid_delete())
+            .unwrap();
+        admin
+            .branches()
+            .set_protection(root, BranchProtection::protected())
+            .unwrap();
+        admin
+            .branches()
+            .fast_forward(release.branch(), release.revision())
+            .unwrap();
+
+        let check = |world: &super::forked_home::ForkedHome| {
+            let admin = world.session("admin");
+            let branch = release_branch(world);
+            assert_eq!(admin.branch(), branch);
+            let protection = admin.branches().protection(branch).unwrap();
+            assert_eq!((protection.rules, protection.epoch), (rules, 3));
+            assert!(!approves(&world.session("alice"), "D1"));
+        };
+        check(&world);
+        drop(admin);
+        check(&world.reopened());
+    });
+}
+
+#[test]
+fn fast_forward_uses_the_new_serving_roots_grants_after_a_revocation() {
+    on_each_medium("forward-revocation", |world| {
+        let draft = cut(&world, "draft");
+        let other = cut(&world, "other");
+        let admin = world.session("admin");
+        revoke(
+            &world.session("admin").on_branch(draft.branch()),
+            "admin-site",
+        );
+        let at = admin.branches().observe(draft.branch()).unwrap().revision();
+        admin
+            .branches()
+            .fast_forward(draft.branch(), at)
+            .expect("the administrator still holds Merge on the old serving root");
+        let admin = world.session("admin");
+        assert_eq!(admin.branch(), draft.branch());
+        assert!(matches!(
+            admin.on_branch(other.branch()).branches().set_protection(
+                other.branch(),
+                BranchProtection::protected().forbid_delete()
+            ),
+            Err(BranchDenial::AbilityDenied(
+                BranchAbility::AdministerBranchProtection
+            ))
+        ));
+    });
+}

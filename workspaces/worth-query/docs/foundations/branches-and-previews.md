@@ -212,15 +212,17 @@ branch, so a grant written on some other branch governs nothing. A fork's
 session and an impersonated principal are refused.
 
 - `create_branch` cuts a branch at the source's head, or at an earlier revision
-  that is still retained. `list_branches` pages branches by name. Tags and the
+  that is still retained. A resolved tag supplies its branch and bound revision
+  to `create_branch`. `list_branches` pages branches by name. Tags and the
   branches of forks are not among them. `delete_branch` ends one.
 - `tag_frontier` binds a name to the Home's current frontier and the Session's
   branch. The tag keeps both. Nothing moves, protects or deletes a tag, and
   tagging its name again returns `TagAlreadyExists`.
 - `resolve_ref` reads a branch name, a tag, or a commit disclosed from the
   Session's branch. The answer grants no read.
-- `fast_forward` makes a branch the serving one without a commit. The candidate
-  must descend from the serving branch by first parents. A merged commit is an
+- `fast_forward` makes a branch the serving one without a commit. The caller
+  needs the Merge ability on the serving branch. The candidate must descend
+  from the serving branch by first parents. A merged commit is an
   ancestor of the merge, but its branch does not fast-forward to it.
 
 World checks a branch's rules where the branch moves or ends, under the lock
@@ -237,8 +239,9 @@ all pass there.
 A decision is made for one branch, revision, kind of move, protection epoch and
 authority epoch, and is void once any of them changes. Every change of the rules
 is recorded with its principal and advances the protection epoch. A protected
-serving branch hands its protection to the branch that replaces it. Reopening a
-Home replays recorded decisions and asks nobody again.
+serving branch hands its protection to the branch that replaces it, which keeps
+its own active rules as well. Reopening a Home replays recorded decisions without
+reauthorizing them.
 
 ### Branch-local application programs
 
