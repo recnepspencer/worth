@@ -63,20 +63,14 @@ or complex code is not itself a defect; explain what is unnecessary and why.
 
 ## Blocker allowlist and review-round freeze
 
-- **Blocker allowlist:** Landing blockers are strictly production defects
-  (correctness, soundness, authority, concurrency/deadlock, durability/data
-  loss, resource bounds, public contract), architectural ownership violations
-  (`GAP`, forbidden tokens/paths), or tests that genuinely cannot fail if the
-  defect returns or fail flakily under ordinary repo/CI runs. Toolchain
-  limitations (`rustdoc` ignoring `compile_fail,EXXXX` when a positive control
-  and `compile_fail` share a fixture), synthetic test-env nits (e.g.,
-  punctuation in `CARGO_TARGET_DIR`, hand-mutated `.rlib` mtimes), and requests
-  requiring custom compiler drivers, parsers, allocator models, or >50-line
-  bespoke test harnesses belong in non-blocking `Notes / Advisories`.
-- **Round 3+ production-freeze rule:** Rounds 1–2 perform full adversarial
-  review. Round 3+ re-checks verify prior production blockers and production
-  regression safety only — do not introduce new test-harness or
-  coverage-expansion blockers.
+- **Blocker allowlist:** Landing blockers are strictly:
+  1. Production defects (correctness, soundness, authority, concurrency/deadlock, durability/data loss, resource bounds, public contract).
+  2. Architectural ownership violations (`GAP`, wrong owner crate, forbidden tokens/paths, or a parallel mechanism duplicating one that already exists in a sibling module or dependency).
+  3. Tests that genuinely cannot fail if the defect returns or fail flakily under ordinary repo/CI runs.
+  4. Test files, modules, or test functions named after review rounds, ticket numbers, or process artifacts (`_r2`, `_r15`, `round_3`, `hardening_r4`, `fix_468`, `misc`) instead of the property or behavior tested (applies on every round, including Round 3+).
+  5. Unpinned or disconnected formal models: a Lean 4 / Verus proof file lacking passing `proof-mirror:` SHA-256 pins to its modeled production Rust lines (or not inline on the compiled Rust file) or lacking mechanical Rust ↔ model conformance.
+  Toolchain limitations (`rustdoc` ignoring `compile_fail,EXXXX` when a positive control and `compile_fail` share a fixture), synthetic test-env nits (e.g., punctuation in `CARGO_TARGET_DIR`, hand-mutated `.rlib` mtimes), and requests requiring custom compiler drivers, parsers, allocator models, or >50-line bespoke test harnesses belong in non-blocking `Notes / Advisories`.
+- **Round 3+ production-freeze rule:** Rounds 1–2 perform full adversarial review. Round 3+ re-checks verify prior production blockers and production regression safety only — do not introduce new test-harness or coverage-expansion blockers.
 
 ## Required platform review skills
 
@@ -121,14 +115,26 @@ certification paths in performance findings.
 Mandatory resource accounting needs an explicit product requirement or a
 measured failure requiring that remedy; hypothetical exhaustion is insufficient.
 
-Formal verification (**Verus** and **Lean 4**, alongside TLA+/DST) is required
+Formal verification (**Verus**, **Lean 4**, and **Quint + DST**) is required
 when relevant: whenever the governing spec names a formal contract, or when the
 diff implements or alters pure graph/database state transitions, storage/codec
 invariants, managed indexes, authorization rule IR, invalidation soundness, or
 unbounded history/merge/naming invariants. Verify `tools/verus/run_verus.py`
-(zero `admit()` or unjustified `#[verifier::external_body]`) and/or
-`tools/lean/run_lean.py` (zero `sorry` or unreviewed custom `axiom`), keeping
-formal targets isolated from normal `./loop edit` compile closure.
+(zero `admit()` or unjustified `#[verifier::external_body]`),
+`tools/lean/run_lean.py` (zero `sorry` or unreviewed custom `axiom`, with
+passing `specs/proof_mirror_check.py` SHA-256 pins and executable conformance),
+and **Quint (`.qnt`) + ITF trace validation** for all new protocol state-machine
+specs (existing `specs/tla/` models remain grandfathered until migrated to
+Quint). Keep formal targets isolated from normal `./loop edit` compile closure.
+
+For Public storage, cold residency, lineage/naming, indexes, branching/forking,
+undo/checkout, and graph traversal, verify the 3-layer complexity stack:
+(1) Verus ghost-fuel / `decreases` step bounds or Lean 4 `TimeM` step-count
+theorems + size bounds on pure verified kernels; (2) compile-time structural
+fences (`!Clone` on large state owners, bounded wire types, recovery-only scan
+tokens); and (3) unbypassable `#[global_allocator]` `1×` vs `10×` adversarial
+scaling courts with real subsystems composed (including behind checkpoints and
+cold reopen).
 
 ## Compile time is sacred
 
