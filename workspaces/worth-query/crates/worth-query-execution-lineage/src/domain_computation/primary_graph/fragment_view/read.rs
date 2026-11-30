@@ -1,6 +1,8 @@
 //! Row construction stays typed by the fragment and the value marker.
 
 use super::access::ReadPortLoan;
+
+mod content;
 use super::{FragmentDenial, Inspecting, ObservedEntity, ObservedTarget, Reading, View};
 use std::marker::PhantomData;
 use worth_query_declaration::facade::application_schema::fragment::{

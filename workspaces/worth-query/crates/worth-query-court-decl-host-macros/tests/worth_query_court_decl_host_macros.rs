@@ -15,6 +15,8 @@ mod access_fragment_dx;
 mod admission_time_dx;
 #[path = "worth_query_court_decl_host_macros/body_admission_time_dx/mod.rs"]
 mod body_admission_time_dx;
+#[path = "worth_query_court_decl_host_macros/content_case_dx/mod.rs"]
+mod content_case_dx;
 #[path = "worth_query_court_decl_host_macros/coupled_feature_dx/mod.rs"]
 mod coupled_feature_dx;
 #[path = "worth_query_court_decl_host_macros/diamond_readiness/mod.rs"]

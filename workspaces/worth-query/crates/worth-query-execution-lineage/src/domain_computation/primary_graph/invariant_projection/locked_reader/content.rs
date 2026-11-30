@@ -171,7 +171,7 @@ impl<S: ApplicationSchema> Reader<'_, S> {
         ))
     }
 
-    fn content_frame(
+    pub(crate) fn content_frame(
         &mut self,
         identity: super::super::native_read::NativeIdentity<'_>,
         selection: ContentFieldSelection,
