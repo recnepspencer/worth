@@ -58,7 +58,9 @@ where
 mod custody;
 pub(super) mod existing;
 mod fresh;
+mod gesture_recovery;
 pub(super) mod initialization;
 mod memory;
+mod memory_retention;
 pub(super) mod preparation;
 pub(super) mod service;

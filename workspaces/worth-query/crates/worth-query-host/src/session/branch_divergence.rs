@@ -96,10 +96,10 @@ where
         History: ApplicationHistoryQueryBinding<Schema, SubjectRead = Intent::Binding>,
     {
         use WorthQueryPreviewBranchDivergenceDenial as Denial;
-        let home = session
-            .home()
-            .filter(|home| preview.belongs_to(home.graph_runtime()))
-            .ok_or(Denial::ForeignHome)?;
+        let home = session.home().ok_or(Denial::ForeignHome)?;
+        if !preview.belongs_to(home.graph_runtime()) {
+            return Err(Denial::ForeignHome);
+        }
         let scope = session.fresh_scope();
         let principal = session.call_principal();
         let main = session.for_branch(home.active_branch());

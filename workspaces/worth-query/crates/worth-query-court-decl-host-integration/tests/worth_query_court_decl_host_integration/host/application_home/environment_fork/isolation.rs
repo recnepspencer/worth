@@ -52,24 +52,75 @@ fn an_override_sends_only_what_the_fork_itself_committed() {
 }
 
 #[test]
-fn an_effect_pending_when_a_fork_is_made_is_never_sent_from_it() {
+fn a_quarantined_retry_keeps_the_homes_pending_dispatch_provenance() {
+    use dispatch::inbound_action::InboundNoticeIntent;
     before_any_provider(|world| {
-        let (pending, _) = world.notify(&world.session(), 1, 8);
+        let attempt =
+            |session: &DispatchSession<'_>| {
+                let scope = pending_support::scope().1;
+                session.request(&scope).advanced()
+                .mutate(InboundNoticeIntent(8))
+                .without_source().idempotency(&1)
+                .execute_in_program(world.home.runtime(),
+                    worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation)
+            };
+        let committed = attempt(&world.session()).expect("production commits with no rail");
+        let receipt = committed.receipt().expect("the original receipt");
+        let record = receipt
+            .dispatch_outbox()
+            .expect("the original outbound row");
+        let pending = *record.correlation().bytes();
+        assert!(
+            record.inbound().is_some(),
+            "dispatch requires retained receipt provenance"
+        );
         world.attach_provider();
         let fork = world.sandbox("inherits", OutboundPosture::LiveOutboundOverride);
         let principal = world.principal();
         let session = fork
             .session(&principal, &pending_support::scope().1)
-            .expect("an open fork admits its creator");
-        // Retrying the original request is how a pending effect is sent. The
-        // original belongs to the Home, so a fork cannot retry it.
-        assert!(world.attempt(&session, 1, 8).is_err());
-        assert_eq!(world.spy.contacts(), <[[u8; 32]; 0]>::default());
+            .unwrap();
+        assert!(
+            attempt(&session).is_err(),
+            "the fork cannot retry the original key"
+        );
+        assert!(world.spy.contacts().is_empty());
         assert_eq!(world.kept(&fork).1, [pending]);
-        drop(session);
-        let (own, refused) = world.notify_in(&fork, 2, 9);
-        assert_eq!(refused, None);
-        assert_eq!(world.spy.contacts(), [own], "only its own");
+
+        let scope = pending_support::scope().1;
+        world
+            .home
+            .primary_graph()
+            .with_application_advancement(&scope, |phase| {
+                let graph = world.home.primary_graph();
+                let original = graph
+                    .observe_committed_dispatch_outbox_by_correlation(&phase, record.correlation())
+                    .expect("production still holds the original");
+                assert_eq!(original.commit_reference(), receipt.commit_reference());
+                let acting = worth_query_execution::facade::application_home_integration::home_branch_observation(
+                    graph, session.branch(),
+                ).unwrap();
+                let fork_branch = acting.basis().relational_basis().identity().branch_id();
+                use worth_foundational::facade::OutboundDecision;
+                use worth_query_host::facade::primary_graph::WorthQueryExternalDispatchPreparationDenial;
+                assert!(matches!(
+                    graph.require_environment_dispatch_for_test(fork_branch, &original),
+                    Err(WorthQueryExternalDispatchPreparationDenial::EnvironmentIsolated(OutboundDecision::Quarantine))
+                ));
+                let execution = phase.checked_execution_request_for(graph.product_runtime()).unwrap();
+                assert!(graph
+                    .perform_committed_external_dispatch_for_test(
+                        &execution,
+                        &phase,
+                        world.spy.as_ref(),
+                        original,
+                        &scope,
+                    )
+                    .expect("production can still spend its reserved provenance")
+                    .is_external_completion());
+            })
+            .unwrap();
+        assert_eq!(world.spy.contacts(), [pending]);
     });
 }
 

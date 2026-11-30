@@ -21,7 +21,6 @@ use worth_store_application::{
     HomeForkEntry, HomeForkId, HomeForkManifest, HomeForkRetention, HomeFrontierLoan,
 };
 
-use super::creation::maintenance_time;
 use super::environments::EnvironmentForks;
 use super::maintenance::ForkSettlement;
 use super::typestate::{Promotable, Sandboxed};
@@ -176,6 +175,15 @@ impl ForkCustody {
         })
     }
 
+    pub(super) fn active_pin<
+        S: worth_query_declaration::facade::application_schema::ApplicationSchema,
+    >(
+        &self,
+        graph: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    ) -> Result<worth_runtime_world::facade::PinId, ForkDenial> {
+        super::maintenance::require_active_lease(graph, &self.retention, &self.current()?)
+    }
+
     pub(super) fn require_forker<S>(
         &self,
         principal: &WorthQueryAuthenticatedExternalPrincipal<S>,
@@ -250,17 +258,7 @@ impl<P: InstallableProgram, Posture, Promotion> Fork<P, Posture, Promotion> {
         if !clock.same_clock(principal.clock()) || !clock.same_clock(scope.clock()) {
             return Err(ForkDenial::ForeignPrincipal);
         }
-        let entry = self.custody.current()?;
-        let pin = entry.pin.ok_or(ForkDenial::ForkExpired)?;
-        let now = maintenance_time(self.graph())?;
-        if entry
-            .manifest
-            .lease_ends_unix_nanos
-            .is_some_and(|ends| ends <= now)
-        {
-            self.custody.retention.expire(pin)?;
-            return Err(ForkDenial::ForkExpired);
-        }
+        let pin = self.custody.active_pin(self.graph())?;
         let loan = self
             .custody
             .retention
@@ -321,6 +319,8 @@ impl<P: InstallableProgram, Promotion> Fork<P, Sandboxed, Promotion> {
         identity: WorthQueryExternalPrincipalIdentity,
         scope: &WorthQueryRequestScope,
     ) -> Result<WorthQueryAuthenticatedExternalPrincipal<P::Schema>, ForkDenial> {
+        let _turn = self.custody.environments.lifecycle();
+        self.custody.active_pin(self.graph())?;
         if self.custody.manifest().principals != ForkPrincipalPolicy::ImpersonateInSandbox {
             return Err(ForkDenial::ImpersonationNotAllowed);
         }

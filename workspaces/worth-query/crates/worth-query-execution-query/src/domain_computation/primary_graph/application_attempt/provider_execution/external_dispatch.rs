@@ -220,6 +220,16 @@ mod court_doors_for_test {
     where
         Schema: ApplicationSchema,
     {
+        /// Exercise the installed outbox guard against a real committed effect.
+        #[doc(hidden)]
+        pub fn require_environment_dispatch_for_test(
+            &self,
+            acting: &worth_relational::facade::history::BranchId,
+            committed: &crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxObservation,
+        ) -> Result<(), WorthQueryExternalDispatchPreparationDenial> {
+            self.require_environment_dispatch(acting, committed)
+        }
+
         #[doc(hidden)]
         pub fn perform_committed_external_dispatch_for_test(
             &self,

@@ -35,10 +35,14 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         if decision == OutboundDecision::Dispatch {
             return Ok(());
         }
-        // The effect will never be sent, so it holds no inbound provenance.
-        self.runtime
-            .primary_provider
-            .release_contained_dispatch(committed.record().correlation());
+        if matches!(
+            decision,
+            OutboundDecision::Capture | OutboundDecision::Block
+        ) {
+            self.runtime
+                .primary_provider
+                .release_contained_dispatch(committed.record().correlation());
+        }
         Err(WorthQueryExternalDispatchPreparationDenial::EnvironmentIsolated(decision))
     }
 

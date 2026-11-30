@@ -97,6 +97,21 @@ impl WorthQueryProductSharedRoot {
                 change,
             ));
         }
+        if self
+            .product_identity
+            .environments
+            .get()
+            .and_then(|governance| {
+                governance.environment(change.product_branch_identity().name().as_str())
+            })
+            .is_some()
+        {
+            return Err(Denial::new(
+                Kind::ConditionalProductAdmission,
+                "forks share their Home's Signal basis",
+                change,
+            ));
+        }
         let signal_basis = lowering;
         if signal_basis.signal_basis().admission_identity()
             != change.signal_basis().admission_identity()

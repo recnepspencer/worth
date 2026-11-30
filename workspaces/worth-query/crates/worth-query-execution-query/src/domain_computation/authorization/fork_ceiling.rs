@@ -1,7 +1,7 @@
 //! A fork's live grant ceiling.
 //!
 //! Inside a fork an authority holds only while all of these hold it too: the
-//! fork's origin frontier, live production, and every forker the fork descends
+//! origin frontier of this fork and every ancestor, live production, and every forker the fork descends
 //! from, judged in live production. Each is read again at every decision, so a
 //! production revocation restricts the fork at once. Evidence that cannot be
 //! established refuses.
@@ -15,26 +15,27 @@ use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::{RelationalSnapshotAdmissionDenial, SnapshotHandle};
 use worth_runtime_world::facade::ProductBranchObservation;
 
-use crate::domain_computation::authorization::capability_registry::WorthQueryInstalledCapabilityPlan;
-use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationSource;
+use crate::domain_computation::authorization::capability_observation::WorthQueryObservedCapabilityDecision;
+use crate::domain_computation::authorization::delegation_admission::{
+    WorthQueryCapabilityObservationPosture, WorthQueryCapabilityObservationSource,
+};
 use crate::domain_computation::authorization::eligibility::FactFreeCapabilityObservation;
-use crate::domain_computation::authorization::retained_capability_request::WorthQueryRetainedCapabilityRequest;
 use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind as Kind,
-    WorthQueryOperationAuthorizationRefusalKind as Refusal, WorthQueryRuntimeTimeSample,
+    WorthQueryAuthorizationDecisionFact, WorthQueryOperationAuthorizationDenial,
+    WorthQueryOperationAuthorizationDenialKind as Kind,
+    WorthQueryOperationAuthorizationRefusalKind as Refusal,
 };
 use crate::domain_computation::execution_runtime::product_world::GovernedEnvironment;
 use crate::domain_computation::primary_graph::exact_basis_access::open_exact_basis_snapshot;
 use crate::domain_computation::primary_graph::resolution::fork_ceiling::IdentityBasis;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
-use crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity;
 
 type Denial = WorthQueryOperationAuthorizationDenial;
 
 /// The committed bases one decision in a fork is checked against.
 pub struct ForkCeiling<'a> {
     environment: Arc<GovernedEnvironment>,
-    origin: CeilingBasis<'a>,
+    origins: Vec<CeilingBasis<'a>>,
     production: CeilingBasis<'a>,
 }
 
@@ -106,64 +107,85 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             })
         };
         let observations = runtime.owner_ref().observation_port();
-        let origin = environment.origin().ok_or_else(|| refused(subject))?;
-        let origin = observations
-            .observe_product_branch_occurrence(origin)
-            .map_err(|cause| unestablished(&cause, subject))?;
+        if environment.origins().is_empty() {
+            return Err(refused(subject));
+        }
+        let origins = environment
+            .origins()
+            .iter()
+            .map(|origin| {
+                let observation = observations
+                    .observe_product_branch_occurrence(*origin)
+                    .map_err(|cause| unestablished(&cause, subject))?;
+                hold(observation)
+            })
+            .collect::<Result<_, _>>()?;
         let production = observations
             .observe_root_product_branch()
             .map_err(|cause| unestablished(&cause, subject))?;
         Ok(Some(ForkCeiling {
             environment,
-            origin: hold(origin)?,
+            origins,
             production: hold(production)?,
         }))
     }
 }
 
-/// One capability observation, as admission just made it on the fork's branch.
-pub struct CapabilityCeilingQuestion<'a> {
-    pub session: WorthQueryGraphWorkSessionIdentity,
-    pub relational: &'a RelationalRuntime,
-    pub snapshot: &'a SnapshotHandle,
-    pub installed: &'a WorthQueryInstalledCapabilityPlan,
-    pub request: &'a WorthQueryRetainedCapabilityRequest,
-    pub sample: &'a WorthQueryRuntimeTimeSample,
-}
-
-impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-    /// Require the fork's ceiling, if the branch has one, to hold the same
-    /// capability for the same request.
-    pub fn require_capability_ceiling(
+/// The ordinary capability observation surface. An observation must pass
+/// both its selected basis and every ceiling that governs that basis.
+pub(crate) trait GovernedCapabilityObservation:
+    WorthQueryCapabilityObservationSource
+{
+    fn observe_governed_capability<Schema: ApplicationSchema>(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        question: &CapabilityCeilingQuestion<'_>,
-    ) -> Result<(), Denial> {
-        let subject = question.installed.contract().name();
-        let Some(ceiling) = self.fork_ceiling(question.relational, question.snapshot, subject)?
+        runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+        posture: WorthQueryCapabilityObservationPosture,
+        grant: Option<EntityId>,
+        expected: Option<&WorthQueryAuthorizationDecisionFact>,
+    ) -> Result<WorthQueryObservedCapabilityDecision, Denial> {
+        let observed = self.observe_local_capability(execution, posture, grant, expected)?;
+        let subject = self.installed().contract().name();
+        let Some(ceiling) = runtime.fork_ceiling(self.relational(), self.snapshot(), subject)?
         else {
-            return Ok(());
+            return Ok(observed);
         };
-        let kind = question.installed.principal_kind();
-        ceiling.require(execution, self, kind, subject, |snapshot, who| {
-            let mut request = question.request.clone();
-            if let CeilingSubject::Forker(forker) = who {
-                request.principal = forker;
-            }
-            let observed = FactFreeCapabilityObservation {
-                session: question.session,
-                relational: question.relational,
-                snapshot,
-                bridge: self.runtime.authorization.bridge(),
-                installed: question.installed,
-                request: &request,
-                sample: question.sample,
-            }
-            .observe_active_capability(execution, None, None);
-            observed.map(|_decision_is_read_and_dropped| true)
-        })
+        ceiling.require(
+            execution,
+            runtime,
+            self.installed().principal_kind(),
+            subject,
+            |snapshot, who| {
+                let mut request = self.request().clone();
+                let (posture, grant) = match who {
+                    CeilingSubject::Acting => (posture, grant),
+                    CeilingSubject::Forker(forker) if forker == request.principal => {
+                        // Production already answered for this same principal.
+                        return Ok(true);
+                    }
+                    CeilingSubject::Forker(forker) => {
+                        request.principal = forker;
+                        (WorthQueryCapabilityObservationPosture::Active, None)
+                    }
+                };
+                FactFreeCapabilityObservation {
+                    session: self.session_identity(),
+                    relational: self.relational(),
+                    snapshot,
+                    bridge: self.bridge(),
+                    installed: self.installed(),
+                    request: &request,
+                    sample: self.sample(),
+                }
+                .observe_local_capability(execution, posture, grant, None)
+                .map(|_| true)
+            },
+        )?;
+        Ok(observed)
     }
 }
+
+impl<T: WorthQueryCapabilityObservationSource> GovernedCapabilityObservation for T {}
 
 impl ForkCeiling<'_> {
     /// Require `permits` of every basis and subject the ceiling names.
@@ -182,7 +204,9 @@ impl ForkCeiling<'_> {
             Err(denial) if matches!(denial.kind(), Kind::Stopped(_)) => Err(denial),
             Err(_) => Err(refused(subject)),
         };
-        check(&self.origin.snapshot, CeilingSubject::Acting)?;
+        for origin in &self.origins {
+            check(&origin.snapshot, CeilingSubject::Acting)?;
+        }
         check(&self.production.snapshot, CeilingSubject::Acting)?;
         for forker in self.forkers(execution, runtime, kind, subject)? {
             check(&self.production.snapshot, CeilingSubject::Forker(forker))?;

@@ -167,3 +167,61 @@ fn forking_needs_the_ability_the_program_names_for_it() {
         ));
     });
 }
+
+#[test]
+fn a_nested_fork_cannot_widen_its_parents_origin_ceiling() {
+    on_each_medium("fork-ancestor-ceiling", |world| {
+        let parent = fork_with_impersonation(&world);
+        let admin = world.principal("admin");
+        let inside = parent.session(&admin, &world.scope()).unwrap();
+        // D2 was absent for Alice when the parent forked. Both heads now
+        // grant it, so the child's own origin and live Home would allow it.
+        assign(&inside, "alice-approves-d2", 2, "approver", "D2");
+        assign(
+            &world.session("admin"),
+            "alice-approves-d2",
+            2,
+            "approver",
+            "D2",
+        );
+        assert!(approves(&world.session("alice"), "D2"));
+        let child = inside
+            .branches()
+            .fork_environment(
+                ForkSpec::sandbox("child").principals(ForkPrincipalPolicy::ImpersonateInSandbox),
+            )
+            .unwrap();
+        drop(inside);
+        drop((parent, child));
+        let world = world.reopened();
+        let child = world
+            .session("admin")
+            .branches()
+            .open_fork("child")
+            .unwrap();
+        let alice = impersonated(&world, &child, "alice");
+        assert!(
+            approves_in(&world, &child, &alice, "D1"),
+            "the rested ceiling admits an original grant"
+        );
+        assert!(
+            !approves_in(&world, &child, &alice, "D2"),
+            "the parent's origin forbids the later grant"
+        );
+    });
+}
+
+#[test]
+fn a_confined_fork_creator_cannot_create_a_nested_fork() {
+    on_each_medium("fork-confined-creator", |world| {
+        let parent = fork_with_impersonation(&world);
+        let confined_admin = impersonated(&world, &parent, "admin");
+        let session = parent.session(&confined_admin, &world.scope()).unwrap();
+        assert!(matches!(
+            session
+                .branches()
+                .fork_environment(ForkSpec::sandbox("undiscardable")),
+            Err(ForkDenial::NotForker),
+        ));
+    });
+}

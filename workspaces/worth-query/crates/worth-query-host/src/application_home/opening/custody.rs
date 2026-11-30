@@ -35,7 +35,16 @@ pub(super) fn readmit<Schema: ApplicationSchemaComposition, Program: 'static>(
         home.query_dispatch_journal_operation(),
     );
     // Before any recovered effect is read, every branch a fork owns is governed.
-    if let Err(cause) = environments.readmit(&request) {
+    let governance = environments
+        .readmit(&request)
+        .map_err(HomeCustodyReadmissionDenial::Forks)
+        .and_then(|()| {
+            query
+                .install_environments(std::sync::Arc::clone(environments) as _)
+                .then_some(())
+                .ok_or(HomeCustodyReadmissionDenial::ForkGovernanceAlreadyInstalled)
+        });
+    if let Err(cause) = governance {
         return Err(WorthQueryApplicationHomeOpenRefused::from_phase(
             OpenFailure::CustodyReadmission {
                 query: super::super::UnadmittedHomeQueryService::retain(
@@ -45,11 +54,10 @@ pub(super) fn readmit<Schema: ApplicationSchemaComposition, Program: 'static>(
                     dispatch,
                 ),
                 home,
-                cause: HomeCustodyReadmissionDenial::Forks(cause),
+                cause,
             },
         ));
     }
-    query.install_environments(std::sync::Arc::clone(environments) as _);
     let query = match query.readmit_custody(
         &request,
         std::sync::Arc::clone(&obligations),

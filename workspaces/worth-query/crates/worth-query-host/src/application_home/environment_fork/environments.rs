@@ -1,6 +1,6 @@
 //! The Home's forks, as its branches are governed by them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard};
 
 use serde::de::{value::Error as ValueError, IntoDeserializer};
@@ -34,10 +34,12 @@ struct GovernedBranch {
 #[derive(Debug)]
 pub(crate) struct EnvironmentForks {
     catalog: Arc<HomeForkCatalog>,
-    branches: RwLock<BTreeMap<String, GovernedBranch>>,
+    branches: RwLock<HashMap<String, GovernedBranch>>,
     /// Creating, settling and releasing forks take turns: a fork half created
     /// by one caller looks interrupted to another.
     lifecycle: Mutex<()>,
+    /// Already published fork branches awaiting their first binding after open.
+    unbound: Mutex<BTreeSet<HomeForkId>>,
 }
 
 /// The branch that stays where the fork of `branch` starts.
@@ -51,6 +53,7 @@ impl EnvironmentForks {
             catalog,
             branches: RwLock::default(),
             lifecycle: Mutex::default(),
+            unbound: Mutex::default(),
         })
     }
 
@@ -66,6 +69,12 @@ impl EnvironmentForks {
         self.catalog.readmit(request)?;
         for entry in self.catalog.entries()? {
             self.govern(&entry)?;
+            if entry.phase == HomeForkPhase::Published {
+                self.unbound
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(entry.id);
+            }
         }
         Ok(())
     }
@@ -91,7 +100,7 @@ impl EnvironmentForks {
             entry.manifest.domain,
             entry.manifest.isolation,
             entry.manifest.principals,
-            None,
+            Arc::from([]),
             forkers.into(),
         ));
         let origin = origin_branch(&branch);
@@ -111,33 +120,72 @@ impl EnvironmentForks {
         Ok(())
     }
 
-    /// Name the branches that hold the fork and its origin, once they exist.
+    /// Bind the working branch only once its full ancestry has been bound.
     pub(super) fn bind(
         &self,
         branch: &str,
         working: ProductBranchIncarnation,
-        origin: ProductBranchIncarnation,
-    ) {
+    ) -> Result<(), HomeForkDenial> {
         let mut branches = self
             .branches
             .write()
             .unwrap_or_else(PoisonError::into_inner);
-        if let Some(governed) = branches.get_mut(&origin_branch(branch)) {
-            governed.occurrence = Some(origin);
+        let origin = branches
+            .get(&origin_branch(branch))
+            .ok_or(HomeForkDenial::Malformed)?;
+        let mut origins = vec![origin.occurrence.ok_or(HomeForkDenial::Malformed)?];
+        if let Some(parent) = &origin.source {
+            let parent_origins = branches
+                .get(parent)
+                .ok_or(HomeForkDenial::Malformed)?
+                .environment
+                .origins();
+            if parent_origins.is_empty() {
+                return Err(HomeForkDenial::Malformed);
+            }
+            origins.extend_from_slice(parent_origins);
         }
-        // Only the working branch learns its origin: without one, the ceiling
-        // refuses everyone on the origin branch itself.
-        if let Some(governed) = branches.get_mut(branch) {
-            let environment = &governed.environment;
-            governed.environment = Arc::new(GovernedEnvironment::new(
-                environment.domain(),
-                environment.isolation(),
-                environment.principals(),
-                Some(origin),
-                environment.forkers().into(),
-            ));
-            governed.occurrence = Some(working);
-        }
+        let governed = branches.get_mut(branch).ok_or(HomeForkDenial::Malformed)?;
+        let environment = &governed.environment;
+        governed.environment = Arc::new(GovernedEnvironment::new(
+            environment.domain(),
+            environment.isolation(),
+            environment.principals(),
+            origins.into(),
+            environment.forkers().into(),
+        ));
+        governed.occurrence = Some(working);
+        Ok(())
+    }
+
+    pub(super) fn note_branch(
+        &self,
+        name: &str,
+        occurrence: ProductBranchIncarnation,
+    ) -> Result<(), HomeForkDenial> {
+        self.branches
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_mut(name)
+            .ok_or(HomeForkDenial::Malformed)?
+            .occurrence = Some(occurrence);
+        Ok(())
+    }
+
+    pub(super) fn bound(&self, fork: HomeForkId) {
+        self.unbound
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&fork);
+    }
+
+    pub(super) fn unbound(&self) -> Vec<HomeForkId> {
+        self.unbound
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .copied()
+            .collect()
     }
 
     /// Whether a fork owns this branch.
@@ -170,7 +218,7 @@ impl EnvironmentForks {
         (!governed.is_origin).then_some(governed.fork)
     }
 
-    fn read(&self) -> RwLockReadGuard<'_, BTreeMap<String, GovernedBranch>> {
+    fn read(&self) -> RwLockReadGuard<'_, HashMap<String, GovernedBranch>> {
         self.branches.read().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -194,6 +242,18 @@ impl EnvironmentGovernance for EnvironmentForks {
     fn clock_unix_nanos(&self, branch: &str) -> Option<u64> {
         let fork = self.fork_of(branch)?;
         self.catalog.entry(fork).ok()?.clock_unix_nanos
+    }
+
+    fn admits_program_adoption(&self, branch: &str, target: &[u8; 32]) -> bool {
+        let branches = self.read();
+        let Some(governed) = branches.get(branch) else {
+            return true;
+        };
+        !governed.is_origin
+            && self.catalog.entry(governed.fork).is_ok_and(|entry| {
+                entry.phase == HomeForkPhase::Published
+                    && entry.dry_run_target.as_ref() == Some(target)
+            })
     }
 
     /// A declared branch is created once, from the one branch it names.

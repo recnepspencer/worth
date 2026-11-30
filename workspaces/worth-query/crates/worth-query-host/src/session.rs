@@ -96,7 +96,9 @@ mod truth_writeback;
 pub use truth_writeback::QueryTruthWritebackAuthority;
 mod work_ledger;
 pub use work_ledger::{OperationWorkLedger, SessionWorkLedger};
+mod gesture;
 mod workflow;
+pub use gesture::{OwnedWorkspaceGesture, WorkspaceGestureAdoptDenial, WorkspaceHeadReceipt};
 pub use workflow::SessionWorkflows;
 pub(crate) mod workspace;
 pub use auto_key::WorthQueryAutoIdempotencyKey;
@@ -114,7 +116,9 @@ pub use managed_index::{
     WorthQueryTypedManagedIndexWatch,
 };
 pub use owned_live_subscription::WorthQueryOwnedLiveSubscription;
-pub use owned_session::{WorthQueryOwnedSession, WorthQueryOwnedSessionDenial};
+pub use owned_session::{
+    OwnedSessionWorkspace, WorthQueryOwnedSession, WorthQueryOwnedSessionDenial,
+};
 pub use page::{WorthQueryPage, WorthQueryPageCursor};
 pub use preview::{WorthQueryPreviewSubscription, WorthQueryPreviewSubscriptionDenial};
 pub use query_intent::{WorthQuerySessionIndexedQuery, WorthQuerySessionQuery};
@@ -213,7 +217,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
 }
 
 impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Schema, Program> {
-    /// The Home this session borrows; `None` inside a call of an owned session.
+    /// The Home this session borrows, or an owned session lends for one call.
     pub(crate) const fn home(&self) -> Option<&'home WorthQueryApplicationHome<Schema, Program>> {
         self.home.home()
     }
@@ -297,16 +301,12 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
     /// Targets a specific product branch (such as a [`WorthQueryPreviewFork::branch`](crate::application_home::WorthQueryPreviewFork::branch)).
     pub const fn on_branch(mut self, branch: WorthQueryProductBranch) -> Self {
         self.settings.branch = branch;
+        self.settings.follows_workspace = false;
         self
     }
 
     pub(crate) fn for_branch(&self, branch: WorthQueryProductBranch) -> Self {
-        let mut settings = self.settings.clone();
-        settings.branch = branch;
-        Self {
-            home: self.home,
-            settings,
-        }
+        self.clone().on_branch(branch)
     }
 
     /// Constructs a fresh request scope for one operation.

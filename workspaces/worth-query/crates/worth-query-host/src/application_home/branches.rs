@@ -115,6 +115,12 @@ impl<Schema: ApplicationSchema, Program> HomeBranches<'_, Schema, Program> {
         intent: ProductBranchCreationIntent,
         cancellation: &RuntimeWorldCancellationToken,
     ) -> Result<WorthQueryProductBranchCreationOutcome, WorthQueryRetainedBranchForkDenial> {
-        fork_home_retained_branch(self.home.graph_runtime(), request, source, intent, cancellation)
+        fork_home_retained_branch(
+            self.home.graph_runtime(),
+            request,
+            source,
+            intent,
+            cancellation,
+        )
     }
 }

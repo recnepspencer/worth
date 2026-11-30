@@ -12,7 +12,7 @@ use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipal
 use worth_runtime_world::facade::ProductBranchIncarnation;
 
 /// The suffix Query gives a product branch's own Relational branch.
-const RELATIONAL_SUFFIX: &str = "-relational";
+pub(crate) const RELATIONAL_SUFFIX: &str = "-relational";
 
 /// One fork, as the operations on its branch are decided.
 #[derive(Clone, Debug)]
@@ -20,24 +20,24 @@ pub struct GovernedEnvironment {
     domain: HomeIncarnationDomain,
     isolation: EnvironmentIsolation,
     principals: ForkPrincipalPolicy,
-    origin: Option<ProductBranchIncarnation>,
+    origins: Arc<[ProductBranchIncarnation]>,
     forkers: Arc<[WorthQueryExternalPrincipalIdentity]>,
 }
 
 impl GovernedEnvironment {
-    /// `origin` is absent until the fork's origin branch exists; `forkers` are this fork's creator and the creator of every ancestor.
+    /// Empty `origins` fences a branch until its complete ancestry is bound.
     pub fn new(
         domain: HomeIncarnationDomain,
         isolation: EnvironmentIsolation,
         principals: ForkPrincipalPolicy,
-        origin: Option<ProductBranchIncarnation>,
+        origins: Arc<[ProductBranchIncarnation]>,
         forkers: Arc<[WorthQueryExternalPrincipalIdentity]>,
     ) -> Self {
         Self {
             domain,
             isolation,
             principals,
-            origin,
+            origins,
             forkers,
         }
     }
@@ -54,9 +54,9 @@ impl GovernedEnvironment {
         self.principals
     }
 
-    /// The branch that stays at the fork's origin frontier.
-    pub const fn origin(&self) -> Option<ProductBranchIncarnation> {
-        self.origin
+    /// The immutable origin branches of this fork and its ancestors.
+    pub fn origins(&self) -> &[ProductBranchIncarnation] {
+        &self.origins
     }
 
     pub fn forkers(&self) -> &[WorthQueryExternalPrincipalIdentity] {
@@ -75,6 +75,9 @@ pub trait EnvironmentGovernance: std::fmt::Debug + Send + Sync {
     /// Whether `target` may be created from `source`. A branch of a fork is
     /// derived only by a fork declared under it.
     fn admits_derivation(&self, source: &str, target: &str) -> bool;
+
+    /// Whether the fork's owner has recorded a dry run to this target.
+    fn admits_program_adoption(&self, branch: &str, target: &[u8; 32]) -> bool;
 }
 
 impl super::WorthQueryProductRuntime {
@@ -83,12 +86,20 @@ impl super::WorthQueryProductRuntime {
         &self,
         governance: Arc<dyn EnvironmentGovernance>,
     ) -> bool {
-        self.fields().environments.set(governance).is_ok()
+        self.fields()
+            .root_identity
+            .environments
+            .set(governance)
+            .is_ok()
     }
 
     /// The environment of the product branch named `branch`.
     pub fn environment_of(&self, branch: &str) -> Option<Arc<GovernedEnvironment>> {
-        self.fields().environments.get()?.environment(branch)
+        self.fields()
+            .root_identity
+            .environments
+            .get()?
+            .environment(branch)
     }
 
     /// The environment whose own Relational branch is `branch`.
@@ -100,13 +111,23 @@ impl super::WorthQueryProductRuntime {
     /// `branch`, when it keeps a clock.
     pub fn environment_clock_of_relational(&self, branch: &str) -> Option<u64> {
         self.fields()
+            .root_identity
             .environments
             .get()?
             .clock_unix_nanos(branch.strip_suffix(RELATIONAL_SUFFIX)?)
     }
 
+    /// Production branches adopt normally. A fork needs its recorded dry run.
+    pub fn admits_environment_program_adoption(&self, branch: &str, target: &[u8; 32]) -> bool {
+        self.fields()
+            .root_identity
+            .environments
+            .get()
+            .is_none_or(|governance| governance.admits_program_adoption(branch, target))
+    }
+
     pub(super) fn admits_derivation(&self, source: &str, target: &str) -> bool {
-        match self.fields().environments.get() {
+        match self.fields().root_identity.environments.get() {
             Some(governance) => governance.admits_derivation(source, target),
             None => true,
         }

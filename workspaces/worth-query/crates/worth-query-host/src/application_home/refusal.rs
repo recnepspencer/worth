@@ -231,6 +231,7 @@ pub enum HomeCustodyReadmissionDenial {
     /// The Home's recorded forks could not be read, so none of their branches
     /// could be governed.
     Forks(worth_store_application::HomeForkDenial),
+    ForkGovernanceAlreadyInstalled,
 }
 
 impl<Schema: ApplicationSchemaComposition, Program> std::fmt::Debug
@@ -342,6 +343,7 @@ worth_query_admission::query_denial_report!(
         Self::Query(cause) => (from cause),
         Self::DispatchJournal(_) => (Unavailable),
         Self::Forks(cause) => (from cause),
+        Self::ForkGovernanceAlreadyInstalled => (Conflict),
     }
 );
 

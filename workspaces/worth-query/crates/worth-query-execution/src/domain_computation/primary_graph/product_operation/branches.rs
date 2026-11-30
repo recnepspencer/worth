@@ -30,8 +30,9 @@ use crate::basis::{
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 pub use expected_basis::WorthQueryExpectedProductBasisSelectionDenial;
 pub use expected_source::{
-    WorthQueryExpectedProductBranch, WorthQueryExpectedProductBranchAdoptionDenial,
-    WorthQueryExpectedProductBranchAdoptionFailure, WorthQueryExpectedProductBranchCloseFailure,
+    WorthQueryDetachedExpectedProductBranch, WorthQueryExpectedProductBranch,
+    WorthQueryExpectedProductBranchAdoptionDenial, WorthQueryExpectedProductBranchAdoptionFailure,
+    WorthQueryExpectedProductBranchCloseFailure,
     WorthQueryExpectedProductBranchCreationContinuation, WorthQueryExpectedProductBranchFork,
 };
 

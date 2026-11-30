@@ -115,9 +115,6 @@ impl<Schema: ApplicationSchema, Program> SessionSchedule<'_, '_, Schema, Program
         let scope = session.fresh_scope();
         let graph = session.home.graph_runtime();
         self.validate_session(graph, &scope)?;
-        if session.home.environments().governs(graph, session.branch()) {
-            return Err(SessionScheduleDenial::ForkBranch);
-        }
         let installed = graph
             .conditional::<Binding>()
             .ok_or(SessionScheduleDenial::TemporalBindingNotInstalled)?;
@@ -134,7 +131,12 @@ impl<Schema: ApplicationSchema, Program> SessionSchedule<'_, '_, Schema, Program
             &ExecutionRequest::leased(&lease),
             policy,
         )
-        .map_err(SessionScheduleDenial::CatchUp)
+        .map_err(|cause| match cause {
+            WorthQueryTemporalCatchUpDenial::SharedForkSignalBasis => {
+                SessionScheduleDenial::ForkBranch
+            }
+            cause => SessionScheduleDenial::CatchUp(cause),
+        })
     }
 
     fn validate_session(

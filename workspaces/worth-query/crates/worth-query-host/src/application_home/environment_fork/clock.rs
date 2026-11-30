@@ -12,8 +12,8 @@ use super::typestate::Sandboxed;
 use super::{AuthContext, Fork, ForkDenial};
 use crate::program::InstallableProgram;
 
-/// The time operations in the fork are admitted at. It moves only when the
-/// forker moves it, and keeps its reading through reopening.
+/// The time read by application code in the fork. The forker moves it
+/// forward, and its reading survives reopening.
 pub struct ForkClock<'fork, Schema> {
     graph: &'fork WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     custody: &'fork ForkCustody,
@@ -57,6 +57,8 @@ impl<Schema: ApplicationSchema> ForkClock<'_, Schema> {
             |phase| {
                 let execution =
                     phase.checked_execution_request_for(self.graph.product_runtime())?;
+                let _turn = self.custody.environments.lifecycle();
+                self.custody.active_pin(self.graph)?;
                 let catalog = self.custody.environments.catalog();
                 Ok(catalog.set_clock(&execution, self.custody.id(), unix_nanos)?)
             },

@@ -211,6 +211,14 @@ impl<Schema, Operation, Input, Scope>
     > {
         Self::admitted_at(self)
     }
+    fn application_time(
+        &self,
+    ) -> Result<
+        worth_foundational::facade::CanonicalTimestamp,
+        crate::domain_computation::runtime_time::WorthQueryRuntimeTimeDenial,
+    > {
+        Self::application_time(self)
+    }
     fn inherit_admitted_at(
         &mut self,
         admitted_at: Result<

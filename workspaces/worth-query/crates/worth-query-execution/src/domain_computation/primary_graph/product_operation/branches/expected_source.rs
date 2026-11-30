@@ -41,6 +41,16 @@ pub struct WorthQueryExpectedProductBranch<'runtime, Schema> {
     cleanup_pending: bool,
 }
 
+/// A candidate whose owner holds the runtime itself across calls instead of
+/// borrowing it. It resumes only on the runtime that created it.
+#[must_use = "resume the detached candidate to adopt or close it"]
+pub struct WorthQueryDetachedExpectedProductBranch {
+    runtime: u64,
+    branch: WorthQueryProductBranch,
+    source: WorthQueryProductBranchLease,
+    cleanup_pending: bool,
+}
+
 /// A failed close retains both the candidate and its exact source continuation.
 pub struct WorthQueryExpectedProductBranchCloseFailure<'runtime, Schema> {
     candidate: WorthQueryExpectedProductBranch<'runtime, Schema>,
@@ -115,6 +125,15 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranchFork<'r
         self
     }
 
+    /// Name the candidate as a workspace gesture.
+    pub fn with_workspace_name(
+        mut self,
+        name: crate::basis::WorthQueryWorkspaceBranchName,
+    ) -> Self {
+        self.fork = self.fork.with_workspace_name(name);
+        self
+    }
+
     pub fn create(
         self,
         phase: &WorthQueryAdvancementPhase<'_>,
@@ -133,6 +152,16 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranchFork<'r
 impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runtime, Schema> {
     pub fn branch(&self) -> WorthQueryProductBranch {
         self.branch
+    }
+
+    /// Release the runtime borrow while the caller keeps the runtime alive.
+    pub fn detach(self) -> WorthQueryDetachedExpectedProductBranch {
+        WorthQueryDetachedExpectedProductBranch {
+            runtime: self.application.commit_pulse().incarnation(),
+            branch: self.branch,
+            source: self.source,
+            cleanup_pending: self.cleanup_pending,
+        }
     }
 
     #[doc(hidden)]
@@ -200,6 +229,28 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
             Err(WorthQueryApplicationProductBranchCloseDenial::OwnerCleanupPending(_))
         );
         closed
+    }
+}
+
+impl WorthQueryDetachedExpectedProductBranch {
+    pub fn branch(&self) -> WorthQueryProductBranch {
+        self.branch
+    }
+
+    /// Borrow `application` again; refuses a runtime that did not create it.
+    pub fn resume<Schema: ApplicationSchema>(
+        self,
+        application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    ) -> Result<WorthQueryExpectedProductBranch<'_, Schema>, Self> {
+        if application.commit_pulse().incarnation() != self.runtime {
+            return Err(self);
+        }
+        Ok(WorthQueryExpectedProductBranch {
+            application,
+            branch: self.branch,
+            source: self.source,
+            cleanup_pending: self.cleanup_pending,
+        })
     }
 }
 

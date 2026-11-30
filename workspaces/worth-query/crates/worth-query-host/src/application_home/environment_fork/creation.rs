@@ -35,9 +35,14 @@ where
     P: InstallableProgram,
     Posture: ForkPosture,
 {
-    if session.call_principal().is_expired() {
+    let principal = session.call_principal();
+    if principal.confinement().is_some() {
+        return Err(ForkDenial::NotForker);
+    }
+    if principal.is_expired() {
         return Err(ForkDenial::AuthenticationExpired);
     }
+    drop(principal);
     let scope = session.fresh_scope();
     let lease = session.open_lease(&scope)?;
     let graph = session.home.graph_runtime();
@@ -107,6 +112,13 @@ fn declare<P: InstallableProgram, Posture>(
     let parent = home_branch_observation(session.home.graph_runtime(), source)
         .map_err(ForkDenial::BranchObservation)
         .map(|source| environments.fork_of(source.branch_identity().name().as_str()))?;
+    if let Some(parent) = parent {
+        super::maintenance::require_active_lease(
+            session.home.graph_runtime(),
+            &catalog.retention()?,
+            &catalog.entry(parent)?,
+        )?;
+    }
     let now = maintenance_time(session.home.graph_runtime())?;
     let domain = HomeForkCatalog::mint_domain()?;
     let principal = session.call_principal();
@@ -170,9 +182,11 @@ fn build<S: ApplicationSchema>(
     };
     // The working branch starts from the origin branch, so both start at one
     // commit however the source moves meanwhile.
-    let origin = created(source, &origin_branch(&branch))?;
+    let origin_name = origin_branch(&branch);
+    let origin = created(source, &origin_name)?;
+    environments.note_branch(&origin_name, origin)?;
     let working = created(home_product_branch(origin), &branch)?;
-    environments.bind(&branch, working, origin);
+    environments.bind(&branch, working)?;
     catalog.publish(execution, fork)?;
     Ok(catalog.entry(fork)?)
 }

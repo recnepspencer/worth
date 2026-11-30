@@ -17,6 +17,10 @@ where
 {
     use OpenFailure as Phase;
     use WorthQueryApplicationHomeOpenRefused as Refused;
+    let retention = super::memory_retention::MemoryFrontierRetention::new();
+    let limits = request
+        .limits
+        .with_memory_frontier_retention(retention.port());
     let query = match request.authorization_time_source {
         Some(source) => in_memory_rostered_program_with_authorization_time_source_in_advancement(
             phase,
@@ -25,7 +29,7 @@ where
             request.declaration,
             request.configuration,
             request.build,
-            request.limits,
+            limits,
             request.initial_state,
             source,
         ),
@@ -36,26 +40,35 @@ where
             request.declaration,
             request.configuration,
             request.build,
-            request.limits,
+            limits,
             request.initial_state,
         ),
     };
     query
-        .map(|query| WorthQueryApplicationHome {
-            environments: crate::application_home::environment_fork::EnvironmentForks::of_memory(
-                &query,
-            ),
-            query,
-            directory: None,
-            checkpoint_limits: request.checkpoint_limits,
-            open_disposition: WorthQueryHomeOpenDisposition::Created,
-            scope_access_sequence: std::sync::Mutex::default(),
-            root_change: std::sync::Mutex::default(),
-            owned: std::sync::Arc::default(),
-            commit_watch: std::sync::Arc::default(),
-            durable_historical_bases: std::sync::OnceLock::new(),
-            memory_historical_bases: std::sync::OnceLock::new(),
-            retained_branch_custody: std::sync::Mutex::default(),
+        .map(|query| {
+            retention.bind(query.runtime().commit_pulse());
+            query
+        })
+        .map(|query| {
+            let environments =
+                crate::application_home::environment_fork::EnvironmentForks::of_memory(
+                    &query,
+                    retention.volatile(),
+                );
+            WorthQueryApplicationHome::from_inner(HomeInner {
+                environments,
+                query,
+                directory: None,
+                checkpoint_limits: request.checkpoint_limits,
+                open_disposition: WorthQueryHomeOpenDisposition::Created,
+                scope_access_sequence: std::sync::Mutex::default(),
+                root_change: std::sync::Mutex::default(),
+                owned: std::sync::Arc::default(),
+                commit_watch: std::sync::Arc::default(),
+                durable_historical_bases: std::sync::OnceLock::new(),
+                memory_historical_bases: std::sync::OnceLock::new(),
+                retained_branch_custody: std::sync::Mutex::default(),
+            })
         })
         .map_err(|cause| Refused::from_phase(Phase::Preparation(cause)))
 }

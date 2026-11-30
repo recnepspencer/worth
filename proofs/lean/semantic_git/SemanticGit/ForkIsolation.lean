@@ -10,7 +10,7 @@ proof-mirror: crates/worth-foundational/src/durability/environment_fork/isolatio
 proof-mirror: crates/worth-foundational/src/durability/environment_fork/isolation.rs:78-94 sha256:f83d30c026ab7a52172b3df3a587f296b32f74b34eb5463db58cff899061b80c
 proof-mirror: crates/worth-foundational/src/durability/environment_fork/isolation.rs:98-118 sha256:33b2d1a8b20285048a0ef5d805cf195d9c5e3bf01843d08b18757846f697cf16
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/external_dispatch/environment.rs:15-24 sha256:7ec7fdc0a0ee7511021ba26ba629f8b6fed4dff60d036b0281fbcee9ab06f372
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/external_dispatch/environment.rs:28-43 sha256:8375a27209c5182beb7dbbcce90335628c7dc623ede55d9e4a66ad2e46ed0233
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/external_dispatch/environment.rs:28-43 sha256:3d2444589d66213ccfddf657bf975e0f32a95ed3396a35bfa815c4367c103ea5
 
 Models `EnvironmentIsolation::decide` and `admits_under`
 (`crates/worth-foundational/src/durability/environment_fork/isolation.rs`) and
@@ -124,6 +124,17 @@ theorem dispatch_iff (acting owner : Environment) (isolation : Option Isolation)
 theorem inherited_is_quarantined {acting owner : Environment} (h : acting ≠ owner)
     (isolation : Option Isolation) : decide acting owner isolation = .quarantine := by
   simp [decide, h]
+
+/-- A dispatch refusal releases the reservation only for a locally contained effect. -/
+def releasesReservation : Decision → Bool
+  | .capture | .block => true
+  | .dispatch | .quarantine => false
+
+theorem quarantine_preserves_reservation {acting owner : Environment} (h : acting ≠ owner)
+    (isolation : Option Isolation) :
+    releasesReservation (decide acting owner isolation) = false := by
+  rw [inherited_is_quarantined h isolation]
+  rfl
 
 /-- What a Home's doors see: an effect committed, an effect some environment
 asks to send, or the Home reopened. -/

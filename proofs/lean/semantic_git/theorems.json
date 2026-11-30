@@ -101,6 +101,10 @@
       "type": "∀ {Environment : Type} [inst : DecidableEq Environment] (acting owner : Environment) (isolation : Option SemanticGit.ForkIsolation.Isolation), SemanticGit.ForkIsolation.decide acting owner isolation = SemanticGit.ForkIsolation.Decision.dispatch ↔ acting = owner ∧ SemanticGit.ForkIsolation.Sends isolation"
     },
     {
+      "name": "SemanticGit.ForkIsolation.quarantine_preserves_reservation",
+      "type": "∀ {Environment : Type} [DecidableEq Environment] {acting owner : Environment}, acting ≠ owner → ∀ (isolation : Option SemanticGit.ForkIsolation.Isolation), SemanticGit.ForkIsolation.releasesReservation (SemanticGit.ForkIsolation.decide acting owner isolation) = false"
+    },
+    {
       "name": "SemanticGit.ForkIsolation.inherited_is_quarantined",
       "type": "∀ {Environment : Type} [inst : DecidableEq Environment] {acting owner : Environment}, acting ≠ owner → ∀ (isolation : Option SemanticGit.ForkIsolation.Isolation), SemanticGit.ForkIsolation.decide acting owner isolation = SemanticGit.ForkIsolation.Decision.quarantine"
     },

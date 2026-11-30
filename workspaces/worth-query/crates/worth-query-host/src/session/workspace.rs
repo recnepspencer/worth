@@ -1,14 +1,20 @@
-//! One private gesture backed by the existing World fork and preview custody.
+//! A session's workspace provides modal gestures on the serving branch.
 
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
-use worth_query_execution::facade::product::WorthQueryProductBranchCloseReceipt;
-use worth_query_execution::facade::product::WorthQueryProductBranchReadIdentity;
+use worth_query_execution::facade::{
+    application_contribution::WorthQueryAdvancementDenial,
+    product::{
+        WorthQueryProductBranch, WorthQueryProductBranchCloseReceipt,
+        WorthQueryProductBranchInventoryDenial, WorthQueryProductBranchReadIdentity,
+        WorthQueryWorkspaceBranchName,
+    },
+};
 
 pub use worth_foundational::facade::DurableProductBranchReference as ProductRef;
 
 use crate::application_home::{
-    WorthQueryApplicationHome, WorthQueryPreviewDiscardFailure, WorthQueryPreviewFork,
-    WorthQueryPreviewForkDenial, with_default_preview_deadline,
+    with_default_preview_deadline, WorthQueryApplicationHome, WorthQueryPreviewDiscardFailure,
+    WorthQueryPreviewFork, WorthQueryPreviewForkDenial,
 };
 
 use super::WorthQueryHostSession;
@@ -19,18 +25,28 @@ pub struct SessionWorkspace<'call, 'home, S: ApplicationSchema, P> {
 
 #[derive(Debug)]
 pub enum SessionWorkspaceDenial {
-    HomeRequired,
+    /// The owned session's Home closed.
+    HomeClosed,
+    /// A gesture must start on the serving branch.
     ActiveBranchRequired,
     AuthenticationExpired,
+    /// Labels must be nonblank and use at most 64 ASCII letters, digits, spaces, `_` or `-`.
+    InvalidLabel,
     Preview(WorthQueryPreviewForkDenial),
+    Advancement(WorthQueryAdvancementDenial),
+    Inventory(WorthQueryProductBranchInventoryDenial),
 }
 
 worth_query_admission::query_denial_report!(
-    SessionWorkspaceDenial, "query.host.workspace", "The workspace gesture could not start.",
+    SessionWorkspaceDenial, "query.host.workspace", "The workspace operation could not complete.",
     match {
-        Self::HomeRequired | Self::ActiveBranchRequired => (Conflict),
+        Self::HomeClosed => (NotFound),
+        Self::ActiveBranchRequired => (Conflict),
         Self::AuthenticationExpired => (Authorization),
+        Self::InvalidLabel => (InvalidInput),
         Self::Preview(cause) => (from cause),
+        Self::Advancement(cause) => (from cause),
+        Self::Inventory(_) => (Unavailable),
     }
 );
 
@@ -49,15 +65,31 @@ impl<'home, S: ApplicationSchema, P> WorthQueryHostSession<'home, S, P> {
 }
 
 impl<'call, 'home, S: ApplicationSchema, P> SessionWorkspace<'call, 'home, S, P> {
-    /// Reserve an isolated Relational branch from the Session's exact active branch.
-    /// Creation waits for busy publication for up to 15 seconds if the Session has no deadline.
+    /// Live gesture forks that have not been adopted or discarded.
+    pub fn unsettled_gestures(
+        &self,
+    ) -> Result<Vec<WorthQueryProductBranch>, SessionWorkspaceDenial> {
+        let session = self.session;
+        let branches = session.home.graph_runtime().branches();
+        session
+            .with_funded_advancement(&session.fresh_scope(), |phase| {
+                branches.unsettled_workspace_gestures(&phase)
+            })
+            .map_err(SessionWorkspaceDenial::Advancement)?
+            .map_err(SessionWorkspaceDenial::Inventory)
+    }
+
+    /// Reserve an isolated Relational branch from the exact serving head.
+    /// Creation waits for busy
+    /// publication for up to 15 seconds if the Session has no deadline; the
+    /// gesture itself never times out.
     pub fn begin_gesture(
         &self,
         label: impl Into<String>,
     ) -> Result<PersonalWorkspacePermit<'call, 'home, S, P>, SessionWorkspaceDenial> {
         use SessionWorkspaceDenial as Denial;
         let session = self.session;
-        let home = session.home().ok_or(Denial::HomeRequired)?;
+        let home = session.home().ok_or(Denial::ActiveBranchRequired)?;
         let branch = session.branch();
         if branch != home.active_branch() {
             return Err(Denial::ActiveBranchRequired);
@@ -65,12 +97,16 @@ impl<'call, 'home, S: ApplicationSchema, P> SessionWorkspace<'call, 'home, S, P>
         if session.call_principal().is_expired() {
             return Err(Denial::AuthenticationExpired);
         }
+        let label = label.into();
+        if !WorthQueryWorkspaceBranchName::valid_label(&label) {
+            return Err(Denial::InvalidLabel);
+        }
         let scope = with_default_preview_deadline(session.fresh_scope());
         let lease = session
             .open_lease(&scope)
             .map_err(|cause| Denial::Preview(WorthQueryPreviewForkDenial::Advancement(cause)))?;
         let preview = home
-            .fork_workspace_gesture(label.into(), branch, &scope, &lease)
+            .fork_workspace_gesture(label, branch, &scope, &lease)
             .map_err(Denial::Preview)?;
         Ok(PersonalWorkspacePermit {
             session,

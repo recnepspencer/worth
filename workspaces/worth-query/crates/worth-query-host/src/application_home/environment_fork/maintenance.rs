@@ -17,6 +17,7 @@ use worth_store_application::{HomeForkEntry, HomeForkId, HomeForkPhase};
 use super::creation::maintenance_time;
 use super::environments::{origin_branch, EnvironmentForks};
 use super::ForkDenial;
+use worth_query_execution::facade::application_home_integration::EnvironmentGovernance as _;
 
 /// What one maintenance pass did.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -63,35 +64,42 @@ impl<S: ApplicationSchema> ForkSettlement<'_, S> {
     /// yet: it stays fenced, and stops no other fork.
     pub(super) fn settle_interrupted(&self) -> Result<Option<ForkDenial>, ForkDenial> {
         let catalog = self.environments.catalog();
-        let entries = catalog.entries()?;
-        let open = entries
-            .iter()
-            .any(|entry| entry.phase != HomeForkPhase::Retired);
-        if !open {
+        let mut unsettled = catalog.unsettled_forks(self.execution)?;
+        unsettled.extend(self.environments.unbound());
+        if unsettled.is_empty() {
             return Ok(None);
         }
+        unsettled.sort_unstable();
+        unsettled.dedup();
         let installed = self.installed()?;
-        let mut unreleased = None;
-        // A child is released before its parent, and was declared after it.
-        for entry in entries.iter().rev() {
+        let mut retire = Vec::new();
+        // Catalog IDs follow declaration order, so bind parents first.
+        for fork in unsettled {
+            let entry = catalog.entry(fork)?;
             let branch = &entry.manifest.branch;
-            let held = installed
-                .get(branch)
-                .zip(installed.get(&origin_branch(branch)));
-            match (entry.phase, held) {
-                (HomeForkPhase::Retired, _) => {}
-                (HomeForkPhase::Published, Some((working, origin))) => {
-                    self.environments.bind(branch, *working, *origin);
-                }
-                (HomeForkPhase::Declared, Some((working, origin))) if entry.pin.is_some() => {
-                    self.environments.bind(branch, *working, *origin);
-                    catalog.publish(self.execution, entry.id)?;
-                }
-                _ => {
-                    let released = self.retire_among(entry, &installed);
-                    unreleased = unreleased.or(released.err());
-                }
+            if self.environments.environment(branch).is_none() {
+                self.environments.govern(&entry)?;
             }
+            let origin_name = origin_branch(branch);
+            let held = installed.get(branch).zip(installed.get(&origin_name));
+            match (entry.phase, held) {
+                (HomeForkPhase::Retired, _) => self.environments.bound(fork),
+                (HomeForkPhase::Published | HomeForkPhase::Declared, Some((working, origin)))
+                    if entry.pin.is_some() =>
+                {
+                    self.environments.note_branch(&origin_name, *origin)?;
+                    self.environments.bind(branch, *working)?;
+                    if entry.phase == HomeForkPhase::Declared {
+                        catalog.publish(self.execution, fork)?;
+                    }
+                    self.environments.bound(fork);
+                }
+                _ => retire.push(entry),
+            }
+        }
+        let mut unreleased = None;
+        for entry in retire.iter().rev() {
+            unreleased = unreleased.or(self.retire_among(entry, &installed).err());
         }
         Ok(unreleased)
     }
@@ -152,7 +160,11 @@ impl<S: ApplicationSchema> ForkSettlement<'_, S> {
                 self.close(*occurrence)?;
             }
         }
-        Ok(catalog.finish_retirement(self.execution, entry.id)?)
+        let state = catalog.finish_retirement(self.execution, entry.id)?;
+        if state == LeaseState::Expired {
+            self.environments.bound(entry.id);
+        }
+        Ok(state)
     }
 
     fn close(&self, occurrence: ProductBranchIncarnation) -> Result<(), ForkDenial> {
@@ -186,4 +198,25 @@ impl<S: ApplicationSchema> ForkSettlement<'_, S> {
             })
             .collect())
     }
+}
+
+/// Fence an elapsed lease before admitting any new use of the fork.
+pub(super) fn require_active_lease<S: ApplicationSchema>(
+    graph: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    retention: &worth_store_application::HomeForkRetention,
+    entry: &HomeForkEntry,
+) -> Result<worth_runtime_world::facade::PinId, ForkDenial> {
+    let (HomeForkPhase::Published, Some(pin)) = (entry.phase, entry.pin) else {
+        return Err(ForkDenial::ForkExpired);
+    };
+    if let Some(ends) = entry.manifest.lease_ends_unix_nanos {
+        if ends <= maintenance_time(graph)? {
+            retention.expire(pin)?;
+            return Err(ForkDenial::ForkExpired);
+        }
+    }
+    if retention.state(pin) != LeaseState::Active {
+        return Err(ForkDenial::ForkExpired);
+    }
+    Ok(pin)
 }

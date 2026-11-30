@@ -1,4 +1,6 @@
 //! Exact-snapshot currentness observation for one prepared capability admission.
+use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationPosture;
+use crate::domain_computation::authorization::fork_ceiling::GovernedCapabilityObservation;
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
@@ -14,8 +16,6 @@ use worth_query_installation::facade::{ApplicationScalarValueBinding, Applicatio
 use super::request_resolution::resolve_capability_request;
 use super::{ObservedCapabilityAdmission, ObservedSeal, WorthQueryResolvedCapabilityRequest};
 use crate::domain_computation::authorization::capability_observation::WorthQueryObservedCapabilityDecision;
-use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationSource;
-use crate::domain_computation::authorization::fork_ceiling::CapabilityCeilingQuestion;
 use crate::domain_computation::authorization::retained_capability_request::WorthQueryRetainedCapabilityRequest;
 use crate::domain_computation::authorization::{
     WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
@@ -242,24 +242,16 @@ where
                 request: &revalidation,
                 sample: prepared.sample(),
             });
-        let observed = observation.observe_active_capability(
+        let observed = observation.observe_governed_capability(
             execution,
+            prepared.runtime(),
+            WorthQueryCapabilityObservationPosture::Active,
             None,
             prepared
                 .approved()
                 .map(WorthQueryApprovedElevation::support_decision),
         )?;
-        prepared.runtime().require_capability_ceiling(
-            execution,
-            &CapabilityCeilingQuestion {
-                session: prepared.graph_work().identity(),
-                relational,
-                snapshot: &snapshot,
-                installed: prepared.installed(),
-                request: &revalidation,
-                sample: prepared.sample(),
-            },
-        )?;
+
         Ok(RelationalCapabilityObservation {
             resolved,
             revalidation,

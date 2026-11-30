@@ -1622,6 +1622,7 @@ name = "worth-query-court-decl-host-macros"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "tracking-allocator",
  "worth-dst",
  "worth-execution",
  "worth-foundational",

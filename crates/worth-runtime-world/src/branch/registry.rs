@@ -6,6 +6,7 @@ mod installation;
 pub(crate) mod installation_unwind;
 mod installed_entries;
 mod reservation;
+mod served_roots;
 pub(crate) use installation::ProductBranchInstallationWitness;
 
 use std::collections::{HashMap, HashSet};
@@ -73,6 +74,9 @@ struct ProductBranchRegistryEntry {
 pub(crate) struct ProductBranchRegistry {
     state: Arc<Mutex<ProductBranchRegistryState>>,
     root: Arc<Mutex<Option<SelectedProductRoot>>>,
+    /// Every branch an adoption has selected as root. A gesture
+    /// fork outside this set was never settled.
+    served_roots: served_roots::ServedRoots,
     pub(crate) root_movement: Arc<Mutex<()>>,
     pub(crate) root_recovery_required: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -98,6 +102,7 @@ impl ProductBranchRegistry {
                 lifecycles: HashMap::new(),
             })),
             root: Arc::default(),
+            served_roots: Arc::default(),
             root_movement: Arc::default(),
             root_recovery_required: Arc::default(),
         }
@@ -161,6 +166,9 @@ impl ProductBranchRegistry {
     }
 
     pub(crate) fn install_root(&self, occurrence: ProductBranchIncarnation, adopted: bool) {
+        if adopted {
+            self.mark_served_root(occurrence);
+        }
         *self
             .root
             .lock()

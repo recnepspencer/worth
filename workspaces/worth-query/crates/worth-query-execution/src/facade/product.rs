@@ -15,6 +15,7 @@ pub use crate::basis::{
     WorthQueryProductBranchCreationRecoveryReleaseFailure, WorthQueryProductBranchFork,
     WorthQueryProductBranchOwnerCleanupWork, WorthQueryProductBranchReadIdentity,
     WorthQueryProductBranchRecoveryDenial, WorthQueryProductBranches,
+    WorthQueryWorkspaceBranchName,
 };
 pub use crate::domain_computation::application_aftermath::WorthQueryExternalDispatchPostureKind;
 pub use crate::domain_computation::execution_runtime::product_world::{
@@ -40,9 +41,9 @@ pub use crate::domain_computation::primary_graph::{
     WorthQueryConditionalClockObservationOutcome,
     WorthQueryConditionalDefinitionPublicationOutcome, WorthQueryConditionalExecutionCause,
     WorthQueryConditionalExecutionTerminal, WorthQueryConditionalSignalDecision,
-    WorthQueryExpectedProductBasisSelectionDenial, WorthQueryExpectedProductBranch,
-    WorthQueryExpectedProductBranchAdoptionDenial, WorthQueryExpectedProductBranchAdoptionFailure,
-    WorthQueryExpectedProductBranchCloseFailure,
+    WorthQueryDetachedExpectedProductBranch, WorthQueryExpectedProductBasisSelectionDenial,
+    WorthQueryExpectedProductBranch, WorthQueryExpectedProductBranchAdoptionDenial,
+    WorthQueryExpectedProductBranchAdoptionFailure, WorthQueryExpectedProductBranchCloseFailure,
     WorthQueryExpectedProductBranchCreationContinuation, WorthQueryExpectedProductBranchFork,
     WorthQueryPrimaryGraphApplicationRuntime, WorthQueryPrincipalResolutionMode,
     WorthQueryProductBranchInventory, WorthQueryProductBranchInventoryDenial,

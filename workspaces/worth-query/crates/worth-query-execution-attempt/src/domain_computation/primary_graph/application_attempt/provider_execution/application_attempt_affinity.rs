@@ -176,7 +176,7 @@ impl WorthQueryApplicationAttemptBasis {
                 request: admission.publication_request().clone(),
                 admitted_request: admission.retain_admitted_request(),
                 operation_scope: admission.operation_scope_binding().clone(),
-                admitted_at: admission.admitted_at(),
+                admitted_at: admission.application_time(),
             },
             product: product.retained_clone(),
         })

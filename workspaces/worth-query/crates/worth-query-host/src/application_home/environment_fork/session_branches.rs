@@ -5,10 +5,10 @@ use worth_query_declaration::facade::{
     application_program::ApplicationProgramRevision, application_schema::ApplicationSchema,
 };
 use worth_query_execution::facade::{
-    application_home_integration::home_product_branch, product::WorthQueryProductBranch,
+    application_home_integration::home_product_branch,
+    application_installation::WorthQueryProgramOwner as _, product::WorthQueryProductBranch,
 };
-use worth_runtime_world::facade::LeaseState;
-use worth_store_application::{HomeForkEntry, HomeForkPhase};
+use worth_store_application::HomeForkEntry;
 
 use super::dry_run::RosteredSuccessor;
 use super::fork::{require_forker, Fork, ForkCustody};
@@ -45,15 +45,21 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         &self,
         name: &str,
     ) -> Result<Fork<P, Posture, Promotable>, ForkDenial> {
-        let entry = self.admit(name, |settlement, entry| {
+        let (entry, ()) = self.admit(name, |settlement, entry| {
             if entry.manifest.isolation.posture() != Posture::POSTURE {
                 return Err(ForkDenial::PostureMismatch);
             }
+            let selected = settlement.selected_program(&entry)?;
             let Some(target) = entry.dry_run_target else {
-                return Ok(());
+                return (selected == *self.session.home.runtime().owned_revision())
+                    .then_some(())
+                    .ok_or(ForkDenial::MigrationUnsettled);
             };
-            if *settlement.selected_program(&entry)?.as_bytes() == target {
+            if *selected.as_bytes() == target {
                 return Err(ForkDenial::DryRunOnly);
+            }
+            if selected != *self.session.home.runtime().owned_revision() {
+                return Err(ForkDenial::MigrationUnsettled);
             }
             // The run stopped before its one publication, so it never happened.
             let catalog = settlement.environments.catalog();
@@ -75,17 +81,17 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         P: InstallableProgram<Schema: Send + Sync> + Send + Sync + 'static,
         Next: RosteredSuccessor<P>,
     {
-        let view = self
-            .session
-            .home
-            .runtime()
-            .rostered_view::<Next>()
-            .ok_or(ForkDenial::ProgramNotRostered)?;
-        let target = *view.installed_program().revision();
-        let entry = self.admit(name, |settlement, entry| {
+        let (entry, view) = self.admit(name, |settlement, entry| {
+            let view = self
+                .session
+                .home
+                .runtime()
+                .rostered_view::<Next>()
+                .ok_or(ForkDenial::ProgramNotRostered)?;
+            let target = *view.installed_program().revision();
             let ran = entry.dry_run_target == Some(*target.as_bytes())
                 && settlement.selected_program(&entry)? == target;
-            ran.then_some(()).ok_or(ForkDenial::NotDryRun)
+            ran.then_some(view).ok_or(ForkDenial::NotDryRun)
         })?;
         let custody = ForkCustody::of(&self.session.home, entry)?;
         Ok(Fork::from_parts(view, custody))
@@ -97,27 +103,25 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     }
 
     /// An open fork of the Session's principal, checked by `check`.
-    fn admit(
+    fn admit<T>(
         &self,
         name: &str,
-        check: impl FnOnce(&ForkSettlement<'_, P::Schema>, HomeForkEntry) -> Result<(), ForkDenial>,
-    ) -> Result<HomeForkEntry, ForkDenial> {
+        check: impl FnOnce(&ForkSettlement<'_, P::Schema>, HomeForkEntry) -> Result<T, ForkDenial>,
+    ) -> Result<(HomeForkEntry, T), ForkDenial> {
         let principal = self.session.call_principal().into_owned();
         self.settled(|settlement| {
             settlement.settle_interrupted()?;
             let catalog = settlement.environments.catalog();
             let entry = catalog.named(name)?.ok_or(ForkDenial::NotFound)?;
             require_forker(&entry.manifest, &principal)?;
-            let pin = match (entry.phase, entry.pin) {
-                (HomeForkPhase::Published, Some(pin)) => pin,
-                _ => return Err(ForkDenial::ForkExpired),
-            };
-            if catalog.retention()?.state(pin) != LeaseState::Active {
-                return Err(ForkDenial::ForkExpired);
-            }
+            super::maintenance::require_active_lease(
+                settlement.graph,
+                &catalog.retention()?,
+                &entry,
+            )?;
             let id = entry.id;
-            check(settlement, entry)?;
-            Ok(catalog.entry(id)?)
+            let admitted = check(settlement, entry)?;
+            Ok((catalog.entry(id)?, admitted))
         })
     }
 

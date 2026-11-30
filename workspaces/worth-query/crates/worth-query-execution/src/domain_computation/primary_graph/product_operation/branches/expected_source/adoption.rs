@@ -9,7 +9,9 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
-use worth_runtime_world::facade::{ProductBranchCurrentnessFailure, ProductBranchObservation};
+use worth_runtime_world::facade::{
+    CompositeCommitIdentity, ProductBranchCurrentnessFailure, ProductBranchObservation,
+};
 
 use worth_relational::facade::branch::RelationalBranchBasisDenial;
 use worth_runtime_world::facade::{RuntimeWorldBranchAdmissionDenial, RuntimeWorldServiceDenial};
@@ -33,17 +35,19 @@ enum AdoptionTarget<'head> {
     ProductRoot,
 }
 
+type AdoptedProductRoot = (WorthQueryProductBranch, CompositeCommitIdentity);
+
 /// Holds the admitted candidate until the caller releases its root-slot guard.
 #[must_use]
 pub struct WorthQueryProductRootAdoption {
-    outcome: Result<WorthQueryProductBranch, WorthQueryExpectedProductBranchAdoptionDenial>,
+    outcome: Result<AdoptedProductRoot, WorthQueryExpectedProductBranchAdoptionDenial>,
     _lease: Option<WorthQueryProductBranchLease>,
 }
 
 impl WorthQueryProductRootAdoption {
     pub fn into_outcome(
         self,
-    ) -> Result<WorthQueryProductBranch, WorthQueryExpectedProductBranchAdoptionDenial> {
+    ) -> Result<AdoptedProductRoot, WorthQueryExpectedProductBranchAdoptionDenial> {
         self.outcome
     }
 }
@@ -76,6 +80,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
     > {
         let mut lease = None;
         self.adopt_into(AdoptionTarget::ApplicationHead(head), phase, &mut lease)
+            .map(|(previous, _)| previous)
             .map_err(|denial| WorthQueryExpectedProductBranchAdoptionFailure {
                 candidate: self,
                 denial,
@@ -91,7 +96,10 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
     ) -> WorthQueryProductRootAdoption {
         let mut lease = None;
         let outcome = self.adopt_into(AdoptionTarget::ProductRoot, phase, &mut lease);
-        WorthQueryProductRootAdoption { outcome, _lease: lease }
+        WorthQueryProductRootAdoption {
+            outcome,
+            _lease: lease,
+        }
     }
 
     fn adopt_into(
@@ -99,7 +107,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
         target: AdoptionTarget<'_>,
         phase: &WorthQueryAdvancementPhase<'_>,
         retained_lease: &mut Option<WorthQueryProductBranchLease>,
-    ) -> Result<WorthQueryProductBranch, WorthQueryExpectedProductBranchAdoptionDenial> {
+    ) -> Result<AdoptedProductRoot, WorthQueryExpectedProductBranchAdoptionDenial> {
         use WorthQueryExpectedProductBranchAdoptionDenial as Denial;
         let application = self.application;
         let execution = phase
@@ -158,7 +166,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
         candidate: &WorthQueryProductBranchLease,
         expected: &ProductBranchObservation,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<WorthQueryProductBranch, WorthQueryExpectedProductBranchAdoptionDenial> {
+    ) -> Result<AdoptedProductRoot, WorthQueryExpectedProductBranchAdoptionDenial> {
         use WorthQueryExpectedProductBranchAdoptionDenial as Denial;
         let application = self.application;
         let world = application.inner.runtime.product_runtime_ref().owner_ref();
@@ -170,7 +178,13 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
                     expected,
                     candidate.observation(),
                 ) {
-                    Ok(()) => Ok(self.source.product_branch()),
+                    Ok(()) => {
+                        crate::domain_computation::execution_runtime::product_world::commit_pulse::note_publication();
+                        Ok((
+                            self.source.product_branch(),
+                            candidate.observation().selected_commit().clone(),
+                        ))
+                    }
                     Err(World::Stopped(cause)) => Err(adoption_stopped(cause)),
                     Err(cause) => Err(match cause {
                         World::RootReplaced => Denial::HeadReplaced,
@@ -188,7 +202,10 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
             (),
             |(), _source, _candidate_branch| {
                 execution.check_live()?;
-                Ok(std::mem::replace(head, self.branch))
+                Ok((
+                    std::mem::replace(head, self.branch),
+                    candidate.observation().selected_commit().clone(),
+                ))
             },
         ) {
             Ok(adopted) => adopted.map_err(adoption_stopped),

@@ -94,3 +94,5 @@ pub mod read_lock_probe;
 pub use read_lock_probe::ReadLockProbeForTest;
 
 pub use resources::product_world_resources_for_test;
+
+pub(crate) use environment::RELATIONAL_SUFFIX;

@@ -24,6 +24,7 @@ pub use writeback::WorthQueryConditionalWritebackSource;
 /// Why a clock observation port could not be opened.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryConditionalClockObservationDenialKind {
+    SharedForkSignalBasis,
     /// The clock handle is not installed in this runtime.
     ForeignRuntime,
     NotReadmitted {
@@ -68,6 +69,8 @@ worth_query_admission::query_denial_report!(WorthQueryConditionalClockObservatio
     use worth_query_admission::query_denial_description as describe;
     use WorthQueryConditionalClockObservationDenialKind as Kind;
     match &denial.kind {
+        Kind::SharedForkSignalBasis => describe!("query.clock.shared-fork-signal", Authorization,
+            "The fork shares its Home's Signal basis."),
         Kind::ForeignRuntime => describe!("query.clock.foreign-runtime", Authorization,
             "The clock belongs to another runtime."),
         Kind::NotReadmitted { .. } => describe!("query.clock.not-readmitted", Unavailable,

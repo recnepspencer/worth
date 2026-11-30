@@ -1,11 +1,9 @@
 //! Revalidation of the supporting capability carried by a commit basis.
 
+use crate::domain_computation::authorization::fork_ceiling::GovernedCapabilityObservation;
 use worth_query_installation::facade::ApplicationSchema;
 
-use super::{
-    stale_authorization, WorthQueryAuthorizationRevalidationObservation,
-    WorthQueryCapabilityObservationSource,
-};
+use super::{stale_authorization, WorthQueryAuthorizationRevalidationObservation};
 use crate::domain_computation::authorization::{
     WorthQueryCapabilitySupportCommitBasis, WorthQueryOperationAuthorizationDenial,
     WorthQueryRetainedCapabilityRequest, WorthQueryRetainedCapabilitySupport,
@@ -120,10 +118,11 @@ where
                 sample: &sample,
             },
         )
-        .observe_retained_capability(
+        .observe_governed_capability(
             execution,
+            self,
             supporting.posture(),
-            supporting.grant(),
+            Some(supporting.grant()),
             Some(supporting.decision()),
         )
         .map(drop)

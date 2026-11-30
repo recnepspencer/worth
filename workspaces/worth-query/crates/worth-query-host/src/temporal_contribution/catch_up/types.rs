@@ -98,8 +98,17 @@ pub enum WorthQueryTemporalCatchUpStatus {
 /// Pre-loop or port-opening refusal before catch-up could observe the clock.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryTemporalCatchUpDenial {
-    InvalidMaxSteps { requested: usize, maximum: usize },
+    InvalidMaxSteps {
+        requested: usize,
+        maximum: usize,
+    },
     ForeignClockHandle,
+    SharedForkSignalBasis,
+    BranchObservation(
+        worth_runtime_world::facade::RuntimeWorldServiceDenial<
+            worth_runtime_world::facade::RuntimeWorldBranchAdmissionDenial,
+        >,
+    ),
     ClockAdvance(WorthQueryDesktopClockAdvanceDenial),
     Advancement(WorthQueryAdvancementDenial),
     BranchSelection(WorthQueryProductBranchAdmissionDenial),
@@ -264,5 +273,7 @@ worth_query_admission::query_denial_report!(
         Self::InvalidMaxSteps{..} => (InvalidInput),
         Self::ForeignClockHandle => (Authorization),
         Self::ClockPort(cause) => (Unavailable; cause),
+        Self::SharedForkSignalBasis => (Authorization),
+        Self::BranchObservation(_) => (Unavailable),
     }
 );

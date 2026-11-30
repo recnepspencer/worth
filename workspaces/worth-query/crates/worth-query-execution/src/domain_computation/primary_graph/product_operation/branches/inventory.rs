@@ -1,6 +1,6 @@
 //! Fresh selectors come from World's admitted cells, never stored live descriptors.
 use super::WorthQueryApplicationProductBranches;
-use crate::basis::WorthQueryProductBranch;
+use crate::basis::{WorthQueryProductBranch, WorthQueryWorkspaceBranchName};
 use crate::domain_computation::primary_graph::{
     WorthQueryAdvancementPhase, WorthQueryForeignAdvancementPhase,
 };
@@ -55,5 +55,38 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'_, Schema>
             .observe_installed_product_branches(&execution)
             .map_err(WorthQueryProductBranchInventoryDenial::World)?;
         Ok(WorthQueryProductBranchInventory { observed })
+    }
+}
+
+impl<Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'_, Schema> {
+    /// Find live gesture forks that have never been adopted as the root.
+    #[doc(hidden)]
+    pub fn unsettled_workspace_gestures(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+    ) -> Result<Vec<WorthQueryProductBranch>, WorthQueryProductBranchInventoryDenial> {
+        let runtime = self.application.inner.runtime.product_runtime_ref();
+        let execution = phase
+            .execution_request_for(runtime)
+            .map_err(WorthQueryProductBranchInventoryDenial::ForeignPhase)?;
+        use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
+        let installed = runtime
+            .owner_ref()
+            .observation_port()
+            .installed_product_branches(&execution)
+            .map_err(WorthQueryProductBranchInventoryDenial::World)?;
+        Ok(installed
+            .branches()
+            .iter()
+            .filter(|branch| {
+                !branch.served_as_root()
+                    && !branch.is_archived()
+                    && WorthQueryWorkspaceBranchName::parse(
+                        branch.branch_identity().name().as_str(),
+                    )
+                    .is_some()
+            })
+            .map(|branch| WorthQueryProductBranch::from_occurrence(branch.lifecycle_incarnation()))
+            .collect())
     }
 }

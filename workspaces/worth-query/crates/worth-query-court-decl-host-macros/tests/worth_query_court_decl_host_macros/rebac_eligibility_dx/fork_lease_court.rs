@@ -157,3 +157,83 @@ fn a_released_name_is_free_and_a_held_one_is_not() {
         drop(world.reopened());
     });
 }
+
+#[test]
+fn elapsed_leases_fence_all_new_fork_uses_even_when_a_child_holds_the_roots() {
+    for with_child in [false, true] {
+        on_each_medium("fork-fence", |world| {
+            use worth_query_host::facade::forks::{ForkPrincipalPolicy, MigrationPlan};
+            let spec = ForkSpec::sandbox("elapsed")
+                .lease(LEASE)
+                .clock_frozen_at_origin()
+                .principals(ForkPrincipalPolicy::ImpersonateInSandbox);
+            let fork = world.fork("admin", spec).unwrap();
+            let child = with_child.then(|| child_of(&world, &fork, "holder"));
+            let reading = fork.clock().now().unwrap();
+            let principal = world.principal("admin");
+            let scope = world.scope();
+            let auth = world.auth("admin");
+
+            world.time.advance(PAST_LEASE);
+            assert!(matches!(
+                open(&world, "elapsed"),
+                Err(ForkDenial::ForkExpired)
+            ));
+            assert_eq!(
+                fork.lease_state(),
+                if with_child {
+                    LeaseState::Expiring
+                } else {
+                    LeaseState::Expired
+                }
+            );
+            assert!(matches!(
+                world
+                    .session("admin")
+                    .branches()
+                    .open_dry_run::<program::QmsProgram>("elapsed"),
+                Err(ForkDenial::ForkExpired)
+            ));
+            assert!(matches!(
+                fork.clock().advance_to(reading + PAST_LEASE, &auth),
+                Err(ForkDenial::ForkExpired)
+            ));
+            assert!(matches!(
+                fork.impersonate(&principal, program::identity("alice"), &scope),
+                Err(ForkDenial::ForkExpired)
+            ));
+            assert!(matches!(
+                fork.into_dry_run::<program::QmsProgram>(&auth, MigrationPlan::new(16)),
+                Err((_, ForkDenial::ForkExpired))
+            ));
+            drop(child);
+        });
+    }
+}
+
+#[test]
+fn a_fork_pin_is_visible_through_the_homes_storage_owner() {
+    on_each_medium("fork-frontier-pin", |world| {
+        use std::num::NonZeroUsize;
+        let funding = worth_execution::SerialRequest::from_memory(
+            worth_execution::SerialMemoryBudget::new(Some(64 << 20)),
+            worth_execution::CancellationSource::new().token(),
+            None,
+        );
+        let request = worth_execution::ExecutionRequest::serial(&funding);
+        let pins = world.home.storage().frontier_pins().unwrap();
+        let count = || {
+            pins.list(&request, None, NonZeroUsize::MAX)
+                .unwrap()
+                .pins()
+                .len()
+        };
+        let before = count();
+        let fork = world.fork("admin", ForkSpec::sandbox("pinned")).unwrap();
+        assert_eq!(count(), before + 1);
+        fork.discard(&world.auth("admin"))
+            .map_err(|(_, denial)| denial)
+            .unwrap();
+        assert_eq!(count(), before);
+    });
+}

@@ -14,8 +14,9 @@ let sandbox = session.branches().fork_environment(
 let inside = sandbox.session(&principal, &scope)?;
 ```
 
-Creating a fork costs the same whatever the Home holds: one durable record, one
-root pin and two branches. Nothing is copied until the fork writes it.
+Creating a fork writes a fixed number of catalog records, pins one root and
+creates two branches. The branches share their original data until the fork
+writes it.
 
 ## Who may fork
 
@@ -44,27 +45,32 @@ parent: a sandbox forks only sandboxes, and a fork that sends nothing forks only
 forks that send nothing. Captured payloads are the fork's own committed outbox,
 so they survive reopening exactly.
 
-An idempotency key belongs to the environment that used it. One used in the
-Home before the fork was made cannot be retried inside the fork, and one used
-inside a fork never answers for the Home.
+An inherited outbound effect is quarantined and stays with its original
+environment. Ordinary idempotency receipts for pre-fork non-outbound mutations
+are bound to their original product branch. A key first used inside a fork
+never answers for the live Home.
 
 ## What a principal may do in a fork
 
-Every policy decision in a fork is also made on the fork's origin and on the
-live Home, for the principal and for everyone who created the fork or one it is
-nested in. A grant made inside a fork therefore grants nothing, and revoking a
-grant in the Home revokes it in every fork at once. A missing origin refuses.
+The acting principal's authority must hold at the fork's origin, every ancestor
+fork's origin, and the live Home. Each creator's authority must also hold in the
+live Home. A grant made inside a fork cannot widen that ceiling. Revoking a
+grant in the Home restricts every fork at once. A missing origin refuses access.
 
 `fork.impersonate(..)` lets the creator of a sandbox with
 `ForkPrincipalPolicy::ImpersonateInSandbox` act as another principal. The proof
-it returns is confined to that fork and refused everywhere else.
+it returns is confined to that fork. Creating another fork requires an
+unconfined principal.
 
 ## The fork's clock
 
 `clock_frozen_at_origin()` gives a sandbox its own durable clock. Operations in
-the fork are admitted at its reading; `fork.clock().advance_to(..)` moves it
-forward and it keeps its reading across reopening. Credentials and leases stay
-on the Home's clock.
+the fork see its reading in application handlers and invariants.
+`fork.clock().advance_to(..)` moves it forward and its reading survives reopening.
+Credential, elevation and lease validity use the Home's trusted clock.
+
+Forks share the Home's Signal basis. The Home owns conditional definitions,
+Signal clock advancement and scheduled wake delivery.
 
 ## Leases and release
 
@@ -77,11 +83,17 @@ open.
 
 ## Rehearse a migration
 
-`fork.into_dry_run::<Next>(&auth, plan)` adopts a program the Home already
-rosters on the fork's branch, in one publication. It returns a
-`Fork<Next, Sandboxed, DryRunOnly>` and a report, or the unchanged fork and the
-refusal. After a crash, the program the fork's branch runs says whether the run
-happened: it reopens with `open_dry_run::<Next>(..)` or with `open_fork(..)`.
+Phase 2B's `fork.into_dry_run::<Next>(&auth, plan)` rehearses adoption of a
+same-schema `RosteredSuccessor<P>` in one branch-local publication. It can apply
+a backfill, revalidate the successor's invariants, and return a
+`Fork<Next, Sandboxed, DryRunOnly>` for querying the result.
+`MigrationPlanDigest` fingerprints the source and successor program revisions.
+
+A refusal returns the predecessor handle when its program remains known. If
+publication is unsettled, reopen the fork. The program selected on the branch
+determines whether to use `open_dry_run::<Next>(..)` or `open_fork(..)`.
+A cross-schema transition such as `SchemaV1` to `SchemaV2` requires a
+branch-scoped transition owner and is deferred to the cross-schema follow-up.
 
 ## Related Docs
 

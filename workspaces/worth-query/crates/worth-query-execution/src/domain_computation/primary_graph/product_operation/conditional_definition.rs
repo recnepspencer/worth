@@ -29,6 +29,7 @@ pub enum WorthQueryConditionalDefinitionPublicationDenial {
     /// The clock handle's conditional operation is not live in this
     /// application.
     ForeignConditionalOperation,
+    SharedForkSignalBasis,
     /// The product's active program refused the definition; the detail says
     /// why.
     ProductActivation {

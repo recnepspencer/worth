@@ -86,7 +86,7 @@ impl<P: InstallableProgram> Home<P> {
         self.home.local_session(principal, clock)
     }
 
-    pub const fn open_disposition(&self) -> WorthQueryHomeOpenDisposition {
+    pub fn open_disposition(&self) -> WorthQueryHomeOpenDisposition {
         self.home.open_disposition()
     }
 

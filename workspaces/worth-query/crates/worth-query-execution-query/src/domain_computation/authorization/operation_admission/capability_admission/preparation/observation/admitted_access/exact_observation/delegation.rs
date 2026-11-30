@@ -1,5 +1,7 @@
 //! Atomic delegation resolution and exact parent-support observation.
 
+use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationPosture;
+use crate::domain_computation::authorization::fork_ceiling::GovernedCapabilityObservation;
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use std::sync::Arc;
 
@@ -14,7 +16,6 @@ use worth_relational::facade::identity::EntityId;
 use super::WorthQueryExactCapabilityObservation;
 use crate::domain_computation::authorization::capability_binding_lowering::relation;
 use crate::domain_computation::authorization::capability_registry::WorthQueryInstalledCapabilityPlan;
-use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationSource;
 use crate::domain_computation::authorization::retained_capability_request::WorthQueryRetainedCapabilityRequest;
 use crate::domain_computation::authorization::{
     WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
@@ -162,7 +163,13 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
         };
         let observation = self.bind_capability_observation(installed, &retained, &sample)?;
         let (mut decision, expiry) = observation
-            .observe_active_capability(execution, Some(resolved.parent), None)?
+            .observe_governed_capability(
+                execution,
+                self.runtime,
+                WorthQueryCapabilityObservationPosture::Active,
+                Some(resolved.parent),
+                None,
+            )?
             .into_refresh_for_grant(resolved.parent)
             .map_err(|()| rejected(installed))?;
         let activation = WorthQueryDelegationActivationDecisionFact::observe(

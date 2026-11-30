@@ -1,3 +1,5 @@
+use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationPosture;
+use crate::domain_computation::authorization::fork_ceiling::GovernedCapabilityObservation;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
@@ -12,13 +14,11 @@ use worth_query_installation::facade::ApplicationSchema;
 
 use super::{
     decision_facts::WorthQueryObservedCommitBasis,
-    delegation_admission::WorthQueryCapabilityObservationSource,
 };
 use super::{
     WorthQueryApplicationCommitAuthorization, WorthQueryCapabilityCommitBasis,
     WorthQueryCommitAuthorizationBasis, WorthQueryOperationAuthorizationDenial,
 };
-use crate::domain_computation::authorization::fork_ceiling::CapabilityCeilingQuestion;
 use crate::domain_computation::primary_graph::{
     WorthQueryAdmittedApplicationOperation, WorthQueryApplicationBranchCommitCoordination,
     WorthQueryPrimaryGraphApplicationRuntime,
@@ -312,24 +312,14 @@ where
                             sample: &sample,
                         },
                     )
-                    .observe_active_capability(
+                    .observe_governed_capability(
                         execution,
+                        self,
+                        WorthQueryCapabilityObservationPosture::Active,
                         Some(capability.grant()),
                         Some(capability.decision()),
                     )
-                    .and_then(|_observed| {
-                        self.require_capability_ceiling(
-                            execution,
-                            &CapabilityCeilingQuestion {
-                                session: capability.decision().session_identity(),
-                                relational: runtime,
-                                snapshot,
-                                installed,
-                                request: capability.request(),
-                                sample: &sample,
-                            },
-                        )
-                    })
+                    .map(drop)
                 };
 
                 result.and_then(|()| {

@@ -57,6 +57,7 @@ impl ProductBranchRegistry {
                 branch: snapshot.branch_identity().clone(),
                 incarnation: snapshot.lifecycle_incarnation(),
                 head_commit: snapshot.selected_commit().clone(),
+                served_as_root: self.served_as_root(snapshot.lifecycle_incarnation()),
                 archived,
             });
         }

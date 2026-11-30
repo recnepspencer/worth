@@ -1,7 +1,7 @@
 //! The fold of the recorded catalog. Records are facts already durable.
 use super::record::HomeForkRecord;
 use super::{HomeForkDenial as Denial, HomeForkManifest};
-use std::collections::BTreeMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use worth_runtime_world::facade::PinId;
 
@@ -36,7 +36,9 @@ pub struct HomeForkEntry {
 pub(super) struct HomeForkLedger {
     position: u64,
     digest: [u8; 32],
-    entries: BTreeMap<HomeForkId, HomeForkEntry>,
+    entries: HashMap<HomeForkId, HomeForkEntry>,
+    live_names: HashMap<String, HomeForkId>,
+    unsettled: BTreeSet<HomeForkId>,
 }
 
 impl HomeForkLedger {
@@ -48,8 +50,14 @@ impl HomeForkLedger {
         self.digest
     }
 
-    pub(super) fn entries(&self) -> impl Iterator<Item = &HomeForkEntry> {
-        self.entries.values()
+    pub(super) fn entries(&self) -> Vec<HomeForkEntry> {
+        let mut entries: Vec<_> = self.entries.values().cloned().collect();
+        entries.sort_unstable_by_key(|entry| entry.id);
+        entries
+    }
+
+    pub(super) fn unsettled(&self) -> Vec<HomeForkId> {
+        self.unsettled.iter().copied().collect()
     }
 
     pub(super) fn entry(&self, id: HomeForkId) -> Result<&HomeForkEntry, Denial> {
@@ -58,9 +66,7 @@ impl HomeForkLedger {
 
     /// The fork, not retired, that a caller knows by `name`.
     pub(super) fn named(&self, name: &str) -> Option<&HomeForkEntry> {
-        self.entries
-            .values()
-            .find(|entry| entry.phase != HomeForkPhase::Retired && entry.manifest.name == name)
+        self.entry(*self.live_names.get(name)?).ok()
     }
 
     /// Refuse a record before it is written. `apply` then cannot refuse it.
@@ -144,6 +150,8 @@ impl HomeForkLedger {
         match record {
             HomeForkRecord::Declared(manifest) => {
                 let id = HomeForkId(position);
+                self.live_names.insert(manifest.name.clone(), id);
+                self.unsettled.insert(id);
                 self.entries.insert(
                     id,
                     HomeForkEntry {
@@ -159,6 +167,7 @@ impl HomeForkLedger {
             HomeForkRecord::Pinned { fork, pin } => self.entry_mut(fork)?.pin = Some(pin),
             HomeForkRecord::Published { fork } => {
                 self.entry_mut(fork)?.phase = HomeForkPhase::Published;
+                self.unsettled.remove(&fork);
             }
             HomeForkRecord::ClockSet { fork, unix_nanos } => {
                 self.entry_mut(fork)?.clock_unix_nanos = Some(unix_nanos);
@@ -169,9 +178,13 @@ impl HomeForkLedger {
             HomeForkRecord::DryRunVoided { fork } => self.entry_mut(fork)?.dry_run_target = None,
             HomeForkRecord::Retiring { fork } => {
                 self.entry_mut(fork)?.phase = HomeForkPhase::Retiring;
+                self.unsettled.insert(fork);
             }
             HomeForkRecord::Retired { fork } => {
+                let manifest = Arc::clone(&self.entry(fork)?.manifest);
+                self.live_names.remove(&manifest.name);
                 self.entry_mut(fork)?.phase = HomeForkPhase::Retired;
+                self.unsettled.remove(&fork);
             }
         }
         self.position = position;

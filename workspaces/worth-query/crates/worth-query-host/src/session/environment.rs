@@ -19,6 +19,7 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         let policy =
             lease::default_session_policy(home.graph_runtime().installed_execution_policy());
         let mut settings = SessionSettings::new(principal.clone(), branch, policy);
+        settings.follows_workspace = false;
         settings.deadline = scope
             .deadline()
             .and_then(|deadline| deadline.instant_on(scope.clock()));

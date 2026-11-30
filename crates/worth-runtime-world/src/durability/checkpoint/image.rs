@@ -195,6 +195,8 @@ pub(crate) struct WorldCheckpointImage {
     pub(crate) branches: ExecutionOrderedMap<DurableProductBranchIncarnation, WorldBranchImageKey>,
     pub(crate) root_adoptions: ExecutionOrderedMap<u64, (Arc<DecodedWorldRecord>, [u8; 32])>,
     pub(crate) selected_root: Option<DurableProductBranchIncarnation>,
+    /// Every branch the admitted root history selected, in journal order.
+    pub(crate) served_roots: Vec<DurableProductBranchIncarnation>,
     pub(crate) retired_branches:
         ExecutionOrderedMap<DurableProductBranchIncarnation, AdmittedWorldBranchRetirement>,
     pub(crate) history_retirements: ExecutionOrderedMap<u64, AdmittedWorldHistoryRetirement>,
@@ -258,6 +260,7 @@ impl WorldCheckpointImage {
             retired_branches: Default::default(),
             root_adoptions: Default::default(),
             selected_root: None,
+            served_roots: Vec::new(),
             history_retirements: Default::default(),
             collected_history_retirements: Default::default(),
             retired_history: Default::default(),

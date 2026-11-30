@@ -137,6 +137,7 @@ impl<Schema: 'static, Scope, Input> OperationAdmission<'_, Schema, Scope, Input>
             registry,
             clock,
             capability_input,
+            environment_time,
             ..
         } = self;
         let inconsistent = || Denial::inconsistent(installed.operation());
@@ -215,7 +216,6 @@ impl<Schema: 'static, Operation, Input, Scope>
         let contracts = installed.retain_compiled_contracts_for_admission();
         let (authorization_basis, admitted_at) =
             admission.authorization_basis(installed, &contracts, lease)?;
-        let admitted_at = admission.environment_time.map_or(admitted_at, Ok);
         let OperationAdmission {
             scope,
             graph_work,
@@ -225,6 +225,7 @@ impl<Schema: 'static, Operation, Input, Scope>
             identity,
             resource_label,
             capability_input,
+            environment_time,
             ..
         } = admission;
         let subject = installed.operation();
@@ -279,6 +280,7 @@ impl<Schema: 'static, Operation, Input, Scope>
             query_context: None,
             required_output_demand: None,
             admitted_at,
+            environment_time,
         };
         let core = WorthQueryAdmittedOperation::retain_original(execution, owner, data)?;
         let tag = BrandTag::from_installed(runtime_authority, installed);

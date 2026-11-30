@@ -109,6 +109,8 @@ impl std::fmt::Debug for HomeForkCatalog {
     }
 }
 
+mod settlement;
+
 impl HomeForkCatalog {
     pub(crate) fn directory(
         serving: &Arc<ServingPhysicalRuntime>,
@@ -192,7 +194,7 @@ impl HomeForkCatalog {
     }
 
     pub fn entries(&self) -> Result<Vec<HomeForkEntry>, Denial> {
-        self.read(|ledger| Ok(ledger.entries().cloned().collect()))
+        self.read(|ledger| Ok(ledger.entries()))
     }
 
     pub fn entry(&self, id: HomeForkId) -> Result<HomeForkEntry, Denial> {
@@ -313,12 +315,7 @@ impl HomeForkCatalog {
     ) -> Result<u64, Denial> {
         let mut slot = self.state();
         let state = slot.as_mut().ok_or(Denial::OwnerUnavailable)?;
-        if let Some(earlier) = state.unresolved.take() {
-            match self.write(request, state, earlier) {
-                Ok(_) | Err(Denial::RecordNotWritten) => {}
-                Err(cause) => return Err(cause),
-            }
-        }
+        self.settle_unresolved(request, state)?;
         state.ledger.check(&record)?;
         self.write(request, state, record)
     }

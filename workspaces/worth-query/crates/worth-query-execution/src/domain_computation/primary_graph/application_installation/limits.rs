@@ -46,6 +46,15 @@ impl WorthQueryApplicationLimits {
         self
     }
 
+    /// Installs the frontier pin owner a Memory Home's World serves.
+    pub fn with_memory_frontier_retention(
+        mut self,
+        retention: std::sync::Arc<dyn worth_runtime_world::facade::RuntimeWorldRetentionPort>,
+    ) -> Self {
+        self.world = self.world.with_memory_frontier_retention(retention);
+        self
+    }
+
     pub fn admission_clock(&self) -> &worth_execution::MonotonicClock {
         self.world.admission_clock()
     }

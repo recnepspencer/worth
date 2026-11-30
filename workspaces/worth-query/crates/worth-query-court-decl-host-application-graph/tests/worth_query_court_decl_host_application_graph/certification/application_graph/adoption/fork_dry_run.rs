@@ -278,6 +278,7 @@ fn a_refused_dry_run_returns_its_fork_unchanged_until_its_records_are_repaired()
             matches!(denial, ForkDenial::MigrationRefused(_)),
             "{denial}"
         );
+        let fork = fork.expect("a known refusal preserves the original fork");
         let forked = branch_of(&world, &fork);
         assert_eq!(
             world.set(forked, P0_ONLY + 1, 2),
@@ -373,3 +374,5 @@ fn a_published_dry_run_is_one_after_every_reopening() {
         });
     }
 }
+
+mod adoption_fence;

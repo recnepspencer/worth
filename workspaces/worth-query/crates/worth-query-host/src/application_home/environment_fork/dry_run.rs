@@ -9,7 +9,7 @@ use worth_query_declaration::facade::application_program::{
 };
 use worth_query_execution::facade::{
     application_contribution::WorthQueryAdvancementPhase,
-    application_installation::WorthQueryProgramApplicationRuntime,
+    application_installation::{WorthQueryProgramApplicationRuntime, WorthQueryProgramOwner as _},
     primary_graph::{
         WorthQueryBranchAdoptionPublicationOutcome as Published, WorthQueryBranchAdoptionRecovery,
         WorthQueryBranchAdoptionRecoveryOutcome as Recovered, WorthQueryPreparedProgramMigration,
@@ -91,8 +91,7 @@ where
 {
 }
 
-/// Names the two programs, the repair operation and the work a dry run was
-/// allowed. A production migration compares its own.
+/// A deterministic fingerprint of the source and successor program revisions.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct MigrationPlanDigest([u8; 32]);
 
@@ -101,19 +100,11 @@ impl MigrationPlanDigest {
         &self.0
     }
 
-    fn of(
-        source: &ApplicationProgramRevision,
-        target: &ApplicationProgramRevision,
-        maximum_selection_work: usize,
-        operation: Option<&str>,
-    ) -> Self {
+    fn of(source: &ApplicationProgramRevision, target: &ApplicationProgramRevision) -> Self {
         let mut digest = Sha256::new();
         digest.update(b"worth.query.migration-plan\0");
         digest.update(source.as_bytes());
         digest.update(target.as_bytes());
-        digest.update((maximum_selection_work as u64).to_le_bytes());
-        digest.update([u8::from(operation.is_some())]);
-        digest.update(operation.unwrap_or_default().as_bytes());
         Self(digest.finalize().into())
     }
 }
@@ -132,11 +123,11 @@ pub struct MigrationDryRunReport {
     pub selection_work: u64,
 }
 
-/// A dry run's successor fork, or the fork unchanged and the refusal. A broken
-/// rule of the target program refuses the run.
+/// A dry run's successor fork, or a refusal. The predecessor handle is
+/// returned only when its program remains known.
 pub type DryRunOutcome<P, Next> = Result<
     (Fork<Next, Sandboxed, DryRunOnly>, MigrationDryRunReport),
-    (Fork<P, Sandboxed, Promotable>, ForkDenial),
+    (Option<Fork<P, Sandboxed, Promotable>>, ForkDenial),
 >;
 
 impl<P> Fork<P, Sandboxed, Promotable>
@@ -154,9 +145,26 @@ where
     where
         Next: RosteredSuccessor<P>,
     {
+        let environments = std::sync::Arc::clone(&self.custody.environments);
+        let _turn = environments.lifecycle();
+        let admitted = self
+            .custody
+            .require_forker(auth.principal())
+            .and_then(|()| self.custody.active_pin(self.graph()).map(drop));
+        if let Err(denial) = admitted {
+            return Err((None, denial));
+        }
+        if !self
+            .programs(auth)
+            .inspect()
+            .is_ok_and(|program| program.revision() == self.runtime.owned_revision())
+        {
+            return Err((None, ForkDenial::MigrationUnsettled));
+        }
         match self.dry_run(auth, plan) {
             Ok((view, report)) => Ok((Fork::from_parts(view, self.custody), report)),
-            Err(denial) => Err((self, denial)),
+            Err(ForkDenial::MigrationUnsettled) => Err((None, ForkDenial::MigrationUnsettled)),
+            Err(denial) => Err((Some(self), denial)),
         }
     }
 
@@ -174,13 +182,12 @@ where
     where
         Next: RosteredSuccessor<P>,
     {
-        self.custody.require_forker(auth.principal())?;
         let view = self
             .runtime
             .rostered_view::<Next>()
             .ok_or(ForkDenial::ProgramNotRostered)?;
         let target = *view.installed_program().revision();
-        if self.programs(auth).inspect()?.revision() == &target {
+        if self.runtime.owned_revision() == &target {
             return Err(ForkDenial::AlreadyRunsProgram);
         }
         self.record(auth, |catalog, execution| {
@@ -230,12 +237,7 @@ where
             .prepare(plan.maximum_selection_work)
             .map_err(ForkDenial::MigrationRefused)?;
         let report = MigrationDryRunReport {
-            plan_digest: MigrationPlanDigest::of(
-                prepared.source(),
-                prepared.target(),
-                plan.maximum_selection_work,
-                repaired.as_ref().map(|migration| migration.operation()),
-            ),
+            plan_digest: MigrationPlanDigest::of(prepared.source(), prepared.target()),
             predecessor: *prepared.source(),
             program: *prepared.target(),
             records_checked: prepared.selected_entity_count() as u64,

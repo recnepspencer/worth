@@ -10,9 +10,9 @@ mod fork_ceiling_court;
 mod fork_lease_court;
 mod forked_home;
 mod paging_court;
-mod program;
+pub(super) mod program;
 mod registry_court;
-mod roles;
+pub(super) mod roles;
 mod schema;
 
 use std::path::PathBuf;

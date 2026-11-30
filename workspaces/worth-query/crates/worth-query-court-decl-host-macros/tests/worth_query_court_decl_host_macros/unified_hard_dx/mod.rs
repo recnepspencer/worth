@@ -10,6 +10,7 @@ mod cold_reopen_default_policy_court;
 mod commit_watch_court;
 mod courts;
 mod custody_and_auto_key_courts;
+mod desktop_workspace;
 mod durable_auto_key_seed_and_exhaustion_courts;
 mod home_runtime_policy_courts;
 mod keyed_refusal_court;

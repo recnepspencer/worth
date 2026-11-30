@@ -85,10 +85,11 @@ pub use crate::session::{
     WorthQueryTypedManagedIndexRefreshDenial, WorthQueryTypedManagedIndexWatch,
 };
 pub use crate::session::{
-    OperationWorkLedger, PrincipalModel, RecoveryProgression, SessionAudit, SessionAuditDenial,
-    SessionAuthority, SessionBatch, SessionCollection, SessionCompute, SessionLive, SessionNaming,
-    SessionNamingReadDenial, SessionRecovery, SessionResourceCloseDenial, SessionResources,
-    SessionSchedule, SessionScheduleDenial, SessionWorkLedger, SessionWorkflows,
+    OperationWorkLedger, OwnedSessionWorkspace, OwnedWorkspaceGesture, PrincipalModel,
+    RecoveryProgression, SessionAudit, SessionAuditDenial, SessionAuthority, SessionBatch,
+    SessionCollection, SessionCompute, SessionLive, SessionNaming, SessionNamingReadDenial,
+    SessionRecovery, SessionResourceCloseDenial, SessionResources, SessionSchedule,
+    SessionScheduleDenial, SessionWorkLedger, SessionWorkflows, WorkspaceGestureAdoptDenial,
     WorthQueryDryRunReceipt,
 };
 pub use crate::{
@@ -180,6 +181,7 @@ pub mod workspace {
     pub use crate::session::workspace::{
         PersonalWorkspacePermit, ProductRef, SessionWorkspace, SessionWorkspaceDenial,
     };
+    pub use crate::session::WorkspaceHeadReceipt;
 }
 
 pub mod connectivity {
