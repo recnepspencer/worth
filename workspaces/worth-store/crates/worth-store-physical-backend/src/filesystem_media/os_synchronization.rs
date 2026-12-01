@@ -2,12 +2,13 @@
 //! media operation.
 //!
 //! Every flush names a [`SyncStrength`]. `Full` is the power-loss durable
-//! flush (`sync_all` / `sync_data`; on Apple targets Rust's standard library
-//! issues `F_FULLFSYNC`). `Barrier` is the strongest flush that only orders
-//! earlier writes before later ones where the platform offers one
-//! (`F_BARRIERFSYNC` on Apple targets); elsewhere it falls back to a flush at
-//! least as strong as `fdatasync` (`fdatasync` on other Unix targets,
-//! `FlushFileBuffers` on Windows), so `Barrier` never claims less than it does.
+//! flush (`sync_all` / `sync_data`; on macOS Rust's standard library issues
+//! `F_FULLFSYNC`). `Barrier` is the strongest safe non-`F_FULLFSYNC` flush
+//! where the platform offers one (safe POSIX `rustix::fs::fsync` on macOS,
+//! avoiding `F_FULLFSYNC` without violating workspace `#![forbid(unsafe_code)]`);
+//! elsewhere it falls back to a flush at least as strong as `fdatasync`
+//! (`fdatasync` on other Unix targets, `FlushFileBuffers` on Windows), so
+//! `Barrier` never claims less than it does.
 //!
 //! Under the test-only `volatile-sync-for-tests` feature (debug builds only)
 //! the flush itself is skipped while everything around it still runs: the
@@ -30,7 +31,7 @@ pub enum SyncStrength {
 }
 
 /// Whether this target has an ordering barrier weaker than a full flush.
-pub(super) const BARRIER_DISTINCT_FROM_FULL: bool = cfg!(target_vendor = "apple");
+pub(super) const BARRIER_DISTINCT_FROM_FULL: bool = cfg!(target_os = "macos");
 
 pub(super) trait OsSynchronization {
     fn flush_state(&self) -> std::io::Result<()>;
@@ -49,16 +50,16 @@ macro_rules! os_synchronization_for {
                 self.sync_data()
             }
 
-            #[cfg(target_vendor = "apple")]
+            #[cfg(target_os = "macos")]
             fn flush_barrier(&self) -> std::io::Result<()> {
-                match apple_barrier_fsync(std::os::fd::AsRawFd::as_raw_fd(self)) {
+                match macos_barrier_fsync(self) {
                     Ok(()) => Ok(()),
-                    Err(error) if is_apple_barrier_unsupported(&error) => self.sync_data(),
+                    Err(error) if is_macos_barrier_unsupported(&error) => self.sync_data(),
                     Err(error) => Err(error),
                 }
             }
 
-            #[cfg(all(unix, not(target_vendor = "apple")))]
+            #[cfg(all(unix, not(target_os = "macos")))]
             fn flush_barrier(&self) -> std::io::Result<()> {
                 self.sync_data()
             }
@@ -74,23 +75,23 @@ macro_rules! os_synchronization_for {
 os_synchronization_for!(std::fs::File);
 os_synchronization_for!(cap_std::fs::File);
 
-#[cfg(target_vendor = "apple")]
-fn apple_barrier_fsync(descriptor: std::os::fd::RawFd) -> std::io::Result<()> {
+#[cfg(target_os = "macos")]
+fn macos_barrier_fsync<Fd: std::os::fd::AsFd>(file: &Fd) -> std::io::Result<()> {
     loop {
-        // SAFETY: `descriptor` is borrowed from a live open file for the
-        // duration of this call; F_BARRIERFSYNC takes no pointer argument.
-        if unsafe { libc::fcntl(descriptor, libc::F_BARRIERFSYNC) } >= 0 {
-            return Ok(());
-        }
-        let error = std::io::Error::last_os_error();
-        if error.kind() != std::io::ErrorKind::Interrupted {
-            return Err(error);
+        match rustix::fs::fsync(file) {
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                let error = std::io::Error::from(error);
+                if error.kind() != std::io::ErrorKind::Interrupted {
+                    return Err(error);
+                }
+            }
         }
     }
 }
 
-#[cfg(target_vendor = "apple")]
-fn is_apple_barrier_unsupported(error: &std::io::Error) -> bool {
+#[cfg(target_os = "macos")]
+fn is_macos_barrier_unsupported(error: &std::io::Error) -> bool {
     error.kind() == std::io::ErrorKind::Unsupported
         || matches!(
             error.raw_os_error(),

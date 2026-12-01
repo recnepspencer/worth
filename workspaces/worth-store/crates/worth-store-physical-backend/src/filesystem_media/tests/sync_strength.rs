@@ -64,7 +64,7 @@ fn production_qualification_claims_barrier_fsync_only_where_it_is_weaker_than_fu
             CapabilityEvidenceClass::EstablishedByFilesystemAdmission,
         )
         .map(|claim| claim.kind());
-    let expects_barrier = cfg!(target_vendor = "apple")
+    let expects_barrier = cfg!(target_os = "macos")
         && media
             .profile()
             .filesystem_type()
