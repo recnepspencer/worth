@@ -26,6 +26,7 @@ pub struct PhysicalDurabilityObservation {
     wal: PhysicalWalPolicy,
     idempotency: PhysicalIdempotencyPolicy,
     checkpoint: PhysicalCheckpointPolicy,
+    commit: crate::physical_runtime::StoreCommitDurability,
     reopen: Option<PhysicalDurabilityReopenObservation>,
 }
 
@@ -55,6 +56,7 @@ impl PhysicalDurabilityObservation {
             wal: policy.wal_policy(),
             idempotency: policy.idempotency_policy(),
             checkpoint: policy.checkpoint_policy(),
+            commit: policy.commit_durability(),
             reopen: None,
         }
     }
@@ -97,6 +99,10 @@ impl PhysicalDurabilityObservation {
 
     pub const fn checkpoint_policy(self) -> PhysicalCheckpointPolicy {
         self.checkpoint
+    }
+
+    pub const fn commit_durability(self) -> crate::physical_runtime::StoreCommitDurability {
+        self.commit
     }
 
     pub const fn reopen(self) -> Option<PhysicalDurabilityReopenObservation> {

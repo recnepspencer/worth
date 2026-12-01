@@ -3,12 +3,12 @@ use std::{num::NonZeroU64, sync::Arc};
 use worth_store_physical_format::{RecordArtifactFile, RecordFrameCoordinate};
 
 use super::{
+    FrameWritebackPort,
     candidate_frame_residency::{CandidateFrameSet, StoreCandidateFramePublicationSession},
     frame_loading::{
         CanonicalFrameReadSource, ExactFrameSourceExtent, FrameLoadFailure, LoadedPhysicalFrame,
     },
     frame_ports::RecordFramePorts,
-    FrameWritebackPort,
 };
 
 /// The single Store-private capability for ordinary serving-frame residency.
@@ -295,6 +295,17 @@ impl PhysicalResidencyWorkPort {
         &self,
     ) -> super::PhysicalResidencyAllocationTrace {
         self.access.frame_ports.allocation_trace()
+    }
+
+    /// `(headroom, limit)` of frames the pool can still hold dirty and pinned.
+    pub(in crate::physical_runtime::record_serving) fn dirty_frame_headroom(&self) -> (u32, u32) {
+        self.access.frame_ports.dirty_frame_headroom()
+    }
+
+    pub(in crate::physical_runtime::record_serving) fn candidate_clean(
+        &self,
+    ) -> &worth_store_buffer_pool::CandidateFrameCleanAuthority {
+        self.access.frame_ports.candidate_clean()
     }
 
     pub(in crate::physical_runtime::record_serving) fn writeback(&self) -> &FrameWritebackPort {

@@ -56,6 +56,7 @@ where
     signal_policy: Option<SignalRuntimePolicy>,
     limits: Option<WorthQueryApplicationLimits>,
     pub(super) checkpoint_limits: ApplicationHomeCheckpointLimits,
+    pub(super) commit_durability: worth_store_application::StoreCommitDurability,
     pub(super) roster: WorthQueryApplicationProgramRoster<'authoring, Schema>,
     pub(super) authorization_time_source: Option<WorthQueryRuntimeClock>,
     pub(super) capability_calendar: Option<
@@ -102,6 +103,7 @@ where
             signal_policy: None,
             limits: None,
             checkpoint_limits: ApplicationHomeCheckpointLimits::default(),
+            commit_durability: worth_store_application::StoreCommitDurability::StrictFullSync,
             roster: WorthQueryApplicationProgramRoster::new(),
             authorization_time_source: None,
             capability_calendar: None,
@@ -194,6 +196,19 @@ where
         checkpoint_limits: ApplicationHomeCheckpointLimits,
     ) -> Self {
         self.checkpoint_limits = checkpoint_limits;
+        self
+    }
+
+    /// Declares how strongly each commit is acknowledged:
+    /// `StrictFullSync` (default; power-loss durable), `BarrierSync`
+    /// (ordered-crash durable where the platform has a weaker barrier) or
+    /// `CheckpointSync { interval }` (process-crash durable between full
+    /// flushes). Every commit's acknowledgement reports what it reached.
+    pub const fn commit_durability(
+        mut self,
+        durability: worth_store_application::StoreCommitDurability,
+    ) -> Self {
+        self.commit_durability = durability;
         self
     }
 

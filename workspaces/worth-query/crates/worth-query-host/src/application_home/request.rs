@@ -37,6 +37,7 @@ pub struct WorthQueryApplicationHomeRequest<
     pub(super) build: worth_foundational::facade::ApplicationBuildIdentity,
     pub(super) limits: WorthQueryApplicationLimits,
     pub(super) checkpoint_limits: worth_store_application::ApplicationHomeCheckpointLimits,
+    pub(super) commit_durability: worth_store_application::StoreCommitDurability,
     pub(super) opening_control:
         Option<worth_store_application::ApplicationHomeOpeningControlForTest>,
     pub(super) authorization_time_source:
@@ -81,6 +82,7 @@ where
             build,
             limits,
             checkpoint_limits: Default::default(),
+            commit_durability: Default::default(),
             opening_control: None,
             authorization_time_source: None,
             initial_state: Box::new(initial_state),
@@ -102,6 +104,15 @@ where
         limits: worth_store_application::ApplicationHomeCheckpointLimits,
     ) -> Self {
         self.checkpoint_limits = limits;
+        self
+    }
+    /// How strongly the Home's Store acknowledges each commit. Defaults to
+    /// `StoreCommitDurability::StrictFullSync`.
+    pub fn with_commit_durability(
+        mut self,
+        durability: worth_store_application::StoreCommitDurability,
+    ) -> Self {
+        self.commit_durability = durability;
         self
     }
     /// Carries sealed Store certification placement into this actual opening.

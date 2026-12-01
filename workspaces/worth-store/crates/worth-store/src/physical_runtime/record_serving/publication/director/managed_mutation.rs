@@ -22,8 +22,9 @@ mod admission;
 mod obligations;
 mod pre_effect;
 mod wal_admission;
+mod wal_first;
 
-use obligations::{keep_unresolved, RewriteGrowthGuard};
+use obligations::{RewriteGrowthGuard, keep_unresolved};
 
 impl RecordPublicationDirector {
     pub(in crate::physical_runtime) fn execute_managed_mutation(
@@ -78,6 +79,24 @@ impl RecordPublicationDirector {
                 PhysicalMutationProvenNoEffectCause::SourceChanged,
             ));
         }
+        let wal_first = wal_first::commits_wal_first(&prepared);
+        if wal_first
+            && self.committed_backlog_at_hard_limit()
+            && self.publish_committed_chain().is_err()
+        {
+            return Err(self.pre_effect_terminal(
+                prepared,
+                attempt,
+                PhysicalMutationProvenNoEffectCause::RetentionPressure,
+            ));
+        }
+        if !wal_first && self.publish_committed_chain().is_err() {
+            return Err(self.pre_effect_terminal(
+                prepared,
+                attempt,
+                PhysicalMutationProvenNoEffectCause::AdmissionDeniedBeforeGroupSeal,
+            ));
+        }
         let mut growth = RewriteGrowthGuard::new(&self.root_owner, attempt.identity());
         let appended = match self.append_managed_wal(prepared, attempt) {
             Ok(appended) => appended,
@@ -87,6 +106,20 @@ impl RecordPublicationDirector {
             Ok(durable) => durable,
             Err(terminal) => return Err(keep_unresolved(growth, pending, terminal, copy.as_ref())),
         };
+        if wal_first {
+            let completed = match self.commit_managed_in_memory(basis, durable, attempt) {
+                Ok(completed) => completed,
+                Err(terminal) => {
+                    return Err(keep_unresolved(growth, pending, terminal, copy.as_ref()));
+                }
+            };
+            attempt.install_terminal(PhysicalMutationTerminalFact::Completed(completed.clone()));
+            // Candidate growth and displaced sources settle when a
+            // checkpoint publishes this commit's root.
+            growth.commit();
+            drop(pending);
+            return Ok(completed);
+        }
         let settled = match self.settle_managed_data(basis, durable, attempt) {
             Ok(settled) => settled,
             Err(terminal) => return Err(keep_unresolved(growth, pending, terminal, copy.as_ref())),
@@ -132,7 +165,7 @@ impl RecordPublicationDirector {
                     attempt,
                     PhysicalMutationIndeterminateStage::WalDurabilityBarrier,
                     1,
-                ))
+                ));
             }
         };
         let basis = durable.basis();
@@ -158,7 +191,7 @@ impl RecordPublicationDirector {
                     attempt,
                     PhysicalMutationIndeterminateStage::DataDispatch,
                     1,
-                ))
+                ));
             }
         };
         attempt.enter(PhysicalMutationProgressPhase::DataSettlement);
@@ -171,7 +204,7 @@ impl RecordPublicationDirector {
                     attempt,
                     PhysicalMutationIndeterminateStage::DataSettlement,
                     1,
-                ))
+                ));
             }
         };
         let settled = match crate::physical_runtime::DataSettledPhysicalMutationMembers::admit(
@@ -184,7 +217,7 @@ impl RecordPublicationDirector {
                     attempt,
                     PhysicalMutationIndeterminateStage::DataSettlement,
                     1,
-                ))
+                ));
             }
         };
         self.mutations
@@ -271,7 +304,7 @@ impl RecordPublicationDirector {
                     attempt,
                     PhysicalMutationIndeterminateStage::CurrentRootAdvance,
                     3,
-                ))
+                ));
             }
         };
         let member = completed

@@ -29,6 +29,7 @@ impl PhysicalCheckpointCaptureOwner {
         admitted: AdmittedPhysicalCheckpointCapture,
         attempt: &PhysicalCheckpointAttempt,
     ) -> PhysicalCheckpointExecutionResult {
+        let _install_fence = admitted.install_fence;
         let basis = admitted.basis;
         let custody = admitted.custody;
         let key = attempt.idempotency_key();

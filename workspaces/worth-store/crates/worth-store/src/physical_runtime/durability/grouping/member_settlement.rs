@@ -131,6 +131,10 @@ impl PhysicalWalBarrierSettlement {
         self.group.barrier()
     }
 
+    pub const fn achieved_durability(self) -> crate::physical_runtime::AchievedDurability {
+        self.group.achieved_durability()
+    }
+
     pub const fn binding_digest(self) -> [u8; 32] {
         self.group.binding_digest()
     }

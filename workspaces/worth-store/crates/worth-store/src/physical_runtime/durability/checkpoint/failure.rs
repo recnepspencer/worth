@@ -29,6 +29,9 @@ pub enum PhysicalCheckpointCaptureFailureKind {
     CheckpointActionIndeterminate,
     CandidateContinuationFailed,
     WorkerPanicked,
+    /// The committed WAL-first chain could not be published as the root this
+    /// checkpoint certifies.
+    CommittedRootPublicationFailed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

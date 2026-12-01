@@ -112,6 +112,7 @@ impl PhysicalExecutorCommand {
         work: ResourceAdmittedPhysicalWork,
         artifact: worth_store_physical_backend::ArtifactTreeFile,
         binding_digest: [u8; 32],
+        strength: worth_store_physical_backend::SyncStrength,
     ) -> Result<Self, PhysicalExecutorCommandDenial> {
         require_family(&work, PhysicalWorkOperationFamily::DurabilityBarrier)?;
         work.intent()
@@ -122,6 +123,7 @@ impl PhysicalExecutorCommand {
             work,
             artifact,
             binding_digest,
+            strength,
         }))
     }
 }

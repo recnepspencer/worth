@@ -10,7 +10,9 @@ pub(in crate::physical_runtime::record_serving) use self::write_evidence::{
     RecoverableCandidateFrameWriteFailure,
 };
 use super::super::RecordAppendDenial;
+pub(in crate::physical_runtime) use stage_progression::StagedCandidateFrame;
 
+mod stage_progression;
 mod write_evidence;
 mod write_progression;
 mod writeback_progression;

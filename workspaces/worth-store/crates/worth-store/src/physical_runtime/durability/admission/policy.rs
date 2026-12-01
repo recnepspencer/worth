@@ -16,9 +16,12 @@ use super::{
 };
 
 mod identity;
+mod limits;
 
-use identity::policy_identity;
+pub use limits::{PhysicalCheckpointPolicy, PhysicalIdempotencyPolicy};
+
 pub use identity::ConfiguredPhysicalDurabilityDeclaration;
+use identity::policy_identity;
 
 pub type PhysicalDurabilityPolicyAdmissionOutcome = ProofOutcome<
     AdmittedPhysicalDurabilityPolicy,
@@ -70,74 +73,6 @@ impl GroupCommitDelay {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct PhysicalIdempotencyPolicy {
-    retention: IdempotencyRetentionGenerations,
-    pending_unresolved: PendingUnresolvedMutationLimit,
-    live_bindings: LiveIdempotencyBindingLimit,
-}
-
-impl PhysicalIdempotencyPolicy {
-    pub const fn new(
-        retention: IdempotencyRetentionGenerations,
-        pending_unresolved: PendingUnresolvedMutationLimit,
-        live_bindings: LiveIdempotencyBindingLimit,
-    ) -> Self {
-        Self {
-            retention,
-            pending_unresolved,
-            live_bindings,
-        }
-    }
-
-    pub const fn retention(self) -> IdempotencyRetentionGenerations {
-        self.retention
-    }
-
-    pub const fn pending_unresolved_limit(self) -> PendingUnresolvedMutationLimit {
-        self.pending_unresolved
-    }
-
-    pub const fn live_binding_limit(self) -> LiveIdempotencyBindingLimit {
-        self.live_bindings
-    }
-
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(in crate::physical_runtime) fn from_recovery_binding(retention: NonZeroU64) -> Self {
-        Self::new(
-            IdempotencyRetentionGenerations::new(retention),
-            PendingUnresolvedMutationLimit::new(NonZeroU32::MIN),
-            LiveIdempotencyBindingLimit::new(NonZeroU32::MIN),
-        )
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct PhysicalCheckpointPolicy {
-    memory: CheckpointMemoryLimit,
-    retained_wal_tail: RetainedWalTailLimit,
-}
-
-impl PhysicalCheckpointPolicy {
-    pub const fn fuzzy(
-        memory: CheckpointMemoryLimit,
-        retained_wal_tail: RetainedWalTailLimit,
-    ) -> Self {
-        Self {
-            memory,
-            retained_wal_tail,
-        }
-    }
-
-    pub const fn memory_limit(self) -> CheckpointMemoryLimit {
-        self.memory
-    }
-
-    pub const fn retained_wal_tail_limit(self) -> RetainedWalTailLimit {
-        self.retained_wal_tail
-    }
-}
-
 #[derive(Debug)]
 pub struct PhysicalDurabilityDeclaration;
 
@@ -153,6 +88,7 @@ impl PhysicalDurabilityDeclaration {
             wal: WalMissing,
             idempotency: IdempotencyMissing,
             checkpoint: CheckpointMissing,
+            commit: crate::physical_runtime::StoreCommitDurability::StrictFullSync,
         }
     }
 }
@@ -191,6 +127,21 @@ pub struct PhysicalDurabilityDeclarationBuilder<Group, Wal, Idempotency, Checkpo
     wal: Wal,
     idempotency: Idempotency,
     checkpoint: Checkpoint,
+    commit: crate::physical_runtime::StoreCommitDurability,
+}
+
+impl<Group, Wal, Idempotency, Checkpoint>
+    PhysicalDurabilityDeclarationBuilder<Group, Wal, Idempotency, Checkpoint>
+{
+    /// Declares how strongly foreground commits are acknowledged. Defaults
+    /// to [`StoreCommitDurability::StrictFullSync`](crate::physical_runtime::StoreCommitDurability).
+    pub const fn commit_durability(
+        mut self,
+        durability: crate::physical_runtime::StoreCommitDurability,
+    ) -> Self {
+        self.commit = durability;
+        self
+    }
 }
 
 impl<Wal, Idempotency, Checkpoint>
@@ -206,6 +157,7 @@ impl<Wal, Idempotency, Checkpoint>
             wal: self.wal,
             idempotency: self.idempotency,
             checkpoint: self.checkpoint,
+            commit: self.commit,
         }
     }
 }
@@ -222,6 +174,7 @@ impl<Group, Idempotency, Checkpoint>
             wal: WalConfigured(policy),
             idempotency: self.idempotency,
             checkpoint: self.checkpoint,
+            commit: self.commit,
         }
     }
 }
@@ -238,6 +191,7 @@ impl<Group, Wal, Checkpoint>
             wal: self.wal,
             idempotency: IdempotencyConfigured(policy),
             checkpoint: self.checkpoint,
+            commit: self.commit,
         }
     }
 }
@@ -254,6 +208,7 @@ impl<Group, Wal, Idempotency>
             wal: self.wal,
             idempotency: self.idempotency,
             checkpoint: CheckpointConfigured(policy),
+            commit: self.commit,
         }
     }
 }
@@ -310,6 +265,7 @@ impl
             self.wal.0,
             self.idempotency.0,
             self.checkpoint.0,
+            self.commit,
         ))
         .into()
     }
@@ -338,15 +294,19 @@ pub struct AdmittedPhysicalDurabilityPolicy {
     wal: PhysicalWalPolicy,
     idempotency: PhysicalIdempotencyPolicy,
     checkpoint: PhysicalCheckpointPolicy,
+    commit: crate::physical_runtime::StoreCommitDurability,
 }
 
 impl AdmittedPhysicalDurabilityPolicy {
+    /// The commit policy changes only when an acknowledgement is issued, never
+    /// what the WAL or a checkpoint persists, so it stays out of the identity.
     fn new(
         basis: PhysicalDurabilityAdmissionBasis,
         group: GroupPolicy,
         wal: PhysicalWalPolicy,
         idempotency: PhysicalIdempotencyPolicy,
         checkpoint: PhysicalCheckpointPolicy,
+        commit: crate::physical_runtime::StoreCommitDurability,
     ) -> Self {
         let identity = policy_identity(basis.identity(), group, wal, idempotency, checkpoint);
         Self {
@@ -358,7 +318,12 @@ impl AdmittedPhysicalDurabilityPolicy {
             wal,
             idempotency,
             checkpoint,
+            commit,
         }
+    }
+
+    pub const fn commit_durability(&self) -> crate::physical_runtime::StoreCommitDurability {
+        self.commit
     }
 
     pub const fn identity(&self) -> PhysicalDurabilityPolicyIdentity {

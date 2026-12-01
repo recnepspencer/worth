@@ -27,8 +27,8 @@ where
         ApplicationProgramOutputsShape<Schema> + WorthQueryApplicationProgramRoots<Schema>,
     Program::Contributions: WorthQueryApplicationContributionTuple<Schema>,
 {
-    use WorthQueryApplicationHomeOpenRefused as Refused;
     use OpenFailure as Phase;
+    use WorthQueryApplicationHomeOpenRefused as Refused;
     let WorthQueryApplicationHomeLocation::Directory(location) = request_inputs.location else {
         unreachable!("directory preparation follows the closed location choice")
     };
@@ -52,7 +52,8 @@ where
         query.home_relational_definition(),
         binding,
         request_inputs.build,
-    );
+    )
+    .with_commit_durability(request_inputs.commit_durability);
     let observation = request_inputs
         .opening_control
         .as_ref()
@@ -102,8 +103,8 @@ where
         ApplicationProgramOutputsShape<Schema> + WorthQueryApplicationProgramRoots<Schema>,
     Program::Contributions: WorthQueryApplicationContributionTuple<Schema>,
 {
-    use WorthQueryApplicationHomeOpenRefused as Refused;
     use OpenFailure as Phase;
+    use WorthQueryApplicationHomeOpenRefused as Refused;
     let request = phase.execution_request();
     let mut home = match attach_relational(home, &request) {
         Ok(home) => home,
@@ -111,7 +112,7 @@ where
             return Err(Refused::from_phase(Phase::RelationalAttachment {
                 query,
                 home,
-            }))
+            }));
         }
     };
     // Store chooses the identity bound for the open it admitted.
@@ -138,7 +139,7 @@ where
                 query,
                 home,
                 cause,
-            }))
+            }));
         }
     };
     let query = match installed {
@@ -147,7 +148,7 @@ where
             return Err(Refused::from_phase(Phase::NativeInstallation {
                 query,
                 home,
-            }))
+            }));
         }
     };
     let home = match home.readmit(query.home_initial_schema_receipt(), &request) {
@@ -156,7 +157,7 @@ where
             return Err(Refused::from_phase(Phase::NativeReadmission {
                 query,
                 home,
-            }))
+            }));
         }
     };
     Ok((query, home))

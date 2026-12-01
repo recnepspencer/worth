@@ -12,6 +12,7 @@ pub struct PhysicalMutationCompletedBreadth {
     data_effect_count: u32,
     wal_member: PhysicalWalMemberBasis,
     current_root_generation: u64,
+    achieved: crate::physical_runtime::AchievedDurability,
 }
 
 pub struct PhysicalMutationAcknowledgment {
@@ -42,6 +43,7 @@ impl PhysicalMutationCompletedBreadth {
         data_effects: usize,
         wal_member: PhysicalWalMemberBasis,
         current_root_generation: u64,
+        achieved: crate::physical_runtime::AchievedDurability,
     ) -> Self {
         Self {
             record_count: u32::try_from(records).expect("admitted physical record count fits u32"),
@@ -49,7 +51,14 @@ impl PhysicalMutationCompletedBreadth {
                 .expect("admitted physical data-effect count fits u32"),
             wal_member,
             current_root_generation,
+            achieved,
         }
+    }
+
+    /// The crash class this acknowledged commit survives. A commit recovered
+    /// from a published root is always [`PowerLossDurable`](crate::physical_runtime::AchievedDurability::PowerLossDurable).
+    pub const fn achieved_durability(self) -> crate::physical_runtime::AchievedDurability {
+        self.achieved
     }
 
     pub const fn record_count(self) -> u32 {

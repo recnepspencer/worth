@@ -108,6 +108,9 @@ pub use crate::world_section::{
     WorldReadmittedApplicationHome, WorldSealedApplicationHome,
 };
 pub use worth_foundational::facade::{HomeIdentity, HomeIncarnation};
+/// The commit acknowledgement policy a Home declares and the crash class
+/// each acknowledged commit reaches.
+pub use worth_store::physical_runtime::{AchievedDurability, StoreCommitDurability};
 
 pub use crate::signal_medium::HomeSignalInitialSourceDenial;
 

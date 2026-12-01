@@ -8,8 +8,12 @@ mod blob_claim;
 mod capture_pause;
 mod certificate_capacity;
 mod clean_reopen;
+mod committed_overlay;
 pub(in crate::physical_runtime) use clean_reopen::{
     CheckpointCustodyCandidate, CleanReopenCheckpointCustody,
+};
+pub(in crate::physical_runtime) use committed_overlay::{
+    CommittedInstallFence, CommittedRootDelta, CommittedRootInstallation,
 };
 mod construction;
 mod displaced;
@@ -84,6 +88,7 @@ pub(in crate::physical_runtime) struct PhysicalCurrentRootOwner {
     read_protection: std::sync::Arc<crate::physical_runtime::stability::RootProtectionRegistry>,
     blob_claims: std::sync::Arc<blob_claim::BlobClaimRegistry>,
     reclaim: std::sync::Arc<Mutex<Option<reclaim::ReclaimFenceState>>>,
+    committed_gates: std::sync::Arc<committed_overlay::CommittedPublicationGates>,
     state: std::sync::Arc<Mutex<PhysicalCurrentRootState>>,
     transition: PhysicalRootPublicationTransitionOwner,
     publication: std::sync::Arc<
@@ -104,7 +109,10 @@ pub(in crate::physical_runtime) struct PhysicalCurrentRootOwner {
 }
 
 pub(super) struct PhysicalCurrentRootState {
+    /// The committed root: durable root plus every unpublished delta.
     current_root: DurablePhysicalRootManifest,
+    durable_root: DurablePhysicalRootManifest,
+    committed: std::collections::VecDeque<CommittedRootDelta>,
     previous_root: Option<RetainedPhysicalRoot>,
     namespace_evidence: crate::physical_runtime::PhysicalRootNamespaceDurabilityEvidence,
     free_space: DurableFreeSpaceManifestHeader,
@@ -202,7 +210,7 @@ impl PhysicalCurrentRootOwner {
             return Err(PhysicalRootPublicationTransitionDenial::ReclaimFenced);
         }
         self.transition
-            .begin(identity, &state.current_root, source_root)
+            .begin(identity, state.published_current()?, source_root)
     }
 
     pub(in crate::physical_runtime) fn advance(
@@ -231,7 +239,10 @@ impl PhysicalCurrentRootOwner {
         } else {
             None
         };
-        let cause = validate_advance(&state.current_root, &durable);
+        let cause = validate_advance(&state.current_root, &durable).or_else(|| {
+            (!state.committed.is_empty())
+                .then_some(PhysicalCurrentRootAdvanceFailureCause::CurrentRootMismatch)
+        });
         if let Some(cause) = cause {
             return PhysicalCurrentRootAdvanceOutcome::InspectionRequired(
                 IndeterminatePhysicalCurrentRootAdvance::new(durable, cause),

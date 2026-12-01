@@ -101,3 +101,13 @@ impl RecordPublicationDirector {
         self.root_owner.capture_blob_inspection(session)
     }
 }
+
+impl RecordPublicationDirector {
+    #[cfg(feature = "certification-test-authority")]
+    pub(in crate::physical_runtime) fn pause_next_root_capture(
+        &self,
+        stage: crate::physical_runtime::certification::CertificationReadRootCaptureStage,
+    ) -> crate::physical_runtime::certification::CertificationReadRootCapturePauseGate {
+        self.root_owner.pause_next_capture_for_certification(stage)
+    }
+}

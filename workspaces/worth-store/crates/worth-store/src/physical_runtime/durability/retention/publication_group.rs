@@ -147,7 +147,19 @@ impl PhysicalPublicationAdmission {
         &self,
         durable: &RootNamespaceDurablePhysicalMutationMembers,
     ) -> Result<(), ()> {
-        let members = durable.settled_members();
+        self.settle_published_members(
+            durable.settled_members(),
+            durable.retained_routing_metadata_bytes(),
+        )
+    }
+
+    /// Settles one group's WAL publication reservation once a root that
+    /// materializes it is published on media.
+    pub(in crate::physical_runtime) fn settle_published_members(
+        &self,
+        members: &[crate::physical_runtime::RootPublicationPhysicalMutationMember],
+        metadata: Option<u64>,
+    ) -> Result<(), ()> {
         let start = members
             .first()
             .ok_or(())?
@@ -167,7 +179,7 @@ impl PhysicalPublicationAdmission {
                 .checked_add(member.wal_append_settlement().range().byte_count())
                 .ok_or(())?;
         }
-        let metadata = durable.retained_routing_metadata_bytes().ok_or(())?;
+        let metadata = metadata.ok_or(())?;
         self.settle_exact_group(start, end, wal_bytes, metadata)
     }
 

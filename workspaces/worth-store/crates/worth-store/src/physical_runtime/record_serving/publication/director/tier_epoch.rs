@@ -3,21 +3,21 @@
 
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::{
-    tier_epoch_anchor, RecordArtifactFile, TierEpochActivationV1, TierEpochWalFrameWitnessV1,
+    RecordArtifactFile, TierEpochActivationV1, TierEpochWalFrameWitnessV1, tier_epoch_anchor,
 };
 
 use super::RecordPublicationDirector;
 use crate::physical_runtime::{
+    AdmittedRecordPlacementPolicy, PhysicalMutationIdentity,
     durability::{
-        publish_tier_epoch_candidate, DurableMaintenanceReceipt, ScheduledMaintenanceDenial,
+        DurableMaintenanceReceipt, ScheduledMaintenanceDenial, publish_tier_epoch_candidate,
     },
     record_serving::{
-        arena::ArenaTierEpochFence, planning::rebased_root::plan_tier_epoch_activation,
+        PreparedPhysicalRootCandidate, arena::ArenaTierEpochFence,
+        planning::rebased_root::plan_tier_epoch_activation,
         publication::write_root_candidate_artifacts,
         residency::publication_artifacts::PublicationRecordArtifacts,
-        PreparedPhysicalRootCandidate,
     },
-    AdmittedRecordPlacementPolicy, PhysicalMutationIdentity,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,6 +130,9 @@ impl RecordPublicationDirector {
                 intent,
             )
             .ok_or(TierEpochActivationFailure::WalPlan)?;
+        // Root publication over the committed root first publishes every
+        // WAL-first delta; the committed root itself does not change.
+        let _ = self.publish_committed_chain();
         let mut transition = self
             .root_owner
             .begin_tier_epoch_root(identity, source.clone(), format)

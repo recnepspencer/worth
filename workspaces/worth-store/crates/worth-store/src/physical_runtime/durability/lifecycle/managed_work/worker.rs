@@ -57,6 +57,11 @@ pub(super) fn run_worker(
             .yieldpoint
             .pause(super::super::PhysicalMutationCheckpoint::BeforeTerminalFinalization);
         owner.record_terminal(&attempt, terminal.clone(), panicked);
+        // Background checkpoint publication once the backlog passes the
+        // soft threshold; the acknowledgement above is already visible.
+        if let Some(director) = owner.director.upgrade() {
+            director.publish_committed_chain_if_due();
+        }
         Ok::<(), ()>(())
     }));
     let failure = match settlement {

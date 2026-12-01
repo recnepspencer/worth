@@ -147,6 +147,21 @@ pub use lifecycle::{
     PhysicalMutationPauseGate as CertificationPhysicalMutationPauseGate,
 };
 pub(in crate::physical_runtime) use mutation::PhysicalBindingDecodingContext;
+pub use mutation::{
+    AchievedDurability, CompletedPhysicalMutation, DataDispatchedPhysicalMutation,
+    DataSettledPhysicalMutation, PhysicalIdempotencyReopenFailure,
+    PhysicalMutationBindingCompaction, PhysicalMutationCancellationOutcome,
+    PhysicalMutationDeadline, PhysicalMutationHandle, PhysicalMutationIdempotencyIssuanceDenial,
+    PhysicalMutationIdempotencyKey, PhysicalMutationIdempotencyKeyIdentity,
+    PhysicalMutationIdempotencyLease, PhysicalMutationIdempotencyMaterial,
+    PhysicalMutationIdentity, PhysicalMutationOutcome, PhysicalMutationPoll,
+    PhysicalMutationProgress, PhysicalMutationProgressPhase, PhysicalMutationRequest,
+    PhysicalMutationRequestFingerprint, PhysicalMutationTerminalObservation,
+    PhysicalNamespaceDurableCheckpointGeneration, RootNamespaceDurablePhysicalMutationMembers,
+    RootPublicationPhysicalMutationMember, RootPublicationPreparedPhysicalMutationMembers,
+    RootReplacedPhysicalMutationMembers, StoreCommitDurability, WalAppendedPhysicalMutation,
+    WalDurablePhysicalMutation, WalRangeReservedPhysicalMutation,
+};
 pub(in crate::physical_runtime) use mutation::{
     AdmittedPhysicalMutation, AllocatedPhysicalMutationAttemptBinding,
     CompletedPhysicalMutationFact, PersistedPhysicalMutationAttemptBinding,
@@ -163,20 +178,6 @@ pub(in crate::physical_runtime) use mutation::{
     PhysicalOriginalDropCompleted, PhysicalOriginalDropNoEffect,
     PhysicalRecoveredOriginalDropNoDurableEffect, RebuiltPhysicalMutationIdempotency,
     SettledPhysicalMutationBasis, WalRangeReservedPhysicalMutationBasis, rebuild_idempotency,
-};
-pub use mutation::{
-    CompletedPhysicalMutation, DataDispatchedPhysicalMutation, DataSettledPhysicalMutation,
-    PhysicalIdempotencyReopenFailure, PhysicalMutationBindingCompaction,
-    PhysicalMutationCancellationOutcome, PhysicalMutationDeadline, PhysicalMutationHandle,
-    PhysicalMutationIdempotencyIssuanceDenial, PhysicalMutationIdempotencyKey,
-    PhysicalMutationIdempotencyKeyIdentity, PhysicalMutationIdempotencyLease,
-    PhysicalMutationIdempotencyMaterial, PhysicalMutationIdentity, PhysicalMutationOutcome,
-    PhysicalMutationPoll, PhysicalMutationProgress, PhysicalMutationProgressPhase,
-    PhysicalMutationRequest, PhysicalMutationRequestFingerprint,
-    PhysicalMutationTerminalObservation, PhysicalNamespaceDurableCheckpointGeneration,
-    RootNamespaceDurablePhysicalMutationMembers, RootPublicationPhysicalMutationMember,
-    RootPublicationPreparedPhysicalMutationMembers, RootReplacedPhysicalMutationMembers,
-    WalAppendedPhysicalMutation, WalDurablePhysicalMutation, WalRangeReservedPhysicalMutation,
 };
 #[cfg(feature = "recovery-runtime-owner")]
 pub(in crate::physical_runtime) use mutation::{
@@ -197,7 +198,8 @@ pub(in crate::physical_runtime) use publication::RecoveredReleaseLedgerDenial;
 pub(in crate::physical_runtime) use publication::{
     AdmittedFailedIngestDrop, AdmittedManifestResidueRetirement, AdmittedReleasedGenerationDrop,
     CheckpointCertificateFrame, CheckpointCustodyCandidate, CheckpointCustodyDenial,
-    CheckpointCustodyOrigin, CleanReopenCheckpointCustody, ManifestResidueDisplacement,
+    CheckpointCustodyOrigin, CleanReopenCheckpointCustody, CommittedInstallFence,
+    CommittedRootDelta, CommittedRootInstallation, ManifestResidueDisplacement,
     ManifestResidueProof, NamespaceDurableManifestResidueRoot, NamespaceDurableRetirementRoot,
     PhysicalBlobReclaimAdmissionDenial, PhysicalBlobSessionClaim, PhysicalBlobSessionClaimDenial,
     PhysicalBlobTerminalAdmissionDenial, PhysicalCurrentRootOwner, PhysicalReclaimAttempt,

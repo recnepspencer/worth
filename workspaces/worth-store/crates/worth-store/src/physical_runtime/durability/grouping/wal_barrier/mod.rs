@@ -1,3 +1,4 @@
+mod acknowledgement;
 mod declaration;
 mod outcome;
 mod port;
@@ -12,5 +13,6 @@ pub use outcome::{
 };
 pub use settlement::PhysicalWalGroupBarrierSettlement;
 
+pub(in crate::physical_runtime) use acknowledgement::WalGroupAcknowledgement;
 pub(in crate::physical_runtime) use port::PhysicalWalGroupBarrierPort;
 pub(in crate::physical_runtime) use settlement::CompletionBoundPhysicalWalGroupBarrierSettlement;

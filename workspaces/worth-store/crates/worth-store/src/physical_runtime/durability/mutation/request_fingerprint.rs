@@ -172,7 +172,7 @@ fn write_field(digest: &mut Sha256, bytes: &[u8]) {
 
 const fn durability_code(request: PhysicalMutationDurabilityRequest) -> u8 {
     match request {
-        PhysicalMutationDurabilityRequest::PlatformDurable => 1,
+        PhysicalMutationDurabilityRequest::StoreCommitDurability => 1,
     }
 }
 

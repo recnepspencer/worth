@@ -239,6 +239,27 @@ impl PhysicalResidencyPool {
         self.inner.lock().accounting.snapshot()
     }
 
+    /// Frames the pool can still hold dirty and pinned: the bound on how many
+    /// more frames a WAL-first commit may stage before checkpoint writeback.
+    pub fn dirty_frame_headroom(&self) -> u32 {
+        let counters = self.inner.lock().accounting.snapshot();
+        let limits = self.inner.limits;
+        limits
+            .dirty_frames()
+            .saturating_sub(counters.dirty_frames())
+            .min(
+                limits
+                    .pinned_frames()
+                    .saturating_sub(counters.pinned_frames()),
+            )
+            .min(limits.pin_leases().saturating_sub(counters.pin_leases()))
+    }
+
+    /// The pool's dirty-frame ceiling.
+    pub fn dirty_frame_limit(&self) -> u32 {
+        self.inner.limits.dirty_frames()
+    }
+
     pub fn close(&self) -> PhysicalResidencyShutdown {
         let mut state = self.inner.lock();
         if state.closed {

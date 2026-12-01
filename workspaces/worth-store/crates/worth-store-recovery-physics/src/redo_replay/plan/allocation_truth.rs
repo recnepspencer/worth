@@ -17,12 +17,16 @@ fn validate_inline_allocation_truth(
     new_segment_truth: Option<(u64, u32)>,
 ) -> Result<(), PhysicalRedoPlanningDenial> {
     let mut segments = selected_segments(selected)?;
-    let pending_groups = plan
-        .projections
-        .iter()
-        .filter(|projection| operation_requires_apply(plan, projection.operation))
-        .map(|projection| projection.group.group_identity())
-        .collect::<BTreeSet<_>>();
+    // Groups are visited in WAL order: a WAL-first chain's later group
+    // allocates on top of the pages its predecessors already used.
+    let mut pending_groups = Vec::new();
+    for projection in &plan.projections {
+        let group = projection.group.group_identity();
+        if operation_requires_apply(plan, projection.operation) && !pending_groups.contains(&group)
+        {
+            pending_groups.push(group);
+        }
+    }
     for group in pending_groups {
         let operations = plan
             .projections

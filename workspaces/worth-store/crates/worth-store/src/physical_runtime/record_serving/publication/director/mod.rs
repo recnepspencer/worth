@@ -5,10 +5,10 @@ use std::sync::{Arc, Mutex, Weak};
 use worth_store_physical_format::{DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest};
 
 use super::super::{
-    residency::{frame_loading::CanonicalFrameReadSource, PhysicalResidencyWorkPort},
     AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy, CanonicalRecordMutationPort,
     CanonicalRecordReadPort, RecordAllocationFrontier, RecordFramePorts,
     RecordPublicationResidueObservation,
+    residency::{PhysicalResidencyWorkPort, frame_loading::CanonicalFrameReadSource},
 };
 use crate::physical_runtime::instance::PhysicalStoreWorkRuntime;
 
@@ -24,6 +24,8 @@ mod certification_hooks;
 #[cfg(feature = "certification-test-authority")]
 mod certification_submission;
 mod checkpoint_custody;
+mod committed_publication;
+mod committed_staging;
 mod durable_data;
 mod durable_preparation;
 pub(in crate::physical_runtime) mod extent_copy;
@@ -56,7 +58,7 @@ mod root_progression;
 mod selected_manifest_pins;
 mod selected_segment_rewrite;
 pub(in crate::physical_runtime) use selected_manifest_pins::{
-    checkpoint_pin_scan_bytes, SelectedBlobManifestPins,
+    SelectedBlobManifestPins, checkpoint_pin_scan_bytes,
 };
 mod sealed_page_repack;
 mod sealed_page_scan;
@@ -355,14 +357,6 @@ impl RecordPublicationDirector {
             occupied_attempts,
             recovered_reservations,
         )
-    }
-
-    #[cfg(feature = "certification-test-authority")]
-    pub(in crate::physical_runtime) fn pause_next_root_capture(
-        &self,
-        stage: crate::physical_runtime::certification::CertificationReadRootCaptureStage,
-    ) -> crate::physical_runtime::certification::CertificationReadRootCapturePauseGate {
-        self.root_owner.pause_next_capture_for_certification(stage)
     }
 
     pub(in crate::physical_runtime) fn residue(&self) -> RecordPublicationResidueObservation {

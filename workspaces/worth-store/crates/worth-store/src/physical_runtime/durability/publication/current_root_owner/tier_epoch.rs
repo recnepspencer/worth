@@ -1,5 +1,5 @@
-use super::certificate_capacity::{CheckpointCustodyState, SealedTierEpochCustodyBasis};
 use super::PhysicalCurrentRootOwner;
+use super::certificate_capacity::{CheckpointCustodyState, SealedTierEpochCustodyBasis};
 use crate::physical_runtime::durability::{
     NamespaceDurableTierEpochRoot, PhysicalPublicationAdmissionDenial, PhysicalRetirementDenial,
     PhysicalRootPublicationIdentity, PhysicalRootPublicationTransition,
@@ -8,8 +8,8 @@ use crate::physical_runtime::durability::{
 use crate::physical_runtime::{PhysicalMutationIdentity, PhysicalRootNamespaceDurabilityEvidence};
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::{
-    durable_artifact_checksum, DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest,
-    PhysicalRecordFormatDeclaration, TierEpochActivationV1, TierEpochWalFrameWitnessV1,
+    DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest, PhysicalRecordFormatDeclaration,
+    TierEpochActivationV1, TierEpochWalFrameWitnessV1, durable_artifact_checksum,
 };
 
 impl PhysicalCurrentRootOwner {
@@ -80,7 +80,8 @@ impl PhysicalCurrentRootOwner {
         {
             return Err(PhysicalRootPublicationTransitionDenial::CurrentRootMismatch);
         }
-        self.transition.begin(identity, &state.current_root, source)
+        self.transition
+            .begin(identity, state.published_current()?, source)
     }
 
     pub(in crate::physical_runtime) fn advance_tier_epoch_root(

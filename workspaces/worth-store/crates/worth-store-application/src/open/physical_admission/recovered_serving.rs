@@ -35,8 +35,9 @@ pub(super) fn open(
     {
         return Err(Refusal::new(Stage::Recovery, "serving handoff interrupted"));
     }
+    let commit = opening.commit_durability;
     let media = admit_media(root, opening.media, handoff)?;
-    open_record_store(media)
+    open_record_store(media, commit)
 }
 
 #[inline(never)]
@@ -61,8 +62,9 @@ fn admit_media(
 #[inline(never)]
 fn open_record_store(
     media: RecoveredMediaOwnedPhysicalRuntime,
+    commit: worth_store::physical_runtime::StoreCommitDurability,
 ) -> Result<ServingPhysicalRuntime, Refusal> {
-    let durability = admit_durability(media.physical_durability_admission_basis())?;
+    let durability = admit_durability(media.physical_durability_admission_basis(), commit)?;
     let open = PhysicalRecordOpen::new(profile::record_format(), profile::access(), durability)
         .with_journal_registry(crate::registry::registry());
     match media.open_record_store(open).into_raw() {
@@ -86,9 +88,6 @@ fn open_record_store(
             Stage::ServingOpen,
             format!("{:?}", failure.cause()),
         )),
-        other => Err(Refusal::new(
-            Stage::ServingOpen,
-            unfinished_outcome(&other),
-        )),
+        other => Err(Refusal::new(Stage::ServingOpen, unfinished_outcome(&other))),
     }
 }

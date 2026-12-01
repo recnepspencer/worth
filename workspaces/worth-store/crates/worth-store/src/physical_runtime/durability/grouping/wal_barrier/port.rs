@@ -1,5 +1,7 @@
 use std::sync::{Arc, Weak};
 
+mod cadence;
+
 use worth_proof::TransitionOutcome;
 
 use super::{
@@ -9,15 +11,15 @@ use super::{
 };
 use crate::physical_runtime::work::PhysicalWorkAdmissionAuthority;
 use crate::physical_runtime::{
-    instance::{
-        PhysicalSchedulerAdmissionOwner, PhysicalStoreWorkRuntime, RecordSchedulerReservationDenial,
-    },
-    record_serving::RecordWorkAdmission,
     PhysicalDurabilityObservation, PhysicalEffectRecoveryObligation, PhysicalExecutorCommand,
     PhysicalMutationWorkRequest, PhysicalSchedulerDemand, PhysicalWorkAdmission,
     PhysicalWorkExecution, PhysicalWorkReadiness, PhysicalWorkScheduler,
     PhysicalWorkSettlementEvidence, SealedPhysicalDurabilityGroupMembers,
     WalDurablePhysicalMutationMembers,
+    instance::{
+        PhysicalSchedulerAdmissionOwner, PhysicalStoreWorkRuntime, RecordSchedulerReservationDenial,
+    },
+    record_serving::RecordWorkAdmission,
 };
 
 #[derive(Clone)]
@@ -29,6 +31,7 @@ pub(in crate::physical_runtime) struct PhysicalWalGroupBarrierPort {
     record: Arc<RecordWorkAdmission>,
     durability: PhysicalDurabilityObservation,
     wal: crate::physical_runtime::durability::PhysicalWalRuntimeOwner,
+    pub(super) cadence: Arc<super::acknowledgement::CommitDurabilityCadence>,
 }
 
 impl PhysicalWalGroupBarrierPort {
@@ -49,6 +52,7 @@ impl PhysicalWalGroupBarrierPort {
             record,
             durability,
             wal,
+            cadence: Arc::default(),
         }
     }
 
@@ -59,31 +63,46 @@ impl PhysicalWalGroupBarrierPort {
         let declaration = match PhysicalWalGroupBarrierDeclaration::for_appended_group(
             &appended,
             self.durability,
+            self.acknowledgement(),
         ) {
             Ok(declaration) => declaration,
             Err(denial) => {
                 return PhysicalWalGroupBarrierOutcome::BarrierNotStarted {
                     appended,
                     cause: PhysicalWalGroupBarrierFailureCause::Declaration(denial),
-                }
+                };
             }
         };
-        match self.prepare_command(&declaration) {
+        if let Err(cause) = self.flush_tail_before_segment(declaration.segment()) {
+            return PhysicalWalGroupBarrierOutcome::BarrierNotStarted { appended, cause };
+        }
+        let Some(strength) = declaration.acknowledgement().flush() else {
+            return self.settle_written(appended, declaration);
+        };
+        match self.prepare_command(
+            declaration.scope(),
+            declaration.artifact().clone(),
+            declaration.binding_digest(),
+            strength,
+        ) {
             Ok(command) => self.execute(appended, declaration, command),
             Err(cause) => PhysicalWalGroupBarrierOutcome::BarrierNotStarted { appended, cause },
         }
     }
 
-    fn prepare_command(
+    pub(super) fn prepare_command(
         &self,
-        declaration: &PhysicalWalGroupBarrierDeclaration,
+        scope: crate::physical_runtime::PhysicalWalBarrierScope,
+        artifact: worth_store_physical_backend::ArtifactTreeFile,
+        binding_digest: [u8; 32],
+        strength: worth_store_physical_backend::SyncStrength,
     ) -> Result<PhysicalExecutorCommand, PhysicalWalGroupBarrierFailureCause> {
         let runtime = self
             .runtime
             .upgrade()
             .ok_or(PhysicalWalGroupBarrierFailureCause::RuntimeReleased)?;
         let request = PhysicalMutationWorkRequest::wal_durability_barrier(
-            declaration.scope(),
+            scope,
             self.record.wal_barrier_basis(),
             self.record.security(),
         )
@@ -98,21 +117,21 @@ impl PhysicalWalGroupBarrierPort {
             TransitionOutcome::Denied(denial) => {
                 return Err(PhysicalWalGroupBarrierFailureCause::SubmissionDenied(
                     denial,
-                ))
+                ));
             }
             TransitionOutcome::Deferred(deferred) => {
                 return Err(PhysicalWalGroupBarrierFailureCause::SubmissionDeferred(
                     deferred,
-                ))
+                ));
             }
             TransitionOutcome::Stale(stale) => {
-                return Err(PhysicalWalGroupBarrierFailureCause::SubmissionStale(stale))
+                return Err(PhysicalWalGroupBarrierFailureCause::SubmissionStale(stale));
             }
             TransitionOutcome::RebindRequired(rebind) => match rebind {},
             TransitionOutcome::Failed(failure) => {
                 return Err(PhysicalWalGroupBarrierFailureCause::SubmissionFailed(
                     failure,
-                ))
+                ));
             }
         };
         let admitted = PhysicalWorkAdmission::admit(
@@ -132,7 +151,7 @@ impl PhysicalWalGroupBarrierPort {
                 return Err(PhysicalWalGroupBarrierFailureCause::DependencyBlocked {
                     class: blocked.class(),
                     condition: blocked.condition(),
-                })
+                });
             }
         };
         let (reservation, backend) = self
@@ -160,12 +179,8 @@ impl PhysicalWalGroupBarrierPort {
             crate::physical_runtime::record_serving::admit_record_queue_policy(demand.queue_work());
         let work = PhysicalWorkScheduler::admit(self.scheduler.effects(), demand, &backend, policy)
             .map_err(PhysicalWalGroupBarrierFailureCause::Scheduler)?;
-        PhysicalExecutorCommand::wal_barrier(
-            work,
-            declaration.artifact().clone(),
-            declaration.binding_digest(),
-        )
-        .map_err(PhysicalWalGroupBarrierFailureCause::Command)
+        PhysicalExecutorCommand::wal_barrier(work, artifact, binding_digest, strength)
+            .map_err(PhysicalWalGroupBarrierFailureCause::Command)
     }
 
     fn execute(
@@ -186,7 +201,7 @@ impl PhysicalWalGroupBarrierPort {
                 return PhysicalWalGroupBarrierOutcome::BarrierNotStarted {
                     appended,
                     cause: PhysicalWalGroupBarrierFailureCause::PreEffect(cause),
-                }
+                };
             }
         };
         let settled = outcome.into_settled();
@@ -212,6 +227,9 @@ impl PhysicalWalGroupBarrierPort {
                     declaration.scope().lsn_end_exclusive(),
                 ) {
                     return indeterminate(appended, recovery);
+                }
+                if declaration.acknowledgement() == super::WalGroupAcknowledgement::FULL {
+                    self.cadence.note_full_flush(declaration.segment());
                 }
                 match WalDurablePhysicalMutationMembers::derive(appended, settlement) {
                     Ok(durable) => {
@@ -240,7 +258,7 @@ impl PhysicalWalGroupBarrierPort {
     }
 }
 
-fn indeterminate(
+pub(super) fn indeterminate(
     appended: SealedPhysicalDurabilityGroupMembers,
     recovery: PhysicalEffectRecoveryObligation,
 ) -> PhysicalWalGroupBarrierOutcome {

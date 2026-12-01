@@ -40,23 +40,26 @@ pub(in crate::physical_runtime) use progression::{
     CompletedPhysicalMutationFact, RootPublicationPreparedCore, SettledPhysicalMutationBasis,
     WalRangeReservedPhysicalMutationBasis,
 };
-pub use request::{PhysicalMutationDeadline, PhysicalMutationRequest};
+pub use request::{
+    AchievedDurability, PhysicalMutationDeadline, PhysicalMutationRequest, StoreCommitDurability,
+};
 pub use request_fingerprint::PhysicalMutationRequestFingerprint;
 
 pub(in crate::physical_runtime) use admission::AdmittedPhysicalMutation;
 pub(in crate::physical_runtime) use idempotency::PhysicalBindingDecodingContext;
 pub(in crate::physical_runtime::durability) use idempotency::PhysicalMutationIdempotencyRegistry;
 pub(in crate::physical_runtime) use idempotency::{
-    rebuild_idempotency, AllocatedPhysicalMutationAttemptBinding,
-    PersistedPhysicalMutationAttemptBinding, PhysicalMutationBindingCompactionCutover,
-    PhysicalMutationBindingCompactionRuntimeAuthority, PhysicalMutationGroupSealingBinding,
-    PhysicalMutationIdempotencyGroupSealDenial, PhysicalMutationIdempotencyRegistryAdmission,
+    AllocatedPhysicalMutationAttemptBinding, PersistedPhysicalMutationAttemptBinding,
+    PhysicalMutationBindingCompactionCutover, PhysicalMutationBindingCompactionRuntimeAuthority,
+    PhysicalMutationGroupSealingBinding, PhysicalMutationIdempotencyGroupSealDenial,
+    PhysicalMutationIdempotencyRegistryAdmission,
     PhysicalMutationIdempotencyRegistryAdmissionError, PhysicalMutationIdempotencyRegistryDenial,
     PhysicalMutationIdempotencyRuntimeAuthority, PhysicalMutationIdempotencyRuntimeOwner,
     PhysicalMutationPreSealCancellationDenial, PhysicalMutationTerminalizationDenial,
     PhysicalMutationUnresolvedBindingObservation, PhysicalOriginalDropCompleted,
     PhysicalOriginalDropNoEffect, PhysicalRecoveredOriginalDropNoDurableEffect,
     RebuiltPhysicalMutationIdempotency, UnallocatedPhysicalMutationAttemptBinding,
+    rebuild_idempotency,
 };
 #[cfg(feature = "recovery-runtime-owner")]
 pub(in crate::physical_runtime) use idempotency::{

@@ -13,7 +13,7 @@ use crate::physical_runtime::durability::{
     PhysicalRootPublicationIdentity, PhysicalRootPublicationTransition,
 };
 use crate::physical_runtime::record_serving::{
-    residency::frame_ports::CandidateFrameSet, RecordAppendDenial,
+    RecordAppendDenial, residency::frame_ports::CandidateFrameSet,
 };
 use crate::physical_runtime::{
     PhysicalDurabilityGroupBasis, PhysicalRootPublicationMemberIdentity,
@@ -31,6 +31,14 @@ pub(in crate::physical_runtime::record_serving) struct RootPublicationCandidateB
     successor_free_space: DurableFreeSpaceManifestHeader,
     #[cfg_attr(not(feature = "certification-test-authority"), allow(dead_code))]
     allocation_bytes: NonZeroU64,
+    transition: PhysicalRootPublicationTransition,
+}
+
+/// A planned root whose frames are committed resident bytes: nothing is on
+/// media until a checkpoint writes the frames back and publishes it.
+pub(in crate::physical_runtime) struct StagedRootPublicationCandidate {
+    core: RootPublicationPlanningCore,
+    candidate: Box<PreparedPhysicalRootCandidate>,
     transition: PhysicalRootPublicationTransition,
 }
 
@@ -147,6 +155,43 @@ impl RootPublicationCandidateBasis {
             )),
             transition: self.transition,
         }
+    }
+}
+
+impl RootPublicationCandidateBasis {
+    pub(in crate::physical_runtime::record_serving) fn complete_stage(
+        self,
+        plan: PublicationPlan,
+        artifacts: Box<[RecordArtifactFile]>,
+    ) -> StagedRootPublicationCandidate {
+        StagedRootPublicationCandidate {
+            core: self.core,
+            candidate: Box::new(PreparedPhysicalRootCandidate::new(
+                self.source_root,
+                self.successor_free_space,
+                plan,
+                artifacts,
+            )),
+            transition: self.transition,
+        }
+    }
+}
+
+impl StagedRootPublicationCandidate {
+    pub(in crate::physical_runtime) fn into_parts(
+        self,
+    ) -> (
+        PhysicalDurabilityGroupBasis,
+        NonEmpty<RootPublicationPhysicalMutationMember>,
+        PreparedPhysicalRootCandidate,
+        PhysicalRootPublicationTransition,
+    ) {
+        (
+            self.core.group_basis(),
+            self.core.into_settled_members(),
+            *self.candidate,
+            self.transition,
+        )
     }
 }
 

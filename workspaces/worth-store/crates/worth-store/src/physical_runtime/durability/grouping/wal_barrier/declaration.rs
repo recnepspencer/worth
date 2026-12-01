@@ -24,6 +24,7 @@ pub struct PhysicalWalGroupBarrierDeclaration {
     admission_basis: PhysicalDurabilityAdmissionIdentity,
     profile: BackendTargetProfile,
     required_barrier: WalDurabilityBarrier,
+    acknowledgement: super::WalGroupAcknowledgement,
     binding_digest: [u8; 32],
 }
 
@@ -50,6 +51,7 @@ impl PhysicalWalGroupBarrierDeclaration {
     pub(in crate::physical_runtime) fn for_appended_group(
         group: &SealedPhysicalDurabilityGroupMembers,
         durability: PhysicalDurabilityObservation,
+        acknowledgement: super::WalGroupAcknowledgement,
     ) -> Result<Self, PhysicalWalGroupBarrierDeclarationDenial> {
         require_current_group(group, durability)?;
         let required_barrier = required_barrier(durability.profile())?;
@@ -73,7 +75,8 @@ impl PhysicalWalGroupBarrierDeclaration {
             admission_basis: durability.admission_basis_identity(),
             profile: durability.profile(),
             required_barrier,
-            binding_digest: binding_digest(group, durability, required_barrier),
+            acknowledgement,
+            binding_digest: binding_digest(group, durability, required_barrier, acknowledgement),
         })
     }
 
@@ -103,6 +106,29 @@ impl PhysicalWalGroupBarrierDeclaration {
 
     pub const fn binding_digest(&self) -> [u8; 32] {
         self.binding_digest
+    }
+
+    pub(in crate::physical_runtime) const fn acknowledgement(
+        &self,
+    ) -> super::WalGroupAcknowledgement {
+        self.acknowledgement
+    }
+
+    /// The exact WAL bytes this group appended, as an unflushed tail.
+    pub(super) fn written_tail(&self) -> super::acknowledgement::UnflushedWalTail {
+        super::acknowledgement::UnflushedWalTail {
+            artifact: self.artifact.clone(),
+            segment: self.segment,
+            generation: self.generation,
+            lsn_start: self.lsn_start,
+            lsn_end_exclusive: self.lsn_end_exclusive,
+            append_offset: self.append_offset,
+            append_end_exclusive: self.append_offset + self.append_byte_count,
+        }
+    }
+
+    pub(super) const fn segment(&self) -> u64 {
+        self.segment
     }
 
     pub(in crate::physical_runtime) fn scope(&self) -> PhysicalWalBarrierScope {
@@ -198,6 +224,7 @@ fn binding_digest(
     group: &SealedPhysicalDurabilityGroupMembers,
     durability: PhysicalDurabilityObservation,
     barrier: WalDurabilityBarrier,
+    acknowledgement: super::WalGroupAcknowledgement,
 ) -> [u8; 32] {
     let mut digest = Sha256::new();
     let basis = group.basis();
@@ -208,7 +235,7 @@ fn binding_digest(
     digest.update(durability.policy_identity().bytes());
     digest.update(durability.admission_basis_identity().bytes());
     digest.update([profile_tag(durability.profile())]);
-    digest.update([barrier_tag(barrier)]);
+    digest.update([barrier_tag(barrier), acknowledgement.tag()]);
     for member in group.members() {
         let binding = member.binding();
         let mutation = member.mutation();

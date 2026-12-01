@@ -59,6 +59,7 @@ where
             build: self.build,
             limits: self.limits,
             checkpoint_limits: self.checkpoint_limits,
+            commit_durability: self.commit_durability,
             opening_control: self.opening_control,
             authorization_time_source: self.authorization_time_source,
             initial_state: self.initial_state,

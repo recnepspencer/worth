@@ -15,7 +15,7 @@ impl PhysicalCurrentRootOwner {
     ) -> crate::physical_runtime::PhysicalRecoveryRootBasis {
         let state = self.lock_publication_state();
         crate::physical_runtime::PhysicalRecoveryRootBasis::new(
-            state.current_root.clone(),
+            state.durable_root.clone(),
             state.previous_root.clone(),
             state.namespace_evidence,
         )

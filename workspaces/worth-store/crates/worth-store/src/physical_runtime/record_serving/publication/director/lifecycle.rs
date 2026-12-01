@@ -13,8 +13,14 @@ impl RecordPublicationDirector {
 
     pub(in crate::physical_runtime) fn stop_and_extract(
         director: Arc<Self>,
+        stop: crate::physical_runtime::work::PhysicalWorkStopKind,
     ) -> RecordPublicationTerminalState {
         let mutations = director.mutations.stop_and_drain();
+        // A clean close publishes every WAL-first commit, so the recovery
+        // hand-off root is the committed root. An abort leaves them to redo.
+        if matches!(stop, crate::physical_runtime::work::PhysicalWorkStopKind::Close) {
+            let _ = director.publish_committed_chain();
+        }
         let director = Arc::try_unwrap(director)
             .unwrap_or_else(|_| unreachable!("submission capabilities retain only weak authority"));
         let wal_tail = director.wal.recovery_tail();

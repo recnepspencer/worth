@@ -5,6 +5,10 @@ mod capability;
 #[cfg(feature = "certification-test-authority")]
 mod certification;
 mod dirty;
+#[cfg(not(feature = "certification-test-authority"))]
+pub(in crate::physical_runtime::record_serving) use dirty::{
+    AdmittedDirtyFrame, PhysicalWritebackExecution,
+};
 mod failure;
 pub(super) mod frame_load_failure;
 pub(super) mod frame_loading;

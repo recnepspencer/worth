@@ -31,6 +31,12 @@ pub enum PhysicalMutationCheckpoint {
     AfterDataSettlement,
     DuringRootPublication,
     AfterRootReplacement,
+    /// A WAL-first commit installed its committed root in memory, before its
+    /// acknowledgement; nothing of it is on media except the WAL frame.
+    AfterCommittedRootAdvance,
+    /// A checkpoint wrote back part of the committed chain's frames, before
+    /// the rest and before any root naming them is published.
+    DuringCheckpointFrameWriteback,
     BeforeTerminalFinalization,
     /// Journal settlement is retained, before releasing its visible terminal.
     BeforeJournalTerminalVisibility,
@@ -109,7 +115,9 @@ impl PhysicalMutationPauseGate {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         while !progress.arrived {
-            let Some(remaining) = deadline.checked_duration_since(worth_execution::MonotonicClock::system().now()) else {
+            let Some(remaining) =
+                deadline.checked_duration_since(worth_execution::MonotonicClock::system().now())
+            else {
                 return false;
             };
             let (next, wait) = self

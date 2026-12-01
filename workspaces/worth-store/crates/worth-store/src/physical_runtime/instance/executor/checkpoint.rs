@@ -1,4 +1,4 @@
-use worth_store_io_scheduler::{execute_ready_queue_plan, QueueExecutionReadyPlan};
+use worth_store_io_scheduler::{QueueExecutionReadyPlan, execute_ready_queue_plan};
 use worth_store_physical_backend::{
     ArtifactAppendRange, ArtifactNewWriteRange, ArtifactTreeDirectory, ArtifactTreeFile,
     ArtifactTreeMedia, BackendQueueExecutionAdaptation, MediaOperationRole,
@@ -6,7 +6,7 @@ use worth_store_physical_backend::{
     ScheduledArtifactTreePublicationEffectOutcome,
 };
 
-use super::{recovery_obligation::scheduler_recovery, PhysicalWorkExecutor};
+use super::{PhysicalWorkExecutor, recovery_obligation::scheduler_recovery};
 use crate::physical_runtime::work::{
     CompletedPhysicalCheckpointAction, IndeterminatePhysicalCheckpointAction,
     PhysicalCheckpointCommandPayload, PhysicalCheckpointExecutorCommand,
@@ -184,6 +184,7 @@ fn synchronize_candidate(
 ) -> (PhysicalExecutorOutcome, PhysicalEffectRecoveryObligation) {
     let physical = tree.synchronize_scheduled_file(
         &candidate,
+        worth_store_physical_backend::SyncStrength::Full,
         plan.backend_completion_binding()
             .backend_execution_binding(),
         BackendQueueExecutionAdaptation::None,

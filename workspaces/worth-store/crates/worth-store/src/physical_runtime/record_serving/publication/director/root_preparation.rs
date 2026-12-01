@@ -6,9 +6,9 @@ use crate::physical_runtime::durability::{
     PhysicalRootPublicationPreparationNotStartedCause as RootPublicationPreparationNotStartedCause,
 };
 use crate::physical_runtime::record_serving::{
-    planning::rebased_root::{project_settled_root, RootRebaseContext},
-    publication::append::next_nonzero_random,
     RecordAppendDenial, RecordAppendError,
+    planning::rebased_root::{RootRebaseContext, project_settled_root},
+    publication::append::next_nonzero_random,
 };
 use crate::physical_runtime::{
     DataSettledPhysicalMutationMembers, RootPublicationCandidatePlan,
@@ -70,20 +70,57 @@ impl RecordPublicationDirector {
         planning: RootPublicationPlanningMembers,
     ) -> Result<RootPublicationPreparedPhysicalMutationMembers, RootPublicationPreparationFailure>
     {
+        let (candidate, allocation) = self.plan_root_publication_candidate(
+            current_root,
+            current_free_space,
+            planning,
+            |members, identity, source| {
+                self.root_owner
+                    .begin_settled_group(members, identity, source)
+            },
+        )?;
+        self.prepare_root_publication_candidate(runtime, candidate, allocation)
+    }
+
+    /// Plans one group's successor root and begins its transition through
+    /// `begin`; nothing is written.
+    pub(super) fn plan_root_publication_candidate(
+        &self,
+        current_root: worth_store_physical_format::DurablePhysicalRootManifest,
+        current_free_space: worth_store_physical_format::DurableFreeSpaceManifestHeader,
+        planning: RootPublicationPlanningMembers,
+        begin: impl FnOnce(
+            &[crate::physical_runtime::PhysicalRootPublicationMemberIdentity],
+            crate::physical_runtime::durability::PhysicalRootPublicationIdentity,
+            worth_store_physical_format::DurablePhysicalRootManifest,
+        ) -> Result<
+            crate::physical_runtime::durability::PhysicalRootPublicationTransition,
+            crate::physical_runtime::PhysicalRootPublicationTransitionDenial,
+        >,
+    ) -> Result<
+        (
+            RootPublicationCandidatePlan,
+            worth_store_buffer_pool::ForegroundWriteAllocationGrant,
+        ),
+        RootPublicationPreparationFailure,
+    > {
+        let Some(runtime) = self.runtime.upgrade() else {
+            return Err(RootPublicationPreparationFailure::PlanningAuthorityReleased { planning });
+        };
         let planning = match planning.merge_candidate_projections() {
             Ok(planning) => planning,
             Err((planning, rejected)) => {
                 return Err(RootPublicationPreparationFailure::ProjectionRejected {
                     planning,
                     rejected,
-                })
+                });
             }
         };
         let group = planning.group_basis();
         let candidate_publication = match next_nonzero_random() {
             Ok(candidate) => candidate,
             Err(cause) => {
-                return Err(RootPublicationPreparationFailure::Planning { planning, cause })
+                return Err(RootPublicationPreparationFailure::Planning { planning, cause });
             }
         };
         let identity = match crate::physical_runtime::durability::PhysicalRootPublicationIdentity::
@@ -103,14 +140,13 @@ impl RecordPublicationDirector {
                 })
             }
         };
-        let transition = match self.root_owner.begin_settled_group(
-            planning.member_identities(),
-            identity,
-            current_root.clone(),
-        ) {
+        let transition = match begin(planning.member_identities(), identity, current_root.clone()) {
             Ok(transition) => transition,
             Err(cause) => {
-                return Err(RootPublicationPreparationFailure::TransitionDenied { planning, cause })
+                return Err(RootPublicationPreparationFailure::TransitionDenied {
+                    planning,
+                    cause,
+                });
             }
         };
         let allocation_bytes = planning.allocation_bytes();
@@ -123,7 +159,7 @@ impl RecordPublicationDirector {
                 return Err(RootPublicationPreparationFailure::Planning {
                     planning,
                     cause: RecordAppendError::Denied(RecordAppendDenial::from_residency(denial)),
-                })
+                });
             }
         };
         let candidate = RecordArtifactFile::CatalogCandidate {
@@ -156,7 +192,7 @@ impl RecordPublicationDirector {
                         allocation_bytes,
                     ),
                     cause,
-                })
+                });
             }
         };
         let candidate = RootPublicationCandidatePlan::new(
@@ -167,6 +203,6 @@ impl RecordPublicationDirector {
             transition,
             plan,
         );
-        self.prepare_root_publication_candidate(runtime, candidate, allocation)
+        Ok((candidate, allocation))
     }
 }

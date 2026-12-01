@@ -159,7 +159,8 @@ where
             limits,
             config.initial_state,
         )
-        .with_checkpoint_limits(config.checkpoint_limits);
+        .with_checkpoint_limits(config.checkpoint_limits)
+        .with_commit_durability(config.commit_durability);
         let source = config
             .authorization_time_source
             .unwrap_or_else(|| WorthQueryRuntimeClock::from_admission_clock(admission_clock));

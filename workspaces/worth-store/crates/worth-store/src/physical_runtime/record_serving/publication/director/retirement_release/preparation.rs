@@ -1,7 +1,7 @@
 use super::*;
 use crate::physical_runtime::durability::{PhysicalRootPublicationIdentity, RetiredArtifact};
 use crate::physical_runtime::record_serving::planning::rebased_root::{
-    plan_arena_forget, plan_retirement_release, RetirementRootPlanningContext,
+    RetirementRootPlanningContext, plan_arena_forget, plan_retirement_release,
 };
 use worth_store_physical_format::RecordArtifactFile;
 
@@ -107,6 +107,9 @@ impl RecordPublicationDirector {
             publication,
         )
         .ok_or(PhysicalRetirementDenial::WalPlan)?;
+        // Root publication over the committed root first publishes every
+        // WAL-first delta; the committed root itself does not change.
+        let _ = self.publish_committed_chain();
         let transition = self
             .root_owner
             .begin(identity, source.clone())

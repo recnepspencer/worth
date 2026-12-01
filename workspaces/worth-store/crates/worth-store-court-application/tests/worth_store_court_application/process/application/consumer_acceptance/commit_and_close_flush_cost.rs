@@ -1,16 +1,20 @@
 //! Media cost of ordinary local commits and of Home close, read through the
-//! production media counter observer an application Home exposes. The court
-//! pins the current flush mechanism exactly (files created, full and barrier
-//! file flushes, directory flushes, replacements, writes) so a change to the
-//! WAL or checkpoint flush path shows up as a counted difference, and it
-//! measures whether close cost grows with the rows committed since the last
-//! checkpoint. Elapsed time is printed for the operator, never asserted.
+//! production media counter observer an application Home exposes. A
+//! foreground commit is WAL-first: it appends its WAL frame, waits for the
+//! WAL barrier its declared `StoreCommitDurability` names, and commits in
+//! memory. It creates no copy-on-write file and performs no replacement and
+//! no directory flush of its own; only the WAL append's effect-obligation
+//! record is created, flushed and retired. Checkpoint (here Home close) is the
+//! only writer of data, manifest, root, selector and catalog files. Elapsed
+//! time is printed for the operator, never asserted.
 use super::{commit, create_record};
+use std::num::NonZeroU64;
 use std::time::Instant;
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::history::BranchId;
 use worth_relational::facade::identity::EntityId;
-use worth_store_application::{MediaCounterObserver, MediaCounterSnapshot};
+use worth_store_application::{MediaCounterObserver, MediaCounterSnapshot, StoreCommitDurability};
+use worth_store_testkit_application_oracle::facade::{home_opening, world_home};
 
 /// Media effects counted between two observer snapshots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,10 +47,6 @@ impl MediaCost {
             writes: writes(after) - writes(before),
         }
     }
-
-    const fn flushes(self) -> u64 {
-        self.full_syncs + self.barrier_syncs + self.directory_syncs
-    }
 }
 
 /// Runs `step` and returns the media cost it caused.
@@ -57,7 +57,7 @@ fn measured(label: &str, observer: &MediaCounterObserver, step: impl FnOnce()) -
     let elapsed = started.elapsed().as_millis();
     let cost = MediaCost::between(before, observer.snapshot());
     println!(
-        "{label:<28} created={:>3} full={:>4} barrier={:>3} dir={:>4} renames={:>3} \
+        "{label:<40} created={:>3} full={:>4} barrier={:>3} dir={:>4} renames={:>3} \
          writes={:>4} elapsed_ms={elapsed}",
         cost.files_created,
         cost.full_syncs,
@@ -69,27 +69,29 @@ fn measured(label: &str, observer: &MediaCounterObserver, step: impl FnOnce()) -
     cost
 }
 
-struct CommitCosts {
+struct Costs {
     create: MediaCost,
     update: MediaCost,
+    close: MediaCost,
 }
 
-/// Seeds `seed_rows` single-row commits on a fresh Directory World Home,
-/// measures one create and one update commit, then measures Home close with
-/// every commit since bootstrap still uncovered by a checkpoint.
-fn commit_then_close(seed_rows: usize) -> (CommitCosts, MediaCost) {
+/// Seeds `seed_rows` single-row commits on a fresh Directory World Home under
+/// `durability`, checkpoints so no background publication is in flight,
+/// measures one create and one update commit, then measures Home close.
+fn commit_then_close(seed_rows: usize, durability: StoreCommitDurability) -> Costs {
     let dir = tempfile::tempdir().unwrap();
     let location = dir.path().join("flush-cost");
     let request = crate::workload::serial_request();
     let execution = ExecutionRequest::serial(&request);
     let main = BranchId("main".into());
-    let home = crate::durable_run::world::open(
+    let opening = home_opening::request(
         &location,
-        crate::schema_transition::SOURCE,
-        true,
-        &execution,
+        crate::workload::runtime_builder(crate::schema_transition::SOURCE),
     )
-    .unwrap_or_else(|_| panic!("open Directory World Home"));
+    .with_commit_durability(durability);
+    let home = world_home::open(opening, &execution)
+        .unwrap_or_else(|refusal| panic!("open Directory World Home: {refusal:?}"));
+    drop(home.bootstrap_root(&execution));
     let observer = home.home.storage().media_counter_observer();
     let runtime = home.home.relational().runtime();
     let mut seeded: Vec<EntityId> = Vec::with_capacity(seed_rows);
@@ -97,100 +99,92 @@ fn commit_then_close(seed_rows: usize) -> (CommitCosts, MediaCost) {
         let batch = create_record(row, 1, 64);
         seeded.extend(commit(runtime, &execution, &main, batch).entities());
     }
-    let create = measured(
-        &format!("create commit ({seed_rows} rows)"),
-        &observer,
-        || {
-            commit(runtime, &execution, &main, create_record(seed_rows, 1, 64));
-        },
-    );
-    let update = measured(
-        &format!("update commit ({seed_rows} rows)"),
-        &observer,
-        || {
-            commit(
-                runtime,
-                &execution,
-                &main,
-                crate::batches::update(seeded[0], 50_000),
-            );
-        },
-    );
-    let close = measured(&format!("close ({seed_rows} rows)"), &observer, || {
+    home.home.checkpoint(&execution).expect("Home checkpoint");
+    let label = format!("{durability:?} {seed_rows} rows");
+    let create = measured(&format!("create commit ({label})"), &observer, || {
+        commit(runtime, &execution, &main, create_record(seed_rows, 1, 64));
+    });
+    let update = measured(&format!("update commit ({label})"), &observer, || {
+        commit(
+            runtime,
+            &execution,
+            &main,
+            crate::batches::update(seeded[0], 50_000),
+        );
+    });
+    let close = measured(&format!("close ({label})"), &observer, || {
         crate::durable_run::world::close(home, &execution);
     });
-    (CommitCosts { create, update }, close)
-}
-
-/// The pinned shape of one measured step. Exact full-sync counts can vary by
-/// ±2 across runs depending on extent/segment allocation layout for random
-/// IDs, so full syncs are bounded while every other counter is pinned exactly
-/// relative to them.
-struct Baseline {
-    full_syncs: std::ops::RangeInclusive<u64>,
-    directory_syncs_over_full: u64,
-    writes_over_full: u64,
-    replacements: u64,
-}
-
-impl Baseline {
-    fn assert_matches(&self, what: &str, cost: MediaCost) {
-        assert!(
-            self.full_syncs.contains(&cost.full_syncs)
-                && cost.barrier_syncs == 0
-                && cost.directory_syncs == cost.full_syncs + self.directory_syncs_over_full
-                && cost.writes == cost.full_syncs + self.writes_over_full
-                && cost.replacements == self.replacements
-                && cost.files_created <= cost.full_syncs
-                && cost.full_syncs - cost.files_created <= 2,
-            "{what} departs from the pre-#608 flush baseline: {cost:?}"
-        );
+    Costs {
+        create,
+        update,
+        close,
     }
 }
 
-/// Pre-#608: each commit creates and full-flushes one file per artifact it
-/// writes, flushes three more directories than files, and publishes through
-/// three replacements. The file count already grows with uncheckpointed rows.
-const COMMIT_AFTER_20_ROWS: Baseline = Baseline {
-    full_syncs: 18..=24,
-    directory_syncs_over_full: 3,
-    writes_over_full: 1,
-    replacements: 3,
-};
-const COMMIT_AFTER_60_ROWS: Baseline = Baseline {
-    full_syncs: 20..=28,
-    directory_syncs_over_full: 3,
-    writes_over_full: 1,
-    replacements: 3,
-};
-/// Pre-#608: close checkpoints every uncovered commit with its own file and
-/// directory flushes, so its cost is `O(commits since the last checkpoint)`.
-const CLOSE_AFTER_22_COMMITS: Baseline = Baseline {
-    full_syncs: 96..=106,
-    directory_syncs_over_full: 59,
-    writes_over_full: 53,
-    replacements: 7,
-};
-const CLOSE_AFTER_62_COMMITS: Baseline = Baseline {
-    full_syncs: 174..=188,
-    directory_syncs_over_full: 135,
-    writes_over_full: 129,
-    replacements: 7,
-};
+/// One WAL-first commit: one WAL append and the effect-obligation record that
+/// guards it (created, written, flushed `Full` and retired with two directory
+/// flushes), plus the WAL barrier the policy names. Nothing else.
+fn assert_wal_first(what: &str, cost: MediaCost, wal_full: u64, wal_barrier: u64) {
+    assert_eq!(
+        cost,
+        MediaCost {
+            files_created: 1,
+            full_syncs: 1 + wal_full,
+            barrier_syncs: wal_barrier,
+            directory_syncs: 2,
+            replacements: 0,
+            writes: 2,
+        },
+        "{what} departs from the WAL-first commit baseline"
+    );
+}
 
 #[test]
-fn local_commit_and_home_close_media_flush_costs_match_the_pinned_baseline() {
-    let (small_commits, small_close) = commit_then_close(20);
-    let (large_commits, large_close) = commit_then_close(60);
-    COMMIT_AFTER_20_ROWS.assert_matches("create commit after 20 rows", small_commits.create);
-    COMMIT_AFTER_20_ROWS.assert_matches("update commit after 20 rows", small_commits.update);
-    COMMIT_AFTER_60_ROWS.assert_matches("create commit after 60 rows", large_commits.create);
-    COMMIT_AFTER_60_ROWS.assert_matches("update commit after 60 rows", large_commits.update);
-    CLOSE_AFTER_22_COMMITS.assert_matches("close after 22 commits", small_close);
-    CLOSE_AFTER_62_COMMITS.assert_matches("close after 62 commits", large_close);
-    let extra_commits = 40;
-    assert!(
-        large_close.flushes() - small_close.flushes() > 4 * extra_commits,
-        "close flushes grow with the commits since the last checkpoint: {small_close:?} vs {large_close:?}"
+fn local_commits_flush_only_the_wal_and_home_close_publishes_the_committed_root() {
+    let strict = commit_then_close(20, StoreCommitDurability::StrictFullSync);
+    assert_wal_first("strict create after 20 rows", strict.create, 1, 0);
+    assert_wal_first("strict update after 20 rows", strict.update, 1, 0);
+    let larger = commit_then_close(60, StoreCommitDurability::StrictFullSync);
+    assert_wal_first("strict create after 60 rows", larger.create, 1, 0);
+    assert_wal_first("strict update after 60 rows", larger.update, 1, 0);
+    let barrier = commit_then_close(20, StoreCommitDurability::BarrierSync);
+    assert_wal_first("barrier create after 20 rows", barrier.create, 0, 1);
+    assert_wal_first("barrier update after 20 rows", barrier.update, 0, 1);
+    let interval = StoreCommitDurability::CheckpointSync {
+        interval: NonZeroU64::new(1_000).expect("nonzero interval"),
+    };
+    let deferred = commit_then_close(20, interval);
+    assert_wal_first(
+        "checkpoint-sync create after 20 rows",
+        deferred.create,
+        0,
+        0,
+    );
+    assert_wal_first(
+        "checkpoint-sync update after 20 rows",
+        deferred.update,
+        0,
+        0,
+    );
+    // Close checkpoints the committed root. Under policies that never ask
+    // for a barrier, a single barrier flush could only come from checkpoint
+    // publication, which always flushes `Full`; under `BarrierSync` the commits
+    // Home close itself makes still flush their WAL at `Barrier`.
+    for close in [strict.close, larger.close, barrier.close, deferred.close] {
+        assert!(
+            close.replacements > 0,
+            "close publishes the committed root: {close:?}"
+        );
+    }
+    for close in [strict.close, larger.close, deferred.close] {
+        assert_eq!(
+            close.barrier_syncs, 0,
+            "checkpoint publication flushes `Full`: {close:?}"
+        );
+    }
+    assert_eq!(
+        strict.close.replacements, larger.close.replacements,
+        "close cost after a checkpoint does not grow with rows committed before it"
     );
 }

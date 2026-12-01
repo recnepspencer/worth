@@ -46,6 +46,7 @@ pub(crate) fn derive_execution_basis(
     let materialization = materialization::collect(&pending, allowance)?;
     let actions = actions::derive(
         redo,
+        &pending.deferred,
         &materialization,
         pending.staging_generation,
         allowance,

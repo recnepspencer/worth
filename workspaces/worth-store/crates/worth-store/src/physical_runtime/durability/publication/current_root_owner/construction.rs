@@ -1,8 +1,8 @@
 //! Install root publication state and its exact bound live-allocation port.
 
 use super::{
-    blob_claim, certificate_capacity, PhysicalCurrentRootOwner, PhysicalCurrentRootState,
-    PhysicalRootPublicationTransitionOwner, RetainedPhysicalRoot, ServingCheckpointCustody,
+    PhysicalCurrentRootOwner, PhysicalCurrentRootState, PhysicalRootPublicationTransitionOwner,
+    RetainedPhysicalRoot, ServingCheckpointCustody, blob_claim, certificate_capacity,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -36,12 +36,15 @@ impl PhysicalCurrentRootOwner {
             capture_pause: Mutex::new(None),
             blob_claims: Arc::new(blob_claim::BlobClaimRegistry::new(blob_claim_capacity)),
             reclaim: Arc::new(Mutex::new(None)),
+            committed_gates: Default::default(),
             read_protection,
             state: Arc::new(Mutex::new(PhysicalCurrentRootState {
                 namespace_evidence:
                     crate::physical_runtime::PhysicalRootNamespaceDurabilityEvidence::ReopenedCurrentRoot {
                         root: current_root.root_cell(),
                     },
+                durable_root: current_root.clone(),
+                committed: Default::default(),
                 current_root,
                 previous_root: previous_root.map(RetainedPhysicalRoot::from_manifest),
                 free_space,

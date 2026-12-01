@@ -74,6 +74,20 @@ impl PhysicalCurrentRootState {
         root: DurablePhysicalRootManifest,
         free: DurableFreeSpaceManifestHeader,
     ) {
+        assert!(
+            self.committed.is_empty(),
+            "a published root never replaces unpublished committed deltas"
+        );
+        self.durable_root = root.clone();
+        self.select_committed(root, free);
+    }
+
+    /// Advances the committed root only; the durable root stays published.
+    pub(super) fn select_committed(
+        &mut self,
+        root: DurablePhysicalRootManifest,
+        free: DurableFreeSpaceManifestHeader,
+    ) {
         self.artifact_births.note_root(&root);
         let previous = self.free_space.next_arena();
         self.artifact_births
@@ -128,8 +142,6 @@ impl PhysicalCurrentRootOwner {
                 state.current_root.generation(),
             )
         };
-        self.read_protection
-            .pins()
-            .known_pin_between(born, current)
+        self.read_protection.pins().known_pin_between(born, current)
     }
 }

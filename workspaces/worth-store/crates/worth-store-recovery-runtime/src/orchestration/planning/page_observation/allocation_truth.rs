@@ -11,6 +11,7 @@ use worth_store_recovery_physics::{
 use super::PageObservationFailure;
 use crate::progression::RecoverySelectedSourceInventory;
 
+mod chain_successor;
 mod inline_allocation;
 #[cfg(test)]
 mod tests;
@@ -48,12 +49,23 @@ pub(super) fn admit_absent_targets(
             inline_truth: None,
         });
     }
+    // A WAL-first chain's later members allocated from roots that were
+    // committed in memory over the selected one; they are fresh above it.
+    let (leading, successors): (Vec<_>, Vec<_>) = targets.iter().copied().partition(|target| {
+        admitted_redo.target_source_root_generation(target) == Some(root.generation())
+    });
     admit_inline_allocations(
         root,
         placements,
-        &targets,
+        &leading,
         &selected_source.free_space,
         &selected_source.free_entries,
+    )?;
+    chain_successor::admit_chain_successor_targets(
+        root,
+        &successors,
+        &selected_source.free_space,
+        |target| admitted_redo.target_source_root_generation(target),
     )?;
     admit_extent_allocations(&targets, &selected_source.free_space)?;
     Ok(AdmittedAbsentTargets {

@@ -9,6 +9,7 @@ mod retired_fork_scoped_index_reopen;
 mod sealed_branch_space;
 mod semantic_git_seam;
 mod space_return;
+mod wal_first_crash_recovery;
 
 use std::path::Path;
 use worth_execution::ExecutionRequest;

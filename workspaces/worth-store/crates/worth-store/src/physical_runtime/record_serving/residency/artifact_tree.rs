@@ -255,8 +255,12 @@ impl<'media> PhysicalRecordArtifactTree<'media> {
         binding: BackendQueueExecutionPlanBinding,
         adaptation: BackendQueueExecutionAdaptation,
     ) -> ScheduledArtifactTreePublicationEffectOutcome {
-        self.tree
-            .synchronize_scheduled_file(&self.artifact(artifact), binding, adaptation)
+        self.tree.synchronize_scheduled_file(
+            &self.artifact(artifact),
+            worth_store_physical_backend::SyncStrength::Full,
+            binding,
+            adaptation,
+        )
     }
 
     pub(in crate::physical_runtime) fn synchronize_scheduled_artifact_parent(

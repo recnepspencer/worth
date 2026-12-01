@@ -54,6 +54,9 @@ pub(super) struct PhysicalCheckpointCaptureOwner {
 }
 
 pub(super) struct AdmittedPhysicalCheckpointCapture {
+    /// No WAL-first commit installs until this checkpoint compacted its
+    /// bindings, so every completed binding it compacts is in its root.
+    install_fence: crate::physical_runtime::durability::CommittedInstallFence,
     basis: PhysicalCheckpointCaptureBasis,
     session: PhysicalDirtyGenerationCaptureSession,
     custody: Option<crate::physical_runtime::durability::SelectedCheckpointCustodySnapshot>,
@@ -114,6 +117,13 @@ impl PhysicalCheckpointCaptureOwner {
                 PhysicalCheckpointCaptureFailureKind::RuntimeUnavailable,
             ),
         )?;
+        let install_fence = publication
+            .fence_and_publish_committed_chain()
+            .map_err(|_| {
+                PhysicalCheckpointCaptureFailure::before_candidate(
+                    PhysicalCheckpointCaptureFailureKind::CommittedRootPublicationFailed,
+                )
+            })?;
         let wal = self.wal.checkpoint_source_range().ok_or(
             PhysicalCheckpointCaptureFailure::before_candidate(
                 PhysicalCheckpointCaptureFailureKind::NoDurableWalSource,
@@ -164,6 +174,7 @@ impl PhysicalCheckpointCaptureOwner {
             source = source.with_maintenance_protocol();
         }
         Ok(AdmittedPhysicalCheckpointCapture {
+            install_fence,
             basis: PhysicalCheckpointCaptureBasis::new(source, self.policy),
             session,
             custody,
