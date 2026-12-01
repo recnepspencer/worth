@@ -1,7 +1,9 @@
 //! WORTH CAD feature annotations: one oversized placement group of 768
 //! unrelated annotation records, edited under a 128 KiB head working set by
-//! an update and a create (a new head page, a grown chunk domain and a
-//! live-membership change resealing the record directory); a delete clones
+//! an update, a create (a new head page, a grown chunk domain and a
+//! live-membership change resealing the record directory) and an update of
+//! the created record before any checkpoint (its superseded version lands on
+//! a history row past the durable member's rows); a delete clones
 //! its whole partition and refuses typed until it runs warm. Each
 //! layered region's content commitment, composed from its page summaries,
 //! must equal the one a whole readmission recomputes from all of its rows,
@@ -69,6 +71,17 @@ fn run(
         create_record(30_000, ANNOTATION_PARTITION, 0),
     )
     .entities();
+    commit(
+        runtime,
+        execution,
+        &main,
+        crate::batches::update(created[0], 4),
+    );
+    assert!(
+        read_entity(runtime, execution, &main, created[0])
+            .is_some_and(|value| value.contains("renamed-4")),
+        "the created record reads back updated before any checkpoint"
+    );
     let pressure = runtime
         .inspect_what_happened()
         .residency_pressure()

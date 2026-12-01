@@ -74,7 +74,8 @@ impl RelationalRegionRetention {
         let Some(next) = slot.sparse.iter().find(|lease| lease.get().is_none()) else {
             return whole();
         };
-        match self.cell.demand_sparse(execution, current, &rows, limit)? {
+        let (cell, authority) = (&self.cell, self.authority.as_deref());
+        match cell.demand_sparse(execution, current, &rows, limit, authority)? {
             Some(lease) => {
                 let _ = next.set(lease);
                 Ok(())

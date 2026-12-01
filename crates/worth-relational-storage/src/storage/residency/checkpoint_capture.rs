@@ -1,6 +1,6 @@
 use crate::durability::data::recovery_stop::RelationalRecoveryStop;
 use complete::CapturedCompleteRegion;
-use worth_execution::ExecutionRequest;
+use worth_execution::{ExecutionImmutableBytes, ExecutionRequest};
 pub mod complete;
 pub use complete::{RegionCheckpointAcknowledgementDenial, RetiredRegionCheckpointBindings};
 use std::sync::Arc;
@@ -92,22 +92,33 @@ impl RelationalRegionResidency {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(&schema_digest)
-            .filter(|recorded| {
-                current_members.is_none_or(|members| {
-                    let held = |member: &_| {
-                        members.contains(member) || self.overlay_member(*member).is_some()
-                    };
-                    recorded.leaf.leaf_members().all(|member| held(&member))
-                        && recorded
-                            .history_members
-                            .members(recorded.leaf.history)
-                            .iter()
-                            .all(held)
-                })
+            .cloned()
+            // In-memory members are new (rebuilt once, failing closed), the rest
+            // carry; a member neither current nor in the overlay is stale.
+            .and_then(|recorded| {
+                let mut required = recorded.history_members.members(recorded.leaf.history);
+                required.extend(recorded.leaf.leaf_members());
+                let members = required.into_iter().map(|locator| {
+                    if current_members.is_some_and(|members| members.contains(&locator)) {
+                        return Some(Ok(RelationalCheckpointMember::Carried { locator }));
+                    }
+                    match self.overlay_member(locator) {
+                        Some(bytes) => Some(bytes.map(|bytes| RelationalCheckpointMember::New {
+                            locator,
+                            bytes: ExecutionImmutableBytes::from_external_bytes(bytes),
+                        })),
+                        None => current_members
+                            .is_none()
+                            .then_some(Ok(RelationalCheckpointMember::Carried { locator })),
+                    }
+                });
+                let members = members.collect::<Option<Result<Vec<_>, Cause>>>()?;
+                Some(members.map(|members| (recorded, members)))
             })
-            .cloned();
+            .transpose()
+            .map_err(|cause| self.capture_failure(cause))?;
         let mut full = None;
-        let binding = if binding.as_ref().is_some_and(|recorded| {
+        let binding = if binding.as_ref().is_some_and(|(recorded, _)| {
             super::history_capture_bound::needs_consolidation(
                 &recorded.history_members,
                 recorded.leaf.history,
@@ -122,29 +133,8 @@ impl RelationalRegionResidency {
         } else {
             binding
         };
-        let (recorded, members) = if let Some(recorded) = binding {
-            let mut required = recorded.history_members.members(recorded.leaf.history);
-            required.extend(recorded.leaf.leaf_members());
-            // A layered region's in-memory members are new; the rest carry.
-            let members = required
-                .into_iter()
-                .map(|locator| {
-                    match current_members
-                        .is_none_or(|members| !members.contains(&locator))
-                        .then(|| self.overlay_member(locator))
-                        .flatten()
-                    {
-                        Some(bytes) => RelationalCheckpointMember::New {
-                            locator,
-                            bytes: worth_execution::ExecutionImmutableBytes::from_external_bytes(
-                                bytes,
-                            ),
-                        },
-                        None => RelationalCheckpointMember::Carried { locator },
-                    }
-                })
-                .collect();
-            (recorded, members)
+        let (recorded, members) = if let Some(binding) = binding {
+            binding
         } else {
             let (lease, commitment, captured, directory) = loop {
                 let lease = self

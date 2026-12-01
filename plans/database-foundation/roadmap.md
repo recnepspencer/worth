@@ -926,7 +926,7 @@ reclamation as well as publication.
 
 Milestone 4 closes the Database Foundation roadmap.
 
-**Closeout.** M4.7 is the roadmap's final phase. Tiering and relocation,
+**Closeout.** M4.8b is the roadmap's final phase. Tiering and relocation,
 backup and point-in-time recovery, encryption and key lifecycle, and advanced
 replication and sync remain deferred and unavailable; their owners and return
 triggers stay in [deferred work](../deferred-work.md#worth-store).

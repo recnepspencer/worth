@@ -83,9 +83,17 @@ impl LayeredColdSource {
         durable.into_iter().collect()
     }
 
-    /// The bytes of an overlay member, a recipe rebuilt from the base.
-    fn bytes(&self, locator: Locator) -> Option<Result<OverlayBytes, Cause>> {
-        Some(match self.overlay.get(&locator)? {
+    /// The bytes of an overlay member, a recipe rebuilt from the base; one
+    /// longer than `limit` refuses before any rebuild.
+    fn bytes(&self, locator: Locator, limit: u64) -> Option<Result<OverlayBytes, Cause>> {
+        let member = self.overlay.get(&locator)?;
+        if locator.length > limit {
+            return Some(Err(Cause::LimitExceeded {
+                length: locator.length,
+                limit,
+            }));
+        }
+        Some(match member {
             OverlayMember::Bytes(bytes) => Ok(bytes.clone()),
             OverlayMember::Derived(recipe) => recipe
                 .materialize(&self.base, locator)
@@ -117,8 +125,8 @@ impl OverlayCustody for LayeredColdSource {
     }
 }
 impl RelationalDurableColdSource for LayeredColdSource {
-    fn overlay_member(&self, member: Locator) -> Option<OverlayBytes> {
-        self.bytes(member)?.ok()
+    fn overlay_member(&self, member: Locator) -> Option<medium::cold_source::OverlayRead> {
+        self.bytes(member, u64::MAX)
     }
     fn as_layered(&self) -> Option<&(dyn std::any::Any + Send + Sync)> {
         Some(self)
@@ -138,7 +146,7 @@ impl RelationalDurableColdSource for LayeredColdSource {
         member: Locator,
         length: usize,
     ) -> Result<ExecutionImmutableBytes, Refusal> {
-        match self.bytes(member) {
+        match self.bytes(member, u64::MAX) {
             Some(bytes) => {
                 let bytes = bytes.map_err(Refusal::Storage)?;
                 Ok(ExecutionImmutableBytes::from_external_bytes(Arc::new(
@@ -216,8 +224,7 @@ impl RelationalDurableColdSource for LayeredColdSource {
         member: Locator,
         limit: u64,
     ) -> Result<ExecutionImmutableBytes, Refusal> {
-        match self.bytes(member) {
-            Some(_) if member.length > limit => Err(Refusal::UnsupportedProvider),
+        match self.bytes(member, limit) {
             Some(bytes) => Ok(ExecutionImmutableBytes::from_external_bytes(
                 bytes.map_err(Refusal::Storage)?,
             )),
@@ -263,11 +270,7 @@ impl RelationalDurableColdSource for LayeredColdSource {
         self.base.retain_members(&self.durable(members))
     }
     fn read_member(&self, locator: Locator, limit: u64) -> Result<Vec<u8>, Cause> {
-        match self.bytes(locator) {
-            Some(_) if locator.length > limit => Err(Cause::LimitExceeded {
-                length: locator.length,
-                limit,
-            }),
+        match self.bytes(locator, limit) {
             Some(bytes) => Ok(bytes?.to_vec()),
             None => self.base.read_member(locator, limit),
         }

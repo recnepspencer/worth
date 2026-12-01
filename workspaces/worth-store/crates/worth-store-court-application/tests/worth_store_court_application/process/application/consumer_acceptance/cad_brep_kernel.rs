@@ -176,7 +176,8 @@ fn cad_high_degree_vertex_pages_adjacency_and_feature_edit_faults_constant_cold_
 
     // Editing one face of the large group faults no more cold members than editing
     // a feature in a one-record group, and touches no other placement group.
-    // (Its resident warming is still group-granular; see the M4.7 closeout notes.)
+    // (Here the whole group fits and warms; under a tight head working set an
+    // edit reseals only its head page instead: Store M4.8b, `local_edit_lifecycle`.)
     let small_before = member_reads(&home);
     commit(
         runtime,

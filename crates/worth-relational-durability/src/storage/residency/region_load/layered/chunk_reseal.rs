@@ -15,6 +15,7 @@ use worth_relational_storage::internal_port::storage::residency::chunked::chunk_
 use worth_relational_storage::internal_port::storage::residency::chunked::cold_member_port::{
     ColdMemberSource, CollectedMembers,
 };
+use worth_relational_storage::internal_port::storage::residency::chunked::member_io::ChunkMemberSource;
 use worth_relational_storage::internal_port::storage::residency::chunked::region_placement::{
     RegionChunkPlacement, REGION_CHUNK_LAYOUT,
 };
@@ -48,7 +49,7 @@ struct CanonicalSlot {
 }
 
 #[derive(Default)]
-struct Collect(BTreeMap<u64, CanonicalSlot>, Option<u64>);
+pub(super) struct Collect(BTreeMap<u64, CanonicalSlot>, Option<u64>);
 
 impl CanonicalChunkVisitor for Collect {
     type Error = std::convert::Infallible;
@@ -79,16 +80,10 @@ impl CanonicalChunkVisitor for Collect {
     }
 }
 
-/// The placement after `pages`' edits, and the members its new chunks add.
-pub(super) fn reseal(
-    cold: &RelationalColdRegion,
-    source: &Source,
-    pool: (&Arc<WorkingSetAccountant>, ResidencyPoolKind),
+/// The head of every entity slot `pages` hold after their edits.
+pub(super) fn edited_heads(
     pages: &[EditedPage],
-    previous: Option<&super::source::LayeredColdSource>,
-    limit: u64,
-) -> Result<(RegionChunkPlacement, Vec<(Locator, OverlayMember)>), Cause> {
-    let placement = &cold.chunks;
+) -> Result<BTreeMap<u64, Option<SlotVersion>>, Cause> {
     let mut heads = BTreeMap::new();
     for page in pages {
         for slot in page.partition.entity_arena.occupied_slots_iter() {
@@ -98,12 +93,25 @@ pub(super) fn reseal(
             );
         }
     }
+    Ok(heads)
+}
+
+/// `placement` with the edited slots' `heads`, and the members its new
+/// chunks add.
+pub(super) fn reseal(
+    placement: &RegionChunkPlacement,
+    source: &Source,
+    pool: (&Arc<WorkingSetAccountant>, ResidencyPoolKind),
+    heads: BTreeMap<u64, Option<SlotVersion>>,
+    previous: Option<&super::source::LayeredColdSource>,
+    limit: u64,
+) -> Result<(RegionChunkPlacement, Vec<(Locator, OverlayMember)>), Cause> {
     let highest = heads.keys().next_back().map_or(0, |slot| slot + 1);
     let domain = placement.entity_domain.max(highest);
     let residency = ChunkResidency::new(pool.0, pool.1);
     let member_source = ColdMemberSource::new(source.clone(), limit);
     let mut added = Vec::<(Locator, OverlayMember)>::new();
-    let mut replaced = Vec::new();
+    let mut replaced = std::collections::BTreeSet::new();
     let mut chunks = Vec::new();
     for range in fixed_partition(domain, REGION_CHUNK_LAYOUT.chunk_slots) {
         let old = placement.chunks.iter().find(|(entry, _)| {
@@ -148,11 +156,15 @@ pub(super) fn reseal(
             old.is_some_and(|(_, binding)| binding.continuation_directory_locator().is_some());
         let mut canonical = Collect::default();
         if spilled && let Some((_, binding)) = old {
-            read_chunk_canonical(&residency, &member_source, SlotDomain::Entity, binding, SlotSelection::All, &mut canonical)
+            // Reading every slot reaches every continuation directory page and
+            // continuation page the replaced chunk owns; all of them retire.
+            let reached = Reached(&member_source, Default::default());
+            read_chunk_canonical(&residency, &reached, SlotDomain::Entity, binding, SlotSelection::All, &mut canonical)
                 .map_err(|error| match error {
                     worth_relational_storage::internal_port::storage::residency::chunked::canonical_read::ChunkReadError::Member(cause) => cause,
                     worth_relational_storage::internal_port::storage::residency::chunked::canonical_read::ChunkReadError::Visitor(never) => match never {},
                 })?;
+            replaced.extend(reached.1.into_inner());
         } else if let Some(binding) = &recipe.old {
             // An unspilled chunk is its head and history members alone; its
             // reseal reruns from them, so the overlay keeps only the recipe.
@@ -188,10 +200,13 @@ pub(super) fn reseal(
         .filter(|member| !replaced.contains(member))
         .collect::<std::collections::BTreeSet<_>>();
     members.extend(added.iter().map(|(locator, _)| *locator));
+    // A reproduced durable member stays with the base; one the previous
+    // overlay held takes its new entry, so the earlier recipe is dropped.
     let durable = placement
         .members
         .iter()
         .copied()
+        .filter(|member| previous.is_none_or(|previous| previous.entry(*member).is_none()))
         .collect::<std::collections::BTreeSet<_>>();
     added.retain(|(locator, _)| !durable.contains(locator));
     let resealed = RegionChunkPlacement {
@@ -203,6 +218,19 @@ pub(super) fn reseal(
     };
     resealed.admit().map_err(|_| Cause::IntegrityMismatch)?;
     Ok((resealed, added))
+}
+
+/// A member source that records every member a read reaches.
+pub(super) struct Reached<'a>(
+    pub(super) &'a ColdMemberSource,
+    pub(super) std::cell::RefCell<std::collections::BTreeSet<Locator>>,
+);
+
+impl ChunkMemberSource for Reached<'_> {
+    fn read_range(&self, member: Locator, offset: u64, target: &mut [u8]) -> Result<usize, Cause> {
+        self.1.borrow_mut().insert(member);
+        self.0.read_range(member, offset, target)
+    }
 }
 
 /// The canonical meaning of an unspilled chunk from its two members.

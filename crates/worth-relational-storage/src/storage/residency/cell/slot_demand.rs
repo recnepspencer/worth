@@ -50,13 +50,7 @@ impl RelationalRegionResidency {
         limit: u64,
         authority: Option<&super::super::RelationalRegionKindAuthority>,
     ) -> Result<RegionRecordLease, Failure> {
-        crate::execution::check_request(execution).map_err(Failure::Request)?;
-        if let Some(authority) = authority {
-            authority
-                .require_cell(self)
-                .map_err(|cause| self.failure(cause))?;
-        }
-        self.check_damage()?;
+        self.admit_cold_demand(execution, authority)?;
         let source = match (self.cold_slot_source(), self.head_admission_class()) {
             (Some(source), HeadAdmissionClass::SlotScoped) => source,
             (cold_source, _) => {
@@ -83,16 +77,33 @@ impl RelationalRegionResidency {
         match self.read_charged_slot(cold, &source, page, locus.slot, execution, limit) {
             Ok(Some(lease)) => Ok(RegionRecordLease::Slot(lease)),
             Ok(None) => Ok(RegionRecordLease::Absent(self.partition_id)),
-            Err(Failure::StorageUnavailable(failure)) => {
-                if failure.cause.is_proven_damage()
-                    && failure.subject == RelationalStorageSubject::Region(self.partition_id)
-                {
-                    let _ = self.damage.set(failure);
-                }
-                Err(Failure::StorageUnavailable(failure))
-            }
-            Err(other) => Err(other),
+            Err(failure) => Err(self.latch_damage(failure)),
         }
+    }
+
+    /// Admits a cold demand: a live request, a cell `authority` admits and
+    /// no latched damage.
+    fn admit_cold_demand(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        authority: Option<&super::super::RelationalRegionKindAuthority>,
+    ) -> Result<(), Failure> {
+        crate::execution::check_request(execution).map_err(Failure::Request)?;
+        authority
+            .map_or(Ok(()), |authority| authority.require_cell(self))
+            .map_err(|cause| self.failure(cause))?;
+        Ok(self.check_damage()?)
+    }
+
+    /// `failure`, latched as this region's damage when it proves damage here.
+    fn latch_damage(&self, failure: Failure) -> Failure {
+        if let Failure::StorageUnavailable(cause) = &failure
+            && cause.cause.is_proven_damage()
+            && cause.subject == RelationalStorageSubject::Region(self.partition_id)
+        {
+            let _ = self.damage.set(*cause);
+        }
+        failure
     }
 
     /// Sparse edit custody: `base`'s rows plus `rows`, with the summary and
@@ -108,9 +119,9 @@ impl RelationalRegionResidency {
             u64,
         )],
         limit: u64,
+        authority: Option<&super::super::RelationalRegionKindAuthority>,
     ) -> Result<Option<crate::storage::residency::RelationalRegionSparseLease>, Failure> {
-        crate::execution::check_request(execution).map_err(Failure::Request)?;
-        self.check_damage()?;
+        self.admit_cold_demand(execution, authority)?;
         let (Some(source), Some(binding), Some(cold)) = (
             self.cold_slot_source(),
             self.working_set.get(),
@@ -132,13 +143,9 @@ impl RelationalRegionResidency {
             .accountant
             .reserve_fill(fill)
             .map_err(|_| exhausted())?;
-        let image = cold.read_sparse(
-            &source,
-            base.map(|lease| lease.image()),
-            rows,
-            execution,
-            limit,
-        )?;
+        let base = base.map(|lease| lease.image());
+        let read = cold.read_sparse(&source, base, rows, execution, limit);
+        let image = read.map_err(|failure| self.latch_damage(failure))?;
         drop(fill);
         let held_bytes = image
             .pages

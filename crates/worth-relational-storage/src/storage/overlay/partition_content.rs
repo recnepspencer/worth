@@ -240,7 +240,7 @@ mod tests {
 
         let records = vec![
             (Some(1_u64), vec!["alpha".to_owned(), "beta".to_owned()]),
-            (None, vec!["unicode-Î»".to_owned()]),
+            (None, vec!["unicode-λ".to_owned()]),
         ];
         let revisions = std::collections::BTreeMap::from([
             ("field-a", (3_u64, false)),

@@ -132,8 +132,9 @@ pub(in super::super) fn publish(
             execution,
             MEMBER_LIMIT,
         )?;
+        let heads = super::chunk_reseal::edited_heads(&edited).map_err(storage)?;
         let (chunks, chunk_members) =
-            super::chunk_reseal::reseal(cold, source, pool, &edited, previous, MEMBER_LIMIT)
+            super::chunk_reseal::reseal(&cold.chunks, source, pool, heads, previous, MEMBER_LIMIT)
                 .map_err(storage)?;
         let storage_cause = |cause| RegionContentFailure::Storage(unavailable(cold, cause));
         let before = decode_image(

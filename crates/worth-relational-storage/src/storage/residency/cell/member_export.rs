@@ -15,7 +15,7 @@ impl RelationalRegionResidency {
     pub fn overlay_member(
         &self,
         member: RelationalDurableMemberLocator,
-    ) -> Option<crate::durability::medium::cold_source::OverlayBytes> {
+    ) -> Option<crate::durability::medium::cold_source::OverlayRead> {
         let state = self.state.lock().unwrap_or_else(|error| error.into_inner());
         state.physical.as_ref()?.source()?.overlay_member(member)
     }

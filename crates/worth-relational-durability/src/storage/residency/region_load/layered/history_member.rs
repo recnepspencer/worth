@@ -54,6 +54,14 @@ impl HistoryRecipe {
         if (image.entities.len(), image.relations.len()) != self.rows {
             return Err(Cause::IntegrityMismatch);
         }
+        // Created rows first: a later edit may supersede a row an earlier
+        // edit created, at an index past the base member's rows.
+        image
+            .entities
+            .extend((0..self.created_rows).map(|_| RegionHistoryRow {
+                prefix: None,
+                earlier: Vec::new(),
+            }));
         for (row, versions) in &self.superseded {
             usize::try_from(*row)
                 .ok()
@@ -62,12 +70,6 @@ impl HistoryRecipe {
                 .earlier
                 .extend(versions.iter().cloned());
         }
-        image
-            .entities
-            .extend((0..self.created_rows).map(|_| RegionHistoryRow {
-                prefix: None,
-                earlier: Vec::new(),
-            }));
         Ok(image)
     }
 

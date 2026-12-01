@@ -7,11 +7,14 @@
 use super::*;
 
 mod chunk_reseal;
+#[cfg(test)]
+mod chunk_reseal_courts;
 mod history_member;
 mod page_edit;
 mod publication;
 pub mod source;
 mod sparse_read;
+pub(super) use sparse_read::admit_page_content;
 
 use worth_relational_storage::internal_port::storage::residency::cold_readmission::SparseRegionCodec;
 

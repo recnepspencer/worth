@@ -13,13 +13,15 @@ pub struct RelationalDurableMemberLocator {
 
 /// The shared bytes of one in-memory overlay member.
 pub type OverlayBytes = std::sync::Arc<Box<[u8]>>;
+pub type OverlayRead = Result<OverlayBytes, RelationalStorageUnavailableCause>;
 
 /// Read-only committed storage, injected before recovery readmission. A fork
 /// may share this port without acquiring any publication authority.
 pub trait RelationalDurableColdSource: Send + Sync + std::fmt::Debug {
     /// A layered region's member held in memory over its durable base, which
-    /// checkpoint capture writes as new; durable sources hold none.
-    fn overlay_member(&self, _member: RelationalDurableMemberLocator) -> Option<OverlayBytes> {
+    /// checkpoint capture writes as new (or the cause rebuilding it failed);
+    /// durable sources hold none.
+    fn overlay_member(&self, _: RelationalDurableMemberLocator) -> Option<OverlayRead> {
         None
     }
     /// The durable source a layered source overlays; `None` when durable.

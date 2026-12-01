@@ -283,3 +283,56 @@ pub(super) fn counted(
         corrupt: AtomicBool::new(false),
     })
 }
+
+/// An overlay recipe whose rebuild fails, as over a damaged durable base.
+#[derive(Debug)]
+struct FailingRecipe;
+
+impl crate::storage::residency::region_load::layered::source::DerivedMember for FailingRecipe {
+    fn materialize(
+        &self,
+        _: &Arc<dyn RelationalDurableColdSource>,
+        _: RelationalDurableMemberLocator,
+    ) -> Result<Vec<u8>, Cause> {
+        Err(Cause::Damaged)
+    }
+    fn resident_bytes(&self) -> u64 {
+        0
+    }
+    fn bases(&self) -> Vec<RelationalDurableMemberLocator> {
+        Vec::new()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
+#[test]
+fn capture_refuses_an_overlay_member_whose_rebuild_fails_instead_of_carrying_it() {
+    use crate::storage::residency::region_load::layered::source::{
+        LayeredColdSource, OverlayMember,
+    };
+    let request = worth_harness::facade::execution_fixture::serial_request();
+    let execution = &worth_execution::ExecutionRequest::serial(&request);
+    let fixture = region_with_history();
+    let mut cold = fixture.cold.clone();
+    let overlay = BTreeMap::from([(
+        cold.history,
+        OverlayMember::Derived(Arc::new(FailingRecipe)),
+    )]);
+    cold.source = Some(LayeredColdSource::new(fixture.source.clone(), overlay));
+    let cell = RelationalRegionResidency::cold(cold.clone()).unwrap();
+    let captured = cell.capture_checkpoint(
+        execution,
+        cold.schema.as_ref(),
+        cold.schema_carrier_digest,
+        &cold.symbols.interner_snapshot(),
+        cold.readmission.capture_members,
+        None,
+    );
+    assert!(matches!(
+        captured,
+        Err(RelationalResidencyDemandFailure::StorageUnavailable(failure))
+            if failure.cause == Cause::Damaged
+    ));
+}

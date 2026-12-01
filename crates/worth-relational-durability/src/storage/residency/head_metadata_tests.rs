@@ -294,7 +294,7 @@ fn a_slot_read_decodes_one_page_row_matching_the_whole_head() {
 }
 
 #[test]
-fn an_unpaged_slot_is_absent_and_a_foreign_page_is_refused() {
+fn an_unpaged_slot_is_absent_and_a_foreign_or_misattested_page_is_refused() {
     let fixture = region_with_history();
     let host = worth_harness::facade::execution_fixture::serial_request();
     let execution = worth_execution::ExecutionRequest::serial(&host);
@@ -322,6 +322,21 @@ fn an_unpaged_slot_is_absent_and_a_foreign_page_is_refused() {
     assert!(matches!(
         refused,
         RelationalResidencyDemandFailure::StorageUnavailable(failure) if failure.cause == Cause::Damaged
+    ));
+    // The entity page's own locator, paired with another page's summary: its
+    // bytes hash to the locator, but its rows do not recompute the summary.
+    let mut misattested = *roster.page_for(SlotDomain::Entity, slot).unwrap();
+    let relation_slot = fixture.relation.slot_index() as u64;
+    misattested.content = roster
+        .page_for(SlotDomain::Relation, relation_slot)
+        .unwrap()
+        .content;
+    let refused = fixture
+        .cold
+        .read_slot(&source, &misattested, slot, &execution, 1 << 24);
+    assert!(matches!(
+        refused.unwrap_err(),
+        RelationalResidencyDemandFailure::StorageUnavailable(failure) if failure.cause == Cause::IntegrityMismatch
     ));
 }
 

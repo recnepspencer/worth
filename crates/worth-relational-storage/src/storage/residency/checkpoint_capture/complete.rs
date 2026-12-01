@@ -57,7 +57,7 @@ impl RelationalRegionResidency {
     /// A cold-backed cell's recorded leaf, carried without reading any body:
     /// members `durable` holds carry and a layered cell's overlay members are
     /// new. `None` for an unbacked cell, a layered history (Complete emits
-    /// flat Full histories) or a member neither durable nor in the overlay.
+    /// flat Full histories) or a member neither durable nor rebuilt from the overlay.
     pub fn carried_complete_leaf(
         &self,
         schema_digest: [u8; 32],
@@ -85,7 +85,7 @@ impl RelationalRegionResidency {
                 RelationalCheckpointMember::New {
                     locator,
                     bytes: worth_execution::ExecutionImmutableBytes::from_external_bytes(
-                        self.overlay_member(locator)?,
+                        self.overlay_member(locator)?.ok()?,
                     ),
                 }
             });

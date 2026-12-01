@@ -197,7 +197,21 @@ pub(super) fn read_page(
     }
     page.admit_for(reference)
         .map_err(|cause| unavailable(cold, cause))?;
-    let partition = page_partition(lane, cold, &page, execution)?;
+    admit_page_content(lane, cold, &page, reference, execution)?;
+    Ok((page, Arc::from(payload)))
+}
+
+/// Admits `page` only when its own rows recompute the content summary the
+/// roster records for `reference`: a page whose locator matches its bytes
+/// still refuses when paired with another page's summary.
+pub(in super::super) fn admit_page_content(
+    lane: &ReconstructionLane<'_>,
+    cold: &RelationalColdRegion,
+    page: &RegionHeadPage,
+    reference: &RegionHeadPageRef,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+) -> Result<(), Failure> {
+    let partition = page_partition(lane, cold, page, execution)?;
     demand_symbols(lane, cold, &partition, execution)?;
     let symbols = cold.symbols.interner_snapshot();
     let content = PartitionContentCommitment::page_content_of(
@@ -214,7 +228,7 @@ pub(super) fn read_page(
     if content != reference.content {
         return Err(unavailable(cold, Cause::IntegrityMismatch).into());
     }
-    Ok((page, Arc::from(payload)))
+    Ok(())
 }
 
 /// Admits the symbols `partition`'s rows name, so their text resolves.

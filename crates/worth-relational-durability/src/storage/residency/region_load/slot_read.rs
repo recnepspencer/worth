@@ -1,5 +1,6 @@
 //! Slot-scoped Head readmission: one head page read under the member limit,
-//! preflighted before Serde allocates, and only the demanded row decoded.
+//! preflighted before Serde allocates, admitted only when its rows recompute
+//! the roster's content summary, and only the demanded row kept.
 use super::*;
 use worth_relational_storage::internal_port::storage::data::region_head_pages::split::slot_image;
 use worth_relational_storage::internal_port::storage::data::region_head_pages::{
@@ -47,6 +48,7 @@ pub(super) fn load_slot(
         }
         page.admit_for(reference)
             .map_err(|cause| unavailable(cold, cause))?;
+        layered::admit_page_content(lane, cold, &page, reference, execution)?;
         let Some(image) = slot_image(page, slot).map_err(|cause| unavailable(cold, cause))? else {
             return Ok(None);
         };
