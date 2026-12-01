@@ -170,6 +170,14 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
   merge and resolving or sealing a review need the merge ability.
 - A restored record has an identity of its own. Edges cut with it are restored onto
   it, and a column that named it by value conflicts.
+- A merge or directed patch settles the complete owned-child change. A retained
+  edge whose endpoint is being retired conflicts. Relational also refuses
+  split ownership, orphaned children, and cascades outside the reconciled
+  change. A reverted cascade restores its structural edges onto the new
+  generations.
+- A two-parent merge applies the target-relative change to ready managed index
+  sources and routes its verified predicate notices on the target branch.
+  Managed watches refresh through their normal authorization checks.
 - Full diffs and merge previews show persistent naming changes as
   `SemanticChange::Naming`. Births and supported lineage transitions travel
   with the named records through merges, promotion and directed patches. A

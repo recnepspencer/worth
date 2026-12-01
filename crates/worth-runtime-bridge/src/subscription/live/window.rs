@@ -140,12 +140,20 @@ impl<Event> DeliveryWindow<Event> {
 
     /// O(consumers + discarded entries). Each event has one shared allocation.
     pub(super) fn publish(&self, cause: Event, basis: Option<BridgeLiveResumeBasis>) {
+        self.enqueue(cause, basis).wake();
+    }
+
+    pub(super) fn enqueue(
+        &self,
+        cause: Event,
+        basis: Option<BridgeLiveResumeBasis>,
+    ) -> super::BridgeLivePublicationWakes {
         let Some(preview) = self.admit_preview() else {
-            return;
+            return Default::default();
         };
         let mut state = self.state();
         if state.closed {
-            return;
+            return Default::default();
         }
         state.through = state
             .through
@@ -159,7 +167,7 @@ impl<Event> DeliveryWindow<Event> {
             state.latest_basis = Some(basis);
         }
         if state.consumers.is_empty() {
-            return;
+            return Default::default();
         }
         if self.options.backpressure == BackpressurePosture::BlockOrReject {
             state.count_rejections();
@@ -191,15 +199,18 @@ impl<Event> DeliveryWindow<Event> {
         drop(state);
         drop(preview);
         drop(discarded);
-        wake_all(wakes);
+        super::BridgeLivePublicationWakes::collect(wakes)
     }
 
-    pub(super) fn notify_consumers(&self) {
-        let wakes = self.state().wakes();
-        wake_all(wakes);
+    pub(super) fn consumer_wakes(&self) -> super::BridgeLivePublicationWakes {
+        super::BridgeLivePublicationWakes::collect(self.state().wakes())
     }
 
     pub(super) fn close(&self) {
+        self.close_deferred().wake();
+    }
+
+    pub(super) fn close_deferred(&self) -> super::BridgeLivePublicationWakes {
         let (entries, consumers) = {
             let mut state = self.state();
             state.closed = true;
@@ -209,13 +220,9 @@ impl<Event> DeliveryWindow<Event> {
             )
         };
         drop(entries);
-        wake_all(consumers.into_values().filter_map(|cursor| cursor.wake));
-    }
-}
-
-fn wake_all(wakes: impl IntoIterator<Item = Arc<BridgeLiveSubscriptionWake>>) {
-    for wake in wakes {
-        wake.notify();
+        super::BridgeLivePublicationWakes::collect(
+            consumers.into_values().filter_map(|cursor| cursor.wake),
+        )
     }
 }
 

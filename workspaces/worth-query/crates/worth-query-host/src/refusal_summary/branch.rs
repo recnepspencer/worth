@@ -195,6 +195,10 @@ impl WorthQueryUserFacingRefusal for MergeDenial {
                 Validation,
                 "The merged data would break one of the app's rules.",
             ),
+            Self::ManagedPublicationUnavailable(_) => say(
+                Unavailable,
+                "Live query updates are temporarily unavailable. Try the branch operation again shortly.",
+            ),
             Self::Unsettled => say(
                 Unavailable,
                 "It isn't known yet whether this finished. Check again shortly.",

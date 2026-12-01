@@ -87,6 +87,7 @@ pub struct ProjectRow {
     #[worth_query(equality, unique, read_only)]
     pub project_id: String,
     pub name: String,
+    pub listing: String,
 }
 
 worth_query_structured_value_binding!(pub UnitResult for () { identity: worth_query_identity!(NS, result) });
@@ -116,6 +117,6 @@ worth_query_scope_access! {
             identity: MappingFacts::external_identity(),
             status: MappingFacts::mapping_status(),
         } => MappingOwner,
-        reads: [ProjectFacts::project_id(), ProjectFacts::name()],
+        reads: [ProjectFacts::project_id(), ProjectFacts::name(), ProjectFacts::listing()],
     }
 }

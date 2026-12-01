@@ -96,6 +96,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             (patched, WorthQueryPatchUse::Revert),
             &admitted,
         )
+        .map(|settlement| self.after_settlement(settlement))
         .map_err(BranchDenial::Merge)?;
         Ok(match outcome {
             WorthQueryPatchOutcome::Applied { revision, patched } => {

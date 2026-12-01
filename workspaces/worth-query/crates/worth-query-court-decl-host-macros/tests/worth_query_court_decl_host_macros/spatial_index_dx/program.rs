@@ -3,12 +3,13 @@
 use std::{sync::Arc, time::Duration};
 
 use worth_query_decl::facade::application_program::*;
-use worth_query_decl::facade::application_schema::CanonicalF64;
+use worth_query_decl::facade::application_schema::{ApplicationAbilityRef, CanonicalF64};
 use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::{
     admission::authenticated_principal::*, application_installation::ApplicationBuildIdentity,
-    domain::WorthQueryInstalledApplicationSchema, primary_graph::*,
-    worth_query_application_program, WorthQueryHomeConfig,
+    branches::BranchAuthorization, domain::WorthQueryInstalledApplicationSchema,
+    eligibility::WorthQueryEligibilityQuestion, primary_graph::*, worth_query_application_program,
+    WorthQueryHomeConfig,
 };
 use worth_query_host::{Home, InstallableProgram};
 
@@ -66,6 +67,25 @@ worth_query_application_program! {
 
 impl InstallableProgram for SpatialProgram {
     type Schema = SpatialSchema;
+
+    fn branch_authorization() -> Option<BranchAuthorization<SpatialSchema>> {
+        let owner = || {
+            WorthQueryEligibilityQuestion::new(
+            Studio,
+            ApplicationAbilityRef::<SpatialSchema, FixtureOwnerAuthorization, Owner>::from_schema_identifiers(
+                "RunFixtureOperations", "Owner",
+            ),
+            OwnerFacts::owner_id(),
+            1_u64,
+        )
+        };
+        Some(
+            BranchAuthorization::reading(owner())
+                .creating(owner())
+                .merging(owner())
+                .deleting(owner()),
+        )
+    }
 }
 
 fn owner_identity() -> WorthQueryExternalPrincipalIdentity {
@@ -135,16 +155,27 @@ pub fn open(
     state: &Arc<ProviderState>,
     clock: &WorthQueryAdmissionClock,
 ) -> Home<SpatialProgram> {
+    open_on(None, edges, state, clock)
+}
+
+pub(super) fn open_on(
+    path: Option<&std::path::Path>,
+    edges: super::Edges,
+    state: &Arc<ProviderState>,
+    clock: &WorthQueryAdmissionClock,
+) -> Home<SpatialProgram> {
     let runtime = SpatialRuntime::builder()
         .survey(Surveyor)
         .edge_boxes(provider(state))
         .build()
         .expect("every handler and provider is supplied");
     let build = ApplicationBuildIdentity::parse("5b0c5d0c-5d0c-4d0c-8d0c-5d0c5d0c5d2b").unwrap();
-    Home::open_memory(
-        WorthQueryHomeConfig::new(build, (runtime,))
-            .with_clock(clock.clone())
-            .with_initial_state(move |_, graph, installed| seed(graph, installed, &edges)),
-    )
+    let config = WorthQueryHomeConfig::new(build, (runtime,))
+        .with_clock(clock.clone())
+        .with_initial_state(move |_, graph, installed| seed(graph, installed, &edges));
+    match path {
+        Some(path) => Home::open_directory(path, config),
+        None => Home::open_memory(config),
+    }
     .unwrap_or_else(|denial| panic!("spatial Home opens: {denial}"))
 }

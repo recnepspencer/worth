@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_foundational::facade::AspectValue;
 use worth_merge_algebra::reconciler::FieldOutcome;
+use worth_merge_algebra::structural_merge::{compute_merge_footprint_delta, FootprintDelta};
 use worth_relational::facade::identity::EntityId;
 
 use super::change::{WorthQueryRecordChange, WorthQuerySemanticChange};
@@ -218,12 +219,10 @@ impl EntityDraft<'_, '_, '_> {
             let chosen = self.basis.resolutions.field(target.id, column.locator());
             let merged = match (merged, chosen) {
                 (Err(_), Some(WorthQueryResolvedSide::Target)) => Ok(MergedField::Unchanged),
-                (Err(_), Some(WorthQueryResolvedSide::Source)) => {
-                    match source.fields.get(&field) == target.fields.get(&field) {
-                        true => Ok(MergedField::Unchanged),
-                        false => Ok(MergedField::Set(source.fields.get(&field).cloned())),
-                    }
-                }
+                (Err(_), Some(WorthQueryResolvedSide::Source)) => Ok(take_field(
+                    target.fields.get(&field),
+                    source.fields.get(&field),
+                )),
                 (merged, _) => merged,
             };
             let after = match merged {
@@ -266,10 +265,10 @@ impl EntityDraft<'_, '_, '_> {
         let policy = self.basis.policies.column(target.kind, field);
         match outcome {
             FieldOutcome::Target => Ok(MergedField::Unchanged),
-            FieldOutcome::Source if source.fields.get(field) == target.fields.get(field) => {
-                Ok(MergedField::Unchanged)
-            }
-            FieldOutcome::Source => Ok(MergedField::Set(source.fields.get(field).cloned())),
+            FieldOutcome::Source => Ok(take_field(
+                target.fields.get(field),
+                source.fields.get(field),
+            )),
             FieldOutcome::Count(merged) if count(target.fields.get(field))? == merged => {
                 Ok(MergedField::Unchanged)
             }
@@ -299,4 +298,12 @@ impl EntityDraft<'_, '_, '_> {
 enum MergedField {
     Unchanged,
     Set(Option<AspectValue>),
+}
+
+fn take_field(before: Option<&AspectValue>, after: Option<&AspectValue>) -> MergedField {
+    match compute_merge_footprint_delta(before.is_some(), after.is_some(), before == after) {
+        FootprintDelta::Unchanged => MergedField::Unchanged,
+        FootprintDelta::Removed => MergedField::Set(None),
+        FootprintDelta::Inserted | FootprintDelta::Replaced => MergedField::Set(after.cloned()),
+    }
 }

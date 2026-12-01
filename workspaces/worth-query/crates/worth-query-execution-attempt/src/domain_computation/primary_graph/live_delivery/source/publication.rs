@@ -5,13 +5,16 @@ use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInt
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
 
 impl WorthQueryLiveDeliverySource {
-    pub fn publish(
+    pub fn enqueue(
         &self,
         mut reservation: WorthQueryLivePublicationReservation,
         publication: WorthQueryCommittedProductPublication,
         emissions: WorthQueryAdmittedApplicationEmissionBatch,
         predicate: Option<crate::domain_computation::primary_graph::application_query::derived_view::PreparedPredicatePublication>,
-    ) -> usize {
+    ) -> (
+        usize,
+        worth_runtime_bridge::facade::BridgeLivePublicationWakes,
+    ) {
         let emitted = emissions.len();
         let (emissions, emission_memory) = emissions.into_live_emissions();
         use crate::domain_computation::primary_graph::application_query::derived_view::PreparedPredicatePublication;
@@ -26,7 +29,7 @@ impl WorthQueryLiveDeliverySource {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.published_commit_count = state.published_commit_count.saturating_add(1);
         if !reservation.active {
-            return emitted;
+            return (emitted, Default::default());
         }
         assert!(reservation.key.admits(&publication));
         let closed = state.closed;
@@ -70,7 +73,7 @@ impl WorthQueryLiveDeliverySource {
                 .then(|| state.remove_partition(&reservation.key));
             drop(state);
             drop(retired);
-            return emitted;
+            return (emitted, Default::default());
         }
         let basis = publication
             .original_movement()
@@ -98,7 +101,6 @@ impl WorthQueryLiveDeliverySource {
             .unwrap_or_else(|_| panic!("reserved live batch initializes once"));
         let dispatch = partition.windows.dispatch();
         drop(state);
-        dispatch.publish(slot, basis);
-        emitted
+        (emitted, dispatch.enqueue(slot, basis))
     }
 }

@@ -1,5 +1,6 @@
 use super::WorthQueryPrimaryGraphProvider;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryAdmittedApplicationEmissionBatch;
+use worth_runtime_bridge::facade::BridgeLivePublicationWakes;
 
 impl WorthQueryPrimaryGraphProvider {
     pub fn set_application_commit_causality_limits(&self, batch_capacity: usize) {
@@ -31,8 +32,25 @@ impl WorthQueryPrimaryGraphProvider {
         emissions: WorthQueryAdmittedApplicationEmissionBatch,
         predicate: Option<crate::domain_computation::primary_graph::application_query::derived_view::PreparedPredicatePublication>,
     ) -> usize {
+        let (emitted, wakes) = self.enqueue_application_commit_causality(
+            reservation,
+            publication,
+            emissions,
+            predicate,
+        );
+        wakes.wake();
+        emitted
+    }
+
+    pub fn enqueue_application_commit_causality(
+        &self,
+        reservation: crate::domain_computation::primary_graph::live_delivery::WorthQueryLivePublicationReservation,
+        publication: crate::domain_computation::primary_graph::WorthQueryCommittedProductPublication,
+        emissions: WorthQueryAdmittedApplicationEmissionBatch,
+        predicate: Option<crate::domain_computation::primary_graph::application_query::derived_view::PreparedPredicatePublication>,
+    ) -> (usize, BridgeLivePublicationWakes) {
         self.live_delivery
-            .publish(reservation, publication, emissions, predicate)
+            .enqueue(reservation, publication, emissions, predicate)
     }
 
     pub fn committed_application_emissions(

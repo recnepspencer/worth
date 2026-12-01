@@ -1,6 +1,7 @@
 import SemanticGit.AsOfPrefixClosed
 import SemanticGit.CommitDag
 import SemanticGit.DiffNonInterference
+import SemanticGit.DiffNonInterference.DisclosureWitnesses
 import SemanticGit.ForkIsolation
 import SemanticGit.MergeAlgebra.CounterLedger
 import SemanticGit.MergeAlgebra.DirectedPatch
@@ -14,3 +15,4 @@ import SemanticGit.RebacMergeSoundness
 import SemanticGit.ReceiptParents
 import SemanticGit.WorkflowMerge
 import SemanticGit.NamingMerge
+import SemanticGit.StructuralFootprintSoundness

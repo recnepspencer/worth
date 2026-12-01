@@ -5,6 +5,7 @@ mod edge_boxes;
 mod exact;
 mod fold_court;
 mod maintenance_court;
+mod merge_court;
 mod program;
 mod provider_court;
 mod schema;

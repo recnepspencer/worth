@@ -231,7 +231,7 @@ pub struct EdgeBounds;
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SpatialSchema, context = Studio, namespace = SPATIAL, member,
-    scope = ModelId, managed_index = EdgeBounds, lanes = OneShot,
+    scope = ModelId, managed_index = EdgeBounds, lanes = OneShotAndLive,
     order_by(EdgeView::id(), Ascending), limits = 4096,
 )]
 pub struct FindBounds {

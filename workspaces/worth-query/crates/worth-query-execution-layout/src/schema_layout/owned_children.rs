@@ -124,6 +124,13 @@ impl WorthQueryPrimaryGraphLayout {
         self.owned_children.get(relation)
     }
 
+    /// Whether this physical relation kind carries the installed ownership law.
+    pub fn is_owned_relation_kind(&self, kind: KindId) -> bool {
+        self.owned_children
+            .values()
+            .any(|owned| owned.relation_kind == kind)
+    }
+
     pub fn owned_children_index_ids(&self) -> impl Iterator<Item = DerivedIndexId> + '_ {
         self.owned_children.values().map(|owned| owned.index_id)
     }

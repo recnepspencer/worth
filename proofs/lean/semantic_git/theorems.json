@@ -4,6 +4,10 @@
   ],
   "allowed_axioms": [],
   "theorems": [
+    {"name": "SemanticGit.StructuralFootprintSoundness.StructuralOwnershipPreserved", "type": "∀ (childKept parentKept : Bool), SemanticGit.StructuralFootprintSoundness.keepOwnership childKept parentKept = true ↔ childKept = true ∧ parentKept = true"},
+    {"name": "SemanticGit.StructuralFootprintSoundness.FootprintInvalidationExact", "type": "∀ {Value : Type} [DecidableEq Value] (before after : Option Value), SemanticGit.StructuralFootprintSoundness.cellDelta before after = SemanticGit.StructuralFootprintSoundness.Delta.unchanged ↔ before = after"},
+    {"name": "SemanticGit.StructuralFootprintSoundness.MergedStructuralTreeAcyclicAndOwned", "type": "∀ (live : Nat → Bool) (child : Nat → Prop) (owner : Nat → Nat → Prop) (rank : Nat → Nat), (∀ a b, owner a b → SemanticGit.StructuralFootprintSoundness.keepOwnership (live a) (live b) = true) → (∀ a, child a → live a = true → ∃ b, owner a b) → (∀ a b c, owner a b → owner a c → b = c) → (∀ a b, owner a b → rank b < rank a) → (∀ a b, owner a b → live a = true ∧ live b = true) ∧ (∀ a, child a → live a = true → ∃ b, owner a b ∧ live b = true ∧ ∀ c, owner a c → b = c) ∧ (∀ a, ¬ SemanticGit.StructuralFootprintSoundness.OwnershipPath owner a a)"},
+    {"name": "SemanticGit.StructuralFootprintSoundness.IncrementalFootprintMatchesFullScan", "type": "∀ {Value : Type} [DecidableEq Value] (cells : List (Option Value × Option Value)), cells.map (fun (before, after) => SemanticGit.StructuralFootprintSoundness.applyDelta (SemanticGit.StructuralFootprintSoundness.cellDelta before after) before after) = cells.map Prod.snd"},
     {
       "name": "SemanticGit.RebacMergeSoundness.EmergencyElevationNeverPersists",
       "type": "∀ (target incoming : List (SemanticGit.RebacMergeSoundness.RecordEvidence × SemanticGit.RebacMergeSoundness.RecordEvidence)) (edge : SemanticGit.RebacMergeSoundness.RecordEvidence × SemanticGit.RebacMergeSoundness.RecordEvidence), edge ∈ incoming → SemanticGit.RebacMergeSoundness.edgeCarriesElevation edge = true → SemanticGit.RebacMergeSoundness.transfer target incoming = target"

@@ -1,6 +1,7 @@
 //! The relations of one merge, once its entities are decided.
 use std::collections::BTreeMap;
 
+use worth_merge_algebra::structural_merge::preserve_parent_child_ownership;
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::lineage::LineageRecordTarget;
 
@@ -191,8 +192,12 @@ impl RelationDraft<'_, '_> {
 
     /// A relation that stays needs the records it joins to stay.
     fn keep(&mut self, held: &RelationState) -> Result<(), Denial> {
-        let retired = |id: &EntityId| self.fates.get(id) == Some(&Fate::Deleted);
-        if retired(&held.from) || retired(&held.to) {
+        let kept = |id: &EntityId| match self.fates.get(id) {
+            Some(Fate::Deleted) => false,
+            Some(Fate::Restored) => !self.basis.layout.is_owned_relation_kind(held.kind),
+            _ => true,
+        };
+        if !preserve_parent_child_ownership(kept(&held.from), kept(&held.to)) {
             self.report(held, Kind::EndpointRetired, false, None)?;
         }
         Ok(())

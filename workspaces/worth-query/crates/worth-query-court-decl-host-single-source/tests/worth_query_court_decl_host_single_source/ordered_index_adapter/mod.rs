@@ -8,6 +8,7 @@ mod focus_interval;
 mod fold_court;
 mod footprint_court;
 mod harness;
+mod merge_court;
 mod operations;
 mod queries;
 mod schema;
@@ -150,6 +151,7 @@ impl WorthQueryApplicationContribution<DaymarkSchema> for Contribution {
             ))
             .with_predicate_routing()
             .with_fold()
+            .require_verified_footprint()
             .install()?;
         fold_court::install_rule(setup, configuration.fold_records)?;
         setup.handler::<CreateTaskBinding, _>(CreateTaskHandler)?;

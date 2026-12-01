@@ -1,5 +1,6 @@
 //! One branch operation under its principal, and the decisions it makes.
 
+use std::cell::RefCell;
 use worth_execution::{ExecutionAllocationPolicy, ExecutionRequest};
 use worth_foundational::Sha256Digest;
 use worth_proof::{
@@ -15,6 +16,7 @@ use worth_query_execution::facade::{
     primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
     product::WorthQueryProductBranch,
 };
+use worth_runtime_bridge::facade::BridgeLivePublicationWakes;
 use worth_runtime_world::facade::{ProductBranchObservation, RuntimeWorldBranchPort};
 
 use super::reach::MergeAuthority;
@@ -30,6 +32,7 @@ pub(super) struct BranchOperation<'a, 'home, P: InstallableProgram> {
     pub(super) execution: &'a ExecutionRequest<'a, 'a>,
     scope: &'a worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
     authorization: BranchAuthorization<P::Schema>,
+    publication_wakes: &'a RefCell<BridgeLivePublicationWakes>,
 }
 
 /// Run `body` as the session's principal, refusing before it an expired
@@ -55,7 +58,8 @@ pub(super) fn operate<P: InstallableProgram, T>(
     if session.home.environments().governs(graph, session.branch()) {
         return Err(BranchDenial::ForkConfined);
     }
-    graph.with_funded_application_completion(
+    let publication_wakes = RefCell::default();
+    let result = graph.with_funded_application_completion(
         &scope,
         ExecutionAllocationPolicy::Execution(&lease),
         |phase| {
@@ -67,12 +71,23 @@ pub(super) fn operate<P: InstallableProgram, T>(
                 execution: &execution,
                 scope: &scope,
                 authorization,
+                publication_wakes: &publication_wakes,
             })
         },
-    )?
+    );
+    publication_wakes.into_inner().wake();
+    result?
 }
 
 impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
+    pub(super) fn after_settlement<T>(
+        &self,
+        (outcome, wakes): (T, BridgeLivePublicationWakes),
+    ) -> T {
+        self.publication_wakes.borrow_mut().extend(wakes);
+        outcome
+    }
+
     /// Abilities are asked of the serving branch. A principal who may write to
     /// some other branch could grant itself anything there.
     pub(super) fn require(&self, ability: BranchAbility) -> Result<(), BranchDenial> {
