@@ -185,13 +185,18 @@ fn frame(
         )
         .map_err(Denial::Native)?;
     let size = super::manifest::HEADER_BYTES
-        .checked_add(native.bytes().len())
+        .checked_add(native.admission_section_len())
         .and_then(|size| size.checked_add(world.bytes().len()))
         .and_then(|size| size.checked_add(signal.as_bytes().len()))
         .filter(|size| *size <= 1 << 30)
         .ok_or(Denial::SizeLimit)?;
     let payload = crate::frame_encoding::encode(size, execution, |bytes| {
-        super::manifest::emit(native.bytes(), world.bytes(), signal.as_bytes(), bytes)
+        super::manifest::emit(
+            &native.admission_section(),
+            world.bytes(),
+            signal.as_bytes(),
+            bytes,
+        )
     })
     .map_err(Denial::Execution)?;
     let identity = publication_identity(&payload.bytes, generation, execution)?;

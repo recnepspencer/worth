@@ -26,12 +26,42 @@ pub(super) struct DecodedHomeAdmission {
     pub(super) companion: Range<usize>,
 }
 
+/// The Home admission section without one contiguous copy of its history.
+/// Only the fixed header and the World companion are owned here; the Native
+/// Complete source stays with its capture and the sealed image with this
+/// value, and `parts` lays all four out in protocol order for the one frame
+/// copy the Home manifest makes.
+pub(super) struct HomeAdmissionSection {
+    header: Vec<u8>,
+    image: Image,
+    companion: Vec<u8>,
+    _memory: Option<ExecutionMemoryReservation>,
+}
+
+impl HomeAdmissionSection {
+    pub(super) fn header(&self) -> &[u8] {
+        &self.header
+    }
+    /// `source` must be the capture this section was encoded from.
+    pub(super) fn parts<'a>(
+        &'a self,
+        source: &'a RelationalCompleteSourceArtifact,
+    ) -> [&'a [u8]; 4] {
+        [
+            &self.header,
+            source.as_bytes(),
+            self.image.as_bytes(),
+            &self.companion,
+        ]
+    }
+}
+
 pub(super) fn encode(
     source: &RelationalCompleteSourceArtifact,
-    image: &Image,
+    image: Image,
     companion: &[u8],
     request: &ExecutionRequest<'_, '_>,
-) -> Result<(Vec<u8>, Option<ExecutionMemoryReservation>), Capture> {
+) -> Result<HomeAdmissionSection, Capture> {
     let scope = image.cut().scope();
     let CheckpointAdmissionScope::Home {
         home,
@@ -50,44 +80,52 @@ pub(super) fn encode(
     if children.iter().any(|bytes| bytes.is_empty()) {
         return Err(Capture::AdmissionImage(Refusal::MissingArtifact));
     }
-    let size = children
+    children
         .iter()
         .try_fold(HEADER, |size, child| size.checked_add(child.len()))
         .filter(|size| *size <= 1 << 30)
         .ok_or(Capture::SizeLimit)?;
+    let owned = HEADER
+        .checked_add(companion.len())
+        .ok_or(Capture::SizeLimit)?;
     let memory = request
-        .reserve_retained_memory(size as u64)
+        .reserve_retained_memory(owned as u64)
         .map_err(Capture::Execution)?;
-    let mut bytes = Vec::with_capacity(size);
-    bytes.extend_from_slice(MAGIC);
-    bytes.extend_from_slice(&VERSION.get().to_le_bytes());
+    let mut header = Vec::with_capacity(HEADER);
+    header.extend_from_slice(MAGIC);
+    header.extend_from_slice(&VERSION.get().to_le_bytes());
     for value in [
         source.covered().0,
         source.covered_transitions().0,
         source.initial_coordinate().0,
     ] {
-        bytes.extend_from_slice(&value.to_le_bytes());
+        header.extend_from_slice(&value.to_le_bytes());
     }
-    bytes.extend_from_slice(native_origin);
-    bytes.extend_from_slice(&home.bytes());
+    header.extend_from_slice(native_origin);
+    header.extend_from_slice(&home.bytes());
     for value in world_through {
-        bytes.extend_from_slice(&value.to_le_bytes());
+        header.extend_from_slice(&value.to_le_bytes());
     }
-    bytes.extend_from_slice(image.cut().checkpoint_digest());
-    bytes.extend_from_slice(world_image_digest);
+    header.extend_from_slice(image.cut().checkpoint_digest());
+    header.extend_from_slice(world_image_digest);
     for child in children {
-        bytes.extend_from_slice(&(child.len() as u64).to_le_bytes());
-    }
-    for child in children {
-        bytes.extend_from_slice(&digest(child, request).map_err(Capture::AdmissionImage)?);
+        header.extend_from_slice(&(child.len() as u64).to_le_bytes());
     }
     for child in children {
-        for chunk in child.chunks(64 << 10) {
-            charge(chunk.len(), request).map_err(Capture::AdmissionImage)?;
-            bytes.extend_from_slice(chunk);
-        }
+        header.extend_from_slice(&digest(child, request).map_err(Capture::AdmissionImage)?);
     }
-    Ok((bytes, memory))
+    debug_assert_eq!(header.len(), HEADER);
+    let mut owned_companion = Vec::with_capacity(companion.len());
+    for chunk in companion.chunks(64 << 10) {
+        charge(chunk.len(), request).map_err(Capture::AdmissionImage)?;
+        owned_companion.extend_from_slice(chunk);
+    }
+    Ok(HomeAdmissionSection {
+        header,
+        image,
+        companion: owned_companion,
+        _memory: memory,
+    })
 }
 
 pub(super) fn decode(

@@ -8,9 +8,9 @@ mod profile;
 mod recovered_serving;
 mod recovery_refusal;
 
-pub(crate) use profile::placement;
 #[cfg(feature = "certification-test-authority")]
 pub use profile::ApplicationHomeCertificationProfile;
+pub(crate) use profile::{placement, WAL_SEGMENT_BYTES};
 
 use std::path::Path;
 
@@ -154,6 +154,7 @@ fn initialize_owned(
         profile::access(),
         durability,
     )
+    .with_residency_policy(profile::residency())
     .with_journal_registry(crate::registry::registry());
     match media.initialize_record_store(request).into_raw() {
         TransitionOutcome::Success(serving) => Ok(serving),

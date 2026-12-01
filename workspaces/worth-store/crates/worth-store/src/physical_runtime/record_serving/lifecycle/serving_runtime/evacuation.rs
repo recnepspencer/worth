@@ -84,9 +84,12 @@ impl ServingPhysicalRuntime {
             moved_extents: 0,
             end: PhysicalArenaEvacuationPassEnd::Idle,
         };
-        let stepped = request
-            .run_native_with_checkpoint(|context| {
-                let interruption = context.retain_interruption_view(None).ok().map(Arc::new);
+        let stepped = super::request_lease::with_request_lease(request, |lease| {
+            request.run_native_with_checkpoint(|context| {
+                let interruption = context
+                    .retain_interruption_view(lease)
+                    .ok()
+                    .map(std::sync::Arc::new);
                 let mut admit = || {
                     if context.has_accounting() {
                         context.checkpoint(1)
@@ -103,7 +106,9 @@ impl ServingPhysicalRuntime {
                     interruption.as_ref(),
                 )
             })
-            .map_err(|stop| (pass, stop))?;
+        })
+        .and_then(|stepped| stepped)
+        .map_err(|stop| (pass, stop))?;
         stepped.0.map_err(|stop| (pass, stop))?;
         Ok(pass)
     }

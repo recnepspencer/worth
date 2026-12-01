@@ -76,6 +76,13 @@ impl PreparedPhysicalDataFrame {
 }
 
 impl PreparedFrameDataPlan {
+    pub(in crate::physical_runtime) fn frame_count_and_bytes(&self) -> (u64, u64) {
+        let bytes = self.frames.iter().fold(0u64, |acc, frame| {
+            acc.saturating_add(frame.bytes.len() as u64)
+        });
+        (self.frames.len() as u64, bytes)
+    }
+
     pub(in crate::physical_runtime) fn new(
         frames: Vec<PreparedPhysicalDataFrame>,
         record_count: u32,

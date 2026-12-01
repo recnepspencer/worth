@@ -4,6 +4,7 @@ use std::num::NonZeroU64;
 pub struct ApplicationHomeCheckpointLimits {
     entries: NonZeroU64,
     payload_bytes: NonZeroU64,
+    wal_bytes: NonZeroU64,
     maintenance_work: NonZeroU64,
     maintenance_memory_bytes: NonZeroU64,
 }
@@ -19,6 +20,8 @@ impl ApplicationHomeCheckpointLimits {
         Self {
             entries,
             payload_bytes,
+            wal_bytes: NonZeroU64::new(crate::open::physical_admission::WAL_SEGMENT_BYTES)
+                .expect("nonzero WAL segment"),
             maintenance_work: NonZeroU64::new(1 << 30).expect("finite maintenance work default"),
             maintenance_memory_bytes: NonZeroU64::new(256 << 20)
                 .expect("finite maintenance memory default"),
@@ -36,6 +39,17 @@ impl ApplicationHomeCheckpointLimits {
         self.maintenance_work = work;
         self.maintenance_memory_bytes = memory_bytes;
         self
+    }
+    /// Physical WAL bytes written since the last completed checkpoint that make
+    /// the next one due. Journal payload undercounts the WAL a commit writes, so
+    /// this bounds the WAL tail directly; the default is one Home WAL segment,
+    /// after which a checkpoint lets the closed segment be reclaimed.
+    pub const fn with_wal_bytes(mut self, wal_bytes: NonZeroU64) -> Self {
+        self.wal_bytes = wal_bytes;
+        self
+    }
+    pub const fn wal_bytes(self) -> NonZeroU64 {
+        self.wal_bytes
     }
     pub const fn maintenance_work(self) -> NonZeroU64 {
         self.maintenance_work

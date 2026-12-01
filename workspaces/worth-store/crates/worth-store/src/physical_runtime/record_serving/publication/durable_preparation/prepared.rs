@@ -254,25 +254,29 @@ impl PreparedPhysicalMutation {
     pub(in crate::physical_runtime) const fn inline_only(&self) -> bool {
         self.inline_only
     }
-
     pub(in crate::physical_runtime) const fn reuse_declaration_basis(
         &self,
     ) -> Option<PreparedReuseDeclarationBasis> {
         self.reuse_declaration_basis
     }
-
     pub(in crate::physical_runtime) const fn manifest_capacity_transition(
         &self,
     ) -> super::PhysicalManifestCapacityTransition {
         self.manifest_capacity_transition
     }
-
     pub fn durability_policy_basis(&self) -> PhysicalWorkSemanticBasis {
         self.durability_policy_basis.clone()
     }
-
     pub const fn resources(&self) -> PhysicalMutationResourceShape {
         self.resources
+    }
+    pub(in crate::physical_runtime) fn planned_frame_count_and_bytes(&self) -> Option<(u64, u64)> {
+        match self.data.as_ref() {
+            PreparedPhysicalMutationData::Planned { data, .. } => {
+                Some(data.frame_count_and_bytes())
+            }
+            PreparedPhysicalMutationData::Unplanned { .. } => None,
+        }
     }
 
     pub const fn disposition(&self) -> PhysicalMutationAdmissionDisposition {

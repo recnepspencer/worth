@@ -79,12 +79,12 @@ impl RecordPublicationDirector {
                 PhysicalMutationProvenNoEffectCause::SourceChanged,
             ));
         }
-        let wal_first = match self.wal_first_admission(&prepared) {
+        let mut wal_first = match self.wal_first_admission(&prepared) {
             Ok(wal_first) => wal_first,
             Err(cause) => return Err(self.pre_effect_terminal(prepared, attempt, cause)),
         };
         let mut growth = RewriteGrowthGuard::new(&self.root_owner, attempt.identity());
-        let appended = match self.append_managed_wal(prepared, attempt) {
+        let appended = match self.append_managed_wal(prepared, attempt, &mut wal_first) {
             Ok(appended) => appended,
             Err(terminal) => return Err(keep_unresolved(growth, pending, terminal, copy.as_ref())),
         };

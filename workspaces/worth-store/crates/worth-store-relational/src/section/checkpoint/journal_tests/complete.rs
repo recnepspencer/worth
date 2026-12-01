@@ -95,7 +95,11 @@ fn genuine_complete_section_retains_capture_and_resumes_same_selection_ack() {
         prepare_home_section(&section.complete_checkpoint_preparation(), execution).unwrap();
     assert_eq!(prepared.covered().0, 1);
     let native_magic = b"WORTH-REL-CHK27\n";
-    assert!(prepared.bytes().windows(native_magic.len()).any(|bytes| bytes == native_magic));
+    let admission = prepared.admission_section().concat();
+    assert_eq!(admission.len(), prepared.admission_section_len());
+    assert!(admission
+        .windows(native_magic.len())
+        .any(|bytes| bytes == native_magic));
     prepared.validate_publication().unwrap();
     let unknown = execution
         .run_native_with_checkpoint(|context| prepared.acknowledge_selected(execution, context))
@@ -120,7 +124,7 @@ fn genuine_complete_section_retains_capture_and_resumes_same_selection_ack() {
             AnchoredRecordPublication::new(
                 AnchoredRecordName::new("home.checkpoint").unwrap(),
                 0,
-                prepared.bytes().to_vec(),
+                admission.clone(),
                 worth_store_testkit_store::fixture::placement(),
                 PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
             )

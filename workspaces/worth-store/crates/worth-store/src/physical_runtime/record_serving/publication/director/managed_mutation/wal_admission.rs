@@ -15,6 +15,7 @@ impl RecordPublicationDirector {
         &self,
         prepared: PreparedPhysicalMutation,
         attempt: &PhysicalMutationAttempt,
+        wal_first: &mut bool,
     ) -> Result<SealedPhysicalDurabilityGroupMembers, PhysicalMutationTerminalFact> {
         let effect_cutover = attempt.effect_cutover();
         if let Some(cause) = self.pre_seal_denial(attempt) {
@@ -45,6 +46,12 @@ impl RecordPublicationDirector {
                 ));
             }
         };
+        if *wal_first {
+            match self.wal_first_planned_admission(planned.first()) {
+                Ok(keep) => *wal_first = keep,
+                Err(cause) => return Err(self.pre_effect_terminal(one(planned), attempt, cause)),
+            }
+        }
         self.mutations.reach_checkpoint(
             crate::physical_runtime::durability::PhysicalMutationCheckpoint::BeforeWalAppend,
         );

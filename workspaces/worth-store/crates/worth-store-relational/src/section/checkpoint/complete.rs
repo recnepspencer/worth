@@ -13,6 +13,7 @@ use worth_store::physical_runtime::{AnchoredRecordMember, AnchoredRecordMemberLo
 pub struct PreparedCompleteRelationalSection {
     pub(super) complete: CompleteRelationalNativeCheckpoint,
     pub(super) publication: SectionPublication,
+    pub(super) section: super::super::admission_section::HomeAdmissionSection,
 }
 
 /// Preparation access to the original Section; idle clones retain no service,
@@ -75,8 +76,15 @@ impl PreparedCompleteRelationalSection {
         self.publication
             .validate_publication(self.complete.checkpoint())
     }
-    pub fn bytes(&self) -> &[u8] {
-        self.publication.bytes()
+    /// The Home admission section in protocol order: its fixed header, the
+    /// Native Complete source, the sealed image and the World companion. The
+    /// Home frame copies these once; no contiguous section is ever built.
+    pub fn admission_section(&self) -> [&[u8]; 4] {
+        self.section.parts(self.complete.source_artifact())
+    }
+    /// Bytes of the Home admission section.
+    pub fn admission_section_len(&self) -> usize {
+        self.admission_section().iter().map(|part| part.len()).sum()
     }
     pub fn covered(&self) -> worth_relational::facade::publication::PatchStreamPosition {
         self.complete
