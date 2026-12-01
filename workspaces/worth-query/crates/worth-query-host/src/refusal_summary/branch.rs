@@ -212,6 +212,7 @@ impl WorthQueryUserFacingRefusal for MergeDenial {
                 "This branch is protected against that change.",
             ),
             Self::Read(_) | Self::RecordUnreadable => Summary::of(Unavailable),
+            Self::Content(cause) => super::stops::content(cause),
             Self::NotAdmissible => say(
                 Validation,
                 "The merged data would break one of the app's rules.",

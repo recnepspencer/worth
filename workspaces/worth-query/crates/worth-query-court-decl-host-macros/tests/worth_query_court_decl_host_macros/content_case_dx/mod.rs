@@ -3,6 +3,7 @@
 //! view, and published by the same commit in Memory and Directory Homes.
 mod authority_court;
 mod created_content_court;
+mod merge_content_court;
 mod program;
 mod read_content_court;
 mod read_only_content_court;

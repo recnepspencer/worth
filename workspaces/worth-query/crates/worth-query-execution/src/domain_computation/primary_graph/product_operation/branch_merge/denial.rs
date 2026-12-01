@@ -131,6 +131,7 @@ pub enum WorthQueryBranchMergeDenial {
     Protected(worth_runtime_world::facade::BranchProtectionDenial),
     /// A record the merge reads could not be read.
     Read(RelationalExecutionDenialCause),
+    Content(worth_relational::facade::content::RelationalContentDenial),
     RecordUnreadable,
     /// The installed schema cannot hold the merged records.
     NotAdmissible,
@@ -280,6 +281,7 @@ worth_query_admission::query_denial_report!(
         Self::Moved => (code "query.execution.branch_merge.moved", Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
         Self::Protected(cause) => (from cause),
         Self::Read(_) => (code "query.execution.branch_merge.read_unavailable", Unavailable),
+        Self::Content(cause) => (from cause),
         Self::RecordUnreadable => (code "query.execution.branch_merge.record_unreadable", Unavailable),
         Self::ManagedPublicationUnavailable(_) => (code "query.execution.branch_merge.managed_publication_unavailable", Unavailable, Disposition::Retry(RetryHint::AfterBackoff)),
         Self::NotAdmissible => (code "query.execution.branch_merge.not_admissible", InvalidInput),

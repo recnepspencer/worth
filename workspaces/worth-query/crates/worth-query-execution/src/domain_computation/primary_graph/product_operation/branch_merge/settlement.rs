@@ -14,8 +14,8 @@ use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
 use worth_relational::facade::mvcc::{RelationalTransactionIntent, ValidatedRelationalProposal};
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::transactions::{
-    CommitExecutionDenialKind, ConflictClass, InvariantViolationFields, TransactionCommitError,
-    WorkerIntentBatch,
+    CommitExecutionDenialKind, ConflictClass, CreateIntent, EntityMutationIntent,
+    InvariantViolationFields, MutationIntent, TransactionCommitError, WorkerIntentBatch,
 };
 use worth_runtime_bridge::facade::BridgeLivePublicationWakes;
 use worth_runtime_world::facade::WorldOpenAttemptRefusal;
@@ -90,7 +90,10 @@ impl PreparedMerge {
 pub(super) fn judge(
     runtime: &RelationalRuntime,
     execution: &ExecutionRequest<'_, '_>,
-    target: &AdmittedRelationalBranchBasis,
+    (target, source): (
+        &AdmittedRelationalBranchBasis,
+        &AdmittedRelationalBranchBasis,
+    ),
     batch: Option<WorkerIntentBatch>,
     naming: Option<worth_relational::facade::lineage::CommitNamingPlan>,
     factory: Option<&dyn PredicatePreparationFactoryPort>,
@@ -99,6 +102,9 @@ pub(super) fn judge(
         .begin_branch_transaction(target, RelationalTransactionIntent::carrying_identities())
         .map_err(|_| Denial::Moved)?;
     if let Some(batch) = batch {
+        transaction
+            .carry_referenced_content(execution, source, content_references(&batch))
+            .map_err(Denial::Content)?;
         transaction
             .push_batch(batch, execution.allocation_policy())
             .map_err(|_| Denial::NotAdmissible)?;
@@ -118,6 +124,27 @@ pub(super) fn judge(
         Ok(proposal) => Ok(JudgedMerge::Admitted(proposal)),
         Err(error) => refusal(error).map(JudgedMerge::Violates),
     }
+}
+
+fn content_references(
+    batch: &WorkerIntentBatch,
+) -> impl Iterator<Item = worth_foundational::facade::ContentRefId> + '_ {
+    batch
+        .intents
+        .iter()
+        .filter_map(|intent| match intent {
+            MutationIntent::Create(CreateIntent::Entity(spec)) => Some(&spec.fields),
+            MutationIntent::Create(CreateIntent::Relation(spec)) => Some(&spec.fields),
+            MutationIntent::Entity(EntityMutationIntent::UpdateFields(update)) => {
+                Some(&update.fields.field_sets)
+            }
+            _ => None,
+        })
+        .flat_map(|patch| patch.iter())
+        .filter_map(|(_, value)| match value {
+            worth_foundational::facade::AspectValue::ContentRef(identity) => Some(*identity),
+            _ => None,
+        })
 }
 
 fn refusal(error: TransactionCommitError) -> Result<WorthQueryMergeConflict, Denial> {
