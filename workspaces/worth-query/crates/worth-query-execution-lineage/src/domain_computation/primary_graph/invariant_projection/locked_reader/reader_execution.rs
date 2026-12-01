@@ -40,6 +40,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
                     observation: basis.observation(),
                     entity_resolution: &self.entity_resolution,
                     authority_identity: self.authority_identity,
+                    runtime_authority: self.runtime_authority,
                     binding_identity: &self.binding_identity,
                     program_activation: self.program_activation.as_ref(),
                     work: WorthQueryInvariantProjectionWork::default(),

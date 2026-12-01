@@ -32,6 +32,86 @@
 //! }
 //! ```
 //!
+//! An operation's decision fragment issues a writable target.
+//!
+//! ```no_run
+//! use worth_query_host::facade::{
+//!     declaration::application_schema::{fragment::*, ValueDecodeAdmission},
+//!     domain::ApplicationSchema,
+//!     primary_graph::{FragmentDenial, ObservedEntity,
+//!         WorthQueryApplicationOperationInvariantProjectionReader},
+//! };
+//! struct Bindings;
+//! impl BindingSet for Bindings {
+//!     type Work<'a> = ValueDecodeAdmission<'a>;
+//!     fn with_admission<T>(
+//!         work: &mut Self::Work<'_>,
+//!         run: impl FnOnce(&mut ValueDecodeAdmission<'_>) -> T,
+//!     ) -> T {
+//!         run(work)
+//!     }
+//! }
+//! struct Sketch;
+//! impl Entity for Sketch {
+//!     const NAME: &'static str = "sketch";
+//!     type Aspects = ();
+//!     type Relations = ();
+//! }
+//! struct Drawings;
+//! impl Fragment for Drawings {
+//!     const NAME: &'static str = "drawings";
+//!     type Bindings = Bindings;
+//!     type Members = (Sketch,);
+//! }
+//! fn target<S: ApplicationSchema, O>(
+//!     reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, S, O>,
+//!     sketch: &ObservedEntity<Sketch>,
+//! ) -> Result<(), FragmentDenial> {
+//!     reader.fragment(Drawings)?.target(sketch)?;
+//!     Ok(())
+//! }
+//! ```
+//!
+//! A projection's fragment does not.
+//!
+//! ```compile_fail,E0599
+//! use worth_query_host::facade::{
+//!     declaration::application_schema::{fragment::*, ValueDecodeAdmission},
+//!     domain::ApplicationSchema,
+//!     primary_graph::{FragmentDenial, ObservedEntity,
+//!         WorthQueryApplicationInvariantProjectionReader},
+//! };
+//! struct Bindings;
+//! impl BindingSet for Bindings {
+//!     type Work<'a> = ValueDecodeAdmission<'a>;
+//!     fn with_admission<T>(
+//!         work: &mut Self::Work<'_>,
+//!         run: impl FnOnce(&mut ValueDecodeAdmission<'_>) -> T,
+//!     ) -> T {
+//!         run(work)
+//!     }
+//! }
+//! struct Sketch;
+//! impl Entity for Sketch {
+//!     const NAME: &'static str = "sketch";
+//!     type Aspects = ();
+//!     type Relations = ();
+//! }
+//! struct Drawings;
+//! impl Fragment for Drawings {
+//!     const NAME: &'static str = "drawings";
+//!     type Bindings = Bindings;
+//!     type Members = (Sketch,);
+//! }
+//! fn target<S: ApplicationSchema>(
+//!     reader: &mut WorthQueryApplicationInvariantProjectionReader<'_, S>,
+//!     sketch: &ObservedEntity<Sketch>,
+//! ) -> Result<(), FragmentDenial> {
+//!     reader.fragment(Drawings)?.target(sketch)?;
+//!     Ok(())
+//! }
+//! ```
+//!
 //! A component-set read must be declared by the same operation as the relation read.
 //!
 //! ```no_run
