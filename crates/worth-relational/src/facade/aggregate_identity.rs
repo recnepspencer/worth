@@ -9,5 +9,5 @@ pub use crate::aggregate_identity::{
     CanonicalGroupMemberIdentity, GROUP_AGGREGATE_IDENTITY_DOMAIN_TAG,
     GROUP_AGGREGATE_TRANSITION_DOMAIN_TAG,
 };
-pub use crate::lineage::groups::{CommittedGroupTransition, GroupStateRead, GroupTransitionKind};
+pub use crate::lineage::groups::{CommittedGroupTransition, GroupTransitionKind};
 pub use worth_foundational::facade::AggregateIdentity;

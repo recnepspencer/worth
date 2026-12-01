@@ -38,6 +38,7 @@ pub enum RelationalPersistentNameReadDenial {
     /// unavailable until it is rebuilt from canonical events.
     IndexUnavailable(PersistentNameIndexDenial),
     GroupStateUnavailable,
+    NamingHistoryUnavailable,
 }
 
 impl RelationalRuntime {

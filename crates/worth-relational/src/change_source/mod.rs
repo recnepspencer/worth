@@ -37,7 +37,6 @@ pub use consistency::{
     RelationalChangeConsistencyWork,
 };
 pub use names_at_observation::RelationalPersistentNameReadDenial;
-pub use naming_commit::{RelationalCommitNaming, RelationalCommitNamingDenial};
 pub use observation_read::RelationalObservationReadDenial;
 pub use receipt::{
     RelationalChangeReceipt, RelationalChangeReceiptDeferred, RelationalChangeReceiptOutcome,
