@@ -26,6 +26,7 @@ use worth_query_host::facade::{
 
 use super::handler::StockEditor;
 use super::invariant::{self, NonNegativeStock};
+use super::occurrence_reading_court::{ItemTitle, ItemTitleRead};
 use super::schema::*;
 
 worth_query_decl::facade::worth_query_authentication_method!(StockMethod);
@@ -130,6 +131,7 @@ impl WorthQueryFeatureDefinition<StockSchema> for StockDefinition {
         setup: &mut WorthQueryApplicationContributionSetup<'_, StockSchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         <Actions as WorthQueryFeatureDefinition<StockSchema>>::configure(runtime, setup)?;
+        setup.reading(ItemTitleRead::reference(), ItemTitle)?;
         invariant::install(setup)
     }
 }
@@ -146,7 +148,7 @@ worth_query_application_program! {
         >,
         contribution: StockContribution {
             identity: "branch-merge.dx.contribution.v1",
-            members: [Records, OwnerBinding, Governance],
+            members: [Records, OwnerBinding, Governance, ItemTitleRead],
         },
         feature_definition: StockDefinition,
     }

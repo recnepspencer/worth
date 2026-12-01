@@ -11,7 +11,7 @@ use std::any::Any;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::{Rc, Weak as LocalWeak};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread::ThreadId;
 
@@ -64,16 +64,43 @@ impl Drop for LocalHoldRegistration {
     }
 }
 
+/// The role of a live fork's runtime share during Home close. Dropping a fork
+/// releases the share while leaving the recorded fork and frontier pin intact.
+pub(super) struct EnvironmentForkCloseLease(Arc<OwnedRuntimeHolds>);
+
+impl EnvironmentForkCloseLease {
+    pub(super) const fn owner(&self) -> &Arc<OwnedRuntimeHolds> {
+        &self.0
+    }
+}
+
+impl Drop for EnvironmentForkCloseLease {
+    fn drop(&mut self) {
+        self.0.environment_forks.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 /// Every owned handle a Home has issued and not seen dropped.
 #[derive(Default)]
 pub(crate) struct OwnedRuntimeHolds {
     holds: Mutex<Vec<HoldEntry>>,
+    environment_forks: AtomicUsize,
 }
 
 impl OwnedRuntimeHolds {
     /// Records a thread-safe `hold` so closing the Home releases it.
     pub(crate) fn register_shared(&self, hold: Weak<dyn OwnedRuntimeHold + Send + Sync>) {
         self.push(HoldEntry::Shared(hold));
+    }
+
+    /// Records the runtime share a fork keeps until its handle is released.
+    pub(super) fn register_environment_fork(self: &Arc<Self>) -> EnvironmentForkCloseLease {
+        self.environment_forks.fetch_add(1, Ordering::Relaxed);
+        EnvironmentForkCloseLease(self.clone())
+    }
+
+    pub(super) fn has_environment_fork(&self) -> bool {
+        self.environment_forks.load(Ordering::Relaxed) != 0
     }
 
     /// Records a hold pinned to the current thread. Keep the returned

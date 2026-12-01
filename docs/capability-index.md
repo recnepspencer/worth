@@ -131,6 +131,10 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
 - A resource created inside a fork has no grant in the live Home, so the fork
   ceiling refuses ability checks scoped to it.
 - A Memory Home's forks last as long as the Home does.
+- A live fork handle holds its Home open. A close refusal reports it as
+  `EnvironmentFork` through `retained_branch_holder()` and returns the Home for
+  retry. Directory preserves a recorded fork when its handle is released.
+  Settle a Memory fork before closing its Home.
 - A promotion is one merge commit of the target whose records are the target's
   own, so discarding the fork afterwards takes nothing the target reads. A key
   promotes only the fork head it was allocated at; recovering an unused key
@@ -149,6 +153,9 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
 - A review is drafted from the heads it pinned. Once either branch moves, its
   packet and approval refuse with `ReviewedTargetMoved` or `SourceMoved`, and the
   merge is proposed and reviewed again.
+- A merge session and its conflict choices apply only in the Home that issued
+  them. Keep the review ID and call `resume_review(..)` after a Directory Home
+  reopens.
 - A merge, a pick and a revert cover the whole product, so each needs the read and
   merge abilities. A diff and a preview need the read ability. A scoped preview says nothing of the program's rules, which are
   judged over the whole.

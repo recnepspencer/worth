@@ -5,6 +5,7 @@
 //! observed. Nothing here survives the home or enters a program revision.
 
 use super::super::invariant_projection::read_basis::footprint::CapturedReadFootprint;
+use super::reading_key::ReadingMemoAddress;
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
@@ -70,8 +71,8 @@ struct Slot {
 #[derive(Default)]
 struct Kept {
     clock: u64,
-    slots: BTreeMap<Arc<[u8]>, Slot>,
-    recency: BTreeMap<u64, Arc<[u8]>>,
+    slots: BTreeMap<Arc<ReadingMemoAddress>, Slot>,
+    recency: BTreeMap<u64, Arc<ReadingMemoAddress>>,
 }
 
 impl Kept {
@@ -80,7 +81,7 @@ impl Kept {
         self.clock
     }
 
-    fn touch(&mut self, key: &[u8]) -> Option<Arc<KeptReading>> {
+    fn touch(&mut self, key: &ReadingMemoAddress) -> Option<Arc<KeptReading>> {
         let used = self.tick();
         let (key, slot) = self.slots.get_key_value(key)?;
         let (key, previous) = (Arc::clone(key), slot.used);
@@ -91,7 +92,7 @@ impl Kept {
         Some(Arc::clone(&slot.kept))
     }
 
-    fn insert(&mut self, key: Arc<[u8]>, kept: Arc<KeptReading>) {
+    fn insert(&mut self, key: Arc<ReadingMemoAddress>, kept: Arc<KeptReading>) {
         let used = self.tick();
         if let Some(previous) = self.slots.insert(Arc::clone(&key), Slot { used, kept }) {
             self.recency.remove(&previous.used);
@@ -130,17 +131,22 @@ impl InstalledReadingMemo {
         self.kept.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The answer kept under exactly these bytes, now the most recently used.
+    /// The answer kept at this occurrence and for this request, now the most recently used.
     ///
     /// Complexity: O(log capacity) comparisons of the full key.
-    pub fn probe(&self, key: &[u8]) -> Option<Arc<KeptReading>> {
+    pub(super) fn probe(&self, key: &ReadingMemoAddress) -> Option<Arc<KeptReading>> {
         self.lock().touch(key)
     }
 
     /// Record that `proved` still holds at `basis`, unless it was replaced.
     ///
     /// Complexity: O(log capacity) comparisons of the full key.
-    pub fn advance(&self, key: &[u8], proved: &Arc<KeptReading>, basis: Option<CommitId>) {
+    pub(super) fn advance(
+        &self,
+        key: &ReadingMemoAddress,
+        proved: &Arc<KeptReading>,
+        basis: Option<CommitId>,
+    ) {
         let mut kept = self.lock();
         if let Some(slot) = kept.slots.get_mut(key) {
             if Arc::ptr_eq(&slot.kept, proved) {
@@ -156,9 +162,9 @@ impl InstalledReadingMemo {
     /// Keep one answer, replacing any under the same key.
     ///
     /// Complexity: O(log capacity) comparisons of the full key.
-    pub fn insert(&self, key: Vec<u8>, kept: KeptReading) {
+    pub(super) fn insert(&self, key: ReadingMemoAddress, kept: KeptReading) {
         let mut slots = self.lock();
-        slots.insert(Arc::from(key), Arc::new(kept));
+        slots.insert(Arc::new(key), Arc::new(kept));
         if slots.slots.len() > self.declaration.capacity.get() {
             slots.evict_least_recent();
         }

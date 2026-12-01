@@ -19,7 +19,7 @@ use super::super::invariant_projection::{
 };
 use super::projection::{InspectProjectionReader, WorthQueryApplicationProjectionAuthority};
 use super::reading::WorthQueryReading;
-use super::reading_key::ReadingMemoKey;
+use super::reading_key::{ReadingMemoAddress, ReadingMemoKey};
 use super::reading_memo::{InstalledReadingMemo, KeptReading};
 use super::reading_table::InstalledReading;
 use crate::basis::WorthQueryProductBranchLease;
@@ -142,7 +142,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
                     product: &product,
                     parameters,
                 }
-                .bytes::<Schema, R>()
+                .address::<Schema, R>()
                 .map(|key| (memo, key))
             })
             .transpose()
@@ -193,7 +193,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
         &self,
         execution: &ExecutionRequest<'_, '_>,
         memo: &InstalledReadingMemo,
-        key: &[u8],
+        key: &ReadingMemoAddress,
         product: &WorthQueryProductBranchLease,
     ) -> Option<Arc<Value>> {
         let kept = memo.probe(key)?;

@@ -13,7 +13,7 @@ use super::super::audit_trail::{BranchAuditOperation as Operation, BranchLabel};
 use super::super::decision::{operate, BranchOperation};
 use super::super::BranchDenial;
 use super::proposal::MergeProposal;
-use super::MergeReviewId;
+use super::{MergeReviewId, ReviewHandleHome};
 use crate::program::{InstallableProgram, Session};
 
 /// Conflicts remain.
@@ -72,14 +72,16 @@ pub struct Resolved;
 pub struct MergeSession<Schema, State> {
     pub(super) id: HomeReviewId,
     pub(super) revision: u64,
+    home: ReviewHandleHome,
     pub(super) state: PhantomData<fn() -> (Schema, State)>,
 }
 
 impl<Schema, State> MergeSession<Schema, State> {
-    pub(super) const fn at(entry: &HomeReviewEntry) -> Self {
+    pub(super) fn at(entry: &HomeReviewEntry, home: ReviewHandleHome) -> Self {
         Self {
             id: entry.id,
             revision: entry.revision,
+            home,
             state: PhantomData,
         }
     }
@@ -100,6 +102,7 @@ impl<Schema, State> MergeSession<Schema, State> {
 pub struct UnresolvedConflict<Schema> {
     review: HomeReviewId,
     revision: u64,
+    home: ReviewHandleHome,
     index: u32,
     conflict: WorthQueryMergeConflict,
     schema: PhantomData<fn() -> Schema>,
@@ -139,6 +142,7 @@ impl<Schema> UnresolvedConflict<Schema> {
         Ok(NamingResolution {
             review: self.review,
             revision: self.revision,
+            home: self.home,
             index: self.index,
             posture,
             schema: PhantomData,
@@ -157,6 +161,7 @@ impl<Schema> UnresolvedConflict<Schema> {
         Ok(FieldResolution {
             review: self.review,
             revision: self.revision,
+            home: self.home,
             index: self.index,
             side,
             schema: PhantomData,
@@ -165,20 +170,22 @@ impl<Schema> UnresolvedConflict<Schema> {
 }
 
 /// The side chosen for one field conflict, bound to the revision it was read at.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct FieldResolution<Schema> {
     review: HomeReviewId,
     revision: u64,
+    home: ReviewHandleHome,
     index: u32,
     side: WorthQueryResolvedSide,
     schema: PhantomData<fn() -> Schema>,
 }
 
 /// An occurrence's selected lineage, bound to its unresolved draft revision.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct NamingResolution<Schema> {
     review: HomeReviewId,
     revision: u64,
+    home: ReviewHandleHome,
     index: u32,
     posture: WorthQueryNamingResolutionPosture,
     schema: PhantomData<fn() -> Schema>,
@@ -190,6 +197,7 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {
         &mut self,
         agent: &Session<'_, P>,
     ) -> Result<Option<UnresolvedConflict<Schema>>, BranchDenial> {
+        self.home.require(agent.home.holds())?;
         operate(agent, |operation| {
             operation.admit_reading()?;
             let entry = operation.current_review(self.id, self.revision, HomeReviewPhase::Open)?;
@@ -200,6 +208,7 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {
                 .map(|(index, conflict)| UnresolvedConflict {
                     review: self.id,
                     revision: self.revision,
+                    home: self.home.clone(),
                     index,
                     conflict: conflict.clone(),
                     schema: PhantomData,
@@ -214,6 +223,7 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {
         agent: &Session<'_, P>,
         resolution: FieldResolution<Schema>,
     ) -> Result<(), BranchDenial> {
+        self.home.require_same(&resolution.home)?;
         self.resolve_at(
             agent,
             (resolution.review, resolution.revision),
@@ -228,6 +238,7 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {
         agent: &Session<'_, P>,
         resolution: NamingResolution<Schema>,
     ) -> Result<(), BranchDenial> {
+        self.home.require_same(&resolution.home)?;
         self.resolve_at(
             agent,
             (resolution.review, resolution.revision),
@@ -243,6 +254,7 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {
         index: u32,
         side: WorthQueryResolvedSide,
     ) -> Result<(), BranchDenial> {
+        self.home.require(agent.home.holds())?;
         if review != self.id {
             return Err(BranchDenial::ReviewNotFound);
         }
@@ -269,6 +281,9 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {
         self,
         agent: &Session<'_, P>,
     ) -> Result<MergeSession<Schema, Resolved>, (Self, BranchDenial)> {
+        if let Err(denial) = self.home.require(agent.home.holds()) {
+            return Err((self, denial));
+        }
         let sealed = operate(agent, |operation| {
             operation.mutate_review(Operation::SealReview, self.id, || {
                 let phase = HomeReviewPhase::Open;
@@ -288,6 +303,7 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {
             Ok(revision) => Ok(MergeSession {
                 id: self.id,
                 revision,
+                home: self.home,
                 state: PhantomData,
             }),
             Err(denial) => Err((self, denial)),
@@ -301,6 +317,9 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Resolved> {
         self,
         agent: &Session<'_, P>,
     ) -> Result<MergeProposal<Schema>, (Self, BranchDenial)> {
+        if let Err(denial) = self.home.require(agent.home.holds()) {
+            return Err((self, denial));
+        }
         let submitted = operate(agent, |operation| {
             operation.mutate_review(Operation::SubmitProposal, self.id, || {
                 let at = (self.id, self.revision);
@@ -320,6 +339,9 @@ impl<Schema: ApplicationSchema + 'static, State> MergeSession<Schema, State> {
         self,
         agent: &Session<'_, P>,
     ) -> Result<(), (Self, BranchDenial)> {
+        if let Err(denial) = self.home.require(agent.home.holds()) {
+            return Err((self, denial));
+        }
         let cancelled = operate(agent, |operation| {
             operation.cancel_review((self.id, self.revision))
         });

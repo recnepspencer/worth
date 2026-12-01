@@ -45,15 +45,32 @@ impl WorthQueryApplicationHomeClosePhase {
 
 pub struct WorthQueryApplicationHomeCloseRefused<Schema, Program> {
     custody: Box<CloseCustody<Schema, Program>>,
+    branch_holder: Option<WorthQueryHomeRetirementOwner>,
     pub(super) funding: Option<Box<super::close_policy::HomeCloseFunding>>,
 }
 impl<Schema, Program> WorthQueryApplicationHomeCloseRefused<Schema, Program> {
     #[inline(never)]
     fn from_custody(custody: CloseCustody<Schema, Program>) -> Self {
+        let branch_holder = match &custody {
+            CloseCustody::WorldAdmission { home, .. }
+            | CloseCustody::QueryAdmission { home, .. }
+                if home.owned.has_environment_fork() =>
+            {
+                Some(WorthQueryHomeRetirementOwner::EnvironmentFork)
+            }
+            _ => None,
+        };
         Self {
             custody: Box::new(custody),
+            branch_holder,
             funding: None,
         }
+    }
+
+    /// A live branch handle observed by the close attempt. The refusal keeps
+    /// its original World or Query cause as well.
+    pub const fn retained_branch_holder(&self) -> Option<WorthQueryHomeRetirementOwner> {
+        self.branch_holder
     }
 
     pub fn phase(&self) -> WorthQueryApplicationHomeClosePhase {
@@ -117,6 +134,9 @@ impl<Schema, Program> std::fmt::Debug for WorthQueryApplicationHomeCloseRefused<
         let mut output = f.debug_struct("WorthQueryApplicationHomeCloseRefused");
         output.field("reason", &self.detail());
         output.field("phase", &self.phase().label());
+        if let Some(holder) = self.branch_holder {
+            output.field("retained_branch_holder", &holder);
+        }
         if let CloseCustody::QueryReleased {
             posture: ApplicationHomeClosePosture::RecoveryRequired(custody),
             ..
@@ -291,6 +311,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHomeCloseRefused<S
         };
         Err(Self {
             custody: Box::new(custody),
+            branch_holder: self.branch_holder,
             funding,
         })
     }
