@@ -16,7 +16,7 @@ pub(super) fn derive(
     allowance: &mut PlanningResidentAllowance,
 ) -> Result<(Option<ManifestBlockReference>, u64), CandidateBuildDenial> {
     let selected = base.selected_root();
-    let (topology, updates) = indexed_source_and_updates(base, final_inventory, allowance)?;
+    let (topology, updates, drops) = indexed_source_and_updates(base, final_inventory, allowance)?;
     let mut writer = StreamingTreeWriter::new(
         matcher,
         allowance,
@@ -28,6 +28,7 @@ pub(super) fn derive(
     let mut traversal = Traversal {
         topology: &topology,
         updates: &updates,
+        drops: &drops,
         cursor: 0,
         writer: &mut writer,
     };
@@ -41,17 +42,15 @@ pub(super) fn derive(
     let root = traversal.writer.finish()?;
     let next_block = traversal.writer.next_block;
     writer.release_storage()?;
-    let topology_bytes = PlanningResidentAllowance::vector_bytes(&topology)?;
-    let updates_bytes = PlanningResidentAllowance::vector_bytes(&updates)?;
-    drop((topology, updates));
-    allowance.release(topology_bytes);
-    allowance.release(updates_bytes);
+    super::release_indexed(allowance, topology, updates, drops)?;
     Ok((root, next_block))
 }
 
 struct Traversal<'a, 'writer, 'matcher, 'observed> {
     topology: &'a [IndexedBlock<'a>],
     updates: &'a [Update],
+    /// Selected routes the successor stops routing; the walk skips them.
+    drops: &'a [worth_store_physical_format::PersistedRecordIdentity],
     cursor: usize,
     writer: &'writer mut StreamingTreeWriter<'matcher, 'observed>,
 }
@@ -73,6 +72,9 @@ impl Traversal<'_, '_, '_, '_> {
                 {
                     self.writer.push_entry(self.updates[self.cursor].1)?;
                     self.cursor += 1;
+                }
+                if self.drops.binary_search(&existing.record()).is_ok() {
+                    continue;
                 }
                 let placement = if self
                     .updates
