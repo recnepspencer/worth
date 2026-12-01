@@ -7,6 +7,9 @@ mod domain;
 use domain::require_current_domain;
 mod frame_coordinate;
 use frame_coordinate::{read_subject_coordinate, write_subject_coordinate};
+#[cfg(test)]
+#[path = "codec/anchor_advance_tests.rs"]
+mod anchor_advance_tests;
 mod head_effect;
 use head_effect::{decode_head_effect, encode_head_effect};
 #[cfg(test)]

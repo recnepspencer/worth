@@ -1,6 +1,4 @@
 //! One owned journal algorithm; synchronous callers drive the same operation.
-use super::frame::JournalRecordHeader;
-use super::lookup::read_header;
 use super::*;
 use crate::physical_runtime::record_serving::{AnchoredRecordAppend, DurableRecordAppendFailure};
 use sha2::{Digest, Sha256};
@@ -9,11 +7,17 @@ mod admission;
 pub use admission::{
     OrderedJournalPublicationAdmission, OrderedJournalPublicationAdmissionProgress,
 };
+mod bundle;
 mod operation;
 mod outcome;
 mod progression;
 mod recovery;
 mod settlement;
+mod successor;
+pub use bundle::{
+    OrderedJournalBundle, OrderedJournalBundleDenial, OrderedJournalBundleFailure,
+    OrderedJournalBundlePublished, MAXIMUM_BUNDLE_ENTRIES,
+};
 pub(in crate::physical_runtime) use operation::JournalPublicationShared;
 pub use operation::{
     OrderedJournalPublicationOperation, OrderedJournalPublicationStart,

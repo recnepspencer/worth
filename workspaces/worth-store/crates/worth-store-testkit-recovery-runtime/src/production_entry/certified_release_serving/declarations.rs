@@ -297,6 +297,7 @@ pub fn open_serving_inner_with_format(
             &[
                 worth_store::physical_runtime::RELATIONAL_CANONICAL_COMMITS,
                 worth_store::physical_runtime::RELATIONAL_BRANCH_TRANSITIONS,
+                worth_store_test_support::harness::physical_residency::COURT_LEDGER,
             ],
             &["home", "relational.checkpoint"],
         )

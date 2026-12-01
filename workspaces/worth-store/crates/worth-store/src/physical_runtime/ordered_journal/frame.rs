@@ -6,6 +6,13 @@
 //! either the predecessor head or a member of the head's own spine, so a new
 //! spine is derived from the head alone, and a lookup descends in O(log n)
 //! bounded header reads.
+//!
+//! When one bundle appends consecutive entries of a journal in one record
+//! batch, a later entry names its in-batch predecessors before they have
+//! identities: such a spine entry stores the all-zero allocation epoch (never
+//! a real identity's) and the predecessor's batch ordinal. Every record of a
+//! batch shares one epoch, so decoding resolves the entry against the decoded
+//! record's own identity.
 
 use sha2::{Digest, Sha256};
 use worth_foundational::CanonicalDigestId;
@@ -24,7 +31,26 @@ pub(super) const MAXIMUM_HEADER_BYTES: usize =
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct SpineEntry {
     pub(super) position: u64,
-    pub(super) record: PersistedRecordIdentity,
+    pub(super) record: SpineRecord,
+}
+
+/// The record a spine entry names. Decoded headers name only `Persisted`
+/// records; `InBatch` exists only while framing a bundle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SpineRecord {
+    Persisted(PersistedRecordIdentity),
+    /// The record with this ordinal in the framing record's own batch.
+    InBatch(u64),
+}
+
+impl SpineEntry {
+    /// The named record of a decoded header.
+    pub(super) fn persisted(self) -> Option<PersistedRecordIdentity> {
+        match self.record {
+            SpineRecord::Persisted(record) => Some(record),
+            SpineRecord::InBatch(_) => None,
+        }
+    }
 }
 
 /// The decoded header of one journal record.
@@ -78,26 +104,33 @@ impl JournalRecordHeader {
         bytes.extend_from_slice(&[0; 7]);
         for entry in &self.spine {
             bytes.extend_from_slice(&entry.position.to_le_bytes());
-            bytes.extend_from_slice(&entry.record.allocation_epoch());
-            bytes.extend_from_slice(&entry.record.ordinal().to_le_bytes());
+            let (epoch, ordinal) = match entry.record {
+                SpineRecord::Persisted(record) => (record.allocation_epoch(), record.ordinal()),
+                SpineRecord::InBatch(ordinal) => ([0; 16], ordinal),
+            };
+            bytes.extend_from_slice(&epoch);
+            bytes.extend_from_slice(&ordinal.to_le_bytes());
         }
         bytes.extend_from_slice(payload);
         bytes
     }
 
-    /// Decodes a header from the leading bytes of a record. With `record_bytes`
-    /// the header must also account for the record's exact length.
+    /// Decodes a header from the leading bytes of record `own`. With
+    /// `record_bytes` the header must also account for the record's exact
+    /// length.
     pub(super) fn decode(
         bytes: &[u8],
         journal: OrderedJournalName,
+        own: PersistedRecordIdentity,
         record_bytes: Option<u64>,
     ) -> Result<Self, JournalFrameDenial> {
-        Self::decode_reserved(bytes, journal, record_bytes, None)
+        Self::decode_reserved(bytes, journal, own, record_bytes, None)
     }
 
     pub(super) fn decode_funded(
         bytes: &[u8],
         journal: OrderedJournalName,
+        own: PersistedRecordIdentity,
         record_bytes: u64,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<Self, super::OrderedJournalReadFailure> {
@@ -114,13 +147,14 @@ impl JournalRecordHeader {
         let memory = execution
             .reserve_retained_memory(bytes_needed)
             .map_err(super::OrderedJournalReadFailure::Execution)?;
-        Self::decode_reserved(bytes, journal, Some(record_bytes), memory)
+        Self::decode_reserved(bytes, journal, own, Some(record_bytes), memory)
             .map_err(|_| super::OrderedJournalReadFailure::Damaged)
     }
 
     fn decode_reserved(
         bytes: &[u8],
         journal: OrderedJournalName,
+        own: PersistedRecordIdentity,
         record_bytes: Option<u64>,
         memory: Option<worth_execution::ExecutionMemoryReservation>,
     ) -> Result<Self, JournalFrameDenial> {
@@ -155,10 +189,16 @@ impl JournalRecordHeader {
             let entry =
                 &bytes[FIXED_HEADER_BYTES + index * SPINE_ENTRY_BYTES..][..SPINE_ENTRY_BYTES];
             let entry_position = u64::from_le_bytes(entry[..8].try_into().expect("fixed field"));
-            let record = PersistedRecordIdentity::new(
-                entry[8..24].try_into().expect("fixed field"),
-                u64::from_le_bytes(entry[24..32].try_into().expect("fixed field")),
-            )
+            let epoch: [u8; 16] = entry[8..24].try_into().expect("fixed field");
+            let ordinal = u64::from_le_bytes(entry[24..32].try_into().expect("fixed field"));
+            // An in-batch predecessor is an earlier record of `own`'s batch.
+            let record = if epoch == [0; 16] {
+                (ordinal < own.ordinal())
+                    .then(|| PersistedRecordIdentity::new(own.allocation_epoch(), ordinal))
+                    .flatten()
+            } else {
+                PersistedRecordIdentity::new(epoch, ordinal)
+            }
             .ok_or(JournalFrameDenial::Malformed)?;
             let descending = spine
                 .last()
@@ -170,7 +210,7 @@ impl JournalRecordHeader {
             }
             spine.push(SpineEntry {
                 position: entry_position,
-                record,
+                record: SpineRecord::Persisted(record),
             });
         }
         if !spine
@@ -191,9 +231,11 @@ impl JournalRecordHeader {
     }
 
     /// The header of the record that follows this head at `position + 1`.
+    /// `head` names its record durably, or by ordinal when it is framed in
+    /// the same batch.
     pub(super) fn successor(
         journal: OrderedJournalName,
-        head: Option<(&Self, PersistedRecordIdentity)>,
+        head: Option<(&Self, SpineRecord)>,
         payload: &[u8],
     ) -> Option<Self> {
         let (position, spine) = match head {

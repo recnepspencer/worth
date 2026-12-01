@@ -32,7 +32,7 @@ pub(in crate::physical_runtime::record_serving) fn prepare_canonical_payload(
     batch: RecordAppendBatch,
 ) -> Result<CanonicalRecordAppendPayload, CanonicalPayloadPreparationError> {
     let record_count = batch.records.len() as u32;
-    let anchor_advance = batch.anchor_advance;
+    let anchor_advances = batch.anchor_advances;
     let mut digest = Sha256::new();
     write_field(&mut digest, PAYLOAD_DOMAIN);
     write_field(&mut digest, &record_count.to_le_bytes());
@@ -53,9 +53,13 @@ pub(in crate::physical_runtime::record_serving) fn prepare_canonical_payload(
         write_field(&mut digest, &bytes);
         records.push(RecordAppendInput::Bytes(bytes));
     }
-    if let Some(advance) = &anchor_advance {
+    if !anchor_advances.is_empty() {
+        write_field(&mut digest, &(anchor_advances.len() as u64).to_le_bytes());
+    }
+    for advance in &anchor_advances {
         write_field(&mut digest, advance.name.as_str().as_bytes());
         write_field(&mut digest, &advance.expected_generation.to_le_bytes());
+        write_field(&mut digest, &advance.next_generation.to_le_bytes());
         write_field(&mut digest, &advance.record_index.to_le_bytes());
         write_field(&mut digest, &(advance.released.len() as u64).to_le_bytes());
         for record in advance.released.iter() {
@@ -66,7 +70,7 @@ pub(in crate::physical_runtime::record_serving) fn prepare_canonical_payload(
     Ok(CanonicalRecordAppendPayload {
         batch: RecordAppendBatch {
             records,
-            anchor_advance,
+            anchor_advances,
         },
         digest: digest.finalize().into(),
         record_count,

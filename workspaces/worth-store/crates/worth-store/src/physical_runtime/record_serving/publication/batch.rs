@@ -5,16 +5,18 @@ const MAXIMUM_RECORD_BYTES: u64 = u32::MAX as u64;
 
 pub struct RecordAppendBatch {
     pub(in crate::physical_runtime::record_serving) records: Vec<RecordAppendInput>,
-    pub(in crate::physical_runtime::record_serving) anchor_advance:
-        Option<RecordBatchAnchorAdvance>,
+    /// Sorted by unique anchor name; each names a distinct record.
+    pub(in crate::physical_runtime::record_serving) anchor_advances: Vec<RecordBatchAnchorAdvance>,
 }
 
 /// A request that this batch's root publication also advance one record anchor
-/// from `expected_generation` to the record at `record_index`.
+/// from `expected_generation` to `next_generation`, selecting the record at
+/// `record_index`.
 ///
-/// Only Store-owned journals issue anchor requests; the request is part of the
-/// batch's idempotency fingerprint and is checked against the current root
-/// before any WAL effect.
+/// Only Store-owned journals issue anchor requests. A batch may carry several,
+/// one per anchor name; together they are part of the batch's idempotency
+/// fingerprint and every one is checked against the current root before any
+/// WAL effect, so the batch advances all of them or none.
 ///
 /// `released` are the records the replaced value alone reached: the successor
 /// root stops routing them (sorted, unique; empty for the ordered journals).
@@ -22,6 +24,9 @@ pub struct RecordAppendBatch {
 pub(in crate::physical_runtime) struct RecordBatchAnchorAdvance {
     pub(in crate::physical_runtime) name: worth_store_physical_format::RecordAnchorName,
     pub(in crate::physical_runtime) expected_generation: u64,
+    /// Above `expected_generation`; more than one above when a journal
+    /// appends several consecutive entries in this batch.
+    pub(in crate::physical_runtime) next_generation: u64,
     pub(in crate::physical_runtime) record_index: u16,
     pub(in crate::physical_runtime) released:
         std::sync::Arc<[worth_store_physical_format::PersistedRecordIdentity]>,
@@ -122,18 +127,31 @@ impl RecordAppendBatch {
         Ok(aggregate_bytes)
     }
 
-    /// Attaches one anchor advance request naming a record of this batch.
+    /// Attaches one more anchor advance request naming a record of this
+    /// batch. Refuses a repeated anchor name, a record another request
+    /// already names, and more than the per-batch anchor bound.
     pub(in crate::physical_runtime) fn with_anchor_advance(
         mut self,
         advance: RecordBatchAnchorAdvance,
     ) -> Result<Self, RecordAppendDenial> {
+        let slot = self
+            .anchor_advances
+            .binary_search_by_key(&advance.name, |existing| existing.name);
+        let Err(slot) = slot else {
+            return Err(RecordAppendDenial::InvalidRecordAnchorAdvance);
+        };
         if usize::from(advance.record_index) >= self.records.len()
-            || advance.expected_generation == u64::MAX
-            || self.anchor_advance.is_some()
+            || advance.next_generation <= advance.expected_generation
+            || self.anchor_advances.len()
+                == worth_store_physical_format::MAXIMUM_BATCH_RECORD_ANCHOR_ADVANCES
+            || self
+                .anchor_advances
+                .iter()
+                .any(|existing| existing.record_index == advance.record_index)
         {
             return Err(RecordAppendDenial::InvalidRecordAnchorAdvance);
         }
-        self.anchor_advance = Some(advance);
+        self.anchor_advances.insert(slot, advance);
         Ok(self)
     }
 
@@ -173,14 +191,14 @@ impl RecordAppendBatch {
                 })
                 .collect(),
         );
-        duplicate.anchor_advance = self.anchor_advance.clone();
+        duplicate.anchor_advances = self.anchor_advances.clone();
         duplicate
     }
 
     pub(in crate::physical_runtime) fn from_prepared_record_bytes(records: Vec<Vec<u8>>) -> Self {
         Self {
             records: records.into_iter().map(RecordAppendInput::Bytes).collect(),
-            anchor_advance: None,
+            anchor_advances: Vec::new(),
         }
     }
 }
@@ -259,10 +277,14 @@ impl RecordAppendBatchBuilder {
         }
         Ok(RecordAppendBatch {
             records: self.records,
-            anchor_advance: None,
+            anchor_advances: Vec::new(),
         })
     }
 }
+
+#[cfg(test)]
+#[path = "batch_anchor_tests.rs"]
+mod anchor_tests;
 
 #[cfg(test)]
 mod tests {

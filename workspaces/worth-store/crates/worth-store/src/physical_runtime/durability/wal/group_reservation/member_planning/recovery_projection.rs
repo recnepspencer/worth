@@ -126,20 +126,20 @@ pub(super) fn recovery_projection(
                 .expect("classified directory retains its exact retired record set"),
             ),
         }
-    } else if let Some(advance) = root.recovery_record_anchor_advance() {
+    } else if !root.recovery_record_anchor_advances().is_empty() {
         assert!(
             blob_record_kind.is_none() && root.recovery_release_head_claim().is_none(),
             "an anchored append carries no blob semantic or head effect"
         );
-        PersistedPhysicalRecoveryOperation::RecordAnchorAdvanced(
-            worth_store_physical_format::PersistedRecordAnchorAdvance::new(
-                advance,
+        PersistedPhysicalRecoveryOperation::RecordAnchorsAdvanced(
+            worth_store_physical_format::PersistedRecordAnchorAdvances::new(
+                root.recovery_record_anchor_advances().to_vec(),
                 root.source_root_generation()
                     .checked_add(1)
                     .expect("successor generation"),
                 root.recovery_dropped_record_identities().collect(),
             )
-            .expect("an anchored append releases a unique set excluding its own record"),
+            .expect("an anchored append releases a unique set excluding its own records"),
         )
     } else {
         blob_semantic(blob_record_kind, prepared_bytes, root)

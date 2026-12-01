@@ -68,9 +68,9 @@ pub(super) fn write_operation(
             binding_bytes.push(8);
             *binding
         }
-        PersistedPhysicalRecoveryOperation::RecordAnchorAdvanced(anchored) => {
-            binding_bytes.push(10);
-            super::anchor_advance::write_anchor_advance(&mut binding_bytes, anchored);
+        PersistedPhysicalRecoveryOperation::RecordAnchorsAdvanced(anchored) => {
+            binding_bytes.push(11);
+            super::anchor_advance::write_anchor_advances(&mut binding_bytes, anchored);
             field(target, &binding_bytes);
             super::anchor_advance::write_released(target, anchored);
             return;
@@ -265,8 +265,8 @@ pub(super) fn read_operation<S: PhysicalRecoveryDecodeStorage>(
                 )?,
             )
         }
-        10 => PersistedPhysicalRecoveryOperation::RecordAnchorAdvanced(
-            super::anchor_advance::read_anchor_advance(
+        11 => PersistedPhysicalRecoveryOperation::RecordAnchorsAdvanced(
+            super::anchor_advance::read_anchor_advances(
                 &mut binding,
                 cursor,
                 remaining_entries,

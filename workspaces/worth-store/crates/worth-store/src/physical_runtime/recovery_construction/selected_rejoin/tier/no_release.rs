@@ -147,7 +147,7 @@ fn tail_drop(
         | Operation::ChunkReused(_)
         | Operation::DedupeQuarantined(_)
         | Operation::DerivedDirectory { .. }
-        | Operation::RecordAnchorAdvanced(_) => Ok(None),
+        | Operation::RecordAnchorsAdvanced(_) => Ok(None),
     }
 }
 

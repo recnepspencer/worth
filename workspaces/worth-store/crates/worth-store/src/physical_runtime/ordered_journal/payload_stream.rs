@@ -88,6 +88,7 @@ impl OrderedJournal<'_> {
         let actual = JournalRecordHeader::decode_funded(
             bytes,
             self.name,
+            super::lookup::persisted(entry.record()),
             session.observation().bytes_requested(),
             execution,
         )?;

@@ -7,68 +7,80 @@ use crate::physical_runtime::record_serving::{
 };
 use crate::physical_runtime::{RecordAppendDenial, RecordAppendError};
 
-/// The anchor request of a materialized batch with the digest of the record it
-/// names. Captured before the batch is consumed by placement planning.
-pub(super) struct PlannedRecordAnchorRequest {
-    request: RecordBatchAnchorAdvance,
-    record_payload_sha256: [u8; 32],
+/// The anchor requests of a materialized batch with the digests of the
+/// records they name. Captured before the batch is consumed by placement
+/// planning; empty requests are `None`.
+pub(super) struct PlannedRecordAnchorRequests {
+    requests: Vec<(RecordBatchAnchorAdvance, [u8; 32])>,
 }
 
-impl PlannedRecordAnchorRequest {
+impl PlannedRecordAnchorRequests {
     pub(super) fn capture(
         batch: &crate::physical_runtime::RecordAppendBatch,
     ) -> Result<Option<Self>, RecordAppendError> {
-        let Some(request) = batch.anchor_advance.clone() else {
+        if batch.anchor_advances.is_empty() {
             return Ok(None);
-        };
-        let record_payload_sha256 =
-            batch
-                .prepared_record_sha256(request.record_index)
-                .ok_or(RecordAppendError::Denied(
-                    RecordAppendDenial::InvalidRecordAnchorAdvance,
-                ))?;
-        Ok(Some(Self {
-            request,
-            record_payload_sha256,
-        }))
+        }
+        let mut requests = Vec::with_capacity(batch.anchor_advances.len());
+        for request in &batch.anchor_advances {
+            let digest = batch.prepared_record_sha256(request.record_index).ok_or(
+                RecordAppendError::Denied(RecordAppendDenial::InvalidRecordAnchorAdvance),
+            )?;
+            requests.push((request.clone(), digest));
+        }
+        Ok(Some(Self { requests }))
     }
 
-    /// Checks the advance against the source root, binds it to the planned
-    /// record identity and drops the routes of the records it releases. Any
-    /// refusal precedes the WAL append. Returns the released records.
+    /// Checks every advance against the source root, binds each to its
+    /// planned record identity and drops the routes of the records they
+    /// release. One mismatched generation refuses the whole batch, so no
+    /// anchor advances; every refusal precedes the WAL append. Returns the
+    /// released records (sorted, unique).
     pub(super) fn bind(
         self,
         source_root: &DurablePhysicalRootManifest,
         root: &mut PreparedPhysicalRootProjection,
     ) -> Result<std::sync::Arc<[PersistedRecordIdentity]>, RecordAppendError> {
         let invalid = || RecordAppendError::Denied(RecordAppendDenial::InvalidRecordAnchorAdvance);
-        let record = root
-            .recovery_record_identities()
-            .nth(usize::from(self.request.record_index))
-            .ok_or_else(invalid)?;
-        let advance = RecordAnchorAdvance::new(
-            self.request.name,
-            self.request.expected_generation,
-            record,
-            self.record_payload_sha256,
-        )
-        .ok_or_else(invalid)?;
-        source_root
-            .record_anchors()
-            .advanced(advance)
-            .map_err(|_| RecordAppendError::Denied(RecordAppendDenial::RecordAnchorConflict))?;
-        if self.request.released.contains(&record)
-            || self
-                .request
-                .released
-                .windows(2)
-                .any(|pair| pair[0] >= pair[1])
+        let records: Vec<_> = root.recovery_record_identities().collect();
+        let mut advances = Vec::with_capacity(self.requests.len());
+        let mut released = Vec::new();
+        for (request, digest) in &self.requests {
+            let record = *records
+                .get(usize::from(request.record_index))
+                .ok_or_else(invalid)?;
+            if request.released.windows(2).any(|pair| pair[0] >= pair[1]) {
+                return Err(invalid());
+            }
+            advances.push(
+                RecordAnchorAdvance::spanning(
+                    request.name,
+                    request.expected_generation,
+                    request.next_generation,
+                    record,
+                    *digest,
+                )
+                .ok_or_else(invalid)?,
+            );
+            released.extend(request.released.iter().copied());
+        }
+        released.sort_unstable();
+        if released.windows(2).any(|pair| pair[0] == pair[1])
+            || advances
+                .iter()
+                .any(|advance| released.binary_search(&advance.record()).is_ok())
         {
             return Err(invalid());
         }
-        root.set_record_anchor_advance(advance);
-        root.release_anchored_records(&self.request.released);
-        Ok(self.request.released)
+        source_root
+            .record_anchors()
+            .advanced_all(&advances)
+            .map_err(|_| RecordAppendError::Denied(RecordAppendDenial::RecordAnchorConflict))?;
+        let set = crate::physical_runtime::record_serving::RecordAnchorAdvanceSet::new(&advances)
+            .ok_or_else(invalid)?;
+        root.set_record_anchor_advances(set);
+        root.release_anchored_records(&released);
+        Ok(released.into())
     }
 }
 

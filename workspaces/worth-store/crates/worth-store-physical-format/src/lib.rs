@@ -310,11 +310,12 @@ pub use recovery_projection::{
     PersistedInlineSegmentAllocation, PersistedPhysicalRecoveryFrame,
     PersistedPhysicalRecoveryManifest, PersistedPhysicalRecoveryOperation,
     PersistedPhysicalRecoveryPayload, PersistedPhysicalRecoveryProjection,
-    PersistedPhysicalRecoveryRootState, PersistedRecordAnchorAdvance,
+    PersistedPhysicalRecoveryRootState, PersistedRecordAnchorAdvances,
     PersistedReleaseCustodyHeadEffectV1, PersistedReleaseHeadClaim, PersistedReleaseHeadTreeClaim,
     PersistedReleasedDirectoryReplacementV1, PersistedTerminalReleaseHeadRetirementV1,
     PhysicalRecoveryDecodeFailure, PhysicalRecoveryDecodeStorage,
     PhysicalRecoveryProjectionDecodeLimits, PhysicalRecoveryProjectionDenial,
+    MAXIMUM_BATCH_RECORD_ANCHOR_ADVANCES,
 };
 pub use reference::{
     CheckpointAdjacencyPosture, CurrentRootManifestAdmission, ManifestMembershipDenial,

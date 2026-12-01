@@ -12,7 +12,9 @@ fn record(position: u64) -> PersistedRecordIdentity {
 fn chain(count: u64) -> Vec<JournalRecordHeader> {
     let mut headers: Vec<JournalRecordHeader> = Vec::new();
     for position in 1..=count {
-        let head = headers.last().map(|head| (head, record(head.position)));
+        let head = headers
+            .last()
+            .map(|head| (head, SpineRecord::Persisted(record(head.position))));
         let next =
             JournalRecordHeader::successor(journal(), head, &position.to_le_bytes()).unwrap();
         assert_eq!(next.position, position);
@@ -29,7 +31,7 @@ fn lookup(headers: &[JournalRecordHeader], from: u64, target: u64) -> (u64, usiz
         let next = current
             .descend_toward(target)
             .expect("an earlier target is reachable");
-        assert_eq!(next.record, record(next.position));
+        assert_eq!(next.persisted(), Some(record(next.position)));
         current = &headers[next.position as usize - 1];
         hops += 1;
     }
@@ -69,7 +71,9 @@ fn records_round_trip_and_bind_their_payload() {
     let payload = 6_u64.to_le_bytes();
     let bytes = header.encode_record(&payload);
     assert_eq!(bytes.len(), header.encoded_bytes() + payload.len());
-    let decoded = JournalRecordHeader::decode(&bytes, journal(), Some(bytes.len() as u64)).unwrap();
+    let decoded =
+        JournalRecordHeader::decode(&bytes, journal(), record(6), Some(bytes.len() as u64))
+            .unwrap();
     assert_eq!(&decoded, header);
     decoded
         .verify_payload(&bytes[header.encoded_bytes()..])
@@ -84,26 +88,77 @@ fn records_round_trip_and_bind_their_payload() {
 fn decoding_refuses_foreign_or_damaged_headers() {
     let header = &chain(6)[5];
     let bytes = header.encode_record(&6_u64.to_le_bytes());
+    let own = record(6);
     let length = Some(bytes.len() as u64);
     let mut magic = bytes.clone();
     magic[0] = b'X';
     assert_eq!(
-        JournalRecordHeader::decode(&magic, journal(), length),
+        JournalRecordHeader::decode(&magic, journal(), own, length),
         Err(JournalFrameDenial::WrongMagic)
     );
     assert_eq!(
-        JournalRecordHeader::decode(&bytes, journal(), Some(bytes.len() as u64 + 1)),
+        JournalRecordHeader::decode(&bytes, journal(), own, Some(bytes.len() as u64 + 1)),
         Err(JournalFrameDenial::Malformed)
     );
     let mut wrong_spine = bytes.clone();
     wrong_spine[96] ^= 1;
     assert_eq!(
-        JournalRecordHeader::decode(&wrong_spine, journal(), length),
+        JournalRecordHeader::decode(&wrong_spine, journal(), own, length),
         Err(JournalFrameDenial::Malformed)
     );
     assert_eq!(
-        JournalRecordHeader::decode(&bytes[..40], journal(), length),
+        JournalRecordHeader::decode(&bytes[..40], journal(), own, length),
         Err(JournalFrameDenial::Truncated)
+    );
+}
+
+/// Positions 3..=5 framed in one batch after a durable head at 2: each later
+/// entry names its in-batch predecessors by batch ordinal, and decoding under
+/// its own identity (same batch epoch) yields the same headers as framing
+/// every entry after a durable predecessor. A record of another batch, or an
+/// ordinal at or above the record's own, cannot satisfy an in-batch entry.
+#[test]
+fn in_batch_predecessors_resolve_against_the_decoded_record_identity() {
+    let durable = chain(2);
+    let batch = |ordinal| PersistedRecordIdentity::new([9; 16], ordinal).unwrap();
+    let mut framed: Vec<(JournalRecordHeader, Vec<u8>)> = Vec::new();
+    for (ordinal, position) in (1..=3_u64).zip(3..=5_u64) {
+        let payload = position.to_le_bytes();
+        let head = match framed.last() {
+            Some((previous, _)) => (previous, SpineRecord::InBatch(ordinal - 1)),
+            None => (&durable[1], SpineRecord::Persisted(record(2))),
+        };
+        let header = JournalRecordHeader::successor(journal(), Some(head), &payload).unwrap();
+        let bytes = header.encode_record(&payload);
+        framed.push((header, bytes));
+    }
+    let mut resolved: Vec<JournalRecordHeader> = Vec::new();
+    for (ordinal, (_, bytes)) in (1..=3_u64).zip(&framed) {
+        let length = Some(bytes.len() as u64);
+        let decoded = JournalRecordHeader::decode(bytes, journal(), batch(ordinal), length)
+            .expect("an in-batch predecessor resolves");
+        let expected = JournalRecordHeader::successor(
+            journal(),
+            Some(match resolved.last() {
+                Some(previous) => (previous, SpineRecord::Persisted(batch(ordinal - 1))),
+                None => (&durable[1], SpineRecord::Persisted(record(2))),
+            }),
+            &(ordinal + 2).to_le_bytes(),
+        )
+        .unwrap();
+        assert_eq!(decoded, expected);
+        assert!(decoded
+            .spine
+            .iter()
+            .all(|entry| entry.persisted().is_some()));
+        resolved.push(decoded);
+    }
+    let (_, last) = &framed[2];
+    let length = Some(last.len() as u64);
+    assert_eq!(
+        JournalRecordHeader::decode(last, journal(), batch(1), length),
+        Err(JournalFrameDenial::Malformed),
+        "an in-batch predecessor precedes the decoded record"
     );
 }
 
@@ -117,27 +172,29 @@ fn a_record_of_one_journal_never_decodes_under_another() {
             let payload = position.to_le_bytes();
             let header = JournalRecordHeader::successor(
                 owner,
-                head.as_ref().map(|(header, record)| (header, *record)),
+                head.as_ref()
+                    .map(|(header, record)| (header, SpineRecord::Persisted(*record))),
                 &payload,
             )
             .unwrap();
             let bytes = header.encode_record(&payload);
+            let own = record(position);
             let length = Some(bytes.len() as u64);
             assert_eq!(
-                JournalRecordHeader::decode(&bytes, owner, length).as_ref(),
+                JournalRecordHeader::decode(&bytes, owner, own, length).as_ref(),
                 Ok(&header)
             );
             // Same position and payload in both journals: the name alone
             // separates them, for a whole record and for a header-only read.
             assert_eq!(
-                JournalRecordHeader::decode(&bytes, other, length),
+                JournalRecordHeader::decode(&bytes, other, own, length),
                 Err(JournalFrameDenial::WrongJournal)
             );
             assert_eq!(
-                JournalRecordHeader::decode(&bytes[..header.encoded_bytes()], other, None),
+                JournalRecordHeader::decode(&bytes[..header.encoded_bytes()], other, own, None),
                 Err(JournalFrameDenial::WrongJournal)
             );
-            head = Some((header, record(position)));
+            head = Some((header, own));
         }
     }
 }

@@ -6,6 +6,8 @@ pub(crate) mod branch_transitions_oracle;
 pub(crate) mod canonical_journal;
 #[path = "canonical_journal_oracle/mod.rs"]
 pub(crate) mod canonical_journal_oracle;
+#[path = "journal_bundle/mod.rs"]
+pub(crate) mod journal_bundle;
 #[path = "two_journals/mod.rs"]
 pub(crate) mod two_journals;
 #[path = "unresolved_isolation/mod.rs"]

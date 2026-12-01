@@ -25,7 +25,12 @@ impl RecordPublicationDirector {
             Ok(planned) => planned,
             Err((members, denial)) => {
                 let prepared = one(members);
-                let cause = if self.rewrite_source_changed(&prepared) {
+                // One anchor of the batch no longer at its expected generation
+                // means the committed root moved under the whole batch: no
+                // anchor advances and nothing reaches the WAL.
+                let cause = if self.rewrite_source_changed(&prepared)
+                    || denial == RecordAppendDenial::RecordAnchorConflict
+                {
                     Cause::SourceChanged
                 } else if denial == RecordAppendDenial::RetentionPressure {
                     Cause::RetentionPressure

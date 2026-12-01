@@ -88,8 +88,13 @@ impl OrderedJournal<'_> {
         }
         let limit = MAXIMUM_HEADER_BYTES as u64 + entry.payload_bytes;
         let bytes = read_record(&reader, persisted(entry.record), limit)?;
-        let header = JournalRecordHeader::decode(&bytes, self.name, Some(bytes.len() as u64))
-            .map_err(|_| OrderedJournalReadFailure::Damaged)?;
+        let header = JournalRecordHeader::decode(
+            &bytes,
+            self.name,
+            persisted(entry.record),
+            Some(bytes.len() as u64),
+        )
+        .map_err(|_| OrderedJournalReadFailure::Damaged)?;
         let payload = bytes[header.encoded_bytes()..].to_vec();
         if header.position != position || header.verify_payload(&payload).is_err() {
             return Err(OrderedJournalReadFailure::Damaged);
@@ -128,7 +133,10 @@ impl OrderedJournal<'_> {
                 .first()
                 .filter(|previous| previous.position + 1 == entry.position)
                 .ok_or(OrderedJournalReadFailure::Damaged)?;
-            entry = self.entry_from(&reader, previous.record, previous.position)?;
+            let record = previous
+                .persisted()
+                .ok_or(OrderedJournalReadFailure::Damaged)?;
+            entry = self.entry_from(&reader, record, previous.position)?;
         }
     }
 
@@ -187,12 +195,13 @@ impl OrderedJournal<'_> {
             let next = header
                 .descend_toward(target)
                 .ok_or(OrderedJournalReadFailure::Damaged)?;
-            let next_header = read_header_controlled(reader, self, next.record, execution)?;
+            let record = next.persisted().ok_or(OrderedJournalReadFailure::Damaged)?;
+            let next_header = read_header_controlled(reader, self, record, execution)?;
             if next_header.position != next.position {
                 return Err(OrderedJournalReadFailure::Damaged);
             }
             if next.position == target {
-                return Ok(entry(next.record, &next_header));
+                return Ok(entry(record, &next_header));
             }
             header = next_header;
         }
@@ -279,10 +288,11 @@ pub(super) fn read_header_controlled(
         Some(execution) => JournalRecordHeader::decode_funded(
             &buffer[..filled],
             journal.name,
+            record,
             session.observation().bytes_requested(),
             execution,
         ),
-        None => JournalRecordHeader::decode(&buffer[..filled], journal.name, None)
+        None => JournalRecordHeader::decode(&buffer[..filled], journal.name, record, None)
             .map_err(|_| OrderedJournalReadFailure::Damaged),
     }
 }
