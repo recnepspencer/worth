@@ -60,3 +60,18 @@ impl RootProtectionRegistry {
         self.pins.project_reach(window, reach);
     }
 }
+
+impl RootProtectionRegistry {
+    /// Whether any in-process registration reads a root in `first..=last`.
+    /// Durable pins are not consulted: checkpoint writes every pinned root.
+    pub(in crate::physical_runtime) fn registration_between(&self, first: u64, last: u64) -> bool {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.index_probes = state.index_probes.saturating_add(1);
+        let (visited, protected) = state.roots.find_key(|root| (first..=last).contains(root));
+        state.examined_entries = state.examined_entries.saturating_add(visited);
+        protected.is_some()
+    }
+}

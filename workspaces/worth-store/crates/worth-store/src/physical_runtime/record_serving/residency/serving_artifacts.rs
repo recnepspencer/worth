@@ -60,6 +60,25 @@ impl<'media> ServingRecordArtifacts<'media> {
         self.tree.file_exists(artifact)
     }
 
+    /// Generations of every root manifest on media, from one directory
+    /// listing; routing and custody blocks in the same directory are skipped.
+    pub(in crate::physical_runtime::record_serving) fn root_manifest_generations(
+        &self,
+        limit: usize,
+    ) -> Result<std::collections::BTreeSet<u64>, ArtifactTreeFailure> {
+        Ok(self
+            .tree
+            .root_directory_names(limit)?
+            .iter()
+            .filter_map(|name| {
+                let generation = name.strip_prefix("root-")?.strip_suffix(".manifest")?;
+                let generation = u64::from_str_radix(generation, 16).ok()?;
+                (RecordArtifactFile::RootManifest { generation }.file_name() == *name)
+                    .then_some(generation)
+            })
+            .collect())
+    }
+
     /// Bytes a displaced generation still occupies, or `None` once retirement
     /// removed every file it owned.
     pub(in crate::physical_runtime::record_serving) fn retained_bytes(

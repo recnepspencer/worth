@@ -177,6 +177,14 @@ impl DirtyPhysicalFrame {
         Ok(lease)
     }
 
+    /// Makes committed candidate bytes readable before writeback. Readers
+    /// then hit this frame; it stays dirty until
+    /// [`Self::complete_candidate_publication`] or writeback cleans it.
+    pub fn expose_committed_candidate(&self) -> Result<(), PhysicalResidencyDenial> {
+        let lease = self.lease.as_ref().expect("dirty frame lease is present");
+        lease.owner.expose_committed_candidate(lease.key)
+    }
+
     pub fn discard_candidate(mut self) -> Result<(), PhysicalResidencyDenial> {
         let lease = self.lease.take().expect("dirty frame lease is present");
         lease.owner.discard_dirty_candidate(lease.key)

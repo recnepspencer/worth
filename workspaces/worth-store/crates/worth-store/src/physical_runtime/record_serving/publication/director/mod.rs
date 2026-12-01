@@ -24,6 +24,9 @@ mod certification_hooks;
 #[cfg(feature = "certification-test-authority")]
 mod certification_submission;
 mod checkpoint_custody;
+mod committed_liveness;
+mod committed_publication;
+mod committed_staging;
 mod durable_data;
 mod durable_preparation;
 pub(in crate::physical_runtime) mod extent_copy;
@@ -109,6 +112,8 @@ pub(in crate::physical_runtime) struct RecordPublicationDirector {
     stop_before_retirement_delete: AtomicBool,
     #[cfg(feature = "certification-test-authority")]
     stop_after_retirement_delete: AtomicBool,
+    #[cfg(feature = "certification-test-authority")]
+    fail_next_committed_frame_write: AtomicBool,
 }
 
 pub(in crate::physical_runtime) struct RecordPublicationTerminalState {
@@ -255,6 +260,8 @@ impl RecordPublicationDirector {
             stop_before_retirement_delete: AtomicBool::new(false),
             #[cfg(feature = "certification-test-authority")]
             stop_after_retirement_delete: AtomicBool::new(false),
+            #[cfg(feature = "certification-test-authority")]
+            fail_next_committed_frame_write: AtomicBool::new(false),
         });
         if director
             .seed_extent_release(&unresolved_retirements)
@@ -355,14 +362,6 @@ impl RecordPublicationDirector {
             occupied_attempts,
             recovered_reservations,
         )
-    }
-
-    #[cfg(feature = "certification-test-authority")]
-    pub(in crate::physical_runtime) fn pause_next_root_capture(
-        &self,
-        stage: crate::physical_runtime::certification::CertificationReadRootCaptureStage,
-    ) -> crate::physical_runtime::certification::CertificationReadRootCapturePauseGate {
-        self.root_owner.pause_next_capture_for_certification(stage)
     }
 
     pub(in crate::physical_runtime) fn residue(&self) -> RecordPublicationResidueObservation {

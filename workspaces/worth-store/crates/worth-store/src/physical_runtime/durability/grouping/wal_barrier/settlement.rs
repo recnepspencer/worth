@@ -21,6 +21,7 @@ pub struct PhysicalWalGroupBarrierSettlement {
     admission_basis: PhysicalDurabilityAdmissionIdentity,
     profile: BackendTargetProfile,
     barrier: WalDurabilityBarrier,
+    achieved: crate::physical_runtime::AchievedDurability,
     binding_digest: [u8; 32],
 }
 
@@ -60,8 +61,42 @@ impl PhysicalWalGroupBarrierSettlement {
             admission_basis: declaration.admission_basis_identity(),
             profile: declaration.profile(),
             barrier: declaration.required_barrier(),
+            achieved: declaration.acknowledgement().achieved(),
             binding_digest: declaration.binding_digest(),
         }))
+    }
+
+    /// A group acknowledged at its WAL write, with no flush: the ordering
+    /// point is the group's last append effect itself.
+    pub(in crate::physical_runtime) fn bind_written(
+        declaration: &PhysicalWalGroupBarrierDeclaration,
+        last_append: &crate::physical_runtime::PhysicalWalAppendSettlement,
+    ) -> Option<CompletionBoundPhysicalWalGroupBarrierSettlement> {
+        if declaration.acknowledgement().flush().is_some()
+            || last_append.artifact() != declaration.artifact()
+        {
+            return None;
+        }
+        let basis = declaration.basis();
+        let work = last_append.work_identity();
+        Some(CompletionBoundPhysicalWalGroupBarrierSettlement(Self {
+            work,
+            effect: PhysicalEffectIdentity::new(work, last_append.backend_operation()),
+            group: basis.identity(),
+            membership: basis.membership_digest(),
+            member_count: basis.member_count().get(),
+            policy: declaration.policy_identity(),
+            admission_basis: declaration.admission_basis_identity(),
+            profile: declaration.profile(),
+            barrier: declaration.required_barrier(),
+            achieved: declaration.acknowledgement().achieved(),
+            binding_digest: declaration.binding_digest(),
+        }))
+    }
+
+    /// The crash class every member of this group survives once acknowledged.
+    pub const fn achieved_durability(self) -> crate::physical_runtime::AchievedDurability {
+        self.achieved
     }
 
     pub const fn work(self) -> PhysicalWorkIdentity {

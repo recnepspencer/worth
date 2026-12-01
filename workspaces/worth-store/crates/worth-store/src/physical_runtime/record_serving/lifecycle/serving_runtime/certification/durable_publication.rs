@@ -26,3 +26,16 @@ impl ServingPhysicalRuntime {
         self.certification_complete_dispatched_mutation(basis, dispatched)
     }
 }
+
+impl ServingPhysicalRuntime {
+    /// Runs checkpoint's committed-root publication alone: every WAL-first
+    /// commit's root reaches media now. Certification that inspects the
+    /// on-media layout directly needs the committed root there. Returns
+    /// whether a root was published.
+    pub fn certification_publish_committed_root(&self) -> bool {
+        self.parts
+            .publication
+            .publish_committed_chain()
+            .expect("committed-root publication completes")
+    }
+}

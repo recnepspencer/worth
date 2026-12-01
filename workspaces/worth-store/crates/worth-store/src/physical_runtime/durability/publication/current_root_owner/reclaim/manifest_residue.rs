@@ -10,13 +10,13 @@ use super::{
     PhysicalReclaimAttemptId, ReclaimFenceState, ReclaimPhase, ReclaimPurpose,
 };
 use crate::physical_runtime::{
+    PhysicalRecordReader,
     durability::{
         NamespaceDurableManifestResidueRoot, PhysicalBlobSessionClaim,
         PhysicalOriginalDropNoEffect, PhysicalRootPublicationIdentity,
         PhysicalRootPublicationTransition, PhysicalRootPublicationTransitionDenial,
         RetainedPhysicalRoot, RetiredArtifact,
     },
-    PhysicalRecordReader,
 };
 use sha2::{Digest, Sha256};
 
@@ -200,7 +200,8 @@ impl PhysicalCurrentRootOwner {
         }) {
             return Err(PhysicalRootPublicationTransitionDenial::ReclaimFenced);
         }
-        self.transition.begin(identity, &state.current_root, source)
+        self.transition
+            .begin(identity, state.published_current()?, source)
     }
 
     pub(in crate::physical_runtime) fn advance_manifest_residue_root(
@@ -226,6 +227,7 @@ impl PhysicalCurrentRootOwner {
                 && fence.expected_root == state.current_root.root_cell()
         });
         if !valid_fence
+            || !state.committed_root_published()
             || durable.transition.source_root() != &state.current_root
             || durable.candidate.source_root() != &state.current_root
             || candidate.tier_epoch_anchor() != state.current_root.tier_epoch_anchor()
@@ -248,8 +250,7 @@ impl PhysicalCurrentRootOwner {
             namespace_synchronization: durable.namespace,
         };
         state.previous_root = Some(RetainedPhysicalRoot::from_manifest(source));
-        state.current_root = root;
-        state.free_space = free;
+        state.select_current(root, free);
         if let Some(fence) = fence.as_mut() {
             fence.expected_root = state.current_root.root_cell();
             fence.phase = ReclaimPhase::ResiduePublished;

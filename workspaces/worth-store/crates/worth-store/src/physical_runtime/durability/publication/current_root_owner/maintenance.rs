@@ -17,7 +17,8 @@ impl PhysicalCurrentRootOwner {
         };
         let candidate = durable.candidate.successor_root();
         let digest: [u8; 32] = Sha256::digest(candidate.encode(format)).into();
-        if durable.transition.source_root() != &state.current_root
+        if !state.committed_root_published()
+            || durable.transition.source_root() != &state.current_root
             || durable.candidate.source_root() != &state.current_root
             || candidate.tier_epoch_anchor() != state.current_root.tier_epoch_anchor()
             || candidate.record_anchors() != state.current_root.record_anchors()

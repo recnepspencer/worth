@@ -179,7 +179,9 @@ impl ArtifactTreeMedia<'_> {
     }
 
     pub fn synchronize_file(&self, artifact: &ArtifactTreeFile) -> Result<(), ArtifactTreeFailure> {
-        discard_publication_effect(self.synchronize_file_observed(artifact))
+        discard_publication_effect(
+            self.synchronize_file_observed(artifact, crate::filesystem_media::SyncStrength::Full),
+        )
     }
 
     /// Removes one confined artifact and synchronizes its parent namespace.

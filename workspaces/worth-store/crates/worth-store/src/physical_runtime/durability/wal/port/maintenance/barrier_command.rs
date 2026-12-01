@@ -89,6 +89,12 @@ pub(super) fn prepare_wal_barrier_command(
             scope.append_byte_count(),
         ),
     );
-    PhysicalExecutorCommand::wal_barrier(work, artifact, binding)
-        .map_err(|_| MaintenanceBarrierDenial::Failed)
+    // Maintenance and rollover barriers always flush fully.
+    PhysicalExecutorCommand::wal_barrier(
+        work,
+        artifact,
+        binding,
+        worth_store_physical_backend::SyncStrength::Full,
+    )
+    .map_err(|_| MaintenanceBarrierDenial::Failed)
 }

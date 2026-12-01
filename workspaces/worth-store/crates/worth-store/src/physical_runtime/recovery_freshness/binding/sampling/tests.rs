@@ -61,7 +61,7 @@ fn with_owner(
             durability_policy: policy,
             scope: PhysicalMutationRequestScope::record_append([3; 32]),
             payload: PhysicalMutationPayloadDigest::from_validated_payload([4; 32]),
-            durability_request: PhysicalMutationDurabilityRequest::PlatformDurable,
+            durability_request: PhysicalMutationDurabilityRequest::StoreCommitDurability,
             operation_family: PhysicalMutationOperationFamily::RecordAppend,
             security_bases: &[PhysicalMutationSecurityBasis::from_admitted_security(
                 [5; 32],

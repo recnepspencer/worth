@@ -38,12 +38,45 @@ mod tests {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::physical_runtime) enum PhysicalMutationDurabilityRequest {
-    PlatformDurable,
+/// How strongly a Store acknowledges one foreground physical commit.
+///
+/// Every policy writes the commit's WAL frame before acknowledging it and
+/// publishes copy-on-write roots only at checkpoint with full flushes; the
+/// policies differ only in the WAL barrier the acknowledgement waits for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum StoreCommitDurability {
+    /// Every commit waits for a full WAL flush.
+    #[default]
+    StrictFullSync,
+    /// Every commit waits for a WAL ordering barrier. Where the platform has
+    /// no barrier weaker than a full flush the barrier is a full flush.
+    BarrierSync,
+    /// Commits wait only for the WAL write; every `interval`-th commit and
+    /// every checkpoint waits for a full WAL flush.
+    CheckpointSync { interval: std::num::NonZeroU64 },
 }
 
-/// Caller request for one platform-durable physical mutation.
+/// The crash class one acknowledged commit survives, reported exactly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AchievedDurability {
+    /// Survives a process crash; the WAL write is still in the OS cache.
+    ProcessCrashDurable,
+    /// Survives an OS crash or power loss as a prefix: later commits are
+    /// never recovered without earlier ones, but a recent suffix may be lost.
+    OrderedCrashDurable,
+    /// Survives power loss: the WAL frame was fully flushed.
+    PowerLossDurable,
+}
+
+/// Every request asks for the Store's declared [`StoreCommitDurability`];
+/// the acknowledgement reports the [`AchievedDurability`] it reached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::physical_runtime) enum PhysicalMutationDurabilityRequest {
+    StoreCommitDurability,
+}
+
+/// Caller request for one physical mutation acknowledged at the Store's
+/// declared commit durability.
 ///
 /// Deadline is derived Signal lifecycle input and is deliberately absent from
 /// canonical request equivalence. The complete idempotency key remains a
@@ -64,7 +97,7 @@ impl PhysicalMutationRequest {
         Self {
             idempotency,
             deadline,
-            durability: PhysicalMutationDurabilityRequest::PlatformDurable,
+            durability: PhysicalMutationDurabilityRequest::StoreCommitDurability,
             interruption: None,
         }
     }

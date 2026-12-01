@@ -7,20 +7,20 @@ use worth_store_physical_format::{
 
 use super::RecordPublicationDirector;
 use crate::physical_runtime::{
+    BlobPhysicalAllocation, PhysicalMutationIdempotencyKey, PhysicalMutationRequest,
+    PhysicalRecordReader,
     durability::{
         AdmittedFailedIngestDrop, DisplacedArtifact, PhysicalBlobReclaimAdmissionDenial,
         PhysicalMutationDurabilityRequest, PhysicalMutationOperationFamily, RetiredArtifact,
     },
     record_serving::access::manifest_routing::{ManifestDiscoveryCounterSnapshot, ManifestReader},
     record_serving::{
-        publication::{
-            prepare_canonical_payload, PhysicalManifestCapacityTransition,
-            PhysicalMutationPreparationOutcome, PhysicalMutationPreparationSuccess,
-        },
         AdmittedRecordPlacementPolicy, RecordAppendBatch, RecordAppendDenial,
+        publication::{
+            PhysicalManifestCapacityTransition, PhysicalMutationPreparationOutcome,
+            PhysicalMutationPreparationSuccess, prepare_canonical_payload,
+        },
     },
-    BlobPhysicalAllocation, PhysicalMutationIdempotencyKey, PhysicalMutationRequest,
-    PhysicalRecordReader,
 };
 
 use super::durable_preparation::map_record_denial;
@@ -133,7 +133,7 @@ impl RecordPublicationDirector {
             placement,
             PhysicalManifestCapacityTransition::PreserveCurrent,
             payload.digest,
-            PhysicalMutationDurabilityRequest::PlatformDurable,
+            PhysicalMutationDurabilityRequest::StoreCommitDurability,
             PhysicalMutationOperationFamily::BlobRecordAppend,
         )
         .ok()

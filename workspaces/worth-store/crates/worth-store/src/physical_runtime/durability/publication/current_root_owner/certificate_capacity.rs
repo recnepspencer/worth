@@ -265,18 +265,19 @@ impl PhysicalCurrentRootOwner {
     ) -> Result<SelectedCheckpointCustodySnapshot, CheckpointCustodyDenial> {
         let mut guard = self.lock_publication_state();
         let state = &mut *guard;
-        let root = state.current_root.clone();
+        // A checkpoint certifies only the root published on media.
+        let root = state.durable_root.clone();
         let tier = match &state.checkpoint_custody {
             CheckpointCustodyState::ReleaseCertificatePending { .. } => {
-                return Err(CheckpointCustodyDenial::ReleaseCertificateUnavailable)
+                return Err(CheckpointCustodyDenial::ReleaseCertificateUnavailable);
             }
             CheckpointCustodyState::Unavailable => {
-                return Err(CheckpointCustodyDenial::Unavailable)
+                return Err(CheckpointCustodyDenial::Unavailable);
             }
             CheckpointCustodyState::VerifiedLegacyNoCertificates
                 if root.tier_epoch_anchor().is_some() =>
             {
-                return Err(CheckpointCustodyDenial::AnchorMismatch)
+                return Err(CheckpointCustodyDenial::AnchorMismatch);
             }
             CheckpointCustodyState::VerifiedLegacyNoCertificates => None,
             CheckpointCustodyState::CertifiedTier(basis) => Some(basis),

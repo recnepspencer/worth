@@ -69,7 +69,7 @@ fn target_table() -> [(Target, PhysicalEffectJournaling); TARGET_ROWS] {
                 offset: 0,
                 byte_count: 64,
             },
-            BeforeEffect,
+            OnlyIfRetained,
         ),
         (
             checkpoint(Action::CreateCandidate { byte_count: 64 }),

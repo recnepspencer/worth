@@ -8,8 +8,8 @@ use closeout_performance::{closeout_performance_summary, PhysicalCloseoutPerform
 use crate::physical_runtime::{
     lifecycle::LifecycleTerminationGuard,
     record_serving::{
-        RecordPublicationResidueObservation, RecordServingOwner, RecordServingTerminalObservation,
-        ServingHealth, ServingShutdownOutcome,
+        RecordPublicationDirector, RecordPublicationResidueObservation, RecordServingOwner,
+        RecordServingTerminalObservation, ServingHealth, ServingShutdownOutcome,
     },
     runtime::PhysicalRuntimeCore,
     work::{PhysicalWorkSafeCancellation, PhysicalWorkShutdownObservation, PhysicalWorkStopKind},
@@ -124,10 +124,7 @@ impl<Terminate> ShutdownProtocol<CheckpointDrained, Terminate> {
         } = parts;
         let read_protection = read_protection.close();
         let (checkpoint, latest_checkpoint) = checkpoint.stop_and_drain().into_parts();
-        let publication =
-            crate::physical_runtime::record_serving::RecordPublicationDirector::stop_and_extract(
-                publication,
-            );
+        let publication = RecordPublicationDirector::stop_and_extract(publication, stop);
         let publication_residue = publication.residue;
         let (mutation, completed_unobserved, mutation_cost) = publication.mutations.into_parts();
         let recovery_allocation = residency.recovery_allocation_admission();

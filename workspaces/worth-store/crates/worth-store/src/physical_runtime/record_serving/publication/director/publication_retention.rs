@@ -112,7 +112,13 @@ fn price_group(
     roots: &[ReconstructedPublicationMetadata],
 ) -> Result<(WalPublicationReservation, Option<(u64, u64)>), ()> {
     let source_generation = group.members().first().ok_or(())?.source_root_generation();
-    let source = lookup_root(roots, source_generation).ok_or(())?;
+    // A WAL-first group's source may be a committed root a checkpoint
+    // collapsed, which never reached media. The first published root above
+    // it materializes it and holds at least its records: a ceiling priced on
+    // it covers the group.
+    let source = lookup_root(roots, source_generation)
+        .or_else(|| first_published_above(roots, source_generation))
+        .ok_or(())?;
     let mut ceiling = 0_u64;
     for member in group.members() {
         if member.source_root_generation() != source_generation {
@@ -133,7 +139,14 @@ fn price_group(
             .ok_or(())?;
     }
     let result_generation = source_generation.checked_add(1).ok_or(())?;
-    let published = lookup_root(roots, result_generation).map(|root| (root.generation, root.bytes));
+    let current = roots.last().ok_or(())?.generation;
+    let published = match lookup_root(roots, result_generation) {
+        Some(root) => Some((root.generation, root.bytes)),
+        // Collapsed into a later published root: materialized, and it wrote
+        // no metadata of its own.
+        None if result_generation < current => Some((result_generation, 0)),
+        None => None,
+    };
     let reservation = WalPublicationReservation::new(
         group.segment(),
         group.lsn_range(),
@@ -152,4 +165,11 @@ fn lookup_root(
         .binary_search_by_key(&generation, |root| root.generation)
         .ok()
         .map(|index| &roots[index])
+}
+
+fn first_published_above(
+    roots: &[ReconstructedPublicationMetadata],
+    generation: u64,
+) -> Option<&ReconstructedPublicationMetadata> {
+    roots.get(roots.partition_point(|root| root.generation <= generation))
 }

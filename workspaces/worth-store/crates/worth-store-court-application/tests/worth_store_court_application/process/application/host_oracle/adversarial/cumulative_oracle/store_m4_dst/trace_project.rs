@@ -35,7 +35,10 @@ pub(super) fn project_seeded_barriers_to_tlc_trace(
     for ev in events {
         match ev {
             PhysicalBarrierEvent::WalGroupFlushed { .. } => wal_seen_since_manifest = true,
-            PhysicalBarrierEvent::RootManifestReplaced { .. }
+            // A WAL-first commit's root becomes current in memory; a commit
+            // published per root replaces the root manifest.
+            PhysicalBarrierEvent::CommittedRootAdvanced { .. }
+            | PhysicalBarrierEvent::RootManifestReplaced { .. }
                 if wal_seen_since_manifest && s.durable_head < 2 && branch_turn < 2 =>
             {
                 wal_seen_since_manifest = false;

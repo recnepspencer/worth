@@ -11,18 +11,18 @@ use worth_store_physical_format::{
 
 use super::RecordPublicationDirector;
 use crate::physical_runtime::{
+    AdmittedRecordPlacementPolicy, PhysicalMutationIdentity, PhysicalRetirementDenial,
     durability::{
-        publish_manifest_residue_candidate, AdmittedManifestResidueRetirement,
-        DurableMaintenanceReceipt, ManifestResidueDisplacement, ManifestResidueProof,
-        PhysicalRootPublicationIdentity, ScheduledMaintenanceDenial, SelectedOriginalDropProof,
+        AdmittedManifestResidueRetirement, DurableMaintenanceReceipt, ManifestResidueDisplacement,
+        ManifestResidueProof, PhysicalRootPublicationIdentity, ScheduledMaintenanceDenial,
+        SelectedOriginalDropProof, publish_manifest_residue_candidate,
     },
     record_serving::{
-        planning::rebased_root::{plan_manifest_residue_cleanup, RetirementRootPlanningContext},
+        PreparedPhysicalRootCandidate,
+        planning::rebased_root::{RetirementRootPlanningContext, plan_manifest_residue_cleanup},
         publication::write_root_candidate_artifacts,
         residency::publication_artifacts::PublicationRecordArtifacts,
-        PreparedPhysicalRootCandidate,
     },
-    AdmittedRecordPlacementPolicy, PhysicalMutationIdentity, PhysicalRetirementDenial,
 };
 
 mod admission;
@@ -141,6 +141,11 @@ impl RecordPublicationDirector {
             intent,
         )
         .ok_or(PhysicalRetirementDenial::WalPlan)?;
+        // Root publication over the committed root first publishes every
+        // WAL-first delta; the committed root itself does not change. A
+        // root may never stack on deltas that did not reach media.
+        self.publish_committed_chain()
+            .map_err(|_| PhysicalRetirementDenial::Unresolved)?;
         let mut transition = self
             .root_owner
             .begin_manifest_residue(&admitted, identity, source.clone())

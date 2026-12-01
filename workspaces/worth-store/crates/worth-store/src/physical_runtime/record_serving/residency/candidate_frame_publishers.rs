@@ -1,6 +1,6 @@
 use std::sync::{
-    atomic::{AtomicU64, Ordering},
     Arc,
+    atomic::{AtomicU64, Ordering},
 };
 
 use sha2::Digest;
@@ -8,8 +8,8 @@ use worth_store_buffer_pool::{
     CandidateFrameCleanAuthority, DirtyPhysicalFrame, PhysicalCandidateBatchReservation,
     PhysicalCandidateFrameKey, PhysicalFrameKey, PhysicalResidencyPool,
 };
-use worth_store_physical_format::store_namespace::StableStoreIdentity;
 use worth_store_physical_format::RecordFrameCoordinate;
+use worth_store_physical_format::store_namespace::StableStoreIdentity;
 
 use super::super::RecordAppendDenial;
 use super::candidate_frame_residency::{
@@ -49,6 +49,15 @@ impl BoundedCandidateFramePublisher {
             counters,
             candidate_clean,
         }
+    }
+}
+
+impl BoundedCandidateFramePublisher {
+    /// Publishes staged committed candidates clean after checkpoint writeback.
+    pub(in crate::physical_runtime::record_serving) fn candidate_clean(
+        &self,
+    ) -> &CandidateFrameCleanAuthority {
+        &self.candidate_clean
     }
 }
 

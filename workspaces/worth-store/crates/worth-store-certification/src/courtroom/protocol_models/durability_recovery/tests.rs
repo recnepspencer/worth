@@ -35,41 +35,45 @@ fn production_and_policy_actions_are_a_disjoint_complete_partition() {
 }
 
 #[test]
-fn canonical_physical_acknowledgment_is_last_in_its_trace() {
+fn canonical_physical_acknowledgment_follows_its_wal_fence_and_precedes_its_checkpoint() {
     let traces = execute_ordinary_durability_recovery_traces();
     let completed = traces
         .iter()
         .find(|trace| trace.contains(&Action::PhysicalMutationAcknowledged))
         .expect("ordinary execution includes one completed mutation trace");
-    assert_eq!(
-        completed.last(),
-        Some(&Action::PhysicalMutationAcknowledged)
-    );
+    let position = |wanted| completed.iter().position(|action| *action == wanted);
+    let acknowledged = position(Action::PhysicalMutationAcknowledged).unwrap();
+    assert_eq!(position(Action::WalFenceCompleted), Some(acknowledged - 1));
+    assert!(position(Action::PageFlushRequested).is_some_and(|page| page > acknowledged));
+    assert_eq!(completed.last(), Some(&Action::CheckpointPublished));
+    let mut frontier = DurabilityRecoveryFrontier::initial();
+    for action in completed {
+        frontier.apply(*action).unwrap();
+    }
 }
 
 #[test]
-fn physical_acknowledgment_requires_wal_data_and_namespace_durability() {
+fn physical_acknowledgment_requires_only_the_wal_fence() {
     let mut frontier = DurabilityRecoveryFrontier::initial();
     assert_eq!(
         frontier.apply(Action::PhysicalMutationAcknowledged),
         Err(DurabilityRecoveryDenial::IncompletePhysicalDurability)
     );
-
     for action in [
         Action::WalAppendProposed,
         Action::WalAppendCompletedInMemory,
         Action::WalFenceRequested,
-        Action::WalFenceCompleted,
-        Action::PageFlushRequested,
-        Action::PageFlushCompleted,
-        Action::CheckpointBegun,
-        Action::CheckpointDurable,
-        Action::DirectorySyncCompleted,
-        Action::CheckpointPublished,
-        Action::PhysicalMutationAcknowledged,
     ] {
         frontier.apply(action).unwrap();
     }
+    assert_eq!(
+        frontier.apply(Action::PhysicalMutationAcknowledged),
+        Err(DurabilityRecoveryDenial::IncompletePhysicalDurability)
+    );
+    frontier.apply(Action::WalFenceCompleted).unwrap();
+    frontier
+        .apply(Action::PhysicalMutationAcknowledged)
+        .unwrap();
     assert!(frontier.physical_mutation_acknowledged());
     assert_eq!(
         frontier.apply(Action::PhysicalMutationAcknowledged),

@@ -176,7 +176,7 @@ pub(in crate::physical_runtime) use record_queue_policy::{
 };
 pub use residency::candidate_frame_residency::CandidateFrameContractViolation;
 pub(in crate::physical_runtime) use residency::candidate_frame_residency::{
-    CandidateFrameEffectSettlement, CandidateFrameEffectSource,
+    CandidateFrameEffectSettlement, CandidateFrameEffectSource, StagedCandidateFrame,
 };
 pub(in crate::physical_runtime) use residency::frame_ports::RecordFramePorts;
 #[cfg(feature = "certification-test-authority")]

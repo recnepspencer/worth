@@ -108,6 +108,15 @@ impl<'media> PhysicalRecordArtifactTree<'media> {
         self.tree.file_exists(&self.artifact(artifact))
     }
 
+    /// Every file name in the root manifest directory, at most `limit`.
+    pub(in crate::physical_runtime::record_serving) fn root_directory_names(
+        &self,
+        limit: usize,
+    ) -> Result<Box<[String]>, ArtifactTreeFailure> {
+        self.tree
+            .list_file_names_bounded(&self.root_manifests, limit)
+    }
+
     pub(in crate::physical_runtime::record_serving) fn read_exact_at(
         &self,
         artifact: RecordArtifactFile,
@@ -255,8 +264,12 @@ impl<'media> PhysicalRecordArtifactTree<'media> {
         binding: BackendQueueExecutionPlanBinding,
         adaptation: BackendQueueExecutionAdaptation,
     ) -> ScheduledArtifactTreePublicationEffectOutcome {
-        self.tree
-            .synchronize_scheduled_file(&self.artifact(artifact), binding, adaptation)
+        self.tree.synchronize_scheduled_file(
+            &self.artifact(artifact),
+            worth_store_physical_backend::SyncStrength::Full,
+            binding,
+            adaptation,
+        )
     }
 
     pub(in crate::physical_runtime) fn synchronize_scheduled_artifact_parent(

@@ -291,7 +291,10 @@ pub(super) fn produce_witness1_grandchild_survival(seed: u64, out: &Path) {
         };
         let b_done = rt.settle_performed_publication(b_perf).unwrap();
         rt.snapshots().release_snapshot(&b_done.snapshot).unwrap();
-        // Drive FlushJournal & PublishBranchCommit strictly from real production WAL + manifest barriers!
+        // Drive FlushJournal & PublishBranchCommit strictly from real production
+        // barriers: the WAL flush, then the commit's root becoming current. A
+        // WAL-first commit advances the committed root in memory; a commit
+        // published per root replaces the root manifest.
         let pub_events = scope.drain_events();
         let mut saw_wal = false;
         let mut saw_manifest = false;
@@ -306,7 +309,10 @@ pub(super) fn produce_witness1_grandchild_survival(seed: u64, out: &Path) {
                     s.pending_write = "journal_flushed_pre_manifest";
                     rec.push("FlushJournal", &[], &s);
                 }
-                PhysicalBarrierEvent::RootManifestReplaced { .. } if saw_wal && !saw_manifest => {
+                PhysicalBarrierEvent::CommittedRootAdvanced { .. }
+                | PhysicalBarrierEvent::RootManifestReplaced { .. }
+                    if saw_wal && !saw_manifest =>
+                {
                     saw_manifest = true;
                     s.durable_head += 1;
                     s.pending_write = "none";
@@ -322,7 +328,7 @@ pub(super) fn produce_witness1_grandchild_survival(seed: u64, out: &Path) {
         }
         assert!(
             saw_wal && saw_manifest,
-            "W1: production publication must emit WalGroupFlushed strictly before RootManifestReplaced: {pub_events:?}"
+            "W1: production publication must emit WalGroupFlushed strictly before the commit's root advances: {pub_events:?}"
         );
 
         let st = retention.expire_lease(parent_id).unwrap().state();

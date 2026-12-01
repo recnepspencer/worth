@@ -148,6 +148,7 @@ impl CompletedPhysicalMutationFact {
                 member.data_effect_count(),
                 wal_member,
                 current_root_generation,
+                member.wal_barrier_settlement().achieved_durability(),
             ),
             records: member.persisted_records().to_vec().into_boxed_slice(),
             completed_data_frames: member.completed_data_frame_coordinates(),
@@ -175,6 +176,7 @@ impl CompletedPhysicalMutationFact {
                 data_effect_count as usize,
                 binding.member(),
                 current_root_generation,
+                crate::physical_runtime::AchievedDurability::PowerLossDurable,
             ),
             records,
             // Replayed terminal facts issue no new frame writes in this runtime.

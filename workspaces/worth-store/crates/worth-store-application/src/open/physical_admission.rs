@@ -94,6 +94,7 @@ type Stage = ApplicationHomePhysicalStage;
 pub(crate) struct PhysicalOpening {
     media: FilesystemMediaAdmission,
     recovery_yieldpoint: Option<PhysicalRecoveryProcessYieldpoint>,
+    commit_durability: worth_store::physical_runtime::StoreCommitDurability,
 }
 
 impl PhysicalOpening {
@@ -103,7 +104,17 @@ impl PhysicalOpening {
                 FilesystemAccessPosture::CoordinatedServiceAccount,
             ),
             recovery_yieldpoint: None,
+            commit_durability: Default::default(),
         }
+    }
+
+    /// The commit durability the opened Store declares.
+    pub(crate) const fn with_commit_durability(
+        mut self,
+        durability: worth_store::physical_runtime::StoreCommitDurability,
+    ) -> Self {
+        self.commit_durability = durability;
+        self
     }
 
     #[cfg(feature = "certification-test-authority")]
@@ -128,11 +139,15 @@ pub(crate) fn initialize(
     root: &Path,
     opening: PhysicalOpening,
 ) -> Result<ServingPhysicalRuntime, Refusal> {
-    initialize_owned(media_admission::admit_fresh(root, opening.media)?)
+    let commit = opening.commit_durability;
+    initialize_owned(media_admission::admit_fresh(root, opening.media)?, commit)
 }
 
-fn initialize_owned(media: MediaOwnedPhysicalRuntime) -> Result<ServingPhysicalRuntime, Refusal> {
-    let durability = admit_durability(media.physical_durability_admission_basis())?;
+fn initialize_owned(
+    media: MediaOwnedPhysicalRuntime,
+    commit: worth_store::physical_runtime::StoreCommitDurability,
+) -> Result<ServingPhysicalRuntime, Refusal> {
+    let durability = admit_durability(media.physical_durability_admission_basis(), commit)?;
     let request = PhysicalRecordInitialization::new(
         profile::record_format(),
         profile::placement(),
@@ -212,10 +227,15 @@ fn admit_durability(
         worth_store::physical_runtime::PhysicalDurabilityAdmissionBasis,
         worth_store::physical_runtime::BackendCapabilityAdmissionDenial,
     >,
+    commit: worth_store::physical_runtime::StoreCommitDurability,
 ) -> Result<worth_store::physical_runtime::AdmittedPhysicalDurabilityPolicy, Refusal> {
     let basis =
         basis.map_err(|error| Refusal::new(Stage::DurabilityAdmission, format!("{error:?}")))?;
-    match profile::durability().admit(basis).into_raw() {
+    match profile::durability()
+        .commit_durability(commit)
+        .admit(basis)
+        .into_raw()
+    {
         TransitionOutcome::Success(policy) => Ok(policy),
         other => Err(Refusal::new(
             Stage::DurabilityAdmission,
@@ -241,8 +261,43 @@ pub(crate) struct OpenedPhysicalHome {
 }
 
 pub(crate) fn open(root: &Path, opening: PhysicalOpening) -> Result<OpenedPhysicalHome, Refusal> {
-    let prepared = preparation::prepare(root, opening)?;
-    finish(root, prepared)
+    let mut prepared = preparation::prepare(root, opening)?;
+    // Recovery publishes one root step per pass. WAL-first commits form a
+    // chain of root steps, so recovery runs again while a pass published a
+    // successor root; the pass that publishes none hands off to serving.
+    for _ in 0..MAXIMUM_RECOVERY_ROOT_STEPS {
+        prepared = match prepared {
+            preparation::PreparedPhysicalHome::Recovered { outcome, opening }
+                if published_root_step(&outcome) =>
+            {
+                drop(outcome);
+                preparation::prepare(root, opening)?
+            }
+            other => return finish(root, other),
+        };
+    }
+    Err(Refusal::new(
+        Stage::Recovery,
+        "recovery did not converge within the WAL-first root-step bound",
+    ))
+}
+
+/// Upper bound on recovery passes; a WAL-first chain is bounded by the
+/// checkpoint backlog far below this.
+const MAXIMUM_RECOVERY_ROOT_STEPS: usize = 1 << 16;
+
+fn published_root_step(outcome: &worth_store_recovery_runtime::PhysicalRecoveryOutcome) -> bool {
+    match outcome {
+        worth_store_recovery_runtime::PhysicalRecoveryOutcome::Recovered(handoff) => {
+            let expectation = handoff.publication_expectation();
+            expectation.staging_generation() > expectation.source_generation()
+                && handoff
+                    .publication_counters()
+                    .root_protocol_replacements_performed
+                    != 0
+        }
+        _ => false,
+    }
 }
 
 #[inline(never)]
@@ -252,11 +307,11 @@ fn finish(
 ) -> Result<OpenedPhysicalHome, Refusal> {
     match prepared {
         preparation::PreparedPhysicalHome::Fresh { held, opening } => {
-            let serving = initialize_owned(media_admission::admit_for_initialization(
-                root,
-                held,
-                opening.media,
-            )?)?;
+            let commit = opening.commit_durability;
+            let serving = initialize_owned(
+                media_admission::admit_for_initialization(root, held, opening.media)?,
+                commit,
+            )?;
             Ok(OpenedPhysicalHome {
                 serving,
                 origin: worth_store::physical_runtime::RecoveryStorePresence::ProvenAbsent,

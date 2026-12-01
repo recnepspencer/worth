@@ -10,11 +10,6 @@ use worth_store_physical_format::store_namespace::{
 use super::*;
 use crate::physical_runtime::durability::mutation::idempotency::test_support::RegistryFixture;
 use crate::physical_runtime::{
-    durability::mutation::{
-        request::PhysicalMutationDurabilityRequest, PhysicalMutationFingerprintInput,
-        PhysicalMutationOperationFamily, PhysicalMutationPayloadDigest,
-        PhysicalMutationRequestScope, PhysicalMutationSecurityBasis,
-    },
     CheckpointMemoryLimit, FilesystemMediaAdmission, GroupCommitDelay, GroupCommitLimit,
     IdempotencyRetentionGenerations, LiveIdempotencyBindingLimit, PhysicalCheckpointPolicy,
     PhysicalDurabilityDeclaration, PhysicalDurabilityPolicyIdentity, PhysicalIdempotencyPolicy,
@@ -22,6 +17,11 @@ use crate::physical_runtime::{
     PhysicalRuntimeAdmission, PhysicalStore, PhysicalWalPolicy, PhysicalWorkGeneration,
     PhysicalWorkIdentity, RetainedWalTailLimit, RuntimeIdentity, WalSegmentByteLimit,
     WalSegmentInventoryLimit,
+    durability::mutation::{
+        PhysicalMutationFingerprintInput, PhysicalMutationOperationFamily,
+        PhysicalMutationPayloadDigest, PhysicalMutationRequestScope, PhysicalMutationSecurityBasis,
+        request::PhysicalMutationDurabilityRequest,
+    },
 };
 
 #[test]
@@ -192,7 +192,7 @@ fn derived_fingerprint_matches_an_independent_v1_encoder_and_orders_security_bas
         durability_policy: fixture.policy,
         scope: PhysicalMutationRequestScope::record_append(scope),
         payload: PhysicalMutationPayloadDigest::from_validated_payload(payload),
-        durability_request: PhysicalMutationDurabilityRequest::PlatformDurable,
+        durability_request: PhysicalMutationDurabilityRequest::StoreCommitDurability,
         operation_family: PhysicalMutationOperationFamily::RecordAppend,
         security_bases: &security.map(PhysicalMutationSecurityBasis::from_admitted_security),
     })
@@ -202,7 +202,7 @@ fn derived_fingerprint_matches_an_independent_v1_encoder_and_orders_security_bas
         durability_policy: fixture.policy,
         scope: PhysicalMutationRequestScope::record_append(scope),
         payload: PhysicalMutationPayloadDigest::from_validated_payload(payload),
-        durability_request: PhysicalMutationDurabilityRequest::PlatformDurable,
+        durability_request: PhysicalMutationDurabilityRequest::StoreCommitDurability,
         operation_family: PhysicalMutationOperationFamily::RecordAppend,
         security_bases: &security
             .into_iter()
@@ -315,7 +315,7 @@ fn fingerprint(fixture: &RegistryFixture, payload: u8) -> PhysicalMutationReques
         durability_policy: fixture.policy,
         scope: PhysicalMutationRequestScope::record_append([3; 32]),
         payload: PhysicalMutationPayloadDigest::from_validated_payload([payload; 32]),
-        durability_request: PhysicalMutationDurabilityRequest::PlatformDurable,
+        durability_request: PhysicalMutationDurabilityRequest::StoreCommitDurability,
         operation_family: PhysicalMutationOperationFamily::RecordAppend,
         security_bases: &[PhysicalMutationSecurityBasis::from_admitted_security(
             [5; 32],
@@ -391,8 +391,9 @@ fn runtime_owner_binding_counts_track_admissions_and_saturated_reopen() {
     assert_eq!(owner.binding_counts(), (1, 0));
     let auth = Owner::authority(&owner);
     // Key issued in generation 0 but freshly admitted in generation 1 still counts!
-    assert!(auth
-        .admit_unallocated_with(k_old, fp2, || Ok::<_, ()>(m2))
-        .is_ok());
+    assert!(
+        auth.admit_unallocated_with(k_old, fp2, || Ok::<_, ()>(m2))
+            .is_ok()
+    );
     assert_eq!(owner.binding_counts(), (2, 1));
 }

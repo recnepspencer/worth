@@ -61,7 +61,9 @@ fn admit_members_inner(
         }
         prior_end = Some(member.lsn_range.end_exclusive());
         let ceiling = ProjectionBudget::member_ceiling(member.canonical_redo());
-        if let Some(copy) = super::source_copy::admit_with_storage(&member, format, ceiling, &mut budget)? {
+        if let Some(copy) =
+            super::source_copy::admit_with_storage(&member, format, ceiling, &mut budget)?
+        {
             scratch_bytes =
                 super::source_copy::charge(scratch_bytes, &copy, limits.recovery_memory_bytes)?;
             projection.consume(copy.projection())?;
@@ -206,6 +208,21 @@ impl AdmittedPhysicalRedoMembers {
             .filter(|member| member.fate == RecoveryOperationFate::Indeterminate)
             .flat_map(|member| member.records.iter())
             .any(|record| record.targets().contains(target))
+    }
+
+    /// The source root generation of the unresolved member that redoes
+    /// `target`. A WAL-first chain names successive source roots in WAL order.
+    pub fn target_source_root_generation(&self, target: &PhysicalRedoTarget) -> Option<u64> {
+        self.members
+            .iter()
+            .filter(|member| member.fate == RecoveryOperationFate::Indeterminate)
+            .find(|member| {
+                member
+                    .records
+                    .iter()
+                    .any(|record| record.targets().contains(target))
+            })
+            .map(|member| member.projection.source_root_generation())
     }
 
     pub const fn distinct_target_count(&self) -> u64 {

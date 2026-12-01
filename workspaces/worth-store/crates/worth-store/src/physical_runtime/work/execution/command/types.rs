@@ -76,6 +76,7 @@ pub(in crate::physical_runtime) enum PhysicalRetryPayload {
     WalBarrier {
         artifact: worth_store_physical_backend::ArtifactTreeFile,
         binding_digest: [u8; 32],
+        strength: worth_store_physical_backend::SyncStrength,
     },
     Checkpoint {
         payload: Option<PhysicalCheckpointCommandPayload>,
@@ -140,6 +141,7 @@ pub struct PhysicalWalBarrierExecutorCommand {
     pub(in crate::physical_runtime) work: ResourceAdmittedPhysicalWork,
     pub(in crate::physical_runtime) artifact: worth_store_physical_backend::ArtifactTreeFile,
     pub(in crate::physical_runtime) binding_digest: [u8; 32],
+    pub(in crate::physical_runtime) strength: worth_store_physical_backend::SyncStrength,
 }
 
 pub struct PhysicalCheckpointExecutorCommand {
@@ -273,7 +275,8 @@ impl PhysicalRetryCommand {
             PhysicalRetryPayload::WalBarrier {
                 artifact,
                 binding_digest,
-            } => PhysicalExecutorCommand::wal_barrier(work, artifact, binding_digest),
+                strength,
+            } => PhysicalExecutorCommand::wal_barrier(work, artifact, binding_digest, strength),
             PhysicalRetryPayload::Checkpoint { payload } => {
                 PhysicalExecutorCommand::checkpoint(work, payload)
             }

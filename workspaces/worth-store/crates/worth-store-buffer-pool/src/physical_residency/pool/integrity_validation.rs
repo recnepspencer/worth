@@ -61,7 +61,10 @@ impl PoolInner {
         let Some(entry) = state.frames.get_mut(&key.coordinate) else {
             return Err(Denial::FrameNotResident);
         };
-        if entry.dirty {
+        // A committed candidate is dirty until checkpoint writeback, but its
+        // bytes are exactly the bytes writeback will publish; validating them
+        // is validating the frame readers see.
+        if entry.dirty && entry.origin != FrameOrigin::Candidate {
             return Err(Denial::FrameDirty);
         }
         if entry.resident_generation != Some(generation) {
@@ -86,7 +89,9 @@ impl PoolInner {
     ) -> Option<PhysicalIntegrityValidationRecord> {
         let state = self.lock();
         let entry = state.frames.get(&key.coordinate)?;
-        if entry.dirty || entry.resident_generation != Some(generation) {
+        if (entry.dirty && entry.origin != FrameOrigin::Candidate)
+            || entry.resident_generation != Some(generation)
+        {
             return None;
         }
         match &entry.state {

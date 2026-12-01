@@ -24,6 +24,9 @@ pub enum PhysicalRootPublicationTransitionDenial {
     TransitionActive,
     InspectionRequired,
     ReclaimFenced,
+    /// WAL-first commits sit on the root in memory; a checkpoint must publish
+    /// them before any other root publication may start.
+    CommittedRootUnpublished,
 }
 
 enum PhysicalRootPublicationTransitionState {

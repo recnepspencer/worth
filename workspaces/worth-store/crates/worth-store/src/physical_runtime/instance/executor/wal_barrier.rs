@@ -3,7 +3,7 @@ use worth_store_physical_backend::{
     BackendQueueExecutionAdaptation, ScheduledArtifactTreePublicationEffectOutcome,
 };
 
-use super::{recovery_obligation::scheduler_recovery, PhysicalWorkExecutor};
+use super::{PhysicalWorkExecutor, recovery_obligation::scheduler_recovery};
 use crate::physical_runtime::{
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
     PhysicalRetryPayload, PhysicalWalBarrierExecutorCommand,
@@ -19,6 +19,7 @@ impl PhysicalWorkExecutor {
             work,
             artifact,
             binding_digest,
+            strength,
         } = command;
         let scope = work
             .intent()
@@ -35,6 +36,7 @@ impl PhysicalWorkExecutor {
         let prepared = self.prepare_effect_recovery(&dispatched, target, Some(binding_digest))?;
         let physical = self.media.artifact_tree().synchronize_scheduled_file(
             &artifact,
+            strength,
             plan.backend_completion_binding()
                 .backend_execution_binding(),
             BackendQueueExecutionAdaptation::None,
@@ -60,6 +62,7 @@ impl PhysicalWorkExecutor {
                     retry: PhysicalRetryPayload::WalBarrier {
                         artifact,
                         binding_digest,
+                        strength,
                     },
                 },
                 PhysicalEffectRecoveryObligation::Cleared,

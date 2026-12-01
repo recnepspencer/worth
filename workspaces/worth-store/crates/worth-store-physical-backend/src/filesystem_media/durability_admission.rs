@@ -22,6 +22,16 @@ impl QualifiedFilesystemMedia {
     {
         Ok(self.physical_durability_admission_basis()?.identity())
     }
+
+    /// Whether `SyncStrength::Barrier` is an ordering barrier weaker than a
+    /// full flush here (`BackendCapabilityKind::BarrierFsync` supported).
+    /// Everywhere else a barrier is a durable flush.
+    pub fn barrier_sync_is_weaker_than_full(&self) -> bool {
+        self.execution_capability()
+            .support()
+            .posture(crate::BackendCapabilityKind::BarrierFsync)
+            == crate::BackendCapabilitySupportPosture::Supported
+    }
 }
 
 /// The one construction of a durability admission basis, shared by ordinary

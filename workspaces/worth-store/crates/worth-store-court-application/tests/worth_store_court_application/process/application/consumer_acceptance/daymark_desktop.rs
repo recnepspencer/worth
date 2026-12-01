@@ -244,14 +244,21 @@ fn daymark_audit_cursor_resumes_across_restart_never_rebinds_to_head_and_pruned_
     let runtime = home.home.relational().runtime();
     let scratch = BranchId("daymark-scratch".into());
     fork(runtime, &execution, &main, &scratch);
-    for step in 0..6 {
-        commit(
-            runtime,
-            &execution,
-            &scratch,
-            create_record(700 + step, 2, 4096),
-        );
+    // Scratch writes inline-sized partitions exclusive to `scratch` in one
+    // batch, so its checkpoint members occupy dedicated inline segment pages
+    // that become sparse and return when `scratch` retires.
+    let mut batch =
+        worth_relational::facade::transactions::WorkerIntentBatch::new("daymark-scratch");
+    for step in 0..16 {
+        batch
+            .intents
+            .extend(create_record(700 + step, 5 + step as u32, 3000).intents);
     }
+    commit(runtime, &execution, &scratch, batch);
+    // WAL-first commits reach the record family only at checkpoint: publish
+    // the scratch commits while the audit basis is still live so the footprint
+    // before pruning and retirement holds their segment space.
+    super::checkpoint(&home, &execution);
     store.prune_basis(receipt.commit_id).unwrap();
     let denial = store
         .resume_cursor_wire(&execution, &wire_token, query, &receipt.schema_version)

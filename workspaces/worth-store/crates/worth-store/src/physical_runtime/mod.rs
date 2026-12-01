@@ -65,13 +65,14 @@ pub use blob::{
 };
 pub use diagnostics::{ProcessRuntimeCounterSnapshot, RuntimeCounterSnapshot};
 pub use durability::{
-    lower_physical_durability_performance_receipt, AdmittedPhysicalDurabilityGroup,
-    AdmittedPhysicalDurabilityGroupMember, AdmittedPhysicalDurabilityPolicy, CanonicalRedoRecords,
-    CertifiedPriorPageBasis, CertifiedPriorPageImage, CheckpointMemoryLimit,
-    CheckpointPerformanceExpectation, CloseoutPerformanceExpectation, CompletedPhysicalCheckpoint,
-    CompletedPhysicalMutation, CompletedPhysicalRootPublication,
-    CompletedUnobservedPhysicalMutation, ConfiguredPhysicalDurabilityDeclaration,
-    ContiguousRetainedWalTail, DataDispatchedPhysicalMutation, DataSettledPhysicalMutation,
+    lower_physical_durability_performance_receipt, AchievedDurability,
+    AdmittedPhysicalDurabilityGroup, AdmittedPhysicalDurabilityGroupMember,
+    AdmittedPhysicalDurabilityPolicy, CanonicalRedoRecords, CertifiedPriorPageBasis,
+    CertifiedPriorPageImage, CheckpointMemoryLimit, CheckpointPerformanceExpectation,
+    CloseoutPerformanceExpectation, CompletedPhysicalCheckpoint, CompletedPhysicalMutation,
+    CompletedPhysicalRootPublication, CompletedUnobservedPhysicalMutation,
+    ConfiguredPhysicalDurabilityDeclaration, ContiguousRetainedWalTail,
+    DataDispatchedPhysicalMutation, DataSettledPhysicalMutation,
     DataSettledPhysicalMutationMembers, GroupCommitDelay, GroupCommitLimit,
     GroupCommitPerformanceExpectation, IdempotencyPerformanceExpectation,
     IdempotencyRetentionGenerations, IndeterminatePhysicalCheckpoint,
@@ -156,10 +157,11 @@ pub use durability::{
     RootNamespaceDurablePhysicalMutationMembers, RootPublicationPhysicalMutationMember,
     RootPublicationPreparedPhysicalMutationMembers, RootReplacedPhysicalMutationMembers,
     SealedPhysicalDurabilityGroupMembers, SelectedReleaseHeadDenial,
-    SharedPhysicalRootPublicationPlan, StorePhysicalDurabilityPerformanceReceiptEvidence,
-    SuspendedPhysicalDataDispatch, WalAppendedPhysicalMutation, WalBarrierMember,
-    WalDurablePhysicalMutation, WalDurablePhysicalMutationMembers,
-    WalRangeReservedPhysicalMutation, WalSegmentByteLimit, WalSegmentInventoryLimit,
+    SharedPhysicalRootPublicationPlan, StoreCommitDurability,
+    StorePhysicalDurabilityPerformanceReceiptEvidence, SuspendedPhysicalDataDispatch,
+    WalAppendedPhysicalMutation, WalBarrierMember, WalDurablePhysicalMutation,
+    WalDurablePhysicalMutationMembers, WalRangeReservedPhysicalMutation, WalSegmentByteLimit,
+    WalSegmentInventoryLimit,
 };
 pub use identity::{DeclaredStoreRoot, RuntimeIdentity};
 pub use instance::{
@@ -365,7 +367,6 @@ pub use worth_store_physical_backend::{
     RecoveryStagingWriteOutcome, RecoveryStorePresence, RecoveryWalObservationIdentity,
     StreamArtifact, Uncharged, UnchargedRead, WalInventoryOutcome, HOME_DISCARD_TOMBSTONE,
 };
-
 pub use work::PhysicalEffectRecoveryObligation;
 pub(in crate::physical_runtime) use work::{
     PhysicalExecutorDispatch, PhysicalExecutorOutcome, PhysicalPublicationExecutorCommand,
@@ -375,7 +376,6 @@ pub(in crate::physical_runtime) use work::{
     PhysicalWalBarrierExecutorCommand, PhysicalWalFrameCompletionBinding, PhysicalWorkSettlement,
     PhysicalWriteExecutorCommand,
 };
-
 pub(in crate::physical_runtime) use durability::{
     CompletedPhysicalMutationFact, PhysicalMutationAttempt, PhysicalMutationCancellationClass,
     PhysicalMutationCostSnapshot, PhysicalMutationObservationCounters,

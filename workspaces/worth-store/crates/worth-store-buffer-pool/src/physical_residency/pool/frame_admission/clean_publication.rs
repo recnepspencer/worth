@@ -34,3 +34,35 @@ impl PoolInner {
         Ok(())
     }
 }
+
+impl PoolInner {
+    /// A complete-artifact candidate whose bytes are committed ahead of any
+    /// file becomes readable through its artifact alias. It stays dirty and
+    /// pinned by its lease until writeback publishes it clean.
+    pub(crate) fn expose_committed_candidate(
+        &self,
+        key: PhysicalFrameKey,
+    ) -> Result<(), PhysicalResidencyDenial> {
+        let mut state = self.lock();
+        if !state.accepting {
+            return Err(Self::deny(&mut state, PhysicalResidencyDenial::PoolClosed));
+        }
+        let Some(entry) = state.frames.get_mut(&key.coordinate) else {
+            return Err(Self::deny(
+                &mut state,
+                PhysicalResidencyDenial::FrameNotDirty,
+            ));
+        };
+        if !entry.dirty || !entry.origin.is_candidate() {
+            return Err(Self::deny(
+                &mut state,
+                PhysicalResidencyDenial::FrameNotDirty,
+            ));
+        }
+        if entry.artifact_posture == FrameArtifactPosture::CompleteCandidate {
+            entry.artifact_posture = FrameArtifactPosture::CompleteResident;
+            self.changed.notify_all();
+        }
+        Ok(())
+    }
+}

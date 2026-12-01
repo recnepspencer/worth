@@ -21,9 +21,11 @@ pub(in crate::physical_runtime::record_serving::admission) fn canonical_residenc
         // entry, so the declared metadata envelope includes that fixed cost.
         .metadata_bytes(bytes(CANONICAL_FRAME_METADATA_BYTES))
         .frame_entries(count(4096))
-        .pinned_frames(count(256))
-        .pin_leases(count(512))
-        .dirty_frames(count(64))
+        // WAL-first commits keep their frames dirty and pinned until the next
+        // checkpoint publication; the backlog stays within these counts.
+        .pinned_frames(count(1280))
+        .pin_leases(count(1536))
+        .dirty_frames(count(1024))
         .dirty_replacement_bytes(bytes(64 * 1024 * 1024))
         .operation_bytes(bytes(256 * 1024 * 1024))
         .scope_bytes(Scope::ForegroundRead, bytes(256 * 1024 * 1024))

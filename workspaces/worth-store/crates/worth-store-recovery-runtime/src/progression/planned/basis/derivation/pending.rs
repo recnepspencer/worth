@@ -8,6 +8,8 @@ pub(super) struct PendingProjectionBasis<'plan> {
     pub(super) projections: Vec<&'plan worth_store_recovery_physics::PhysicalRedoProjection>,
     pub(super) source_copies: Vec<&'plan worth_store_recovery_physics::PhysicalExtentCopyAdmission>,
     pub(super) allocated_bytes: u64,
+    /// Later WAL-first root steps the next recovery pass replays.
+    pub(super) deferred: Vec<[u8; 32]>,
 }
 
 pub(super) fn admit<'plan>(
@@ -23,15 +25,24 @@ pub(super) fn admit<'plan>(
         .checkpoint()
         .map(|checkpoint| checkpoint.checkpoint().source().identity());
     let source_generation = selection.root().selected().selector().root_generation();
+    let mut projections = pending_projections(fates, redo, historical_consumed, allowance)?;
+    require_root_chain(source_generation, &projections)?;
+    // One pass replays one root step: the WAL-first chain's later steps were
+    // planned over the root this pass publishes, and the next pass replays
+    // them over it, so every generation of the chain is published.
+    let deferred = projections
+        .iter()
+        .filter(|projection| {
+            projection.materialization().source_root_generation() != source_generation
+        })
+        .map(|projection| projection.operation())
+        .collect::<Vec<_>>();
+    projections.retain(|projection| {
+        projection.materialization().source_root_generation() == source_generation
+    });
     let staging_generation = source_generation
         .checked_add(1)
         .ok_or(ExecutionBasisDenial::Invalid)?;
-    let projections = pending_projections(fates, redo, historical_consumed, allowance)?;
-    if projections.iter().any(|projection| {
-        projection.materialization().source_root_generation() != source_generation
-    }) {
-        return Err(ExecutionBasisDenial::Invalid);
-    }
     let mut allocated_bytes = preflight_staging_cost(
         &projections,
         maximum_staging_bytes,
@@ -72,7 +83,28 @@ pub(super) fn admit<'plan>(
         projections,
         source_copies,
         allocated_bytes,
+        deferred,
     })
+}
+
+/// Pending projections form one root chain over the selected root, in WAL
+/// order: members of one group share a source root, and each WAL-first
+/// commit's source is its predecessor's candidate.
+fn require_root_chain(
+    selected: u64,
+    projections: &[&worth_store_recovery_physics::PhysicalRedoProjection],
+) -> Result<(), ExecutionBasisDenial> {
+    let mut source = selected;
+    for projection in projections {
+        let next = projection.materialization().source_root_generation();
+        if next != source {
+            if source.checked_add(1) != Some(next) {
+                return Err(ExecutionBasisDenial::Invalid);
+            }
+            source = next;
+        }
+    }
+    Ok(())
 }
 
 fn pending_projections<'plan>(

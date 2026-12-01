@@ -29,6 +29,12 @@ pub enum PhysicalCheckpointCaptureFailureKind {
     CheckpointActionIndeterminate,
     CandidateContinuationFailed,
     WorkerPanicked,
+    /// The committed WAL-first chain could not be published as the root this
+    /// checkpoint certifies.
+    CommittedRootPublicationFailed,
+    /// The WAL source range could not be fully flushed, so the checkpoint
+    /// would certify bytes a power loss can remove.
+    WalSourceFlushFailed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -7,17 +7,17 @@ use self::failure_outcome::{
 };
 use super::RecordPublicationDirector;
 use crate::physical_runtime::{
+    WalDurablePhysicalMutation,
     durability::{
         PhysicalDataDispatchFailureCause, PhysicalDataDispatchOutcome, PhysicalDataFrameKind,
     },
     record_serving::{
+        PhysicalRecordPressureBasis,
         residency::candidate_frame_residency::{
             CandidateFrameCoordinate, CandidateFrameDeclaration, CandidateFrameRole,
             CandidateFrameSet,
         },
-        PhysicalRecordPressureBasis,
     },
-    WalDurablePhysicalMutation,
 };
 
 mod candidate_verification;
@@ -88,7 +88,7 @@ impl RecordPublicationDirector {
                 return PhysicalDataDispatchOutcome::NotStarted {
                     durable,
                     cause: project_residency_failure(denial.into(), self.generation, store_basis),
-                }
+                };
             }
         };
         let candidate_basis = declaration
@@ -116,7 +116,7 @@ impl RecordPublicationDirector {
                         self.generation,
                         candidate_basis,
                     ),
-                }
+                };
             }
         };
         effect_progression::DurableFrameDispatch::new(
@@ -145,7 +145,7 @@ impl RecordPublicationDirector {
     }
 }
 
-fn candidate_declaration(
+pub(super) fn candidate_declaration(
     durable: &WalDurablePhysicalMutation,
     root_generation: u64,
 ) -> Option<CandidateFrameSet> {

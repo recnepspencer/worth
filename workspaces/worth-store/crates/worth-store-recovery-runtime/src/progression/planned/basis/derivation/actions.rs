@@ -8,17 +8,21 @@ pub(super) struct StagingActionBasis {
 
 pub(super) fn derive(
     redo: &ImmutablePhysicalRedoPlan,
+    deferred: &[[u8; 32]],
     materialization: &ProjectedMaterializationBasis,
     staging_generation: u64,
     allowance: &mut PlanningResidentAllowance,
 ) -> Result<StagingActionBasis, ExecutionBasisDenial> {
-    let count = redo
-        .resolved_decisions()
-        .filter(|decision| decision.kind() == PhysicalRedoDecisionKind::Apply)
-        .count();
+    // A deferred WAL-first root step is staged by the next pass, over the
+    // root this pass publishes.
+    let applies = |decision: &worth_store_recovery_physics::PhysicalRedoDecisionView<'_>| {
+        decision.kind() == PhysicalRedoDecisionKind::Apply
+            && !deferred.contains(&decision.operation())
+    };
+    let count = redo.resolved_decisions().filter(applies).count();
     let mut grouped = allowance.reserve(count)?;
     for (ordinal, decision) in redo.resolved_decisions().enumerate() {
-        if decision.kind() != PhysicalRedoDecisionKind::Apply {
+        if !applies(&decision) {
             continue;
         }
         let target = decision.target();
@@ -77,7 +81,7 @@ fn step(
         prior: match decision.prior() {
             PhysicalRedoDecisionPrior::Page(prior) => prior,
             PhysicalRedoDecisionPrior::OperationFate(_) => {
-                return Err(ExecutionBasisDenial::Invalid)
+                return Err(ExecutionBasisDenial::Invalid);
             }
         },
     })

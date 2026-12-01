@@ -54,6 +54,7 @@ pub(crate) fn recover_home_observed(
     let opening = physical_admission::PhysicalOpening::production();
     #[cfg(feature = "certification-test-authority")]
     let opening = request.controls.opening.take().unwrap_or(opening);
+    let opening = opening.with_commit_durability(request.commit_durability);
     let opened = physical_admission::open(&request.location, opening)
         .map_err(ApplicationHomeOpenRefusal::Physical)?;
     observed(&opened.serving);
@@ -89,6 +90,7 @@ pub fn admit_home(
             build,
             opening_observation,
             predecessor,
+            commit_durability: _,
             #[cfg(feature = "certification-test-authority")]
             mut controls,
         } = recovered.request;

@@ -20,6 +20,9 @@ impl PhysicalBarrierEvent {
             Self::RootManifestReplaced { root_generation } => {
                 format!("RootManifestReplaced {root_generation}")
             }
+            Self::CommittedRootAdvanced { root_generation } => {
+                format!("CommittedRootAdvanced {root_generation}")
+            }
             Self::CheckpointSealed {
                 root_generation,
                 covered_end_lsn,
@@ -133,6 +136,9 @@ impl PhysicalBarrierEvent {
         match *p.first()? {
             "WalGroupFlushed" => Some(Self::WalGroupFlushed { end_lsn: u(1)? }),
             "RootManifestReplaced" => Some(Self::RootManifestReplaced {
+                root_generation: u(1)?,
+            }),
+            "CommittedRootAdvanced" => Some(Self::CommittedRootAdvanced {
                 root_generation: u(1)?,
             }),
             "CheckpointSealed" => Some(Self::CheckpointSealed {

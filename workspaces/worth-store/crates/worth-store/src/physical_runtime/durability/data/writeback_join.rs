@@ -6,15 +6,18 @@ use crate::physical_runtime::durability::{
     DataDispatchedPhysicalMutation, DataSettledPhysicalMutation, PageWalBasis,
 };
 use crate::physical_runtime::{
-    record_serving::{CandidateFrameEffectSettlement, CandidateFrameEffectSource},
     PhysicalEffectIdentity, PhysicalWorkEffectFate, PhysicalWorkIdentity,
     PhysicalWorkRecoveryDisposition,
+    record_serving::{CandidateFrameEffectSettlement, CandidateFrameEffectSource},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhysicalDataEffectSource {
     NewArtifact,
     ExistingArtifactWriteback,
+    /// WAL-first commit: committed resident bytes with no media effect yet.
+    /// Checkpoint writes the frame back before any root names it on media.
+    StagedResident,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,7 +26,7 @@ pub struct PhysicalDataEffectSettlement {
     source: PhysicalDataEffectSource,
     coordinate: RecordFrameCoordinate,
     payload_digest: [u8; 32],
-    work: PhysicalWorkIdentity,
+    work: Option<PhysicalWorkIdentity>,
     effect: Option<PhysicalEffectIdentity>,
     fate: PhysicalWorkEffectFate,
     recovery: PhysicalWorkRecoveryDisposition,
@@ -70,10 +73,28 @@ impl PhysicalDataEffectSettlement {
             },
             coordinate: effect.coordinate(),
             payload_digest: effect.payload_digest(),
-            work: effect.work(),
+            work: Some(effect.work()),
             effect: effect.effect(),
             fate: effect.fate(),
             recovery: effect.recovery(),
+        }
+    }
+
+    /// One frame committed to the buffer pool by a WAL-first commit.
+    pub(in crate::physical_runtime) fn staged(
+        basis: PageWalBasis,
+        coordinate: RecordFrameCoordinate,
+        payload_digest: [u8; 32],
+    ) -> Self {
+        Self {
+            basis,
+            source: PhysicalDataEffectSource::StagedResident,
+            coordinate,
+            payload_digest,
+            work: None,
+            effect: None,
+            fate: PhysicalWorkEffectFate::ProvenNoEffect,
+            recovery: PhysicalWorkRecoveryDisposition::ContinueSettlement,
         }
     }
 
@@ -93,7 +114,7 @@ impl PhysicalDataEffectSettlement {
         self.payload_digest
     }
 
-    pub const fn work_identity(&self) -> PhysicalWorkIdentity {
+    pub const fn work_identity(&self) -> Option<PhysicalWorkIdentity> {
         self.work
     }
 
@@ -168,6 +189,13 @@ fn validate(
     let range = dispatched.durable().member_basis().lsn_range();
     let mut work = HashSet::new();
     let mut artifact_counts = BTreeMap::<RecordArtifactFile, usize>::new();
+    let staged = effects
+        .iter()
+        .filter(|effect| effect.source() == PhysicalDataEffectSource::StagedResident)
+        .count();
+    if staged != 0 && staged != effects.len() {
+        return Err(PhysicalDataSettlementFailureCause::EffectSourceMismatch);
+    }
     for (frame, effect) in expected.iter().zip(effects) {
         if frame.basis() != effect.basis() {
             return Err(PhysicalDataSettlementFailureCause::BasisSubstitution);
@@ -186,6 +214,12 @@ fn validate(
         }
         if effect.payload_digest() != frame.basis().resulting_payload_digest() {
             return Err(PhysicalDataSettlementFailureCause::PayloadSubstitution);
+        }
+        if effect.source() == PhysicalDataEffectSource::StagedResident {
+            if effect.work_identity().is_some() || effect.effect_identity().is_some() {
+                return Err(PhysicalDataSettlementFailureCause::EffectSourceMismatch);
+            }
+            continue;
         }
         if !effect_has_completed_fate(effect)
             || effect.recovery() == PhysicalWorkRecoveryDisposition::InspectionRequired

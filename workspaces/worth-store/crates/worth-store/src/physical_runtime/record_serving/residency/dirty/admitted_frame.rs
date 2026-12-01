@@ -78,7 +78,9 @@ impl AdmittedDirtyFrame {
         self.frame.discard_candidate()
     }
 
-    pub(super) fn into_frame(self) -> worth_store_buffer_pool::DirtyPhysicalFrame {
+    pub(in crate::physical_runtime::record_serving) fn into_frame(
+        self,
+    ) -> worth_store_buffer_pool::DirtyPhysicalFrame {
         self.frame
     }
 }

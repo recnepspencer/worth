@@ -6,11 +6,6 @@ use worth_store_physical_format::store_namespace::StableStoreIdentity;
 
 use super::registry::PhysicalMutationIdempotencyRegistry;
 use crate::physical_runtime::{
-    durability::mutation::{
-        request::PhysicalMutationDurabilityRequest, PhysicalMutationFingerprintInput,
-        PhysicalMutationOperationFamily, PhysicalMutationPayloadDigest,
-        PhysicalMutationRequestScope, PhysicalMutationSecurityBasis,
-    },
     CheckpointMemoryLimit, FilesystemMediaAdmission, GroupCommitDelay, GroupCommitLimit,
     IdempotencyRetentionGenerations, LifecycleGeneration, LiveIdempotencyBindingLimit,
     PendingUnresolvedMutationLimit, PhysicalCheckpointPolicy, PhysicalDurabilityDeclaration,
@@ -18,6 +13,11 @@ use crate::physical_runtime::{
     PhysicalMutationRequestFingerprint, PhysicalOperationIdentity, PhysicalRuntimeAdmission,
     PhysicalStore, PhysicalWalPolicy, PhysicalWorkGeneration, PhysicalWorkIdentity,
     RetainedWalTailLimit, RuntimeIdentity, WalSegmentByteLimit, WalSegmentInventoryLimit,
+    durability::mutation::{
+        PhysicalMutationFingerprintInput, PhysicalMutationOperationFamily,
+        PhysicalMutationPayloadDigest, PhysicalMutationRequestScope, PhysicalMutationSecurityBasis,
+        request::PhysicalMutationDurabilityRequest,
+    },
 };
 
 pub(super) struct RegistryFixture {
@@ -102,7 +102,7 @@ pub(super) fn fingerprint(
         durability_policy: fixture.policy,
         scope: PhysicalMutationRequestScope::record_append([3; 32]),
         payload: PhysicalMutationPayloadDigest::from_validated_payload([payload; 32]),
-        durability_request: PhysicalMutationDurabilityRequest::PlatformDurable,
+        durability_request: PhysicalMutationDurabilityRequest::StoreCommitDurability,
         operation_family: PhysicalMutationOperationFamily::RecordAppend,
         security_bases: &[PhysicalMutationSecurityBasis::from_admitted_security(
             [5; 32],

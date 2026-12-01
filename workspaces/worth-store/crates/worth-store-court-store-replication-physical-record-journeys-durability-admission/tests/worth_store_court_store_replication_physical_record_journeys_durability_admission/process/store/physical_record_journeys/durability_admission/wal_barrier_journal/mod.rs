@@ -5,7 +5,7 @@ use crate::physical_record_journeys::durability_admission::wal_barrier::append;
 use worth_store_testkit_store::physical_record_journeys::configuration;
 
 #[test]
-fn wal_append_retires_its_record_durably_and_its_barrier_journals_nothing() {
+fn neither_a_wal_append_nor_its_barrier_journals_a_recovery_record() {
     let parent = tempfile::tempdir().unwrap();
     let serving = worth_store_testkit_store::physical_record_journeys::serving_from_initialization(
         &parent.path().join("store"),
@@ -43,8 +43,8 @@ fn wal_append_retires_its_record_durably_and_its_barrier_journals_nothing() {
             ),
             before.directory_syncs() - started.directory_syncs(),
         ),
-        (1, 1, 2),
-        "the append journals one record and retires it durably"
+        (0, 0, 0),
+        "a WAL append is self-describing and journals no record"
     );
     assert!(matches!(
         submission.synchronize_appended_wal_group(appended),

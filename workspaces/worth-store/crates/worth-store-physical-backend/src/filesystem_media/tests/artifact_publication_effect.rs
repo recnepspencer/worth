@@ -159,6 +159,7 @@ fn invalid_queue_binding_denies_before_file_synchronization() {
     assert!(matches!(
         media.artifact_tree().synchronize_scheduled_file(
             &current,
+            crate::filesystem_media::SyncStrength::Full,
             binding(&media, crate::BackendTargetProfile::SimulatedStrictDurable),
             crate::BackendQueueExecutionAdaptation::None,
         ),

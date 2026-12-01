@@ -144,10 +144,10 @@ impl DurabilityRecoveryFrontier {
             Action::PhysicalMutationAcknowledged if self.physical_mutation_acknowledged => {
                 return Err(DurabilityRecoveryDenial::PhysicalMutationAlreadyAcknowledged);
             }
+            // WAL-first: the fenced WAL alone makes an acknowledged mutation
+            // recoverable; its pages and root reach media at a later checkpoint.
             Action::PhysicalMutationAcknowledged
-                if self.wal == WalFrontierState::FenceCompleted
-                    && self.page == PageFrontierState::Durable
-                    && self.checkpoint == CheckpointFrontierState::Published =>
+                if self.wal == WalFrontierState::FenceCompleted =>
             {
                 self.physical_mutation_acknowledged = true;
             }

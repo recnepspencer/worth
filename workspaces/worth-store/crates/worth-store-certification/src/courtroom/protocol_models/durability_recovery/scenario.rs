@@ -12,8 +12,8 @@ use worth_store_test_support::harness::{
 };
 use worth_store_wal::{LogSequenceNumber, WalLsnRange, WalSegmentGeneration, WalSegmentId};
 
-use super::map_physical_mutation_acknowledgment;
 use super::redo_fixture;
+use super::{map_clean_close_publication, map_physical_mutation_acknowledgment};
 
 pub(in crate::courtroom::protocol_models) fn execute_ordinary_durability_recovery(
 ) -> Vec<DurabilityRecoveryAction> {
@@ -25,8 +25,19 @@ pub(in crate::courtroom::protocol_models) fn execute_ordinary_durability_recover
 
 pub(in crate::courtroom::protocol_models) fn execute_ordinary_durability_recovery_traces(
 ) -> Vec<Vec<DurabilityRecoveryAction>> {
-    let completed_mutation = execute_canonical_physical_mutation();
-    let data_durable_prefix = completed_mutation[..10].to_vec();
+    let (acknowledged, published) = execute_canonical_physical_mutation();
+    // WAL-first: the acknowledgment follows the WAL fence; the checkpoint
+    // that publishes the mutation's pages and root comes after it.
+    let completed_mutation = acknowledged
+        .iter()
+        .chain(published.iter())
+        .copied()
+        .collect::<Vec<_>>();
+    let data_durable_prefix = acknowledged[..4]
+        .iter()
+        .chain(published.iter())
+        .copied()
+        .collect::<Vec<_>>();
     let checkpoint = execute_checkpoint();
     let stable_setup = data_durable_prefix
         .iter()
@@ -91,7 +102,10 @@ pub(in crate::courtroom::protocol_models) fn replay_acknowledgment_ordering_guar
     actions
 }
 
-fn execute_canonical_physical_mutation() -> Vec<DurabilityRecoveryAction> {
+/// The acknowledged mutation's actions, then those of the clean close that
+/// publishes it.
+fn execute_canonical_physical_mutation(
+) -> (Vec<DurabilityRecoveryAction>, Vec<DurabilityRecoveryAction>) {
     let world = PhysicalResidencyStoreWorld::initialize("protocol-physical-ack")
         .expect("canonical physical mutation world");
     let acknowledgment = canonical_physical_mutation_acknowledgment(
@@ -99,9 +113,12 @@ fn execute_canonical_physical_mutation() -> Vec<DurabilityRecoveryAction> {
         [0x7a; 32],
         b"protocol-physical-mutation",
     );
-    let actions = map_physical_mutation_acknowledgment(&acknowledgment).to_vec();
-    let _closed = world.close();
-    actions
+    let acknowledged = map_physical_mutation_acknowledgment(&acknowledgment).to_vec();
+    let closed = world.close();
+    let published = map_clean_close_publication(closed.records().posture())
+        .expect("a clean close publishes the acknowledged mutation")
+        .to_vec();
+    (acknowledged, published)
 }
 
 fn execute_checkpoint() -> Vec<DurabilityRecoveryAction> {

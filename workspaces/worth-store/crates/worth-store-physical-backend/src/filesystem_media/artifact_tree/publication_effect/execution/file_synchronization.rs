@@ -8,19 +8,23 @@ use crate::filesystem_media::artifact_tree::{
 };
 use crate::filesystem_media::artifact_tree_effects::begin_identified;
 use crate::{
-    filesystem_media::MediaOperationRole, BackendQueueExecutionAdaptation,
-    BackendQueueExecutionPlanBinding,
+    BackendQueueExecutionAdaptation, BackendQueueExecutionPlanBinding,
+    filesystem_media::{MediaOperationRole, SyncStrength},
 };
 
 impl ArtifactTreeMedia<'_> {
+    /// Flushes one artifact at the named strength. Only the WAL group barrier
+    /// passes anything but `Full`; root publication, checkpoint and recovery
+    /// flushes are always `Full`.
     pub fn synchronize_scheduled_file(
         &self,
         artifact: &ArtifactTreeFile,
+        strength: SyncStrength,
         binding: BackendQueueExecutionPlanBinding,
         adaptation: BackendQueueExecutionAdaptation,
     ) -> ScheduledArtifactTreePublicationEffectOutcome {
         self.schedule_effect(binding, adaptation, |media| {
-            media.synchronize_file_observed(artifact)
+            media.synchronize_file_observed(artifact, strength)
         })
     }
 
@@ -28,12 +32,13 @@ impl ArtifactTreeMedia<'_> {
         &self,
         artifact: &ArtifactTreeFile,
     ) -> ArtifactTreePublicationEffectOutcome {
-        self.synchronize_file_observed(artifact)
+        self.synchronize_file_observed(artifact, SyncStrength::Full)
     }
 
     pub(in crate::filesystem_media::artifact_tree) fn synchronize_file_observed(
         &self,
         artifact: &ArtifactTreeFile,
+        strength: SyncStrength,
     ) -> ArtifactTreePublicationEffectOutcome {
         let effect = ArtifactTreePublicationEffect::FileSynchronization(artifact.clone());
         let _coordination = match self
@@ -86,19 +91,13 @@ impl ArtifactTreeMedia<'_> {
                 ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error),
             );
         }
-        match crate::filesystem_media::os_synchronization::synchronize_state(
-            &file,
-            crate::filesystem_media::SyncStrength::Full,
-        ) {
+        match crate::filesystem_media::os_synchronization::synchronize_state(&file, strength) {
             Ok(()) if attempt.effect_observation_is_indeterminate() => {
                 attempt.indeterminate(0);
                 self.indeterminate(effect, operation, None)
             }
             Ok(()) => {
-                self.owner
-                    .boundary()
-                    .counters()
-                    .file_sync(crate::filesystem_media::SyncStrength::Full);
+                self.owner.boundary().counters().file_sync(strength);
                 attempt.completed(0);
                 self.completed(effect, operation)
             }

@@ -31,7 +31,10 @@ DirectorySyncComplete == /\ ~crashed /\ checkpoint = "Durable" /\ directorySync'
 DirectorySyncFail == /\ ~crashed /\ checkpoint = "Durable" /\ directorySync' = "Failed" /\ UNCHANGED <<wal, walFenceCompleted, page, checkpoint, physicalAcknowledged, recovery, root, crashed>>
 CheckpointPublish == /\ ~crashed /\ checkpoint = "Durable" /\ directorySync = "Completed" /\ checkpoint' = "Published" /\ UNCHANGED <<wal, walFenceCompleted, page, directorySync, physicalAcknowledged, recovery, root, crashed>>
 CheckpointSelect == /\ ~crashed /\ checkpoint = "Published" /\ checkpoint' = "Selected" /\ UNCHANGED <<wal, walFenceCompleted, page, directorySync, physicalAcknowledged, recovery, root, crashed>>
-PhysicalAcknowledge == /\ ~crashed /\ ~physicalAcknowledged /\ wal = "FenceCompleted" /\ walFenceCompleted /\ page = "Durable" /\ checkpoint = "Published" /\ physicalAcknowledged' = TRUE /\ UNCHANGED <<wal, walFenceCompleted, page, checkpoint, directorySync, recovery, root, crashed>>
+\* WAL-first: a mutation is acknowledged once its WAL fence completes. Its
+\* pages and root reach media only at a later checkpoint, and a crash before
+\* then recovers it by replaying the fenced WAL.
+PhysicalAcknowledge == /\ ~crashed /\ ~physicalAcknowledged /\ wal = "FenceCompleted" /\ walFenceCompleted /\ physicalAcknowledged' = TRUE /\ UNCHANGED <<wal, walFenceCompleted, page, checkpoint, directorySync, recovery, root, crashed>>
 
 ReplayRequire == /\ ~crashed /\ checkpoint = "Selected" /\ recovery = "Absent" /\ recovery' = "Required" /\ UNCHANGED <<wal, walFenceCompleted, page, checkpoint, directorySync, physicalAcknowledged, root, crashed>>
 ReplayApply == /\ ~crashed /\ recovery = "Required" /\ recovery' = "Applied" /\ UNCHANGED <<wal, walFenceCompleted, page, checkpoint, directorySync, physicalAcknowledged, root, crashed>>
@@ -74,7 +77,10 @@ TypeOK ==
     /\ crashed \in BOOLEAN
 
 PageDispatchRequiresWal == page \in {"Requested", "Durable"} => wal = "FenceCompleted" /\ walFenceCompleted
-PhysicalAcknowledgmentRequiresCompleteDurability == physicalAcknowledged => wal = "FenceCompleted" /\ walFenceCompleted /\ page = "Durable" /\ checkpoint \in {"Published", "Selected"} /\ directorySync = "Completed"
+PhysicalAcknowledgmentRequiresWalDurability == physicalAcknowledged => wal = "FenceCompleted" /\ walFenceCompleted
+\* Whatever crashes and reopens follow, an acknowledged mutation keeps the
+\* fenced WAL that replays it until a checkpoint publishes its pages.
+AcknowledgedMutationRecoverable == physicalAcknowledged => (wal = "FenceCompleted" /\ walFenceCompleted) \/ checkpoint \in {"Published", "Selected"}
 PublishedCheckpointHasFrontier == checkpoint \in {"Published", "Selected"} => directorySync = "Completed"
 ReplayRequiresSelection == recovery \in {"Required", "Applied", "Skipped", "RejectedGeneration"} => checkpoint = "Selected"
 RootRequiresReplay == root = "Completed" => recovery \in {"Applied", "Skipped"}

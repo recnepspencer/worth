@@ -36,12 +36,17 @@ impl PhysicalCurrentRootOwner {
             capture_pause: Mutex::new(None),
             blob_claims: Arc::new(blob_claim::BlobClaimRegistry::new(blob_claim_capacity)),
             reclaim: Arc::new(Mutex::new(None)),
+            committed_gates: Default::default(),
             read_protection,
             state: Arc::new(Mutex::new(PhysicalCurrentRootState {
                 namespace_evidence:
                     crate::physical_runtime::PhysicalRootNamespaceDurabilityEvidence::ReopenedCurrentRoot {
                         root: current_root.root_cell(),
                     },
+                durable_root: current_root.clone(),
+                committed: Default::default(),
+                superseded: Vec::new(),
+                unpublished: Vec::new(),
                 current_root,
                 previous_root: previous_root.map(RetainedPhysicalRoot::from_manifest),
                 free_space,

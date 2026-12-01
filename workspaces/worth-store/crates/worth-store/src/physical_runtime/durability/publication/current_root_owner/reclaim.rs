@@ -26,12 +26,12 @@ use super::{
     PhysicalRootPublicationIdentity,
 };
 use crate::physical_runtime::{
-    durability::{
-        retention::DisplacedCapacityLease, PhysicalBlobSessionClaimDenial,
-        PhysicalRecoveredOriginalDropNoDurableEffect, PhysicalRootPublicationTransition,
-        PhysicalRootPublicationTransitionDenial,
-    },
     PhysicalMutationIdentity, PhysicalProtectedRootObservation, PhysicalRecordReader,
+    durability::{
+        PhysicalBlobSessionClaimDenial, PhysicalRecoveredOriginalDropNoDurableEffect,
+        PhysicalRootPublicationTransition, PhysicalRootPublicationTransitionDenial,
+        retention::DisplacedCapacityLease,
+    },
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -382,6 +382,6 @@ impl PhysicalCurrentRootOwner {
             }
         }
         self.transition
-            .begin(identity, &state.current_root, source_root)
+            .begin(identity, state.published_current()?, source_root)
     }
 }

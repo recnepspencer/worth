@@ -297,6 +297,22 @@ impl PhysicalResidencyWorkPort {
         self.access.frame_ports.allocation_trace()
     }
 
+    /// `(headroom, limit)` of frames the pool can still hold dirty and pinned.
+    pub(in crate::physical_runtime::record_serving) fn dirty_frame_headroom(&self) -> (u32, u32) {
+        self.access.frame_ports.dirty_frame_headroom()
+    }
+
+    pub(in crate::physical_runtime::record_serving) fn candidate_clean(
+        &self,
+    ) -> &worth_store_buffer_pool::CandidateFrameCleanAuthority {
+        self.access.frame_ports.candidate_clean()
+    }
+
+    /// Resident bytes the pool holds at most, dirty or clean.
+    pub(in crate::physical_runtime::record_serving) fn resident_byte_limit(&self) -> u64 {
+        self.access.frame_ports.resident_byte_limit()
+    }
+
     pub(in crate::physical_runtime::record_serving) fn writeback(&self) -> &FrameWritebackPort {
         &self.access.writeback
     }

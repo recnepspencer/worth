@@ -102,7 +102,7 @@ pub(super) fn fingerprint(fixture: &Fixture, payload: u8) -> PhysicalMutationReq
         durability_policy: fixture.policy,
         scope: PhysicalMutationRequestScope::record_append([3; 32]),
         payload: PhysicalMutationPayloadDigest::from_validated_payload([payload; 32]),
-        durability_request: PhysicalMutationDurabilityRequest::PlatformDurable,
+        durability_request: PhysicalMutationDurabilityRequest::StoreCommitDurability,
         operation_family: PhysicalMutationOperationFamily::RecordAppend,
         security_bases: &[PhysicalMutationSecurityBasis::from_admitted_security(
             [5; 32],

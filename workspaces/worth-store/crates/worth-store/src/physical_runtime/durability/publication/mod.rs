@@ -20,12 +20,12 @@ pub(in crate::physical_runtime) use current_root_owner::{
     TerminalHeadRetirementAdmissionDenial,
 };
 pub(in crate::physical_runtime) use maintenance::{
-    NamespaceDurableManifestResidueRoot, NamespaceDurableRetirementRoot,
     publish_manifest_residue_candidate, publish_retirement_candidate,
+    NamespaceDurableManifestResidueRoot, NamespaceDurableRetirementRoot,
 };
 #[cfg(feature = "certification-test-authority")]
 pub(in crate::physical_runtime) use maintenance::{
-    NamespaceDurableTierEpochRoot, publish_tier_epoch_candidate,
+    publish_tier_epoch_candidate, NamespaceDurableTierEpochRoot,
 };
 pub(in crate::physical_runtime) use terminal_head_retirement_authority::TerminalHeadRetirementAuthority;
 
@@ -34,13 +34,15 @@ pub(in crate::physical_runtime) use current_root_owner::RecoveredReleaseLedgerDe
 pub(in crate::physical_runtime) use current_root_owner::{
     AdmittedFailedIngestDrop, AdmittedManifestResidueRetirement, AdmittedReleasedGenerationDrop,
     CheckpointCertificateFrame, CheckpointCustodyCandidate, CheckpointCustodyDenial,
-    CheckpointCustodyOrigin, CleanReopenCheckpointCustody, ManifestResidueDisplacement,
+    CheckpointCustodyOrigin, CleanReopenCheckpointCustody, CommittedInstallFence,
+    CommittedRootDelta, CommittedRootInstallation, ManifestResidueDisplacement,
     ManifestResidueProof, PhysicalBlobReclaimAdmissionDenial, PhysicalBlobSessionClaim,
     PhysicalBlobSessionClaimDenial, PhysicalBlobTerminalAdmissionDenial, PhysicalCurrentRootOwner,
     PhysicalReclaimAttempt, PhysicalReconciledReclaimDescriptorFate,
     PreparedRecoveredCheckpointCustody, ReleaseCertificateCapacityLease, ReleaseHeadCapacityCharge,
     ReleasedDropSourceCaptureDenial, RetirementClaim, SelectedCheckpointCustodySnapshot,
     SelectedOriginalDropProof, SelectedReleaseHeadBasis, ServingCheckpointCustody,
+    SupersededCommittedFrames,
 };
 pub use current_root_owner::{
     CompletedPhysicalRootPublication, IndeterminatePhysicalCurrentRootAdvance,

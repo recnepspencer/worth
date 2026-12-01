@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+mod committed_frames;
 #[cfg(feature = "certification-test-authority")]
 mod observation;
 #[cfg(feature = "certification-test-authority")]

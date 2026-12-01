@@ -222,7 +222,7 @@ fn protected(
     state: &PhysicalCurrentRootState,
     displaced: &DisplacedArtifact,
 ) -> bool {
-    use crate::physical_runtime::durability::{plan_reclaim, ProtectedReachSet, ReclaimCandidate};
+    use crate::physical_runtime::durability::{ProtectedReachSet, ReclaimCandidate, plan_reclaim};
     let candidate = ReclaimCandidate::of(displaced, state.artifact_births.born(displaced.artifact));
     let mut reach = ProtectedReachSet::default();
     #[cfg(any(test, feature = "certification-test-authority"))]
@@ -247,7 +247,7 @@ fn retirement_blocked(
     displaced: &DisplacedArtifact,
     own: Option<&crate::physical_runtime::durability::PendingPublicationLease>,
 ) -> Option<PhysicalRetirementDenial> {
-    use crate::physical_runtime::durability::{plan_reclaim, ProtectedReachSet, ReclaimCandidate};
+    use crate::physical_runtime::durability::{ProtectedReachSet, ReclaimCandidate, plan_reclaim};
     let candidate = ReclaimCandidate::of(displaced, state.artifact_births.born(displaced.artifact));
     let mut reach = ProtectedReachSet::default();
     #[cfg(any(test, feature = "certification-test-authority"))]
@@ -267,13 +267,15 @@ fn retirement_blocked(
     plan_reclaim(&candidate, &reach, covered, unresolved)
 }
 
+/// Coverage is judged against the root published on media only: a committed
+/// WAL-first root that no longer reads an artifact does not cover it.
 fn still_published(state: &PhysicalCurrentRootState, displaced: &DisplacedArtifact) -> bool {
     match displaced.artifact {
         RetiredArtifact::Segment {
             segment,
             generation,
         } => state
-            .current_root
+            .durable_root
             .last_inline_segment()
             .is_some_and(|cell| {
                 cell.segment_id().get() == segment && cell.generation().get() == generation
@@ -281,7 +283,7 @@ fn still_published(state: &PhysicalCurrentRootState, displaced: &DisplacedArtifa
         // The rewrite that displaced the generation published its successor in
         // the root after source_root. Extent generations only move forward, so
         // once the current root is past the source root it no longer reads it.
-        RetiredArtifact::Extent { .. } => state.current_root.generation() <= displaced.source_root,
-        RetiredArtifact::Arena { generation, .. } => state.current_root.generation() < generation,
+        RetiredArtifact::Extent { .. } => state.durable_root.generation() <= displaced.source_root,
+        RetiredArtifact::Arena { generation, .. } => state.durable_root.generation() < generation,
     }
 }

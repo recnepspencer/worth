@@ -13,6 +13,7 @@ pub struct ApplicationHomeRequest {
     pub(crate) build: worth_foundational::facade::ApplicationBuildIdentity,
     pub(crate) opening_observation: crate::ApplicationHomeOpeningObservation,
     pub(crate) predecessor: Option<HomeTransitionPredecessorInput>,
+    pub(crate) commit_durability: worth_store::physical_runtime::StoreCommitDurability,
     #[cfg(feature = "certification-test-authority")]
     pub(crate) controls: crate::home_controls_for_test::HomeControlsForTest,
 }
@@ -31,6 +32,7 @@ impl ApplicationHomeRequest {
             build,
             opening_observation: Default::default(),
             predecessor: None,
+            commit_durability: Default::default(),
             #[cfg(feature = "certification-test-authority")]
             controls: Default::default(),
         }
@@ -38,6 +40,17 @@ impl ApplicationHomeRequest {
 
     pub fn location(&self) -> &Path {
         &self.location
+    }
+
+    /// Declares how strongly the Home's Store acknowledges each commit;
+    /// [`StoreCommitDurability::StrictFullSync`](worth_store::physical_runtime::StoreCommitDurability)
+    /// unless set.
+    pub fn with_commit_durability(
+        mut self,
+        durability: worth_store::physical_runtime::StoreCommitDurability,
+    ) -> Self {
+        self.commit_durability = durability;
+        self
     }
 
     /// Supply the compiled predecessor admitted by Query for transition planning.
