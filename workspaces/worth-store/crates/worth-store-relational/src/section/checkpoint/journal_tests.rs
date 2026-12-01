@@ -370,7 +370,7 @@ fn journal_checkpoint_selection_rehomes_covered_history_and_preserves_uncovered_
         recovered.snapshots().release_snapshot(&snapshot).unwrap();
     }
     assert_eq!(
-        source.canonical_journal_attempts(),
+        source.covered_canonical_journal_attempts(covered.0),
         0,
         "no covered canonical journal demand, including component/association admission"
     );

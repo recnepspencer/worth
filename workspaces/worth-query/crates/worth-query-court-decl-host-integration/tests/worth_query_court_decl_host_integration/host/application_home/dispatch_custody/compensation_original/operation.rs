@@ -31,6 +31,10 @@ type Number = worth_query_decl::facade::application_schema::fragment::FieldSelec
 
 worth_query_operation!(pub NoticeOperation for Schema, input BalanceValueBinding);
 worth_query_operation_emits!(NoticeOperation => [NoticeEffect]);
+/// The notice is authorized by its admitted principal; it requires no ability.
+impl ApplicationOperationAuthorization<Schema> for NoticeOperation {
+    type Mode = PrincipalOnly;
+}
 impl Registration<Schema> for NoticeOperation {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<Schema>,
@@ -61,6 +65,7 @@ impl Registration<Schema> for NoticeOperation {
                     )
                     .finish(),
             )
+            .operation_requires_principal(operation)
             .operation_projection_work_budget(operation, 1)
             .operation_emit(operation, NoticeEffect::reference()))
     }

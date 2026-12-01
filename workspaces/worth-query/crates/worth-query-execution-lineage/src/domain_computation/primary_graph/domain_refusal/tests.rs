@@ -23,7 +23,12 @@ fn an_admitted_refusal_keeps_its_exact_code_and_message() {
     .unwrap();
     assert_eq!(lot.code(), "stock.lot_expired-2");
     assert_eq!(lot.message(), "Lot 7 expired on 3 May — it can’t ship.");
-    assert_eq!(lot.to_string(), lot.message());
+    // Display is the report contract's redacted summary (#564); the authored
+    // text travels only through `message()`.
+    assert_eq!(
+        lot.to_string(),
+        "An application rule refused the operation."
+    );
     let longest = refusal(&"a".repeat(CODE_MAX), &"é".repeat(MESSAGE_MAX / 2)).unwrap();
     assert_eq!(
         (longest.code().len(), longest.message().len()),

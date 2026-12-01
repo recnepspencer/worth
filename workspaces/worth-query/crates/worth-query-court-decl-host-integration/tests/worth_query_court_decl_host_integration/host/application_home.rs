@@ -256,6 +256,7 @@ mod recovered_custody;
 mod close_admission;
 mod handler_retirement;
 mod request_controls;
+mod seed_scale;
 
 mod fresh_source;
 

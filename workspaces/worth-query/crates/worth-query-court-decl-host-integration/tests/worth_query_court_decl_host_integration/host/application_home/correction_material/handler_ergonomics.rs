@@ -207,11 +207,19 @@ fn handler_uses_question_mark_across_reads_relations_and_writes_with_default_cap
         assert_eq!(read_rows(home.runtime(), branch)[0].primary, 42);
     }
 
+    // An absent work ceiling is unbounded, which no lease under the installed
+    // ceiling may request; the close names the Home's own ceiling.
+    let installed_work = home
+        .primary_graph()
+        .installed_execution_policy()
+        .and_then(|policy| policy.accounting())
+        .and_then(|budget| budget.work_ceiling());
+    assert!(installed_work.is_some(), "the Home installs a work ceiling");
     let closed = home
         .close_with(ExecutionRequestPolicy::new(
             ExecutionPosture::Serial,
             DeterminismContract::CanonicalBitwise,
-            ExecutionBudget::new(std::num::NonZeroUsize::MIN, Some(256 << 20), None),
+            ExecutionBudget::new(std::num::NonZeroUsize::MIN, Some(256 << 20), installed_work),
         ))
         .unwrap_or_else(|refused| panic!("policy close: {refused:?}"));
     assert!(closed.is_closed());

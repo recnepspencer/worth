@@ -10,8 +10,8 @@ use worth_store::physical_runtime::{
     IdempotencyRetentionGenerations, LiveIdempotencyBindingLimit, ManifestEntryCapacity,
     PendingUnresolvedMutationLimit, PhysicalCheckpointPolicy, PhysicalDurabilityDeclaration,
     PhysicalIdempotencyPolicy, PhysicalRecordAccessPolicy, PhysicalRecordFormatDeclaration,
-    PhysicalRecordPlacementPolicy, PhysicalWalPolicy, RetainedWalTailLimit, WalSegmentByteLimit,
-    WalSegmentInventoryLimit,
+    PhysicalRecordPlacementPolicy, PhysicalWalPolicy, RecordByteLimit, RetainedWalTailLimit,
+    WalSegmentByteLimit, WalSegmentInventoryLimit,
 };
 use worth_store_recovery_runtime::{
     PhysicalRecoveryLimitDeclaration, PhysicalRecoveryStaticConfiguration,
@@ -42,8 +42,15 @@ pub(crate) fn placement() -> AdmittedRecordPlacementPolicy {
         .expect("the home placement admits under the default format")
 }
 
+/// The default append limit (1,024 pages, 16 MiB) would cap one canonical
+/// commit below what one Home WAL segment carries; the Home admits the
+/// Relational journal's declared commit size instead.
 pub(crate) fn access() -> worth_store::physical_runtime::AdmittedRecordAccessPolicy {
     PhysicalRecordAccessPolicy::builder()
+        .append_byte_limit(
+            RecordByteLimit::new(worth_store_relational::MAXIMUM_CANONICAL_COMMIT_BYTES)
+                .expect("nonzero canonical commit limit"),
+        )
         .admit(record_format())
         .expect("the default access policy admits")
 }

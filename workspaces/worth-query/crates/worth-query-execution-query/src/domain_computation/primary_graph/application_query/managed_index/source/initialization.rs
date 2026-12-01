@@ -51,6 +51,7 @@ mod preparation;
 
 use worth_relational::facade::runtime::ManagedIndexSourceProgram as Program;
 /// Owned, original-funded selectors for one not-yet-attempted seed batch.
+#[derive(Clone)]
 pub struct SelectedSources {
     pub programs: Vec<Program>,
     _allocation: Arc<SourceFactsAllocation>,

@@ -56,12 +56,20 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphBootstrap<S> {
         self.pending_source_initialization = Some(next);
         Ok(())
     }
+    pub(super) fn take_selected_sources(&mut self) -> Option<SelectedSources> {
+        self.pending_source_initialization.take()
+    }
+    pub(super) fn source_initialization_for(
+        &self,
+        selected: &SelectedSources,
+    ) -> SourceInitializationRequest {
+        self.source_initializer
+            .as_ref()
+            .expect("selection was admitted by this issuer")
+            .for_batch(selected.clone())
+    }
     pub(super) fn take_source_initialization(&mut self) -> Option<SourceInitializationRequest> {
-        self.pending_source_initialization.take().map(|selected| {
-            self.source_initializer
-                .as_ref()
-                .expect("selection was admitted by this issuer")
-                .for_batch(selected)
-        })
+        self.take_selected_sources()
+            .map(|selected| self.source_initialization_for(&selected))
     }
 }

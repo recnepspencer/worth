@@ -63,6 +63,12 @@ impl ApplicationExternalEffectBinding for Payload {
 worth_query_declaration::worth_query_effect!(Notice for Schema, payload Payload);
 worth_query_declaration::worth_query_operation!(pub Notify for Schema, input Payload);
 worth_query_declaration::worth_query_operation_emits!(Notify => [Notice]);
+/// The rail notice is authorized by its admitted principal; it requires no ability.
+impl worth_query_declaration::facade::application_schema::ApplicationOperationAuthorization<Schema>
+    for Notify
+{
+    type Mode = worth_query_declaration::facade::application_schema::PrincipalOnly;
+}
 impl ApplicationSchema for Schema {
     const OWNER: &'static str = "outbox-rebinding";
     const NAME: &'static str = "Schema";
@@ -103,6 +109,7 @@ fn declaration(
     fragment::declaration_builder(Schema)?
         .effect(Notice::reference())
         .operation(operation)
+        .operation_requires_principal(Notify::reference())
         .operation_emit(Notify::reference(), Notice::reference())
         .build()
 }

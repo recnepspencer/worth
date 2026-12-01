@@ -238,17 +238,27 @@ impl<Schema: ApplicationSchemaComposition, Program> std::fmt::Debug
     for WorthQueryApplicationHomeOpenRefused<Schema, Program>
 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("WorthQueryApplicationHomeOpenRefused")
-            .field(&self.detail())
-            .finish()
+        let mut tuple = f.debug_tuple("WorthQueryApplicationHomeOpenRefused");
+        tuple.field(&self.detail());
+        if let Some(cause) = self.phase.report_cause() {
+            tuple.field(&cause);
+        }
+        tuple.finish()
     }
 }
 
 impl<Schema: ApplicationSchemaComposition, Program> std::fmt::Debug
     for OpenFailure<Schema, Program>
 {
+    /// The static summary alone hides which owner refused; developers see the
+    /// typed cause, while reports and `Display` keep the redacted summary.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("OpenFailure").field(&self.detail()).finish()
+        let mut tuple = f.debug_tuple("OpenFailure");
+        tuple.field(&self.detail());
+        if let Some(cause) = self.report_cause() {
+            tuple.field(&cause);
+        }
+        tuple.finish()
     }
 }
 

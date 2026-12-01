@@ -47,8 +47,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphBootstrap<Schema> {
                 "at least one application principal binding is required",
             ));
         }
-        let initialization = self.take_source_initialization();
-        if initialization.is_some()
+        let selected_sources = self.take_selected_sources();
+        if selected_sources.is_some()
             && self.rows.is_empty()
             && self.typed_rows.entity_rows.is_empty()
             && self.typed_rows.relation_rows.is_empty()
@@ -83,24 +83,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphBootstrap<Schema> {
         if let Some(seed) = self.program_activation_seed.take() {
             commit_initial_program_activation(execution, &self.graph, seed)?;
         }
-        let commit_id = if self.rows.is_empty()
-            && self.typed_rows.entity_rows.is_empty()
-            && self.typed_rows.relation_rows.is_empty()
-        {
-            self.last_seed_commit_id
-                .expect("a principal seed batch was committed")
-        } else {
-            commit_bootstrap_rows(
-                execution,
-                &self.graph,
-                initialization,
-                self.committed_principal_count,
-                std::mem::take(&mut self.rows),
-                std::mem::take(&mut self.typed_rows.entity_rows),
-                std::mem::take(&mut self.typed_rows.relation_rows),
-                self.seed_admission_time,
-            )?
-        };
+        let commit_id = self.commit_final_seed_batches(execution, selected_sources.as_ref())?;
         self.last_seed_commit_id = Some(commit_id);
         build_identity_indexes(execution, &self.graph, commit_id, &index_ids)?;
         let binding_identity = self.graph.binding_identity().clone();
