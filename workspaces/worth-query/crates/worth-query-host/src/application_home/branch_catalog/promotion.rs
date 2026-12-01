@@ -94,11 +94,13 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         })
     }
 
-    /// Merge `fork`'s head into `into` at `expected` under `key`. Promoting needs
-    /// the merge ability, as a direct merge does; admitting each of the fork's
-    /// changes again against the promoting principal's record-level grants is a
-    /// later phase. Promoting again under the key returns where the first
-    /// promotion landed. A promotion that conflicts, or is otherwise refused
+    /// Merge `fork`'s head into `into` at `expected` under `key`. Every change the
+    /// fork made is admitted again under the promoting principal's live
+    /// authority before anything is recorded or moves: the merge ability, or the
+    /// program's reach over each record the fork touched, asked once more where
+    /// the move is decided. A principal outside that reach is refused with
+    /// `RebacReachInsufficient`. Promoting again under the key returns where the
+    /// first promotion landed. A promotion that conflicts, or is otherwise refused
     /// before it lands, keeps its key allocated to settle later.
     pub fn promote_from_fork<Posture>(
         &self,

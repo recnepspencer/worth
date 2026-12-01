@@ -15,6 +15,7 @@ mod definitions;
 mod disclosed;
 mod diverged;
 mod ended;
+mod grant_stale;
 mod merged_again;
 mod patched;
 mod seeded_run;

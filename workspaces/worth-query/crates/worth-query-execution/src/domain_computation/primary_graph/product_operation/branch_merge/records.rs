@@ -115,7 +115,9 @@ impl<'a> CommitRecords<'a> {
         self.view
             .read_exact_entity_state(self.execution, id, |metadata, state| {
                 let kind = metadata.kind_id;
-                let shown = metadata.entity_id == id && self.shown.shows_entity(kind);
+                let shown = metadata.entity_id == id
+                    && self.shown.shows_entity(kind)
+                    && self.shown.shows_record(id);
                 shown.then(|| EntityState {
                     id,
                     kind,
@@ -130,7 +132,10 @@ impl<'a> CommitRecords<'a> {
         self.view
             .read_exact_relation_state(self.execution, id, |metadata, state| {
                 let kind = metadata.kind_id;
-                let shown = metadata.relation_id == id && self.shown.shows_relation(kind);
+                let shown = metadata.relation_id == id
+                    && self.shown.shows_relation(kind)
+                    && self.shown.shows_record(metadata.source)
+                    && self.shown.shows_record(metadata.target);
                 shown.then(|| RelationState {
                     id,
                     kind,

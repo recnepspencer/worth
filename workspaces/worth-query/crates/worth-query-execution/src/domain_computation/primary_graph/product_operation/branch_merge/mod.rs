@@ -4,6 +4,7 @@
 //! World answers for ancestry, Relational for what each commit touched and what
 //! it holds, and `worth_merge_algebra` for what both sides' changes make.
 
+mod authorization_impact;
 mod canonical_order;
 mod change;
 mod commit_patch;
@@ -35,8 +36,10 @@ mod resolution;
 mod review;
 mod review_packet;
 mod settlement;
+mod subject_reach;
 mod workflows;
 
+pub use authorization_impact::{WorthQueryAuthorityChange, WorthQueryAuthorizationImpact};
 pub use change::{WorthQueryRecordChange, WorthQuerySemanticChange};
 pub use commit_patch::{
     patch_branch, WorthQueryPatchOutcome, WorthQueryPatchParent, WorthQueryPatchUse,
@@ -69,6 +72,10 @@ pub use review::{InvalidMergeReview, WorthQueryMergeReview, WorthQueryMergeRevie
 pub use review_packet::{
     WorthQueryReviewDigest, WorthQueryReviewHeads, WorthQueryReviewPacket,
     WORTH_QUERY_REVIEW_PACKET_VERSION,
+};
+pub use subject_reach::{
+    touched_subjects, WorthQueryReachKey, WorthQueryTouchedSubject, WorthQueryTouchedSubjects,
+    WorthQueryTouchingSides,
 };
 pub use worth_merge_algebra::reconciler::{ComparatorVerdict, ConcurrentRule, CustomPolicyLaws};
 pub use worth_merge_algebra::{Sign, SignedDelta};
@@ -350,6 +357,7 @@ impl DraftBasis<'_> {
             changes: draft.changes,
             conflicts: draft.conflicts,
             read,
+            authorization: None,
         };
         if !self.shown.is_whole() {
             return Ok(Decided::Shown(preview));

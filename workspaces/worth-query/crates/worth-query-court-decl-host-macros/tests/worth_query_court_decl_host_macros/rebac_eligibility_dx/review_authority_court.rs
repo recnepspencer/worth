@@ -140,14 +140,13 @@ fn an_approval_without_the_merge_ability_reads_and_changes_nothing() {
                 );
             }
         }
+        // Without the merge ability an approval stands on the program's reach,
+        // and hugo reaches no record the draft touched.
         let denied = hugo
             .branches()
             .approve_merge(main, &proposal, reviewed, at, key("x"));
         assert!(
-            matches!(
-                denied,
-                Err(BranchDenial::AbilityDenied(BranchAbility::Merge))
-            ),
+            matches!(denied, Err(BranchDenial::RebacReachInsufficient)),
             "{denied:?}"
         );
         assert_eq!(

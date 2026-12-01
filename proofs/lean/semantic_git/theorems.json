@@ -459,6 +459,54 @@
     {
       "name": "SemanticGit.DiffNonInterference.raw_terms_leak",
       "type": "SemanticGit.DiffNonInterference.counterTerms Bool.true [[3], [5]] ≠ SemanticGit.DiffNonInterference.counterTerms Bool.true [[5], [3]]"
+    },
+    {
+      "name": "SemanticGit.RebacMergeSoundness.check_subject_reach_iff",
+      "type": "∀ (reached : List Bool), SemanticGit.RebacMergeSoundness.checkSubjectReach reached = Bool.true ↔ ∀ (b : Bool), b ∈ reached → b = Bool.true"
+    },
+    {
+      "name": "SemanticGit.RebacMergeSoundness.rebac_scoped_merge_reach_sound",
+      "type": "∀ (touched : List Nat) (reached : Nat → Bool) (uncovered : Nat), SemanticGit.RebacMergeSoundness.withinReach (List.map reached touched) uncovered = Bool.true ↔ uncovered = 0 ∧ ∀ (s : Nat), s ∈ touched → reached s = Bool.true"
+    },
+    {
+      "name": "SemanticGit.RebacMergeSoundness.out_of_reach_write_refused",
+      "type": "∀ {touched : List Nat} {reached : Nat → Bool} {s : Nat} (uncovered : Nat), s ∈ touched → reached s = Bool.false → SemanticGit.RebacMergeSoundness.withinReach (List.map reached touched) uncovered = Bool.false"
+    },
+    {
+      "name": "SemanticGit.RebacMergeSoundness.unreached_subjects_exact",
+      "type": "∀ (reached : List Bool) (i : Nat), i ∈ SemanticGit.RebacMergeSoundness.unreachedSubjects reached ↔ reached[i]? = Option.some Bool.false"
+    },
+    {
+      "name": "SemanticGit.RebacMergeSoundness.shown_within_alike",
+      "type": "∀ {declared : List Nat} {ra rb : Nat → Bool}, (∀ (s : Nat), s ∈ declared → ra s = rb s) → SemanticGit.RebacMergeSoundness.shownWithin declared ra = SemanticGit.RebacMergeSoundness.shownWithin declared rb"
+    },
+    {
+      "name": "SemanticGit.RebacMergeSoundness.rebac_scoped_diff_non_interference",
+      "type": "∀ {declared granted : List Nat} {asked : List (Nat × Nat)} {ra rb : Nat → Bool} {a b : SemanticGit.DiffNonInterference.World}, (∀ (s : Nat), s ∈ declared → ra s = rb s) → SemanticGit.DiffNonInterference.Paired (SemanticGit.RebacMergeSoundness.shownWithin declared ra) a b → SemanticGit.RebacMergeSoundness.reachDiffTranscript declared granted ra asked a = SemanticGit.RebacMergeSoundness.reachDiffTranscript declared granted rb asked b"
+    },
+    {
+      "name": "SemanticGit.RebacMergeSoundness.rebac_scoped_preview_non_interference",
+      "type": "∀ {policy : Nat → SemanticGit.MergeAlgebra.Policy} {declared granted : List Nat} (static : Option SemanticGit.DiffNonInterference.StaticRefusal) {ra rb : Nat → Bool} {a b : SemanticGit.DiffNonInterference.World}, (∀ (s : Nat), s ∈ declared → ra s = rb s) → SemanticGit.DiffNonInterference.Paired (SemanticGit.RebacMergeSoundness.shownWithin declared ra) a b → a.Sound → b.Sound → SemanticGit.RebacMergeSoundness.reachPreviewTranscript static policy declared granted ra a = SemanticGit.RebacMergeSoundness.reachPreviewTranscript static policy declared granted rb b"
+    },
+    {
+      "name": "SemanticGit.RebacMergeSoundness.path_reach_iff_authored",
+      "type": "∀ (conds : Nat → List (RebacPredicates.Cond × Option RebacPredicates.Val)) (s : Nat), SemanticGit.RebacMergeSoundness.pathReach conds s = Bool.true ↔ ∀ (co : RebacPredicates.Cond × Option RebacPredicates.Val), co ∈ conds s → RebacPredicates.holds co.fst co.snd = Bool.true"
+    },
+    {
+      "name": "SemanticGit.RebacMergeSoundness.rebac_path_scoped_diff_non_interference",
+      "type": "∀ {declared granted : List Nat} {asked : List (Nat × Nat)} {ca cb : Nat → List (RebacPredicates.Cond × Option RebacPredicates.Val)} {a b : SemanticGit.DiffNonInterference.World}, (∀ (s : Nat), s ∈ declared → ca s = cb s) → SemanticGit.DiffNonInterference.Paired (List.filter (fun (s : Nat) => Decidable.decide (∀ (co : RebacPredicates.Cond × Option RebacPredicates.Val), co ∈ ca s → RebacPredicates.holds co.fst co.snd = Bool.true)) declared) a b → SemanticGit.RebacMergeSoundness.reachDiffTranscript declared granted (SemanticGit.RebacMergeSoundness.pathReach ca) asked a = SemanticGit.RebacMergeSoundness.reachDiffTranscript declared granted (SemanticGit.RebacMergeSoundness.pathReach cb) asked b"
+    },
+    {
+      "name": "SemanticGit.RebacMergeSoundness.concurrent_grant_revocation_conflicts",
+      "type": "∀ {α : Type} [inst : DecidableEq α] (atBases : List (Option α)) (now : Option α), (∃ (before : Option α), before ∈ atBases ∧ before ≠ now) → SemanticGit.RebacMergeSoundness.detectGrantMutation (List.map (fun (before : Option α) => Decidable.decide (before = now)) atBases) = Bool.true ∧ SemanticGit.RebacMergeSoundness.kindOf SemanticGit.RebacMergeSoundness.Cause.grantChanged = SemanticGit.RebacMergeSoundness.Kind.rebacGrantStale"
+    },
+    {
+      "name": "SemanticGit.RebacMergeSoundness.standing_grant_never_conflicts",
+      "type": "∀ {α : Type} [inst : DecidableEq α] (atBases : List (Option α)) (now : Option α), (∀ (before : Option α), before ∈ atBases → before = now) → SemanticGit.RebacMergeSoundness.detectGrantMutation (List.map (fun (before : Option α) => Decidable.decide (before = now)) atBases) = Bool.false"
+    },
+    {
+      "name": "SemanticGit.RebacMergeSoundness.skipped_reach_filter_leaks",
+      "type": "SemanticGit.RebacMergeSoundness.reachDiffTranscript [0, 1] [0, 1] (fun (s : Nat) => s == 0) [(0, 4)] SemanticGit.RebacMergeSoundness.reachedOnly = SemanticGit.RebacMergeSoundness.reachDiffTranscript [0, 1] [0, 1] (fun (s : Nat) => s == 0) [(0, 4)] SemanticGit.RebacMergeSoundness.unreachedEdit ∧ SemanticGit.DiffNonInterference.diffTranscript [0, 1] [0, 1] [(0, 4)] SemanticGit.RebacMergeSoundness.reachedOnly ≠ SemanticGit.DiffNonInterference.diffTranscript [0, 1] [0, 1] [(0, 4)] SemanticGit.RebacMergeSoundness.unreachedEdit"
     }
   ]
 }

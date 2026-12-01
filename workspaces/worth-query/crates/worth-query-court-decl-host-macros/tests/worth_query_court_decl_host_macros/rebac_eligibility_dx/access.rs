@@ -1,7 +1,7 @@
 //! Who may act, as relationship paths from an operator through an active
 //! assignment: approvers approve unless they also author (a deny path),
 //! approvers and authors see the approver roster, site admins manage
-//! operators and site readers page the site's documents.
+//! operators, site readers page the site's documents and review each of them.
 use worth_query_decl::facade::application_schema::fragment::Registration;
 use worth_query_decl::facade::application_schema::*;
 use worth_query_decl::facade::{worth_query_ability, worth_query_policy};
@@ -11,12 +11,14 @@ use super::schema::*;
 
 worth_query_ability!(pub Approve scoped_to Document, in QmsSchema);
 worth_query_ability!(pub ViewApprovers scoped_to Document, in QmsSchema);
+worth_query_ability!(pub ReviewDocuments scoped_to Document, in QmsSchema);
 worth_query_ability!(pub ManageOperators scoped_to Site, in QmsSchema);
 worth_query_ability!(pub ReadDocuments scoped_to Site, in QmsSchema);
 worth_query_ability!(pub AuditBranches scoped_to Site, in QmsSchema);
 worth_query_ability!(pub MergeBranches scoped_to Site, in QmsSchema);
 worth_query_policy!(pub ApprovalPolicy in QmsSchema);
 worth_query_policy!(pub RosterPolicy in QmsSchema);
+worth_query_policy!(pub ReviewPolicy in QmsSchema);
 worth_query_policy!(pub AdministrationPolicy in QmsSchema);
 worth_query_policy!(pub ReadingPolicy in QmsSchema);
 worth_query_policy!(pub AuditPolicy in QmsSchema);
@@ -72,12 +74,14 @@ impl Registration<QmsSchema> for QmsAccess {
         Ok(builder
             .ability(Approve::reference())
             .ability(ViewApprovers::reference())
+            .ability(ReviewDocuments::reference())
             .ability(ManageOperators::reference())
             .ability(ReadDocuments::reference())
             .ability(AuditBranches::reference())
             .ability(MergeBranches::reference())
             .policy(ApprovalPolicy::reference())
             .policy(RosterPolicy::reference())
+            .policy(ReviewPolicy::reference())
             .policy(AdministrationPolicy::reference())
             .policy(ReadingPolicy::reference())
             .policy(AuditPolicy::reference())
@@ -97,6 +101,13 @@ impl Registration<QmsSchema> for QmsAccess {
                     on_document("approver").allow(Document::reference()),
                     on_document("author").allow(Document::reference()),
                 ],
+            )
+            .ability_policy(
+                ReviewDocuments::reference(),
+                ReviewPolicy::reference(),
+                [on_site("reader")
+                    .forward(Publishes::reference())
+                    .allow(Document::reference())],
             )
             .ability_policy(
                 ManageOperators::reference(),

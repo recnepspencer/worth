@@ -45,7 +45,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         operate(self.session, |operation| {
             let label = BranchLabel::Branch(into);
             operation.audited(BranchAuditOperation::ApproveMerge, label, || {
-                operation.admit_whole()?;
+                operation.admit_merge_authority()?;
                 let key = operation.request_digest(b"approve", &key);
                 operation.settle_review(into, proposal.id, (reviewed, expected), key)
             })
@@ -70,7 +70,7 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Resolved> {
             .submit_proposal(agent)
             .map_err(|(session, denial)| CompleteRefused::NotSubmitted(session, denial))?;
         let sealed = operate(agent, |operation| {
-            operation.admit_whole()?;
+            operation.admit_merge_authority()?;
             let entry = operation.custody().review(id)?;
             let into = home_product_branch(operation.occurrence_of(entry.opening.target_branch)?);
             let digest = entry.digest.ok_or(BranchDenial::ReviewUnreadable)?;
@@ -146,7 +146,10 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         (heads, draft, reviewed): (PinnedHeads, ReviewDraft, WorthQueryReviewDigest),
         (key, expected): ([u8; 32], ProductRevision),
     ) -> Result<ProductRevision, BranchDenial> {
-        let admitted = self.decide_reviewed(&heads.target, &reviewed.bytes())?;
+        // Every record the source touched is admitted again under the approver's
+        // own authority: the merge ability, or reach over each of them.
+        let authority = self.merge_authority(&heads.target, &heads.source)?;
+        let admitted = self.decide_reviewed(&heads.target, &reviewed.bytes(), &authority)?;
         let approver = self.custody_principal();
         let at = (entry.id, entry.revision);
         (self.custody()).begin_settlement(self.execution, at, (key, expected.get()), approver)?;

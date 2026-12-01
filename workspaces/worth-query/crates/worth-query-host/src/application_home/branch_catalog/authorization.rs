@@ -3,12 +3,14 @@
 use worth_query_declaration::facade::application_schema::{
     fragment::RecordSelection, ApplicationBindingContext, ApplicationSchema,
 };
+use worth_query_execution::facade::application_home_integration::WorthQueryReachKey;
 use worth_query_execution::facade::{
     application_contribution::WorthQueryAdvancementPhase, branch_merge::WorthQueryDisclosureScope,
     eligibility::WorthQueryEligibilityQuestion,
 };
 use worth_query_publication::facade::application_entry::WorthQueryApplicationRequest;
 
+use super::reach::Reach;
 use super::BranchDenial;
 use crate::application_home::environment_fork::authorization::{ask, Ask};
 
@@ -33,6 +35,7 @@ pub struct BranchAuthorization<Schema> {
     merge: Option<Ask<Schema>>,
     administer: Option<Ask<Schema>>,
     disclosing: Vec<(WorthQueryDisclosureScope<Schema>, Ask<Schema>)>,
+    reaching: Vec<Reach<Schema>>,
 }
 
 macro_rules! names_ability {
@@ -74,6 +77,7 @@ impl<Schema: ApplicationSchema> BranchAuthorization<Schema> {
             merge: None,
             administer: None,
             disclosing: Vec::new(),
+            reaching: Vec::new(),
         }
     }
 
@@ -120,6 +124,40 @@ impl<Schema: ApplicationSchema> BranchAuthorization<Schema> {
     {
         self.disclosing.push((scope, ask(question)));
         self
+    }
+
+    /// A principal reaches a record of `key`'s kind where it holds the ability
+    /// `question` asks about it, by its value of the unique column `key`.
+    ///
+    /// Within its reach, a principal that may not read branches is shown, of a
+    /// scoped diff or preview, only the records it reaches and the relations
+    /// between them: the rest is as if it did not exist. A principal that may not
+    /// merge lands a merge, an approval or a promotion where it reaches every
+    /// record the source touched; a record of a kind no reach covers is reached
+    /// by nobody. Reach is asked of the serving branch, as every ability is.
+    pub fn reaching<Key, Context, Ability, Field>(
+        mut self,
+        key: Key,
+        question: impl Fn(Key::Value) -> WorthQueryEligibilityQuestion<Schema, Context, Ability, Field>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self
+    where
+        Key: RecordSelection,
+        Context: ApplicationBindingContext<Schema> + 'static,
+        Ability: 'static,
+        Field: RecordSelection + Send + Sync + 'static,
+        Field::Value: Clone + Send + Sync,
+    {
+        self.reaching
+            .push(Reach::asking(WorthQueryReachKey::of(key), key, question));
+        self
+    }
+
+    /// Every reach the program declares, in declaration order.
+    pub(super) fn reaches(&self) -> &[Reach<Schema>] {
+        &self.reaching
     }
 
     /// The scopes whose ability the request's principal holds at its branch.

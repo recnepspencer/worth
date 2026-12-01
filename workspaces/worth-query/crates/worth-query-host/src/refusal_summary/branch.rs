@@ -84,6 +84,10 @@ impl WorthQueryUserFacingRefusal for BranchDenial {
             Self::PromotedForkMoved => {
                 say(Conflict, "The sandbox changed after the promotion was prepared. Prepare it again.")
             }
+            Self::RebacReachInsufficient => say(
+                PermissionDenied,
+                "This changes records you don't have access to, so you can't merge it.",
+            ),
         }
         .with_report(self)
     }

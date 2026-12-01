@@ -521,6 +521,54 @@ let preview = counsel.branches().preview_merge_within(&scope, &into, &from)?;
 - A disclosed commit is not a reference such a call accepts. Branch and tag names
   are.
 
+### Reach: records a principal may be shown and may merge
+
+A program names, with `BranchAuthorization::reaching`, which kind of record a
+principal reaches and how: its ReBAC ability asked of each record by a unique key.
+
+```rust,ignore
+BranchAuthorization::reading(asks(AuditBranches::reference()))
+    .merging(asks(MergeBranches::reference()))
+    .disclosing(documents(), asks(ReadDocuments::reference()))
+    .reaching(DocumentFacts::document_id(), |document| {
+        WorthQueryEligibilityQuestion::new(
+            Qms,
+            ReviewDocuments::reference(),
+            DocumentFacts::document_id(),
+            document,
+        )
+    })
+```
+
+- Reach is asked of the serving branch, as every branch ability is. A record the
+  serving branch does not hold is reached by nobody.
+- A principal that may not read branches is shown, of `diff_within` and
+  `preview_merge_within`, only the records it reaches and the relations between them.
+  The rest is withheld before anything is drafted, so two products that differ only
+  in records it does not reach give the same answer byte for byte, counts and
+  `AlreadyCurrent` included.
+- A principal without the merge ability lands `merge`, `approve_merge` and
+  `promote_from_fork` where it reaches every record the source touched, asked again
+  where the move is decided. A touched record outside its reach, or of a kind no
+  reach covers, refuses with `RebacReachInsufficient` and nothing moves. Such a
+  principal is answered only after the merge's touched records are read; one with
+  neither the merge ability nor any declared reach is refused before.
+- `cherry_pick`, `revert_commit`, `reapply_undone_merge`, resolving and sealing a
+  review still need the merge ability.
+
+### Who may do what after a merge
+
+`preview.authorization_impact()`, on a preview, a merge's outcome and a
+`review_packet`, lists each change that moves an installed authority rule, with the
+rules it moves, by the Home's authorization-impact analysis (`audit::impact`). A
+membership or link a policy path traverses moves it, as does a grant record, the
+principal, or a record a path passes through; a record a path only ends at is the
+scope asked about and moves nothing. Where no change moves a rule it is `None`.
+
+An approval whose authorizing grant the other side revoked or changed since a base
+conflicts as `RebacGrantStale`: the decision would land under authority that no
+longer stands where it lands.
+
 ### Branch-local application programs
 
 Each product occurrence carries one owner-admitted application-program

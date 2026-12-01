@@ -124,7 +124,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 .packet(&entry, &heads)
                 .ok_or(BranchDenial::StaleReview)?;
             match packet.digest().bytes() == sealed {
-                true => Ok(packet),
+                true => Ok(operation.impacted_packet(packet)),
                 false => Err(BranchDenial::StaleReview),
             }
         })

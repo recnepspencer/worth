@@ -27,6 +27,7 @@
 
 mod audit_trail;
 mod authorization;
+mod authorization_impact;
 mod catalog;
 mod custody;
 mod decision;
@@ -37,6 +38,7 @@ mod name;
 mod patch;
 mod promotion;
 mod protection;
+mod reach;
 mod reference;
 mod review;
 mod tags;
@@ -62,23 +64,25 @@ pub use worth_query_execution::facade::branch_merge::{
     AspectValue, ComparatorVerdict, ConcurrentRule, CustomPolicyLaws, InvalidMergeReview, Sign,
     SignedDelta, WorkflowDivergence, WorkflowEvidenceCause,
     WorkflowHistoryChange as WorkflowChange, WorkflowMergeSide as MergeSide,
-    WorthQueryAppliedPolicy as AppliedPolicy, WorthQueryBranchMergeDenial as MergeDenial,
-    WorthQueryComparedValues as ComparedValues, WorthQueryConflictKind as ConflictKind,
-    WorthQueryConflictSubject as ConflictSubject, WorthQueryConflictValues as ConflictValues,
-    WorthQueryCounterTerm as CounterTerm, WorthQueryCounterTerms as CounterTerms,
-    WorthQueryCustomPolicyIdentity as CustomPolicyIdentity, WorthQueryDiffCursor as DiffCursor,
-    WorthQueryDiffPage as DiffPage, WorthQueryDisclosureScope as DisclosureScope,
-    WorthQueryEvidenceConflict as EvidenceConflict, WorthQueryMemberDecision as MemberDecision,
-    WorthQueryMergeComparator as MergeComparator, WorthQueryMergeConflict as MergeConflict,
-    WorthQueryMergeDecision as MergeDecision, WorthQueryMergePolicies as MergePolicies,
-    WorthQueryMergePreview as MergePreview, WorthQueryMergeReview as MergeReview,
-    WorthQueryMergedColumn as MergedColumn, WorthQueryMergedEntity as MergedEntity,
-    WorthQueryPatchParent as CherryPickParent, WorthQueryPreviewOutcome as PreviewOutcome,
-    WorthQueryRecordChange as RecordChange, WorthQueryRecordValues as RecordValues,
-    WorthQueryResolvedSide as ResolvedSide, WorthQueryReviewDigest as ReviewDigest,
-    WorthQueryReviewHeads as ReviewHeads, WorthQueryReviewPacket as ReviewPacket,
-    WorthQuerySemanticChange as SemanticChange, WorthQuerySemanticDiff as SemanticDiff,
-    WorthQuerySetDiscipline as SetDiscipline, WorthQueryViolatedRule as ViolatedRule,
+    WorthQueryAppliedPolicy as AppliedPolicy, WorthQueryAuthorityChange as AuthorityChange,
+    WorthQueryAuthorizationImpact as AuthorizationImpact,
+    WorthQueryBranchMergeDenial as MergeDenial, WorthQueryComparedValues as ComparedValues,
+    WorthQueryConflictKind as ConflictKind, WorthQueryConflictSubject as ConflictSubject,
+    WorthQueryConflictValues as ConflictValues, WorthQueryCounterTerm as CounterTerm,
+    WorthQueryCounterTerms as CounterTerms, WorthQueryCustomPolicyIdentity as CustomPolicyIdentity,
+    WorthQueryDiffCursor as DiffCursor, WorthQueryDiffPage as DiffPage,
+    WorthQueryDisclosureScope as DisclosureScope, WorthQueryEvidenceConflict as EvidenceConflict,
+    WorthQueryMemberDecision as MemberDecision, WorthQueryMergeComparator as MergeComparator,
+    WorthQueryMergeConflict as MergeConflict, WorthQueryMergeDecision as MergeDecision,
+    WorthQueryMergePolicies as MergePolicies, WorthQueryMergePreview as MergePreview,
+    WorthQueryMergeReview as MergeReview, WorthQueryMergedColumn as MergedColumn,
+    WorthQueryMergedEntity as MergedEntity, WorthQueryPatchParent as CherryPickParent,
+    WorthQueryPreviewOutcome as PreviewOutcome, WorthQueryRecordChange as RecordChange,
+    WorthQueryRecordValues as RecordValues, WorthQueryResolvedSide as ResolvedSide,
+    WorthQueryReviewDigest as ReviewDigest, WorthQueryReviewHeads as ReviewHeads,
+    WorthQueryReviewPacket as ReviewPacket, WorthQuerySemanticChange as SemanticChange,
+    WorthQuerySemanticDiff as SemanticDiff, WorthQuerySetDiscipline as SetDiscipline,
+    WorthQueryViolatedRule as ViolatedRule,
     WORTH_QUERY_REVIEW_PACKET_VERSION as REVIEW_PACKET_VERSION,
 };
 pub use worth_runtime_world::facade::{

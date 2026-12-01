@@ -137,6 +137,11 @@ impl TouchedRecords {
         let Some(record) = TouchedRecord::of(touch) else {
             return Ok(());
         };
+        if let TouchedRecord::Entity(id, _) = record {
+            if !shown.shows_record(id) {
+                return Ok(());
+            }
+        }
         match (record.owner(layout)?, record) {
             // A schema that names records is refused before it is merged, and its
             // diff is of the records as any other's.

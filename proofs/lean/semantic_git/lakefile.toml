@@ -5,6 +5,11 @@ defaultTargets = ["SemanticGit"]
 [[lean_lib]]
 name = "SemanticGit"
 
+# The proved ReBAC lowering that `SemanticGit.RebacMergeSoundness` composes with.
+[[lean_lib]]
+name = "RebacPredicates"
+srcDir = "../../../specs/lean/rebac_predicates"
+
 # Rust <-> model conformance: `lake exe conformance <receipt_parents.ndjson>
 # <as_of_time.ndjson> <fork_isolation.ndjson> <merge_base.ndjson>
 # <merge_algebra.ndjson> <patches.ndjson> <parent_edges.ndjson>

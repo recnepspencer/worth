@@ -14,7 +14,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::history::RelationalDescriptiveTouch as Touch;
-use worth_relational::facade::identity::KindId;
+use worth_relational::facade::identity::{EntityId, KindId};
 use worth_relational::facade::transactions::RecordRef;
 
 use super::policies::FieldRef;
@@ -163,7 +163,10 @@ pub fn admit_disclosure<Schema: ApplicationSchema>(
         false => check_predeclared(&ranked(&declared), &ranked(&granted)),
     };
     match admitted {
-        Disclosure::Admitted => Ok(WorthQueryAdmittedDisclosure(Projection::Within(declared))),
+        Disclosure::Admitted => Ok(WorthQueryAdmittedDisclosure(Projection::Within {
+            declared,
+            withheld: BTreeSet::new(),
+        })),
         Disclosure::Insufficient => Err(Denial::DisclosureInsufficient),
     }
 }
@@ -172,7 +175,12 @@ pub fn admit_disclosure<Schema: ApplicationSchema>(
 #[derive(Clone, Debug)]
 pub(super) enum Projection {
     Whole,
-    Within(BTreeSet<Subject>),
+    /// What the declared subjects name, of every record but those withheld: the
+    /// records a principal's reach does not extend to.
+    Within {
+        declared: BTreeSet<Subject>,
+        withheld: BTreeSet<EntityId>,
+    },
 }
 
 impl Projection {
@@ -180,10 +188,33 @@ impl Projection {
         matches!(self, Self::Whole)
     }
 
+    /// The same projection without `records`. The whole product withholds none.
+    pub(super) fn withholding(self, records: impl IntoIterator<Item = EntityId>) -> Self {
+        match self {
+            Self::Whole => Self::Whole,
+            Self::Within {
+                declared,
+                mut withheld,
+            } => {
+                withheld.extend(records);
+                Self::Within { declared, withheld }
+            }
+        }
+    }
+
     fn shows(&self, subject: impl FnOnce() -> Subject) -> bool {
         match self {
             Self::Whole => true,
-            Self::Within(declared) => declared.contains(&subject()),
+            Self::Within { declared, .. } => declared.contains(&subject()),
+        }
+    }
+
+    /// Whether a record is shown at all. A withheld record is no record: nothing
+    /// of it, nor any relation joining it, is read.
+    pub(super) fn shows_record(&self, record: EntityId) -> bool {
+        match self {
+            Self::Whole => true,
+            Self::Within { withheld, .. } => !withheld.contains(&record),
         }
     }
 
