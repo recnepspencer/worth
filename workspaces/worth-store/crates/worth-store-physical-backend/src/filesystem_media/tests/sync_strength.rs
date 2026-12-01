@@ -64,7 +64,12 @@ fn production_qualification_claims_barrier_fsync_only_where_it_is_weaker_than_fu
             CapabilityEvidenceClass::EstablishedByFilesystemAdmission,
         )
         .map(|claim| claim.kind());
-    if cfg!(target_vendor = "apple") {
+    let expects_barrier = cfg!(target_vendor = "apple")
+        && media
+            .profile()
+            .filesystem_type()
+            .eq_ignore_ascii_case("apfs");
+    if expects_barrier {
         assert_eq!(
             capability
                 .support()
@@ -85,4 +90,29 @@ fn production_qualification_claims_barrier_fsync_only_where_it_is_weaker_than_fu
         );
     }
     media.close();
+}
+
+#[test]
+fn barrier_fsync_posture_requires_apple_apfs_mount() {
+    use super::super::capability_qualification::barrier_fsync_posture;
+    assert_eq!(
+        barrier_fsync_posture(true, "apfs", BackendCapabilitySupportPosture::Supported),
+        BackendCapabilitySupportPosture::Supported
+    );
+    assert_eq!(
+        barrier_fsync_posture(true, "APFS", BackendCapabilitySupportPosture::Supported),
+        BackendCapabilitySupportPosture::Supported
+    );
+    assert_eq!(
+        barrier_fsync_posture(true, "hfs", BackendCapabilitySupportPosture::Supported),
+        BackendCapabilitySupportPosture::Unsupported
+    );
+    assert_eq!(
+        barrier_fsync_posture(true, "exfat", BackendCapabilitySupportPosture::Supported),
+        BackendCapabilitySupportPosture::Unsupported
+    );
+    assert_eq!(
+        barrier_fsync_posture(false, "apfs", BackendCapabilitySupportPosture::Supported),
+        BackendCapabilitySupportPosture::Unsupported
+    );
 }

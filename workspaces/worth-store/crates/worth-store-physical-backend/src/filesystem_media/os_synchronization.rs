@@ -51,7 +51,11 @@ macro_rules! os_synchronization_for {
 
             #[cfg(target_vendor = "apple")]
             fn flush_barrier(&self) -> std::io::Result<()> {
-                apple_barrier_fsync(std::os::fd::AsRawFd::as_raw_fd(self))
+                match apple_barrier_fsync(std::os::fd::AsRawFd::as_raw_fd(self)) {
+                    Ok(()) => Ok(()),
+                    Err(error) if is_apple_barrier_unsupported(&error) => self.sync_data(),
+                    Err(error) => Err(error),
+                }
             }
 
             #[cfg(all(unix, not(target_vendor = "apple")))]
@@ -83,6 +87,15 @@ fn apple_barrier_fsync(descriptor: std::os::fd::RawFd) -> std::io::Result<()> {
             return Err(error);
         }
     }
+}
+
+#[cfg(target_vendor = "apple")]
+fn is_apple_barrier_unsupported(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::Unsupported
+        || matches!(
+            error.raw_os_error(),
+            Some(libc::ENOTSUP | libc::ENOTTY | libc::EINVAL)
+        )
 }
 
 /// Flushes file state (data and metadata), or a directory sync handle.

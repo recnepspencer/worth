@@ -122,9 +122,10 @@ fn commit_then_close(seed_rows: usize) -> (CommitCosts, MediaCost) {
     (CommitCosts { create, update }, close)
 }
 
-/// The pinned shape of one measured step. Full-strength file flushes vary by
-/// a couple between runs (background residency work races the step), so they
-/// are bounded; everything else is pinned exactly relative to them.
+/// The pinned shape of one measured step. Exact full-sync counts can vary by
+/// ±2 across runs depending on extent/segment allocation layout for random
+/// IDs, so full syncs are bounded while every other counter is pinned exactly
+/// relative to them.
 struct Baseline {
     full_syncs: std::ops::RangeInclusive<u64>,
     directory_syncs_over_full: u64,
@@ -190,6 +191,6 @@ fn local_commit_and_home_close_media_flush_costs_match_the_pinned_baseline() {
     let extra_commits = 40;
     assert!(
         large_close.flushes() - small_close.flushes() > 4 * extra_commits,
-        "close flushes grow with the commits since the last checkpoint:          {small_close:?} vs {large_close:?}"
+        "close flushes grow with the commits since the last checkpoint: {small_close:?} vs {large_close:?}"
     );
 }

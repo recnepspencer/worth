@@ -43,13 +43,11 @@ pub(super) fn qualify_backend_claims(
         super::CapabilitySupport::Indeterminate => BackendCapabilitySupportPosture::Unknown,
     };
     let file_sync = support(super::MediaCapability::FileStateSynchronization);
-    // The ordering barrier rides the same file flush path; it is a distinct
-    // claim only where the platform has a flush weaker than the full one.
-    let barrier_fsync = if super::os_synchronization::BARRIER_DISTINCT_FROM_FULL {
-        file_sync
-    } else {
-        BackendCapabilitySupportPosture::Unsupported
-    };
+    let barrier_fsync = barrier_fsync_posture(
+        super::os_synchronization::BARRIER_DISTINCT_FROM_FULL,
+        profile.filesystem_type(),
+        file_sync,
+    );
     let support = BackendCapabilitySupportSet::for_filesystem_observation(
         support(super::MediaCapability::OrdinaryFile),
         file_sync,
@@ -77,4 +75,20 @@ pub(super) fn qualify_backend_claims(
         admitted.require(BackendCapabilityKind::DirectorySync, evidence)?,
         admitted.require(BackendCapabilityKind::DurableRename, evidence)?,
     ))
+}
+
+/// The ordering barrier is advertised as a distinct supported claim only on
+/// Apple APFS mounts where `F_BARRIERFSYNC` is established by filesystem
+/// admission. Other mounts fall back to a durable flush and report
+/// `BarrierFsync` as unsupported.
+pub(super) fn barrier_fsync_posture(
+    barrier_distinct_from_full: bool,
+    filesystem_type: &str,
+    file_sync: crate::io_capability::BackendCapabilitySupportPosture,
+) -> crate::io_capability::BackendCapabilitySupportPosture {
+    if barrier_distinct_from_full && filesystem_type.eq_ignore_ascii_case("apfs") {
+        file_sync
+    } else {
+        crate::io_capability::BackendCapabilitySupportPosture::Unsupported
+    }
 }
