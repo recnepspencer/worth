@@ -9,14 +9,15 @@ use super::explained::WorthQueryConflictValues;
 /// one. Every branch that holds the record names it alike.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryMergedEntity {
-    pub(super) kind: String,
+    pub(super) kind: Option<String>,
     pub(super) key: Option<AspectValue>,
     pub(super) identity: Option<EntityId>,
 }
 
 impl WorthQueryMergedEntity {
-    pub fn kind(&self) -> &str {
-        &self.kind
+    /// Absent where no side holds the record any more.
+    pub fn kind(&self) -> Option<&str> {
+        self.kind.as_deref()
     }
 
     pub const fn key(&self) -> Option<&AspectValue> {
@@ -171,7 +172,7 @@ impl WorthQueryMergeConflict {
         self.kind
     }
 
-    /// What the conflict is between, where it is between values.
+    /// What the conflict is between, and of a workflow's why.
     pub fn values(&self) -> Option<&WorthQueryConflictValues> {
         self.values.as_deref()
     }

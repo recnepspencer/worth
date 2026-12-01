@@ -19,10 +19,7 @@ pub(super) fn entity(
         .filter_map(|(locator, _)| FieldRef::of(locator))
         .find_map(|field| state.fields.get(&field).cloned());
     WorthQueryMergedEntity {
-        kind: layout
-            .entity_name(state.kind)
-            .unwrap_or_default()
-            .to_owned(),
+        kind: layout.entity_name(state.kind).map(str::to_owned),
         key,
         identity: shown.is_whole().then_some(state.id),
     }
@@ -66,7 +63,7 @@ pub(super) fn relation(
     let end = |held: Option<EntityState>, identity| match held {
         Some(held) => entity(layout, shown, &held),
         None => WorthQueryMergedEntity {
-            kind: String::new(),
+            kind: None,
             key: None,
             identity: shown.is_whole().then_some(identity),
         },

@@ -251,9 +251,9 @@ let branches = approver.branches();
 let changes = branches.diff(&RefSpec::Branch(base), &RefSpec::Branch(draft_name))?;
 match branches.preview_merge(main, draft)? {
     PreviewOutcome::AlreadyCurrent => {}
-    PreviewOutcome::Preview(preview) => match ProductRevision::previewed(&preview) {
-        Some((at_main, at_draft)) if preview.conflicts().is_empty() => {
-            branches.merge(main, at_main, draft, at_draft)?;
+    PreviewOutcome::Preview(preview) => match preview.review() {
+        Some(review) if preview.conflicts().is_empty() => {
+            branches.merge(main, draft, review)?;
         }
         _ => show(preview.conflicts()),
     },
@@ -269,18 +269,33 @@ records the commits between the two heads touched, and no others.
 Both ends of a merge are disclosed, so each of the three needs the ability to read
 branches. A merge needs the ability to merge as well.
 
-A merge names the revision of each head. It answers `Moved` where the target moved
-past it, and `SourceMoved` where the source did, so it brings no commit its caller
-has not reviewed.
+A merge is made as it was reviewed. `preview.review()` is the two heads the preview
+was of and which is merged into which, and a merge needs it. It is text: keep it,
+send it to a client and `parse()` what comes back. It grants nothing, and the ability
+to merge is asked before it is compared.
 
-`RefSpec::Commit` names a commit by its identity. Diff one of a preview's `bases()`
-with either head to see what that side did. The commit has to be in the history of
-the other reference or of the Session's branch.
+| The merge | Refused with |
+| --- | --- |
+| the target is past the reviewed head | `Moved`, `query.host.branch.moved` |
+| the source is | `SourceMoved`, `query.host.branch.source_moved` |
+| a branch was deleted and cut again, or is another | `ReviewedOtherBranch(side)` |
+| the two branches are exchanged | `ReviewExchanged` |
+
+A Directory Home's reviews outlive its opening. A Memory Home's last as long as it
+does.
+
+`RefSpec::Head` names a branch by its handle, the serving one among them, which has
+no name. `RefSpec::Commit` names a commit by its identity, in the history of the other
+reference or of the Session's branch; any other answers `NotAnAncestor`.
+`merge_bases` is what both sides came from, and reads no record. Diff a base with
+either head to see what that side did.
 
 A preview says why it decides what it does. Each changed field and relation carries
 the policy that decided it, what the bases and both sides hold, and of a counter the
-terms it adds up from. `conflict.values()` says the same of a conflict, and a created
-record carries every value it is created with. A diff has no policy to name.
+terms it adds up from. `conflict.values()` says the same of a conflict, with the base
+of a removed record, the cause of a workflow's, and what stale evidence read. A
+created record carries every value it is created with. A diff has no policy to name.
+`ConflictKind::code()` and its like do not change with a name.
 
 A record is the same record on both branches where it has the same identity, or
 where each branch created it, since their common history, under one
@@ -295,7 +310,10 @@ A program names how a column or relation merges in
 are compared. A Home whose schema cannot hold its policies is not opened: a counter
 of a column that is no integer, a column declared twice or one the schema does not
 install is refused with `WorthQueryDirectoryOpenDenial::MergePolicies`, and nothing
-of the Home is created.
+of the Home is created. A `Home` of a program always checks. A
+`WorthQueryApplicationHome` and a program transition are not given a program's
+policies, so they check where their configuration says `checking_merge_policies()`,
+and otherwise at the first merge.
 
 | Policy | Both sides changed it |
 | --- | --- |
@@ -330,18 +348,21 @@ with its history, evidence, approvals and receipts.
 | The sides | The merge |
 | --- | --- |
 | one enrolled a record or ran stages, or published a definition | carries all of it. An instance new to the target runs on the target |
-| one ran stages on evidence, and the other changed what that evidence read | `WorkflowEvidenceStale`, whichever side is the target. So does a change of an outstanding approval's approver or grant |
+| one ran stages on evidence, and the other changed what that evidence read | `WorkflowEvidenceStale`, whichever side is the target. So does a change of an outstanding approval's approver or grant. A value a merge wrote again is no change |
 | each ran stages of one instance, or enrolled one record in one lineage | `WorkflowDiverged` |
 | each published a definition in one lineage | `BothModified` |
 
 - Evidence nothing rests on any more conflicts with nothing: a later run of its
   stage replaced it, or every operation approved on it has run.
 - Evidence that fell on its own branch brings no approval with it.
-- A merge stamps nothing again, so an approval carried before its operation ran is
-  history on the target and opens nothing there. Run the operation where the
-  approval was given and merge again, or cancel the instance.
+- An approval opens its operation only on the branch it was given on. A merge that
+  would bring one to an instance the target runs, before its operation has run, is
+  refused with `WorkflowApprovalUnperformed`: run the operation there, or cancel the
+  instance, and merge. A copy of what runs elsewhere takes it as history.
 - A carried instance with an unsettled owner operation is refused with
-  `WorkflowOperationUnsettled`. Settle it and merge again.
+  `WorkflowOperationUnsettled`. Settle it and merge again. Both name the workflow and
+  its subject.
+- Evidence whose record the other side holds under another identity does not stand.
 - A pick takes a stage only with the stages before it. What a workflow recorded is
   immutable, so a revert of it is refused with `WorkflowHistoryCannotRewind`.
 - A scope shows no workflow records, so a scoped diff or preview never tells of one.
@@ -414,8 +435,8 @@ let preview = counsel.branches().preview_merge_within(&scope, &into, &from)?;
 - An admitted scope is all that is read. Two products that differ only outside it
   give the same answer byte for byte: the same changes in the same order and pages,
   the same conflicts, and `AlreadyCurrent` where nothing shown differs.
-- Such an answer names no record's identity, no merge base and no count of what was
-  read. A preview's `scope_filtered()` says that it is one.
+- Such an answer names no record's identity, no merge base, no term of a counter and
+  no count of what was read. A preview's `scope_filtered()` says that it is one.
 - A disclosed commit is not a reference such a call accepts. Branch and tag names
   are.
 

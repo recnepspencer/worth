@@ -1,16 +1,20 @@
 //! Two histories of one workflow are never put together.
 use super::*;
+use worth_query_host::facade::branches::WorkflowDivergence;
 
 /// Every merge of `one` and `other` diverges, about the enrolled document.
-fn diverges(lane: &Lane, one: Branch, other: Branch) {
+fn diverges(lane: &Lane, one: Branch, other: Branch, cause: WorkflowDivergence) {
     for (into, from) in [(one, other), (other, one)] {
-        let (kind, subject) = lane.conflict(into, from);
-        assert_eq!(kind, ConflictKind::WorkflowDiverged);
-        let ConflictSubject::Workflow { workflow, subject } = subject else {
-            panic!("the conflict is of a workflow: {subject:?}");
+        let conflict = lane.conflict(into, from);
+        assert_eq!(conflict.kind(), ConflictKind::WorkflowDiverged);
+        let ConflictSubject::Workflow { workflow, subject } = conflict.subject() else {
+            panic!("the conflict is of a workflow: {conflict:?}");
         };
         assert_eq!(workflow, "reviewed-document");
-        assert_eq!(subject.expect("the document").kind(), "Document");
+        let subject = subject.as_ref().expect("the document");
+        assert_eq!(subject.to_string(), "Document");
+        let values = conflict.values().cloned();
+        assert_eq!(values, Some(ConflictValues::WorkflowDiverged(cause)));
     }
 }
 
@@ -23,7 +27,7 @@ fn a_stage_run_on_each_branch_diverges() {
         let main = lane.running_on(lane.main(), &enrolled);
         lane.propose(&enrolled, 5310);
         lane.propose(&main, 5320);
-        diverges(&lane, lane.main(), eco);
+        diverges(&lane, lane.main(), eco, WorkflowDivergence::BothProgressed);
         lane.close();
     });
 }
@@ -35,7 +39,7 @@ fn a_stage_run_on_main_and_a_copy_continued_on_a_branch_diverge() {
         let eco = lane.cut("eco/rev-b");
         lane.continue_copy(eco, &enrolled, 5401);
         lane.propose(&enrolled, 5410);
-        diverges(&lane, lane.main(), eco);
+        diverges(&lane, lane.main(), eco, WorkflowDivergence::BothProgressed);
         lane.close();
     });
 }
@@ -46,7 +50,7 @@ fn a_document_enrolled_on_each_branch_diverges() {
         let eco = lane.cut("eco/rev-b");
         lane.enroll(eco, 5500);
         lane.enroll(lane.main(), 5501);
-        diverges(&lane, lane.main(), eco);
+        diverges(&lane, lane.main(), eco, WorkflowDivergence::PlaceTaken);
         lane.close();
     });
 }

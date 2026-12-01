@@ -3,6 +3,7 @@ use worth_runtime_world::facade::CompositeCommitIdentity;
 
 use super::change::WorthQuerySemanticChange;
 use super::conflict::WorthQueryMergeConflict;
+use super::review::WorthQueryMergeReview;
 
 /// What a merge would do. Nothing is written.
 #[derive(Debug)]
@@ -16,8 +17,8 @@ pub struct WorthQueryMergePreview {
 #[derive(Debug)]
 pub(super) struct MergeWork {
     pub(super) bases: Vec<CompositeCommitIdentity>,
-    /// The target's revision and the source's.
-    pub(super) heads: (u64, u64),
+    /// Absent of a pick or a revert.
+    pub(super) review: Option<WorthQueryMergeReview>,
     pub(super) records: usize,
     pub(super) commits: usize,
 }
@@ -40,10 +41,10 @@ impl WorthQueryMergePreview {
         self.read.as_ref().map_or(&[], |read| &read.bases)
     }
 
-    /// The revisions of the target and of the source that the merge is of. Absent
-    /// where only part of the product is shown.
-    pub fn heads(&self) -> Option<(u64, u64)> {
-        self.read.as_ref().map(|read| read.heads)
+    /// What to merge by, once this is approved. Absent where only part of the
+    /// product is shown, and of a pick or a revert.
+    pub fn review(&self) -> Option<&WorthQueryMergeReview> {
+        self.read.as_ref()?.review.as_ref()
     }
 
     /// Records the merge read because a commit since a base touched them. Absent

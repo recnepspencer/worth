@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use worth_merge_algebra::workflow::{decide_workflow, WorkflowSides, WorkflowVerdict};
 use worth_relational::facade::identity::EntityId;
 
-use super::evidence::{EvidenceMerge, WorkflowStaleEvidence};
+use super::evidence::{EvidenceMerge, WorkflowMergeSide, WorkflowStaleEvidence};
 use super::history::{definitions, scope_changes, WorkflowHistoryChange};
 use super::instance::{WorkflowInstanceNames, WorkflowInstances};
 use super::scope::WorkflowScope;
@@ -16,6 +16,9 @@ use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkfl
 pub trait WorkflowMergedRecords {
     /// Whether the merged records hold this one, under this identity.
     fn holds(&self, record: EntityId) -> Result<bool, Denial>;
+
+    /// Whether no side holds this record under another identity.
+    fn one_identity(&self, record: EntityId) -> bool;
 }
 
 /// How a change is used, where the merge is of one commit's change.
@@ -24,6 +27,32 @@ pub enum WorkflowPatchUse {
     Applied,
     /// Its opposite is applied.
     Reverted,
+}
+
+/// Why an instance's histories do not merge.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WorkflowDivergence {
+    /// Each side ran it, or one ran what the other ended.
+    BothProgressed,
+    /// The merged records do not hold the record it is about.
+    SubjectRemoved,
+    /// The other side holds the record it is about under another identity.
+    SubjectRemapped,
+    /// Another live instance of the workflow is about the same record.
+    PlaceTaken,
+}
+
+/// Why a merge may not carry an instance yet, or never.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WorkflowRefusal {
+    /// An operation is in its owner's custody. It settles on the branch that issued
+    /// it.
+    OperationUnsettled,
+    /// An approval's operation has not run. An approval opens it only on the branch
+    /// it was given on.
+    ApprovalUnperformed,
+    /// The change would take back what a workflow recorded.
+    HistoryCannotRewind,
 }
 
 /// One scope, decided.
@@ -35,7 +64,15 @@ pub enum WorkflowDecision {
     Carry,
     /// Both sides have a history of their own, or the merged records could not
     /// hold the instance.
-    Diverged { instance: EntityId },
+    Diverged {
+        instance: EntityId,
+        cause: WorkflowDivergence,
+    },
+    /// The instance or the lineage could be carried, and may not be.
+    Refused {
+        of: EntityId,
+        refusal: WorkflowRefusal,
+    },
     /// An approval or its evidence does not stand after the merge.
     EvidenceStale(WorkflowStaleEvidence),
     /// Both sides changed the lineage's definitions.
@@ -50,6 +87,8 @@ pub struct WorkflowMergeParticipant<'s, 'a> {
     /// What both sides are compared with.
     pub bases: &'s [WorkflowView<'a>],
     pub patch: Option<WorkflowPatchUse>,
+    /// The target branch, as the instances that run on it name it.
+    pub target_occurrence: u64,
 }
 
 /// Places in a lineage the merge has given out.
@@ -102,8 +141,13 @@ impl WorkflowMergeParticipant<'_, '_> {
             match decide_workflow(sides) {
                 WorkflowVerdict::Keep => {}
                 WorkflowVerdict::Carry => {
-                    self.refuse_revert()?;
-                    return Ok(WorkflowDecision::Carry);
+                    return Ok(match self.refuses_revert() {
+                        Some(refusal) => WorkflowDecision::Refused {
+                            of: *lineage,
+                            refusal,
+                        },
+                        None => WorkflowDecision::Carry,
+                    });
                 }
                 WorkflowVerdict::Diverged | WorkflowVerdict::EvidenceStale => {
                     return Ok(WorkflowDecision::Redefined { lineage: *lineage });
@@ -142,20 +186,21 @@ impl WorkflowMergeParticipant<'_, '_> {
         let mut stale = None;
         if one_sided && !sides.converged {
             displaced = self.displaced(scope, sides.source_changed, merged, enrolled)?;
-            stale = self.stale(scope, sides.source_changed)?;
+            stale = self.stale(scope, sides.source_changed, merged)?;
         }
         sides.displaced = displaced.is_some();
         sides.stale = stale.is_some();
         Ok(match decide_workflow(sides) {
             WorkflowVerdict::Keep => WorkflowDecision::Keep,
-            WorkflowVerdict::Carry => {
-                self.refuse_revert()?;
-                self.refuse_unsettled(scope)?;
-                WorkflowDecision::Carry
-            }
-            WorkflowVerdict::Diverged => WorkflowDecision::Diverged {
-                instance: displaced.unwrap_or(first),
+            WorkflowVerdict::Carry => match self.refusal(scope)? {
+                Some((of, refusal)) => WorkflowDecision::Refused { of, refusal },
+                None => WorkflowDecision::Carry,
             },
+            WorkflowVerdict::Diverged => {
+                let (instance, cause) =
+                    displaced.unwrap_or((first, WorkflowDivergence::BothProgressed));
+                WorkflowDecision::Diverged { instance, cause }
+            }
             WorkflowVerdict::EvidenceStale => {
                 WorkflowDecision::EvidenceStale(stale.expect("evidence was found stale"))
             }
@@ -203,7 +248,8 @@ impl WorkflowMergeParticipant<'_, '_> {
         carried: bool,
         merged: &dyn WorkflowMergedRecords,
         enrolled: &mut Enrolled,
-    ) -> Result<Option<EntityId>, Denial> {
+    ) -> Result<Option<(EntityId, WorkflowDivergence)>, Denial> {
+        use WorkflowDivergence as Cause;
         let layout = self.layout;
         let view = if carried { self.source } else { self.target };
         let held = WorkflowInstances { layout, view };
@@ -219,15 +265,18 @@ impl WorkflowMergeParticipant<'_, '_> {
             let (Some(lineage), Some(subject)) = place else {
                 return Err(Denial::RecordUnreadable);
             };
+            if !merged.one_identity(subject) {
+                return Ok(Some((*instance, Cause::SubjectRemapped)));
+            }
             if !merged.holds(subject)? {
-                return Ok(Some(*instance));
+                return Ok(Some((*instance, Cause::SubjectRemoved)));
             }
             if !carried {
                 continue;
             }
             let taken = !enrolled.insert((lineage, subject));
             if taken || (!before.live(*instance)? && self.occupied(scope, lineage, subject)?) {
-                return Ok(Some(*instance));
+                return Ok(Some((*instance, Cause::PlaceTaken)));
             }
         }
         Ok(None)
@@ -245,7 +294,29 @@ impl WorkflowMergeParticipant<'_, '_> {
             view: self.target,
         };
         for other in target.live_in(lineage)? {
-            if !scope.instances.contains(&other) && target.subject(other)? == Some(subject) {
+            if !scope.instances.contains(&other)
+                && target.subject(other)? == Some(subject)
+                && !self.ends(other)?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether the source ended an instance since a base. The merge then carries its
+    /// end to the target, or conflicts.
+    fn ends(&self, instance: EntityId) -> Result<bool, Denial> {
+        let layout = self.layout;
+        let source = WorkflowInstances {
+            layout,
+            view: self.source,
+        };
+        if !self.source.holds(instance)? || source.live(instance)? {
+            return Ok(false);
+        }
+        for view in self.bases {
+            if (WorkflowInstances { layout, view }).live(instance)? {
                 return Ok(true);
             }
         }
@@ -256,17 +327,19 @@ impl WorkflowMergeParticipant<'_, '_> {
         &self,
         scope: &WorkflowScope,
         carried: bool,
+        merged: &dyn WorkflowMergedRecords,
     ) -> Result<Option<WorkflowStaleEvidence>, Denial> {
-        let (holder, other) = match carried {
-            true => (self.source, self.target),
-            false => (self.target, self.source),
+        let (holder, other, held_on) = match carried {
+            true => (self.source, self.target, WorkflowMergeSide::Source),
+            false => (self.target, self.source, WorkflowMergeSide::Target),
         };
         let evidence = EvidenceMerge {
             layout: self.layout,
             holder,
             other,
             bases: self.bases,
-            carried,
+            merged,
+            held_on,
         };
         for instance in &scope.instances {
             if let Some(stale) = evidence.stale(*instance)? {
@@ -277,25 +350,46 @@ impl WorkflowMergeParticipant<'_, '_> {
     }
 
     /// What a workflow recorded is immutable, so no commit takes it back.
-    fn refuse_revert(&self) -> Result<(), Denial> {
+    fn refuses_revert(&self) -> Option<WorkflowRefusal> {
         match self.patch {
-            Some(WorkflowPatchUse::Reverted) => Err(Denial::HistoryCannotRewind),
-            Some(WorkflowPatchUse::Applied) | None => Ok(()),
+            Some(WorkflowPatchUse::Reverted) => Some(WorkflowRefusal::HistoryCannotRewind),
+            Some(WorkflowPatchUse::Applied) | None => None,
         }
     }
 
-    fn refuse_unsettled(&self, scope: &WorkflowScope) -> Result<(), Denial> {
+    /// The instance that may not be carried, if any.
+    fn refusal(
+        &self,
+        scope: &WorkflowScope,
+    ) -> Result<Option<(EntityId, WorkflowRefusal)>, Denial> {
         let source = WorkflowInstances {
             layout: self.layout,
             view: self.source,
         };
         for instance in &scope.instances {
-            if source.live(*instance)? && source.operation_unsettled(*instance)? {
-                return Err(Denial::OperationUnsettled {
-                    instance: *instance,
-                });
+            if let Some(refusal) = self.refuses_revert() {
+                return Ok(Some((*instance, refusal)));
+            }
+            if !source.live(*instance)? || !self.runs_on_target(*instance)? {
+                continue;
+            }
+            if source.operation_unsettled(*instance)? {
+                return Ok(Some((*instance, WorkflowRefusal::OperationUnsettled)));
+            }
+            if source.approval_unperformed(*instance)? {
+                return Ok(Some((*instance, WorkflowRefusal::ApprovalUnperformed)));
             }
         }
-        Ok(())
+        Ok(None)
+    }
+
+    /// Whether a carried instance would run on the target. One whose copy there runs
+    /// on another branch stays history, as a fork's copy does.
+    fn runs_on_target(&self, instance: EntityId) -> Result<bool, Denial> {
+        if !self.target.holds(instance)? {
+            return Ok(true);
+        }
+        let home = &self.layout.instance.branch_occurrence;
+        Ok(self.target.u64(instance, home)? == Some(self.target_occurrence))
     }
 }

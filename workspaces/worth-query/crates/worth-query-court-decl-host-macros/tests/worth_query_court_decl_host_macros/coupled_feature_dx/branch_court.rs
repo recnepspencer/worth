@@ -70,11 +70,21 @@ fn a_branch_merges_what_was_authored_and_refuses_what_was_derived_either_way() {
         width: 5,
     };
     session.run(resize).expect("the owner resizes the panel");
-    let merged = branches.merge(side, revision(side), main, revision(main));
+    let review = |into, from| match branches.preview_merge(into, from) {
+        Ok(PreviewOutcome::Preview(preview)) => *preview.review().unwrap(),
+        other => panic!("the preview decides: {other:?}"),
+    };
+    let merged = branches.merge(side, main, &review(side, main));
     assert!(
         matches!(merged, Ok(MergeOutcome::Merged { .. })),
         "{merged:?}"
     );
+    let resize = Resize {
+        panel: PANEL,
+        width: 6,
+    };
+    session.run(resize).expect("the owner resizes the panel");
+    let before = review(side, main);
 
     assert_eq!(cut(&workshop), 1, "the sheet is derived on main alone");
     let (at_main, at_side) = (revision(main), revision(side));
@@ -89,10 +99,10 @@ fn a_branch_merges_what_was_authored_and_refuses_what_was_derived_either_way() {
             "{answer:?}"
         );
     };
-    let previewed = branches.preview_merge(side, main);
-    assert!(!matches!(previewed, Ok(PreviewOutcome::AlreadyCurrent)));
-    refused(previewed.map(drop));
-    refused(branches.merge(side, at_side, main, at_main).map(drop));
+    refused(branches.preview_merge(side, main).map(drop));
     refused(branches.preview_merge(main, side).map(drop));
+    // What was reviewed before it was derived is past, and nothing else can be.
+    let stale = branches.merge(side, main, &before);
+    assert!(matches!(stale, Err(BranchDenial::SourceMoved)), "{stale:?}");
     assert_eq!((revision(main), revision(side)), (at_main, at_side));
 }

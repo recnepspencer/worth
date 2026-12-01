@@ -14,8 +14,6 @@ pub enum PrimaryGraphKindOwner {
     /// The schema's records whose births the schema names. Their lineage does not
     /// merge yet.
     Naming,
-    /// What a producer derived. It is recomputed, never merged.
-    DerivedOutput,
     /// What a commit recomputes from the records it settles, on every branch alike.
     RecomputedIndex,
     /// What one branch records of its own requests, dispatches, completions and

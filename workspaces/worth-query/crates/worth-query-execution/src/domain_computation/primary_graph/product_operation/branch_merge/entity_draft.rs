@@ -15,8 +15,8 @@ use super::describe;
 use super::draft::{DraftBasis, Fate, MergeDraft};
 use super::entities::{AgreedOutcome, EntityMerge, EntityOutcome, EntitySides};
 use super::explained::{
-    values, WorthQueryAppliedPolicy, WorthQueryConflictValues, WorthQueryMergeDecision,
-    WorthQueryRecordValues,
+    base_values, values, WorthQueryAppliedPolicy, WorthQueryConflictValues,
+    WorthQueryMergeDecision, WorthQueryRecordValues,
 };
 use super::intents::Birth;
 use super::policies::{ColumnPolicy, FieldRef};
@@ -133,6 +133,7 @@ impl EntityDraft<'_, '_, '_> {
         let conflict = WorthQueryMergeConflict::new(subject, kind)
             .parting_bases(bases_disagree)
             .between(WorthQueryConflictValues::Record {
+                bases: base_values(self.basis.shown, &sides.bases),
                 target: sides.target.as_ref().map(values),
                 source: sides.source.as_ref().map(values),
             });
@@ -152,7 +153,7 @@ impl EntityDraft<'_, '_, '_> {
         };
         let policy = WorthQueryAppliedPolicy::of_column(policy);
         let counter = match policy {
-            WorthQueryAppliedPolicy::MonotonicCounter => {
+            WorthQueryAppliedPolicy::MonotonicCounter if self.basis.shown.is_whole() => {
                 Some(self.merge.counter_terms(sides, field)?)
             }
             _ => None,

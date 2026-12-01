@@ -109,6 +109,11 @@ fn stays_in_scope(layout: &WorthQueryWorkflowLayout, kind: KindId) -> bool {
 }
 
 impl WorkflowScope {
+    /// An instance or a lineage the scope is called by.
+    pub fn named_by(&self) -> Option<EntityId> {
+        self.instances.first().or(self.lineages.first()).copied()
+    }
+
     fn note(&mut self, layout: &WorthQueryWorkflowLayout, touch: WorkflowTouch) {
         let from_instance = [
             layout.instance_lineage_relation,

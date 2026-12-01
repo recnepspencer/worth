@@ -6,7 +6,7 @@ use worth_query_execution::facade::{
     application_home_integration::{
         WorthQueryBranchCatalogDenial, WorthQueryRootFastForwardDenial,
     },
-    branch_merge::WorthQueryBranchMergeDenial,
+    branch_merge::{WorthQueryBranchMergeDenial, WorthQueryMergeReviewMismatch},
     eligibility::WorthQueryAbilityEligibilityDenial,
     product::WorthQueryApplicationProductBranchCloseDenial,
 };
@@ -16,7 +16,7 @@ use worth_runtime_world::facade::{
 };
 use worth_store_application::HomeForkDenial;
 
-use super::BranchAbility;
+use super::{BranchAbility, MergeSide};
 
 #[derive(Debug)]
 pub enum BranchDenial {
@@ -40,9 +40,15 @@ pub enum BranchDenial {
     ServingBranch,
     /// The branch moved while the operation ran.
     Moved,
-    /// The branch to merge is past the revision that was reviewed, or never reached
-    /// it.
+    /// The branch to merge is past the head that was reviewed.
     SourceMoved,
+    /// The merge is of the reviewed branches, exchanged.
+    ReviewExchanged,
+    /// The branch of this side is not the one that was reviewed. One deleted and cut
+    /// again under its name is another branch.
+    ReviewedOtherBranch(MergeSide),
+    /// The commit is in no history it was looked for in.
+    NotAnAncestor,
     Reference(RuntimeWorldReferenceDenial),
     Catalog(WorthQueryBranchCatalogDenial),
     FastForward(WorthQueryRootFastForwardDenial),
@@ -81,7 +87,20 @@ impl From<WorthQueryBranchCatalogDenial> for BranchDenial {
     fn from(cause: WorthQueryBranchCatalogDenial) -> Self {
         match cause {
             WorthQueryBranchCatalogDenial::Reference(cause) => cause.into(),
+            WorthQueryBranchCatalogDenial::NotAnAncestor => Self::NotAnAncestor,
             cause => Self::Catalog(cause),
+        }
+    }
+}
+
+impl From<WorthQueryMergeReviewMismatch> for BranchDenial {
+    fn from(mismatch: WorthQueryMergeReviewMismatch) -> Self {
+        use WorthQueryMergeReviewMismatch as Mismatch;
+        match mismatch {
+            Mismatch::Exchanged => Self::ReviewExchanged,
+            Mismatch::OtherBranch(side) => Self::ReviewedOtherBranch(side),
+            Mismatch::Moved(MergeSide::Target) => Self::Moved,
+            Mismatch::Moved(MergeSide::Source) => Self::SourceMoved,
         }
     }
 }
@@ -104,9 +123,12 @@ worth_query_admission::query_denial_report!(
         | Self::HistoryNotDisclosed => (Authorization),
         Self::AuthenticationExpired => (Authorization, Disposition::Retry(RetryHint::WithFreshAuthority)),
         Self::Ability(cause) => (from cause),
-        Self::NotFound => (NotFound),
+        Self::NotFound | Self::NotAnAncestor => (NotFound),
         Self::BranchAlreadyExists | Self::TagAlreadyExists | Self::ServingBranch => (Conflict),
-        Self::Moved | Self::SourceMoved => (Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
+        Self::Moved => (code "query.host.branch.moved", Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
+        Self::SourceMoved => (code "query.host.branch.source_moved", Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
+        Self::ReviewExchanged => (code "query.host.branch.review_exchanged", InvalidInput),
+        Self::ReviewedOtherBranch(_) => (code "query.host.branch.reviewed_other_branch", Conflict),
         Self::Reference(cause) => (from cause),
         Self::Catalog(cause) => (from cause),
         Self::FastForward(cause) => (from cause),

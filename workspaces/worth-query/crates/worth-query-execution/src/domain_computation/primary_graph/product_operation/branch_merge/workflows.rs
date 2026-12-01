@@ -13,16 +13,17 @@ use super::conflict::{
 };
 use super::describe;
 use super::draft::{DraftBasis, Fate, MergeDraft};
+use super::explained::{WorthQueryConflictValues, WorthQueryEvidenceConflict};
 use super::intents::Birth;
 use super::opened_sides::OpenedSides;
 use super::policies::FieldRef;
-use super::records::CommitRecords;
+use super::records::{CommitRecords, EntityState};
 use super::regions::TouchedRecords;
 use super::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::workflow::merge::{
     complete_scopes, group_touches, WorkflowDecision, WorkflowInstanceNames, WorkflowMergeDenial,
-    WorkflowMergeParticipant, WorkflowMergedRecords, WorkflowPatchUse, WorkflowScope,
-    WorkflowTouch, WorkflowView,
+    WorkflowMergeParticipant, WorkflowMergedRecords, WorkflowPatchUse, WorkflowRefusal,
+    WorkflowScope, WorkflowStaleEvidence, WorkflowTouch, WorkflowView,
 };
 
 /// Every touched workflow record, as the first of `views` that holds it does.
@@ -83,6 +84,7 @@ pub(super) fn draft_workflows(
             PatchDirection::Compensate => WorkflowPatchUse::Reverted,
             PatchDirection::Forward | PatchDirection::Reapply => WorkflowPatchUse::Applied,
         }),
+        target_occurrence: basis.target.lifecycle_incarnation().ordinal(),
     };
     let scopes = group_touches(layout, &touches);
     let scopes = complete_scopes(layout, &[&target, &source], scopes)?;
@@ -133,12 +135,16 @@ struct MergedRecords<'d, 's, 'a> {
 
 impl WorkflowMergedRecords for MergedRecords<'_, '_, '_> {
     fn holds(&self, record: EntityId) -> Result<bool, WorkflowMergeDenial> {
-        if self.sides.correspondence.in_target(record) != record {
-            return Ok(false);
-        }
         self.sides
             .named_by_value(self.fates, record)
             .map_err(|_| WorkflowMergeDenial::RecordUnreadable)
+    }
+
+    fn one_identity(&self, record: EntityId) -> bool {
+        let correspondence = &self.sides.correspondence;
+        correspondence.in_target(record) == record
+            && correspondence.in_source(record) == record
+            && !correspondence.is_ambiguous(record)
     }
 }
 
@@ -166,24 +172,63 @@ impl WorkflowDraft<'_, '_, '_, '_> {
                 }
                 Ok(())
             }
-            WorkflowDecision::Diverged { instance } => {
-                self.conflict(instance, Kind::WorkflowDiverged)
+            WorkflowDecision::Diverged { instance, cause } => {
+                let values = WorthQueryConflictValues::WorkflowDiverged(cause);
+                self.conflict(instance, Kind::WorkflowDiverged, Some(values))
             }
-            WorkflowDecision::Redefined { lineage } => self.conflict(lineage, Kind::BothModified),
-            WorkflowDecision::EvidenceStale(stale) => {
-                let (workflow, subject) = self.named(stale.instance)?;
-                let read = self.record(stale.read)?;
-                let column = stale.field.as_ref().and_then(FieldRef::of);
-                let subject = Subject::WorkflowEvidence {
-                    workflow,
-                    subject,
-                    read,
-                    column: column.as_ref().map(describe::column),
-                };
-                self.report(subject, Kind::WorkflowEvidenceStale);
-                Ok(())
+            WorkflowDecision::Redefined { lineage } => {
+                self.conflict(lineage, Kind::BothModified, None)
             }
+            WorkflowDecision::EvidenceStale(stale) => self.stale(&stale),
+            WorkflowDecision::Refused { of, refusal } => Err(self.refused(of, refusal)?),
         }
+    }
+
+    fn stale(&mut self, stale: &WorkflowStaleEvidence) -> Result<(), Denial> {
+        let (workflow, subject) = self.named(stale.instance)?;
+        let column = stale.field.as_ref().and_then(FieldRef::of);
+        let mut conflict = WorthQueryEvidenceConflict {
+            cause: stale.cause,
+            held_on: stale.held_on,
+            bases: Vec::new(),
+            target: None,
+            source: None,
+        };
+        if let Some(column) = &column {
+            let read = self.sides.correspondence.in_target(stale.read);
+            let sides = self.sides.entity_sides(read)?;
+            let held = |state: &Option<EntityState>| {
+                let state = state.as_ref()?;
+                state.fields.get(column).cloned()
+            };
+            conflict.bases = sides.bases.iter().map(held).collect();
+            conflict.target = held(&sides.target);
+            conflict.source = held(&sides.source);
+        }
+        let subject = Subject::WorkflowEvidence {
+            workflow,
+            subject,
+            read: self.record(stale.read)?,
+            column: column.as_ref().map(describe::column),
+        };
+        let conflict = WorthQueryConflictValues::WorkflowEvidence(conflict);
+        self.report(subject, Kind::WorkflowEvidenceStale, Some(conflict));
+        Ok(())
+    }
+
+    fn refused(&self, of: EntityId, refusal: WorkflowRefusal) -> Result<Denial, Denial> {
+        let (workflow, subject) = self.named(of)?;
+        Ok(match refusal {
+            WorkflowRefusal::OperationUnsettled => {
+                Denial::WorkflowOperationUnsettled { workflow, subject }
+            }
+            WorkflowRefusal::ApprovalUnperformed => {
+                Denial::WorkflowApprovalUnperformed { workflow, subject }
+            }
+            WorkflowRefusal::HistoryCannotRewind => {
+                Denial::WorkflowHistoryCannotRewind { workflow, subject }
+            }
+        })
     }
 
     /// Write every record of the scope as the source holds it.
@@ -197,7 +242,8 @@ impl WorkflowDraft<'_, '_, '_, '_> {
             match (&sides.target, sides.source) {
                 (None, Some(mut born)) => {
                     if sides.birth == Birth::Fresh {
-                        return Err(Denial::WorkflowHistoryCannotRewind);
+                        let of = scope.named_by().unwrap_or(*id);
+                        return Err(self.refused(of, WorkflowRefusal::HistoryCannotRewind)?);
                     }
                     // The merge makes the instance's whole history the target's, so
                     // it runs there.
@@ -227,13 +273,14 @@ impl WorkflowDraft<'_, '_, '_, '_> {
             let sides = self.sides.relation_sides(*id)?;
             match (&sides.target, &sides.source) {
                 (None, Some(born)) => {
+                    let of = scope.named_by();
                     if sides.birth == Birth::Fresh {
-                        return Err(Denial::WorkflowHistoryCannotRewind);
+                        let of = of.unwrap_or(born.from);
+                        return Err(self.refused(of, WorkflowRefusal::HistoryCannotRewind)?);
                     }
                     for end in [born.from, born.to] {
                         if !self.held_after(end)? {
-                            let owner = scope.instances.first().or(scope.lineages.first());
-                            return self.conflict(*owner.unwrap_or(&end), Kind::EndpointRetired);
+                            return self.conflict(of.unwrap_or(end), Kind::EndpointRetired, None);
                         }
                     }
                     self.draft.intents.create_relation(born, Birth::Carried);
@@ -253,15 +300,23 @@ impl WorkflowDraft<'_, '_, '_, '_> {
         Ok(self.draft.intents.creates(id) || self.sides.named_by_value(self.fates, id)?)
     }
 
-    fn conflict(&mut self, of: EntityId, kind: Kind) -> Result<(), Denial> {
+    fn conflict(
+        &mut self,
+        of: EntityId,
+        kind: Kind,
+        values: Option<WorthQueryConflictValues>,
+    ) -> Result<(), Denial> {
         let (workflow, subject) = self.named(of)?;
-        self.report(Subject::Workflow { workflow, subject }, kind);
+        self.report(Subject::Workflow { workflow, subject }, kind, values);
         Ok(())
     }
 
-    fn report(&mut self, subject: Subject, kind: Kind) {
+    fn report(&mut self, subject: Subject, kind: Kind, values: Option<WorthQueryConflictValues>) {
         let conflict = WorthQueryMergeConflict::new(subject, kind);
-        self.draft.conflicts.push(conflict);
+        self.draft.conflicts.push(match values {
+            Some(values) => conflict.between(values),
+            None => conflict,
+        });
     }
 
     fn named(&self, of: EntityId) -> Result<(String, Option<WorthQueryMergedEntity>), Denial> {
@@ -276,7 +331,7 @@ impl WorkflowDraft<'_, '_, '_, '_> {
         Ok(match self.sides.any_entity(in_target)? {
             Some(held) => describe::entity(self.basis.layout, self.basis.shown, &held),
             None => WorthQueryMergedEntity {
-                kind: String::new(),
+                kind: None,
                 key: None,
                 identity: Some(id),
             },

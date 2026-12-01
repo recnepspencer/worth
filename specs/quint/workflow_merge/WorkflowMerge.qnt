@@ -6,10 +6,13 @@
  * (crates/worth-merge-algebra/src/workflow.rs) and the participant that calls them
  * (worth-query-execution-attempt, primary_graph/workflow/merge), over the actions a
  * Home offers: cutting a branch, enrolling a document, running a stage, approving
- * on evidence, editing what the evidence read, merging either way, and crashing.
+ * on evidence, performing what was approved, editing what the evidence read,
+ * merging either way, and crashing.
  *
  * A revision is the version of the commit that wrote a field. Every branch shares
- * one counter, and a merge writes new revisions: it never reuses the source's.
+ * one counter, and a merge writes new revisions: it never reuses the source's. So
+ * an approval stands by the revision it read, and a side changed the field by what
+ * the field holds.
  * A merge is prepared and published apart, and is published only while both heads
  * are the ones it was prepared for.
  *
@@ -22,13 +25,18 @@ module WorkflowMerge {
   const CHECKS_PROGRESS: bool
   const CHECKS_PLACES: bool
   const KEEPS_STAMPS: bool
+  const COMPARES_VALUES: bool
+  const REFUSES_UNPERFORMED: bool
 
   pure val BRANCHES = Set("main", "eco")
   pure val DOCUMENTS = Set("d1", "d2")
   pure val VALUES = Set(0, 1)
+  // What the approved operation writes.
+  pure val APPROVED = 2
   pure val MAXIMUM_REVISION = 12
 
-  type Approval = { value: int, revision: int }
+  // What it read, and the branch it was given on.
+  type Approval = { value: int, revision: int, on: str }
   // One workflow instance. `steps` names its transitions, which are never reused.
   type Instance = {
     document: str,
@@ -41,6 +49,8 @@ module WorkflowMerge {
     value: int,
     revision: int,
     instances: int -> Instance,
+    // The instances that run here. Any other is a copy of one that runs elsewhere.
+    runs: Set[int],
     // Every document some commit of the branch's history enrolled.
     enrolled: Set[str],
   }
@@ -62,22 +72,35 @@ module WorkflowMerge {
   var last: str
 
   pure val NOTHING: int -> Instance = Map()
-  pure val ROOT: Head = { value: 0, revision: 0, instances: NOTHING, enrolled: Set() }
+  pure val ROOT: Head =
+    { value: 0, revision: 0, instances: NOTHING, runs: Set(), enrolled: Set() }
 
   pure def held(tip: Head, id: int): Set[Instance] =
     if (tip.instances.keys().contains(id)) Set(tip.instances.get(id)) else Set()
 
   pure def changed(one: Head, other: Head, id: int): bool = held(one, id) != held(other, id)
 
-  // `evidence_stale`.
-  pure def stale(stamp: int, holder: int, other: int, at: int, carried: bool, approved: bool): bool =
-    if (holder == stamp) other != at
-    else carried and (approved or other == stamp)
+  pure def edited(one: Head, at: Head): bool =
+    if (COMPARES_VALUES) one.value != at.value else one.revision != at.revision
+
+  // `evidence_stale`, of an approval's evidence.
+  pure def stale(stamp: int, holder: Head, other: Head, at: Head, carried: bool): bool =
+    if (holder.revision == stamp) edited(other, at)
+    else or {
+      carried,
+      other.revision == stamp and edited(other, at),
+    }
 
   // Whether some approval of the instance falls with the merge.
   pure def instanceStale(holder: Head, other: Head, at: Head, id: int, carried: bool): bool =
     held(holder, id).exists(i => i.live and i.approvals.exists(a =>
-      stale(a.revision, holder.revision, other.revision, at.revision, carried, true)))
+      stale(a.revision, holder, other, at, carried)))
+
+  // Whether carrying the instance would leave an approval nothing on the target can
+  // perform, in an instance that runs there.
+  pure def unperformed(target: Head, source: Head, id: int): bool =
+    held(source, id).exists(i => i.live and i.approvals != Set())
+      and (not(target.instances.keys().contains(id)) or target.runs.contains(id))
 
   // Whether another live instance the target keeps is about the same document.
   pure def occupied(target: Head, source: Head, id: int): bool =
@@ -97,6 +120,7 @@ module WorkflowMerge {
     else if (CHECKS_EVIDENCE and
              (if (s) instanceStale(source, target, at, id, true)
               else instanceStale(target, source, at, id, false))) "stale"
+    else if (s and REFUSES_UNPERFORMED and unperformed(target, source, id)) "unperformed"
     else if (s) "carry"
     else "keep"
   }
@@ -107,7 +131,7 @@ module WorkflowMerge {
   pure def decisions(target: Head, source: Head, at: Head): Set[str] =
     touchedIds(target, source).map(id => decide(target, source, at, id))
 
-  // Both sides edited the field to different values, which takes a third value.
+  // Both sides edited the field to different values.
   pure def fieldConflict(target: Head, source: Head, at: Head): bool =
     and {
       target.revision != at.revision,
@@ -120,11 +144,10 @@ module WorkflowMerge {
   pure def mergedValue(target: Head, source: Head, at: Head): int =
     if (target.value == at.value) source.value else target.value
 
-  // A merge that conflicts publishes nothing.
+  // A merge that conflicts, or is refused, publishes nothing.
   pure def clean(target: Head, source: Head, at: Head): bool =
     not(fieldConflict(target, source, at))
-      and not(decisions(target, source, at).contains("diverged"))
-      and not(decisions(target, source, at).contains("stale"))
+      and decisions(target, source, at).subseteq(Set("keep", "carry"))
 
   pure def carriedIds(target: Head, source: Head, at: Head): Set[int] =
     if (not(CARRIES_WORKFLOWS)) Set()
@@ -144,6 +167,7 @@ module WorkflowMerge {
         else i.with("approvals", i.approvals.map(a => a.with("revision", written)))
       } else target.instances.get(id))
     { value: value, revision: written, instances: instances,
+      runs: target.runs.union(carried.exclude(target.instances.keys())),
       enrolled: target.enrolled.union(source.enrolled) }
   }
 
@@ -182,8 +206,8 @@ module WorkflowMerge {
   action Fork: bool = all {
     not(cut),
     cut' = true,
-    durable' = durable.set("eco", heads.get("main")),
-    heads' = heads.set("eco", heads.get("main")),
+    durable' = durable.set("eco", heads.get("main").with("runs", Set())),
+    heads' = heads.set("eco", heads.get("main").with("runs", Set())),
     base' = heads.get("main"),
     last' = "Fork",
     clock' = clock,
@@ -204,6 +228,7 @@ module WorkflowMerge {
       commit(branch, tip
         .with("instances", tip.instances.put(clock,
           { document: document, live: true, steps: Set(clock), approvals: Set() }))
+        .with("runs", tip.runs.union(Set(clock)))
         .with("enrolled", tip.enrolled.union(Set(document)))),
       last' = "Enroll",
       cut' = cut, base' = base, prepared' = prepared, ledger' = ledger,
@@ -215,7 +240,7 @@ module WorkflowMerge {
     all {
       serves(branch, cut),
       clock < MAXIMUM_REVISION,
-      tip.instances.keys().contains(id),
+      tip.runs.contains(id),
       tip.instances.get(id).live,
       commit(branch, tip.with("instances", tip.instances.set(id,
         tip.instances.get(id)
@@ -231,14 +256,38 @@ module WorkflowMerge {
     all {
       serves(branch, cut),
       clock < MAXIMUM_REVISION,
-      tip.instances.keys().contains(id),
+      tip.runs.contains(id),
       tip.instances.get(id).live,
       commit(branch, tip.with("instances", tip.instances.set(id,
         tip.instances.get(id)
           .with("steps", tip.instances.get(id).steps.union(Set(clock)))
           // A later run of the approval's node replaces the earlier.
-          .with("approvals", Set({ value: tip.value, revision: tip.revision }))))),
+          .with("approvals",
+            Set({ value: tip.value, revision: tip.revision, on: branch }))))),
       last' = "ApproveWithEvidence",
+      cut' = cut, base' = base, prepared' = prepared, ledger' = ledger,
+    }
+  }
+
+  // The engine performs what an approval that stands opens, where it was given.
+  action Perform(branch: str, id: int): bool = {
+    val tip = heads.get(branch)
+    all {
+      serves(branch, cut),
+      clock < MAXIMUM_REVISION,
+      tip.runs.contains(id),
+      tip.instances.get(id).live,
+      tip.instances.get(id).approvals
+        .exists(a => a.revision == tip.revision and a.on == branch),
+      tip.value != APPROVED,
+      commit(branch, tip
+        .with("value", APPROVED)
+        .with("revision", clock)
+        .with("instances", tip.instances.set(id,
+          tip.instances.get(id)
+            .with("steps", tip.instances.get(id).steps.union(Set(clock)))
+            .with("approvals", Set())))),
+      last' = "Perform",
       cut' = cut, base' = base, prepared' = prepared, ledger' = ledger,
     }
   }
@@ -331,6 +380,11 @@ module WorkflowMerge {
     },
     {
       nondet branch = oneOf(BRANCHES)
+      nondet id = oneOf(1.to(MAXIMUM_REVISION))
+      Perform(branch, id)
+    },
+    {
+      nondet branch = oneOf(BRANCHES)
       nondet value = oneOf(VALUES)
       EditDependedField(branch, value)
     },
@@ -370,6 +424,28 @@ module WorkflowMerge {
   // Two histories of one instance are never joined into one.
   val DivergentTransitionsConflict: bool = not(ledger.joined)
 
+  // What a running instance waits for was approved on its own branch, so the branch
+  // it runs on can perform it.
+  val ApprovalsOpenWhereTheyRun: bool = BRANCHES.forall(b => {
+    val tip = heads.get(b)
+    tip.runs.forall(id => tip.instances.get(id).live implies
+      tip.instances.get(id).approvals.forall(a => a.on == b))
+  })
+
+  // An approval that stands is stale only with a change of what it read. A value a
+  // merge wrote again is none.
+  val StaleNamesAChange: bool = BRANCHES.forall(into => BRANCHES.forall(from => {
+    val target = heads.get(into)
+    val source = heads.get(from)
+    touchedIds(target, source).forall(id =>
+      (cut and into != from and decide(target, source, base, id) == "stale") implies or {
+        target.value != base.value,
+        source.value != base.value,
+        Set(target, source).exists(tip => held(tip, id).exists(i =>
+          i.approvals.exists(a => a.revision != tip.revision))),
+      })
+  }))
+
   // What a process holds is what it recorded, however it stopped.
   val ReopensWhatItRecorded: bool = heads == durable
 
@@ -378,6 +454,8 @@ module WorkflowMerge {
     NoStaleApprovalSurvivesMerge,
     SingleLiveInstancePerSubjectLineage,
     DivergentTransitionsConflict,
+    ApprovalsOpenWhereTheyRun,
+    StaleNamesAChange,
     ReopensWhatItRecorded,
   }
 
@@ -385,6 +463,19 @@ module WorkflowMerge {
 
   val noApprovalMerges: bool =
     not(last == "Merge" and BRANCHES.exists(b => standing(heads.get(b)).size() > 0))
+  val noUnperformedRefusal: bool =
+    not(cut and decisions(heads.get("main"), heads.get("eco"), base).contains("unperformed"))
+  // An instance carried once, then approved and performed, and carried again.
+  val noPerformedMerge: bool =
+    not(last == "Merge" and heads.get("main").value == APPROVED
+      and base.instances.keys().exists(i => base.instances.get(i).steps.size() > 2
+        and heads.get("main").runs.contains(i) and base.runs.contains(i)))
+  val noEndedPlaceRefilled: bool =
+    not(last == "Merge" and BRANCHES.exists(b => heads.get(b).instances.keys().exists(i =>
+      heads.get(b).instances.keys().exists(j => i != j
+        and heads.get(b).instances.get(i).document == heads.get(b).instances.get(j).document
+        and not(heads.get(b).instances.get(i).live) and heads.get(b).instances.get(j).live
+        and not(base.instances.keys().contains(i) and base.instances.get(i).live)))))
   val noStaleConflict: bool =
     not(cut and decisions(heads.get("main"), heads.get("eco"), base).contains("stale"))
   val noDivergedConflict: bool =
@@ -400,6 +491,8 @@ module WorkflowMergeSound {
     CHECKS_EVIDENCE = true,
     CHECKS_PROGRESS = true,
     CHECKS_PLACES = true,
-    KEEPS_STAMPS = true
+    KEEPS_STAMPS = true,
+    COMPARES_VALUES = true,
+    REFUSES_UNPERFORMED = true
   ).*
 }

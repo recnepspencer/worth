@@ -1,8 +1,6 @@
 //! Picking and reverting one commit of a branch that ran a workflow.
 use super::*;
-use worth_query_host::facade::branches::{
-    CherryPickOptions, CherryPickParent, MergeDenial, PatchOutcome,
-};
+use worth_query_host::facade::branches::{CherryPickOptions, CherryPickParent, PatchOutcome};
 
 impl Lane {
     fn pick(&self, into: Branch, from: &str) -> Result<PatchOutcome, BranchDenial> {
@@ -95,15 +93,15 @@ fn what_a_workflow_recorded_is_not_reverted() {
         let enrolled = lane.enroll(eco, 6200);
         for _ in 0..2 {
             let refused = lane.revert(eco, "eco/rev-b");
-            assert!(
-                matches!(
-                    refused,
-                    Err(BranchDenial::Merge(
-                        MergeDenial::WorkflowHistoryCannotRewind
-                    ))
-                ),
-                "{refused:?}"
-            );
+            let Err(BranchDenial::Merge(MergeDenial::WorkflowHistoryCannotRewind {
+                workflow,
+                subject,
+            })) = refused
+            else {
+                panic!("what a workflow recorded is immutable: {refused:?}");
+            };
+            assert_eq!(workflow, "reviewed-document");
+            assert_eq!(subject.expect("the document").kind(), Some("Document"));
             let before = lane.frontier(eco, &enrolled.original);
             assert!(matches!(before.standing, Standing::Live(_)));
             if before.history == 0 {

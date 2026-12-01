@@ -4,8 +4,9 @@
 use super::session_requests::{self, Original};
 use super::*;
 use worth_query_host::facade::branches::{
-    BranchDenial, BranchName, ConflictKind, ConflictSubject, MergeOutcome, MergePreview,
-    PreviewOutcome, RefSpec, SemanticChange, WorkflowChange,
+    BranchDenial, BranchName, ConflictKind, ConflictSubject, ConflictValues, MergeConflict,
+    MergeDenial, MergeOutcome, MergePreview, PreviewOutcome, RefSpec, SemanticChange,
+    WorkflowChange,
 };
 use worth_query_host::facade::product::WorthQueryProductBranch as Branch;
 
@@ -13,10 +14,13 @@ mod carried;
 mod definitions;
 mod disclosed;
 mod diverged;
+mod ended;
+mod merged_again;
 mod patched;
 mod seeded_run;
 mod stale_evidence;
 mod steps;
+mod unperformed;
 
 /// A Home whose `main` holds the reviewed definition, and a branch cut from it.
 struct Lane {
@@ -138,11 +142,13 @@ impl Lane {
     }
 
     fn merge(&self, into: Branch, from: Branch) -> Result<MergeOutcome, BranchDenial> {
-        self.on(self.main(), |session| {
-            let branches = session.branches();
-            let revision = |of| branches.observe(of).unwrap().revision();
-            branches.merge(into, revision(into), from, revision(from))
-        })
+        match self.preview(into, from)? {
+            PreviewOutcome::AlreadyCurrent => Ok(MergeOutcome::AlreadyCurrent),
+            PreviewOutcome::Preview(preview) => self.on(self.main(), |session| {
+                let review = preview.review().expect("a whole preview");
+                session.branches().merge(into, from, review)
+            }),
+        }
     }
 
     /// Merge what must have no conflict, which the preview must already say.
@@ -160,7 +166,7 @@ impl Lane {
     }
 
     /// Merge what must conflict, once, and prove that nothing moved.
-    fn conflict(&self, into: Branch, from: Branch) -> (ConflictKind, ConflictSubject) {
+    fn conflict(&self, into: Branch, from: Branch) -> MergeConflict {
         let revision = || {
             self.on(self.main(), |session| {
                 session.branches().observe(into).unwrap().revision()
@@ -179,7 +185,7 @@ impl Lane {
         let [conflict] = refused.as_slice() else {
             panic!("one conflict: {refused:?}");
         };
-        (conflict.kind(), conflict.subject().clone())
+        conflict.clone()
     }
 }
 

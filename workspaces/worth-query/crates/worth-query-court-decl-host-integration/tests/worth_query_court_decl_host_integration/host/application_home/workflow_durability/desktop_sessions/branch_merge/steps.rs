@@ -50,6 +50,20 @@ impl Lane {
 
     /// Run an enrolled document as far as its approval, which the reviewer gives.
     pub(super) fn approve(&self, enrolled: &Enrolled, key: u64) {
+        let decided = self.decide(enrolled, WorkflowApprovalDecision::Approve, key);
+        assert!(
+            matches!(decided, WorkflowProgressOutcome::Completed(_)),
+            "{decided:?}"
+        );
+    }
+
+    /// Run an enrolled document as far as its approval, and decide it.
+    pub(super) fn decide(
+        &self,
+        enrolled: &Enrolled,
+        decision: WorkflowApprovalDecision,
+        key: u64,
+    ) -> WorkflowProgressOutcome {
         let proposal = self.propose(enrolled, key);
         self.assess(enrolled, key + 10);
         self.assess(enrolled, key + 20);
@@ -59,19 +73,14 @@ impl Lane {
             other => panic!("the workflow waits for its approval: {other:?}"),
         };
         let (_, reviewer) = principals(&self.home);
-        let approved = session_requests::approve(
+        session_requests::decide(
             &self.home,
-            &self.home.session(&reviewer),
-            &self.authentication,
+            (&self.home.session(&reviewer), &self.authentication),
             enrolled.instance.clone(),
-            &required,
-            &proposal,
+            (&required, &proposal),
+            decision,
             key + 32,
-        );
-        assert!(
-            matches!(approved, WorkflowProgressOutcome::Completed(_)),
-            "{approved:?}"
-        );
+        )
     }
 
     /// Whether the approval an operation waits for authorizes it. The operation
@@ -143,6 +152,36 @@ impl Lane {
             WorkflowProgressOutcome::AwaitingOperation(required) => required,
             other => panic!("the workflow waits for its operation: {other:?}"),
         }
+    }
+
+    /// End an instance on the branch it runs on.
+    pub(super) fn cancel(&self, enrolled: &Enrolled, key: u64) {
+        let instance = enrolled.instance.clone();
+        let cancelled = self.on(instance.branch(), |session| {
+            let scope = session.fresh_scope();
+            session
+                .request(&scope)
+                .on_branch(instance.branch())
+                .mutate(WorkflowInstanceStartIntent {
+                    input: WorkflowInstanceStartInput {
+                        document_identity: DOCUMENT_IDENTITY.to_owned(),
+                    },
+                })
+                .without_source()
+                .idempotency(&key)
+                .prepare_workflow_instance_cancellation(
+                    self.home
+                        .workflow_vocabulary::<GovernedDocumentWorkflow>()
+                        .unwrap(),
+                    instance.clone(),
+                )
+                .unwrap()
+                .execute()
+        });
+        assert!(
+            matches!(cancelled, WorkflowInstanceCancellationOutcome::Cancelled(_)),
+            "{cancelled:?}"
+        );
     }
 
     /// Continue `branch`'s copy of an instance that runs elsewhere.

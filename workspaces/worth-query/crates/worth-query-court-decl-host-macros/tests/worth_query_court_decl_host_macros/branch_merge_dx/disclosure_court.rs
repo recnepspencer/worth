@@ -6,7 +6,7 @@
 //! in both and compared byte for byte.
 use worth_query_host::facade::branches::{
     BranchAbility, CherryPickOptions, CherryPickParent, ConflictKind, DisclosureScope, RefSpec,
-    SemanticDiff,
+    SemanticChange, SemanticDiff,
 };
 
 use super::program::reviewable;
@@ -228,6 +228,46 @@ fn a_hidden_conflict_or_refusal_changes_no_answer() {
     same_transcript(&pair);
 }
 
+/// Of two bases, which is first follows from the order of commits, hidden ones
+/// among them.
+#[test]
+fn a_counter_of_a_criss_cross_says_nothing_of_the_order_of_its_bases() {
+    let pair = [false, true].map(|differs| {
+        let room = Stockroom::open(None, 0);
+        let [target, source] = ["target", "source"].map(|name| room.cut(room.main(), name));
+        room.edit(target, "bolt", Edit::Receive(-3));
+        room.edit(source, "bolt", Edit::Receive(-5));
+        if differs {
+            hidden_edits(&room, "target");
+        }
+        let was_target = room.cut(target, "was-target");
+        let was_source = room.cut(source, "was-source");
+        room.merged(target, was_source);
+        room.merged(source, was_target);
+        room.edit(target, "bolt", Edit::Receive(-7));
+        room.edit(source, "bolt", Edit::Receive(-11));
+        room
+    });
+    let seen = pair.each_ref().map(|room| {
+        let PreviewOutcome::Preview(shown) = preview(room, "target", "source") else {
+            panic!("the counts merge");
+        };
+        let decided = shown.changes().iter().find_map(|change| match change {
+            SemanticChange::Field { decision, .. } => decision.as_ref(),
+            _ => None,
+        });
+        assert!(decided.expect("the count is decided").counter().is_none());
+        format!("{shown:?}")
+    });
+    assert_eq!(seen[0], seen[1]);
+    let [_, hidden] = pair;
+    let (target, source) = (hidden.branch("target"), hidden.branch("source"));
+    let Ok(PreviewOutcome::Preview(whole)) = hidden.preview(target, source) else {
+        panic!("the owner previews the merge");
+    };
+    assert_eq!(whole.bases().len(), 2, "a criss-cross");
+}
+
 /// A rule reads the whole product, so a scoped preview does not say whether one
 /// holds.
 #[test]
@@ -304,8 +344,13 @@ fn settling_needs_the_whole_product() {
         let branches = session.branches();
         let (commit, parent) = (reference("source"), CherryPickParent::Single);
         let options = CherryPickOptions::default();
+        let Ok(PreviewOutcome::Preview(whole)) = room.preview(target, from) else {
+            panic!("the owner previews the merge");
+        };
         for refused in [
-            branches.merge(target, at, from, at).map(drop),
+            branches
+                .merge(target, from, whole.review().unwrap())
+                .map(drop),
             branches
                 .cherry_pick(target, at, &commit, parent, options)
                 .map(drop),

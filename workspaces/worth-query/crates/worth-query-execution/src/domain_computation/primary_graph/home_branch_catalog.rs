@@ -24,7 +24,7 @@ use worth_query_execution_runtime::facade::ports::{
 };
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::{
-    CompositeCommitIdentity, ProductBranchCreationIntent, ProductBranchCreationPlans, ProductBranchIncarnation,
+    CompositeCommitIdentity, CompositeMergeBaseDenial, ProductBranchCreationIntent, ProductBranchCreationPlans, ProductBranchIncarnation,
     ProductBranchObservation, RelationalBranchCreationPlan, RuntimeWorldBranchAdmissionDenial,
     RuntimeWorldCancellationSource, RuntimeWorldReferenceDenial, RuntimeWorldServiceDenial,
     SignalBranchCreationPlan,
@@ -43,9 +43,12 @@ pub enum WorthQueryBranchCatalogDenial {
     Observation(RuntimeWorldServiceDenial<RuntimeWorldBranchAdmissionDenial>),
     /// The branch does not retain the revision or commit asked for.
     HistoryUnavailable,
+    /// The commit is in no history it was looked for in.
+    NotAnAncestor,
     /// The reference could not be blinded for comparison.
     Disclosure,
     Reference(RuntimeWorldReferenceDenial),
+    Ancestry(RuntimeWorldServiceDenial<CompositeMergeBaseDenial>),
 }
 
 worth_query_admission::query_denial_report!(
@@ -55,9 +58,10 @@ worth_query_admission::query_denial_report!(
         Self::Creation(cause) => (from cause),
         Self::RetainedFork(cause) => (from cause),
         Self::Observation(cause) => (from cause),
-        Self::HistoryUnavailable => (NotFound),
+        Self::HistoryUnavailable | Self::NotAnAncestor => (NotFound),
         Self::Disclosure => (Unavailable),
         Self::Reference(cause) => (from cause),
+        Self::Ancestry(cause) => (from cause),
     }
 );
 
@@ -186,7 +190,26 @@ pub fn observe_ancestor<S: ApplicationSchema>(
     home_world_ports(application)
         .branch_port()
         .observe_ancestor(execution, head, commit, ANCESTOR_COMMITS)
-        .map_err(|_| Denial::HistoryUnavailable)
+        .map_err(|cause| match cause {
+            RuntimeWorldServiceDenial::Denied(CompositeMergeBaseDenial::EmptyIntersection) => {
+                Denial::NotAnAncestor
+            }
+            cause => Denial::Ancestry(cause),
+        })
+}
+
+/// Every maximal common ancestor of two commits.
+pub fn merge_bases<S: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    execution: &ExecutionRequest<'_, '_>,
+    one: &ProductBranchObservation,
+    other: &ProductBranchObservation,
+) -> Result<Vec<CompositeCommitIdentity>, Denial> {
+    let bases = home_world_ports(application)
+        .branch_port()
+        .merge_bases(execution, one, other, ANCESTOR_COMMITS)
+        .map_err(Denial::Ancestry)?;
+    Ok(bases.commits().map(|base| *base.identity()).collect())
 }
 
 /// The value an observed head's commit is disclosed as.

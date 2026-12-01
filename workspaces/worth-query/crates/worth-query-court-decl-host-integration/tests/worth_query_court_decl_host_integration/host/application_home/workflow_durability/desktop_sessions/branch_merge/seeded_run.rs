@@ -12,12 +12,14 @@ use super::*;
 
 mod reference_model;
 
-use reference_model::{Conflict, Merge, Model, COMMITS, ECO, MAIN};
+use reference_model::{Conflict, Merge, Model, APPROVED, COMMITS, ECO, MAIN};
 
 const NAMES: [&str; 2] = ["main", "eco"];
-/// The field's two values. The first is the one it is seeded with.
-const RETENTIONS: [u64; 2] = [7, 9];
+/// What the field is seeded with, edited to, and what the operation sets it to.
+const RETENTIONS: [u64; 3] = [7, 9, 8];
 const STEPS: usize = 14;
+/// Stages run up to an approval: the proposal, two assessments, their join, and it.
+const APPROVED_HISTORY: usize = 5;
 
 #[derive(Clone, Copy, Debug)]
 enum Action {
@@ -26,7 +28,9 @@ enum Action {
     Propose(usize, u64),
     /// Propose, assess and approve, as two stages of the model.
     Approve(usize, u64),
-    Edit(usize),
+    Perform(usize, u64),
+    Cancel(usize, u64),
+    Edit(usize, u64),
     Merge {
         into: usize,
         from: usize,
@@ -48,12 +52,21 @@ fn enabled(model: &Model) -> Vec<Action> {
         return actions;
     }
     for branch in branches.iter().copied() {
-        actions.push(Action::Edit(branch));
-        if model.tips[branch].instances.is_empty() {
+        let tip = &model.tips[branch];
+        let edits = [0, 1].into_iter().filter(|value| *value != tip.value);
+        actions.extend(edits.map(|value| Action::Edit(branch, value)));
+        if !model.holds_place(branch) {
             actions.push(Action::Enroll(branch));
         }
-        for id in model.running(branch, 1) {
-            actions.extend([Action::Propose(branch, id), Action::Approve(branch, id)]);
+        for id in model.running(branch) {
+            let held = &tip.instances[&id];
+            actions.push(Action::Cancel(branch, id));
+            if held.steps.len() == 1 && tip.value != APPROVED {
+                actions.extend([Action::Propose(branch, id), Action::Approve(branch, id)]);
+            }
+            if model.opens(branch, id) {
+                actions.push(Action::Perform(branch, id));
+            }
         }
     }
     actions
@@ -64,6 +77,8 @@ struct Run {
     lane: Lane,
     model: Model,
     enrolled: BTreeMap<u64, Enrolled>,
+    /// The key each approval's operation was proposed under.
+    proposed: BTreeMap<u64, u64>,
     key: u64,
     states: Vec<String>,
 }
@@ -107,14 +122,26 @@ impl Run {
             }
             Action::Approve(branch, id) => {
                 self.lane.approve(&self.running(branch, id), key);
+                self.proposed.insert(id, key);
                 self.model.advance(branch, id);
                 self.push("AdvanceStage", branch, id, &[]);
                 self.model.approve(branch, id);
                 self.record("ApproveWithEvidence", branch, id, &[]);
             }
-            Action::Edit(branch) => {
-                self.model.edit(branch);
-                let value = RETENTIONS[self.model.tips[branch].value as usize];
+            Action::Perform(branch, id) => {
+                let given = self.running(branch, id);
+                assert!(self.lane.performs(&given, key, self.proposed[&id]));
+                self.model.perform(branch, id);
+                self.record("Perform", branch, id, &[]);
+            }
+            Action::Cancel(branch, id) => {
+                self.lane.cancel(&self.running(branch, id), key);
+                self.model.cancel(branch, id);
+                self.record("Cancel", branch, id, &[]);
+            }
+            Action::Edit(branch, value) => {
+                self.model.edit(branch, value);
+                let value = RETENTIONS[value as usize];
                 self.lane.set_retention(self.branch(branch), value, key);
                 self.record("EditDependedField", branch, 0, &[]);
             }
@@ -132,6 +159,10 @@ impl Run {
         let before = self.model.clone();
         let expected = self.model.merge(into, from);
         let merged = self.lane.merge(self.branch(into), self.branch(from));
+        if let Err(BranchDenial::Merge(MergeDenial::WorkflowApprovalUnperformed { .. })) = merged {
+            assert_eq!(expected, Merge::Unperformed);
+            return self.record("Unperformed", into, 0, &[]);
+        }
         match merged.expect("the merge is decided") {
             MergeOutcome::AlreadyCurrent => {
                 assert_eq!(expected, Merge::AlreadyCurrent);
@@ -144,6 +175,7 @@ impl Run {
                     {
                         ConflictKind::WorkflowDiverged => Conflict::Diverged,
                         ConflictKind::WorkflowEvidenceStale => Conflict::Stale,
+                        ConflictKind::BothModified => Conflict::Field,
                         other => panic!("a conflict no model names: {other:?}"),
                     };
                 let conflicts: BTreeSet<_> = preview.conflicts().iter().map(named).collect();
@@ -174,12 +206,17 @@ impl Run {
             assert_eq!(value, RETENTIONS[tip.value as usize], "after {took}");
             for (id, instance) in &tip.instances {
                 let held = self.lane.frontier(branch, &self.enrolled[id].original);
+                let ended = usize::from(!instance.live);
                 let ran = match held.history {
                     0 => 1,
                     1 => 2,
-                    _ => 3,
+                    APPROVED_HISTORY => 3,
+                    _ => 4,
                 };
-                assert_eq!(ran, instance.steps.len(), "{} after {took}", NAMES[of]);
+                let steps = instance.steps.len();
+                assert_eq!(ran + ended, steps, "{} after {took}", NAMES[of]);
+                let cancelled = held.state == WorthQueryWorkflowObservedState::Cancelled;
+                assert_eq!(cancelled, !instance.live, "{} after {took}", NAMES[of]);
             }
         }
         self.push(took, branch, id, conflicts);
@@ -189,6 +226,7 @@ impl Run {
         let conflicts = conflicts.iter().map(|conflict| match conflict {
             Conflict::Diverged => "\"diverged\"",
             Conflict::Stale => "\"stale\"",
+            Conflict::Field => "\"field\"",
         });
         let conflicts = conflicts.collect::<Vec<_>>().join(",");
         let each = |of: &dyn Fn(usize) -> String| {
@@ -220,6 +258,7 @@ fn run(seed: u64, location: Location) -> BTreeSet<String> {
         lane: Lane::open(location),
         model: Model::new(),
         enrolled: BTreeMap::new(),
+        proposed: BTreeMap::new(),
         key: 60_000,
         states: Vec::new(),
     };
@@ -269,8 +308,9 @@ fn run(seed: u64, location: Location) -> BTreeSet<String> {
 #[test]
 fn seeded_runs_of_two_branches_do_what_the_model_does() {
     let mut reached = BTreeSet::new();
-    for seed in 1..=4 {
-        let location = match seed % 2 {
+    // Between them they reach every action and every answer of a merge.
+    for (place, seed) in [51, 103, 231, 398].into_iter().enumerate() {
+        let location = match place % 2 {
             0 => Location::MemoryOnly,
             _ => Location::Directory(super::super::super::super::fixture::location()),
         };
@@ -287,9 +327,13 @@ fn seeded_runs_of_two_branches_do_what_the_model_does() {
         "CrashAndReopen",
         "\"diverged\"",
         "\"stale\"",
+        "\"field\"",
+        "Cancel",
+        "Perform",
+        "Unperformed",
     ] {
         assert!(
-            reached.contains(expected),
+            reached.iter().any(|one| one.contains(expected)),
             "{expected} is reached: {reached:?}"
         );
     }

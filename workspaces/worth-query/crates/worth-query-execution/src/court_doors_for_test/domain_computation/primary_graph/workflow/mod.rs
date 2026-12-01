@@ -79,6 +79,12 @@ pub mod instance {
         pub use crate::domain_computation::primary_graph::workflow::instance::start_provenance::StartProvenanceReadDenial;
     }
 }
+pub mod merge {
+    pub use crate::domain_computation::primary_graph::workflow::merge::evidence::court_doors_for_test::CollectedReadForTest;
+    pub use crate::domain_computation::primary_graph::workflow::merge::{
+        WorkflowEvidenceCause, WorkflowMergeDenial, WorkflowMergeSide, WorkflowMergedRecords, WorkflowView,
+    };
+}
 pub mod operation_output {
     pub mod publication {
         pub use crate::domain_computation::primary_graph::workflow::operation_output::publication::append_operation_outputs;

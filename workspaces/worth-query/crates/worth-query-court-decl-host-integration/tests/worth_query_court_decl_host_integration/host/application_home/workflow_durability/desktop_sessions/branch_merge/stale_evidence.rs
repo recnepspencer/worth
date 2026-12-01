@@ -1,23 +1,42 @@
 //! An approval whose evidence does not stand after a merge is never landed.
 use super::*;
+use worth_query_host::facade::branches::{
+    AspectValue, EvidenceConflict, MergeSide, WorkflowEvidenceCause,
+};
 
-/// The merge is refused because of what the assessments read.
-fn stale(lane: &Lane, into: Branch, from: Branch) {
-    let (kind, subject) = lane.conflict(into, from);
-    assert_eq!(kind, ConflictKind::WorkflowEvidenceStale);
+/// The merge is refused because of what the assessments read. `held_on` holds them.
+fn stale(
+    lane: &Lane,
+    (into, from): (Branch, Branch),
+    held_on: MergeSide,
+    cause: WorkflowEvidenceCause,
+) -> EvidenceConflict {
+    let conflict = lane.conflict(into, from);
+    assert_eq!(conflict.kind(), ConflictKind::WorkflowEvidenceStale);
     let ConflictSubject::WorkflowEvidence {
         workflow,
         subject,
         read,
         column,
-    } = subject
+    } = conflict.subject()
     else {
-        panic!("the conflict is of evidence: {subject:?}");
+        panic!("the conflict is of evidence: {conflict:?}");
     };
     assert_eq!(workflow, "reviewed-document");
-    assert_eq!(subject.expect("the document").kind(), "Document");
-    assert_eq!(read.kind(), "Document");
-    assert_eq!(column.expect("a column").field(), "DocumentRetentionField");
+    let subject = subject.as_ref().expect("the document");
+    assert_eq!(subject.kind(), Some("Document"));
+    assert_eq!(read.kind(), Some("Document"));
+    let column = column.as_ref().expect("a column");
+    assert_eq!(column.field(), "DocumentRetentionField");
+    let Some(ConflictValues::WorkflowEvidence(values)) = conflict.values() else {
+        panic!("the conflict says what was read: {conflict:?}");
+    };
+    assert_eq!((values.held_on, values.cause), (held_on, cause));
+    values.clone()
+}
+
+fn days(days: u64) -> Option<AspectValue> {
+    Some(AspectValue::UInt64(days))
 }
 
 /// A document enrolled on both branches and approved on `eco`.
@@ -34,14 +53,19 @@ fn an_edit_of_what_an_approval_read_conflicts_with_the_approval_either_way() {
     on_each_medium(|lane| {
         let (eco, enrolled) = approved_on_the_branch(&lane, 5600);
         lane.set_retention(lane.main(), 9, 5690);
-        stale(&lane, lane.main(), eco);
-        stale(&lane, eco, lane.main());
+        let into_main = (lane.main(), eco);
+        let changed = WorkflowEvidenceCause::ReadChanged;
+        let values = stale(&lane, into_main, MergeSide::Source, changed);
+        assert_eq!(values.bases, [days(7)]);
+        assert_eq!((values.target, values.source), (days(9), days(7)));
+        stale(&lane, (eco, lane.main()), MergeSide::Target, changed);
 
         // The approval still stands where it was given.
         let lane = lane.reopened();
         let eco = lane.branch("eco/rev-b");
         assert!(lane.authorizes(&lane.running_on(eco, &enrolled), 5691, 5610));
-        stale(&lane, lane.main(), eco);
+        let into_main = (lane.main(), eco);
+        stale(&lane, into_main, MergeSide::Source, changed);
         lane.close();
     });
 }
@@ -55,7 +79,8 @@ fn an_approval_that_fell_on_its_own_branch_is_not_landed() {
         lane.set_retention(eco, 9, 5790);
         lane.set_retention(eco, 7, 5791);
         assert!(!lane.authorizes(&enrolled, 5792, 5710));
-        stale(&lane, lane.main(), eco);
+        let fell = WorkflowEvidenceCause::ReadFell;
+        stale(&lane, (lane.main(), eco), MergeSide::Source, fell);
         lane.close();
     });
 }

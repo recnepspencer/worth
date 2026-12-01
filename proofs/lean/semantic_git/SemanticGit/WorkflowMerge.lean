@@ -6,33 +6,46 @@
 
 proof-mirror: crates/worth-merge-algebra/src/workflow.rs:10-22 sha256:882f9460e59b7d0b22464bdd16ac669dde9463f0f8df99fc2fcbc63bdb7f08e2
 proof-mirror: crates/worth-merge-algebra/src/workflow.rs:25-32 sha256:bb6b015c6d9e222f0ef1b969e405adc141fc34e5521b78ebb64d44dac2ce83be
-proof-mirror: crates/worth-merge-algebra/src/workflow.rs:36-48 sha256:1f8580c561be7a47ade60a9a7efe224da1592c04ec903874c3f83a89cf423871
-proof-mirror: crates/worth-merge-algebra/src/workflow.rs:63-69 sha256:80a01293c2843bb1da582944bd4d45fa3f73c77b7b265317d85d1ec7de7855c9
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence.rs:142-166 sha256:7e8683fdfc8ae6d7cb944172d53a317e1378bce664219d2c134ec8ae7b9132ed
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence.rs:92-118 sha256:d2384291847fa18cc36714ec2dc7deb915a08053e6bcc5b8517fd2bcb05c26fb
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:118-163 sha256:a39d993d8e5e8e8cdca134d5207d085e7a5c1a22b5ac5e729b67d14c32ae0ed7
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:200-234 sha256:f951dfeedd589a2c8aa7c65b512128cdb1a658eecb39c95e787f3876e27adf55
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:237-253 sha256:18f8695256f25e4d691dccf30c31ffc0c145970dace9ede3cd66c8a71e26d8d4
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:255-277 sha256:503a72c5f9ab255455dcda62ca96da0eb330f8ded5d5d86f9628c4e15c1b58fe
-proof-mirror: crates/worth-merge-algebra/src/workflow.rs:86-98 sha256:242aa8bb60f08e831d2d907c6e95a241d141cb573972edaf901a7e0a14be7be1
+proof-mirror: crates/worth-merge-algebra/src/workflow.rs:38-55 sha256:9ab46b45cd4a79c54aef15fe08aa00ad8659ee89139b363281ad8f7f3967b193
+proof-mirror: crates/worth-merge-algebra/src/workflow.rs:77-86 sha256:0f443a315ec008fee091218bdb7d20fb2594f5bb8d475568b158cca97d623dd9
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence.rs:165-194 sha256:66371ad353bf8cb8a4c3e1743ca47166ebf2efa1f310b09d3cf7631e4232e558
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence.rs:121-151 sha256:c11bf9d0907c610880fdc9b31675c95c5e284c3e30f2f20272c7d255ca060238
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence/read.rs:125-159 sha256:01f049e616e42470048498efa9442621d6df41a59875b38f77a912052c940c2f
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence/read.rs:162-183 sha256:0f5aee1eae2e993d4867a6205623784ea5a2bfbd3ca197e94129ebe0f78ba8fc
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence/read.rs:186-193 sha256:b1513851b41497e21a44a43dd5455e76f57b413d91524ee3c6781c9fc60c7f18
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/instance.rs:179-199 sha256:709a5985629369e5ba1bae013146635a9b4597bdacf73ae3ff82fb73f30e05af
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/instance.rs:204-214 sha256:9fab3984d84b97055157490652a7f72bd598ed62febec05347604b517e4df37b
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:162-208 sha256:ec3923ca234f1ef4b29cda0c7ee82728d26ba744e3f30b097d12fcd8d08b1211
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:245-283 sha256:b310c88c378ed07aa31a63a938bdc581e0b3ff77eff5223bea7b981f5410f8ef
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:286-305 sha256:c871c8f55a0040176ebd1c37da58c49be292a26fc65d94e5c44dbe6fa18b5e28
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:309-324 sha256:e9fc9a5fd211cf712adf8b1de80eb9ec14716035ec3f162c51571881cabe2c62
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:326-350 sha256:2d8dc3619a65fbbe4ace2e354765679d6d5b9941d1796b5d88a367c6fc76ecbe
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:361-384 sha256:5921ad33dd9fed4b0512b34f95ab3ae583a1f935471be9fd00b9adbb615d01a9
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:388-394 sha256:d9f68376a69b9931b20a5d139c7f4b063943650ff483d470cf87f95f31dbe1e1
+proof-mirror: crates/worth-merge-algebra/src/workflow.rs:103-115 sha256:242aa8bb60f08e831d2d907c6e95a241d141cb573972edaf901a7e0a14be7be1
 
 Models the workflow verdict kernel (`crates/worth-merge-algebra/src/workflow.rs`) and
 how the workflow participant calls it, over facts evidence read and instances a merge
-carries whole. A fact is a revision, and a revision names one write, so what it holds
-is a function of it (`content`). A merge leaves a fact at the target's revision or
-writes it anew, at a revision no evidence was collected at. Presence facts carry what
-they hold as their revision, so `kept_evidence_never_rises` and
-`carried_evidence_never_rises` are of written facts alone.
+carries whole. A fact is a revision and what a merge would write it with. `view` is
+what the fact is of that: all of it, or of a presence whether it is there. Evidence
+stands where the fact is at the revision it read. A merge leaves a fact as the target
+has it, takes the source's, or puts it together from both. What it writes of a written
+fact is at a revision no evidence read; a presence is its own revision.
 
-* `workflow_merge_preserves_evidence_soundness`: an approval a merge brings to the
-  target read exactly what the merged records hold, and an approval standing on the
-  side whose instance changed stands after it.
-* `carried_evidence_never_rises`, `kept_evidence_never_rises`: evidence that fell does
-  not stand on the merged records.
+* `workflow_merge_preserves_evidence_soundness`: no evidence stands after a merge that
+  did not stand where it was collected, presences included. What a merge carries with
+  an approval of a written fact reads exactly what the merged records hold, and an
+  approval of the target's own that stood stands.
+* `unchanged_side_is_not_stale`: a side that holds what a base does, at whatever
+  revision, makes no evidence that stands stale.
+* `carried_approval_is_performed`: no carried instance that runs on the target waits
+  for the operation of an approval.
 * `merge_takes_one_history`: a merged instance is one side's, never put together.
-* `carry_keeps_places_single`: a carried instance takes no place another holds.
+* `carry_keeps_places_single`: a carried instance takes no place another holds, where
+  one whose end the merge carries holds none.
 * `divergent_histories_conflict`, `stale_evidence_conflicts`: each conflict is found.
-* `unchecked_evidence_is_unsound`, `unchecked_place_is_shared`, `restamped_evidence_rises`:
+* `unchecked_evidence_is_unsound`, `unchecked_place_is_shared`,
+  `restamped_evidence_rises`, `unchecked_presence_rises`, `revisions_compared_are_stale`:
   without each rule the law is lost.
 -/
 namespace SemanticGit.WorkflowMerge
@@ -56,18 +69,21 @@ deriving DecidableEq, Repr
 
 /-- Rust `EvidenceSides`. -/
 structure Evidence where
-  stamp : Nat
-  holder : Nat
-  other : Nat
-  base : Nat
+  holderStands : Bool
+  otherStands : Bool
+  otherChanged : Bool
+  holderRewrites : Bool
+  otherRewrites : Bool
+  joined : Bool
   carried : Bool
   approved : Bool
 deriving DecidableEq, Repr
 
 /-- Rust `evidence_stale`. -/
 def evidenceStale (e : Evidence) : Bool :=
-  if e.holder = e.stamp then e.other != e.base
-  else e.carried && (e.approved || e.other == e.stamp)
+  if e.holderStands then e.otherChanged
+  else (e.carried && e.approved) || (e.joined && e.otherRewrites) ||
+    (e.otherStands && (e.otherRewrites || (e.carried && !e.holderRewrites)))
 
 /-- Rust `decide_workflow`. -/
 def decideWorkflow (s : Sides) : Verdict :=
@@ -77,110 +93,200 @@ def decideWorkflow (s : Sides) : Verdict :=
   else if s.sourceChanged then .carry
   else .keep
 
+/-- A fact as one commit holds it. -/
+structure Fact where
+  revision : Nat
+  written : Nat
+deriving DecidableEq
+
 /-- One fact evidence read: the revision it read, and each side's. -/
 structure Read where
   stamp : Nat
-  target : Nat
-  source : Nat
-  bases : List Nat
+  target : Fact
+  source : Fact
+  bases : List Fact
   approved : Bool
+  /-- Rust `ReadOf::Aspect(_, Some(_))`. -/
+  presence : Bool
 
-/-- Rust `EvidenceMerge::stale_read`: one read against every base. The target holds
+/-- What a fact is of what a merge writes, and of the revision it is at. -/
+structure Views where
+  view : Nat → Nat
+  content : Nat → Nat
+
+/-- Rust `EvidenceMerge::read_stale`: one read against every base. The target holds
 the evidence, or the source does and the merge carries it. -/
-def Read.stale (carried : Bool) (r : Read) : Bool :=
+def Read.stale (v : Views) (carried : Bool) (r : Read) : Bool :=
+  let holder := if carried then r.source else r.target
+  let other := if carried then r.target else r.source
   r.bases.any fun base =>
     evidenceStale
-      ⟨r.stamp, if carried then r.source else r.target,
-        if carried then r.target else r.source, base, carried, r.approved⟩
+      ⟨holder.revision == r.stamp, other.revision == r.stamp,
+        v.view other.written != v.view base.written, holder.written != base.written,
+        other.written != base.written, r.presence, carried, r.approved⟩
 
-/-- What a merge makes of a fact: the revision it has after it, and what it holds. -/
-inductive Merged (content : Nat → Nat) (fresh : Nat) (r : Read) : Nat → Nat → Prop where
+/-- A fact is what the write of its revision made it. A presence is its own revision. -/
+structure Sound (v : Views) (r : Read) : Prop where
+  source : v.content r.source.revision = v.view r.source.written
+  target : v.content r.target.revision = v.view r.target.written
+  presence : r.presence = true → ∀ revision, v.content revision = revision
+  whole : r.presence = false → ∀ a b, v.view a = v.view b → a = b
+
+/-- What a merge makes of a fact. -/
+inductive Merged (v : Views) (r : Read) : Fact → Prop where
   /-- The source changed nothing, or the sides were reconciled to the target's. -/
-  | kept (why : (∀ base ∈ r.bases, r.source = base) ∨ ∃ base ∈ r.bases, r.target ≠ base) :
-      Merged content fresh r r.target (content r.target)
+  | kept (why : (∀ base ∈ r.bases, r.source.written = base.written) ∨
+      ∃ base ∈ r.bases, r.target.written ≠ base.written) : Merged v r r.target
   /-- Only the source changed it, so the merge writes the source's. -/
-  | taken (still : ∀ base ∈ r.bases, r.target = base) (moved : r.source ≠ r.target) :
-      Merged content fresh r fresh (content r.source)
+  | taken (still : ∀ base ∈ r.bases, r.target.written = base.written)
+      (moved : r.source.written ≠ r.target.written) (after : Fact)
+      (same : after.written = r.source.written)
+      (holds : v.content after.revision = v.view after.written)
+      (unread : r.presence = false → after.revision ≠ r.stamp) : Merged v r after
   /-- Both changed it, and a policy or a comparator put a value together. -/
-  | joined (target : ∃ base ∈ r.bases, r.target ≠ base) (source : ∃ base ∈ r.bases, r.source ≠ base)
-      (value : Nat) : Merged content fresh r fresh value
+  | joined (target : ∃ base ∈ r.bases, r.target.written ≠ base.written)
+      (source : ∃ base ∈ r.bases, r.source.written ≠ base.written) (after : Fact)
+      (unread : r.presence = false → after.revision ≠ r.stamp) : Merged v r after
 
-theorem carried_stands {r : Read} (sound : r.stale true = false)
-    (approved : r.approved = true) (based : r.bases ≠ []) :
-    r.source = r.stamp ∧ ∀ base ∈ r.bases, r.target = base := by
-  simp only [Read.stale, List.any_eq_false] at sound
-  obtain ⟨first, rest, shape⟩ := List.exists_cons_of_ne_nil based
-  have holder : r.source = r.stamp := by
-    have := sound first (by simp [shape])
-    by_cases h : r.source = r.stamp
-    · exact h
-    · simp [evidenceStale, h, approved] at this
-  refine ⟨holder, fun base member => ?_⟩
-  have := sound base member
-  simpa [evidenceStale, holder] using this
+theorem not_stale {v : Views} {carried : Bool} {r : Read} (sound : r.stale v carried = false)
+    {base : Fact} (member : base ∈ r.bases) :
+    evidenceStale
+      ⟨(if carried then r.source else r.target).revision == r.stamp,
+        (if carried then r.target else r.source).revision == r.stamp,
+        v.view (if carried then r.target else r.source).written != v.view base.written,
+        (if carried then r.source else r.target).written != base.written,
+        (if carried then r.target else r.source).written != base.written,
+        r.presence, carried, r.approved⟩ = false := by
+  simp only [Read.stale, List.any_eq_false, Bool.not_eq_true] at sound
+  exact sound base member
 
-theorem held_stands {r : Read} (sound : r.stale false = false) (stands : r.target = r.stamp) :
-    ∀ base ∈ r.bases, r.source = base := by
-  simp only [Read.stale, List.any_eq_false] at sound
-  intro base member
-  have := sound base member
-  simpa [evidenceStale, stands] using this
-
-/-- `WorkflowMergePreservesEvidenceSoundness`. A carried approval read what the merged
-records hold. One standing where the other side's merge finds it stands at the very
-revision it was collected at. -/
-theorem workflow_merge_preserves_evidence_soundness {content : Nat → Nat} {fresh : Nat}
-    {r : Read} {revision value : Nat} (based : r.bases ≠ [])
-    (merged : Merged content fresh r revision value) :
-    (r.stale true = false → r.approved = true → value = content r.stamp) ∧
-      (r.stale false = false → r.target = r.stamp →
-        revision = r.stamp ∧ value = content r.stamp) := by
-  obtain ⟨first, rest, shape⟩ := List.exists_cons_of_ne_nil based
-  have member : first ∈ r.bases := by simp [shape]
-  constructor
-  · intro sound approved
-    obtain ⟨holder, still⟩ := carried_stands sound approved based
+/-- Evidence the merge carries stands on the merged records only where it stood. -/
+theorem carried_evidence_never_rises {v : Views} {r : Read} {after : Fact}
+    (based : r.bases ≠ []) (facts : Sound v r) (sound : r.stale v true = false)
+    (merged : Merged v r after) (stands : after.revision = r.stamp) :
+    r.source.revision = r.stamp := by
+  by_cases fell : r.source.revision = r.stamp
+  · exact fell
+  · exfalso
+    obtain ⟨first, rest, shape⟩ := List.exists_cons_of_ne_nil based
+    have member : first ∈ r.bases := by simp [shape]
     cases merged with
     | kept why =>
       rcases why with same | ⟨base, there, moved⟩
-      · rw [still first member, ← same first member, holder]
-      · exact absurd (still base there) moved
-    | taken => rw [holder]
-    | joined target =>
-      obtain ⟨base, there, moved⟩ := target
-      exact absurd (still base there) moved
-  · intro sound stands
-    have same := held_stands sound stands
-    cases merged with
-    | kept => exact ⟨stands, by rw [stands]⟩
-    | taken still moved =>
-      exact absurd ((same first member).trans (still first member).symm) moved
-    | joined _ source =>
-      obtain ⟨base, there, moved⟩ := source
-      exact absurd (same base there) moved
+      · have := not_stale sound member
+        simp [evidenceStale, fell, stands, same first member] at this
+      · have := not_stale sound there
+        simp [evidenceStale, fell, stands, moved] at this
+    | taken _ _ _ same holds unread =>
+      cases kind : r.presence
+      · exact unread kind stands
+      · have own := facts.presence kind
+        rw [same, ← facts.source, own, own] at holds
+        exact fell (holds.symm.trans stands)
+    | joined target _ _ unread =>
+      cases kind : r.presence
+      · exact unread kind stands
+      · obtain ⟨base, there, moved⟩ := target
+        have := not_stale sound there
+        simp [evidenceStale, fell, kind, moved] at this
 
 /-- Evidence of a target's own instance stands after a merge only where it stood. -/
-theorem kept_evidence_never_rises {content : Nat → Nat} {fresh : Nat} {r : Read}
-    {revision value : Nat} (unread : r.stamp ≠ fresh)
-    (merged : Merged content fresh r revision value) (stands : revision = r.stamp) :
-    r.target = r.stamp := by
-  cases merged with
-  | kept => exact stands
-  | taken => exact absurd stands.symm unread
-  | joined => exact absurd stands.symm unread
+theorem kept_evidence_never_rises {v : Views} {r : Read} {after : Fact}
+    (based : r.bases ≠ []) (sound : r.stale v false = false)
+    (merged : Merged v r after) (stands : after.revision = r.stamp) :
+    r.target.revision = r.stamp := by
+  by_cases fell : r.target.revision = r.stamp
+  · exact fell
+  · exfalso
+    obtain ⟨first, rest, shape⟩ := List.exists_cons_of_ne_nil based
+    have member : first ∈ r.bases := by simp [shape]
+    cases merged with
+    | kept => exact fell stands
+    | taken still moved _ _ _ unread =>
+      cases kind : r.presence
+      · exact unread kind stands
+      · have := not_stale sound member
+        rw [still first member] at moved
+        simp [evidenceStale, fell, kind, moved] at this
+    | joined _ source _ unread =>
+      cases kind : r.presence
+      · exact unread kind stands
+      · obtain ⟨base, there, moved⟩ := source
+        have := not_stale sound there
+        simp [evidenceStale, fell, kind, moved] at this
 
-/-- Carried evidence stands on the merged records only where it stood on its own. -/
-theorem carried_evidence_never_rises {content : Nat → Nat} {fresh : Nat} {r : Read}
-    {revision value : Nat} (based : r.bases ≠ []) (unread : r.stamp ≠ fresh)
-    (sound : r.stale true = false) (merged : Merged content fresh r revision value)
-    (stands : revision = r.stamp) : r.source = r.stamp := by
-  have target := kept_evidence_never_rises unread merged stands
+/-- A carried approval read what the merged records hold. -/
+theorem carried_approval_reads_what_is_merged {v : Views} {r : Read} {after : Fact}
+    (based : r.bases ≠ []) (facts : Sound v r) (kind : r.presence = false)
+    (approved : r.approved = true) (sound : r.stale v true = false)
+    (merged : Merged v r after) : v.view after.written = v.content r.stamp := by
   obtain ⟨first, rest, shape⟩ := List.exists_cons_of_ne_nil based
-  simp only [Read.stale, List.any_eq_false] at sound
-  have := sound first (by simp [shape])
-  by_cases h : r.source = r.stamp
-  · exact h
-  · simp [evidenceStale, h, target] at this
+  have member : first ∈ r.bases := by simp [shape]
+  have holder : r.source.revision = r.stamp := by
+    by_cases stood : r.source.revision = r.stamp
+    · exact stood
+    · have := not_stale sound member
+      simp [evidenceStale, stood, approved] at this
+  have still : ∀ base ∈ r.bases, r.target.written = base.written := by
+    intro base there
+    have := not_stale sound there
+    simp [evidenceStale, holder] at this
+    exact facts.whole kind _ _ this
+  have read : v.view r.source.written = v.content r.stamp := by rw [← facts.source, holder]
+  cases merged with
+  | kept why =>
+    rcases why with same | ⟨base, there, moved⟩
+    · rw [still first member, ← same first member, read]
+    · exact absurd (still base there) moved
+  | taken _ _ _ same => rw [same, read]
+  | joined target =>
+    obtain ⟨base, there, moved⟩ := target
+    exact absurd (still base there) moved
+
+/-- An approval of the target's own that stood stands at the revision it read. -/
+theorem kept_approval_stands {v : Views} {r : Read} {after : Fact}
+    (based : r.bases ≠ []) (facts : Sound v r) (kind : r.presence = false)
+    (sound : r.stale v false = false) (stood : r.target.revision = r.stamp)
+    (merged : Merged v r after) : after.revision = r.stamp := by
+  obtain ⟨first, rest, shape⟩ := List.exists_cons_of_ne_nil based
+  have member : first ∈ r.bases := by simp [shape]
+  have same : ∀ base ∈ r.bases, r.source.written = base.written := by
+    intro base there
+    have := not_stale sound there
+    simp [evidenceStale, stood] at this
+    exact facts.whole kind _ _ this
+  cases merged with
+  | kept => exact stood
+  | taken still moved =>
+    exact absurd ((same first member).trans (still first member).symm) moved
+  | joined _ source =>
+    obtain ⟨base, there, moved⟩ := source
+    exact absurd (same base there) moved
+
+/-- `WorkflowMergePreservesEvidenceSoundness`. -/
+theorem workflow_merge_preserves_evidence_soundness {v : Views} {r : Read} {after : Fact}
+    (based : r.bases ≠ []) (facts : Sound v r) (merged : Merged v r after) :
+    (r.stale v true = false → after.revision = r.stamp → r.source.revision = r.stamp) ∧
+      (r.stale v false = false → after.revision = r.stamp → r.target.revision = r.stamp) ∧
+      (r.presence = false → r.approved = true → r.stale v true = false →
+        v.view after.written = v.content r.stamp) ∧
+      (r.presence = false → r.stale v false = false → r.target.revision = r.stamp →
+        after.revision = r.stamp) :=
+  ⟨fun sound => carried_evidence_never_rises based facts sound merged,
+    fun sound => kept_evidence_never_rises based sound merged,
+    fun kind approved sound =>
+      carried_approval_reads_what_is_merged based facts kind approved sound merged,
+    fun kind sound stood => kept_approval_stands based facts kind sound stood merged⟩
+
+/-- A merge that writes again what its source holds changes nothing of it. -/
+theorem unchanged_side_is_not_stale {v : Views} {r : Read} (carried : Bool)
+    (stands : (if carried then r.source else r.target).revision = r.stamp)
+    (unchanged : ∀ base ∈ r.bases,
+      (if carried then r.target else r.source).written = base.written) :
+    r.stale v carried = false := by
+  simp only [Read.stale, List.any_eq_false, Bool.not_eq_true]
+  intro base there
+  simp [evidenceStale, stands, unchanged base there]
 
 /-! ## Whole instances -/
 
@@ -230,58 +336,118 @@ deriving DecidableEq, Repr
 def PlacesSingle (live : List Live) : Prop :=
   ∀ a ∈ live, ∀ b ∈ live, a.place = b.place → a = b
 
-/-- Rust `displaced` of a carried instance: another one has its place. -/
-def placeTaken (live : List Live) (carried : Live) : Bool :=
-  live.any fun held => held.place == carried.place && held != carried
+/-- Rust `displaced` of a carried instance: another one has its place, and the merge
+does not carry its end. -/
+def placeTaken (live ended : List Live) (carried : Live) : Bool :=
+  live.any fun held => held.place == carried.place && held != carried && !ended.contains held
 
-/-- What carrying an instance makes of the target's live ones. -/
-def carry (live : List Live) (carried : Live) : List Live := carried :: live
+/-- What carrying an instance, and others' ends, makes of the target's live ones. -/
+def carry (live ended : List Live) (carried : Live) : List Live :=
+  carried :: live.filter fun held => !ended.contains held
 
-theorem carry_keeps_places_single {live : List Live} {carried : Live} {s : Sides}
-    (single : PlacesSingle live) (checked : s.displaced = placeTaken live carried)
-    (clean : decideWorkflow s = .carry) : PlacesSingle (carry live carried) := by
-  have free : placeTaken live carried = false := by
+theorem carry_keeps_places_single {live ended : List Live} {carried : Live} {s : Sides}
+    (single : PlacesSingle live) (checked : s.displaced = placeTaken live ended carried)
+    (clean : decideWorkflow s = .carry) : PlacesSingle (carry live ended carried) := by
+  have free : placeTaken live ended carried = false := by
     rw [← checked]; exact ((carry_iff s).mp clean).2.2.2.1
   simp only [placeTaken, List.any_eq_false, Bool.and_eq_true, beq_iff_eq, bne_iff_ne,
-    not_and, Decidable.not_not] at free
+    Bool.not_eq_true', not_and, Bool.not_eq_false] at free
+  have only : ∀ held ∈ live, ended.contains held = false →
+      held.place = carried.place → held = carried := by
+    intro held there stays same
+    by_cases one : held = carried
+    · exact one
+    · have := free held there ⟨same, one⟩
+      rw [stays] at this; cases this
   intro a ha b hb same
-  simp only [carry, List.mem_cons] at ha hb
-  rcases ha with rfl | ha <;> rcases hb with rfl | hb
+  simp only [carry, List.mem_cons, List.mem_filter, Bool.not_eq_true'] at ha hb
+  rcases ha with rfl | ⟨ha, stayA⟩ <;> rcases hb with rfl | ⟨hb, stayB⟩
   · rfl
-  · exact (free b hb same.symm).symm
-  · exact free a ha same
+  · exact (only b hb stayB same.symm).symm
+  · exact only a ha stayA same
   · exact single a ha b hb same
+
+/-- Rust `WorkflowRefusal`, of a carried instance. -/
+inductive Refusal where
+  | operationUnsettled
+  | approvalUnperformed
+deriving DecidableEq
+
+/-- Rust `WorkflowMergeParticipant::refusal`. -/
+def refusal (live runsOnTarget unsettled unperformed : Bool) : Option Refusal :=
+  if !live || !runsOnTarget then none
+  else if unsettled then some .operationUnsettled
+  else if unperformed then some .approvalUnperformed
+  else none
+
+/-- An approval opens its operation only where it was given, so none is left waiting on
+the target. -/
+theorem carried_approval_is_performed {live runs unsettled unperformed : Bool}
+    (carried : refusal live runs unsettled unperformed = none) (alive : live = true)
+    (here : runs = true) : unperformed = false ∧ unsettled = false := by
+  cases unsettled <;> cases unperformed <;> simp_all [refusal]
 
 /-! ## What each rule is for -/
 
+/-- Every written fact is what its revision says. -/
+def whole : Views := ⟨id, id⟩
+
 /-- A fact the source approved at revision 2, which the target wrote since: the merge
 would hold what nobody approved. -/
-def overtaken : Read := ⟨2, 3, 2, [1], true⟩
+def overtaken : Read := ⟨2, ⟨3, 3⟩, ⟨2, 2⟩, [⟨1, 1⟩], true, false⟩
 
 theorem unchecked_evidence_is_unsound :
-    overtaken.stale true = true ∧
-      ∃ revision value, Merged id 9 overtaken revision value ∧ value ≠ id overtaken.stamp :=
-  ⟨by decide, 3, 3, .kept (.inr ⟨1, by decide, by decide⟩), by decide⟩
+    overtaken.stale whole true = true ∧
+      ∃ after, Merged whole overtaken after ∧ whole.view after.written ≠ 2 :=
+  ⟨by decide, ⟨3, 3⟩, .kept (.inr ⟨⟨1, 1⟩, by decide, by decide⟩), by decide⟩
 
 /-- Carried beside another live instance of its place, checked or not. -/
 theorem unchecked_place_is_shared :
-    placeTaken [⟨1, (0, 0)⟩] ⟨2, (0, 0)⟩ = true ∧
-      ¬ PlacesSingle (carry [⟨1, (0, 0)⟩] ⟨2, (0, 0)⟩) := by
-  refine ⟨by decide, fun single => ?_⟩
+    placeTaken [⟨1, (0, 0)⟩] [] ⟨2, (0, 0)⟩ = true ∧
+      ¬ PlacesSingle (carry [⟨1, (0, 0)⟩] [] ⟨2, (0, 0)⟩) ∧
+      placeTaken [⟨1, (0, 0)⟩] [⟨1, (0, 0)⟩] ⟨2, (0, 0)⟩ = false := by
+  refine ⟨by decide, fun single => ?_, by decide⟩
   have := single ⟨2, (0, 0)⟩ (by simp [carry]) ⟨1, (0, 0)⟩ (by simp [carry]) rfl
   simp at this
 
 /-- Evidence that fell on the source: collected at 2, and the fact is now at 4. -/
-def fallen : Read := ⟨2, 1, 4, [1], false⟩
+def fallen : Read := ⟨2, ⟨1, 1⟩, ⟨4, 4⟩, [⟨1, 1⟩], false, false⟩
+
+/-- The same, stamped with the revision the merge writes at. -/
+def restamped : Read := ⟨9, ⟨1, 1⟩, ⟨4, 4⟩, [⟨1, 1⟩], false, false⟩
+
+/-- The merge writes 4 at revision 9. -/
+def written : Views := ⟨id, fun revision => if revision = 9 then 4 else revision⟩
 
 /-- Stamping a carried fact at the merge's own revision would make it stand again. -/
-def restamped (fresh : Nat) (r : Read) : Read := { r with stamp := fresh }
-
 theorem restamped_evidence_rises :
-    fallen.stale true = false ∧ fallen.source ≠ fallen.stamp ∧
-      ∃ revision value, Merged id 9 fallen revision value ∧
-        revision = (restamped 9 fallen).stamp ∧ revision ≠ fallen.stamp :=
-  ⟨by decide, by decide, 9, 4, .taken (by decide) (by decide), rfl, by decide⟩
+    fallen.stale written true = false ∧ fallen.source.revision ≠ fallen.stamp ∧
+      ∃ after, Merged written fallen after ∧ after.revision ≠ fallen.stamp ∧
+        after.revision = restamped.stamp :=
+  ⟨by decide, by decide, ⟨9, 4⟩,
+    .taken (by decide) (by decide) _ rfl (by decide) (by decide), by decide, rfl⟩
+
+/-- Something is there, or nothing is. -/
+def present : Views := ⟨fun written => if written = 0 then 0 else 1, id⟩
+
+/-- The target found the aspect there and cleared it. The source wrote it. -/
+def cleared : Read := ⟨1, ⟨0, 0⟩, ⟨1, 7⟩, [⟨1, 5⟩], false, true⟩
+
+theorem unchecked_presence_rises :
+    cleared.stale present false = true ∧ cleared.target.revision ≠ cleared.stamp ∧
+      Merged present cleared ⟨1, 7⟩ := by
+  refine ⟨by decide, by decide, .joined ⟨⟨1, 5⟩, by decide, by decide⟩
+    ⟨⟨1, 5⟩, by decide, by decide⟩ _ ?_⟩
+  intro written; cases written
+
+/-- The first merge wrote value 5 on the target at revision 8. The evidence read it at
+2, on the source, after which nothing changed. -/
+def writtenAgain : Read := ⟨2, ⟨8, 5⟩, ⟨2, 5⟩, [⟨2, 5⟩], false, false⟩
+
+theorem revisions_compared_are_stale :
+    writtenAgain.stale ⟨id, fun _ => 5⟩ true = false ∧
+      (writtenAgain.target.revision ≠ (writtenAgain.bases.map Fact.revision).head!) := by
+  decide
 
 /-- Every verdict is reached. -/
 theorem every_verdict_is_reached :

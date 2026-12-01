@@ -1,5 +1,6 @@
 //! Bounded configuration for declarative Directory Home program transitions.
 
+use crate::application_home::branch_catalog::MergeDenial;
 use worth_query_execution::facade::primary_graph::WorthQueryWorkflowDispositions;
 use worth_relational::facade::indexes::DerivedIndexMaintenanceBudget;
 
@@ -30,6 +31,7 @@ pub struct WorthQueryProgramTransitionOpenConfig {
     resources: DerivedIndexMaintenanceBudget,
     max_entities_per_kind: usize,
     workflow_dispositions: Option<WorthQueryWorkflowDispositions>,
+    merge_policies: Option<crate::program::MergePolicyCheck>,
 }
 
 impl WorthQueryProgramTransitionOpenConfig {
@@ -39,7 +41,20 @@ impl WorthQueryProgramTransitionOpenConfig {
             resources,
             max_entities_per_kind,
             workflow_dispositions: None,
+            merge_policies: None,
         }
+    }
+
+    /// Refuses the merge policies of the program opened, before the Home is touched,
+    /// where its schema cannot hold them.
+    pub fn checking_merge_policies<Program: crate::InstallableProgram>(mut self) -> Self {
+        self.merge_policies = Some(crate::program::check_merge_policies::<Program>);
+        self
+    }
+
+    /// Fail closed on merge policies the opened program's schema cannot hold.
+    pub fn check_merge_policies(&self) -> Result<(), MergeDenial> {
+        self.merge_policies.map_or(Ok(()), |check| check())
     }
 
     /// Construct a safe finite bounded configuration suitable for ordinary desktop apps.

@@ -7,11 +7,15 @@ pub(super) const ECO: usize = 1;
 /// The model's bound on commits (`MAXIMUM_REVISION` of WorkflowMerge.qnt).
 pub(super) const COMMITS: u64 = 12;
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+/// What the approved operation writes (`APPROVED`).
+pub(super) const APPROVED: u64 = 2;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct Instance {
+    pub(super) live: bool,
     /// Each stage, by the commit that ran it.
     pub(super) steps: BTreeSet<u64>,
-    /// The revision of the field its approval read.
+    /// The revision of the field its approval read, until its operation ran.
     pub(super) approved_at: Option<u64>,
 }
 
@@ -26,12 +30,14 @@ pub(super) struct Tip {
 pub(super) enum Conflict {
     Diverged,
     Stale,
+    Field,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum Merge {
     AlreadyCurrent,
     Conflicted(BTreeSet<Conflict>),
+    Unperformed,
     Merged,
 }
 
@@ -40,6 +46,7 @@ enum Verdict {
     Carry,
     Diverged,
     Stale,
+    Unperformed,
 }
 
 #[derive(Clone, Debug)]
@@ -83,6 +90,7 @@ impl Model {
     pub(super) fn enroll(&mut self, branch: usize) -> u64 {
         let id = self.commit(branch);
         let instance = Instance {
+            live: true,
             steps: BTreeSet::from([id]),
             approved_at: None,
         };
@@ -102,21 +110,44 @@ impl Model {
         self.instance(branch, id).approved_at = Some(read);
     }
 
+    pub(super) fn cancel(&mut self, branch: usize, id: u64) {
+        self.advance(branch, id);
+        self.instance(branch, id).live = false;
+    }
+
+    /// Whether an approval of the instance opens its operation here.
+    pub(super) fn opens(&self, branch: usize, id: u64) -> bool {
+        let tip = &self.tips[branch];
+        tip.instances[&id].approved_at == Some(tip.revision) && tip.value != APPROVED
+    }
+
+    pub(super) fn perform(&mut self, branch: usize, id: u64) {
+        self.advance(branch, id);
+        self.instance(branch, id).approved_at = None;
+        let at = self.heads[branch];
+        let tip = &mut self.tips[branch];
+        (tip.value, tip.revision) = (APPROVED, at);
+    }
+
+    pub(super) fn holds_place(&self, branch: usize) -> bool {
+        self.tips[branch].instances.values().any(|held| held.live)
+    }
+
     fn instance(&mut self, branch: usize, id: u64) -> &mut Instance {
         let held = self.tips[branch].instances.get_mut(&id);
         held.expect("the branch holds the instance")
     }
 
-    pub(super) fn edit(&mut self, branch: usize) {
+    pub(super) fn edit(&mut self, branch: usize, value: u64) {
         let at = self.commit(branch);
         let tip = &mut self.tips[branch];
-        (tip.value, tip.revision) = (1 - tip.value, at);
+        (tip.value, tip.revision) = (value, at);
     }
 
-    /// Instances `branch` runs that ran `steps` stages.
-    pub(super) fn running(&self, branch: usize, steps: usize) -> Vec<u64> {
+    /// Live instances `branch` runs.
+    pub(super) fn running(&self, branch: usize) -> Vec<u64> {
         let of = |(id, held): (&u64, &Instance)| {
-            (held.steps.len() == steps && self.runs.contains(&(branch, *id))).then_some(*id)
+            (held.live && self.runs.contains(&(branch, *id))).then_some(*id)
         };
         self.tips[branch].instances.iter().filter_map(of).collect()
     }
@@ -129,16 +160,24 @@ impl Model {
         let base = &self.base.1;
         let ids = target.instances.keys().chain(source.instances.keys());
         let (mut conflicts, mut carried) = (BTreeSet::new(), Vec::new());
+        let mut unperformed = false;
         for id in ids.collect::<BTreeSet<_>>() {
-            match verdict(&target, &source, base, *id) {
+            let runs = self.runs.contains(&(into, *id));
+            match verdict((&target, &source, base), *id, runs) {
                 Verdict::Keep => {}
                 Verdict::Carry => carried.push(*id),
                 Verdict::Diverged => drop(conflicts.insert(Conflict::Diverged)),
                 Verdict::Stale => drop(conflicts.insert(Conflict::Stale)),
+                Verdict::Unperformed => unperformed = true,
             }
         }
-        // Of two values, two edits away from one base are to the same.
+        if unperformed {
+            return Merge::Unperformed;
+        }
         let edited = target.value != base.value;
+        if edited && source.value != base.value && target.value != source.value {
+            conflicts.insert(Conflict::Field);
+        }
         if !conflicts.is_empty() {
             return Merge::Conflicted(conflicts);
         }
@@ -158,34 +197,45 @@ impl Model {
     }
 }
 
-fn verdict(target: &Tip, source: &Tip, base: &Tip, id: u64) -> Verdict {
+fn verdict((target, source, base): (&Tip, &Tip, &Tip), id: u64, runs: bool) -> Verdict {
     let [at_target, at_source, at_base] =
         [target, source, base].map(|side| side.instances.get(&id));
-    let changed = (at_target != at_base, at_source != at_base);
-    let holder = match changed {
+    let (held, holder, other, carried) = match (at_target != at_base, at_source != at_base) {
         _ if at_target == at_source => return Verdict::Keep,
+        (false, false) => return Verdict::Keep,
         (true, true) => return Verdict::Diverged,
-        (true, false) => (at_target, target, source),
+        (true, false) => (at_target, target, source, false),
         (false, true) => {
-            // Every instance is of one document, and none of them ends.
-            if at_target.is_none() && !target.instances.is_empty() {
+            let begins =
+                at_source.is_some_and(|held| held.live) && !at_target.is_some_and(|held| held.live);
+            if begins && occupied(target, source, id) {
                 return Verdict::Diverged;
             }
-            (at_source, source, target)
+            (at_source, source, target, true)
         }
-        (false, false) => return Verdict::Keep,
     };
-    let (held, holder, other) = holder;
-    let carried = changed.1;
-    let stale =
-        held.and_then(|held| held.approved_at)
-            .is_some_and(|read| match holder.revision == read {
-                true => other.revision != base.revision,
-                false => carried,
-            });
+    let approved = held
+        .filter(|held| held.live)
+        .and_then(|held| held.approved_at);
+    let edited = other.value != base.value;
+    let stale = approved.is_some_and(|read| match holder.revision == read {
+        true => edited,
+        false => carried || (other.revision == read && edited),
+    });
     match (stale, carried) {
         (true, _) => Verdict::Stale,
-        (false, true) => Verdict::Carry,
         (false, false) => Verdict::Keep,
+        (false, true) if approved.is_some() && (runs || at_target.is_none()) => {
+            Verdict::Unperformed
+        }
+        (false, true) => Verdict::Carry,
     }
+}
+
+/// Every instance is of one document. One the source ended makes room.
+fn occupied(target: &Tip, source: &Tip, id: u64) -> bool {
+    let ended = |other: &u64| source.instances.get(other).is_some_and(|held| !held.live);
+    let live = target.instances.iter().filter(|(_, held)| held.live);
+    live.into_iter()
+        .any(|(other, _)| *other != id && !ended(other))
 }

@@ -95,11 +95,11 @@ fn a_definition_published_on_each_branch_conflicts() {
         lane.republish(lane.main(), 5202);
         let conflicts = [(lane.main(), eco), (eco, lane.main())];
         for (into, from) in conflicts {
-            let (kind, subject) = lane.conflict(into, from);
-            assert_eq!(kind, ConflictKind::BothModified);
+            let conflict = lane.conflict(into, from);
+            assert_eq!(conflict.kind(), ConflictKind::BothModified);
             assert_eq!(
-                subject,
-                ConflictSubject::Workflow {
+                conflict.subject(),
+                &ConflictSubject::Workflow {
                     workflow: "reviewed-document".to_owned(),
                     subject: None,
                 }

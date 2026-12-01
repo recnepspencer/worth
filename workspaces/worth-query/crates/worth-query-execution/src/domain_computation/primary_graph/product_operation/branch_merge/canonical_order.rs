@@ -127,7 +127,22 @@ fn conflict(conflict: &WorthQueryMergeConflict) -> Place {
         None => Place::new(),
         Some(Values::Field(decision)) => decided(decision),
         Some(Values::Member(decision)) => member(decision),
-        Some(Values::Record { target, source }) => [
+        Some(Values::WorkflowEvidence(evidence)) => {
+            let bases = evidence.bases.iter().map(|base| value(base.as_ref()));
+            let sides = [
+                vec![evidence.cause as u8, evidence.held_on as u8],
+                value(evidence.target.as_ref()),
+                value(evidence.source.as_ref()),
+            ];
+            sides.into_iter().chain(bases).collect()
+        }
+        Some(Values::WorkflowDiverged(cause)) => vec![vec![*cause as u8]],
+        Some(Values::Record {
+            bases,
+            target,
+            source,
+        }) => [
+            bases.iter().flatten().flat_map(record).collect(),
             target.as_ref().map(record).unwrap_or_default(),
             source.as_ref().map(record).unwrap_or_default(),
         ]
@@ -137,7 +152,7 @@ fn conflict(conflict: &WorthQueryMergeConflict) -> Place {
 }
 
 fn record(values: &WorthQueryRecordValues) -> Place {
-    let place = |(named, held): &(_, _)| [column(named), vec![value(Some(held))]].concat();
+    let place = |(named, held)| [column(named), vec![value(Some(held))]].concat();
     values.iter().flat_map(place).collect()
 }
 
@@ -164,7 +179,8 @@ fn member(decision: &WorthQueryMemberDecision) -> Place {
 }
 
 fn entity(entity: &WorthQueryMergedEntity) -> Place {
-    vec![text(entity.kind()), value(entity.key())]
+    let kind = entity.kind().map(text).unwrap_or_default();
+    vec![kind, value(entity.key())]
 }
 
 fn column(column: &WorthQueryMergedColumn) -> Place {

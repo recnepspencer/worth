@@ -10,7 +10,8 @@
  */
 module WorkflowMergeTrace {
   import WorkflowMerge(CARRIES_WORKFLOWS = true, CHECKS_EVIDENCE = true,
-    CHECKS_PROGRESS = true, CHECKS_PLACES = true, KEEPS_STAMPS = true).* from "./WorkflowMerge"
+    CHECKS_PROGRESS = true, CHECKS_PLACES = true, KEEPS_STAMPS = true,
+    COMPARES_VALUES = true, REFUSES_UNPERFORMED = true).* from "./WorkflowMerge"
 
   type State = {
     took: str,
@@ -35,12 +36,18 @@ module WorkflowMergeTrace {
     val target = heads.get(s.branch)
     val source = heads.get(s.other)
     val named = decisions(target, source, base).filter(d => d == "diverged" or d == "stale")
+      .union(if (fieldConflict(target, source, base)) Set("field") else Set())
     all {
       s.conflicts != Set(),
       named == s.conflicts,
-      not(clean(target, source, base)),
+      not(decisions(target, source, base).contains("unperformed")),
       Unmoved,
     }
+  }
+
+  action Unperformed(s: State): bool = all {
+    decisions(heads.get(s.branch), heads.get(s.other), base).contains("unperformed"),
+    Unmoved,
   }
 
   action Current(s: State): bool = all { base == heads.get(s.other), Unmoved }
@@ -49,11 +56,14 @@ module WorkflowMergeTrace {
     all { s.took == "Fork", Fork },
     all { s.took == "Enroll", Enroll(s.branch, "d1") },
     all { s.took == "AdvanceStage", AdvanceStage(s.branch, s.id, true) },
+    all { s.took == "Cancel", AdvanceStage(s.branch, s.id, false) },
     all { s.took == "ApproveWithEvidence", ApproveWithEvidence(s.branch, s.id) },
+    all { s.took == "Perform", Perform(s.branch, s.id) },
     all { s.took == "EditDependedField", EditDependedField(s.branch, s.value) },
     all { s.took == "PrepareMerge", PrepareMerge(s.branch, s.other) },
     all { s.took == "PublishMerge", PublishMerge },
     all { s.took == "Conflicted", Conflicted(s) },
+    all { s.took == "Unperformed", Unperformed(s) },
     all { s.took == "AlreadyCurrent", Current(s) },
     all { s.took == "CrashAndReopen", CrashAndReopen },
   }

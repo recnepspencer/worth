@@ -25,11 +25,13 @@ mod outcome;
 mod patch_edge;
 mod patched_members;
 mod policies;
+mod readable;
 mod records;
 mod regions;
 mod relation_draft;
 mod relations;
 mod removals;
+mod review;
 mod settlement;
 mod workflows;
 
@@ -50,14 +52,15 @@ pub use disclosure::{
 };
 pub use explained::{
     WorthQueryAppliedPolicy, WorthQueryConflictValues, WorthQueryCounterTerm,
-    WorthQueryCounterTerms, WorthQueryMemberDecision, WorthQueryMergeDecision,
-    WorthQueryRecordValues,
+    WorthQueryCounterTerms, WorthQueryEvidenceConflict, WorthQueryMemberDecision,
+    WorthQueryMergeDecision, WorthQueryRecordValues,
 };
 pub use outcome::{WorthQueryMergeOutcome, WorthQueryMergePreview, WorthQueryPreviewOutcome};
 pub use policies::{
     WorthQueryComparedValues, WorthQueryCustomPolicyIdentity, WorthQueryMergeComparator,
     WorthQueryMergePolicies, WorthQuerySetDiscipline,
 };
+pub use review::{InvalidMergeReview, WorthQueryMergeReview, WorthQueryMergeReviewMismatch};
 pub use worth_merge_algebra::reconciler::{ComparatorVerdict, ConcurrentRule, CustomPolicyLaws};
 pub use worth_merge_algebra::{Sign, SignedDelta};
 
@@ -255,6 +258,14 @@ fn decide<Schema: ApplicationSchema>(
     if merges && bases.any(|base| base == source.selected_commit()) {
         return Ok(Decided::AlreadyCurrent);
     }
+    let review = match merges && shown.is_whole() {
+        true => Some(WorthQueryMergeReview::of(
+            application,
+            execution,
+            (target, source),
+        )?),
+        false => None,
+    };
     graph.with_runtime(execution, |runtime| {
         DraftBasis {
             graph,
@@ -263,6 +274,7 @@ fn decide<Schema: ApplicationSchema>(
             layout: &layout,
             policies: &policies,
             shown,
+            review,
             regions: &regions,
             target,
             source,
@@ -288,10 +300,7 @@ impl DraftBasis<'_> {
         let bases = self.regions.bases();
         let read = self.shown.is_whole().then(|| MergeWork {
             bases: bases.map(|base| *base.identity()).collect(),
-            heads: (
-                self.target.reference_generation().get(),
-                self.source.reference_generation().get(),
-            ),
+            review: self.review,
             records: draft.touched,
             commits: self.regions.walked(),
         });

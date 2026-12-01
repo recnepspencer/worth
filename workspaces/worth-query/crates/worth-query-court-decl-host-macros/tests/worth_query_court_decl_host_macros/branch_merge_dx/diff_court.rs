@@ -40,7 +40,7 @@ fn a_diff_lists_net_changes_in_pages_and_reads_back_the_other_way() {
         assert_eq!(column.field(), "OnHand");
         assert!(matches!(
             born,
-            SemanticChange::Entity { change: RecordChange::Added, entity, .. } if entity.kind() == "Item"
+            SemanticChange::Entity { change: RecordChange::Added, entity, .. } if entity.kind() == Some("Item")
         ));
         assert!(matches!(
             labelled,

@@ -19,6 +19,7 @@ mod record_lifecycle_court;
 mod reference_court;
 mod restored_record_court;
 mod revert_court;
+mod review_court;
 mod schema;
 mod set_policy_court;
 
@@ -188,15 +189,13 @@ impl Stockroom {
     }
 
     fn merge(&self, into: Branch, from: Branch) -> Result<MergeOutcome, BranchDenial> {
-        let session = self.session();
-        let branches = session.branches();
-        let revision = |of| {
-            branches
-                .observe(of)
-                .expect("the head is observed")
-                .revision()
-        };
-        branches.merge(into, revision(into), from, revision(from))
+        match self.preview(into, from)? {
+            PreviewOutcome::AlreadyCurrent => Ok(MergeOutcome::AlreadyCurrent),
+            PreviewOutcome::Preview(preview) => {
+                let review = preview.review().expect("a whole preview");
+                self.session().branches().merge(into, from, review)
+            }
+        }
     }
 
     /// Merge what must have no conflict.

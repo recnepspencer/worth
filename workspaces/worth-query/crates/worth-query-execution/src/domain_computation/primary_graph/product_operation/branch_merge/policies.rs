@@ -167,6 +167,7 @@ impl<Schema> WorthQueryMergePolicies<Schema> {
                 .is_some()
             {
                 return Err(Denial::PolicyDeclaredTwice {
+                    entity: Some(entity.to_owned()),
                     name: field.to_owned(),
                 });
             }
@@ -180,6 +181,7 @@ impl<Schema> WorthQueryMergePolicies<Schema> {
                 .kind;
             if installed.sets.insert(kind, *discipline).is_some() {
                 return Err(Denial::PolicyDeclaredTwice {
+                    entity: None,
                     name: (*relation).to_owned(),
                 });
             }

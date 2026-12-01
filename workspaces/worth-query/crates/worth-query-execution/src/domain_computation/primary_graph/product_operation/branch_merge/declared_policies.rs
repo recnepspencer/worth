@@ -21,6 +21,7 @@ impl<Schema: ApplicationSchema> WorthQueryMergePolicies<Schema> {
             let column = declared.column;
             if !columns.insert((column.entity(), column.aspect(), column.field())) {
                 return Err(Denial::PolicyDeclaredTwice {
+                    entity: Some(column.entity().to_owned()),
                     name: column.field().to_owned(),
                 });
             }
@@ -35,6 +36,7 @@ impl<Schema: ApplicationSchema> WorthQueryMergePolicies<Schema> {
             }
             if !sets.insert(*name) {
                 return Err(Denial::PolicyDeclaredTwice {
+                    entity: None,
                     name: (*name).to_owned(),
                 });
             }

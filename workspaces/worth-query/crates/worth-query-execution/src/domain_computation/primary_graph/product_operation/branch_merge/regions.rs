@@ -152,7 +152,6 @@ impl TouchedRecords {
             (Owner::Workflow, TouchedRecord::Relation(id, _)) => {
                 self.workflow_relations.insert(id);
             }
-            (Owner::DerivedOutput, _) => return Err(Denial::DerivedOutputMergeNotYetAdmitted),
             // The merge's own commit recomputes the one. The other is the branch's
             // that holds it, and no other's.
             (Owner::RecomputedIndex | Owner::BranchCustody, _) => {}

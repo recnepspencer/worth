@@ -22,6 +22,16 @@ verus_items! {
     }
 }
 
+impl std::fmt::Display for SignedDelta {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let sign = match self.sign {
+            Sign::Positive => "+",
+            Sign::Negative => "-",
+        };
+        write!(formatter, "{sign}{}", self.magnitude)
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
     impl SignedDelta {

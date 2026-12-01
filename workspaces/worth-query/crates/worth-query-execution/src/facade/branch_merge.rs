@@ -1,15 +1,20 @@
 //! What a program declares about merging, and what a diff or merge answers.
 pub use crate::domain_computation::primary_graph::product_operation::branch_merge::{
-    ComparatorVerdict, ConcurrentRule, CustomPolicyLaws, Sign, SignedDelta,
+    ComparatorVerdict, ConcurrentRule, CustomPolicyLaws, InvalidMergeReview, Sign, SignedDelta,
     WorthQueryAppliedPolicy, WorthQueryBranchMergeDenial, WorthQueryComparedValues,
     WorthQueryConflictKind, WorthQueryConflictSubject, WorthQueryConflictValues,
     WorthQueryCounterTerm, WorthQueryCounterTerms, WorthQueryCustomPolicyIdentity,
-    WorthQueryDiffCursor, WorthQueryDiffPage, WorthQueryDisclosureScope, WorthQueryMemberDecision,
-    WorthQueryMergeComparator, WorthQueryMergeConflict, WorthQueryMergeDecision,
-    WorthQueryMergeOutcome, WorthQueryMergePolicies, WorthQueryMergePreview,
-    WorthQueryMergedColumn, WorthQueryMergedEntity, WorthQueryPatchOutcome, WorthQueryPatchParent,
-    WorthQueryPatchUse, WorthQueryPatchedCommit, WorthQueryPreviewOutcome, WorthQueryRecordChange,
-    WorthQueryRecordValues, WorthQuerySemanticChange, WorthQuerySemanticDiff,
-    WorthQuerySetDiscipline, WorthQueryViolatedRule,
+    WorthQueryDiffCursor, WorthQueryDiffPage, WorthQueryDisclosureScope,
+    WorthQueryEvidenceConflict, WorthQueryMemberDecision, WorthQueryMergeComparator,
+    WorthQueryMergeConflict, WorthQueryMergeDecision, WorthQueryMergeOutcome,
+    WorthQueryMergePolicies, WorthQueryMergePreview, WorthQueryMergeReview,
+    WorthQueryMergeReviewMismatch, WorthQueryMergedColumn, WorthQueryMergedEntity,
+    WorthQueryPatchOutcome, WorthQueryPatchParent, WorthQueryPatchUse, WorthQueryPatchedCommit,
+    WorthQueryPreviewOutcome, WorthQueryRecordChange, WorthQueryRecordValues,
+    WorthQuerySemanticChange, WorthQuerySemanticDiff, WorthQuerySetDiscipline,
+    WorthQueryViolatedRule,
 };
-pub use crate::domain_computation::primary_graph::workflow::merge::WorkflowHistoryChange;
+pub use crate::domain_computation::primary_graph::workflow::merge::{
+    WorkflowDivergence, WorkflowEvidenceCause, WorkflowHistoryChange, WorkflowMergeSide,
+};
+pub use worth_foundational::facade::AspectValue;

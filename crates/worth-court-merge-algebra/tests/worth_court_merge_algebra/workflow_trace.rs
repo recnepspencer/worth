@@ -1,4 +1,4 @@
-//! Every verdict on a workflow instance and on every small piece of its evidence, as
+//! Every verdict on a workflow instance and on every standing of its evidence, as
 //! a conformance trace for the proved Lean model (`WorkflowMerge`).
 //!
 //! With `WORTH_SEMANTIC_GIT_TRACE_DIR=<dir>` the lines are written to
@@ -10,9 +10,6 @@ use std::fmt::Write as _;
 use worth_merge_algebra::workflow::{
     decide_workflow, evidence_stale, EvidenceSides, WorkflowSides, WorkflowVerdict,
 };
-
-/// Revisions enough for all four to differ.
-const REVISIONS: u64 = 4;
 
 fn sides(bits: u8) -> WorkflowSides {
     let bit = |at: u8| bits >> at & 1 == 1;
@@ -34,18 +31,18 @@ const fn name(verdict: WorkflowVerdict) -> &'static str {
     }
 }
 
-fn every_evidence() -> impl Iterator<Item = EvidenceSides> {
-    (0..REVISIONS.pow(4) * 4).map(|index| {
-        let digit = |at: u32| index / REVISIONS.pow(at) % REVISIONS;
-        EvidenceSides {
-            stamp: digit(0),
-            holder: digit(1),
-            other: digit(2),
-            base: digit(3),
-            carried: digit(4) & 1 == 1,
-            approved: digit(4) & 2 == 2,
-        }
-    })
+fn evidence(bits: u8) -> EvidenceSides {
+    let bit = |at: u8| bits >> at & 1 == 1;
+    EvidenceSides {
+        holder_stands: bit(0),
+        other_stands: bit(1),
+        other_changed: bit(2),
+        holder_rewrites: bit(3),
+        other_rewrites: bit(4),
+        joined: bit(5),
+        carried: bit(6),
+        approved: bit(7),
+    }
 }
 
 #[test]
@@ -62,21 +59,29 @@ fn every_workflow_verdict_is_traced_for_the_lean_model() {
         )
         .unwrap();
     }
-    for of in every_evidence() {
+    for bits in 0..=u8::MAX {
+        let of = evidence(bits);
         let stale = evidence_stale(of);
-        standing.insert((of.holder == of.stamp, of.carried, of.approved, stale));
+        standing.insert((of.holder_stands, of.carried, of.approved, stale));
         writeln!(
             trace,
-            "{{\"revisions\":[{},{},{},{}],\"carried\":{},\"approved\":{},\"stale\":{stale}}}",
-            of.stamp, of.holder, of.other, of.base, of.carried, of.approved
+            "{{\"evidence\":[{},{},{},{},{},{},{},{}],\"stale\":{stale}}}",
+            of.holder_stands,
+            of.other_stands,
+            of.other_changed,
+            of.holder_rewrites,
+            of.other_rewrites,
+            of.joined,
+            of.carried,
+            of.approved
         )
         .unwrap();
     }
     let expected = ["carry", "diverged", "evidence_stale", "keep"];
     assert_eq!(verdicts, BTreeSet::from(expected));
     // Evidence that fell and is carried with its approval is stale whatever else
-    // holds, and what is not carried never is. Every other case goes both ways.
-    assert_eq!(standing.len(), 16 - 3);
+    // holds. Every other case goes both ways.
+    assert_eq!(standing.len(), 16 - 1);
     if let Some(dir) = std::env::var_os("WORTH_SEMANTIC_GIT_TRACE_DIR") {
         let path = std::path::Path::new(&dir).join("workflows.ndjson");
         std::fs::write(path, trace).unwrap();

@@ -1,4 +1,5 @@
 //! Why a merge was refused before it decided anything.
+use super::conflict::WorthQueryMergedEntity;
 use super::policies::WorthQueryCustomPolicyIdentity;
 use crate::domain_computation::primary_graph::home_branch_catalog::WorthQueryBranchCatalogDenial;
 use crate::domain_computation::primary_graph::workflow::merge::WorkflowMergeDenial;
@@ -24,9 +25,23 @@ pub enum WorthQueryBranchMergeDenial {
     },
     /// The source holds a workflow instance whose operation is still with its
     /// owner. It settles on the source, and the instance can be merged after.
-    WorkflowOperationUnsettled,
+    WorkflowOperationUnsettled {
+        workflow: String,
+        subject: Option<WorthQueryMergedEntity>,
+    },
+    /// The source holds a workflow instance with an approval whose operation has not
+    /// run. An approval opens its operation only where it was given, so the
+    /// operation is run there, or the instance is cancelled, before it is merged.
+    WorkflowApprovalUnperformed {
+        workflow: String,
+        subject: Option<WorthQueryMergedEntity>,
+    },
     /// The change would take back what a workflow recorded, which is immutable.
-    WorkflowHistoryCannotRewind,
+    WorkflowHistoryCannotRewind {
+        workflow: String,
+        /// Absent where the change is of the workflow's definitions.
+        subject: Option<WorthQueryMergedEntity>,
+    },
     /// The two branches run different programs.
     ProgramMismatch,
     /// A policy names a column the installed schema does not have.
@@ -42,6 +57,8 @@ pub enum WorthQueryBranchMergeDenial {
         field: String,
     },
     PolicyDeclaredTwice {
+        /// The record that has the column. Absent of a relation.
+        entity: Option<String>,
         name: String,
     },
     /// A comparator declared symmetric answered differently with the sides
@@ -147,8 +164,6 @@ impl From<WorkflowMergeDenial> for WorthQueryBranchMergeDenial {
         match cause {
             WorkflowMergeDenial::HistoryUnavailable => Self::HistoryUnavailable,
             WorkflowMergeDenial::RecordUnreadable => Self::RecordUnreadable,
-            WorkflowMergeDenial::OperationUnsettled { .. } => Self::WorkflowOperationUnsettled,
-            WorkflowMergeDenial::HistoryCannotRewind => Self::WorkflowHistoryCannotRewind,
         }
     }
 }
@@ -192,8 +207,7 @@ worth_query_admission::query_denial_report!(
         Self::NamingMergeNotYetAdmitted
         | Self::DerivedOutputMergeNotYetAdmitted
         | Self::ProgramMismatch
-        | Self::RecordKindUnowned { .. }
-        | Self::WorkflowHistoryCannotRewind
+        | Self::WorkflowHistoryCannotRewind { .. }
         | Self::SetRemovalForbidden { .. }
         | Self::RevertDisallowedByPolicy { .. }
         | Self::EmptyPatch
@@ -216,7 +230,9 @@ worth_query_admission::query_denial_report!(
         Self::PatchNotApplied => (NotFound),
         Self::AlreadyCompensated | Self::PartlyCompensated => (Conflict),
         Self::DisclosureInsufficient => (Authorization),
-        Self::WorkflowOperationUnsettled => (Conflict),
+        Self::WorkflowOperationUnsettled { .. } | Self::WorkflowApprovalUnperformed { .. } => (Conflict),
+        // The layout lowers every kind it is asked of, so this is the platform's fault.
+        Self::RecordKindUnowned { .. } => (Defect),
         Self::Moved => (Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
         Self::Protected(cause) => (from cause),
         Self::Read(_) | Self::RecordUnreadable => (Unavailable),

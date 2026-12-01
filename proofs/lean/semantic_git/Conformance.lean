@@ -512,13 +512,15 @@ def checkWorkflow (line : String) : Except String String := do
     let model := verdictName (decideWorkflow sides)
     if verdict ≠ model then throw s!"{line}: model {model}"
     return s!"{verdict} {repr sides}"
-  let [stamp, holder, other, base] ← ids j "revisions" | throw "four revisions"
-  let carried ← (← j.getObjVal? "carried").getBool?
-  let approved ← (← j.getObjVal? "approved").getBool?
+  let [holderStands, otherStands, otherChanged, holderRewrites, otherRewrites, joined, carried,
+      approved] ← (← (← j.getObjVal? "evidence").getArr?).toList.mapM Json.getBool?
+    | throw "eight standings"
+  let evidence : Evidence := ⟨holderStands, otherStands, otherChanged, holderRewrites,
+    otherRewrites, joined, carried, approved⟩
   let stale ← (← j.getObjVal? "stale").getBool?
-  let model := evidenceStale ⟨stamp, holder, other, base, carried, approved⟩
+  let model := evidenceStale evidence
   if stale ≠ model then throw s!"{line}: model {model}"
-  return s!"stale {stale} {carried} {approved} {decide (holder = stamp)}"
+  return s!"stale {repr evidence}"
 
 def checkWorkflows (path : String) : IO (Except String Nat) := do
   let lines := (← IO.FS.lines path).toList.filter (· ≠ "")
@@ -529,7 +531,7 @@ def checkWorkflows (path : String) : IO (Except String Nat) := do
     | .error why => return .error why
   let distinct := answers.eraseDups
   let instances := distinct.filter (!·.startsWith "stale ")
-  if instances.length ≠ 32 || distinct.length ≠ 32 + 13 then
+  if instances.length ≠ 32 || distinct.length ≠ 32 + 256 then
     return .error "workflow trace omits an instance or a standing of evidence"
   match ["keep", "carry", "diverged", "evidence_stale"].find? fun verdict =>
       !instances.any (·.startsWith verdict) with

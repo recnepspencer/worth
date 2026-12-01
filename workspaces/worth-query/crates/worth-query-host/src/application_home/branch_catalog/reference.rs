@@ -4,7 +4,7 @@ use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_query_execution::facade::{
     application_home_integration::{
         disclose_head, disclose_tagged, home_product_branch, observe_ancestor,
-        observe_branch_commit, resolve_history_reference,
+        observe_branch_commit, resolve_history_reference, WorthQueryBranchCatalogDenial,
     },
     product::WorthQueryProductBranch,
 };
@@ -20,6 +20,8 @@ use crate::program::InstallableProgram;
 /// What to resolve.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RefSpec {
+    /// A branch's head, by the branch itself. The serving branch has no name.
+    Head(WorthQueryProductBranch),
     Branch(BranchName),
     Tag(TagName),
     /// A commit disclosed from the session's branch.
@@ -70,6 +72,10 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     ) -> Result<ProductBranchObservation, BranchDenial> {
         let (graph, execution) = (self.graph, self.execution);
         match spec {
+            RefSpec::Head(branch) => {
+                self.refuse_fork_branch(*branch)?;
+                self.observe(*branch)
+            }
             RefSpec::Branch(name) => {
                 let occurrence = self
                     .installed(name.as_str())?
@@ -100,13 +106,13 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         match (one, other) {
             (
                 RefSpec::Commit(commit),
-                RefSpec::Branch(_) | RefSpec::Tag(_) | RefSpec::History(_),
+                RefSpec::Head(_) | RefSpec::Branch(_) | RefSpec::Tag(_) | RefSpec::History(_),
             ) => {
                 let other = self.observe_ref(other)?;
                 Ok((self.observe_beside(&other, commit)?, other))
             }
             (
-                RefSpec::Branch(_) | RefSpec::Tag(_) | RefSpec::History(_),
+                RefSpec::Head(_) | RefSpec::Branch(_) | RefSpec::Tag(_) | RefSpec::History(_),
                 RefSpec::Commit(commit),
             ) => {
                 let one = self.observe_ref(one)?;
@@ -124,7 +130,10 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     ) -> Result<ProductBranchObservation, BranchDenial> {
         match observe_ancestor(self.graph, self.execution, head, commit) {
             Ok(observed) => Ok(observed),
-            Err(_) => self.observe_ref(&RefSpec::Commit(*commit)),
+            Err(WorthQueryBranchCatalogDenial::NotAnAncestor) => {
+                self.observe_ref(&RefSpec::Commit(*commit))
+            }
+            Err(cause) => Err(cause.into()),
         }
     }
 }
@@ -137,7 +146,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         spec: &RefSpec,
     ) -> Result<ProductBranchObservation, BranchDenial> {
         match spec {
-            RefSpec::Branch(_) | RefSpec::Tag(_) => {
+            RefSpec::Head(_) | RefSpec::Branch(_) | RefSpec::Tag(_) => {
                 let observed = self.observe_ref(spec)?;
                 self.refuse_fork_branch(home_product_branch(observed.lifecycle_incarnation()))?;
                 Ok(observed)
@@ -154,7 +163,9 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         let observed = self.observe_ref(spec)?;
         self.refuse_fork_branch(home_product_branch(observed.lifecycle_incarnation()))?;
         match spec {
-            RefSpec::Branch(_) | RefSpec::History(_) | RefSpec::Commit(_) => Ok(observed),
+            RefSpec::Head(_) | RefSpec::Branch(_) | RefSpec::History(_) | RefSpec::Commit(_) => {
+                Ok(observed)
+            }
             RefSpec::Tag(_) => {
                 let (graph, execution) = (self.graph, self.execution);
                 let tag = home_product_branch(observed.lifecycle_incarnation());

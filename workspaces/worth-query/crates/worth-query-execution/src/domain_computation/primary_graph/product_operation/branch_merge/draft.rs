@@ -23,6 +23,7 @@ use super::records::{CommitRecords, HistoricalRecords};
 use super::regions::{CommitTouches, MergeRegions, TouchReader, TouchedRecords};
 use super::relation_draft::draft_relations;
 use super::removals::SideHistory;
+use super::review::WorthQueryMergeReview;
 use super::workflows::draft_workflows;
 use super::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
@@ -59,6 +60,8 @@ pub(super) struct DraftBasis<'a> {
     pub(super) layout: &'a WorthQueryPrimaryGraphLayout,
     pub(super) policies: &'a InstalledMergePolicies,
     pub(super) shown: &'a Projection,
+    /// What a caller shown the whole merge may merge by.
+    pub(super) review: Option<WorthQueryMergeReview>,
     pub(super) regions: &'a MergeRegions,
     pub(super) target: &'a ProductBranchObservation,
     /// The merged head, or the commit the patch is of.

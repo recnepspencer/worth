@@ -1,8 +1,7 @@
 //! What a diff and a preview say of why a merge makes of a record what it does.
-use worth_foundational::facade::AspectValue;
 use worth_query_host::facade::branches::{
-    AppliedPolicy, ConflictKind, ConflictValues, MergeDecision, RecordChange, SemanticChange,
-    SignedDelta,
+    AppliedPolicy, AspectValue, ConflictKind, ConflictValues, MergeDecision, RecordChange,
+    SemanticChange, SignedDelta,
 };
 
 use super::*;
@@ -43,6 +42,8 @@ fn a_counter_says_what_it_adds_up_from() {
         let decision = decision(&preview, "OnHand");
         assert_eq!(decision.policy(), AppliedPolicy::MonotonicCounter);
         assert_eq!(decision.bases(), [Some(AspectValue::Int64(100))]);
+        assert_eq!(decision.base(), Some(&AspectValue::Int64(100)));
+        assert_eq!(decision.policy().to_string(), "counter");
         assert_eq!(decision.target(), Some(&AspectValue::Int64(80)));
         assert_eq!(decision.source(), Some(&AspectValue::Int64(112)));
         let counter = decision.counter().expect("a counter's terms");
@@ -54,6 +55,7 @@ fn a_counter_says_what_it_adds_up_from() {
             terms.iter().map(weight).collect::<Vec<_>>()
         };
         assert_eq!(weights(&counter.target), [SignedDelta::from_i64(-20)]);
+        assert_eq!(counter.target[0].weight.to_string(), "-20");
         let mut source = weights(&counter.source);
         source.sort_by_key(|weight| weight.magnitude);
         assert_eq!(source, [5, 7].map(SignedDelta::from_i64));
@@ -100,11 +102,22 @@ fn a_conflict_says_what_it_is_between() {
                     assert_eq!(text(decision.target()), Some("long bolt"));
                     assert_eq!(text(decision.source()), Some("hex bolt"));
                 }
-                (ConflictKind::ModifyDelete, Some(ConflictValues::Record { target, source })) => {
+                (
+                    ConflictKind::ModifyDelete,
+                    Some(ConflictValues::Record {
+                        bases,
+                        target,
+                        source,
+                    }),
+                ) => {
                     let held = target.as_ref().expect("the target still holds it");
-                    let title = held.iter().find(|(column, _)| column.field() == "Title");
-                    assert_eq!(text(title.map(|(_, value)| value)), Some("wing nut"));
+                    assert_eq!(text(held.field("Title")), Some("wing nut"));
+                    let [Some(before)] = bases.as_slice() else {
+                        panic!("the base held it: {bases:?}");
+                    };
+                    assert_eq!(text(before.field("Title")), Some("nut"));
                     assert!(source.is_none());
+                    assert_eq!(conflict.kind().code(), "modify_delete");
                 }
                 other => panic!("an unexpected conflict: {other:?}"),
             }
@@ -125,11 +138,9 @@ fn a_created_record_says_every_value_it_is_created_with() {
         let session = room.session();
         let branches = session.branches();
         let preview = previewed(&room, main, side);
-        let refs = ["main", "side"].map(|name| match name {
-            "side" => RefSpec::Branch(named("side")),
-            _ => RefSpec::History(branches.disclose_head(main).unwrap()),
-        });
-        let diff = branches.diff(&refs[0], &refs[1]).expect("a diff");
+        let diff = branches
+            .diff(&RefSpec::Head(main), &RefSpec::Head(side))
+            .expect("a diff");
         for changes in [preview.changes(), diff.changes()] {
             let created = changes.iter().find_map(|change| match change {
                 SemanticChange::Entity {
@@ -140,12 +151,9 @@ fn a_created_record_says_every_value_it_is_created_with() {
                 _ => None,
             });
             let created = created.expect("the record is created");
-            let held = |field: &str| {
-                let found = created.iter().find(|(column, _)| column.field() == field);
-                found.map(|(_, value)| value.clone())
-            };
-            assert_eq!(text(held("Title").as_ref()), Some("washer"));
-            assert_eq!(held("OnHand"), Some(AspectValue::Int64(40)));
+            assert_eq!(text(created.field("Title")), Some("washer"));
+            assert_eq!(created.field("OnHand"), Some(&AspectValue::Int64(40)));
+            assert_eq!(created.field("Nothing"), None);
         }
     });
 }

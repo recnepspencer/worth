@@ -67,7 +67,7 @@ fn an_add_and_a_remove_that_did_not_see_each_other_conflict() {
             };
             assert_eq!(
                 (kind.as_str(), from.kind(), to.kind()),
-                ("Labelled", "Item", "Label")
+                ("Labelled", Some("Item"), Some("Label"))
             );
         }
     });

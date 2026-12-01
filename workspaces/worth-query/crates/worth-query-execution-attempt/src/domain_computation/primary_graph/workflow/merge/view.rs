@@ -13,12 +13,16 @@ use worth_relational::facade::runtime::{
     RelationalRuntime, VisibilityProjectionView,
 };
 use worth_relational::facade::storage::RecordLifecycleState;
+use worth_relational::facade::transactions::canonical_aspect_value_bytes;
 
 use super::WorkflowMergeDenial as Denial;
 use crate::domain_computation::primary_graph::application_attempt::observation::WorthQueryApplicationFieldObservation;
 
-/// Every field of one record.
-pub type WorkflowFields = BTreeMap<(AspectKey, FieldKey), AspectValue>;
+/// Every value of one record. An aspect of one value has no field.
+pub type WorkflowFields = BTreeMap<(AspectKey, Option<FieldKey>), AspectValue>;
+
+/// Everything one aspect holds: its one value, or each of its fields'.
+pub(super) type WorkflowAspect = Vec<(Option<FieldKey>, Vec<u8>)>;
 
 /// A relation at one end, and the record at its other.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -56,6 +60,33 @@ impl<'a> WorkflowView<'a> {
         self.view
             .read_exact_entity_state(self.execution, id, |metadata, state| {
                 (metadata.entity_id == id).then(|| (metadata.kind_id, fields(state)))
+            })
+            .map(Option::flatten)
+            .map_err(|_| Denial::RecordUnreadable)
+    }
+
+    /// What the record holds of an aspect. Absent where it has none, whatever
+    /// revision it once had one at.
+    pub(super) fn aspect(
+        &self,
+        id: EntityId,
+        aspect: &AspectKey,
+    ) -> Result<Option<WorkflowAspect>, Denial> {
+        self.view
+            .read_exact_entity_state(self.execution, id, |metadata, state| {
+                let held = (metadata.entity_id == id).then_some(state).flatten()?;
+                let mut entries = held.aspects().entries();
+                let (_, value) = entries.find(|(of, _)| *of == aspect)?;
+                let image = canonical_aspect_value_bytes;
+                Some(match value.view() {
+                    ContractValidatedAspectValueView::Scalar(value) => vec![(None, image(value))],
+                    ContractValidatedAspectValueView::Struct(held) => {
+                        let named = |(field, value): (&FieldKey, &AspectValue)| {
+                            (Some(field.clone()), image(value))
+                        };
+                        held.fields().map(named).collect()
+                    }
+                })
             })
             .map(Option::flatten)
             .map_err(|_| Denial::RecordUnreadable)
@@ -189,11 +220,16 @@ fn fields(state: Option<&AuthoritativeRecordAspectState>) -> WorkflowFields {
         .into_iter()
         .flat_map(|state| state.aspects().entries())
     {
-        if let ContractValidatedAspectValueView::Struct(held) = value.view() {
-            let named = |(field, value): (&FieldKey, &AspectValue)| {
-                ((aspect.clone(), field.clone()), value.clone())
-            };
-            fields.extend(held.fields().map(named));
+        match value.view() {
+            ContractValidatedAspectValueView::Scalar(value) => {
+                fields.insert((aspect.clone(), None), value.clone());
+            }
+            ContractValidatedAspectValueView::Struct(held) => {
+                let named = |(field, value): (&FieldKey, &AspectValue)| {
+                    ((aspect.clone(), Some(field.clone())), value.clone())
+                };
+                fields.extend(held.fields().map(named));
+            }
         }
     }
     fields

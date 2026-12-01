@@ -1,5 +1,5 @@
 //! One instance: what it is about, whether it runs, and its history.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::runtime::RelationalAdjacencyDirection as Direction;
@@ -35,6 +35,20 @@ pub(super) struct WorkflowTransitionFacts {
     pub(super) approval: Option<EntityId>,
 }
 
+/// The last run of each node.
+pub(super) fn latest_of_each_node(
+    transitions: &[WorkflowTransitionFacts],
+) -> BTreeMap<EntityId, &WorkflowTransitionFacts> {
+    let mut latest: BTreeMap<EntityId, &WorkflowTransitionFacts> = BTreeMap::new();
+    for transition in transitions {
+        let held = latest.entry(transition.node).or_insert(transition);
+        if transition.occurrence > held.occurrence {
+            *held = transition;
+        }
+    }
+    latest
+}
+
 /// Reads instances of one layout at one commit.
 #[derive(Clone, Copy)]
 pub struct WorkflowInstances<'v, 'a> {
@@ -54,7 +68,8 @@ impl WorkflowInstances<'_, '_> {
         // Where an instance runs is no part of what it did.
         let home = &layout.instance.branch_occurrence;
         fields.retain(|(aspect, field), _| {
-            aspect != home.aspect().aspect_key() || [field.clone()] != *home.field_path().fields()
+            let named = field.as_slice();
+            aspect != home.aspect().aspect_key() || named != home.field_path().fields()
         });
         let read = |kind, direction| self.view.edges(id, kind, direction);
         Ok(Some(WorkflowInstanceHistory {
@@ -157,6 +172,45 @@ impl WorkflowInstances<'_, '_> {
             })
         };
         edges.iter().map(read).collect()
+    }
+
+    /// Whether an approval waits for its operation: it approves, and the operation
+    /// has not run since it was decided.
+    pub(super) fn outstanding(
+        &self,
+        approval: EntityId,
+        decided: &WorkflowTransitionFacts,
+        transitions: &[WorkflowTransitionFacts],
+    ) -> Result<bool, Denial> {
+        let fields = &self.layout.approval;
+        if self.view.text(approval, &fields.decision)?.as_deref() != Some("approve") {
+            return Ok(false);
+        }
+        let target = self.view.text(approval, &fields.target_operation)?;
+        for later in transitions {
+            if later.receipted
+                && later.occurrence > decided.occurrence
+                && self.view.text(later.node, &self.layout.node.member)? == target
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether some approval of the instance waits for its operation.
+    ///
+    /// Complexity: O(the instance's transitions).
+    pub(super) fn approval_unperformed(&self, id: EntityId) -> Result<bool, Denial> {
+        let transitions = self.transitions(id)?;
+        for decided in latest_of_each_node(&transitions).values() {
+            if let Some(approval) = decided.approval
+                && self.outstanding(approval, decided, &transitions)?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Whether an operation of the instance is out with its owner.

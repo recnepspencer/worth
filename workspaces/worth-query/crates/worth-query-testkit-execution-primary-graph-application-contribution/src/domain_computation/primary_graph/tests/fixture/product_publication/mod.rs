@@ -19,6 +19,21 @@ pub fn publish_relational_mutation_on_application<
     application: &worth_query_execution::facade::domain_computation::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     batch: WorkerIntentBatch,
 ) {
+    drop(publish_relational_mutation_for_basis(
+        request_execution,
+        application,
+        batch,
+    ));
+}
+
+/// Publish a mutation, and answer the commit it made.
+pub fn publish_relational_mutation_for_basis<
+    Schema: worth_query_installation::facade::ApplicationSchema,
+>(
+    request_execution: &worth_execution::ExecutionRequest<'_, '_>,
+    application: &worth_query_execution::facade::domain_computation::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    batch: WorkerIntentBatch,
+) -> worth_relational::facade::branch::AdmittedRelationalBranchBasis {
     let request = worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope::new(
         None,
         worth_query_admission::facade::authenticated_principal::WorthQueryCancellationSource::new().token(),
@@ -47,6 +62,7 @@ pub fn publish_relational_mutation_on_application<
             .verify_index_basis_for_commit(request_execution, head)
             .expect("native preparation carried this publication's index selections");
     });
+    published_basis
 }
 
 pub fn prepare_relational_mutation_on_application<

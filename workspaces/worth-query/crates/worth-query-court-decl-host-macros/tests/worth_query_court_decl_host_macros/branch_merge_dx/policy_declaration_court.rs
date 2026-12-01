@@ -1,7 +1,8 @@
 //! A Home is not opened with a merge policy its schema cannot hold.
 use worth_query_decl::facade::application_program::*;
 use worth_query_host::facade::branches::{MergeDenial, MergePolicies};
-use worth_query_host::facade::{WorthQueryDirectoryOpenDenial, WorthQueryHomeConfig};
+use worth_query_host::facade::program_transition::WorthQueryProgramTransitionOpenConfig;
+use worth_query_host::facade::{WorthQueryApplicationHome, WorthQueryDirectoryOpenDenial};
 use worth_query_host::{Home, InstallableProgram};
 
 use super::program::{config, StockProgram};
@@ -77,10 +78,41 @@ fn a_counter_of_text_opens_no_home() {
 fn a_column_declared_twice_opens_no_home() {
     let (denial, exists) = refused!(DeclaresTwice);
     assert!(
-        matches!(&denial, MergeDenial::PolicyDeclaredTwice { name } if name == "OnHand"),
+        matches!(&denial, MergeDenial::PolicyDeclaredTwice { entity: Some(entity), name }
+            if entity == "Item" && name == "OnHand"),
         "{denial:?}"
     );
     assert!(!exists, "nothing of the Home is created");
+}
+
+/// A Home that is not a program's opens by the same configuration.
+#[test]
+fn a_raw_home_checks_the_policies_it_is_asked_to() {
+    let clock = WorthQueryAdmissionClock::system();
+    let path = home_path("policy-raw");
+    let checked = config::<CountsText>(&clock, 0).checking_merge_policies();
+    let refused =
+        WorthQueryApplicationHome::<StockSchema, CountsText>::open_directory(&path, checked);
+    assert!(matches!(
+        refused,
+        Err(WorthQueryDirectoryOpenDenial::MergePolicies(
+            MergeDenial::CounterColumnNotInteger { .. }
+        ))
+    ));
+    assert!(!path.exists(), "nothing of the Home is created");
+}
+
+#[test]
+fn a_transition_checks_the_policies_of_the_program_it_opens() {
+    let bounded = WorthQueryProgramTransitionOpenConfig::default_bounded;
+    assert!(bounded().check_merge_policies().is_ok());
+    let held = bounded().checking_merge_policies::<Declares>();
+    assert!(held.check_merge_policies().is_ok());
+    let refused = bounded().checking_merge_policies::<DeclaresTwice>();
+    assert!(matches!(
+        refused.check_merge_policies(),
+        Err(MergeDenial::PolicyDeclaredTwice { .. })
+    ));
 }
 
 #[test]

@@ -1,9 +1,22 @@
 //! Who may merge, and that a merge is authorized when it is decided.
-use worth_query_host::facade::branches::{BranchAbility, BranchDenial, MergeOutcome, RefSpec};
+use worth_query_host::facade::branches::{
+    BranchAbility, BranchDenial, MergeOutcome, MergeReview, PreviewOutcome, RefSpec,
+};
+use worth_query_host::facade::product::WorthQueryProductBranch as Branch;
 
 use super::branch_catalog_court::{approved, cut, named};
 use super::forked_home::{on_each_medium, ForkedHome};
 use super::*;
+
+/// A merge of `draft` into the serving branch, as a reviewer who may only read
+/// branches reviews it.
+fn reviewed(world: &ForkedHome, draft: Branch) -> MergeReview {
+    let reviewer = world.session("hugo");
+    match reviewer.branches().preview_merge(reviewer.branch(), draft) {
+        Ok(PreviewOutcome::Preview(preview)) => *preview.review().unwrap(),
+        other => panic!("the preview decides: {other:?}"),
+    }
+}
 
 /// What `subject` is answered of merging `draft` into the serving branch, of
 /// previewing that and of a diff.
@@ -13,12 +26,11 @@ fn answers(world: &ForkedHome, subject: &str, draft: &str) -> [Result<(), Branch
     let at = admin.branches().observe(root).unwrap().revision();
     let from = RefSpec::Branch(named(draft));
     let draft = admin.branches().resolve_ref(&from).unwrap();
+    let review = reviewed(world, draft.branch());
     let session = world.session(subject);
     let branches = session.branches();
     let answers = [
-        branches
-            .merge(root, at, draft.branch(), draft.revision())
-            .map(drop),
+        branches.merge(root, draft.branch(), &review).map(drop),
         branches.preview_merge(root, draft.branch()).map(drop),
         branches.diff(&from, &from).map(drop),
     ];
@@ -46,10 +58,9 @@ fn a_merge_needs_the_merge_ability_and_the_ability_to_read_what_it_discloses() {
         }
         let hugo = world.session("hugo");
         let root = hugo.branch();
-        let at = hugo.branches().observe(root).unwrap().revision();
-        let at_draft = hugo.branches().observe(draft.branch()).unwrap().revision();
+        let review = reviewed(&world, draft.branch());
         assert!(matches!(
-            hugo.branches().merge(root, at, draft.branch(), at_draft),
+            hugo.branches().merge(root, draft.branch(), &review),
             Ok(MergeOutcome::Merged { .. })
         ));
         assert!(approved(&world.session("carol"), "D1"));

@@ -18,6 +18,7 @@ use worth_query_execution::facade::{
 };
 use worth_query_publication::facade::application_entry::WorthQueryApplicationInboundOccurrences;
 
+use crate::application_home::branch_catalog::MergeDenial;
 use crate::application_home::{
     HomeBranches, HomeStreams, WorthQueryApplicationHome, WorthQueryDirectoryOpenDenial,
     WorthQueryHomeConfig, WorthQueryHomeOpenDisposition, WorthQueryHomeRetirement,
@@ -74,24 +75,26 @@ where
         path: impl Into<PathBuf>,
         config: WorthQueryHomeConfig<'_, P::Schema, P>,
     ) -> Result<Self, WorthQueryDirectoryOpenDenial<P::Schema, P>> {
-        Self::check_merge_policies()?;
+        let config = config.checking_merge_policies();
         WorthQueryApplicationHome::open_directory(path, config).map(|home| Self { home })
     }
 
     pub fn open_memory(
         config: WorthQueryHomeConfig<'_, P::Schema, P>,
     ) -> Result<Self, WorthQueryDirectoryOpenDenial<P::Schema, P>> {
-        Self::check_merge_policies()?;
+        let config = config.checking_merge_policies();
         WorthQueryApplicationHome::open_memory(config).map(|home| Self { home })
     }
+}
 
-    /// Refuse policies the schema cannot hold before anything of a Home exists.
-    fn check_merge_policies() -> Result<(), WorthQueryDirectoryOpenDenial<P::Schema, P>> {
-        use WorthQueryDirectoryOpenDenial as Denial;
-        let schema = P::Schema::declaration().map_err(Denial::SchemaDeclaration)?;
-        P::merge_policies()
-            .check(&schema)
-            .map_err(Denial::MergePolicies)
+/// Refuses merge policies a program's schema cannot hold.
+pub(crate) type MergePolicyCheck = fn() -> Result<(), MergeDenial>;
+
+pub(crate) fn check_merge_policies<P: InstallableProgram>() -> Result<(), MergeDenial> {
+    match P::Schema::declaration() {
+        Ok(schema) => P::merge_policies().check(&schema),
+        // Opening refuses the schema itself.
+        Err(_) => Ok(()),
     }
 }
 
