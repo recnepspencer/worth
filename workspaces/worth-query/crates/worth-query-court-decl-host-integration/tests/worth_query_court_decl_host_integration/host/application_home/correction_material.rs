@@ -5,6 +5,7 @@ pub(in crate::host) mod numeric_home;
 mod original_operation;
 mod program;
 mod refused_custody;
+mod undeclared_aftermath;
 use program::*;
 use super::*;
 use worth_query_host::facade::application_entry::{WorthQueryApplicationMutationOutcome as Outcome};

@@ -1,0 +1,103 @@
+//! An operation declared with `no_aftermath()` journals no correction material:
+//! the material catalog has no entry for its original, whatever its input size,
+//! and reopen readmits the Home without inventing one. The declared-aftermath
+//! contrast (material recorded and pinned across reopen) is the compensation
+//! original court in `dispatch_custody::compensation_original`.
+use super::*;
+use worth_query_host::facade::primary_graph::{
+    QueryCorrectionMaterialDenial, WorthQueryCorrectionRetentionDenial,
+};
+
+/// Bytes of every file under the Home directory, printed for the operator.
+fn home_bytes(root: &std::path::Path) -> u64 {
+    let mut total = 0;
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(&directory).unwrap() {
+            let entry = entry.unwrap();
+            let metadata = entry.metadata().unwrap();
+            if metadata.is_dir() {
+                pending.push(entry.path());
+            } else {
+                total += metadata.len();
+            }
+        }
+    }
+    total
+}
+
+fn edit_label(
+    home: &Home,
+    label: String,
+    key: &str,
+) -> worth_query_host::facade::primary_graph::WorthQueryApplicationCommitReceipt {
+    let request = scope();
+    let runtime = home.runtime();
+    let principal = label::authentication::authenticate_external(
+        runtime.runtime().installed_schema(),
+        "alice",
+        Duration::from_secs(120),
+        &request,
+    );
+    let outcome = runtime
+        .request(&principal, &request)
+        .advanced()
+        .mutate(LabelEdit {
+            status: "open".into(),
+            label,
+        })
+        .without_source()
+        .idempotency(&key.to_owned())
+        .execute_in_program(
+            runtime,
+            worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
+        )
+        .unwrap();
+    match outcome {
+        Outcome::Committed { receipt, .. } => receipt,
+        other => panic!("ordinary label edit commits: {other:?}"),
+    }
+}
+
+/// Commits one label of `size` bytes and proves its original has no material.
+fn commit_without_material(
+    home: &Home,
+    location: &std::path::Path,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    size: usize,
+    key: &str,
+) {
+    let before = home_bytes(location);
+    let receipt = edit_label(home, "m".repeat(size), key);
+    let grown = home_bytes(location) - before;
+    println!("no-aftermath label of {size} bytes grew the Directory Home by {grown} bytes");
+    let coordinates = receipt.correction_source().coordinates();
+    assert!(
+        matches!(
+            home.runtime()
+                .expire_optional_correction_material(execution, &coordinates),
+            Err(WorthQueryCorrectionRetentionDenial::Material(
+                QueryCorrectionMaterialDenial::Unavailable
+            ))
+        ),
+        "an undeclared-aftermath original has no correction material to expire"
+    );
+}
+
+#[test]
+fn undeclared_aftermath_operation_records_no_correction_material_across_reopen() {
+    let location = fixture::location();
+    let lease = checkpoint_capture::lease(256 * 1024 * 1024);
+    let execution = worth_execution::ExecutionRequest::leased(&lease);
+    let home = open(location.clone(), execution);
+    commit_without_material(&home, &location, &execution, 4, "small-label");
+    commit_without_material(&home, &location, &execution, 64 * 1024, "large-label");
+    home.close(&execution)
+        .unwrap_or_else(|refused| panic!("ordinary close: {refused:?}"))
+        .reclaim();
+    let home = open(location.clone(), execution);
+    commit_without_material(&home, &location, &execution, 64 * 1024, "reopened-label");
+    home.close(&execution)
+        .unwrap_or_else(|refused| panic!("reopened close: {refused:?}"))
+        .reclaim();
+}
