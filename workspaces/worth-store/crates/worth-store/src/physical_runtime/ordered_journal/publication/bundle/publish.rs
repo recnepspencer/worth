@@ -57,13 +57,16 @@ impl OrderedJournalBundle<'_> {
         };
         let _writer = self.admit_writer(deadline, interruption.as_deref())?;
         let placement = self.entries[0].1.placement;
+        let mut order: Vec<usize> = (0..self.entries.len()).collect();
+        order.sort_unstable_by_key(|&idx| (self.entries[idx].0, self.entries[idx].1.position));
         let mut records = Vec::with_capacity(self.entries.len());
         let mut receipts = Vec::with_capacity(self.entries.len());
         let mut keys = Vec::with_capacity(self.entries.len());
         let mut chains: Vec<JournalChain> = Vec::new();
         let mut already = Vec::new();
         let mut selected_anchors = 0_usize;
-        for (name, publication) in &self.entries {
+        for &staging_idx in &order {
+            let (name, publication) = &self.entries[staging_idx];
             let journal = OrderedJournal::new(self.runtime, *name);
             let digest: [u8; 32] = Sha256::digest(&publication.payload).into();
             let refused = |failure| Failure::Journal {
@@ -71,18 +74,20 @@ impl OrderedJournalBundle<'_> {
                 failure,
             };
             keys.push((*name, publication.position, digest));
-            receipts.push((
-                publication.position,
-                digest,
-                publication.payload.len() as u64,
-            ));
-            if let Some(chain) = chains.iter_mut().find(|chain| chain.name == *name) {
+            if let Some(chain) = chains.last_mut().filter(|chain| chain.name == *name) {
                 // A later entry of a journal already appending in this batch.
                 let ordinal = chain.record_index as u64 + 1;
                 let (header, record) = journal
                     .frame_in_batch_successor(&chain.header, ordinal, &publication.payload)
                     .map_err(refused)?;
                 records.push(record);
+                receipts.push((
+                    staging_idx,
+                    *name,
+                    publication.position,
+                    digest,
+                    publication.payload.len() as u64,
+                ));
                 chain.header = header;
                 chain.record_index = records.len() - 1;
                 chain.next_generation = publication.position;
@@ -93,13 +98,22 @@ impl OrderedJournalBundle<'_> {
                 .map_err(refused)?;
             selected_anchors = plan.selected_anchors;
             match plan.successor {
-                JournalSuccessor::AlreadyCommitted(entry) => already.push((*name, entry)),
+                JournalSuccessor::AlreadyCommitted(entry) => {
+                    already.push((staging_idx, *name, entry))
+                }
                 JournalSuccessor::Next {
                     record,
                     expected_generation,
                     header,
                 } => {
                     records.push(record);
+                    receipts.push((
+                        staging_idx,
+                        *name,
+                        publication.position,
+                        digest,
+                        publication.payload.len() as u64,
+                    ));
                     chains.push(JournalChain {
                         name: *name,
                         expected_generation,
@@ -111,15 +125,18 @@ impl OrderedJournalBundle<'_> {
             }
         }
         if records.is_empty() {
+            already.sort_unstable_by_key(|(staging_idx, _, _)| *staging_idx);
             return Ok(OrderedJournalBundlePublished {
                 entries: already
                     .into_iter()
-                    .map(|(name, entry)| (name, OrderedJournalPublished::AlreadyCommitted(entry)))
+                    .map(|(_, name, entry)| {
+                        (name, OrderedJournalPublished::AlreadyCommitted(entry))
+                    })
                     .collect(),
                 achieved: None,
             });
         }
-        if let Some((journal, _)) = already.first() {
+        if let Some((_, journal, _)) = already.first() {
             return Err(Failure::PartiallyCommitted { journal: *journal });
         }
         let new_anchors = chains
@@ -127,7 +144,10 @@ impl OrderedJournalBundle<'_> {
             .filter(|chain| chain.expected_generation == 0)
             .count();
         if selected_anchors + new_anchors > MAXIMUM_RECORD_ANCHORS {
-            let journal = self.entries[0].0;
+            let journal = chains
+                .iter()
+                .find(|chain| chain.expected_generation == 0)
+                .map_or(self.entries[0].0, |chain| chain.name);
             return Err(Failure::Journal {
                 journal,
                 failure: OrderedJournalPublicationFailure::AnchorTableFull,
@@ -174,7 +194,7 @@ impl OrderedJournalBundle<'_> {
                 if let Some((journal, position)) = self
                     .entries
                     .iter()
-                    .find_map(|(name, _)| state.unresolved.get(name).map(|p| (*name, *p)))
+                    .find_map(|(name, _)| state.unresolved_first(*name).map(|p| (*name, p)))
                 {
                     return Err(Failure::Journal {
                         journal,
@@ -247,7 +267,7 @@ impl OrderedJournalBundle<'_> {
     fn settle(
         &self,
         outcome: PhysicalMutationOutcome,
-        receipts: &[(u64, [u8; 32], u64)],
+        receipts: &[(usize, OrderedJournalName, u64, [u8; 32], u64)],
     ) -> Result<OrderedJournalBundlePublished, Failure> {
         match outcome {
             PhysicalMutationOutcome::Completed(done) => {
@@ -256,20 +276,24 @@ impl OrderedJournalBundle<'_> {
                     self.mark_unresolved();
                     return Err(Failure::CompletedWithoutRecords);
                 }
-                let entries = self
-                    .entries
+                let mut ordered: Vec<_> = records
                     .iter()
-                    .zip(records.iter().zip(receipts))
-                    .map(|((name, _), (record, (position, digest, bytes)))| {
+                    .zip(receipts)
+                    .map(|(record, &(staging_idx, name, position, digest, bytes))| {
                         let entry = OrderedJournalEntry {
-                            position: *position,
+                            position,
                             record: PhysicalRecordId::from_persisted(*record),
-                            payload_sha256: *digest,
-                            payload_bytes: *bytes,
+                            payload_sha256: digest,
+                            payload_bytes: bytes,
                         };
-                        (*name, OrderedJournalPublished::Committed(entry))
+                        (
+                            staging_idx,
+                            (name, OrderedJournalPublished::Committed(entry)),
+                        )
                     })
                     .collect();
+                ordered.sort_unstable_by_key(|(staging_idx, _)| *staging_idx);
+                let entries = ordered.into_iter().map(|(_, item)| item).collect();
                 Ok(OrderedJournalBundlePublished {
                     entries,
                     achieved: Some(done.completed_breadth().achieved_durability()),
@@ -289,7 +313,7 @@ impl OrderedJournalBundle<'_> {
         let owner = self.runtime.ordered_journal_owner();
         let mut state = owner.lock().unwrap_or_else(|p| p.into_inner());
         for (name, publication) in &self.entries {
-            state.unresolved.insert(*name, publication.position);
+            state.mark_unresolved_position(*name, publication.position);
         }
     }
 }

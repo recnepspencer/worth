@@ -53,17 +53,22 @@ impl OrderedJournal<'_> {
             .ordered_journal_state()
             .unresolved
             .get(&self.name)
-            .copied();
+            .cloned();
         let reader = self.reader()?;
         let head = self
             .head_anchor(&reader)
             .map_or(0, RecordAnchor::generation);
         if position == 0 || position > head {
-            return Ok(if unresolved == Some(position) {
-                OrderedJournalResolution::Unresolved
-            } else {
-                OrderedJournalResolution::NotCommitted { head }
-            });
+            return Ok(
+                if unresolved
+                    .as_ref()
+                    .is_some_and(|range| range.contains(&position))
+                {
+                    OrderedJournalResolution::Unresolved
+                } else {
+                    OrderedJournalResolution::NotCommitted { head }
+                },
+            );
         }
         let entry = self.locate(&reader, position)?;
         Ok(if entry.payload_sha256 == payload_sha256 {

@@ -93,19 +93,21 @@ impl PersistedRecordAnchorAdvances {
     ) -> Option<Self> {
         advances.sort_unstable_by_key(|advance| advance.name());
         released.sort_unstable();
-        let mut records: Vec<_> = advances.iter().map(|advance| advance.record()).collect();
-        records.sort_unstable();
+        let unique_records = (0..advances.len()).all(|i| {
+            let record = advances[i].record();
+            advances[i + 1..]
+                .iter()
+                .all(|other| other.record() != record)
+                && released.binary_search(&record).is_err()
+        });
         (!advances.is_empty()
             && advances.len() <= MAXIMUM_BATCH_RECORD_ANCHOR_ADVANCES
             && candidate_root_generation != 0
             && advances
                 .windows(2)
                 .all(|pair| pair[0].name() != pair[1].name())
-            && records.windows(2).all(|pair| pair[0] != pair[1])
-            && released.windows(2).all(|pair| pair[0] != pair[1])
-            && records
-                .iter()
-                .all(|record| released.binary_search(record).is_err()))
+            && unique_records
+            && released.windows(2).all(|pair| pair[0] != pair[1]))
         .then(|| Self {
             advances: advances.into_boxed_slice(),
             candidate_root_generation,

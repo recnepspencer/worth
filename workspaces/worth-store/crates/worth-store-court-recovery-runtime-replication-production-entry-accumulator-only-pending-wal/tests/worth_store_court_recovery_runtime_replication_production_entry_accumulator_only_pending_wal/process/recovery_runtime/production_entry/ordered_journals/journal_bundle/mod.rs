@@ -263,3 +263,49 @@ fn staging_refuses_gaps_unregistered_journals_and_empty_payloads() {
         Err(OrderedJournalBundleFailure::Empty)
     ));
 }
+
+#[test]
+fn reordered_bundle_retry_returns_staging_order_without_writing() {
+    let world = PhysicalResidencyStoreWorld::initialize_for_recovery("journal-bundle-reorder")
+        .expect("journal store");
+    let serving = world.serving();
+    let placement = world.placement();
+    let first = bundle(
+        serving,
+        placement,
+        &[
+            (commits(), 1),
+            (transitions(), 1),
+            (commits(), 2),
+            (ledger(), 1),
+        ],
+    )
+    .publish_after_writer()
+    .expect("initial bundle commits");
+    let first_names: Vec<_> = first.entries().iter().map(|(n, _)| *n).collect();
+    assert_eq!(
+        first_names,
+        vec![commits(), transitions(), commits(), ledger()]
+    );
+
+    let quiet = writes(serving);
+    let retried = bundle(
+        serving,
+        placement,
+        &[
+            (ledger(), 1),
+            (commits(), 1),
+            (commits(), 2),
+            (transitions(), 1),
+        ],
+    )
+    .publish_after_writer()
+    .expect("reordered retry resolves to already committed");
+    assert_eq!(writes(serving), quiet, "reordered retry must not write");
+    assert_eq!(retried.achieved_durability(), None);
+    let retried_names: Vec<_> = retried.entries().iter().map(|(n, _)| *n).collect();
+    assert_eq!(
+        retried_names,
+        vec![ledger(), commits(), commits(), transitions()]
+    );
+}

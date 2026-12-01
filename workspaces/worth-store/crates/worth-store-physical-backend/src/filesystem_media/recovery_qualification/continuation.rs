@@ -1,9 +1,9 @@
 //! Re-qualification of the same recovery root for a further recovery pass.
 //!
 //! Recovery replays a WAL-first chain one root step per pass. A pass releases
-//! its media when it hands off, so the next pass qualifies the root again
-//! with the same admission origin and fault schedule, and must observe the
-//! same root profile binding the first pass qualified.
+//! its media when it hands off, so the next pass qualifies the already-existing
+//! root again with the same fault schedule, and must observe the same root
+//! profile binding the first pass qualified.
 
 use std::path::PathBuf;
 
@@ -17,7 +17,6 @@ use crate::recovery_media::RecoveryFilesystemQualificationError;
 pub(crate) struct RecoveryQualificationContinuation {
     root: PathBuf,
     schedule: MediaFaultSchedule,
-    origin: NamespaceAdmissionOrigin,
     binding: RootProfileBinding,
 }
 
@@ -25,7 +24,6 @@ pub(crate) struct RecoveryQualificationContinuation {
 pub(super) struct ContinuationSeed {
     pub(super) root: PathBuf,
     pub(super) schedule: MediaFaultSchedule,
-    pub(super) origin: NamespaceAdmissionOrigin,
 }
 
 impl ContinuationSeed {
@@ -33,22 +31,22 @@ impl ContinuationSeed {
         RecoveryQualificationContinuation {
             root: self.root,
             schedule: self.schedule,
-            origin: self.origin,
             binding,
         }
     }
 }
 
 impl RecoveryQualificationContinuation {
-    /// Qualifies the same root again. A root whose profile binding changed
-    /// since the first qualification is refused as `RootIdentityChanged`.
+    /// Qualifies the same existing root again without creating missing
+    /// namespace artifacts. A root whose profile binding changed since the
+    /// first qualification is refused as `RootIdentityChanged`.
     pub(crate) fn requalify(
         &self,
     ) -> Result<QualifiedRecoveryParts, RecoveryFilesystemQualificationError> {
         super::qualify_recovery_with_schedule(
             &self.root,
             self.schedule.clone(),
-            self.origin,
+            NamespaceAdmissionOrigin::Existing,
             Some(self.binding.clone()),
         )
     }

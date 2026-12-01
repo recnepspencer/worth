@@ -209,11 +209,23 @@ impl RecordAnchorTable {
     }
 
     /// Applies every advance of one root step, each against this table's
-    /// current generation of its own (unique) name. One conflict refuses all.
+    /// current generation of its own (unique) name. One conflict or duplicate
+    /// name refuses all.
     pub fn advanced_all(
         self,
         advances: &[RecordAnchorAdvance],
     ) -> Result<Self, RecordAnchorAdvanceDenial> {
+        for (i, advance) in advances.iter().enumerate() {
+            if advances[i + 1..]
+                .iter()
+                .any(|other| other.name() == advance.name())
+            {
+                return Err(RecordAnchorAdvanceDenial::GenerationConflict {
+                    expected: advance.expected_generation(),
+                    current: self.generation(advance.name()),
+                });
+            }
+        }
         advances
             .iter()
             .try_fold(self, |table, advance| table.advanced(*advance))

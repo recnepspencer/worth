@@ -178,4 +178,40 @@ fn advances_refuse_repeated_names_repeated_records_and_released_advanced_records
         [1; 32]
     )
     .is_none());
+    assert!(
+        crate::RecordAnchorTable::EMPTY
+            .advanced_all(&[advance("court.a", 0, 1, 1), advance("court.a", 1, 2, 2)])
+            .is_err(),
+        "advanced_all rejects duplicate anchor names"
+    );
+}
+
+#[test]
+fn decode_anchor_advances_charges_entry_budget() {
+    let anchored = PersistedRecordAnchorAdvances::new(
+        vec![advance("court.a", 0, 1, 1), advance("court.b", 0, 1, 2)],
+        12,
+        vec![],
+    )
+    .unwrap();
+    let encoded = projection(
+        2,
+        PersistedPhysicalRecoveryOperation::RecordAnchorsAdvanced(anchored),
+    )
+    .unwrap()
+    .encode();
+    let tight = PhysicalRecoveryProjectionDecodeLimits {
+        total_entries: 3,
+        ..limits(2)
+    };
+    assert_eq!(
+        PersistedPhysicalRecoveryProjection::decode(&encoded, tight, format()),
+        Err(PhysicalRecoveryProjectionDenial::EntryLimit),
+        "anchor advances draw from the shared entry limit"
+    );
+    let exact = PhysicalRecoveryProjectionDecodeLimits {
+        total_entries: 4,
+        ..limits(2)
+    };
+    assert!(PersistedPhysicalRecoveryProjection::decode(&encoded, exact, format()).is_ok());
 }

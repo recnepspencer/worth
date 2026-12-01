@@ -68,7 +68,6 @@ fn qualify_recovery_with_schedule(
     let seed = continuation::ContinuationSeed {
         root: root.to_path_buf(),
         schedule: schedule.clone(),
-        origin,
     };
     let counters = Arc::new(super::operation_counters::MediaCounterCells::default());
     let boundary =

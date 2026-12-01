@@ -18,27 +18,31 @@ pub(crate) fn recover(
     yieldpoint: Option<worth_store::physical_runtime::PhysicalRecoveryProcessYieldpoint>,
 ) -> PhysicalRecoveryOutcome {
     let continuation = request.authority.continuation();
+    let mut prior_effects = 0_u64;
     let mut outcome = recover_pass(request, yieldpoint.clone());
     loop {
         let deferred = match &outcome {
             PhysicalRecoveryOutcome::Recovered(handoff) => {
                 handoff.publication_expectation().deferred_root_steps()
             }
-            _ => return outcome,
+            _ => return outcome.with_prior_recovery_effects(prior_effects),
         };
         if deferred == 0 {
-            return outcome;
+            return outcome.with_prior_recovery_effects(prior_effects);
+        }
+        if let PhysicalRecoveryOutcome::Recovered(handoff) = &outcome {
+            prior_effects = prior_effects.saturating_add(handoff.core().recovery_effect_count());
         }
         drop(outcome);
         let request = match continuation.request() {
             Ok(request) => request,
-            Err(error) => return continuation_refused(Denial::Admission(error), 0),
+            Err(error) => return continuation_refused(Denial::Admission(error), prior_effects),
         };
         outcome = recover_pass(request, yieldpoint.clone());
         if let PhysicalRecoveryOutcome::Recovered(handoff) = &outcome {
             let left = handoff.publication_expectation().deferred_root_steps();
             if left >= deferred {
-                let effects = handoff.core().recovery_effect_count();
+                let effects = prior_effects.saturating_add(handoff.core().recovery_effect_count());
                 let stalled = Denial::Stalled {
                     deferred_root_steps: left,
                 };

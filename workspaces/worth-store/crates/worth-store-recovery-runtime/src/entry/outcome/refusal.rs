@@ -30,6 +30,10 @@ impl PhysicalRecoveryRefusal {
         self.recovery_effects
     }
 
+    pub(crate) fn add_prior_recovery_effects(&mut self, prior: u64) {
+        self.recovery_effects = self.recovery_effects.saturating_add(prior);
+    }
+
     pub(crate) fn with_root_protocol_denials(
         mut self,
         denials: Vec<entry::PhysicalRecoverySourceDenial>,

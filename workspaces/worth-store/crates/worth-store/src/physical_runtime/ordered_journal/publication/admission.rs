@@ -41,10 +41,12 @@ pub(super) struct AdmissionReservation {
 }
 impl Drop for AdmissionReservation {
     fn drop(&mut self) {
-        self.owner
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .admitting = false;
+        let done = {
+            let mut state = self.owner.lock().unwrap_or_else(|p| p.into_inner());
+            state.admitting = false;
+            Arc::clone(&state.admitting_done)
+        };
+        done.notify_all();
     }
 }
 impl OrderedJournal<'_> {
@@ -111,21 +113,28 @@ impl OrderedJournal<'_> {
         }
     }
     /// The active original's physical attempt publishes its own visibility; a
-    /// writer that has not bound one yet is inside its short admission.
+    /// writer holding admission notifies `admitting_done` on release.
     pub(super) fn await_active_writer(&self, deadline: std::time::Instant) {
-        let active = self
-            .runtime
-            .ordered_journal_owner()
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .active
-            .as_ref()
-            .and_then(Weak::upgrade);
-        if let Some(active) = active
+        let owner = self.runtime.ordered_journal_owner();
+        let state = owner.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(active) = state.active.as_ref().and_then(Weak::upgrade)
             && active.state().live
         {
+            drop(state);
             active.wait_until(deadline);
+            return;
         }
+        if state.admitting {
+            let now = worth_execution::MonotonicClock::system().now();
+            if let Some(remaining) = deadline.checked_duration_since(now) {
+                let done = Arc::clone(&state.admitting_done);
+                let _ = done
+                    .wait_timeout_while(state, remaining, |s| s.admitting)
+                    .unwrap_or_else(|p| p.into_inner());
+            }
+            return;
+        }
+        drop(state);
         std::thread::yield_now();
     }
     fn admit_owned(
@@ -139,11 +148,8 @@ impl OrderedJournal<'_> {
         let owner = self.runtime.ordered_journal_owner();
         {
             let mut state = owner.lock().unwrap_or_else(|p| p.into_inner());
-            if let Some(position) = state.unresolved.get(&self.name) {
-                return Err(Failure::Unresolved {
-                    position: *position,
-                }
-                .into());
+            if let Some(position) = state.unresolved_first(self.name) {
+                return Err(Failure::Unresolved { position }.into());
             }
             let active = state
                 .active

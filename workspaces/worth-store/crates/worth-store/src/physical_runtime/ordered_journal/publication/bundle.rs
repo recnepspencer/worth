@@ -63,7 +63,7 @@ impl OrderedJournalBundlePublished {
     pub fn entries(&self) -> &[(OrderedJournalName, OrderedJournalPublished)] {
         &self.entries
     }
-    /// The receipt of `journal`'s entry.
+    /// The first receipt of `journal` in staging order.
     pub fn entry(&self, journal: OrderedJournalName) -> Option<OrderedJournalPublished> {
         self.entries
             .iter()
@@ -244,7 +244,7 @@ pub const MAXIMUM_BUNDLE_ENTRIES: usize = 64;
 /// journal publication's: the sorted `(journal, position, digest)` set.
 pub(super) fn bundle_material(entries: &[(OrderedJournalName, u64, [u8; 32])]) -> [u8; 32] {
     let mut sorted = entries.to_vec();
-    sorted.sort_unstable_by_key(|(name, _, _)| *name);
+    sorted.sort_unstable_by_key(|(name, position, _)| (*name, *position));
     let mut sha = Sha256::new();
     sha.update(b"worth.store.ordered-journal.bundle.v1");
     sha.update((sorted.len() as u64).to_le_bytes());
@@ -255,4 +255,36 @@ pub(super) fn bundle_material(entries: &[(OrderedJournalName, u64, [u8; 32])]) -
         sha.update(digest);
     }
     sha.finalize().into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundle_material_is_invariant_across_staging_interleavings() {
+        let a = OrderedJournalName::new("court.a").unwrap();
+        let b = OrderedJournalName::new("court.b").unwrap();
+        let m1 = bundle_material(&[(a, 1, [1; 32]), (b, 1, [3; 32]), (a, 2, [2; 32])]);
+        let m2 = bundle_material(&[(a, 1, [1; 32]), (a, 2, [2; 32]), (b, 1, [3; 32])]);
+        let m3 = bundle_material(&[(b, 1, [3; 32]), (a, 2, [2; 32]), (a, 1, [1; 32])]);
+        assert_eq!(m1, m2);
+        assert_eq!(m1, m3);
+        let different = bundle_material(&[(a, 1, [1; 32]), (a, 2, [9; 32]), (b, 1, [3; 32])]);
+        assert_ne!(m1, different);
+    }
+
+    #[test]
+    fn unresolved_state_retains_full_multi_entry_position_range() {
+        let mut state = OrderedJournalState::default();
+        let j = OrderedJournalName::new("court.a").unwrap();
+        state.mark_unresolved_position(j, 4);
+        state.mark_unresolved_position(j, 5);
+        assert_eq!(state.unresolved_first(j), Some(4));
+        let range = state.unresolved.get(&j).expect("unresolved range");
+        assert!(range.contains(&4));
+        assert!(range.contains(&5));
+        assert!(!range.contains(&3));
+        assert!(!range.contains(&6));
+    }
 }

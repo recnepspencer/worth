@@ -69,7 +69,7 @@ impl RecoveryReportEnvelope {
                     store: Some(handoff.core().store_identity().bytes()),
                     root_generation: Some(handoff.core().root().generation()),
                     counters: RecoveryReportCounters::new(
-                        handoff.core().recovery_effect_count(),
+                        handoff.recovery_effect_count(),
                         cleanup.actions_completed,
                         cleanup.actions_deferred,
                         handoff.planning_counters().peak_recovery_bytes(),

@@ -42,7 +42,12 @@ pub(super) fn read_anchor_advances<S: PhysicalRecoveryDecodeStorage>(
     if count == 0 || count > crate::MAXIMUM_BATCH_RECORD_ANCHOR_ADVANCES {
         return Err(malformed().into());
     }
-    let mut advances = Vec::with_capacity(count);
+    let count_u64 = count as u64;
+    if count_u64 > *remaining_entries {
+        return Err(PhysicalRecoveryProjectionDenial::EntryLimit.into());
+    }
+    *remaining_entries -= count_u64;
+    let mut advances = decode_storage::reserve_vec(count, storage)?;
     for _ in 0..count {
         let name_bytes = binding.take(crate::RECORD_ANCHOR_NAME_BYTES)?;
         let end = name_bytes
