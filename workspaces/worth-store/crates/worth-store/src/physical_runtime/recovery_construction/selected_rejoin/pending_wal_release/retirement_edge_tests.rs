@@ -4,7 +4,7 @@ use worth_store_recovery_physics::{
 };
 use worth_store_wal::{LogSequenceNumber, WalLsnRange};
 
-use super::check_basis;
+use super::{check_basis, check_ordinary_run_intermediate_bases};
 use crate::physical_runtime::recovery_construction::selected_rejoin::SelectedMediaRejoinDenial as Denial;
 
 const CUTOFF: u64 = 16;
@@ -58,4 +58,22 @@ fn a_member_edge_is_never_replaced_by_a_covered_intent() {
         no_member,
     );
     assert!(matches!(after_member, Err(Denial::WalFate)));
+}
+
+#[test]
+fn collapsed_run_intermediate_generations_reject_competing_covered_intents() {
+    let lsn = WalLsnRange::new(LogSequenceNumber::new(15), LogSequenceNumber::new(16)).unwrap();
+    let intermediate_intent = RetirementReleaseIntent::new(lsn, SOURCE + 2, SOURCE + 3, [9; 32]);
+    assert!(check_ordinary_run_intermediate_bases(SOURCE, 4, CUTOFF, &[]).is_ok());
+    // A covered intent at any intermediate generation (`SOURCE + 1..SOURCE + 4`)
+    // competes with the run's WAL member and must deny.
+    assert!(matches!(
+        check_ordinary_run_intermediate_bases(SOURCE, 4, CUTOFF, &[intermediate_intent]),
+        Err(Denial::WalFate)
+    ));
+    // An intent strictly above the checkpoint cutoff is not checkpoint-covered.
+    let above_cutoff =
+        WalLsnRange::new(LogSequenceNumber::new(16), LogSequenceNumber::new(17)).unwrap();
+    let uncovered = RetirementReleaseIntent::new(above_cutoff, SOURCE + 2, SOURCE + 3, [9; 32]);
+    assert!(check_ordinary_run_intermediate_bases(SOURCE, 4, CUTOFF, &[uncovered]).is_ok());
 }

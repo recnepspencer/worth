@@ -47,8 +47,19 @@ impl OrderedRootHistoryBuilder {
             }
             previous_end = member.lsn_range().end_exclusive().get();
         }
+        // `reserve_edge` charges one `self.operations` entry per edge; a run of
+        // `k` members inserts `k - 1` additional keys into `self.operations`.
+        let extra_operations = u64::try_from(earlier.len())
+            .ok()
+            .and_then(|count| {
+                count.checked_mul(
+                    (std::mem::size_of::<[u8; 32]>() + 8 * std::mem::size_of::<usize>()) as u64,
+                )
+            })
+            .ok_or(OrderedRootHistoryDenial::SizeOverflow)?;
         let roster = run
             .owned_heap_bytes()
+            .and_then(|bytes| bytes.checked_add(extra_operations))
             .ok_or(OrderedRootHistoryDenial::SizeOverflow)?;
         self.reserve_edge(run.scratch_bytes(), roster)?;
         self.edges.push(VerifiedOrderedRootEdge::OrdinaryRun(run));

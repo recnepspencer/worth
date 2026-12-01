@@ -168,6 +168,15 @@ pub(super) fn admit(
             source,
             selected,
         )?;
+        let current_resident =
+            inventory_resident_bytes(&current_inventory, &current_routes).ok_or(Unverified)?;
+        let retained_before = retained
+            .prior_bytes(releases.capacity())
+            .ok_or(Unverified)?;
+        let held_before_run = selected_resident
+            .checked_add(current_resident)
+            .and_then(|live| live.checked_add(retained_before))
+            .ok_or(WalkFailure::CountOverflow)?;
         let (run, observed_next) = match stepped {
             Stepped::Selected => (None, None),
             Stepped::Reread(reread) => (None, Some(reread)),
@@ -183,7 +192,8 @@ pub(super) fn admit(
                     redo,
                     release_intents,
                     cutoff,
-                    retirement_prefix: history.retirement_prefix(),
+                    staging,
+                    held_before_run,
                 }
                 .extend(first, source, selected)?;
                 (Some(members), next)
@@ -197,8 +207,6 @@ pub(super) fn admit(
             source,
             result: observed_next.as_ref().map_or(selected, Reread::observed),
         };
-        let current_resident =
-            inventory_resident_bytes(&current_inventory, &current_routes).ok_or(Unverified)?;
         let result_resident = if observed_next.is_some() {
             inventory_resident_bytes(roots.result.inventory, roots.result.routes)
                 .ok_or(Unverified)?
@@ -208,9 +216,6 @@ pub(super) fn admit(
         let live_inventory = selected_resident
             .checked_add(current_resident)
             .and_then(|live| live.checked_add(result_resident))
-            .ok_or(Unverified)?;
-        let retained_before = retained
-            .prior_bytes(releases.capacity())
             .ok_or(Unverified)?;
         let held = live_inventory
             .checked_add(retained_before)

@@ -15,6 +15,7 @@ use worth_store_recovery_physics::{
 
 use crate::integrity_ingress::RecoveryIntegrityIngressTrace;
 use crate::orchestration::planning::manifest_entry_budget::ManifestEntryBudget;
+use crate::orchestration::recovery_budget::RecoveryAllowance;
 
 use super::step_roots::{self, Observed, Reread, Stepped};
 use super::{charge, Verdict, WalkFailure};
@@ -32,7 +33,8 @@ pub(super) struct RunWalk<'w, 'r> {
     pub(super) redo: &'r AdmittedPhysicalRedoMembers,
     pub(super) release_intents: &'w [RetirementReleaseIntent],
     pub(super) cutoff: u64,
-    pub(super) retirement_prefix: bool,
+    pub(super) staging: RecoveryAllowance,
+    pub(super) held_before_run: u64,
 }
 
 impl<'r> RunWalk<'_, 'r> {
@@ -53,9 +55,11 @@ impl<'r> RunWalk<'_, 'r> {
             redo,
             release_intents,
             cutoff,
-            retirement_prefix,
+            staging,
+            held_before_run,
         } = self;
-        let mut members = vec![first];
+        let mut members = Vec::new();
+        push_member(&mut members, first, staging, held_before_run)?;
         loop {
             let generation = source
                 .root
@@ -69,9 +73,11 @@ impl<'r> RunWalk<'_, 'r> {
             if matching.next().is_some() {
                 return Err(WalkFailure::Unverified);
             }
+            // `first` is already a WAL member, so every intermediate step of
+            // the run lies strictly past any retirement prefix.
             let basis = decide_ordered_root_step_basis(
                 generation,
-                retirement_prefix,
+                false,
                 cutoff,
                 member.is_some(),
                 release_intents,
@@ -90,8 +96,7 @@ impl<'r> RunWalk<'_, 'r> {
                 source,
                 selected,
             )?;
-            members.try_reserve(1).proven()?;
-            members.push(member);
+            push_member(&mut members, member, staging, held_before_run)?;
             match stepped {
                 Stepped::Selected => return Ok((members, None)),
                 Stepped::Reread(reread) => return Ok((members, Some(reread))),
@@ -99,4 +104,46 @@ impl<'r> RunWalk<'_, 'r> {
             }
         }
     }
+}
+
+/// Charges the prospective `members` buffer against `staging` before reserving
+/// host memory, mapping both bound and host allocation refusals to recovery
+/// limits rather than verification failure.
+fn push_member<'r>(
+    members: &mut Vec<AdmittedRootStepMemberView<'r>>,
+    member: AdmittedRootStepMemberView<'r>,
+    staging: RecoveryAllowance,
+    held_before_run: u64,
+) -> Result<(), WalkFailure> {
+    let next_len = members
+        .len()
+        .checked_add(1)
+        .ok_or(WalkFailure::CountOverflow)?;
+    if next_len > members.capacity() {
+        let elem_bytes = std::mem::size_of::<AdmittedRootStepMemberView<'_>>() as u64;
+        let left = WalkFailure::left(staging, held_before_run)?;
+        let desired = members.capacity().saturating_mul(2).max(next_len).max(4);
+        let cap_limit = usize::try_from(left / elem_bytes).unwrap_or(usize::MAX);
+        let target = desired.min(cap_limit).max(next_len);
+        let requested = (target as u64)
+            .checked_mul(elem_bytes)
+            .ok_or(WalkFailure::CountOverflow)?;
+        let total = held_before_run
+            .checked_add(requested)
+            .ok_or(WalkFailure::CountOverflow)?;
+        WalkFailure::hold(staging, total)?;
+        let additional = target - members.len();
+        members
+            .try_reserve_exact(additional)
+            .map_err(|_| WalkFailure::past_scratch(requested, left, staging))?;
+        let actual = (members.capacity() as u64)
+            .checked_mul(elem_bytes)
+            .ok_or(WalkFailure::CountOverflow)?;
+        let total = held_before_run
+            .checked_add(actual)
+            .ok_or(WalkFailure::CountOverflow)?;
+        WalkFailure::hold(staging, total)?;
+    }
+    members.push(member);
+    Ok(())
 }

@@ -203,7 +203,6 @@ pub(in crate::physical_runtime::recovery_construction::selected_rejoin) fn verif
         }
     }
     let rewalked = matched.and_then(|()| {
-        let members = decoded.iter().map(RejoinDecoded::data).collect::<Vec<_>>();
         rewalk_completed(
             media,
             window,
@@ -211,7 +210,7 @@ pub(in crate::physical_runtime::recovery_construction::selected_rejoin) fn verif
             raw,
             fold,
             run,
-            &members,
+            &decoded,
             format,
             node_capacity,
         )
@@ -232,7 +231,7 @@ fn rewalk_completed(
     raw: &mut FundedCompletedHistoricalRawSlices,
     fold: &mut CompletedHistoryHeadFold,
     run: &VerifiedOrdinaryRootRun,
-    members: &[&MatchedOrdinaryMember],
+    members: &[RejoinDecoded<MatchedOrdinaryMember>],
     format: PhysicalRecordFormatDeclaration,
     node_capacity: u16,
 ) -> Result<
@@ -297,28 +296,58 @@ fn rewalk_completed(
         &result_snapshot.segments,
         &result_snapshot.free_entries,
     );
-    let observed = members
-        .iter()
-        .map(|member| member.observed())
-        .collect::<Vec<_>>();
-    let projections = observed
-        .iter()
-        .map(|member| member.projection)
-        .collect::<Vec<_>>();
-    let required = VerifiedOrdinaryRootRun::maximum_recheck_heap_bytes(
+    let mut observed: Vec<ObservedOrdinaryRootMember<'_>> = storage.reserve_vec(members.len())?;
+    for member in members {
+        observed.push(member.data().observed());
+    }
+    let projections = storage.reserve_vec(observed.len());
+    let mut projections = match projections {
+        Ok(projections) => projections,
+        Err(denial) => {
+            let _ = storage.discard_vec(observed);
+            return Err(denial);
+        }
+    };
+    for member in &observed {
+        projections.push(member.projection);
+    }
+    let base_required = VerifiedOrdinaryRootRun::maximum_recheck_heap_bytes(
         source_view,
         result_view,
         &projections,
         delta::MAX_TRANSITION_ENTRIES,
-    )
-    .and_then(|required| required.checked_add(members.len() as u64 * MEMBER_WIDTH))
-    .ok_or(Denial::BoundExceeded)?;
-    storage
+    );
+    if let Err(denial) = storage.discard_vec(projections) {
+        let _ = storage.discard_vec(observed);
+        return Err(denial);
+    }
+    let required = (members.len() as u64)
+        .checked_mul(MEMBER_WIDTH)
+        .and_then(|width| base_required.and_then(|required| required.checked_add(width)));
+    let Some(required) = required else {
+        let _ = storage.discard_vec(observed);
+        return Err(Denial::BoundExceeded);
+    };
+    if let Err(denial) = storage
         .resident
         .transient(required)
-        .map_err(Denial::Resident)?;
-    let grant = window.reserve_owned(required).map_err(Denial::Resident)?;
-    resident.retain(required).map_err(Denial::Resident)?;
+        .map_err(Denial::Resident)
+    {
+        let _ = storage.discard_vec(observed);
+        return Err(denial);
+    }
+    let grant = match window.reserve_owned(required).map_err(Denial::Resident) {
+        Ok(grant) => grant,
+        Err(denial) => {
+            let _ = HistoricalWalkStorage::new(window, resident, raw).discard_vec(observed);
+            return Err(denial);
+        }
+    };
+    if let Err(denial) = resident.retain(required).map_err(Denial::Resident) {
+        drop(grant);
+        let _ = HistoricalWalkStorage::new(window, resident, raw).discard_vec(observed);
+        return Err(denial);
+    }
     let rechecked = run.recheck_actual_media(
         source_view,
         result_view,
@@ -329,12 +358,13 @@ fn rewalk_completed(
     );
     drop(grant);
     resident.release(required);
+    let mut storage = HistoricalWalkStorage::new(window, resident, raw);
+    storage.discard_vec(observed)?;
     rechecked.map_err(|denial| delta::replay_denial(denial.exceeded_bound()))?;
     fold.apply(CompletedHistoryHeadStep::Ordinary {
         source: &source.root,
         result: &result.root,
     })?;
-    let mut storage = HistoricalWalkStorage::new(window, resident, raw);
     let mut fingerprint = source.fingerprint;
     fingerprint.extend_with_storage(result.fingerprint, &mut storage)?;
     fingerprint.extend_with_storage(source_snapshot.fingerprint, &mut storage)?;
