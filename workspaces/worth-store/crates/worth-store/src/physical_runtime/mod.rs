@@ -393,7 +393,8 @@ pub mod production {
 }
 pub use worth_store_buffer_pool::PhysicalResidencyRetirementDenial;
 pub use worth_store_physical_backend::{
-    BackendCapabilityAdmissionDenial, PhysicalDurabilityAdmissionBasis,
+    BackendCapabilityAdmissionDenial, MediaCounterObserver, MediaCounterSnapshot,
+    PhysicalDurabilityAdmissionBasis,
 };
 #[cfg(test)]
 pub(crate) mod inline_type_budget;

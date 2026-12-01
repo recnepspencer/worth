@@ -171,3 +171,15 @@ fn interrupted_segment_start_is_distinct_from_a_verified_segment() {
     damaged[116] ^= 0xff;
     assert!(inspect_interrupted_wal_segment_start(identity(), &damaged).is_err());
 }
+
+/// A segment whose logical length was extended past its last frame (as an
+/// EOF-moving `set_len` preallocation leaves it) is refused, not read as an
+/// interrupted tail. WAL segments are therefore never preallocated by moving
+/// logical EOF; only allocation that preserves logical length is admissible.
+#[test]
+fn zero_filled_tail_past_the_last_frame_is_refused_not_admitted_as_an_interruption() {
+    let mut bytes = two_frames();
+    bytes.resize(bytes.len() + 4096, 0);
+    assert!(inspect_verified_wal_active_tail(identity(), &bytes).is_err());
+    assert!(inspect_complete_wal_segment(identity(), &bytes).is_err());
+}

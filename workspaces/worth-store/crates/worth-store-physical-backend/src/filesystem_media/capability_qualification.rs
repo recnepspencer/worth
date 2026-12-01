@@ -42,9 +42,18 @@ pub(super) fn qualify_backend_claims(
         super::CapabilitySupport::Unsupported => BackendCapabilitySupportPosture::Unsupported,
         super::CapabilitySupport::Indeterminate => BackendCapabilitySupportPosture::Unknown,
     };
+    let file_sync = support(super::MediaCapability::FileStateSynchronization);
+    // The ordering barrier rides the same file flush path; it is a distinct
+    // claim only where the platform has a flush weaker than the full one.
+    let barrier_fsync = if super::os_synchronization::BARRIER_DISTINCT_FROM_FULL {
+        file_sync
+    } else {
+        BackendCapabilitySupportPosture::Unsupported
+    };
     let support = BackendCapabilitySupportSet::for_filesystem_observation(
         support(super::MediaCapability::OrdinaryFile),
-        support(super::MediaCapability::FileStateSynchronization),
+        file_sync,
+        barrier_fsync,
         support(super::MediaCapability::DirectorySynchronization),
         support(super::MediaCapability::AtomicSameNamespaceReplacement),
     );

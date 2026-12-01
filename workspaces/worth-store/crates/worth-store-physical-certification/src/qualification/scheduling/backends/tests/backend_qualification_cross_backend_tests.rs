@@ -144,6 +144,9 @@ fn publish_capability(
         BackendCapabilityKind::Fsync => {
             publisher.with_executed_flush_durability_row(witness, evidence)
         }
+        BackendCapabilityKind::BarrierFsync => {
+            unreachable!("barrier fsync is not a backend qualification matrix row")
+        }
         BackendCapabilityKind::DirectorySync => {
             publisher.with_executed_directory_sync_row(witness, evidence)
         }

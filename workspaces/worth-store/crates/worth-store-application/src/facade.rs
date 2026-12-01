@@ -92,8 +92,8 @@ pub use crate::relational_preparation::{
 pub use crate::storage::{
     ApplicationHomeReclaimStopped, ApplicationHomeScrub, ApplicationHomeScrubDenial,
     ApplicationHomeStorage, BlobFacadeDenial, ManagedPhysicalIntegrityScrubProgress,
-    ManagedPhysicalIntegrityScrubRequest, PhysicalBlobFacade, PhysicalReclaimBudget,
-    PhysicalReclaimPass,
+    ManagedPhysicalIntegrityScrubRequest, MediaCounterObserver, MediaCounterSnapshot,
+    PhysicalBlobFacade, PhysicalReclaimBudget, PhysicalReclaimPass,
 };
 pub use crate::world_section::{
     readmit_query_world, readmit_world, ApplicationHomeOwnerAdmissionRefused,

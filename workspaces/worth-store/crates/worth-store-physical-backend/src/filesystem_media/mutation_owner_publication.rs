@@ -105,7 +105,8 @@ fn publish_observation_bytes(
         attempt.indeterminate(attempted_bytes);
         return Err(effect_possible(error));
     }
-    if let Err(error) = super::os_synchronization::synchronize_data(lock) {
+    if let Err(error) = super::os_synchronization::synchronize_data(lock, super::SyncStrength::Full)
+    {
         attempt.indeterminate(attempted_bytes);
         return Err(effect_possible(error));
     }

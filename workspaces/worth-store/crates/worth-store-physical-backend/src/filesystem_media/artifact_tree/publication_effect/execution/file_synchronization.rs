@@ -86,13 +86,19 @@ impl ArtifactTreeMedia<'_> {
                 ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error),
             );
         }
-        match crate::filesystem_media::os_synchronization::synchronize_state(&file) {
+        match crate::filesystem_media::os_synchronization::synchronize_state(
+            &file,
+            crate::filesystem_media::SyncStrength::Full,
+        ) {
             Ok(()) if attempt.effect_observation_is_indeterminate() => {
                 attempt.indeterminate(0);
                 self.indeterminate(effect, operation, None)
             }
             Ok(()) => {
-                self.owner.boundary().counters().file_sync();
+                self.owner
+                    .boundary()
+                    .counters()
+                    .file_sync(crate::filesystem_media::SyncStrength::Full);
                 attempt.completed(0);
                 self.completed(effect, operation)
             }

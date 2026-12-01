@@ -126,7 +126,7 @@ pub use crate::filesystem_media::{
     ScheduledArtifactRangeWriteOutcome, ScheduledArtifactTreePublicationEffectOutcome,
     StagedNamespaceFile, StagedNamespaceFileOutcome, StagedNamespacePath,
     StagedNamespaceSynchronizationOutcome, StagedNamespaceWriteOutcome, StagingDirectory,
-    StoreRootPublicationSynchronization, StoreRootPublicationSynchronizationOutcome,
+    StoreRootPublicationSynchronization, StoreRootPublicationSynchronizationOutcome, SyncStrength,
     SynchronizedStagedNamespaceFile, TruncateRequest, VisibleNamespaceDeletion,
     MAX_DIRECTORY_BATCH_ENTRIES,
 };
