@@ -8,7 +8,7 @@ use worth_query_execution::facade::application_home_integration::{
 };
 use worth_query_execution::facade::branch_merge::{WorthQueryMergeOutcome, WorthQueryReviewDigest};
 use worth_query_execution::facade::product::WorthQueryProductBranch;
-use worth_store_application::{HomeReviewEntry, HomeReviewId, HomeReviewPhase};
+use worth_store_application::{HomeBranchAudit, HomeReviewEntry, HomeReviewId, HomeReviewPhase};
 
 use super::super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::super::decision::{operate, BranchOperation};
@@ -47,11 +47,12 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     ) -> Result<ProductRevision, BranchDenial> {
         operate(self.session, |operation| {
             let label = BranchLabel::Branch(into);
-            operation.audited(BranchAuditOperation::ApproveMerge, label, || {
+            let outcome = (|| {
                 operation.admit_merge_authority()?;
                 let key = operation.request_digest(b"approve", &key);
                 operation.settle_review(into, proposal.id, (reviewed, expected), key)
-            })
+            })();
+            operation.audit_refusal(BranchAuditOperation::ApproveMerge, label, outcome)
         })
     }
 }
@@ -196,9 +197,21 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     ) -> Result<(), BranchDenial> {
         let commit = self.commit_at(entry.opening.target_branch, landed)?;
         let landing = (landed.get(), commit.ordinal());
-        self.custody()
-            .land_settlement(self.execution, entry.id, landing)?;
-        Ok(())
+        let settlement = self
+            .custody()
+            .review(entry.id)?
+            .settlement
+            .ok_or(BranchDenial::ReviewUnreadable)?;
+        let audit = HomeBranchAudit {
+            principal: settlement.approver,
+            operation: BranchAuditOperation::ApproveMerge.code().to_owned(),
+            branch: self.label(BranchLabel::Reviewed(entry.id)),
+            revision: Some(landed.get()),
+            refusal: None,
+        };
+        Ok(self
+            .custody()
+            .land_settlement(self.execution, entry.id, landing, audit)?)
     }
 }
 

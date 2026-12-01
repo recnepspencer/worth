@@ -85,12 +85,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         let opening = &entry.opening;
         let heads = (Some(opening.target_commit), opening.source_commit);
         match self.landed_merge(opening.target_branch, settlement.expected_revision, heads)? {
-            Landing::At(landed) => {
-                self.land_review(entry, landed)?;
-                let operation = BranchAuditOperation::ApproveMerge;
-                let branch = opening.target_branch;
-                self.audit_recovered(operation, settlement.approver.clone(), branch, landed);
-            }
+            Landing::At(landed) => self.land_review(entry, landed)?,
             Landing::Not => self.custody().void_settlement(self.execution, entry.id)?,
             // It stays settling; nothing else waits on it.
             Landing::Unknown => {}

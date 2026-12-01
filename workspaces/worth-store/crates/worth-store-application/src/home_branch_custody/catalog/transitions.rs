@@ -83,11 +83,13 @@ impl HomeBranchCustody {
         request: &ExecutionRequest<'_, '_>,
         review: HomeReviewId,
         (revision, commit): (u64, u64),
+        audit: HomeBranchAudit,
     ) -> Result<(), Denial> {
         let landed = CustodyRecord::SettlementLanded {
             review,
             revision,
             commit,
+            audit: Some(audit),
         };
         self.record(request, landed).map(drop)
     }

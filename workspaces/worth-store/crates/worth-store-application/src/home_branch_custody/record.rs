@@ -53,6 +53,8 @@ pub(super) enum CustodyRecord {
         review: HomeReviewId,
         revision: u64,
         commit: u64,
+        // Older journals used tag 6, with no audit in the landing frame.
+        audit: Option<HomeBranchAudit>,
     },
     SettlementVoided {
         review: HomeReviewId,
@@ -138,9 +140,13 @@ pub(super) fn encode(home: HomeIdentity, position: u64, record: &CustodyRecord) 
             review,
             revision,
             commit,
+            audit,
         } => {
-            out.review(6, *review, *revision);
+            out.review(if audit.is_some() { 16 } else { 6 }, *review, *revision);
             out.u64(*commit);
+            if let Some(audit) = audit {
+                encode_audit(audit, &mut out);
+            }
         }
         CustodyRecord::SettlementVoided { review } => out.review(7, *review, 0),
         CustodyRecord::PromotionAllocated(intent) => {
@@ -184,17 +190,21 @@ pub(super) fn encode(home: HomeIdentity, position: u64, record: &CustodyRecord) 
         }
         CustodyRecord::Audit(audit) => {
             out.tag(13);
-            out.principal(&audit.principal);
-            out.text(&audit.operation);
-            out.text(&audit.branch);
-            out.optional_u64(audit.revision);
-            out.tag(u8::from(audit.refusal.is_some()));
-            out.text(audit.refusal.as_deref().unwrap_or(""));
+            encode_audit(audit, &mut out);
         }
     }
     let checksum = Sha256::digest(&out.0);
     out.bytes(&checksum);
     out.0
+}
+
+fn encode_audit(audit: &HomeBranchAudit, out: &mut Frame) {
+    out.principal(&audit.principal);
+    out.text(&audit.operation);
+    out.text(&audit.branch);
+    out.optional_u64(audit.revision);
+    out.tag(u8::from(audit.refusal.is_some()));
+    out.text(audit.refusal.as_deref().unwrap_or(""));
 }
 
 fn encode_opening(opening: &HomeReviewOpening, out: &mut Frame) {

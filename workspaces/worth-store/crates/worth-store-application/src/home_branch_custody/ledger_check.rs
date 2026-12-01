@@ -11,6 +11,9 @@ use super::super::vocabulary::{
 use super::super::HomeBranchCustodyDenial as Denial;
 use super::CustodyLedger;
 
+#[path = "archive_readmit/bind_audit.rs"]
+mod archive_readmit;
+
 impl CustodyLedger {
     /// Refuse a record before it is written. `apply` then cannot refuse it.
     pub(in super::super) fn check(&self, record: &CustodyRecord) -> Result<(), Denial> {
@@ -75,8 +78,23 @@ impl CustodyLedger {
                 review,
                 revision,
                 commit,
+                audit,
             } => {
                 self.settling_review(*review)?;
+                let settlement = self
+                    .review(*review)?
+                    .settlement
+                    .as_ref()
+                    .ok_or(Denial::Malformed)?;
+                if audit.as_ref().is_some_and(|audit| {
+                    !archive_readmit::bind_audit_emission(
+                        audit.fits() && audit.refusal.is_none(),
+                        audit.principal == settlement.approver,
+                        audit.revision == Some(*revision),
+                    )
+                }) {
+                    return Err(Denial::Malformed);
+                }
                 let made = self.landed_review(*review, *revision, *commit)?;
                 self.consistent(&made)
             }
@@ -161,10 +179,14 @@ impl CustodyLedger {
                 review,
                 revision,
                 commit,
+                audit,
             } => self.review(*review).is_ok_and(|entry| {
                 entry.phase == Phase::Settled
-                    && entry.settlement.as_ref().and_then(|settled| settled.landed)
-                        == Some((*revision, *commit))
+                    && entry.settlement.as_ref().is_some_and(|settled| {
+                        settled.landed == Some((*revision, *commit))
+                            && settled.audit_index.and_then(|index| self.audit.get(index))
+                                == audit.as_ref()
+                    })
             }),
             CustodyRecord::SettlementVoided { review } => self
                 .review(*review)

@@ -88,6 +88,7 @@ pub struct HomeReviewSettlement {
     pub expected_revision: u64,
     /// The revision and commit it reached, once settled.
     pub landed: Option<(u64, u64)>,
+    pub(crate) audit_index: Option<usize>,
 }
 
 #[derive(Clone, Debug)]

@@ -28,6 +28,7 @@ pub enum BranchAuditOperation {
     TagFrontier,
     ProposeMerge,
     ApproveMerge,
+    ExportReviewArchive,
     PromoteFromFork,
     ResolveConflict,
     SealReview,
@@ -40,7 +41,7 @@ pub enum BranchAuditOperation {
 }
 
 impl BranchAuditOperation {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::CreateBranch,
         Self::DeleteBranch,
         Self::Merge,
@@ -49,6 +50,7 @@ impl BranchAuditOperation {
         Self::TagFrontier,
         Self::ProposeMerge,
         Self::ApproveMerge,
+        Self::ExportReviewArchive,
         Self::PromoteFromFork,
         Self::ResolveConflict,
         Self::SealReview,
@@ -71,6 +73,7 @@ impl BranchAuditOperation {
             Self::TagFrontier => "tag_frontier",
             Self::ProposeMerge => "propose_merge",
             Self::ApproveMerge => "approve_merge",
+            Self::ExportReviewArchive => "export_review_archive",
             Self::PromoteFromFork => "promote_from_fork",
             Self::ResolveConflict => "resolve_conflict",
             Self::SealReview => "seal_review",
@@ -217,7 +220,32 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         let _ = self.custody().record_audit(self.execution, audit);
     }
 
-    fn label(&self, branch: BranchLabel<'_>) -> String {
+    pub(super) fn audit_refusal<T>(
+        &self,
+        operation: BranchAuditOperation,
+        branch: BranchLabel<'_>,
+        outcome: Result<T, BranchDenial>,
+    ) -> Result<T, BranchDenial> {
+        if let Err(denial) = &outcome {
+            let code = match denial {
+                BranchDenial::Merge(cause) => cause.report_code(),
+                denial => denial.report_code(),
+            };
+            self.custody().record_audit(
+                self.execution,
+                HomeBranchAudit {
+                    principal: self.custody_principal(),
+                    operation: operation.code().to_owned(),
+                    branch: self.label(branch),
+                    revision: None,
+                    refusal: Some(code.as_str().to_owned()),
+                },
+            )?;
+        }
+        outcome
+    }
+
+    pub(super) fn label(&self, branch: BranchLabel<'_>) -> String {
         match branch {
             BranchLabel::Named(name) => name.to_owned(),
             BranchLabel::Reviewed(review) => (self.custody().review(review).ok())

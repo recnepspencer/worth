@@ -161,19 +161,24 @@ impl CustodyLedger {
                         approver,
                         expected_revision,
                         landed: None,
+                        audit_index: None,
                     });
             }
             CustodyRecord::SettlementLanded {
                 review,
                 revision,
                 commit,
+                audit,
             } => {
                 let made = self.landed_review(review, revision, commit)?;
+                let audit_index = audit.as_ref().map(|_| self.audit.len());
                 let entry = self.advance(review, Some(Phase::Settled))?;
                 if let Some(settlement) = entry.settlement.as_mut() {
                     settlement.landed = Some((revision, commit));
+                    settlement.audit_index = audit_index;
                 }
                 self.occurrences.note(made);
+                self.audit.extend(audit);
             }
             CustodyRecord::SettlementVoided { review } => {
                 self.advance(review, Some(Phase::Proposed))?.settlement = None;

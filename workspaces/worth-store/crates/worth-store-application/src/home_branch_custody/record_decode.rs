@@ -45,7 +45,7 @@ fn decode_record(input: &mut Input<'_>) -> Result<CustodyRecord, Denial> {
             frontier_pin: PinId::from_retention_owner(input.u64()?),
             opening: decode_opening(input)?,
         },
-        1..=7 => decode_review(tag, input)?,
+        1..=7 | 16 => decode_review(tag, input)?,
         8 => CustodyRecord::PromotionAllocated(decode_intent(input)?),
         9 => CustodyRecord::PromotionBegun {
             promotion: input.u64()?,
@@ -106,10 +106,15 @@ fn decode_review(tag: u8, input: &mut Input<'_>) -> Result<CustodyRecord, Denial
             expected_revision: input.u64()?,
             approver: input.principal()?,
         },
-        6 => CustodyRecord::SettlementLanded {
+        6 | 16 => CustodyRecord::SettlementLanded {
             review,
             revision,
             commit: input.u64()?,
+            audit: if tag == 16 {
+                Some(decode_audit(input)?)
+            } else {
+                None
+            },
         },
         _ if revision == 0 => CustodyRecord::SettlementVoided { review },
         _ => return Err(Denial::Malformed),
