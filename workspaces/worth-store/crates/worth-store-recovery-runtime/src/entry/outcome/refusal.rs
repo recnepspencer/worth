@@ -97,4 +97,15 @@ pub enum PhysicalRecoveryRefusalKind {
     PersistedStoreAdmission(RecoveryFilesystemQualificationError),
     CoordinationAdmission(PhysicalRecoveryCoordinationAdmissionError),
     CoordinationUnavailable,
+    RootStepContinuation(PhysicalRecoveryRootStepContinuationDenial),
+}
+
+/// Why recovery could not run the pass that replays the WAL-first root steps
+/// an earlier pass deferred. Recovery never hands off such an earlier pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhysicalRecoveryRootStepContinuationDenial {
+    /// The next pass could not qualify or admit the same root again.
+    Admission(entry::PhysicalRecoveryPlatformAdmissionError),
+    /// A pass left at least as many root steps as the pass before it.
+    Stalled { deferred_root_steps: u64 },
 }

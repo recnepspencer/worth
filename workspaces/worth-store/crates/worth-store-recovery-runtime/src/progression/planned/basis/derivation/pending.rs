@@ -10,6 +10,8 @@ pub(super) struct PendingProjectionBasis<'plan> {
     pub(super) allocated_bytes: u64,
     /// Later WAL-first root steps the next recovery pass replays.
     pub(super) deferred: Vec<[u8; 32]>,
+    /// How many later root generations of the chain the deferred steps span.
+    pub(super) deferred_root_steps: u64,
 }
 
 pub(super) fn admit<'plan>(
@@ -37,6 +39,13 @@ pub(super) fn admit<'plan>(
         })
         .map(|projection| projection.operation())
         .collect::<Vec<_>>();
+    // The chain is contiguous above the selected root, so its last source
+    // generation counts the root steps left for later passes.
+    let deferred_root_steps = projections
+        .iter()
+        .map(|projection| projection.materialization().source_root_generation())
+        .max()
+        .map_or(0, |last| last.saturating_sub(source_generation));
     projections.retain(|projection| {
         projection.materialization().source_root_generation() == source_generation
     });
@@ -84,6 +93,7 @@ pub(super) fn admit<'plan>(
         source_copies,
         allocated_bytes,
         deferred,
+        deferred_root_steps,
     })
 }
 

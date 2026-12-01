@@ -361,7 +361,7 @@ pub use worth_store_physical_backend::{
     QualifiedPhysicalBackendProfile, QualifiedRecoveryFilesystemMedia, ReadGrant, ReadGranted,
     ReadRefusal, RecoveryDiscoveryAllocationFailure, RecoveryDiscoveryArtifact,
     RecoveryDiscoveryCount, RecoveryDiscoveryCounters, RecoveryDiscoveryFailure,
-    RecoveryFilesystemQualificationError, RecoveryReopenReadOutcome,
+    RecoveryFilesystemQualificationError, RecoveryMediaContinuation, RecoveryReopenReadOutcome,
     RecoveryRootProtocolPublicationDenial, RecoveryRootProtocolPublicationPlan,
     RecoveryStagingIndeterminatePhysical, RecoveryStagingWriteDisposition,
     RecoveryStagingWriteOutcome, RecoveryStorePresence, RecoveryWalObservationIdentity,

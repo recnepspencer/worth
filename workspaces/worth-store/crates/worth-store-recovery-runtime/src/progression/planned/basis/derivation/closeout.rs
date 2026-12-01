@@ -111,6 +111,7 @@ pub(super) fn seal(
     let checkpoint = pending.checkpoint;
     let source_generation = pending.source_generation;
     let staging_generation = pending.staging_generation;
+    let deferred_root_steps = pending.deferred_root_steps;
     drop(pending);
     allowance.release(discarded_pending_bytes);
     let mut publication_inner = allowance.reserve::<RecoveryPublicationPlanBody>(1)?;
@@ -122,6 +123,7 @@ pub(super) fn seal(
         checkpoint,
         source_generation,
         staging_generation,
+        deferred_root_steps,
         actions,
         plan_identity,
         root_protocol: worth_store::physical_runtime::RecoveryRootProtocolPublicationPlan::from_catalog_candidate(

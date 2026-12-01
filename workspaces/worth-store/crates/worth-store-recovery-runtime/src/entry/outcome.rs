@@ -63,7 +63,10 @@ pub use planning_denial::{
     PhysicalRecoveryOrderedReleaseDenial, PhysicalRecoveryOrderedReleaseJoin,
     PhysicalRecoveryOrderedReleaseStorage, PhysicalRecoveryPlanningDenial,
 };
-pub use refusal::{PhysicalRecoveryRefusal, PhysicalRecoveryRefusalKind};
+pub use refusal::{
+    PhysicalRecoveryRefusal, PhysicalRecoveryRefusalKind,
+    PhysicalRecoveryRootStepContinuationDenial,
+};
 pub use selected_release_head::{
     PhysicalRecoveryReleaseHeadControlDenial, PhysicalRecoveryReleaseHeadReadDenial,
     PhysicalRecoveryReleaseHeadWalkDenial, PhysicalRecoverySelectedRecordReadDenial,

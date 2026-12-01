@@ -298,18 +298,49 @@ fn refused_create_directives_preserve_transition_case_outcomes() {
     }
 }
 
+/// Namespace effects a WAL-first transition publication never performs:
+/// files and roots are created, replaced and published only by checkpoint.
+const CHECKPOINT_ONLY_ROLES: [MediaOperationRole; 6] = [
+    MediaOperationRole::CreateNew,
+    MediaOperationRole::AtomicReplace,
+    MediaOperationRole::Delete,
+    MediaOperationRole::SynchronizeDirectoryPublication,
+    MediaOperationRole::SynchronizeStoreRootPublication,
+    MediaOperationRole::SynchronizeRootParentPublication,
+];
+
+/// A transition publication creates no file, both as the journal's first
+/// entry and above a spine; its first durable effect is the WAL append. An
+/// admitted fault before that append leaves the publication unresolved: the
+/// serving incarnation refuses the journal until reopen, recovery proves the
+/// entry absent, and the same publication retried after recovery commits.
 #[test]
-fn admitted_create_directives_exercise_transition_recovery() {
+fn transition_publication_creates_no_file_and_a_failed_wal_append_recovers() {
     for target in TARGETS {
-        run_case(
+        let counts = measure(prepared_store(target).path(), target);
+        for (role, count) in &counts {
+            assert!(
+                !CHECKPOINT_ONLY_ROLES.contains(role),
+                "target {target}: the foreground publication performed {role:?} x{count}"
+            );
+        }
+        assert!(
+            counts
+                .iter()
+                .any(|(role, _)| *role == MediaOperationRole::PositionedWrite),
+            "target {target}: the publication appended no WAL frame: {counts:?}"
+        );
+        let exercised = run_case(
             target,
-            MediaOperationRole::CreateNew,
+            MediaOperationRole::PositionedWrite,
             NonZeroU64::MIN,
             MediaFaultDirective::FailBefore {
                 kind: std::io::ErrorKind::Other,
                 raw_os_error: None,
             },
         );
+        assert!(exercised.unresolved_refusal, "target {target}");
+        assert!(exercised.retry_after_unresolved, "target {target}");
     }
 }
 

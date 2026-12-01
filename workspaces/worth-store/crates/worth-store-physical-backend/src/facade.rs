@@ -219,7 +219,7 @@ pub use crate::recovery_media::{
     QualifiedRecoveryFilesystemMedia, ReadGrant, ReadGranted, ReadRefusal,
     RecoveryDiscoveryAllocationFailure, RecoveryDiscoveryArtifact, RecoveryDiscoveryCount,
     RecoveryDiscoveryCounters, RecoveryDiscoveryFailure, RecoveryFilesystemQualificationError,
-    RecoveryMediaHandleObservation, RecoveryReopenReadOutcome,
+    RecoveryMediaContinuation, RecoveryMediaHandleObservation, RecoveryReopenReadOutcome,
     RecoveryRootProtocolPublicationDenial, RecoveryRootProtocolPublicationPlan,
     RecoverySelectedWalReadOutcome, RecoveryStagingExistingArtifact,
     RecoveryStagingIndeterminatePhysical, RecoveryStagingSynchronizationOutcome,
