@@ -29,6 +29,7 @@ mod audit_trail;
 mod authorization;
 mod authorization_impact;
 mod catalog;
+mod change_stream;
 mod custody;
 mod decision;
 mod denial;
@@ -60,6 +61,9 @@ pub use review::{
 };
 pub use tags::FrontierTagging;
 pub use watch::{BranchCatalogEvent, BranchCatalogWatch, BRANCH_AUDIT_PAGE_MAXIMUM};
+pub use worth_query_execution::facade::application_home_integration::{
+    WorthQueryChangeCheckpoint, WorthQueryChangeStreamDenial, WorthQueryChangeStreamPage,
+};
 pub use worth_query_execution::facade::branch_merge::{
     AspectValue, ComparatorVerdict, ConcurrentRule, CustomPolicyLaws, InvalidMergeReview,
     PersistentNameKey as NamingKey, Sign, SignedDelta, WorkflowDivergence, WorkflowEvidenceCause,

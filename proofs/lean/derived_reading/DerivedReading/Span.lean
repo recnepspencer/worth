@@ -1,11 +1,11 @@
--- proof-mirror: crates/worth-relational-publication/src/publication/touch_window/branch_span.rs:34-140 sha256:8bab974b68df2238284146c7d00fe068b440b73c6f3951697e0d4fa4e0741c18
+-- proof-mirror: crates/worth-relational-publication/src/publication/touch_window/branch_span.rs:45-184 sha256:64592d6e68237e2f5ec79e2c179cb1d42c537bd2affd76e23732d332e81ee77d
 /-
 When a kept answer may still be given.
 
-`CommitTouchFeed::span_verdict` walks one branch's parent links back from its
-current commit to the one a reading was kept at. `untouched` is answered only
-for a fully retained, unmerged chain none of whose commits intersects the
-reading's footprint.
+`CommitTouchFeed::span_verdict` follows first parents back to the commit a
+reading was kept at. Each envelope describes the change from its first parent,
+including at a merge. `untouched` requires a fully retained, exact span which
+does not intersect the footprint.
 -/
 namespace DerivedReading.Span
 
@@ -33,19 +33,19 @@ def walk {τ : Type} (h : History τ) (intersects : τ → Bool) (after : Nat) :
     | some ⟨some touches, parents⟩ =>
       if touches.any intersects then .touched
       else match parents with
-        | [parent] => if parent = after then .untouched else walk h intersects after n parent
-        | _ => .unretained
+        | parent :: _ => if parent = after then .untouched else walk h intersects after n parent
+        | [] => .unretained
 
 def verdict {τ : Type} (h : History τ) (intersects : τ → Bool) (after through bound : Nat) :
     Verdict :=
   if after = through then .untouched else walk h intersects after bound through
 
-/-- Every commit of `(after, through]` is retained, exact, unmerged and apart
+/-- Every first-parent commit of `(after, through]` is retained, exact and apart
 from the footprint. -/
 inductive Clear {τ : Type} (h : History τ) (intersects : τ → Bool) (after : Nat) : Nat → Prop
   | start : Clear h intersects after after
-  | commit {current parent : Nat} {touches : List τ} :
-      h current = some ⟨some touches, [parent]⟩ →
+  | commit {current parent : Nat} {touches : List τ} {otherParents : List Nat} :
+      h current = some ⟨some touches, parent :: otherParents⟩ →
       (∀ t ∈ touches, intersects t = false) →
       Clear h intersects after parent →
       Clear h intersects after current
@@ -69,7 +69,7 @@ theorem walk_untouched {τ : Type} {h : History τ} {intersects : τ → Bool} {
           · rfl
           · exact absurd (List.any_eq_true.mpr ⟨t, ht, hi⟩) apart
         split at hw
-        · rename_i parent
+        · rename_i parent otherParents
           split at hw
           · rename_i hp
             subst hp
@@ -89,7 +89,7 @@ theorem verdict_untouched {τ : Type} {h : History τ} {intersects : τ → Bool
 
 /-- A commit apart from what an observation read leaves it as it was. -/
 def Frames {τ α : Type} (h : History τ) (intersects : τ → Bool) (observe : Nat → α) : Prop :=
-  ∀ current parent touches, h current = some ⟨some touches, [parent]⟩ →
+  ∀ current parent touches otherParents, h current = some ⟨some touches, parent :: otherParents⟩ →
     (∀ t ∈ touches, intersects t = false) → observe current = observe parent
 
 /-- No stale hit: an untouched span observes what was kept. -/
@@ -101,7 +101,7 @@ theorem untouched_observes_the_same {τ α : Type} {h : History τ} {intersects 
   clear hv
   induction clear with
   | start => rfl
-  | commit hc apart _ ih => rw [frame _ _ _ hc apart, ih]
+  | commit hc apart _ ih => rw [frame _ _ _ _ hc apart, ih]
 
 /-- A missing head in a nonempty span yields `unretained` at any work bound. -/
 theorem missing_is_not_untouched {τ : Type} {h : History τ} {intersects : τ → Bool}

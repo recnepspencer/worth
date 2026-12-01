@@ -1,6 +1,8 @@
 //! Readings a session executes: bodies, their faces and which bodies touch.
 mod courts;
+mod derived_graph;
 mod disclosure_courts;
+mod merge_court;
 mod program;
 mod readings;
 mod schema;

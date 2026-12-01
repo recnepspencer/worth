@@ -3,6 +3,7 @@ use super::super::funding::AggregateWork;
 use super::*;
 use worth_execution::{ChargedBytes, ExecutionMemoryReservation};
 use worth_relational_branch::internal_port::branch::root::RelationalBranchRoot;
+use worth_relational_storage::internal_port::storage::residency::probe_head;
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Limits<'input> {
@@ -14,7 +15,7 @@ pub(super) fn read<Value: ChargedBytes, Output>(
     basis: &VisibilitySnapshotBasis,
     execution: &ExecutionRequest<'_, '_>,
     limits: Limits<'_>,
-    build: impl FnOnce(
+    build: impl Fn(
         &RelationalBranchRoot,
         &InvariantStateView<'_>,
         &mut AggregateWork<'_, '_, '_, '_>,
@@ -35,12 +36,16 @@ pub(super) fn read<Value: ChargedBytes, Output>(
                 .poll()
                 .map_err(|stop| FundingFailure::Execution(stop.into()))?;
             let root = RelationalBranchRootState::new(basis.retain_root());
-            let view = InvariantStateView::new(&root, basis.version_id());
-            let mut checkpoint = |units| read_checkpoint(limits, &mut work, units);
-            let (value, retention) =
+            // A cold region is an unresolved dependency, even if the
+            // provisional traversal can construct an answer from warm rows.
+            let (value, retention) = probe_head(execution, &root, |round| {
+                let view = InvariantStateView::new(round, basis.version_id());
+                let mut checkpoint = |units| read_checkpoint(limits, &mut work, units);
                 funding::run_read(execution, &mut checkpoint, &mut reads, |funded| {
                     build(root.root(), &view, funded)
-                })?;
+                })
+            })
+            .map_err(|failure| FundingFailure::Execution(failure.into()))??;
             let result = finish(value, reads, work, retention);
             if let Some(control) = limits.control {
                 control().map_err(FundingFailure::Execution)?;

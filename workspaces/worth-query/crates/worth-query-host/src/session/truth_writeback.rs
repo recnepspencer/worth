@@ -201,6 +201,9 @@ where
         let graph = home.graph_runtime();
         graph
             .with_funded_application_completion(&scope, allocation, |phase| {
+                // Branch merges and promotions keep this turn through publication.
+                // Hold it from source currency through the writeback's own commit.
+                let _branch_turn = self.home.environments().lifecycle();
                 home.with_active_branch(|main| {
                     if main != self.branch() || main != graph.current_world() {
                         return Err(Failure::PreviewWritebackRejected.into());

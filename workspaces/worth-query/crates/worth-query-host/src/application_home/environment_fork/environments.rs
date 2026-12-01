@@ -216,7 +216,7 @@ impl EnvironmentForks {
         self.read().get(&entry.manifest.branch)?.occurrence
     }
 
-    pub(in crate::application_home) fn lifecycle(&self) -> MutexGuard<'_, ()> {
+    pub(crate) fn lifecycle(&self) -> MutexGuard<'_, ()> {
         self.lifecycle
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

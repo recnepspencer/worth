@@ -71,7 +71,8 @@ pub use crate::domain_computation::primary_graph::home_world_management::{
 pub use crate::domain_computation::primary_graph::product_operation::branch_merge::{
     admit_disclosure, branch_obligations_open, diff_commits, lock_branch_obligation_fence,
     merge_branch, patch_branch, preview_branch_merge, preview_resolved_merge, touched_subjects,
-    WorthQueryAdmittedDisclosure, WorthQueryDisclosureGrant, WorthQueryReachKey,
+    WorthQueryAdmittedDisclosure, WorthQueryChangeCheckpoint, WorthQueryChangeStreamDenial,
+    WorthQueryChangeStreamPage, WorthQueryDisclosureGrant, WorthQueryReachKey,
     WorthQueryTouchedSubject, WorthQueryTouchedSubjects, WorthQueryTouchingSides,
 };
 pub use crate::domain_computation::primary_graph::product_operation::{

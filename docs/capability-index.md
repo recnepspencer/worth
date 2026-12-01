@@ -211,10 +211,12 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
 
 - **Durable change-stream resume.** `home.streams().performed_publication_page`
   carries a live World catalog cursor with owner, allocation and revision
-  affinity. Effect query cursors acknowledge positions in a live Bridge
-  window. Host has no installed Query owner port that persists and readmits a
-  checkpoint against the selected stream on reopen. The M15 Bridge protocol
-  history does not supply that Query composition at this revision.
+  affinity. `session.branches().open_change_stream(branch, after)` reads a
+  bounded, exact page of first-parent publication coordinates under fresh
+  whole-product disclosure. A retained checkpoint can resume after Directory
+  reopen and on a fast-forwarded serving branch. Typed effect-query cursors
+  acknowledge within a live Bridge window, and their authored payloads need a
+  durable Query effect owner before they can be resumed across reopen.
 - **Workspace and preview diagnostics.** Exact product ancestry follows the
   retained World parent links. Workspace undo, redo, checkout and named
   history are deferred to Semantic Git Phase 3. Bridge's last action, route

@@ -79,7 +79,10 @@ impl Registration<CapabilitySchema> for Contracts {
             HideAfterSupersessionResource, HideAfterTimeoutResource, Resource,
             ResourceOutputContinuityPolicy as Continuity,
         };
-        Ok(super::resources::declare(super::grants::declare(schema))
+        Ok(
+            super::program::declare_branch_governance(super::resources::declare(
+                super::grants::declare(schema),
+            ))
             .principal_binding(DocumentPrincipalBinding::reference())
             .operation(
                 SetRetention::reference()
@@ -145,7 +148,8 @@ impl Registration<CapabilitySchema> for Contracts {
             ))
             .application_resource(definition::<HideAfterSupersessionResource>(
                 Continuity::HideAfterSupersession,
-            )))
+            )),
+        )
     }
 }
 

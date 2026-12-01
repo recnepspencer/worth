@@ -2,7 +2,10 @@
 //! reader depends on. Parent links are followed rather than stream positions,
 //! so a fork's commits are judged on the fork's own history.
 use super::span_touches::CommitSpanRead;
-use super::{CommitTouchFeed, Denial};
+use super::{
+    matching::{select_touches, CommitMatch},
+    CommitTouchFeed, CommitTouchInterest, Denial,
+};
 use contracts::history::data::coordinates::CommitId;
 use std::ops::ControlFlow;
 use worth_execution::{ExecutionRequest, MapKernelContext, MapKernelStop, WorkCeilingDenial};
@@ -26,7 +29,7 @@ pub enum CommitTouchSpanVerdict {
     /// them intersects.
     Untouched,
     Touched,
-    /// Part of the span is missing, inexact, merged or beyond the bound. It
+    /// Part of the first-parent span is missing, inexact or beyond the bound. It
     /// proves nothing, so a caller treats it as touched.
     Unretained,
 }
@@ -48,15 +51,78 @@ impl CommitTouchFeed<'_> {
         execution: &ExecutionRequest<'_, '_>,
         span: CommitTouchSpan<'_>,
     ) -> Result<CommitTouchSpanVerdict, Denial> {
-        if span.after == span.through {
+        self.judge_span(
+            execution,
+            Some(span.after),
+            span.through,
+            span.maximum_commits,
+            &mut |_, read| {
+                Ok(if read.touches.iter().any(span.intersects) {
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                })
+            },
+        )
+    }
+
+    /// Prove that an interest is unchanged along the first-parent span. `None`
+    /// starts at the empty root. An alternate merge parent does not establish
+    /// continuity, even when it was published before `through`.
+    pub fn span_interest_verdict(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        after: Option<CommitId>,
+        through: CommitId,
+        maximum_commits: usize,
+        interest: CommitTouchInterest<'_>,
+    ) -> Result<CommitTouchSpanVerdict, Denial> {
+        self.judge_span(
+            execution,
+            after,
+            through,
+            maximum_commits,
+            &mut |context, read| {
+                Ok(
+                    match select_touches(*execution, context, interest, Some(read.touches), true)? {
+                        CommitMatch::Irrelevant => ControlFlow::Continue(()),
+                        _ => ControlFlow::Break(()),
+                    },
+                )
+            },
+        )
+    }
+
+    fn judge_span(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        after: Option<CommitId>,
+        through: CommitId,
+        maximum_commits: usize,
+        visit: &mut dyn FnMut(
+            &mut MapKernelContext<'_, '_>,
+            CommitSpanRead<'_>,
+        ) -> Result<ControlFlow<()>, Denial>,
+    ) -> Result<CommitTouchSpanVerdict, Denial> {
+        if after == Some(through) {
             return Ok(CommitTouchSpanVerdict::Untouched);
         }
         let mut result = None;
         let stage = execution.run_native_with_checkpoint(|context| {
-            result = Some(self.walk_span(execution, context, span));
+            result = Some(self.follow_span(
+                execution,
+                context,
+                (after, through),
+                maximum_commits,
+                visit,
+            ));
         });
         match (stage, result) {
-            (Ok(_), Some(result)) => result,
+            (Ok(_), Some(result)) => Ok(match result? {
+                SpanStep::Exhausted => CommitTouchSpanVerdict::Untouched,
+                SpanStep::Stopped => CommitTouchSpanVerdict::Touched,
+                SpanStep::Unretained => CommitTouchSpanVerdict::Unretained,
+            }),
             (Err(WorkCeilingDenial::Stopped(MapKernelStop::NestedStopped)), Some(Err(cause))) => {
                 Err(cause)
             }
@@ -65,41 +131,19 @@ impl CommitTouchFeed<'_> {
         }
     }
 
-    fn walk_span(
-        &self,
-        execution: &ExecutionRequest<'_, '_>,
-        context: &mut MapKernelContext<'_, '_>,
-        span: CommitTouchSpan<'_>,
-    ) -> Result<CommitTouchSpanVerdict, Denial> {
-        let step = self.follow_span(
-            execution,
-            context,
-            (span.after, span.through),
-            span.maximum_commits,
-            false,
-            &mut |read| match read.touches.iter().any(span.intersects) {
-                true => ControlFlow::Break(()),
-                false => ControlFlow::Continue(()),
-            },
-        )?;
-        Ok(match step {
-            SpanStep::Exhausted => CommitTouchSpanVerdict::Untouched,
-            SpanStep::Stopped => CommitTouchSpanVerdict::Touched,
-            SpanStep::Unretained => CommitTouchSpanVerdict::Unretained,
-        })
-    }
-
-    /// Follow parent links from the newest commit of `(after, through]` until
+    /// Follow first parents from the newest commit of `(after, through]` until
     /// `visit` stops the walk, the span is exhausted, or part of it is not
     /// retained exactly.
     pub(super) fn follow_span(
         &self,
         execution: &ExecutionRequest<'_, '_>,
         context: &mut MapKernelContext<'_, '_>,
-        (after, through): (CommitId, CommitId),
+        (after, through): (Option<CommitId>, CommitId),
         maximum_commits: usize,
-        cross_merge_mainlines: bool,
-        visit: &mut dyn FnMut(CommitSpanRead<'_>) -> ControlFlow<()>,
+        visit: &mut dyn FnMut(
+            &mut MapKernelContext<'_, '_>,
+            CommitSpanRead<'_>,
+        ) -> Result<ControlFlow<()>, Denial>,
     ) -> Result<SpanStep, Denial> {
         let mut current = through;
         for _ in 0..maximum_commits {
@@ -121,19 +165,19 @@ impl CommitTouchFeed<'_> {
                 touches,
                 publishes_derived_output: envelope.publishes_derived_output(),
             };
-            if visit(read).is_break() {
+            if visit(context, read)?.is_break() {
                 return Ok(SpanStep::Stopped);
             }
-            let parents = envelope.commit.parents.as_slice();
-            let parent = match parents {
-                [parent] => parent,
-                [mainline, _] if cross_merge_mainlines => mainline,
-                _ => return Ok(SpanStep::Unretained),
-            };
-            if *parent == after {
+            // Every envelope describes the change from its first parent.
+            // The incoming parent's changes are already in the merge delta.
+            let parent = envelope.commit.parents.first().copied();
+            if parent == after {
                 return Ok(SpanStep::Exhausted);
             }
-            current = *parent;
+            let Some(parent) = parent else {
+                return Ok(SpanStep::Unretained);
+            };
+            current = parent;
         }
         Ok(SpanStep::Unretained)
     }

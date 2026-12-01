@@ -184,7 +184,7 @@ pub struct ItemView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = StockSchema, context = Desktop, namespace = STOCK, member,
-    result = ItemView, root = Item, scope = Sku, limits = 1,
+    result = ItemView, root = Item, scope = Sku, limits = 1, live = whole_result,
 )]
 pub struct ReadItem {
     #[worth_query(scope)]

@@ -53,12 +53,11 @@ impl CommitTouchFeed<'_> {
             result = Some(self.follow_span(
                 execution,
                 context,
-                (range.after, range.through),
+                (Some(range.after), range.through),
                 range.maximum_commits,
-                true,
-                &mut |step| {
+                &mut |_, step| {
                     read(step);
-                    ControlFlow::Continue(())
+                    Ok(ControlFlow::Continue(()))
                 },
             ));
         });

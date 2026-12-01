@@ -57,6 +57,82 @@ fn stopped(cause: impl std::fmt::Display) -> String {
     cause.to_string()
 }
 
+#[derive(WorthQueryReading)]
+#[worth_query(
+    schema = BodySchema, identity = "session-reading.orbit-order.v1", scope = Body,
+    root = BodyRow::COL.id, context = Desk, stopped = String,
+    reads(entities(Body), relations(NextBody))
+)]
+pub struct OrbitOrder;
+
+impl Reading<BodySchema> for OrbitOrder {
+    type Observation = Vec<u64>;
+    type Value = Vec<u64>;
+
+    fn observe(
+        &self,
+        reader: &mut Reader<'_, '_, OrbitOrderRead>,
+        body: &Identity<BodySchema, Body>,
+        (): &(),
+    ) -> Result<Self::Observation, String> {
+        let orbit = reader.orbit(NextBody::reference(), body).map_err(stopped)?;
+        orbit
+            .members()
+            .map(|member| {
+                reader
+                    .field(&member, BodyRow::COL.id)
+                    .ok_or_else(|| "orbit member id unavailable".to_owned())
+            })
+            .collect()
+    }
+
+    fn compute(&self, order: Self::Observation, _: &mut Checkpoint<'_>) -> Computed<Self::Value> {
+        Ok(order)
+    }
+}
+
+use super::derived_graph::LiveIntroductions;
+
+#[derive(WorthQueryReading)]
+#[worth_query(
+    schema = BodySchema, identity = "session-reading.live-event-targets.v1", scope = Body,
+    root = BodyRow::COL.id, context = Desk, stopped = String,
+    reads(entities(Body), derived_relations(LiveIntroductions)), memoize(capacity = 4)
+)]
+pub struct LiveEventTargets;
+
+impl Reading<BodySchema> for LiveEventTargets {
+    type Observation = Vec<u64>;
+    type Value = Vec<u64>;
+
+    fn observe(
+        &self,
+        reader: &mut Reader<'_, '_, LiveEventTargetsRead>,
+        body: &Identity<BodySchema, Body>,
+        (): &(),
+    ) -> Result<Self::Observation, String> {
+        reader
+            .decision_derived_relations_from(LiveIntroductions::reference(), body)
+            .map_err(stopped)?
+            .iter()
+            .map(|edge| {
+                reader
+                    .field(edge.to(), BodyRow::COL.id)
+                    .ok_or_else(|| "event target id unavailable".to_owned())
+            })
+            .collect()
+    }
+
+    fn compute(
+        &self,
+        mut targets: Self::Observation,
+        _: &mut Checkpoint<'_>,
+    ) -> Computed<Self::Value> {
+        targets.sort_unstable();
+        Ok(targets)
+    }
+}
+
 /// A body's size and the total area of its faces.
 #[derive(WorthQueryReading)]
 #[worth_query(

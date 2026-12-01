@@ -2,10 +2,95 @@
 use super::survey::{fold_range_at_commit, race_next_survey, take_commit, take_decision};
 use super::*;
 use worth_query_host::facade::{
+    branches::{BranchName, MergeOutcome, PreviewOutcome},
     ordered_index::WorthQuerySpatialBox3D,
     primary_graph::WorthQueryApplicationUncommitted as Uncommitted,
     WorthQuerySessionRunDenial as Run,
 };
+
+#[test]
+fn two_parent_publication_folds_both_sides_and_reopens_the_same_summary() {
+    let path = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("merged-index-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&path);
+    for directory in [None, Some(path.as_path())] {
+        let clock = WorthQueryAdmissionClock::system();
+        let state = Arc::new(ProviderState::default());
+        let home = program::open_on(directory, (1..=40).map(row).collect(), &state, &clock);
+        let ready = |home: &Home<SpatialProgram>| {
+            home.local_session(local_owner(), &clock)
+                .unwrap()
+                .ensure_index_ready(survey::everywhere())
+                .unwrap();
+        };
+        ready(&home);
+        let read = |home: &Home<SpatialProgram>| {
+            let session = home.local_session(local_owner(), &clock).unwrap();
+            let index = session.index::<EdgeBoxes>();
+            (
+                index
+                    .root_summary(survey::everywhere())
+                    .unwrap()
+                    .into_summary(),
+                index
+                    .range_summary(survey::everywhere(), 7..=12)
+                    .unwrap()
+                    .into_summary(),
+            )
+        };
+        let initial = read(&home);
+        assert_eq!(initial.0, expected((1..=40).map(row), &[]));
+        {
+            let session = home.local_session(local_owner(), &clock).unwrap();
+            let branches = session.branches();
+            let main = session.branch();
+            let at = branches.observe(main).unwrap().revision();
+            let side = branches
+                .create_branch(main, &BranchName::new("curves").unwrap(), at)
+                .unwrap()
+                .branch();
+            let curve = |id| CurveEdge {
+                id,
+                radius: Some(CanonicalF64::from_f64(3.0)),
+            };
+            session.clone().on_branch(side).run(curve(7)).unwrap();
+            session.run(curve(12)).unwrap();
+            assert_eq!(read(&home).0, expected((1..=40).map(row), &[12]));
+            let PreviewOutcome::Preview(plan) = branches.preview_merge(main, side).unwrap() else {
+                panic!("divergent edge changes must produce a preview");
+            };
+            assert!(matches!(
+                branches.merge(main, side, plan.review().unwrap()).unwrap(),
+                MergeOutcome::Merged { .. }
+            ));
+        }
+        let merged = (
+            expected((1..=40).map(row), &[7, 12]),
+            expected((7..=12).map(row), &[7, 12]),
+        );
+        assert_eq!(read(&home), merged);
+        if let Some(path) = directory {
+            let serial = worth_execution::SerialRequest::from_memory(
+                worth_execution::SerialMemoryBudget::new(Some(64 << 20)),
+                worth_execution::CancellationSource::new().token(),
+                None,
+            );
+            let execution = worth_execution::ExecutionRequest::serial(&serial);
+            let checkpoint = home.checkpoint(&execution).unwrap().generation();
+            assert_eq!(
+                home.discard_derived_for_test(&execution).unwrap(),
+                checkpoint + 1
+            );
+            drop(home);
+            let reopened = program::open_on(Some(path), Vec::new(), &Arc::default(), &clock);
+            ready(&reopened);
+            assert_eq!(read(&reopened), merged);
+            reopened
+                .close_with(worth_query_host::facade::WorthQueryHomeCloseOptions::DEFAULT)
+                .unwrap();
+        }
+    }
+}
 
 fn row(id: u64) -> (u64, [f64; 3], [f64; 3]) {
     let at = id as f64;

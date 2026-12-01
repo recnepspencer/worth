@@ -58,7 +58,7 @@ pub struct Mapping;
 #[worth_query(
     entity,
     aspects(BodyFacts),
-    relations(BodyFace, Touches),
+    relations(BodyFace, Touches, NextBody, PreviousBodyEvent, RetiresTouch),
     reference(BodySchema, Records)
 )]
 pub struct Body;
@@ -83,6 +83,19 @@ pub struct BodyFace;
 #[derive(WorthQueryRelation)]
 #[worth_query(to = Body, from = Body, reference(BodySchema, Records))]
 pub struct Touches;
+
+#[derive(WorthQueryRelation)]
+#[worth_query(to = Body, from = Body, reference(BodySchema, Records), orbit)]
+pub struct NextBody;
+
+#[derive(WorthQueryRelation)]
+#[worth_query(to = Body, from = Body, reference(BodySchema, Records), acyclic,
+    cardinality = ApplicationRelationCardinality::new(None, Some(1), None, None, None, None))]
+pub struct PreviousBodyEvent;
+
+#[derive(WorthQueryRelation)]
+#[worth_query(to = Body, from = Body, reference(BodySchema, Records))]
+pub struct RetiresTouch;
 
 #[derive(WorthQueryRelation)]
 #[worth_query(to = Face, from = Face, reference(BodySchema, Records))]
@@ -179,6 +192,8 @@ pub enum Verb {
     AddFace { code: u64, area: u64 },
     Touch(u64),
     StopTouching(u64),
+    SplitOrbit(u64),
+    RetireTouch(u64),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, WorthQueryAction)]
@@ -189,12 +204,12 @@ pub enum Verb {
     decision = EditTargets, program, principal_only,
     access(
         read_entities: [Body];
-        read_relations: [Touches];
+        read_relations: [Touches, NextBody];
         read_fields: [BodyRow::COL.id, BodyRow::COL.size];
         writes: [BodyRow::COL.size, FaceRow::COL.code, FaceRow::COL.area];
         creates: [Face];
-        links: [BodyFace, Touches];
-        unlinks: [Touches];
+        links: [BodyFace, Touches, NextBody, RetiresTouch];
+        unlinks: [Touches, NextBody];
     )
 )]
 pub struct Edit {
@@ -233,10 +248,21 @@ impl OperationHandler<BodySchema, EditBinding> for BodyEditor {
                 .map_err(execution)?;
         }
         let other = match input.verb {
-            Verb::Touch(other) | Verb::StopTouching(other) => {
+            Verb::Touch(other)
+            | Verb::StopTouching(other)
+            | Verb::SplitOrbit(other)
+            | Verb::RetireTouch(other) => {
                 let other = reader
                     .resolve_entity(BodyRow::COL.id, other)
                     .map_err(execution)?;
+                if matches!(input.verb, Verb::SplitOrbit(_)) {
+                    reader
+                        .relations_from(NextBody::reference(), &body)
+                        .map_err(execution)?;
+                    reader
+                        .relations_from(NextBody::reference(), &other)
+                        .map_err(execution)?;
+                }
                 Some(reader.mutation_target(&other).map_err(execution)?)
             }
             Verb::Resize(_) | Verb::AddFace { .. } => None,
@@ -288,6 +314,33 @@ impl OperationHandler<BodySchema, EditBinding> for BodyEditor {
                 let other = writer.projected_entity(&other).map_err(execution)?;
                 writer
                     .unlink(Touches::reference(), &body, &other)
+                    .map_err(execution)
+            }
+            Verb::SplitOrbit(id) => {
+                let other = writer
+                    .projected_entity(&targets.other.expect("resolved orbit partner"))
+                    .map_err(execution)?;
+                let next = NextBody::reference();
+                writer.unlink(next, &body, &other).map_err(execution)?;
+                writer.unlink(next, &other, &body).map_err(execution)?;
+                writer
+                    .link(next, format!("orbit-{}-self", input.body), &body, &body)
+                    .map_err(execution)?;
+                writer
+                    .link(next, format!("orbit-{id}-self"), &other, &other)
+                    .map_err(execution)
+            }
+            Verb::RetireTouch(id) => {
+                let other = writer
+                    .projected_entity(&targets.other.expect("resolved retired target"))
+                    .map_err(execution)?;
+                writer
+                    .link(
+                        RetiresTouch::reference(),
+                        format!("retire-touch-{}-{id}", input.body),
+                        &body,
+                        &other,
+                    )
                     .map_err(execution)
             }
         }
