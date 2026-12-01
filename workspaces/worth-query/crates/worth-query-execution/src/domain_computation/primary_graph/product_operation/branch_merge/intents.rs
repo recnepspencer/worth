@@ -2,14 +2,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_foundational::facade::AspectValue;
-use worth_relational::facade::identity::EntityId;
+use worth_relational::facade::identity::{EntityId, RelationId};
+use worth_relational::facade::lineage::{LineageRecordTarget, PendingBirthTarget};
 use worth_relational::facade::symbols::ClientKey;
 use worth_relational::facade::transactions::{
     planned_single_field_locator, AspectFieldPatch, AspectMutationMode, CreateIntent,
-    CreatedEntityRef, DeleteEntityIntent, DeleteRelationIntent, EntityMutationIntent,
-    EntityReference, EntitySpec, FieldAuthoringPatch, MutationIntent, RecordRef,
-    RelationMutationIntent, RelationSpec, UpdateEntityFieldsIntent, UpdateRelationEndpointsIntent,
-    WorkerIntentBatch,
+    CreatedEntityRef, CreatedRelationRef, DeleteEntityIntent, DeleteRelationIntent,
+    EntityMutationIntent, EntityReference, EntitySpec, FieldAuthoringPatch, MutationIntent,
+    RecordRef, RelationMutationIntent, RelationSpec, UpdateEntityFieldsIntent,
+    UpdateRelationEndpointsIntent, WorkerIntentBatch,
 };
 
 use super::policies::FieldRef;
@@ -19,6 +20,8 @@ use super::records::{EntityState, Fields, RelationState};
 #[derive(Default)]
 pub(super) struct MergeIntents {
     created: BTreeMap<EntityId, EntityReference>,
+    named_relations: BTreeMap<RelationId, CreatedRelationRef>,
+    removed: BTreeSet<LineageRecordTarget>,
     births: Vec<MutationIntent>,
     updates: Vec<MutationIntent>,
     edges: Vec<MutationIntent>,
@@ -73,6 +76,26 @@ impl MergeIntents {
                 client_key,
                 fields: patch(&state.fields),
             })));
+    }
+
+    pub(super) fn pending_name(&self, record: LineageRecordTarget) -> Option<PendingBirthTarget> {
+        match record {
+            LineageRecordTarget::Entity(id) => match self.created.get(&id)? {
+                EntityReference::Created(reference) => {
+                    Some(PendingBirthTarget::CreatedEntity(reference.clone()))
+                }
+                _ => None,
+            },
+            LineageRecordTarget::Relation(id) => self
+                .named_relations
+                .get(&id)
+                .cloned()
+                .map(PendingBirthTarget::CreatedRelation),
+        }
+    }
+
+    pub(super) fn retires(&self, record: LineageRecordTarget) -> bool {
+        self.removed.contains(&record)
     }
 
     pub(super) fn creates(&self, id: EntityId) -> bool {
@@ -139,6 +162,7 @@ impl MergeIntents {
     }
 
     pub(super) fn delete_entity(&mut self, id: EntityId) {
+        self.removed.insert(LineageRecordTarget::Entity(id));
         self.deletions
             .push(MutationIntent::Entity(EntityMutationIntent::Delete(
                 DeleteEntityIntent { entity_id: id },
@@ -148,10 +172,21 @@ impl MergeIntents {
     /// Create the source's relation here. Its endpoints are named as the target
     /// names them.
     pub(super) fn create_relation(&mut self, state: &RelationState, birth: Birth) {
+        let client_key = birth.client_key(&RecordRef::Relation(state.id));
+        self.named_relations.insert(
+            state.id,
+            CreatedRelationRef {
+                partition_id: state.id.partition_id,
+                kind_id: state.kind,
+                client_key: client_key.clone(),
+                source: self.endpoint(state.from),
+                target: self.endpoint(state.to),
+            },
+        );
         let spec = RelationSpec {
             partition_id: state.id.partition_id,
             kind_id: state.kind,
-            client_key: birth.client_key(&RecordRef::Relation(state.id)),
+            client_key,
             source: self.endpoint(state.from),
             target: self.endpoint(state.to),
             fields: patch(&state.fields),
@@ -173,6 +208,7 @@ impl MergeIntents {
     }
 
     pub(super) fn delete_relation(&mut self, state: &RelationState) {
+        self.removed.insert(LineageRecordTarget::Relation(state.id));
         self.cuts
             .push(MutationIntent::Relation(RelationMutationIntent::Delete(
                 DeleteRelationIntent {

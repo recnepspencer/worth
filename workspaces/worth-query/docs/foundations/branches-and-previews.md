@@ -658,6 +658,28 @@ the instance's deadline. See
 For the request lanes that run against a selected branch, see
 [Branch-resolved mutation lanes](ordinary-application-front-door.md#branch-resolved-mutation-lanes).
 
+### Persistent naming in branch changes
+
+A full-product diff or merge preview shows `SemanticChange::Naming` alongside
+record changes. The merge uses the committed name and its lineage to determine
+correspondence. A birth already carried by a cherry-pick keeps its existing
+binding. When one branch splits a carrier and the other amends it, the preview
+reports `ConflictKind::NamingConflict` for the persistent name. Independent
+births competing for the same name also report a naming conflict.
+
+A review session exposes a naming conflict through `next_unresolved`. Use
+`conflict.naming(NamingResolutionPosture::KeepTargetLineage)` or
+`KeepSourceLineage`, then record the choice with `session.resolve_naming`.
+Sealing still requires a draft the naming and schema authorities can publish.
+The destination records the selected naming postures with the merge commit,
+and Directory reopen reads naming from canonical history. A scoped diff or
+preview shows only the record projection authorized by its disclosure and reach.
+
+A transfer that needs to materialize an incoming tombstone without a live
+carrier leaves a naming conflict. Review sessions currently support the two
+lineage choices. Producer reruns with a new discriminator require the
+derived-output recomputation path.
+
 ## Current Limits
 
 Product-branch history and coordinated Relational-plus-Signal publication are

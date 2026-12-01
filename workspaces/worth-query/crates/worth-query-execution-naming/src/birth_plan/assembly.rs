@@ -3,130 +3,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::pending::{ExecutionPendingEntityBirth, ExecutionPendingRelationBirth};
 use worth_query_declaration::facade::application_naming::{
-    ApplicationNameDiscriminator, ApplicationNameSubjectKind, ErasedWorthQueryName, WorthQueryName,
+    ApplicationNameSubjectKind, ErasedWorthQueryName,
 };
 use worth_relational::facade::lineage::{
     CommitNamingPlan, LineagePostureClaim, PendingBirthTarget, PendingCommitBirth,
     PendingMergeClaim, PendingSplitClaim, PersistentNameDiscriminatorReference,
     PersistentNameIdentity, PersistentNameReferenceBasis,
 };
-use worth_relational::facade::transactions::{CreatedEntityRef, CreatedRelationRef};
 
 use crate::denial::ExecutionNamingDenial;
 use crate::lowering::LoweredExecutionNameSchemeCatalog;
-
-/// Execution-time specification for one pending named entity birth.
-#[derive(Clone, Debug)]
-pub struct ExecutionPendingEntityBirth {
-    pub created: CreatedEntityRef,
-    pub scheme_id: String,
-    pub occurrence_key: String,
-    pub role_path: String,
-    pub parent_names: Vec<ErasedWorthQueryName>,
-    pub canonical_discriminator: Vec<u8>,
-    pub embedded_name_digests: Vec<[u8; 32]>,
-    pub same_occurrence_roles: BTreeMap<[u8; 32], String>,
-}
-
-impl ExecutionPendingEntityBirth {
-    pub fn new(
-        created: CreatedEntityRef,
-        scheme_id: impl Into<String>,
-        occurrence_key: impl Into<String>,
-        role_path: impl Into<String>,
-    ) -> Self {
-        Self {
-            created,
-            scheme_id: scheme_id.into(),
-            occurrence_key: occurrence_key.into(),
-            role_path: role_path.into(),
-            parent_names: Vec::new(),
-            canonical_discriminator: Vec::new(),
-            embedded_name_digests: Vec::new(),
-            same_occurrence_roles: BTreeMap::new(),
-        }
-    }
-
-    pub fn with_parent<K>(mut self, parent: WorthQueryName<K>) -> Self {
-        self.parent_names.push(parent.erased());
-        self
-    }
-
-    pub fn with_discriminator<D: ApplicationNameDiscriminator>(mut self, discriminator: &D) -> Self {
-        let (bytes, refs) = discriminator.canonical_bytes_with_references();
-        self.canonical_discriminator = bytes;
-        self.embedded_name_digests = refs;
-        self
-    }
-
-    /// Declares that an embedded name digest was minted under `referenced_role`
-    /// earlier in the exact same occurrence.
-    pub fn with_same_occurrence_reference<K>(
-        mut self,
-        name: WorthQueryName<K>,
-        referenced_role: impl Into<String>,
-    ) -> Self {
-        self.same_occurrence_roles
-            .insert(*name.as_bytes(), referenced_role.into());
-        self
-    }
-}
-
-/// Execution-time specification for one pending named relation birth.
-#[derive(Clone, Debug)]
-pub struct ExecutionPendingRelationBirth {
-    pub created: CreatedRelationRef,
-    pub scheme_id: String,
-    pub occurrence_key: String,
-    pub role_path: String,
-    pub parent_names: Vec<ErasedWorthQueryName>,
-    pub canonical_discriminator: Vec<u8>,
-    pub embedded_name_digests: Vec<[u8; 32]>,
-    pub same_occurrence_roles: BTreeMap<[u8; 32], String>,
-}
-
-impl ExecutionPendingRelationBirth {
-    pub fn new(
-        created: CreatedRelationRef,
-        scheme_id: impl Into<String>,
-        occurrence_key: impl Into<String>,
-        role_path: impl Into<String>,
-    ) -> Self {
-        Self {
-            created,
-            scheme_id: scheme_id.into(),
-            occurrence_key: occurrence_key.into(),
-            role_path: role_path.into(),
-            parent_names: Vec::new(),
-            canonical_discriminator: Vec::new(),
-            embedded_name_digests: Vec::new(),
-            same_occurrence_roles: BTreeMap::new(),
-        }
-    }
-
-    pub fn with_parent<K>(mut self, parent: WorthQueryName<K>) -> Self {
-        self.parent_names.push(parent.erased());
-        self
-    }
-
-    pub fn with_discriminator<D: ApplicationNameDiscriminator>(mut self, discriminator: &D) -> Self {
-        let (bytes, refs) = discriminator.canonical_bytes_with_references();
-        self.canonical_discriminator = bytes;
-        self.embedded_name_digests = refs;
-        self
-    }
-
-    pub fn with_same_occurrence_reference<K>(
-        mut self,
-        name: WorthQueryName<K>,
-        referenced_role: impl Into<String>,
-    ) -> Self {
-        self.same_occurrence_roles
-            .insert(*name.as_bytes(), referenced_role.into());
-        self
-    }
-}
 
 /// Assembled, validated execution-time naming plan ready to attach to one
 /// Relational transaction.
@@ -247,13 +135,28 @@ impl<'a> ExecutionNameBirthPlanBuilder<'a> {
     /// independent of caller submission order or worker scheduling.
     pub fn build(mut self) -> ExecutionNameBirthPlan {
         self.pending_births.sort_by(|(ra, a), (rb, b)| {
-            (&a.scheme_id, &a.occurrence_key, ra, &a.role_path, &a.parent_identities, &a.canonical_discriminator)
-                .cmp(&(&b.scheme_id, &b.occurrence_key, rb, &b.role_path, &b.parent_identities, &b.canonical_discriminator))
+            (
+                &a.scheme_id,
+                &a.occurrence_key,
+                ra,
+                &a.role_path,
+                &a.parent_identities,
+                &a.canonical_discriminator,
+            )
+                .cmp(&(
+                    &b.scheme_id,
+                    &b.occurrence_key,
+                    rb,
+                    &b.role_path,
+                    &b.parent_identities,
+                    &b.canonical_discriminator,
+                ))
         });
         ExecutionNameBirthPlan {
             commit_plan: CommitNamingPlan {
                 pending_births: self.pending_births.into_iter().map(|(_, b)| b).collect(),
                 pending_splits: self.pending_splits,
+                pending_adopted_splits: Vec::new(),
                 pending_merges: self.pending_merges,
                 postures: self.postures,
                 groups: Vec::new(),
@@ -363,13 +266,15 @@ impl<'a> ExecutionNameBirthPlanBuilder<'a> {
             if !seen.insert(digest) {
                 continue;
             }
-            let identity = self.admitted_identities.get(&digest).copied().ok_or_else(|| {
-                ExecutionNamingDenial::UnresolvedReferencedName {
+            let identity = self
+                .admitted_identities
+                .get(&digest)
+                .copied()
+                .ok_or_else(|| ExecutionNamingDenial::UnresolvedReferencedName {
                     scheme_id: layout.scheme_id().to_owned(),
                     role_path: role_path.to_owned(),
                     digest,
-                }
-            })?;
+                })?;
             let basis = if let Some(referenced_role) = same_occurrence_roles.get(&digest) {
                 let referenced_rank = layout.role_rank(referenced_role);
                 if !referenced_rank.is_some_and(|rank| rank < role_rank) {

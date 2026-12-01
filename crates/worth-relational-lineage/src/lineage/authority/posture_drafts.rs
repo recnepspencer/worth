@@ -49,6 +49,7 @@ pub(super) enum PostureEventDraft {
     Split {
         subject: LineageSubject,
         parent_lineage: LineageId,
+        adopted_parent: Option<PersistentNameIdentity>,
         children: Vec<LineageRecordTarget>,
     },
     Merge {
@@ -156,10 +157,12 @@ pub(super) fn build_posture_drafts(
             ValidatedPosture::Split {
                 subject,
                 parent_lineage,
+                adopted_parent,
                 children,
             } => drafts.push(PostureEventDraft::Split {
                 subject: *subject,
                 parent_lineage: *parent_lineage,
+                adopted_parent: *adopted_parent,
                 children: children.clone(),
             }),
             ValidatedPosture::Merge {

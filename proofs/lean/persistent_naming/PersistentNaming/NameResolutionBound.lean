@@ -81,7 +81,7 @@ theorem pop_counted (w : Walk) (ho : OnPath idx basis held w) (hw : Counted (Nat
         · intro s hsm
           exact Reach.edge hk he (by rw [succs_of_ended basis hs]; exact hsm)
         · have h1 := search_steps_le_log e.commits since 0 e.len
-          have h2 := search_steps_le_log e.edgeCommits since 0 e.edgeLen
+          have h2 := search_steps_le_log e.edgeCommits basis 0 e.edgeLen
           have h3 := log2_mono hl.1
           have h4 := log2_mono hl.2
           unfold Counted

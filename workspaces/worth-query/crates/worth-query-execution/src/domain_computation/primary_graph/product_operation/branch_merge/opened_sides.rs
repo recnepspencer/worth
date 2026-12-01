@@ -12,7 +12,7 @@ use super::patch_edge::PatchEdge;
 use super::records::{CommitRecords, EntityState, RelationState};
 use super::regions::TouchedRecords;
 use super::relations::RelationSides;
-use super::removals::SideHistory;
+use super::removals::{SharedBirths, SideHistory};
 use super::WorthQueryBranchMergeDenial as Denial;
 
 /// A merge compares the target with the source against every base. A patch
@@ -24,6 +24,7 @@ pub(super) struct OpenedSides<'a, 'records> {
     pub(super) merge_bases: Vec<Rc<CommitRecords<'records>>>,
     pub(super) correspondence: Correspondence,
     pub(super) target_history: SideHistory<'a, 'records>,
+    pub(super) shared_births: SharedBirths<'a>,
     pub(super) source_history: SideHistory<'a, 'records>,
     pub(super) patch: Option<PatchEdge<'a>>,
     /// What the edge touched. Nothing else of a patch changes the target.
@@ -81,7 +82,11 @@ impl OpenedSides<'_, '_> {
         touched.entities.iter().map(named).collect()
     }
 
-    pub(super) fn entity_sides(&self, target_id: EntityId) -> Result<EntitySides, Denial> {
+    pub(super) fn entity_sides(
+        &self,
+        target_id: EntityId,
+        named_origin: bool,
+    ) -> Result<EntitySides, Denial> {
         let correspondence = &self.correspondence;
         let source_id = correspondence.in_source(target_id);
         let in_target = |state: EntityState| state.renaming(|id| correspondence.in_target(id));
@@ -96,6 +101,17 @@ impl OpenedSides<'_, '_> {
         let target = self.target.entity(target_id)?;
         let source = self.source.entity(source_id)?.map(in_target);
         let absent = (target.is_none(), source.is_none());
+        if named_origin
+            && self.patch.is_none()
+            && absent == (false, false)
+            && target != source
+            && bases.iter().any(Option::is_none)
+            && let Some(born) = self
+                .shared_births
+                .entity(self.source_history.history, target_id)?
+        {
+            accept(&mut bases, &born);
+        }
         if bases.iter().any(Option::is_none)
             && let Some(held) = self.removed_by_one(
                 absent,

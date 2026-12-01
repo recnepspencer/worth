@@ -23,6 +23,7 @@ mod entities;
 mod entity_draft;
 mod explained;
 mod intents;
+mod naming;
 pub(super) mod obligation_custody;
 mod opened_sides;
 mod outcome;
@@ -43,7 +44,7 @@ mod subject_reach;
 mod workflows;
 
 pub use authorization_impact::{WorthQueryAuthorityChange, WorthQueryAuthorizationImpact};
-pub use change::{WorthQueryRecordChange, WorthQuerySemanticChange};
+pub use change::{WorthQueryNamingChange, WorthQueryRecordChange, WorthQuerySemanticChange};
 pub use commit_patch::{
     patch_branch, WorthQueryPatchOutcome, WorthQueryPatchParent, WorthQueryPatchUse,
     WorthQueryPatchedCommit,
@@ -70,7 +71,8 @@ pub use policies::{
     WorthQueryMergePolicies, WorthQuerySetDiscipline,
 };
 pub use resolution::{
-    WorthQueryMergeResolutions, WorthQueryResolvedSide, WorthQueryUnresolvableConflict,
+    WorthQueryMergeResolutions, WorthQueryNamingResolutionPosture, WorthQueryResolvedSide,
+    WorthQueryUnresolvableConflict,
 };
 pub use review::{InvalidMergeReview, WorthQueryMergeReview, WorthQueryMergeReviewMismatch};
 pub use review_packet::{
@@ -291,9 +293,6 @@ fn decide<Schema: ApplicationSchema>(
     let provider = application.inner.runtime.primary_provider_ref();
     let graph = provider.graph_ref();
     let layout = graph.layout_ref();
-    if layout.declares_persistent_names() {
-        return Err(Denial::NamingMergeNotYetAdmitted);
-    }
     let merges = patch.is_none();
     let program = |observed| custody::selected_program(application, phase, observed);
     custody::admit_programs(&program(target)?, &program(source)?)?;
@@ -383,7 +382,7 @@ impl DraftBasis<'_> {
         }
         let basis = self.target.basis().relational_basis();
         let batch = draft.intents.into_batch();
-        match settlement::judge(self.runtime, self.execution, basis, batch)? {
+        match settlement::judge(self.runtime, self.execution, basis, batch, draft.naming)? {
             JudgedMerge::Admitted(proposal) => Ok(Decided::Clean(preview, proposal)),
             JudgedMerge::Violates(conflict) => {
                 preview.conflicts.push(conflict);

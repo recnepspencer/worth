@@ -142,8 +142,6 @@ impl TouchedRecords {
             return Ok(());
         }
         match (record.owner(layout)?, record) {
-            // A schema that names records is refused before it is merged, and its
-            // diff is of the records as any other's.
             (Owner::Application | Owner::Naming, TouchedRecord::Entity(id, _)) => {
                 self.entities.insert(id);
             }

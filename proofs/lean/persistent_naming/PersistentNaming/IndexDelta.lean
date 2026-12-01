@@ -1,9 +1,9 @@
 -- Production Rust this model mirrors (`python3 specs/proof_mirror_check.py`):
--- proof-mirror: crates/worth-relational-lineage/src/lineage/index/mod.rs:290-322 sha256:9c51b3a108fbf38385d7f3699ea91f6accf8e3fe89962cd6972f0c47ea29d191
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/index/mod.rs:291-323 sha256:9c51b3a108fbf38385d7f3699ea91f6accf8e3fe89962cd6972f0c47ea29d191
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/index/row_writes.rs:11-24 sha256:7b8e919a606d7a446b30754234aedd54d84025af58ccbec4aa7de79b3e742d7f
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/index/row_writes.rs:26-61 sha256:ebc8e964d9a61614fbcc88a1dbe8b43bd22d84fc01501ef7af20c63b84c6f9ad
--- proof-mirror: crates/worth-relational-lineage/src/lineage/index/entry.rs:258-270 sha256:343f792c71f5ee0a09dbeb7574ddb27a052080151ca30cdbe8981fd21ff756de
--- proof-mirror: crates/worth-relational-lineage/src/lineage/index/entry.rs:296-300 sha256:6e44c1fb596a39ff1838ab6b3b450566cfed564e7e57b65f2b80d1a1519933ba
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/index/entry.rs:268-280 sha256:343f792c71f5ee0a09dbeb7574ddb27a052080151ca30cdbe8981fd21ff756de
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/index/entry.rs:306-310 sha256:6e44c1fb596a39ff1838ab6b3b450566cfed564e7e57b65f2b80d1a1519933ba
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/index/journal.rs:75-96 sha256:2f26aa48a39db1132293297071143b41e70cec9518b797d141df30c9002b79f0
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/index/journal.rs:208-277 sha256:0ee98a6e14904e106bf4b472203a62e4c10c2af885b847131590b50289d59064
 

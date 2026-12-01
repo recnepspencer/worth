@@ -6,6 +6,7 @@ use super::describe;
 use super::disclosure::Projection;
 use super::emergency_elevation::ElevationKinds;
 use super::explained::values;
+use super::naming::diff_naming;
 use super::policies::FieldRef;
 use super::records::{CommitRecords, EntityState, RelationState};
 use super::regions::{CommitTouches, MergeRegions, TouchReader, TouchedRecords};
@@ -140,6 +141,9 @@ impl DiffBasis<'_> {
             self.relation(&mut changes, &from, &to, sides)?;
         }
         self.workflows(&mut changes, &touched, (&from, &to), ends)?;
+        if self.shown.is_whole() && self.layout.declares_persistent_names() {
+            diff_naming(self, regions, &touched, ends, &mut changes)?;
+        }
         if !self.shown.is_whole() {
             super::canonical_order::sort(&mut changes, &mut []);
         }

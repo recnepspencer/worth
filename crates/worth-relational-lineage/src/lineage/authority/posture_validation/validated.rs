@@ -43,6 +43,7 @@ pub(in super::super) enum ValidatedPosture {
     Split {
         subject: LineageSubject,
         parent_lineage: LineageId,
+        adopted_parent: Option<PersistentNameIdentity>,
         children: Vec<LineageRecordTarget>,
     },
     Merge {

@@ -170,11 +170,20 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
   merge and resolving or sealing a review need the merge ability.
 - A restored record has an identity of its own. Edges cut with it are restored onto
   it, and a column that named it by value conflicts.
-- A schema that declares persistent names is refused with
-  `NamingMergeNotYetAdmitted`, and a side whose producers derived application
-  records with `DerivedOutputMergeNotYetAdmitted`. Both branches run one program at
-  one revision: a branch on another is refused with `ProgramVersionMismatch` until it
-  adopts the target's.
+- Full diffs and merge previews show persistent naming changes as
+  `SemanticChange::Naming`. Births and supported lineage transitions travel
+  with the named records through merges, promotion and directed patches. A
+  split opposed by an amendment and independent births of one name report
+  `NamingConflict`. In a review session, call `resolve_naming` with the
+  conflict's `NamingResolutionPosture` to select a lineage. Scoped reads
+  disclose only their authorized record projection.
+- Histories that require materializing an already-retired incoming carrier
+  remain conflicted. Rerunning a producer with a new discriminator requires
+  derived-output recomputation.
+- A side whose producers derived application records is refused with
+  `DerivedOutputMergeNotYetAdmitted`. Both branches run one program at
+  one revision. A branch on another revision is refused with
+  `ProgramVersionMismatch` until it adopts the target's.
 - A source with an inbound-capable dispatch still awaiting its completion is refused
   with `ExternalDispatchUnsettled` until the callback settles it where it was sent. A
   plain outbound-only dispatch has no per-branch settlement record yet and is not

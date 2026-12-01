@@ -74,6 +74,25 @@ impl EntityDraft<'_, '_, '_> {
         Ok(())
     }
 
+    /// A naming resolution selects the record held by the chosen lineage.
+    pub(super) fn keep_source_lineage(&mut self, sides: EntitySides) -> Result<(), Denial> {
+        let outcome = match (&sides.target, &sides.source) {
+            (None, None) => EntityOutcome::Keep,
+            (None, Some(_)) => EntityOutcome::Create,
+            (Some(_), None) => EntityOutcome::Delete,
+            (Some(target), Some(source)) => EntityOutcome::Fields(
+                target
+                    .fields
+                    .keys()
+                    .chain(source.fields.keys())
+                    .cloned()
+                    .map(|field| (field, FieldOutcome::Source))
+                    .collect(),
+            ),
+        };
+        self.apply(sides, AgreedOutcome::Agreed(outcome, BTreeSet::new()))
+    }
+
     /// Report a record whose unique keys are those of several others.
     pub(super) fn ambiguous(&mut self, sides: &EntitySides) {
         let Some(born) = sides.target.as_ref().or(sides.source.as_ref()) else {

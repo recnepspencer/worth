@@ -95,6 +95,13 @@ pub enum LineagePostureClaim {
         parent_name: PersistentNameIdentity,
         children: Vec<LineageSplitChild>,
     },
+    /// Publish a selected split of a parent whose target branch already ended
+    /// its lineage. Its name remains retired and gains the selected successors.
+    AdoptSplit {
+        parent_target: LineageRecordTarget,
+        parent_name: PersistentNameIdentity,
+        children: Vec<LineageSplitChild>,
+    },
     Merge {
         parents: Vec<(LineageRecordTarget, PersistentNameIdentity)>,
         target: LineageRecordTarget,
@@ -184,6 +191,7 @@ pub struct PendingMergeClaim {
 pub struct CommitNamingPlan {
     pub pending_births: Vec<PendingCommitBirth>,
     pub pending_splits: Vec<PendingSplitClaim>,
+    pub pending_adopted_splits: Vec<PendingSplitClaim>,
     pub pending_merges: Vec<PendingMergeClaim>,
     pub postures: Vec<LineagePostureClaim>,
     /// Declared group partitions, one per installed group scheme.

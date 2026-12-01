@@ -5,6 +5,7 @@ use std::rc::Rc;
 use worth_execution::ExecutionRequest;
 use worth_merge_algebra::custody_gate::{check_effect_rewind, CustodyVerdict};
 use worth_relational::facade::identity::EntityId;
+use worth_relational::facade::lineage::{CommitNamingPlan, LineageRecordTarget};
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_runtime_world::facade::{PatchDirection, ProductBranchObservation, RetainedCommitRange};
 
@@ -17,14 +18,15 @@ use super::disclosure::Projection;
 use super::emergency_elevation::{refuse_transfer, ElevationKinds};
 use super::entities::EntityMerge;
 use super::entity_draft::EntityDraft;
-use super::intents::MergeIntents;
+use super::intents::{Birth, MergeIntents};
+use super::naming::{NamingDraft, RecordChoice};
 use super::opened_sides::OpenedSides;
 use super::patch_edge::PatchEdge;
 use super::policies::InstalledMergePolicies;
 use super::records::{CommitRecords, HistoricalRecords};
 use super::regions::{CommitTouches, MergeRegions, TouchReader, TouchedRecords};
 use super::relation_draft::draft_relations;
-use super::removals::SideHistory;
+use super::removals::{SharedBirths, SideHistory};
 use super::resolution::WorthQueryMergeResolutions;
 use super::review::WorthQueryMergeReview;
 use super::workflows::draft_workflows;
@@ -45,6 +47,7 @@ pub(super) enum Fate {
 /// The merged records, as changes to the target's, and what could not be decided.
 pub(super) struct MergeDraft {
     pub(super) intents: MergeIntents,
+    pub(super) naming: Option<CommitNamingPlan>,
     pub(super) changes: Vec<WorthQuerySemanticChange>,
     pub(super) conflicts: Vec<WorthQueryMergeConflict>,
     /// Records of either side the draft read.
@@ -103,6 +106,12 @@ impl<'a> DraftBasis<'a> {
             subjects.extend(&touched.target);
             subjects.extend(&touched.source);
         }
+        let incoming = if self.patch.is_some() {
+            &touched.patched
+        } else {
+            &touched.source
+        };
+        let naming = NamingDraft::decide(self, &touched.target, incoming, &mut subjects)?;
         let sides = self.open(&history, &touches, &subjects, touched.patched.clone())?;
         let merge = EntityMerge {
             policies: self.policies,
@@ -113,21 +122,34 @@ impl<'a> DraftBasis<'a> {
         };
         let mut draft = MergeDraft {
             intents: MergeIntents::default(),
+            naming: None,
             changes: Vec::new(),
             conflicts: Vec::new(),
-            touched: subjects.len(),
-            source_unchanged: touched.source.len() == 0,
+            touched: subjects.len() + naming.group_changes.len(),
+            source_unchanged: touched.source.len() == 0 && !naming.has_source_groups,
             references: Vec::new(),
         };
         let mut fates = BTreeMap::new();
         for target_id in sides.subjects(&subjects) {
-            let entity = sides.entity_sides(target_id)?;
+            let named = LineageRecordTarget::Entity(target_id);
+            let mut entity = sides.entity_sides(target_id, naming.holds_shared_birth(named))?;
             let mut drafting = EntityDraft {
                 basis: self,
                 draft: &mut draft,
                 fates: &mut fates,
                 merge: &merge,
             };
+            match naming.choice(named) {
+                Some(RecordChoice::Target) => continue,
+                Some(RecordChoice::Source) => {
+                    if naming.restores(named) {
+                        entity.birth = Birth::Fresh;
+                    }
+                    drafting.keep_source_lineage(entity)?;
+                    continue;
+                }
+                None => {}
+            }
             if sides.correspondence.is_ambiguous(target_id) {
                 drafting.ambiguous(&entity);
                 continue;
@@ -143,8 +165,17 @@ impl<'a> DraftBasis<'a> {
                 draft.conflicts.push(retired);
             }
         }
-        let relations = self.relations(&touched, &fates);
-        draft_relations(self, &mut draft, &sides, &fates, &relations)?;
+        let mut relations = self.relations(&touched, &fates);
+        relations
+            .relations
+            .extend(subjects.relations.iter().copied());
+        draft_relations(self, &mut draft, &sides, &fates, (&relations, &naming))?;
+        draft.naming = naming.finish(
+            self,
+            &draft.intents,
+            &mut draft.conflicts,
+            &mut draft.changes,
+        )?;
         draft_workflows(self, &mut draft, &sides, &fates, &subjects)?;
         if !self.shown.is_whole() {
             super::canonical_order::sort(&mut draft.changes, &mut draft.conflicts);
@@ -244,6 +275,14 @@ impl<'a> DraftBasis<'a> {
             &merge_bases,
             &named_records(&target, &head, subjects)?,
         )?;
+        let shared_births = if self.patch.is_none()
+            && self.shown.is_whole()
+            && self.layout.declares_persistent_names()
+        {
+            SharedBirths::of(target_history, source_history)
+        } else {
+            SharedBirths::default()
+        };
         Ok(OpenedSides {
             target,
             source,
@@ -251,6 +290,7 @@ impl<'a> DraftBasis<'a> {
             merge_bases,
             correspondence,
             target_history,
+            shared_births,
             source_history,
             patch: self.patch,
             patched,

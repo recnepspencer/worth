@@ -196,7 +196,7 @@ impl WorkflowDraft<'_, '_, '_, '_> {
         };
         if let Some(column) = &column {
             let read = self.sides.correspondence.in_target(stale.read);
-            let sides = self.sides.entity_sides(read)?;
+            let sides = self.sides.entity_sides(read, false)?;
             let held = |state: &Option<EntityState>| {
                 let state = state.as_ref()?;
                 state.fields.get(column).cloned()
@@ -242,7 +242,7 @@ impl WorkflowDraft<'_, '_, '_, '_> {
         let home = home.ok_or(Denial::RecordUnreadable)?;
         let occurrence = self.basis.target.lifecycle_incarnation().ordinal();
         for id in &scope.entities {
-            let sides = self.sides.entity_sides(*id)?;
+            let sides = self.sides.entity_sides(*id, false)?;
             match (&sides.target, sides.source) {
                 (None, Some(mut born)) => {
                     if sides.birth == Birth::Fresh {

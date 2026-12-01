@@ -12,9 +12,9 @@ use worth_query_execution::facade::application_home_integration::{
     home_product_branch, preview_resolved_merge,
 };
 use worth_query_execution::facade::branch_merge::{
-    WorthQueryMergeConflict, WorthQueryMergePreview, WorthQueryMergeResolutions,
-    WorthQueryPreviewOutcome, WorthQueryResolvedSide, WorthQueryReviewHeads,
-    WorthQueryReviewPacket,
+    WorthQueryConflictSubject, WorthQueryMergeConflict, WorthQueryMergePreview,
+    WorthQueryMergeResolutions, WorthQueryNamingResolutionPosture, WorthQueryPreviewOutcome,
+    WorthQueryResolvedSide, WorthQueryReviewHeads, WorthQueryReviewPacket,
 };
 use worth_runtime_world::facade::ProductBranchObservation;
 use worth_store_application::{HomeReviewEntry, HomeReviewOpening};
@@ -150,9 +150,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             let conflict = conflicts
                 .get(index as usize)
                 .ok_or(BranchDenial::ReviewUnreadable)?;
-            resolutions
-                .resolve(conflict, side)
-                .map_err(|_| BranchDenial::ConflictNotResolvable)?;
+            match conflict.subject() {
+                WorthQueryConflictSubject::Naming { .. } => resolutions
+                    .resolve_naming(conflict, WorthQueryNamingResolutionPosture::from_side(side)),
+                _ => resolutions.resolve(conflict, side),
+            }
+            .map_err(|_| BranchDenial::ConflictNotResolvable)?;
         }
         let resolved = match resolutions.is_empty() {
             true => unresolved,

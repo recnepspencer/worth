@@ -13,6 +13,7 @@ mod lineage_at_observation;
 pub(crate) use worth_relational_contracts::internal_port::change_source::memory_close_observation;
 mod names_at_observation;
 mod names_at_snapshot;
+mod naming_commit;
 mod observation_read;
 mod partition_projection;
 mod pinned_commit;
@@ -36,6 +37,7 @@ pub use consistency::{
     RelationalChangeConsistencyWork,
 };
 pub use names_at_observation::RelationalPersistentNameReadDenial;
+pub use naming_commit::{RelationalCommitNaming, RelationalCommitNamingDenial};
 pub use observation_read::RelationalObservationReadDenial;
 pub use receipt::{
     RelationalChangeReceipt, RelationalChangeReceiptDeferred, RelationalChangeReceiptOutcome,

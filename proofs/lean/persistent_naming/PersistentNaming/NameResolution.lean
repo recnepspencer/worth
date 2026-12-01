@@ -4,14 +4,15 @@ import PersistentNaming.TimelineSearch
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/access/name_resolution.rs:141-202 sha256:7b2b3e76c17c955c1806bd9f6543196c53f158dc760d76fa78ab9bcec340fc36
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/access/name_resolution.rs:208-256 sha256:4e5f8fb1b14103928fcc81bb03a0a06d579921b102787e7041265443900801f4
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/index/entry.rs:229-235 sha256:d6ce72d8ffd051b70ec27689d2df303d803c9676074109a5ecc95f5224543183
--- proof-mirror: crates/worth-relational-lineage/src/lineage/index/entry.rs:249-253 sha256:0b03fce4cf71b68c38d5e5e61e62cb04c652ccc5faea34a5cdf22b592666abb8
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/index/entry.rs:249-252 sha256:20b8022d2373e011aed55d2d70f76fb4c31ad8f0d63b928ca84fa0f860371407
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/access/name_resolution.rs:92-107 sha256:75e30505cceebb56e8f27df402f566cb59d886ca7fb805d51fecfb64a073cec4
 
 /-!
 # Held-name resolution step bound (Phase 7B-2, RULES §4 layer 1)
 
 Models `PersistentNameBranchIndex::resolve` (`resolve_counted`,
 `walk_forward`) of `crates/worth-relational-lineage/src/lineage/access/
-name_resolution.rs` and `NameEntry::state_at` / `edges_at` /
+name_resolution.rs` and `NameEntry::state_at` / `selected_edges` /
 `lineage_ended_at` of `crates/worth-relational-lineage/src/lineage/index/
 entry.rs`. The model covers completed resolutions. An admission stop in the Rust
 walk returns before a resolution is issued.
@@ -37,7 +38,7 @@ longest timeline or edge list among the names on the path.
 resolution.
 
 Simplifications: the index is `Nat → Option Entry` with natural-number keys
-and commits; `edges_at` (an exact `OrdMap` lookup) and `lineage_ended_at`
+and commits; `selected_edges` (a predecessor `OrdMap` lookup) and `lineage_ended_at`
 (the predecessor strictly below the ended commit) are both modelled by the
 same `search`, and `lineage_ended_at` is charged one search; the
 constant-time empty-filter and pruned-basis refusals, the footprint and
@@ -72,16 +73,15 @@ def stateAt (e : Entry) (basis : Nat) : Found × Nat :=
   (if r.1 = 0 then .absent
     else if e.ended (r.1 - 1) then .ended (e.commits (r.1 - 1)) else .live, r.2)
 
-/-- `edges_at(commit)` and its search iterations. -/
-def edgesAt (e : Entry) (commit : Nat) : List Nat × Nat :=
-  let r := search e.edgeCommits commit 0 e.edgeLen
-  (if r.1 ≠ 0 ∧ e.edgeCommits (r.1 - 1) = commit then e.edgeLists (r.1 - 1) else [], r.2)
+/-- `selected_edges(since, basis)` and its search iterations. -/
+def edgesAt (e : Entry) (since basis : Nat) : List Nat × Nat :=
+  let r := search e.edgeCommits basis 0 e.edgeLen
+  (if r.1 ≠ 0 ∧ since ≤ e.edgeCommits (r.1 - 1) then e.edgeLists (r.1 - 1) else [], r.2)
 
-/-- The successors the walk follows from an entry: its edges at the commit
-it ended, when it is ended at the basis. -/
+/-- The successors the walk follows from an entry: its latest selected edges since its current ending, through the basis. -/
 def succs (e : Entry) (basis : Nat) : List Nat :=
   match (stateAt e basis).1 with
-  | .ended since => (edgesAt e since).1
+  | .ended since => (edgesAt e since basis).1
   | _ => []
 
 /-- The forward lineage path from `held` at `basis`. -/
@@ -119,7 +119,7 @@ def visitEdges (idx : Nat → Option Entry) (basis : Nat) : List Nat → Walk �
           steps := w.steps + 2 + p.1, probes := w.probes + 1, edges := w.edges + 1 }
 
 /-- One `frontier.pop_front()` iteration: the event visit, the footprint
-lookup, `edges_at`, then the successors. -/
+lookup, `selected_edges`, then the successors. -/
 def pop (idx : Nat → Option Entry) (basis : Nat) (w : Walk) : Walk :=
   match w.queue with
   | [] => w
@@ -129,10 +129,10 @@ def pop (idx : Nat → Option Entry) (basis : Nat) (w : Walk) : Walk :=
     | some e =>
       match (stateAt e basis).1 with
       | .ended since =>
-        visitEdges idx basis (edgesAt e since).1
+        visitEdges idx basis (edgesAt e since basis).1
           { w with queue := rest,
                    steps := w.steps + 2 + (search e.commits since 0 e.len).2
-                     + (edgesAt e since).2 }
+                     + (edgesAt e since basis).2 }
       | _ => { w with queue := rest }
 
 def run (idx : Nat → Option Entry) (basis : Nat) : Nat → Walk → Walk
@@ -176,7 +176,7 @@ theorem visitEdges_onPath : ∀ (ss : List Nat) (w : Walk),
         · exact hv k hk
 
 theorem succs_of_ended {e : Entry} {since : Nat} (h : (stateAt e basis).1 = .ended since) :
-    succs e basis = (edgesAt e since).1 := by
+    succs e basis = (edgesAt e since basis).1 := by
   simp [succs, h]
 
 theorem pop_onPath (w : Walk) (hw : OnPath idx basis held w) :

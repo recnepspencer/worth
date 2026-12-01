@@ -13,3 +13,4 @@ import SemanticGit.PlatformCustodySoundness
 import SemanticGit.RebacMergeSoundness
 import SemanticGit.ReceiptParents
 import SemanticGit.WorkflowMerge
+import SemanticGit.NamingMerge

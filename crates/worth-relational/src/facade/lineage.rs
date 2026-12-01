@@ -1,4 +1,6 @@
-pub use crate::change_source::RelationalPersistentNameReadDenial;
+pub use crate::change_source::{
+    RelationalCommitNaming, RelationalCommitNamingDenial, RelationalPersistentNameReadDenial,
+};
 pub use crate::durability::naming::{PersistentNameDurabilityError, PersistentNameWireSection};
 pub use crate::lineage::access::divergence::{
     classify_disclosed_branch_divergence, DisclosedEntityBranchChange,

@@ -3,10 +3,9 @@
 
 mod assembly;
 mod group_partition;
+mod pending;
 mod postures;
 
-pub use assembly::{
-    ExecutionNameBirthPlan, ExecutionNameBirthPlanBuilder, ExecutionPendingEntityBirth,
-    ExecutionPendingRelationBirth,
-};
+pub use assembly::{ExecutionNameBirthPlan, ExecutionNameBirthPlanBuilder};
+pub use pending::{ExecutionPendingEntityBirth, ExecutionPendingRelationBirth};
 pub use postures::{ExecutionNamedMergeKeeper, ExecutionSplitChildSpec};
