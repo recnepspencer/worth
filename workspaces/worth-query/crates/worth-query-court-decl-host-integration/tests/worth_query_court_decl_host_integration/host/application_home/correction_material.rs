@@ -1,11 +1,12 @@
 //! Public directory original operations use the shared installed handler.
 mod handler_ergonomics;
 mod kill_original_owner;
+mod large_value;
 pub(in crate::host) mod numeric_home;
 mod original_operation;
-mod program;
+pub(in crate::host) mod program;
 mod refused_custody;
-mod undeclared_aftermath;
+pub(in crate::host) mod undeclared_aftermath;
 use program::*;
 use super::*;
 use worth_query_host::facade::application_entry::{WorthQueryApplicationMutationOutcome as Outcome};

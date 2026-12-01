@@ -11,8 +11,8 @@ use worth_query_host::facade::{
     runtime::WorthQueryApplicationQueryResourceProfile,
     WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest,
 };
-pub(super) struct HomeLabelProgram;
-pub(super) struct LabelSurface;
+pub(in crate::host) struct HomeLabelProgram;
+pub(in crate::host) struct LabelSurface;
 impl ApplicationSchemaContribution<IdentityExecutionSchema> for LabelSurface {
     const IDENTITY: ApplicationSchemaContributionIdentity = <IdentityExecutionContribution as ApplicationSchemaContribution<IdentityExecutionSchema>>::IDENTITY;
     type Members = <IdentityExecutionContribution as ApplicationSchemaContribution<
@@ -37,17 +37,17 @@ impl WorthQueryApplicationContribution<IdentityExecutionSchema> for LabelSurface
         )
     }
 }
-pub(super) struct LabelFeature;
+pub(in crate::host) struct LabelFeature;
 impl ApplicationFeature<IdentityExecutionSchema> for LabelFeature {
     type Inputs = ApplicationFeatureInputLeaf;
     const IDENTITY: &'static str = "worth.query.home.label.feature.v1";
 }
-pub(super) struct LabelDelivery;
+pub(in crate::host) struct LabelDelivery;
 impl ApplicationActionDelivery<IdentityExecutionSchema, LabelBinding> for LabelDelivery {
     type Mode = ApplicationSourceCompletion;
     const IDENTITY: &'static str = "worth.query.home.label.completion.v1";
 }
-pub(super) type LabelAction = ApplicationActionReference<
+pub(in crate::host) type LabelAction = ApplicationActionReference<
     IdentityExecutionSchema,
     ApplicationRootComposition,
     LabelFeature,
@@ -71,10 +71,20 @@ impl ApplicationProgramDefinition<IdentityExecutionSchema> for HomeLabelProgram 
         ]
     }
 }
-pub(super) type Home =
+pub(in crate::host) type Home =
     worth_query_host::facade::WorthQueryApplicationHome<IdentityExecutionSchema, HomeLabelProgram>;
-pub(super) fn request(
+pub(in crate::host) fn request(
     location: std::path::PathBuf,
+) -> WorthQueryApplicationHomeRequest<'static, IdentityExecutionSchema, HomeLabelProgram> {
+    sized_request(location, 0, identity::world_resources())
+}
+/// The label Home with `extra_accounts` further seeded accounts in its one
+/// bootstrap seed and the given World resources, so a court can size the
+/// seed without batching it, or fund a request beyond the test allocation.
+pub(in crate::host) fn sized_request(
+    location: std::path::PathBuf,
+    extra_accounts: usize,
+    world: worth_query_host::facade::runtime::WorthQueryProductWorldResources,
 ) -> WorthQueryApplicationHomeRequest<'static, IdentityExecutionSchema, HomeLabelProgram> {
     let declaration = IdentityExecutionSchema::declaration().unwrap();
     WorthQueryApplicationHomeRequest::new(
@@ -88,11 +98,11 @@ pub(super) fn request(
         ((),),
         ApplicationBuildIdentity::parse(env!("WORTH_IMPLEMENTATION_BUILD_ID")).unwrap(),
         WorthQueryApplicationLimits::new(
-            identity::world_resources(),
+            world,
             WorthQueryApplicationQueryResourceProfile::default(),
             SignalConditionalEvaluationBudget::development(),
         ),
-        |_, graph, schema| {
+        move |_, graph, schema| {
             let binding = schema
                 .principal_binding(label::IdentityBinding::reference())
                 .unwrap();
@@ -115,6 +125,18 @@ pub(super) fn request(
                     note: None,
                 },
             );
+            for index in 0..extra_accounts {
+                label::account_seed::bind_account(
+                    graph,
+                    label::account_seed::AccountSeedSpec {
+                        key: &format!("seeded-account-{index}"),
+                        // Distinct from the edited account's scope status.
+                        status: "seeded",
+                        label: "seeded",
+                        note: None,
+                    },
+                );
+            }
             graph.bind_relation(
                 worth_query_host::facade::primary_graph::WorthQueryApplicationRelationSeed::new(
                     label::AccountOwner::reference(),

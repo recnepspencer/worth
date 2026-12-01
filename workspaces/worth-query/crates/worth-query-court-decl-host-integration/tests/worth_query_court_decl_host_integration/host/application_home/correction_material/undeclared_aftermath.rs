@@ -9,8 +9,15 @@ use worth_query_host::facade::primary_graph::{
 };
 
 /// Bytes of every file under the Home directory, printed for the operator.
-fn home_bytes(root: &std::path::Path) -> u64 {
-    let mut total = 0;
+pub(in crate::host) fn home_bytes(root: &std::path::Path) -> u64 {
+    home_areas(root).values().sum()
+}
+
+/// File bytes per Home area: the first two directory levels below the root
+/// (for example `wal`, `records/arenas`, `segments`), so growth can be
+/// attributed to the WAL, arenas, page segments or root generations.
+fn home_areas(root: &std::path::Path) -> std::collections::BTreeMap<String, u64> {
+    let mut areas = std::collections::BTreeMap::new();
     let mut pending = vec![root.to_path_buf()];
     while let Some(directory) = pending.pop() {
         for entry in std::fs::read_dir(&directory).unwrap() {
@@ -18,15 +25,36 @@ fn home_bytes(root: &std::path::Path) -> u64 {
             let metadata = entry.metadata().unwrap();
             if metadata.is_dir() {
                 pending.push(entry.path());
-            } else {
-                total += metadata.len();
+                continue;
             }
+            let relative = entry.path();
+            let relative = relative.strip_prefix(root).unwrap();
+            let mut parts = relative.parent().into_iter().flat_map(|p| p.iter()).take(2);
+            let area = parts
+                .by_ref()
+                .map(|part| part.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            *areas.entry(area).or_default() += metadata.len();
         }
     }
-    total
+    areas
 }
 
-fn edit_label(
+/// Prints each area that grew between two observations.
+fn print_growth(
+    before: &std::collections::BTreeMap<String, u64>,
+    after: &std::collections::BTreeMap<String, u64>,
+) {
+    for (area, bytes) in after {
+        let grown = bytes.saturating_sub(before.get(area).copied().unwrap_or(0));
+        if grown != 0 {
+            println!("  {area:<24} +{grown} bytes");
+        }
+    }
+}
+
+pub(in crate::host) fn edit_label(
     home: &Home,
     label: String,
     key: &str,
@@ -67,10 +95,12 @@ fn commit_without_material(
     size: usize,
     key: &str,
 ) {
-    let before = home_bytes(location);
+    let before = home_areas(location);
     let receipt = edit_label(home, "m".repeat(size), key);
-    let grown = home_bytes(location) - before;
+    let after = home_areas(location);
+    let grown = after.values().sum::<u64>() - before.values().sum::<u64>();
     println!("no-aftermath label of {size} bytes grew the Directory Home by {grown} bytes");
+    print_growth(&before, &after);
     let coordinates = receipt.correction_source().coordinates();
     assert!(
         matches!(

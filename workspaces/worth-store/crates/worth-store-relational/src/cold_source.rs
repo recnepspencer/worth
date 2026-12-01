@@ -51,8 +51,10 @@ pub(crate) struct StoreColdSource {
     custody: member_custody::MemberCustodyRegistry,
     member_reads: AtomicU64,
     commit_reads: AtomicU64,
+    /// Positions of every canonical journal read or transport, so a court
+    /// can tell covered demand from an uncovered tail read.
     #[cfg(test)]
-    canonical_journal_attempts: AtomicU64,
+    canonical_journal_positions: std::sync::Mutex<Vec<u64>>,
     commit_read_observer:
         Option<Box<dyn Fn(PatchStreamPosition, RelationalStoreColdReadCounters) + Send + Sync>>,
     // Local selected readers/pins retire before a possible final pool-owner Drop.
@@ -74,7 +76,7 @@ impl StoreColdSource {
         // protected reader. Observe that SAME ingress; never read it again.
         self.commit_reads.fetch_add(1, Ordering::Relaxed);
         #[cfg(test)]
-        self.record_canonical_journal_attempt();
+        self.record_canonical_journal_attempt(position);
         if let Some(observer) = &self.commit_read_observer {
             observer(position, self.counters());
         }
@@ -119,7 +121,7 @@ impl StoreColdSource {
             member_reads: AtomicU64::new(0),
             commit_reads: AtomicU64::new(0),
             #[cfg(test)]
-            canonical_journal_attempts: AtomicU64::new(0),
+            canonical_journal_positions: std::sync::Mutex::new(Vec::new()),
             commit_read_observer: observer,
             #[cfg(debug_assertions)]
             physical_owner_label: Some(crate::physical_owner_labels::register::<Self>(&serving)),
@@ -134,13 +136,22 @@ impl StoreColdSource {
         }
     }
     #[cfg(test)]
-    fn record_canonical_journal_attempt(&self) {
-        self.canonical_journal_attempts
-            .fetch_add(1, Ordering::Relaxed);
+    fn record_canonical_journal_attempt(&self, position: PatchStreamPosition) {
+        self.canonical_journal_positions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(position.0);
     }
+    /// Canonical journal reads at or below `covered`: history a checkpoint
+    /// selection re-homed must never be demanded from the journal again.
     #[cfg(test)]
-    pub(crate) fn canonical_journal_attempts(&self) -> u64 {
-        self.canonical_journal_attempts.load(Ordering::Relaxed)
+    pub(crate) fn covered_canonical_journal_attempts(&self, covered: u64) -> usize {
+        self.canonical_journal_positions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|position| **position <= covered)
+            .count()
     }
     #[cfg(feature = "certification-test-authority")]
     pub(crate) fn new_with_commit_read_observer(
@@ -346,7 +357,7 @@ impl RelationalDurableColdSource for StoreColdSource {
     fn read_commit(&self, position: PatchStreamPosition, limit: u64) -> Result<Vec<u8>, Cause> {
         self.commit_reads.fetch_add(1, Ordering::Relaxed);
         #[cfg(test)]
-        self.record_canonical_journal_attempt();
+        self.record_canonical_journal_attempt(position);
         let bytes = self
             .serving()
             .canonical_commits()

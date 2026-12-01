@@ -31,6 +31,7 @@ use super::{
 mod advancement_publication;
 mod binding_denial;
 pub(in crate::domain_computation::primary_graph) mod branch_activation_history;
+mod detached_seed_chunks;
 pub(super) mod home_publication;
 mod initial_installation;
 mod managed_source_initialization;

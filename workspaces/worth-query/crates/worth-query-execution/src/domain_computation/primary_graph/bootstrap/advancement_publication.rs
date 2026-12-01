@@ -47,7 +47,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphBootstrap<Schema> {
                 "at least one application principal binding is required",
             ));
         }
-        let initialization = self.take_source_initialization();
+        let mut initialization = self.take_source_initialization();
         if initialization.is_some()
             && self.rows.is_empty()
             && self.typed_rows.entity_rows.is_empty()
@@ -83,6 +83,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphBootstrap<Schema> {
         if let Some(seed) = self.program_activation_seed.take() {
             commit_initial_program_activation(execution, &self.graph, seed)?;
         }
+        self.commit_detached_entity_chunks(execution, &mut initialization)?;
         let commit_id = if self.rows.is_empty()
             && self.typed_rows.entity_rows.is_empty()
             && self.typed_rows.relation_rows.is_empty()

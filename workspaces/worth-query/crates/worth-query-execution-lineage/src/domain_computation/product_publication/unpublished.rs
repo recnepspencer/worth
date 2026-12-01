@@ -274,6 +274,9 @@ impl std::fmt::Debug for WorthQueryProductUnpublishedApplication {
         formatter
             .debug_struct("WorthQueryProductUnpublishedApplication")
             .field("handle", &self.recovery_handle())
+            // The cause names why the World stopped short of publication;
+            // without it a refused commit reads only `ProductUnpublished`.
+            .field("cause", &self.cause())
             .finish_non_exhaustive()
     }
 }
