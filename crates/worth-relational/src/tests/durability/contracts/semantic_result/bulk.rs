@@ -124,7 +124,7 @@ fn semantic_result_bulk_malformed_correspondence_refuses_after_frame_reseal() {
     let mut malformed = original_key.clone();
     malformed.client_key.push_str("-foreign");
     let replacement = rmp_serde::to_vec_named(&malformed).unwrap();
-    let mut bytes = artifact.as_bytes().to_vec();
+    let mut bytes = logical_canonical_frame(artifact.as_bytes());
     let offsets = bytes
         .windows(original.len())
         .enumerate()

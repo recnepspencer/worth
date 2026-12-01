@@ -46,7 +46,7 @@ fn runtime(
         .unwrap()
 }
 mod media;
-use media::{corrupt_original, journal_frame};
+use media::{corrupt_original, extent_sized_key, journal_frame};
 
 #[test]
 fn journal_checkpoint_selection_rehomes_covered_history_and_preserves_uncovered_tail() {
@@ -90,7 +90,7 @@ fn journal_checkpoint_selection_rehomes_covered_history_and_preserves_uncovered_
             .unwrap();
         transaction.commit(execution, owner).unwrap()
     };
-    let first = create(&producer, &"original-extent-key-".repeat(8192));
+    let first = create(&producer, &extent_sized_key("original-extent-key-"));
     let RecordRef::Entity(entity) = first.changed_records[0] else {
         panic!("actual entity");
     };

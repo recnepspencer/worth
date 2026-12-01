@@ -108,7 +108,7 @@ fn recorded_execution() -> Fixture {
     let fixture = Fixture {
         meaning,
         semantic,
-        frame: original.as_bytes().to_vec(),
+        frame: crate::canonical_commit_frame::logical_frame(original.as_bytes()),
         slot,
     };
     fixture.require_valid(&fixture.meaning);

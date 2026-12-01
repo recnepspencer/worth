@@ -121,7 +121,6 @@ fn schema_rejects_runtime_owned_merge_policies_on_non_record_field_aspects() {
             name: "custom.merge".into(),
             semantic_version: 1,
         }),
-        AspectMergePolicyKind::RetiredWriterOrder,
         AspectMergePolicyKind::MonotonicCounter,
         AspectMergePolicyKind::AdditiveSet,
     ] {

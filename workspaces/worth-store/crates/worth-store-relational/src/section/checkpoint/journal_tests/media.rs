@@ -67,3 +67,17 @@ pub(super) fn corrupt_original(root: &std::path::Path, fragment: &[u8]) -> usize
         .map(|path| visit(&path, fragment))
         .sum()
 }
+
+/// A 160 KiB client key without internal repeats, so the canonical frame's
+/// deduplicated carriage still spills its record into extents.
+pub(super) fn extent_sized_key(prefix: &str) -> String {
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut key = String::from(prefix);
+    while key.len() < 160 * 1024 {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        key.push(char::from(b'a' + (state % 26) as u8));
+    }
+    key
+}

@@ -3,7 +3,6 @@ use super::body_read::complete;
 use super::RelationalCanonicalCommitArtifact as Artifact;
 use crate::durability::migration::ReadmittedCanonicalCommit;
 use contracts::durability::canonical_commit_artifact::frame::CanonicalCommitArtifactHeader as Header;
-use contracts::durability::canonical_commit_artifact::payload_digest::RelationalCanonicalCommitArtifactDigestOwnerPort as _;
 use contracts::durability::canonical_commit_artifact::readmission_refusal::RelationalCanonicalCommitArtifactRefusal as Refusal;
 use worth_execution::{ExecutionImmutableBytes, ExecutionRequest, MapKernelContext};
 use worth_relational_contracts::internal_port as contracts;
@@ -33,9 +32,9 @@ impl Artifact {
             execution,
             |context, _| {
                 answer = Some((|| {
-                    let digest = contracts::durability::canonical_commit_artifact::payload_digest::RelationalCanonicalCommitArtifactDigest::of_payload_for_request(
-                    header.position.0, header.commit_id.0, payload, context).map_err(digest_denial)?;
-                    header.require_digest(digest)?;
+                    header
+                        .verify_payload_for_request(payload, context)
+                        .map_err(digest_denial)?;
                     Self::readmit_payload(&header, payload, execution, context, input.take())
                 })());
             },

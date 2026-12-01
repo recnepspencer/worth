@@ -51,7 +51,7 @@ fn damaged_protected_journal_envelope_records_sticky_damage_without_recontacting
 
     // Commit 1 uses a large extent-backed payload; commit 2 moves head past it
     // so commit 1 is a cold non-head `EnvelopeBacking::Journal` entry on reopen.
-    let first = create(&producer, &"damaged-journal-extent-".repeat(8192));
+    let first = create(&producer, &extent_sized_key("damaged-journal-extent-"));
     producer
         .snapshots()
         .release_snapshot(&first.snapshot)
@@ -66,6 +66,7 @@ fn damaged_protected_journal_envelope_records_sticky_damage_without_recontacting
 
     // Capture the healthy journal tail and commit 1's physical chunk before closing Store.
     let original = journal_frame(&serving, 1);
+    assert!(original.touched_extents > 0, "commit 1 is extent-backed");
     let tail = crate::recovered_history::journal_tail(&serving, 0).unwrap();
     let transitions = crate::recovered_transitions::transition_tail(&serving, 0).unwrap();
     drop(producer);

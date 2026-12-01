@@ -17,6 +17,9 @@ impl RelationalPreparationRuntime {
         #[cfg(test)]
         crate::mvcc::transaction::split_contacts::revalidation();
 
+        // Another runtime's authority is foreign before any epoch comparison:
+        // its epochs and inventories never describe this receiver.
+        self.ensure_validated_proposal_runtime(&candidate)?;
         if !candidate
             .state
             .receiver_epoch
@@ -72,19 +75,32 @@ impl RelationalPreparationRuntime {
         Ok(candidate)
     }
 
+    fn ensure_validated_proposal_runtime(
+        &self,
+        candidate: &ValidatedRelationalProposal,
+    ) -> Result<(), TransactionCommitError> {
+        let actual = candidate
+            .state
+            .validation_input
+            .basis()
+            .identity()
+            .runtime_instance_id();
+        if actual != self.runtime_instance_id() {
+            return Err(TransactionCommitError::conflict(CommitConflict::new(
+                ConflictClass::ForeignRuntime {
+                    expected_runtime_instance_id: self.runtime_instance_id(),
+                    actual_runtime_instance_id: actual,
+                },
+            )));
+        }
+        Ok(())
+    }
+
     fn ensure_validated_proposal_branch_is_current(
         &self,
         candidate: &ValidatedRelationalProposal,
     ) -> Result<(), TransactionCommitError> {
         let binding = candidate.state.validation_input.basis();
-        if binding.identity().runtime_instance_id() != self.runtime_instance_id() {
-            return Err(TransactionCommitError::conflict(CommitConflict::new(
-                ConflictClass::ForeignRuntime {
-                    expected_runtime_instance_id: self.runtime_instance_id(),
-                    actual_runtime_instance_id: binding.identity().runtime_instance_id(),
-                },
-            )));
-        }
         if !binding.is_current() {
             return Err(stale_validated_proposal(
                 "validated mutation branch binding is no longer current",

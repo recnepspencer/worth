@@ -7,7 +7,6 @@ pub mod admitted_version;
 pub mod candidate_root;
 
 use std::sync::atomic::AtomicU64;
-#[cfg(test)]
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -36,7 +35,6 @@ pub struct RelationalPreparationHistory {
     version_floor: u64,
     canonical_routes: Arc<RelationalCanonicalPublicationRoutes>,
     root_ids: RelationalBranchRootIdentityIssuer,
-    #[cfg(test)]
     root_capture_sabotage: Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -55,7 +53,6 @@ impl RelationalPreparationHistory {
             version_floor: self.version_floor,
             canonical_routes: Arc::clone(&self.canonical_routes),
             root_ids: self.root_ids.detached_owner_snapshot(),
-            #[cfg(test)]
             root_capture_sabotage: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
@@ -68,7 +65,7 @@ impl RelationalPreparationHistory {
         version_floor: u64,
         canonical_routes: Arc<RelationalCanonicalPublicationRoutes>,
         root_ids: RelationalBranchRootIdentityIssuer,
-        #[cfg(test)] root_capture_sabotage: Arc<std::sync::atomic::AtomicBool>,
+        root_capture_sabotage: Arc<std::sync::atomic::AtomicBool>,
     ) -> Self {
         Self {
             branches,
@@ -78,7 +75,6 @@ impl RelationalPreparationHistory {
             version_floor,
             canonical_routes,
             root_ids,
-            #[cfg(test)]
             root_capture_sabotage,
         }
     }
@@ -256,8 +252,9 @@ impl RelationalPreparationHistory {
         symbols: &worth_relational_storage::internal_port::runtime::state::subsystems::services::symbol_table::RuntimeSymbolTable,
         planned_schema: Option<&Arc<worth_relational_branch::internal_port::branch::root::schema::RelationalBranchRootSchemaAuthority>>,
     ) -> Result<PreparedRelationalBranchRootCapture, RelationalBranchRootCaptureDenial> {
-        #[cfg(test)]
-        if self.root_capture_sabotage.swap(false, Ordering::Relaxed) {
+        if self.root_capture_sabotage.load(Ordering::Relaxed)
+            && self.root_capture_sabotage.swap(false, Ordering::Relaxed)
+        {
             return Err(RelationalBranchRootCaptureDenial::UnresolvedContentSymbol(
                 contracts::symbols::data::Symbol(u32::MAX),
             ));
@@ -307,7 +304,6 @@ pub fn bind_preparation(
         ledger.next_version_id,
         Arc::clone(&history.canonical_publication_routes),
         history.root_identity_issuer.clone(),
-        #[cfg(test)]
         history.root_capture_switch_for_test(),
     )
 }

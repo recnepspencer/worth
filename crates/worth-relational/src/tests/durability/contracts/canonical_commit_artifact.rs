@@ -159,7 +159,7 @@ fn retained_artifacts_follow_strictly_increasing_positions() {
 }
 
 fn commitment_value_bytes(frame: &[u8]) -> u64 {
-    let payload = &frame[66..];
+    let payload = &logical_canonical_payload(frame);
     assert_eq!(payload[0], 0x83, "v5 has exactly three named fields");
     let mut cursor = std::io::Cursor::new(payload);
     cursor.set_position(1);
@@ -241,8 +241,9 @@ fn positioned_agreement_uses_original_work_budget_and_preserves_authoritative_di
     .unwrap());
     // Actual verified v5 wire: the commitment hashes the three VALUES, without
     // their outer map header/keys. Count exact original slices independently.
-    let payload_len = u64::from_le_bytes(artifact.as_bytes()[58..66].try_into().unwrap());
-    assert_eq!(artifact.as_bytes().len() as u64, 66 + payload_len);
+    let stored_len = u64::from_le_bytes(artifact.as_bytes()[58..66].try_into().unwrap());
+    assert_eq!(artifact.as_bytes().len() as u64, 66 + stored_len);
+    let payload_len = logical_canonical_payload(artifact.as_bytes()).len() as u64;
     assert!(payload_len > 64 * 1024);
     let value_bytes = commitment_value_bytes(artifact.as_bytes());
     assert!(value_bytes > 64 * 1024 && value_bytes < payload_len);

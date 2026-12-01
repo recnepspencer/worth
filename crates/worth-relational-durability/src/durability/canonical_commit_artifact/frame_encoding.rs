@@ -1,4 +1,6 @@
 //! Durable cutover retains the genuine request through count, emit and hash.
+use super::coded_frame::{emit_coded_payload, plan_seal};
+use super::payload_dedup::{plan_scratch_bytes, DedupPlan};
 use super::payload_wire::ArtifactPayloadRef;
 use super::verified_frame::VerifiedCanonicalCommitFrame;
 use contracts::durability::artifact_payload_emission::request::named_to;
@@ -13,7 +15,8 @@ use contracts::durability::canonical_commit_artifact::payload_digest::{
 };
 use contracts::execution::request_stage::{checkpoint, optional_stage};
 use worth_execution::{
-    ExecutionRequest, ExecutionRequestArrayBuilder, ExecutionRequestArrayDenial, MapKernelContext,
+    ExecutionImmutableBytes, ExecutionRequest, ExecutionRequestArrayBuilder,
+    ExecutionRequestArrayDenial, MapKernelContext,
 };
 use worth_relational_branch::internal_port::history::data::positioned_canonical_commit::PositionedCanonicalCommit;
 use worth_relational_contracts::internal_port as contracts;
@@ -86,10 +89,46 @@ fn encode(
             .map_err(allocation)?;
     }
     checkpoint(context, 0).map_err(|cause| Denial::Request(cause.into()))?;
+    let header = CanonicalCommitArtifactHeader { digest, ..header };
+    let logical = bytes.seal().map_err(allocation)?.into_immutable_bytes();
     Ok(VerifiedCanonicalCommitFrame {
-        bytes: bytes.seal().map_err(allocation)?.into_immutable_bytes(),
-        header: CanonicalCommitArtifactHeader { digest, ..header },
+        bytes: code(logical, &header, execution, context)?,
+        header,
     })
+}
+
+/// Store the canonical dedup coding when it is strictly smaller. The header
+/// keeps the logical digest; the coding is funded by this same request.
+fn code(
+    frame: ExecutionImmutableBytes,
+    header: &CanonicalCommitArtifactHeader,
+    execution: &ExecutionRequest<'_, '_>,
+    context: &mut MapKernelContext<'_, '_>,
+) -> Result<ExecutionImmutableBytes, Denial> {
+    let logical = &frame.bytes()[HEADER_LEN..];
+    let scratch = plan_scratch_bytes(logical.len()).ok_or(Denial::FrameSizeOverflow)?;
+    let _scratch = execution
+        .reserve_retained_memory_in_stage(context, scratch)
+        .map_err(|cause| Denial::Request(cause.into()))?;
+    let Some(plan) = DedupPlan::build(logical, |bytes| {
+        checkpoint(context, bytes).map_err(|cause| Denial::Request(cause.into()))
+    })?
+    else {
+        return Ok(frame);
+    };
+    let seal = plan_seal(&plan, logical, header);
+    let payload_len = plan.payload_len();
+    let mut coded =
+        ExecutionRequestArrayBuilder::<u8>::allocate(*execution, HEADER_LEN + payload_len)
+            .map_err(allocation)?;
+    coded
+        .extend_from_slice(&header.emit(payload_len as u64))
+        .map_err(allocation)?;
+    emit_coded_payload(&plan, logical, &seal, |bytes| {
+        checkpoint(context, bytes.len() as u64).map_err(|cause| Denial::Request(cause.into()))?;
+        coded.extend_from_slice(bytes).map_err(allocation)
+    })?;
+    Ok(coded.seal().map_err(allocation)?.into_immutable_bytes())
 }
 
 fn emit(

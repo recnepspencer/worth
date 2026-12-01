@@ -1,5 +1,4 @@
 //! Canonical body admission uses the original funded bytes and expected coordinates.
-use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeOwnerPort as _;
 use super::payload_wire::{ArtifactPayloadRef, ArtifactPayloadWire};
 use branch::history::data::positioned_canonical_commit::PositionedCanonicalCommit;
 use branch::runtime::state::subsystems::history::canonical_publication_routes::position_admission::readmit_positioned_canonical_commit;
@@ -10,9 +9,34 @@ use contracts::history::data::coordinates::CommitId;
 use contracts::publication::patch::data::patch_position::PatchStreamPosition;
 use worth_execution::{ExecutionImmutableBytes, ExecutionRequest, MapKernelContext};
 use worth_relational_branch::internal_port as branch;
+use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeOwnerPort as _;
 use worth_relational_contracts::internal_port as contracts;
 
+/// Admit a frame-verified stored payload. A coded payload first expands to
+/// its exact logical bytes, which then back every decoded owner.
 pub(super) fn readmit_canonical_body(
+    header: &CanonicalCommitArtifactHeader,
+    payload: &[u8],
+    execution: &ExecutionRequest<'_, '_>,
+    context: &mut MapKernelContext<'_, '_>,
+    input: Option<ExecutionImmutableBytes>,
+) -> Result<PositionedCanonicalCommit, Refusal> {
+    match super::coded_frame::expand_stored(header, payload, execution, context)? {
+        None => readmit_logical_body(header, payload, execution, context, input),
+        Some(logical) => {
+            drop(input);
+            readmit_logical_body(
+                header,
+                logical.bytes(),
+                execution,
+                context,
+                Some(logical.clone()),
+            )
+        }
+    }
+}
+
+fn readmit_logical_body(
     header: &CanonicalCommitArtifactHeader,
     payload: &[u8],
     execution: &ExecutionRequest<'_, '_>,

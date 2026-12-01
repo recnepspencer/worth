@@ -35,6 +35,9 @@ pub enum RelationalCanonicalCommitArtifactFrameRefusal {
         recorded: RelationalCanonicalCommitArtifactDigest,
         computed: RelationalCanonicalCommitArtifactDigest,
     },
+    /// A coded payload's operations do not match the seal binding them to
+    /// the header position, commit and logical digest.
+    SealMismatch,
 }
 
 impl std::fmt::Display for RelationalCanonicalCommitArtifactFrameRefusal {
@@ -69,6 +72,9 @@ impl std::fmt::Display for RelationalCanonicalCommitArtifactFrameRefusal {
                 formatter,
                 "canonical commit artifact payload digest {computed:?} differs from recorded {recorded:?}"
             ),
+            Self::SealMismatch => {
+                formatter.write_str("canonical commit artifact coded payload seal differs")
+            }
         }
     }
 }

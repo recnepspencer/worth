@@ -22,6 +22,7 @@ pub(super) use contracts::durability::positioned_frame::{DIGEST_OFFSET, HEADER_L
 const SPEC: PositionedFrameSpec = PositionedFrameSpec {
     magic: MAGIC,
     version: FORMAT_VERSION,
+    oldest_version: FORMAT_VERSION,
     maximum_frame: None,
 };
 
