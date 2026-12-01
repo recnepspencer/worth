@@ -1,67 +1,39 @@
 //! Hardening courts for Store M4.3c placement admission, roster confinement,
 //! consolidation validation, incremental capture accounting, and serving
 //! custody retention.
-use super::super::canonical_read::ChunkResidency;
-use super::super::cold_member_port::ConfinedMemberSource;
-use super::super::consolidation::ChunkVerificationRefusal;
-use super::super::member_io::ChunkMemberSource;
-use super::super::region_placement::{
+use super::member_store::{accountant, MemberStore};
+use worth_relational_contracts::internal_port::identity::data::KindId;
+use worth_relational_contracts::internal_port::storage::data::storage_unavailable::RelationalStorageUnavailableCause as Cause;
+use worth_relational_storage::internal_port::durability::medium::member_custody::native_slot::NativeMemberRetirementSlot;
+use worth_relational_storage::internal_port::durability::medium::member_custody::RelationalDurableMemberCustody;
+use worth_relational_storage::internal_port::durability::medium::RelationalDurableMemberLocator as Locator;
+use worth_relational_storage::internal_port::storage::overlay::PartitionState;
+use worth_relational_storage::internal_port::storage::residency::chunked::canonical_read::ChunkResidency;
+use worth_relational_storage::internal_port::storage::residency::chunked::cold_member_port::ConfinedMemberSource;
+use worth_relational_storage::internal_port::storage::residency::chunked::consolidation::ChunkVerificationRefusal;
+use worth_relational_storage::internal_port::storage::residency::chunked::member_io::ChunkMemberSource;
+use worth_relational_storage::internal_port::storage::residency::chunked::region_placement::{
     ChunkPlacementRefusal, RegionChunkPlacement, REGION_CHUNK_LAYOUT,
 };
-use super::super::region_projection::{seal_region_chunks, RegionChunkCaptureError};
-use super::super::slot_range::SlotDomain;
-use super::super::summary_scan::{scan_chunks, ChunkScan, ScanPruning};
-use super::member_store::{accountant, MemberStore};
-use crate::config::data::{AdjacencyBackend, AdjacencyPolicy};
-use crate::durability::medium::member_custody::native_slot::NativeMemberRetirementSlot;
-use crate::durability::medium::member_custody::RelationalDurableMemberCustody;
-use crate::durability::medium::RelationalDurableMemberLocator as Locator;
-use crate::identity::data::{KindId, PartitionId, RelationId, VersionId};
-use crate::storage::data::RelationalStorageUnavailableCause as Cause;
-use crate::storage::overlay::PartitionState;
-use crate::storage::partition::adjacency::AdjacencySetFixturePort as _;
-use crate::storage::residency::working_set::ResidencyPoolKind;
-use crate::storage::substrate::record_arena::arena::slot_lifecycle::metadata::RecordArenaFixturePort as _;
-use crate::storage::substrate::{EntityArena, EntityExtra, RelationArena, SlotInit};
+use worth_relational_storage::internal_port::storage::residency::chunked::region_projection::{
+    seal_region_chunks, RegionChunkCaptureError,
+};
+use worth_relational_storage::internal_port::storage::residency::chunked::slot_range::SlotDomain;
+use worth_relational_storage::internal_port::storage::residency::chunked::summary_scan::{
+    scan_chunks, ChunkScan, ScanPruning,
+};
+use worth_relational_storage::internal_port::storage::residency::working_set::ResidencyPoolKind;
 
 const ENTITY_KIND: u32 = 1;
 const LINK_KIND: u32 = 40;
 
 fn sample_partition(entities: u64, hub_edges: u64) -> PartitionState {
-    let id = PartitionId(1);
-    let policy = AdjacencyPolicy {
-        backend: AdjacencyBackend::CompressedFanoutAdjacency,
-        small_degree_inline_capacity: 4,
-    };
-    let mut partition = PartitionState {
-        partition_id: id,
-        adjacency_policy: policy.clone(),
-        relation_overlay_is_sparse: false,
-        entity_arena: EntityArena::with_capacity(entities as usize),
-        relation_arena: RelationArena::with_capacity(0),
-        adjacency: Default::default(),
-        reverse_adjacency: Default::default(),
-    };
-    for slot in 0..entities {
-        let init = SlotInit {
-            partition_id: id,
-            kind_id: KindId::new(ENTITY_KIND),
-            version_id: VersionId(1 + slot),
-            extra: EntityExtra::default(),
-        };
-        partition
-            .entity_arena
-            .write_reserved_slot_for_test(init, slot as usize, 1)
-            .unwrap();
-    }
-    if hub_edges > 0 {
-        let hub = partition.adjacency.ensure(0, &policy);
-        for relation in 0..hub_edges {
-            let id = RelationId::new(id, relation, 1);
-            hub.insert_adjacent_id_at_for_test(KindId::new(LINK_KIND), id, VersionId(1));
-        }
-    }
-    partition
+    crate::durability::native_region_fixture::hub_partition(
+        entities,
+        hub_edges,
+        (ENTITY_KIND, ENTITY_KIND, LINK_KIND),
+        0..0,
+    )
 }
 
 fn sealed_with_store(partition: &PartitionState) -> (RegionChunkPlacement, MemberStore) {
