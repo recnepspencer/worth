@@ -19,8 +19,10 @@ pub struct CompositeHistoryTraversal {
     generations: Vec<usize>,
     next: Option<(CompositeCommitIdentity, usize)>,
     stopped_at_retired: bool,
-    /// The commit it stopped at is fenced by a retirement still in flight.
-    stopped_at_retiring: bool,
+    /// The next commit is fenced by a retirement still in flight.
+    next_retiring: bool,
+    /// The next commit was removed by a retirement already done.
+    next_retired: bool,
     _protections: Vec<CompositeHistoryProtectionObligation>,
     _catalog: CompositeHistoryCatalog,
 }
@@ -52,13 +54,13 @@ impl CompositeHistoryTraversal {
     /// Whether the page stopped at a commit a retirement still in flight has
     /// fenced. What lies past it has not been read and may yet be read.
     pub fn stopped_at_retiring(&self) -> bool {
-        self.stopped_at_retiring
+        self.next_retiring
     }
 
     /// Whether the page stopped at a commit retirement already removed: the
     /// ancestry ends there, for every reader.
     pub fn stopped_at_retired_base(&self) -> bool {
-        self.stopped_at_retired && !self.stopped_at_retiring && self.next.is_some()
+        self.next_retired && self.next.is_some()
     }
 
     pub(crate) fn shared_commit(&self, index: usize) -> Option<Arc<CompositeRuntimeWorldCommit>> {
@@ -120,7 +122,6 @@ impl CompositeHistoryCatalog {
         let mut generations = Vec::with_capacity(capacity);
         let mut next = Some((start.clone(), 0));
         let mut stopped_at_retired = false;
-        let mut stopped_at_retiring = false;
         while maximum_commits.is_none_or(|maximum| commits.len() < maximum.get()) {
             control.check_live()?;
             let Some((current, distance)) = next.take() else {
@@ -132,7 +133,6 @@ impl CompositeHistoryCatalog {
             }
             if state.retiring.contains(&current) {
                 stopped_at_retired = true;
-                stopped_at_retiring = true;
                 next = Some((current, distance));
                 break;
             }
@@ -146,6 +146,20 @@ impl CompositeHistoryCatalog {
             next = effective_parent(&state, entry.commit())
                 .map(|(parent, step)| (parent, distance.saturating_add(step)));
         }
+        // Where the next page would start, read under the same lock: a page
+        // that filled exactly at a fence or a retired base says so too.
+        let pending = next
+            .as_ref()
+            .filter(|(_, distance)| span.is_none_or(|span| *distance < span));
+        let next_retiring = pending.is_some_and(|(next, _)| state.retiring.contains(next));
+        let next_retired = pending.is_some_and(|(next, _)| {
+            !next_retiring
+                && state
+                    .entries
+                    .get(next)
+                    .and_then(|slot| slot.get())
+                    .is_none()
+        });
         if commits.is_empty() {
             return Err(CompositeHistoryCatalogDenial::UnknownProtectionTarget(
                 start,
@@ -163,7 +177,8 @@ impl CompositeHistoryCatalog {
             generations,
             next,
             stopped_at_retired,
-            stopped_at_retiring,
+            next_retiring,
+            next_retired,
             _protections: protections,
             _catalog: self.clone(),
         })

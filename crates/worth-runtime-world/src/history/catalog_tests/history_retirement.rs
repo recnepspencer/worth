@@ -160,5 +160,13 @@ fn a_walk_tells_a_retirement_in_flight_from_a_retired_base() {
     );
     assert!(!retired.stopped_at_retiring());
     drop(retired);
+    // A page that fills exactly at the retired base says so as well.
+    let exact = catalog
+        .trace_ancestry(head.clone(), NonZeroUsize::new(2).unwrap())
+        .expect("trace");
+    assert_eq!(exact.visited_count(), 2);
+    assert!(exact.stopped_at_retired_base());
+    assert!(!exact.stopped_at_retiring());
+    drop(exact);
     drop(held);
 }
