@@ -58,12 +58,11 @@ impl CapturedCheckpointBasis {
         self.derived_index_checkpoint =
             contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane::enter_reconstruction(
                 |lane| {
-                    super::super::derived_index_artifacts::DerivedIndexCheckpointArtifacts::capture(
+                    super::checkpoint_capture::issued_index_checkpoint(
                         lane,
-                        self.index_state
-                            .retained_generations(lane, &self.retained_indexes),
-                        self.index_state
-                            .basis_checkpoint(lane, &self.retained_indexes),
+                        &self.index_state,
+                        &self.retained_indexes,
+                        &self.branch_cells,
                     )
                 },
             )?;

@@ -194,15 +194,37 @@ pub fn capture_root_links(
 pub fn capture_index_checkpoint(
     index_state: &worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::IndexingState,
     retained: &RetainedIndexRoots,
+    branch_cells: &[contracts::branch::reference_checkpoint_data::RelationalBranchCellCheckpoint],
 ) -> Result<
     crate::durability::derived_index_artifacts::DerivedIndexCheckpointArtifacts,
     DurabilityError,
 > {
     contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane::enter_reconstruction(|lane| {
-        crate::durability::derived_index_artifacts::DerivedIndexCheckpointArtifacts::capture(
-            lane,
-            index_state.retained_generations(lane, retained),
-            index_state.basis_checkpoint(lane, retained),
-        )
+        issued_index_checkpoint(lane, index_state, retained, branch_cells)
     })
+}
+
+/// The snapshot writer carries derived state only for the branches its own
+/// cells issue, exactly as the Complete writer does.
+pub fn issued_index_checkpoint(
+    lane: &contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane<'_>,
+    index_state: &worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::IndexingState,
+    retained: &RetainedIndexRoots,
+    branch_cells: &[contracts::branch::reference_checkpoint_data::RelationalBranchCellCheckpoint],
+) -> Result<
+    crate::durability::derived_index_artifacts::DerivedIndexCheckpointArtifacts,
+    DurabilityError,
+> {
+    let issued = |branch: &BranchId| branch_cells.iter().any(|cell| &cell.branch_id == branch);
+    let mut generations = index_state.retained_generations(lane, retained);
+    generations.sort_by_key(|generation| (generation.index_id, generation.generation_id));
+    let mut bases = index_state.basis_checkpoint(lane, retained);
+    index_state
+        .issued_branch_carriage(&issued)
+        .retain(&mut generations, &mut bases);
+    crate::durability::derived_index_artifacts::DerivedIndexCheckpointArtifacts::capture(
+        lane,
+        generations,
+        bases,
+    )
 }

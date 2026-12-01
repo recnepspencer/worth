@@ -9,6 +9,7 @@ use contracts::storage::data::authoritative_field_comparison_key::AuthoritativeF
 use worth_execution::SerialMemoryBudget;
 use worth_foundational::facade::AspectValue;
 use worth_relational_contracts::internal_port as contracts;
+use worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::IndexingSubsystem;
 
 fn generation(id: u64, changed_key: u64) -> DerivedIndexGeneration {
     let entries = (0..100)
@@ -55,8 +56,16 @@ fn complete_view_roundtrips_same_index_generations_and_only_retained_selections(
         let bases = [basis(5, 1), basis(7, 2)];
         let retained = |basis: &IndexBasisCheckpoint| basis.commit == CommitId(7);
         let budget = SerialMemoryBudget::new(Some(4 * 1024 * 1024));
+        let definitions = Default::default();
+        let carriage = IssuedBranchCarriage::new(&definitions, &|_| true);
         let view = with_budget(&budget, |work| {
-            CompleteIndexCheckpointView::capture_funded(&generations, &bases, &retained, work)
+            CompleteIndexCheckpointView::capture_funded(
+                &generations,
+                &carriage,
+                &bases,
+                &retained,
+                work,
+            )
         })
         .unwrap();
         assert!(budget.charged_memory_bytes() > 0);
@@ -88,13 +97,87 @@ fn complete_view_capture_stops_at_its_funding_budget() {
     let generations = [Arc::new(generation(1, 90))];
     let retained = |_: &IndexBasisCheckpoint| true;
     let budget = SerialMemoryBudget::new(Some(64));
+    let definitions = Default::default();
+    let carriage = IssuedBranchCarriage::new(&definitions, &|_| true);
     assert!(matches!(
         with_budget(&budget, |work| CompleteIndexCheckpointView::capture_funded(
             &generations,
+            &carriage,
             &[],
             &retained,
             work
         )),
         Err(Stop::Request(_) | Stop::Allocation(_))
     ));
+}
+
+fn authored_by(id: u64, branch: &str) -> Arc<DerivedIndexGeneration> {
+    let mut generation = generation(id, 90);
+    generation.source_branch_id = BranchId(branch.into());
+    generation.applicability.branch_id = BranchId(branch.into());
+    Arc::new(generation)
+}
+fn selection(branch: &str, generation: u64) -> IndexBasisCheckpoint {
+    IndexBasisCheckpoint {
+        branch: BranchId(branch.into()),
+        ..basis(7, generation)
+    }
+}
+
+#[test]
+fn complete_view_omits_deleted_fork_scoped_generations_and_selections_binding_them() {
+    worth_relational_branch::internal_port::branch::root::capture::with_reconstruction_fixture_for_test(|fixture_lane| {
+        let owner = IndexingSubsystem::default();
+        let scoped = owner
+            .register_definition(contracts::indexes::data::definition::DerivedIndexDefinition {
+                index_id: DerivedIndexId(0),
+                name: "deleted-fork.scoped".into(),
+                branch_scoped: true,
+                unique_entity_kind: None,
+                kind: contracts::indexes::data::definition::DerivedIndexKind::EntityField {
+                    field_locator:
+                        contracts::transactions::data::aspect_field_patch::planned_single_field_locator(
+                            worth_foundational::facade::AspectKey::new("name").unwrap(),
+                            worth_foundational::facade::FieldKey::new("name").unwrap(),
+                        ),
+                },
+            })
+            .unwrap();
+        assert_eq!(scoped.index_id, DerivedIndexId(1));
+        let state = owner.snapshot();
+        // The checkpoint's own cells no longer issue the deleted fork.
+        let issued = |branch: &BranchId| branch.0 != "deleted-fork";
+        let carriage = state.issued_branch_carriage(&issued);
+        let generations = [authored_by(1, "main"), authored_by(2, "deleted-fork")];
+        let bases = [
+            selection("deleted-fork", 2),
+            selection("main", 1),
+            // A live descendant inherited what its deleted fork source authored.
+            selection("main-descendant", 2),
+        ];
+        let retained = |_: &IndexBasisCheckpoint| true;
+        let budget = SerialMemoryBudget::new(Some(4 * 1024 * 1024));
+        let view = with_budget(&budget, |work| {
+            CompleteIndexCheckpointView::capture_funded(
+                &generations,
+                &carriage,
+                &bases,
+                &retained,
+                work,
+            )
+        })
+        .unwrap();
+        let wire = rmp_serde::to_vec_named(&view).unwrap();
+        drop(view);
+        assert!(
+            with_budget(&budget, |work| quote_decode(BorrowedPayload(&wire), work)).unwrap() > 0
+        );
+        let decoded: DerivedIndexCheckpointArtifacts = rmp_serde::from_slice(&wire).unwrap();
+        assert_eq!(decoded.generation_ids, [DerivedIndexGenerationId(1)]);
+        assert_eq!(
+            decoded.readmit(fixture_lane).unwrap(),
+            [generations[0].as_ref().clone()]
+        );
+        assert_eq!(decoded.bases(), [selection("main", 1)]);
+    })
 }

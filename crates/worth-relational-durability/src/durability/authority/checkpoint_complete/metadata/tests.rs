@@ -25,6 +25,7 @@ use worth_execution::{
 };
 use worth_relational_branch::internal_port::indexes::data::*;
 use worth_relational_contracts::internal_port as contracts;
+use worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::checkpoint_image::issued_branches::IssuedBranchCarriage;
 use worth_relational_storage::internal_port::storage::data::member_frame::MemberKind;
 fn same_wire(left: &impl serde::Serialize, right: &impl serde::Serialize) {
     assert_eq!(
@@ -95,6 +96,8 @@ fn borrowed_dictionary_and_selection_cache_match_owned_wire_twins_and_members() 
         };
         let bases = [basis(11), basis(12)];
         let retained = |basis: &IndexBasisCheckpoint| basis.commit == CommitId(11);
+        let definitions = Default::default();
+        let carriage = IssuedBranchCarriage::new(&definitions, &|_| true);
         let twin = (
             DerivedIndexArtifacts::default(),
             Some(
@@ -112,7 +115,7 @@ fn borrowed_dictionary_and_selection_cache_match_owned_wire_twins_and_members() 
             SerialRequest::from_memory(budget.clone(), CancellationSource::new().token(), None);
         let request = ExecutionRequest::serial(&host);
         let checkpoint =
-            CompleteIndexCheckpointView::capture(&generations, &bases, &retained, &request)
+            CompleteIndexCheckpointView::capture(&generations, &carriage, &bases, &retained, &request)
                 .unwrap();
         same_wire(&indexes::view(&checkpoint), &twin);
         let dictionary = encode_dictionary(
@@ -295,6 +298,7 @@ fn metadata_member_directories_preserve_dictionary_ranges_and_alias_custody() {
         &dictionary,
         &lineage,
         &original,
+        &|_| true,
         &|_: &IndexBasisCheckpoint| true,
         None,
         &request,
@@ -364,14 +368,15 @@ fn dictionary_pages_carry_prior_cold_symbols_merge_new_and_fail_closed() {
         &request,
     )
     .unwrap();
+    let (yes, all) = (&|_: &BranchId| true, &|_: &IndexBasisCheckpoint| true);
     verify_prior_symbol_carry_and_merge(|interner, prior| {
         let dict = OriginalSymbolDictionary::capture(interner, &[], &request)?;
-        capture_metadata_members(&dict, &lineage, &indexes, &|_| true, prior, &request)
+        capture_metadata_members(&dict, &lineage, &indexes, yes, all, prior, &request)
     });
     let base_interner = interner_with(None, &["alpha"]);
     let base_dict = OriginalSymbolDictionary::capture(&base_interner, &[], &request).unwrap();
-    let base = capture_metadata_members(&base_dict, &lineage, &indexes, &|_| true, None, &request)
-        .unwrap();
+    let base =
+        capture_metadata_members(&base_dict, &lineage, &indexes, yes, all, None, &request).unwrap();
     let prior = manifest_with_symbols(base.symbols.clone(), base.symbol_buckets.clone(), 2);
     let cancel = CancellationSource::new();
     cancel.cancel();
@@ -381,7 +386,8 @@ fn dictionary_pages_carry_prior_cold_symbols_merge_new_and_fail_closed() {
             &base_dict,
             &lineage,
             &indexes,
-            &|_| true,
+            yes,
+            all,
             Some(&prior),
             &ExecutionRequest::serial(&cancelled),
         ),

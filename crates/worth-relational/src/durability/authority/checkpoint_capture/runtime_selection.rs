@@ -78,7 +78,8 @@ pub(in super::super) fn capture(
     let published_rows = runtime.lineage.published_rows();
     let lineage_events = super::captured_lineage(published_rows, &lineage_event_leases)?;
     let (index_state, index_original) = runtime.indexes.snapshot_with_original();
-    let derived_index_checkpoint = super::capture_index_checkpoint(&index_state, &retained)?;
+    let derived_index_checkpoint =
+        super::capture_index_checkpoint(&index_state, &retained, &branch_cells)?;
     let captured = CapturedCheckpointBasis {
         recorded_components: components.canonical,
         retained_empty_components: components.empty,
