@@ -161,6 +161,12 @@ the original phase, product and request. For completed candidate programs,
 after checking the candidate's runtime and schema affinity. Handler writers
 continue to use `writer.fragment(Fixture)`.
 
+`WorthQueryApplicationInvariantProjectionReader::fragment(Fixture)` opens a
+read view inside a projection, over the same snapshot, work and checks as that
+reader's derived relations and components. Enter with the projection identity's
+`for_fragment()`, or with `view.resolve(column, value)`. The view issues no
+writable target.
+
 A scalar binding set can attach an immutable content format through
 `Scalar<T>::content_format()`. Format-bearing value types use
 `ApplicationContentReferenceBinding` to carry the Native reference through their

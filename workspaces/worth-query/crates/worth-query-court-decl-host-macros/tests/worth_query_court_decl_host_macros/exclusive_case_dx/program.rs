@@ -7,10 +7,12 @@ use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::{
     admission::authenticated_principal::*, application_installation::ApplicationBuildIdentity,
     domain::WorthQueryInstalledApplicationSchema, primary_graph::*,
-    worth_query_application_program, WorthQueryDirectoryOpenDenial, WorthQueryHomeConfig,
+    worth_query_application_program, WorthQueryApplicationHome, WorthQueryDirectoryOpenDenial,
+    WorthQueryHomeConfig,
 };
 use worth_query_host::Home;
 
+use super::faces::*;
 use super::kind::*;
 use super::note::*;
 use super::schema::*;
@@ -44,7 +46,7 @@ worth_query_application_program! {
         rules: ApplicationRuleLeaf,
         contribution: SketchContribution {
             identity: "exclusive-case.dx.contribution.v1",
-            members: [Records, OwnerBinding],
+            members: [Records, OwnerBinding, Faces, FacesOf, Opposite, FacePairs],
         },
         feature_definition: SketchActions,
     }
@@ -148,6 +150,14 @@ pub fn open(
         None => Home::<SketchProgram>::open_memory(config),
     }
     .unwrap_or_else(|denial| panic!("sketch Home opens: {denial}"))
+}
+
+/// Opens a Memory Home whose application commands project its committed state.
+pub fn open_projecting(
+    clock: &WorthQueryAdmissionClock,
+) -> WorthQueryApplicationHome<SketchSchema, SketchProgram> {
+    WorthQueryApplicationHome::open_memory(config(clock, |_| Ok(())))
+        .unwrap_or_else(|denial| panic!("sketch Home opens: {denial}"))
 }
 
 /// Opens a Memory Home over the court's initial state and `more`.

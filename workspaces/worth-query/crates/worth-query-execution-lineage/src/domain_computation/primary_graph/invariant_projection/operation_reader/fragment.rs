@@ -10,7 +10,9 @@ use super::decision_plan::owned_children::{OwnedChildKey, OwnedRelationNames};
 use super::WorthQueryApplicationOperationInvariantProjectionReader as Reader;
 use std::collections::BTreeMap;
 use worth_query_declaration::facade::application_schema::fragment::{AspectDefinition, Fragment};
-use worth_query_installation::facade::ApplicationSchema;
+use worth_query_installation::facade::{
+    ApplicationSchema, WorthQueryInstalledApplicationValueBindingCatalog,
+};
 
 impl<S: ApplicationSchema, O> Reader<'_, '_, S, O> {
     pub fn fragment<F: Fragment>(
@@ -42,17 +44,24 @@ impl<S: ApplicationSchema, O, const MUTABLE: bool> FragmentInspectionInternalPor
         marker: F,
         refusals: Option<&'a dyn RefusalRetention>,
     ) -> Result<View<'a, F, Inspecting<'a, Basis>>, FragmentDenial> {
-        match self.reader.value_bindings.fragment(marker) {
-            Some(definition) => Ok(View::reading(
-                definition,
-                self as &mut dyn ReadPort,
-                refusals,
-            )),
-            None => Err(retained(
-                refusals,
-                FragmentDenial::NotInstalled { fragment: F::NAME },
-            )),
-        }
+        let catalog = self.reader.value_bindings;
+        inspection_view(catalog, marker, self, refusals)
+    }
+}
+
+/// Every inspecting view opens here, over the reader that will serve its reads.
+pub(crate) fn inspection_view<'a, F: Fragment, Basis>(
+    catalog: &'a WorthQueryInstalledApplicationValueBindingCatalog,
+    marker: F,
+    port: &'a mut dyn ReadPort,
+    refusals: Option<&'a dyn RefusalRetention>,
+) -> Result<View<'a, F, Inspecting<'a, Basis>>, FragmentDenial> {
+    match catalog.fragment(marker) {
+        Some(definition) => Ok(View::reading(definition, port, refusals)),
+        None => Err(retained(
+            refusals,
+            FragmentDenial::NotInstalled { fragment: F::NAME },
+        )),
     }
 }
 

@@ -20,6 +20,8 @@ pub mod borrowed_snapshot;
 pub use borrowed_snapshot::NativeReadAccess;
 #[path = "locked_reader/content.rs"]
 pub mod content;
+#[path = "locked_reader/fragment.rs"]
+mod fragment;
 #[path = "locked_reader/operation_body.rs"]
 pub mod operation_body;
 pub mod predecessor;
@@ -50,6 +52,8 @@ pub struct WorthQueryApplicationInvariantProjectionReader<'runtime, Schema> {
     pub(crate) entity_resolution: &'runtime super::super::WorthQueryInstalledEntityResolutionContext,
     pub(crate) observation: worth_relational::facade::mvcc::RelationalBranchObservation,
     pub(crate) authority_identity: u64,
+    pub(crate) runtime_authority:
+        crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity,
     pub(crate) binding_identity: &'runtime worth_query_installation::facade::ApplicationSchemaBindingIdentity,
     pub(crate) program_activation:
         Option<&'runtime super::super::program_occurrence::WorthQueryProgramActivationCell>,

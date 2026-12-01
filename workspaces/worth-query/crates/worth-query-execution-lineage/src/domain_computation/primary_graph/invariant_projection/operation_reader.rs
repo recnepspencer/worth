@@ -188,7 +188,7 @@ where
     > {
         let completed = self.project(
             phase,
-            |reader| self.inspect_reader(reader, None, None, projection),
+            |reader| reader.inspect(None, None, projection),
             allocation_policy,
         )?;
         let ((output, _), snapshot, work) = completed.into_parts();
@@ -222,7 +222,7 @@ where
             execution,
             None,
             product.relational_basis().clone(),
-            |reader| self.inspect_reader(reader, None, Some(product), projection),
+            |reader| reader.inspect(None, Some(product), projection),
             None,
             allocation_policy,
         )?;

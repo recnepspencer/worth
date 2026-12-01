@@ -149,7 +149,7 @@ impl<Schema: ApplicationSchema> ApplicationInvariantProjectionAuthorityInternalP
             &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, O, false>,
         ) -> T,
     ) -> (T, DecisionReads) {
-        Self::inspect_reader(self, reader, contracts, product, projection)
+        reader.inspect(contracts, product, projection)
     }
 }
 

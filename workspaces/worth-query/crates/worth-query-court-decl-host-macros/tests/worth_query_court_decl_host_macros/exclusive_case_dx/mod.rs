@@ -1,11 +1,13 @@
 //! An inline exclusive enum seeds, writes, edits and projects as one value, and
 //! a fragment view removes, unlinks and deletes under installed access.
 mod corrupt_court;
+mod faces;
 mod kind;
 mod kind_court;
 mod note;
 mod note_court;
 mod program;
+mod projection_court;
 mod schema;
 mod seed_court;
 mod seed_refusal_court;
