@@ -66,6 +66,7 @@ fn open_record_store(
 ) -> Result<ServingPhysicalRuntime, Refusal> {
     let durability = admit_durability(media.physical_durability_admission_basis(), commit)?;
     let open = PhysicalRecordOpen::new(profile::record_format(), profile::access(), durability)
+        .with_residency_policy(profile::residency())
         .with_journal_registry(crate::registry::registry());
     match media.open_record_store(open).into_raw() {
         TransitionOutcome::Success(serving) => Ok(serving),

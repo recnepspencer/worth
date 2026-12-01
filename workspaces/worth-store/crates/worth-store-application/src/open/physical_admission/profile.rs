@@ -5,13 +5,15 @@
 use std::num::{NonZeroU32, NonZeroU64};
 
 use worth_store::physical_runtime::{
-    AdmittedPhysicalRecordFormat, AdmittedRecordPlacementPolicy, CheckpointMemoryLimit,
-    ConfiguredPhysicalDurabilityDeclaration, GroupCommitDelay, GroupCommitLimit,
-    IdempotencyRetentionGenerations, LiveIdempotencyBindingLimit, ManifestEntryCapacity,
-    PendingUnresolvedMutationLimit, PhysicalCheckpointPolicy, PhysicalDurabilityDeclaration,
-    PhysicalIdempotencyPolicy, PhysicalRecordAccessPolicy, PhysicalRecordFormatDeclaration,
-    PhysicalRecordPlacementPolicy, PhysicalWalPolicy, RecordByteLimit, RetainedWalTailLimit,
-    WalSegmentByteLimit, WalSegmentInventoryLimit,
+    AdmittedPhysicalRecordFormat, AdmittedPhysicalRecordResidencyPolicy,
+    AdmittedRecordPlacementPolicy, CheckpointMemoryLimit, ConfiguredPhysicalDurabilityDeclaration,
+    GroupCommitDelay, GroupCommitLimit, IdempotencyRetentionGenerations,
+    LiveIdempotencyBindingLimit, ManifestEntryCapacity, PendingUnresolvedMutationLimit,
+    PhysicalCheckpointPolicy, PhysicalDurabilityDeclaration, PhysicalIdempotencyPolicy,
+    PhysicalOperationAllocationScope, PhysicalRecordAccessPolicy, PhysicalRecordFormatDeclaration,
+    PhysicalRecordPlacementPolicy, PhysicalRecordResidencyPolicy, PhysicalSpeculativeWorkKind,
+    PhysicalWalPolicy, RecordByteLimit, RetainedWalTailLimit, WalSegmentByteLimit,
+    WalSegmentInventoryLimit,
 };
 use worth_store_recovery_runtime::{
     PhysicalRecoveryLimitDeclaration, PhysicalRecoveryStaticConfiguration,
@@ -23,9 +25,12 @@ mod certification;
 pub use certification::ApplicationHomeCertificationProfile;
 
 /// Bytes one WAL segment may hold before the WAL rolls to the next.
-const WAL_SEGMENT_BYTES: u64 = 64 << 20;
+pub(crate) const WAL_SEGMENT_BYTES: u64 = 64 << 20;
 /// Bytes recovery may admit along each byte-bounded dimension.
 const RECOVERY_BYTES: u64 = 512 << 20;
+/// WAL bytes the Home retains uncheckpointed before writes meet retention
+/// pressure; recovery must always admit a tail this long.
+const RETAINED_WAL_TAIL_BYTES: u64 = 256 << 20;
 
 pub(crate) fn record_format() -> AdmittedPhysicalRecordFormat {
     AdmittedPhysicalRecordFormat::admit(
@@ -77,12 +82,69 @@ pub(crate) fn durability() -> ConfiguredPhysicalDurabilityDeclaration {
         ))
         .checkpoint(PhysicalCheckpointPolicy::fuzzy(
             CheckpointMemoryLimit::new(NonZeroU64::new(64 << 20).expect("nonzero")),
-            RetainedWalTailLimit::new(NonZeroU64::new(256 << 20).expect("nonzero")),
+            RetainedWalTailLimit::new(NonZeroU64::new(RETAINED_WAL_TAIL_BYTES).expect("nonzero")),
         ))
 }
 
+/// The Home's physical memory envelope: the canonical Store envelope with
+/// recovery working memory widened to the `RECOVERY_BYTES` this profile
+/// declares. Reopen decodes the retained WAL tail (an active segment plus each
+/// publication member's redo) inside the Recovery scope, so a narrower scope
+/// would refuse a tail the Home lawfully wrote and retained. Initialization,
+/// recovery and recovered serving all bind this same policy.
+pub(crate) fn residency() -> AdmittedPhysicalRecordResidencyPolicy {
+    use PhysicalOperationAllocationScope as Scope;
+    use PhysicalSpeculativeWorkKind as Speculation;
+    let bytes = |value: u64| NonZeroU64::new(value).expect("nonzero residency bytes");
+    let count = |value: u32| NonZeroU32::new(value).expect("nonzero residency count");
+    let canonical = AdmittedPhysicalRecordResidencyPolicy::canonical(record_format());
+    let mut policy = PhysicalRecordResidencyPolicy::builder()
+        // Frames keep the canonical share beside the widened operation bytes.
+        .total_bytes(bytes(
+            canonical.total_bytes() - canonical.operation_bytes() + RECOVERY_BYTES,
+        ))
+        .resident_bytes(bytes(canonical.resident_bytes()))
+        .metadata_bytes(bytes(canonical.metadata_bytes()))
+        .frame_entries(count(canonical.frame_entries()))
+        .pinned_frames(count(canonical.pinned_frames()))
+        .pin_leases(count(canonical.pin_leases()))
+        .dirty_frames(count(canonical.dirty_frames()))
+        .dirty_replacement_bytes(bytes(canonical.dirty_replacement_bytes()))
+        .operation_bytes(bytes(RECOVERY_BYTES))
+        .progress_headroom_bytes(canonical.progress_headroom_bytes());
+    for scope in [
+        Scope::ForegroundRead,
+        Scope::ForegroundWrite,
+        Scope::Recovery,
+        Scope::Scrub,
+        Scope::Maintenance,
+        Scope::Verification,
+        Scope::Blob,
+    ] {
+        let declared = match scope {
+            Scope::Recovery => RECOVERY_BYTES,
+            other => canonical.scope_bytes(other),
+        };
+        policy = policy.scope_bytes(scope, bytes(declared));
+    }
+    for kind in [
+        Speculation::Prefetch,
+        Speculation::ReadAhead,
+        Speculation::WriteBehind,
+    ] {
+        policy = policy.speculative_frames(kind, count(canonical.speculative_frames(kind)));
+    }
+    policy
+        .admit(record_format())
+        .into_result()
+        .expect("the Home residency widens only admitted canonical ceilings")
+}
+
 pub(crate) fn recovery_configuration() -> PhysicalRecoveryStaticConfiguration {
-    PhysicalRecoveryStaticConfiguration::current().with_durability_declaration(durability())
+    PhysicalRecoveryStaticConfiguration::current()
+        .with_residency_policy(residency())
+        .expect("the Home residency is admitted for the Home record format")
+        .with_durability_declaration(durability())
 }
 
 pub(crate) fn recovery_limits() -> PhysicalRecoveryLimitDeclaration {
@@ -106,5 +168,38 @@ pub(crate) fn recovery_limits() -> PhysicalRecoveryLimitDeclaration {
         cleanup_candidates: 1 << 16,
         cleanup_bytes: RECOVERY_BYTES,
         observation_bytes: RECOVERY_BYTES,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A WAL tail the Home lawfully retains (its retained tail plus the active
+    /// segment) must fit what recovery declares, and the residency Recovery
+    /// scope reopen decodes it in must not be narrower than that declaration.
+    #[test]
+    fn recovery_working_memory_covers_the_declared_retained_wal_tail() {
+        let limits = recovery_limits();
+        assert!(limits.wal_bytes >= RETAINED_WAL_TAIL_BYTES + WAL_SEGMENT_BYTES);
+        let residency = residency();
+        let recovery = PhysicalOperationAllocationScope::Recovery;
+        assert_eq!(
+            residency.scope_bytes(recovery),
+            limits.recovery_memory_bytes
+        );
+        assert!(residency.operation_bytes() >= limits.recovery_memory_bytes);
+        assert!(
+            residency.total_bytes() >= residency.operation_bytes() + residency.resident_bytes()
+        );
+        // Every other envelope dimension stays the canonical Store default.
+        let canonical = AdmittedPhysicalRecordResidencyPolicy::canonical(record_format());
+        let foreground = PhysicalOperationAllocationScope::ForegroundWrite;
+        assert_eq!(
+            residency.scope_bytes(foreground),
+            canonical.scope_bytes(foreground)
+        );
+        assert_eq!(residency.dirty_frames(), canonical.dirty_frames());
+        assert_eq!(residency.resident_bytes(), canonical.resident_bytes());
     }
 }

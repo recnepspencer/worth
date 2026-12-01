@@ -140,19 +140,24 @@ impl SelectedHomeManifest {
     }
 }
 
-pub(super) fn emit(native: &[u8], world: &[u8], signal: &[u8], bytes: &mut Vec<u8>) {
+/// `native` is the Relational section in order, possibly in several parts, so
+/// the frame is the one copy of a section its owner keeps unassembled.
+pub(super) fn emit(native: &[&[u8]], world: &[u8], signal: &[u8], bytes: &mut Vec<u8>) {
+    let native_len: usize = native.iter().map(|part| part.len()).sum();
     bytes.extend_from_slice(MAGIC);
     bytes.extend_from_slice(&HOME_CHECKPOINT_VERSION.get().to_le_bytes());
     bytes.extend_from_slice(&3_u16.to_le_bytes());
-    for (family, section) in [
-        (DurableOwnerFamily::Relational, native),
-        (DurableOwnerFamily::World, world),
-        (DurableOwnerFamily::Signal, signal),
+    for (family, length) in [
+        (DurableOwnerFamily::Relational, native_len),
+        (DurableOwnerFamily::World, world.len()),
+        (DurableOwnerFamily::Signal, signal.len()),
     ] {
         bytes.extend_from_slice(&family.tag().to_le_bytes());
-        bytes.extend_from_slice(&(section.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(&(length as u64).to_le_bytes());
     }
-    bytes.extend_from_slice(native);
+    for part in native {
+        bytes.extend_from_slice(part);
+    }
     bytes.extend_from_slice(world);
     bytes.extend_from_slice(signal);
 }

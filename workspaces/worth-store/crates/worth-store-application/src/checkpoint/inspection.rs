@@ -31,6 +31,7 @@ pub(crate) fn inspect(
     let cadence = super::cadence::inspect(
         serving,
         [native[0], native[1], world[0], world[1], world[2]],
+        owner.uncovered_wal_bytes(serving),
         limits,
         request,
     )?;

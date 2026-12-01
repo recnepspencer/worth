@@ -108,21 +108,24 @@ impl CapturedHomeRelationalSection {
         world_companion: &[u8],
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<PreparedCompleteRelationalSection, Denial> {
-        let (bytes, memory) = super::super::admission_section::encode(
+        let section = super::super::admission_section::encode(
             self.complete.source_artifact(),
-            &self.image,
+            self.image,
             world_companion,
             request,
         )?;
+        // Selection compares only the fixed header's coordinates; the
+        // children stay with their owners until the Home frame copies them.
         let publication = SectionPublication::from_custody(
             self.custody,
             Some(self.complete.initial_predecessor()),
-            bytes,
-            memory,
+            section.header().to_vec(),
+            None,
         );
         Ok(PreparedCompleteRelationalSection {
             complete: self.complete,
             publication,
+            section,
         })
     }
 }

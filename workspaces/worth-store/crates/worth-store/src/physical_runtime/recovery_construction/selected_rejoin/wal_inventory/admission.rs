@@ -1,4 +1,6 @@
-//! C9 derivation while the independently funded raw C4 inventory remains live.
+//! C9 derivation from the independently funded raw C4 inventory. Each
+//! segment's raw payload is released once its frames are admitted, so the raw
+//! inventory and its admitted copies never coexist beyond one segment.
 use super::*;
 use crate::physical_runtime::{
     recovery_wal::wal_frame_integrity_scope_identity, PhysicalRecoveryWalResidentStage as Stage,
@@ -7,16 +9,19 @@ use worth_store_physical_integrity::{
     validate_wal_frame_prefix, PhysicalDamageCause, PhysicalIntegrityRejection,
     UntrustedPhysicalArtifact, WalFrameIntegrityValidation,
 };
+/// Returns the inventory and the raw payload bytes it released.
 pub(super) fn admit_artifacts(
     discovery: &BoundedRecoveryFilesystemDiscovery,
     coordination: &PhysicalRecoveryCoordination,
-    artifacts: &[ObservedWalArtifact],
+    artifacts: &mut [ObservedWalArtifact],
     mut resident: Option<&mut StoreRejoinResidentLedger>,
-) -> Result<AdmittedWalInventory, Denial> {
+) -> Result<(AdmittedWalInventory, u64), Denial> {
     let mut frames = WalRoster::empty();
     let fingerprints = fingerprints(coordination, artifacts, resident.as_deref_mut())?;
     let terminal = fingerprints.iter().map(|entry| entry.identity).max();
-    for (ordinal, artifact) in artifacts.iter().enumerate() {
+    let artifact_count = artifacts.len();
+    let mut released = 0u64;
+    for (ordinal, artifact) in artifacts.iter_mut().enumerate() {
         let identity = artifact
             .name()
             .to_str()
@@ -60,7 +65,7 @@ pub(super) fn admit_artifacts(
                         numeric(
                             cause,
                             Stage::FrameRosterGrowth,
-                            artifacts.len(),
+                            artifact_count,
                             Some(ordinal),
                             Some(scope.byte_range().offset()),
                         )
@@ -86,7 +91,7 @@ pub(super) fn admit_artifacts(
                         numeric(
                             cause,
                             Stage::AdmittedFrameRetain,
-                            artifacts.len(),
+                            artifact_count,
                             Some(ordinal),
                             Some(scope.byte_range().offset()),
                         )
@@ -95,6 +100,13 @@ pub(super) fn admit_artifacts(
             frames.push_reserved(admitted);
             offset = next;
         }
+        // The fingerprint already binds these bytes and every admitted frame
+        // owns its copy: the raw segment is no longer read.
+        let payload = artifact.release_payload() as u64;
+        if let Some(resident) = resident.as_deref_mut() {
+            resident.release(payload);
+        }
+        released = released.saturating_add(payload);
     }
     frames.as_mut_slice().sort_unstable_by(|left, right| {
         left.lsn_start()
@@ -107,10 +119,13 @@ pub(super) fn admit_artifacts(
                     .cmp(&right.scope().byte_range().offset())
             })
     });
-    Ok(AdmittedWalInventory {
-        frames,
-        artifacts: fingerprints,
-    })
+    Ok((
+        AdmittedWalInventory {
+            frames,
+            artifacts: fingerprints,
+        },
+        released,
+    ))
 }
 fn is_truncation(validation: &WalFrameIntegrityValidation<'_>) -> bool {
     matches!(

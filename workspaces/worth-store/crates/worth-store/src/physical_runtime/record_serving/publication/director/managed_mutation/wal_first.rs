@@ -68,6 +68,10 @@ impl RecordPublicationDirector {
         Ok(self.residency_holds_committed(prepared))
     }
 
+    /// Whether the pool holds the committed backlog and this commit's frames:
+    /// their resident bytes, and this commit's frames as dirty frames beside
+    /// the backlog's. Either bound alone admits a commit whose staging then
+    /// fails after its WAL append.
     fn residency_holds_committed(&self, prepared: &PreparedPhysicalMutation) -> bool {
         let page = u64::from(self.format.declaration().page_size().bytes());
         let pages = prepared
@@ -75,10 +79,13 @@ impl RecordPublicationDirector {
             .payload_bytes()
             .div_ceil(page)
             .saturating_add(COMMITTED_ROOT_PAGES);
-        self.root_owner
-            .committed_chain_bytes()
-            .saturating_add(pages.saturating_mul(page))
-            <= self.residency.resident_byte_limit()
+        let (dirty_headroom, _) = self.residency.dirty_frame_headroom();
+        pages <= u64::from(dirty_headroom)
+            && self
+                .root_owner
+                .committed_chain_bytes()
+                .saturating_add(pages.saturating_mul(page))
+                <= self.residency.resident_byte_limit()
     }
 
     pub(super) fn commit_managed_in_memory(

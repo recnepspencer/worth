@@ -15,8 +15,12 @@ fn literal_three_owner_directory_preserves_all_opaque_sections() {
     assert_eq!(sections.world, &[0xccu8]);
     assert_eq!(sections.signal, &[0xddu8]);
     let mut written = Vec::new();
-    emit(&[0xaa, 0xbb], &[0xcc], &[0xdd], &mut written);
+    emit(&[&[0xaa, 0xbb]], &[0xcc], &[0xdd], &mut written);
     assert_eq!(written, bytes);
+    // A Relational section kept in parts frames byte-identically.
+    let mut parted = Vec::new();
+    emit(&[&[0xaa], &[], &[0xbb]], &[0xcc], &[0xdd], &mut parted);
+    assert_eq!(parted, bytes);
     assert_eq!(HEADER_BYTES, 44);
 }
 #[test]
@@ -84,10 +88,7 @@ fn derived_discarded_marker_is_recognized_and_refused_by_manifest_decode() {
     assert!(is_derived_discarded(&second));
     assert!(!is_derived_discarded(&literal()));
     assert!(!is_derived_discarded(&first[..14]));
-    assert!(matches!(
-        decode(&first),
-        Err(HomeManifestDenial::Malformed)
-    ));
+    assert!(matches!(decode(&first), Err(HomeManifestDenial::Malformed)));
     let mut wrong_version = first;
     wrong_version[8] = 2;
     assert!(!is_derived_discarded(&wrong_version));

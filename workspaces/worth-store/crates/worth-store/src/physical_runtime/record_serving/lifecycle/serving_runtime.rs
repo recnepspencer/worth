@@ -22,6 +22,7 @@ pub use certification::CertificationRetirementPause;
 mod ordered_journals;
 mod physical_work;
 mod record_reader;
+mod request_lease;
 mod retirement;
 mod root_pins;
 mod scrub;

@@ -69,6 +69,7 @@ pub(crate) fn checkpoint(
                         lease,
                         true,
                     )?;
+                    owner.cover_written_wal_bytes(serving);
                     Ok(result)
                 })());
             })
@@ -252,7 +253,7 @@ pub(super) fn acknowledge(
             .observation()
             .selected_generation
             .ok_or_else(|| Denial::RecoveryRequired(attempt.observation()))?,
-        bytes: super::manifest::HEADER_BYTES + native.bytes().len() + world.bytes().len(),
+        bytes: super::manifest::HEADER_BYTES + native.admission_section_len() + world.bytes().len(),
     };
     attempt.finish(result);
     Ok(result)

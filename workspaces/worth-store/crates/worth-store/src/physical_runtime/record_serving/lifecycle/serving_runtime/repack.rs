@@ -55,10 +55,10 @@ impl ServingPhysicalRuntime {
             repacked_generations: 0,
             end: PhysicalSealedPageRepackPassEnd::Idle,
         };
-        let stepped = request
-            .run_native_with_checkpoint(|context| {
+        let stepped = super::request_lease::with_request_lease(request, |lease| {
+            request.run_native_with_checkpoint(|context| {
                 let interruption = context
-                    .retain_interruption_view(None)
+                    .retain_interruption_view(lease)
                     .ok()
                     .map(std::sync::Arc::new);
                 let mut admit = || {
@@ -77,7 +77,9 @@ impl ServingPhysicalRuntime {
                     interruption.as_ref(),
                 )
             })
-            .map_err(|stop| (pass, stop))?;
+        })
+        .and_then(|stepped| stepped)
+        .map_err(|stop| (pass, stop))?;
         stepped.0.map_err(|stop| (pass, stop))?;
         Ok(pass)
     }

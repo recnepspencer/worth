@@ -1,6 +1,7 @@
 //! The Home's single actual checkpoint attempt; returned observers own no work.
 mod discard_slot;
 mod selection_source;
+mod wal_baseline;
 pub(crate) use discard_slot::DiscardSlotGuard;
 use selection_source::HomeCheckpointSelectionSource;
 use std::sync::{Arc, Mutex};
@@ -30,6 +31,7 @@ pub(super) enum CheckpointSlot {
 pub(super) struct HomeCheckpointOwnerState {
     pub(super) slot: CheckpointSlot,
     pub(super) acknowledged_native: [u64; 2],
+    pub(super) covered_wal_bytes: u64,
     pub(super) derived_discarded: bool,
 }
 

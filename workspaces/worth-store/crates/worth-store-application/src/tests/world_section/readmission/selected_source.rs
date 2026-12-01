@@ -92,11 +92,12 @@ fn home2_with_real_complete_native(
     // Both sections come from their real strong producers; framing alone
     // neither constructs Native Complete authority nor certifies selection.
     let signal_image = signal.capture_authored_home_image(request).unwrap();
+    let native_section = ordinary_native.admission_section().concat();
     let mut bytes = b"WAPHCKP1".to_vec();
     bytes.extend_from_slice(&3u32.to_le_bytes());
     bytes.extend_from_slice(&3u16.to_le_bytes());
     for (tag, body) in [
-        (1u16, ordinary_native.bytes()),
+        (1u16, native_section.as_slice()),
         (4u16, world_image.bytes()),
         (
             worth_foundational::facade::DurableOwnerFamily::Signal.tag(),
@@ -106,7 +107,7 @@ fn home2_with_real_complete_native(
         bytes.extend_from_slice(&tag.to_le_bytes());
         bytes.extend_from_slice(&(body.len() as u64).to_le_bytes());
     }
-    bytes.extend_from_slice(ordinary_native.bytes());
+    bytes.extend_from_slice(&native_section);
     bytes.extend_from_slice(world_image.bytes());
     bytes.extend_from_slice(signal_image.as_bytes());
     let published = home
